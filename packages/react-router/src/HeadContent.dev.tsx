@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { DEV_STYLES_ATTR, DEV_STYLES_STALE_EVENT } from '@tanstack/router-core'
+import { DEV_STYLES_ATTR, onDevStylesStale } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { Asset, renderServerAssets } from './Asset'
 import { useRouter } from './useRouter'
@@ -31,18 +31,18 @@ export function HeadContent(props: HeadContentProps) {
   const [stale, setStale] = React.useState(false)
 
   // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-  React.useEffect(() => {
-    const markStale = () => {
-      setStale(true)
-      // Stylesheet links are hoisted resources that React does not remove
-      // when they are filtered out, so drop them from the DOM explicitly.
-      document
-        .querySelectorAll(`link[${DEV_STYLES_ATTR}]`)
-        .forEach((el) => el.remove())
-    }
-    window.addEventListener(DEV_STYLES_STALE_EVENT, markStale)
-    return () => window.removeEventListener(DEV_STYLES_STALE_EVENT, markStale)
-  }, [])
+  React.useEffect(
+    () =>
+      onDevStylesStale(() => {
+        setStale(true)
+        // Stylesheet links are hoisted resources that React does not remove
+        // when they are filtered out, so drop them from the DOM explicitly.
+        document
+          .querySelectorAll(`link[${DEV_STYLES_ATTR}]`)
+          .forEach((el) => el.remove())
+      }),
+    [],
+  )
 
   const filteredTags = stale
     ? tags.filter(
