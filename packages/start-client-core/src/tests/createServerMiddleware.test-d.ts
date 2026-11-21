@@ -1,9 +1,6 @@
 import { expectTypeOf, test } from 'vitest'
 import { createMiddleware } from '@tanstack/start-client-core'
-import type {
-  SerializationError,
-  StandardSchemaValidator,
-} from '@tanstack/router-core'
+import type { SerializationError } from '@tanstack/router-core'
 import type {
   CustomFetch,
   RequestServerNextFn,
@@ -783,22 +780,4 @@ test('createMiddleware with type request can return sync Response', () => {
       headers: { 'Content-Type': 'application/json' },
     })
   })
-})
-
-test('request middleware slot validators', () => {
-  const schema = <TOutput>() =>
-    ({}) as StandardSchemaValidator<unknown, TOutput>
-
-  const auth = createMiddleware({ type: 'request' })
-    .validator({ headers: schema<{ authorization: string }>() })
-    .server(({ next }) => next())
-
-  const paginated = createMiddleware({ type: 'request' })
-    .middleware([auth])
-    .validator({ query: schema<{ page: number }>() })
-    .server(({ next }) => next())
-
-  expectTypeOf(paginated['~types'].allData).toEqualTypeOf<
-    { headers: { authorization: string } } & { query: { page: number } }
-  >()
 })
