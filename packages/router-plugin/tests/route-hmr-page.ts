@@ -271,15 +271,13 @@ export interface RouteHmrPage {
 
 /**
  * The warnings of an app on every channel of its dev server (`server`):
- * its logger, its compilations and what the process printed while it ran
- * (in a concurrent file, the file's capture reads that instead).
+ * its logger (Vite's, Rsbuild's), its compilations and what the process
+ * printed while it ran (in a concurrent file, the file's capture reads that
+ * instead).
  */
 function appWarnings(server: Array<ChannelDiagnostic>) {
   return server
-    .filter(
-      (diagnostic) =>
-        diagnostic.source !== 'rsbuild' && diagnostic.severity === 'warning',
-    )
+    .filter((diagnostic) => diagnostic.severity === 'warning')
     .map((diagnostic) => diagnostic.text)
 }
 

@@ -13,6 +13,7 @@
  */
 import { expect } from 'vitest'
 import { expectNoProblems, problems } from '../src/diagnostic-channel'
+import { withBuildEnvironment } from '../src/build-harness'
 import { expectDiagnostic } from '../src/diagnostics'
 import { test } from '../src/test'
 import type { Plugin } from 'vite'
@@ -119,4 +120,19 @@ test('nothing reported: a quiet plugin leaves no problem on any channel', async 
   const app = await pluginHost(served())
   await app.importServer('/src/server.ts')
   expectNoProblems(app.diagnostics)
+})
+
+// One NODE_ENV per process: a dev server closed while a build of the same
+// test runs leaves the build's value alone, and the build puts back the dev
+// server's (Vitest puts back the test's own before the next test)
+test('a dev server closed during a build leaves the build its NODE_ENV', async ({
+  pluginHost,
+}) => {
+  const app = await pluginHost(served())
+  let during: string | undefined
+  await withBuildEnvironment('production', [], async () => {
+    await app.close()
+    during = process.env.NODE_ENV
+  })
+  expect([during, process.env.NODE_ENV]).toEqual(['production', 'development'])
 })

@@ -74,6 +74,15 @@ const processWideSyntax = {
   message: processWide,
 }
 
+/**
+ * A call of `names` inside a test's body (`test(…)`, `it(…)`, `test.each(…)(…)`,
+ * not `test.beforeAll`/`aroundAll`): a file hook may open these (R9), a
+ * concurrent test may not.
+ */
+const inTestBody = (/** @type {Array<string>} */ names) => ({
+  selector: `:matches(CallExpression[callee.name=/^(test|it)$/], CallExpression[callee.object.name=/^(test|it)$/][callee.property.name!=/^(before|after|around)/], CallExpression[callee.callee.object.name=/^(test|it)$/]) CallExpression[callee.name=/^(${names.join('|')})$/]`,
+  message: `${processWide} (In a test body: a file hook may.)`,
+})
 const message =
   "Serial only: registers its close with Vitest's global onTestFinished (or imports what does). Concurrent files share what a beforeAll opened; helper modules take what they open as a value."
 const serialModulePath = `^\\.{1,2}/(.*/)?(${serialModules
@@ -123,6 +132,12 @@ export default [
       'no-restricted-syntax': [
         'error',
         processWideSyntax,
+        inTestBody([
+          'asBuildCommand',
+          'buildHydrationApp',
+          'buildStartShared',
+          'withBuildEnvironment',
+        ]),
         ...serialImportExpressions,
       ],
     },

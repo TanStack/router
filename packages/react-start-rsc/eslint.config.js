@@ -43,6 +43,23 @@ const processWideSyntax = {
   message: processWide,
 }
 
+/**
+ * A call of `names` inside a test's body (`test(…)`, `it(…)`, `test.each(…)(…)`,
+ * not `test.beforeAll`/`aroundAll`): a file hook may open these (R9), a
+ * concurrent test may not.
+ */
+const inTestBody = (/** @type {Array<string>} */ names) => ({
+  selector: `:matches(CallExpression[callee.name=/^(test|it)$/], CallExpression[callee.object.name=/^(test|it)$/][callee.property.name!=/^(before|after|around)/], CallExpression[callee.callee.object.name=/^(test|it)$/]) CallExpression[callee.name=/^(${names.join('|')})$/]`,
+  message: `${processWide} (In a test body: a file hook may.)`,
+})
+/** The openers of `rsc-app.ts` that build, serve a build or change directory. */
+const rscOpenersInTestBody = inTestBody([
+  'failedRscBuild',
+  'openRscBuild',
+  'openRscPreviewServer',
+  'openRscRsbuildDevServer',
+  'openRscRsbuildPreviewServer',
+])
 const serialOnly =
   "Serial only: registers its close with Vitest's global onTestFinished. Concurrent files use the fixtures of ./test; helper modules open with the open* openers of ./rsc-app."
 const noSerialImports = (/** @type {Array<object>} */ more = []) => [
@@ -133,6 +150,7 @@ export default [
       'no-restricted-syntax': [
         'error',
         processWideSyntax,
+        rscOpenersInTestBody,
         serialImportExpression,
       ],
     },
@@ -155,6 +173,7 @@ export default [
       'no-restricted-syntax': [
         'error',
         processWideSyntax,
+        rscOpenersInTestBody,
         { selector: 'ImportExpression', message: serialOnly },
       ],
     },
