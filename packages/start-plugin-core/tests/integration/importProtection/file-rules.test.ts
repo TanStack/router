@@ -11,7 +11,7 @@
  * mode (dev default; `behavior: 'mock'` in builds), Vite and Rsbuild, builds
  * and dev servers with Start's whole plugin.
  */
-import { captureConsole } from '@tanstack/compiler-test-utils/diagnostics'
+import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { afterEach, describe, expect, test } from 'vitest'
 import { closeAfterAll } from '../../file-end'
 import { buildStartShared, startBundlers } from '../../build-harness'
@@ -261,7 +261,7 @@ describe('vite dev', () => {
             '/src/router.ts',
             readScript(usesOf.client),
           )
-        : await captureConsole(async () => {
+        : await captureDiagnostics(async () => {
             await server.import('/src/router.ts', 'ssr')
             const { uses, loaded = [] } = globalThis as unknown as {
               uses: Record<string, () => unknown>

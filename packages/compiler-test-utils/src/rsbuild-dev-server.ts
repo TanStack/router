@@ -17,10 +17,10 @@
  * file removed before that is never reported.
  *
  * Diagnostics: one channel (`./diagnostic-channel`) records, from the start
- * until `stop()`, every compile's errors and warnings, what Rsbuild's logger
- * reports (`rsbuildLogger`), and what `console.*` and direct writes to
- * `process.stdout`/`stderr` report (`diagnostics`). Rsbuild prints nothing
- * itself, to the terminal or to the page's console (`logLevel` and
+ * until `stop()`, every compile's errors and warnings and what Rsbuild's
+ * logger reports (`rsbuildLogger`): `diagnostics`. What the process prints
+ * is a serial test's to read (`captureDiagnostics`, Vitest's spies). Rsbuild
+ * prints nothing itself, to the terminal or to the page's console (`logLevel` and
  * `dev.client.logLevel` are `silent`).
  *
  * Plugin-agnostic: the caller supplies the Rsbuild plugins and the directory
@@ -32,10 +32,8 @@ import { mkdir, readFile, readdir, rename, rm, utimes } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import path from 'node:path'
 import { createLogger, createRsbuild, mergeRsbuildConfig } from '@rsbuild/core'
-import { createApp } from './build-harness'
-import { scopeMethods } from './console-hook'
+import { createApp, setNodeEnv } from './build-harness'
 import { openDiagnosticChannel } from './diagnostic-channel'
-import { runAsDevCommand } from './dev-command'
 import { SettleTimeout, settleTimeoutIn } from './outcome'
 import { saveAppFile } from './save-file'
 import type { App, AppOptions } from './build-harness'
@@ -192,12 +190,10 @@ export interface RsbuildDevServer {
   /** Warnings of the last compile (`diagnostics` keeps every compile's). */
   warnings: Array<string>
   /**
-   * Everything reported since the server started, on every channel, in
-   * order (`./diagnostic-channel`): the errors and warnings of every compile
-   * of every environment (source `bundler`, read when each compile ends),
-   * and `console.*` and direct writes to `process.stdout`/`stderr` (a
-   * plugin may report through the console instead of the compilation,
-   * SPEC §5.7). A compile's report is never lost to a later compile: a dev
+   * Everything reported since the server started, in order
+   * (`./diagnostic-channel`): the errors and warnings of every compile of
+   * every environment (source `bundler`, read when each compile ends), and
+   * Rsbuild's logger (source `rsbuild`). A compile's report is never lost to a later compile: a dev
    * server compiles again on its own, and a plugin that reports a problem
    * once (Start's import protection, `log: 'once'`) does not repeat it. For
    * the reports since a point, mark it (`const since =
@@ -232,7 +228,9 @@ export interface RsbuildDevServer {
 /**
  * Writes an app (`createApp`: it stands in for `options.dir`) and starts
  * an Rsbuild dev server on it, without listening on a port; resolves after the
- * first compile. `close()` stops the server and removes the directory.
+ * first compile. `close()` stops the server and removes the directory. The
+ * server runs under `NODE_ENV=development`, as `rsbuild dev` does; `stop()`
+ * puts back what it found.
  */
 export function createRsbuildDevServer(
   options: RsbuildDevServerOptions,
@@ -246,13 +244,12 @@ async function openServer(
   app?: App,
 ): Promise<RsbuildDevServer> {
   const channel = openDiagnosticChannel()
+  const nodeEnv = setNodeEnv('development')
   try {
-    // (not while a build of the process runs under another value)
-    return await runAsDevCommand(() =>
-      channel.run(() => startServer(options, channel, app)),
-    )
+    return await startServer(options, channel, nodeEnv, app)
   } catch (error) {
     channel.close()
+    setNodeEnv(nodeEnv)
     throw error
   }
 }
@@ -260,6 +257,7 @@ async function openServer(
 async function startServer(
   options: RsbuildDevServerOptions,
   channel: DiagnosticChannel,
+  nodeEnv: string | undefined,
   reused?: App,
 ): Promise<RsbuildDevServer> {
   const {
@@ -276,7 +274,6 @@ async function startServer(
       prefix: options.prefix ?? '.rsbuild-dev-server-',
     }))
   const root = app.root
-  channel.claim(root)
   try {
     await predateAppFiles(root)
   } catch (error) {
@@ -288,7 +285,6 @@ async function startServer(
   const rebuiltBy: Record<string, Array<string>> = {}
   const errors: Array<string> = []
   const warnings: Array<string> = []
-  /** Every channel the server's work may report on (see the module comment). */
   const diagnostics = channel.diagnostics
   const compiles = trackCompiles()
 
@@ -359,7 +355,6 @@ async function startServer(
         for (const environmentCompiler of 'compilers' in compiler
           ? compiler.compilers
           : [compiler]) {
-          channel.scopeRspack(environmentCompiler)
           const name = 'rsbuild-dev-server-harness:settle'
           // Before the plugins' own `watchRun` taps: what they write then is
           // read by the next compile, not this one
@@ -572,21 +567,21 @@ async function startServer(
           await http?.close()
         } finally {
           channel.close()
+          setNodeEnv(nodeEnv)
         }
       }
     })()
     return stopped
   }
   let closed: Promise<void> | undefined
-  // (in the channel: what the close prints is the server's)
   const close = () => {
-    closed ??= channel.run(async () => {
+    closed ??= (async () => {
       try {
         await stop()
       } finally {
         await app.dispose()
       }
-    })
+    })()
     return closed
   }
 
@@ -681,7 +676,7 @@ async function startServer(
     }
   }
 
-  return scopeMethods(channel.run, {
+  return {
     root,
     rsbuild,
     url,
@@ -731,7 +726,7 @@ async function startServer(
       return openServer(options, app)
     },
     close,
-  })
+  }
 }
 
 export interface CompileTracker {

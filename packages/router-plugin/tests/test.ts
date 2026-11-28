@@ -12,6 +12,11 @@ import type { WebpackHmrPage, WebpackHmrPageOptions } from './webpack-hmr-page'
 export interface At {
   parent?: string
   signal?: AbortSignal
+  /**
+   * Reads what the process prints while the page is open (Vitest's spies on
+   * the console and the streams): serial files only.
+   */
+  printed?: boolean
 }
 
 export const test = base.extend<{

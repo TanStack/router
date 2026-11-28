@@ -8,10 +8,8 @@
  */
 import path from 'node:path'
 import mdx from '@mdx-js/rollup'
-import {
-  captureConsole,
-  findDiagnostics,
-} from '@tanstack/compiler-test-utils/diagnostics'
+import { findDiagnostics } from '@tanstack/compiler-test-utils/diagnostics'
+import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { startDevServer } from '../../dev-server'
 import {
@@ -1236,7 +1234,7 @@ export const read = () => widget()
     ).toBe(true)
     // (described inside: a mock is a thenable that resolves to itself, never
     // awaited)
-    const { result: read, diagnostics } = await captureConsole(() =>
+    const { result: read, diagnostics } = await captureDiagnostics(() =>
       describeValue(module.read(), 'MARK_'),
     )
     const logged = warningsAndErrors(diagnostics)

@@ -7,7 +7,7 @@
  * (J6.7), `excludeFiles` skips the file rule and the marker, a dependency's own
  * files stay out of it, and other plugins' virtual assets load untouched.
  */
-import { captureConsole } from '@tanstack/compiler-test-utils/diagnostics'
+import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
 import { rejection, violationRecorder } from '../../importProtection/start-apps'
@@ -169,7 +169,7 @@ describe('rsbuild', () => {
         files: app(entry, files),
         start: { importProtection: recorder.importProtection },
       })
-      const { result } = await captureConsole(() =>
+      const { result } = await captureDiagnostics(() =>
         clientResult(server, readTexts),
       )
       // (the reader read something: a value, a URL's content)

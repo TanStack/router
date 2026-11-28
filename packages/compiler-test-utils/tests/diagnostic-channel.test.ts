@@ -2,59 +2,21 @@
  * Controls of the one diagnostic channel (diagnostic-channel.ts; SPEC §5.7,
  * G5): it merges every channel a compiler or a tool may report on
  * (console, the process streams, Vite's logger, a bundler compilation), in
- * order and scoped, and "nothing reported" reads them all: a warning on any
- * one channel fails it, while info output does not.
+ * order, and "nothing reported" reads them all: a warning on any one
+ * channel fails it, while info output does not.
  */
-import { AsyncLocalStorage } from 'node:async_hooks'
-import { setFlagsFromString } from 'node:v8'
-import { runInNewContext } from 'node:vm'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import {
   captureDiagnostics,
+  capturePrinted,
   expectNoProblems,
   openDiagnosticChannel,
   problems,
 } from '../src/diagnostic-channel'
-import { withBuildEnvironment } from '../src/build-harness'
-import {
-  captureConsole,
-  expectDiagnostic,
-  findDiagnostics,
-} from '../src/diagnostics'
-import type {
-  ChannelDiagnostic,
-  DiagnosticChannel,
-} from '../src/diagnostic-channel'
-
-/**
- * A closed channel, and what a bundler's native callback keeps of it: the
- * async context the callback was created in, for as long as it stays alive
- * itself. `work` is what a listener of the channel closed over.
- */
-function closedChannel() {
-  const work = { name: 'the work of the build' }
-  const channel = openDiagnosticChannel()
-  channel.onDiagnostic(() => {
-    expect(work.name).toBeDefined()
-  })
-  const snapshot = channel.run(() => AsyncLocalStorage.snapshot())
-  channel.close()
-  return { work: new WeakRef(work), keptContext: snapshot }
-}
+import { expectDiagnostic, findDiagnostics } from '../src/diagnostics'
+import type { DiagnosticChannel } from '../src/diagnostic-channel'
 
 describe('diagnostic channel', () => {
-  test('a closed channel keeps nothing alive through an async context of its scope that outlives it', async () => {
-    const { work, keptContext } = closedChannel()
-    setFlagsFromString('--expose-gc')
-    const gc = runInNewContext('gc') as () => void
-    for (let round = 0; round < 3; round++) {
-      await new Promise((resolve) => setImmediate(resolve))
-      gc()
-    }
-    expect(work.deref()).toBeUndefined()
-    keptContext(() => {})
-  })
-
   test('merges console, process streams, Vite logger and compilation reports in order, with their source', async () => {
     const { diagnostics } = await captureDiagnostics((channel) => {
       console.warn('console warning in src/a.ts')
@@ -98,55 +60,32 @@ describe('diagnostic channel', () => {
     expectDiagnostic(diagnostics, { severity: 'error', file: 'src/c.ts' })
   })
 
-  test('scope() and since() give what a step reported; close() stops recording', async () => {
+  test('since() gives what a step reported; a stopped capture puts the console and streams back', () => {
+    const original = { warn: console.warn, stderr: process.stderr.write }
     const channel = openDiagnosticChannel()
-    try {
-      channel.run(() => console.warn('before'))
-      const mark = channel.mark()
-      const { result, diagnostics } = await channel.scope(async () => {
-        await Promise.resolve()
-        console.warn('during')
-        return 'result'
-      })
-      expect(result).toBe('result')
-      expect(diagnostics.map((diagnostic) => diagnostic.text)).toEqual([
-        'during',
-      ])
-      expect(channel.since(mark).map((diagnostic) => diagnostic.text)).toEqual([
-        'during',
-      ])
-    } finally {
-      channel.close()
-    }
-    const before = channel.diagnostics.length
-    // Closed: the console is back, nothing more is recorded
-    const { diagnostics } = await captureConsole(() => {
-      console.warn('after close')
-    })
-    expect(diagnostics).toHaveLength(1)
-    expect(channel.diagnostics).toHaveLength(before)
-  })
-
-  test('nests with captureConsole in any order, and restores the console and streams', async () => {
-    const original = {
-      warn: console.warn,
-      stderr: process.stderr.write,
-    }
-    const outer = openDiagnosticChannel()
-    const inner = await outer.run(() =>
-      captureConsole(() => {
-        console.warn('both')
-      }),
-    )
-    outer.close()
+    const stop = capturePrinted(channel)
+    console.warn('before')
+    const mark = channel.mark()
+    console.warn('during')
+    stop()
     expect(console.warn).toBe(original.warn)
     expect(process.stderr.write).toBe(original.stderr)
-    expect(inner.diagnostics.map((diagnostic) => diagnostic.text)).toEqual([
-      'both',
-    ])
-    expect(outer.diagnostics.map((diagnostic) => diagnostic.text)).toEqual([
-      'both',
-    ])
+    expect(channel.since(mark).map(({ text }) => text)).toEqual(['during'])
+  })
+
+  test('a capture inside another passes its output on; a test’s own spy keeps its calls', async () => {
+    const warn = vi.spyOn(console, 'warn')
+    const outer = openDiagnosticChannel()
+    const stop = capturePrinted(outer)
+    const inner = await captureDiagnostics(() => {
+      console.warn('both')
+    })
+    stop()
+    expect(console.warn).toBe(warn)
+    expect(inner.diagnostics.map(({ text }) => text)).toEqual(['both'])
+    expect(outer.diagnostics.map(({ text }) => text)).toEqual(['both'])
+    expect(warn).toHaveBeenCalledWith('both')
+    warn.mockRestore()
   })
 
   // "Nothing reported" reads every channel. A check that read only
@@ -349,109 +288,4 @@ describe('tool logger', () => {
       ],
     )
   })
-})
-
-// Output printed outside any async scope while two channels are open goes
-// to both, marked `shared`: a check that a compiler reported something does
-// not pass on another work's output.
-test('output of unknown owner meets no expectation it names only relatively', async () => {
-  let print!: () => void
-  const printed = new Promise<void>((resolve) => {
-    print = resolve
-  }).then(
-    () =>
-      new Promise<void>((resolve) =>
-        // (a timer of no channel's scope, as a bundler's native callback)
-        setTimeout(() => {
-          console.warn('[plugin] src/routes/index.tsx:3:1 could not split')
-          resolve()
-        }),
-      ),
-  )
-  const a = openDiagnosticChannel()
-  const b = openDiagnosticChannel()
-  a.claim('/tmp/apps/a')
-  b.claim('/tmp/apps/b')
-  try {
-    await Promise.all([
-      a.run(async () => {
-        print()
-        await printed
-      }),
-      b.run(() => printed),
-    ])
-  } finally {
-    a.close()
-    b.close()
-  }
-  const expected = {
-    severity: 'warning' as const,
-    file: 'src/routes/index.tsx',
-    position: { line: 3, column: 1 },
-  }
-  expect(b.diagnostics.map(({ shared }) => shared)).toEqual([true])
-  expect(() =>
-    expectDiagnostic(b.diagnostics, { ...expected, root: '/tmp/apps/b' }),
-  ).toThrow(/unknown owner/)
-  expect(() => expectNoProblems(b.diagnostics)).toThrow(/unknown owner/)
-})
-
-// Overlapping async work must keep each capture's output, including streams.
-test('concurrent captures do not receive each other’s output', async () => {
-  let release!: () => void
-  const ready = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  const [first, second] = await Promise.all([
-    captureDiagnostics(async () => {
-      await ready
-      console.warn('first console')
-      process.stderr.write('first stream\n')
-    }),
-    captureDiagnostics(async () => {
-      console.warn('second console')
-      release()
-      await ready
-      process.stderr.write('second stream\n')
-    }),
-  ])
-  expect(first.diagnostics.map(({ text }) => text)).toEqual([
-    'first console',
-    'first stream',
-  ])
-  expect(second.diagnostics.map(({ text }) => text)).toEqual([
-    'second console',
-    'second stream',
-  ])
-})
-
-test('overlapping build-environment captures keep only their own console output', async () => {
-  const first: Array<ChannelDiagnostic> = []
-  const second: Array<ChannelDiagnostic> = []
-  let release!: () => void
-  const ready = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  const nodeEnv = process.env.NODE_ENV ?? null
-  await Promise.all([
-    withBuildEnvironment(nodeEnv, first, async () => {
-      await ready
-      console.warn('first build')
-      process.stderr.write('first build stream\n')
-    }),
-    withBuildEnvironment(nodeEnv, second, async () => {
-      console.warn('second build')
-      process.stderr.write('second build stream\n')
-      release()
-      await ready
-    }),
-  ])
-  expect(first.map(({ text }) => text)).toEqual([
-    'first build',
-    'first build stream',
-  ])
-  expect(second.map(({ text }) => text)).toEqual([
-    'second build',
-    'second build stream',
-  ])
 })

@@ -21,7 +21,6 @@
  * server (its logger or the bundler's compilation, and what the process
  * printed while doing this app's work) and the page's console.
  */
-import { AsyncLocalStorage } from 'node:async_hooks'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { pluginBabel } from '@rsbuild/plugin-babel'
@@ -36,7 +35,10 @@ import solid from 'vite-plugin-solid'
 import { expect } from 'vitest'
 import { openPage } from '@tanstack/compiler-test-utils/browser'
 import { createDevServer } from '@tanstack/compiler-test-utils/dev-server'
-import { openDiagnosticChannel } from '@tanstack/compiler-test-utils/diagnostic-channel'
+import {
+  capturePrinted,
+  openDiagnosticChannel,
+} from '@tanstack/compiler-test-utils/diagnostic-channel'
 import {
   diagnosticsOf,
   findDiagnostics,
@@ -249,11 +251,9 @@ export interface RouteHmrPage {
   /**
    * Warnings reported so far through the real channels, as diagnostics (read
    * them with `findDiagnostics` / `expectDiagnostic`): every channel of the
-   * dev server (`appWarnings`: its logger or the bundler's compilation, and
-   * what the process printed while doing this app's work: concurrent pages
-   * share the process, and the async context of the app's dev server tells
-   * their output apart, whatever the warning's wording or path form), and
-   * what the page logged as a warning (e.g. a warning the compiler put into
+   * dev server (`appWarnings`: its logger or the bundler's compilation, and,
+   * opened with `At.printed`, what the process printed meanwhile), and what
+   * the page logged as a warning (e.g. a warning the compiler put into
    * the served module).
    */
   warnings: () => Array<Diagnostic>
@@ -275,64 +275,10 @@ export interface RouteHmrPage {
 }
 
 /**
- * The async context of each app's dev server: everything a dev server does
- * (its watcher, its HTTP requests, its compiles) runs in the context it was
- * created in, so what the process prints meanwhile is that app's.
- */
-const appScope = new AsyncLocalStorage<string>()
-let apps = 0
-
-/** The apps whose output `processOutput` is reading. */
-const openApps = new Set<string>()
-
-/**
- * What the process printed (console, stdout/stderr) while doing the work of
- * app `id` (`appScope`), from now on until the test ends. Pages of
- * concurrent tests share the process's console; the context tells their
- * output apart, so a warning counts whatever path form (absolute or
- * project-relative) and wording it has. Output outside any app's context
- * counts when it names the app's root (`root()`, once known), or, whatever
- * path form it has, when it was printed while no other app was open.
- * `close()` stops reading.
- */
-function processOutput(id: string, root: () => string | undefined) {
-  const channel = openDiagnosticChannel()
-  const scoped: Array<ChannelDiagnostic> = []
-  const unscoped: Array<{ diagnostic: ChannelDiagnostic; alone: boolean }> = []
-  openApps.add(id)
-  channel.onDiagnostic((diagnostic) => {
-    const store = appScope.getStore()
-    if (store === id) {
-      scoped.push(diagnostic)
-    } else if (store === undefined) {
-      unscoped.push({ diagnostic, alone: openApps.size === 1 })
-    }
-  })
-  const close = () => {
-    openApps.delete(id)
-    channel.close()
-  }
-  const read = () => {
-    const appRoot = root()
-    return [
-      ...scoped,
-      ...unscoped
-        .filter(
-          ({ diagnostic, alone }) =>
-            alone ||
-            (appRoot !== undefined && diagnostic.text.includes(appRoot)),
-        )
-        .map(({ diagnostic }) => diagnostic),
-    ]
-  }
-  return { read, close }
-}
-
-/**
  * The warnings of an app on every channel of its dev server: the
  * bundler's and the dev server's own (`server`, from the server's own
- * logger and compilations), and what the process printed doing the app's
- * work (`printed`, see `processOutput`).
+ * logger and compilations), and what the process printed while the page
+ * was open (`printed`, serial files only: `At.printed`).
  */
 function appWarnings(
   server: Array<ChannelDiagnostic>,
@@ -405,14 +351,10 @@ export const Route = createRootRoute({})
 `,
     ...options.files,
   }
-  // What the process prints doing this app's work (the compiler may warn
-  // there, e.g. about a route it leaves unsplit): the dev server is created
-  // in the app's async context, so its watcher, requests and compiles run
-  // there
-  const id = `route-hmr-page-${++apps}`
-  let appRoot: string | undefined
-  const output = processOutput(id, () => appRoot)
-  const printed = output.read
+  // What the process prints meanwhile (the compiler may warn there, e.g.
+  // about a route it leaves unsplit): Vitest's spies, serial files only
+  const printed = openDiagnosticChannel()
+  const stopPrinted = at.printed ? capturePrinted(printed) : () => {}
   let serving: AppServer | undefined
   let opened: BrowserPage | undefined
   const close = async () => {
@@ -420,16 +362,14 @@ export const Route = createRootRoute({})
       await opened?.close()
       await serving?.close()
     } finally {
-      output.close()
+      stopPrinted()
+      printed.close()
     }
   }
   try {
-    serving = await appScope.run(id, () =>
-      bundler === 'vite'
-        ? viteServer(at, target, files, options)
-        : rsbuildServer(at, target, files, options),
-    )
-    appRoot = serving.root
+    serving = await (bundler === 'vite'
+      ? viteServer(at, target, files, options)
+      : rsbuildServer(at, target, files, options))
     at.signal?.throwIfAborted()
     opened = await openPage(serving.url)
     at.signal?.throwIfAborted()
@@ -536,7 +476,10 @@ export const Route = createRootRoute({})
         .filter((diagnostic) => diagnostic.severity === 'error')
         .map((diagnostic) => diagnostic.text),
     warnings: () => [
-      ...diagnosticsOf(appWarnings(server.diagnostics(), printed()), 'warning'),
+      ...diagnosticsOf(
+        appWarnings(server.diagnostics(), printed.diagnostics),
+        'warning',
+      ),
       ...diagnosticsOf(
         page.console
           .filter((message) => message.startsWith('warning: '))

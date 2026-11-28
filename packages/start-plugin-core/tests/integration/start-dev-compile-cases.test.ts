@@ -13,7 +13,7 @@ import { performance } from 'node:perf_hooks'
 import { createServer, isRunnableDevEnvironment } from 'vite'
 import { describe, expect, test, vi } from 'vitest'
 import { createAppDirectory } from '@tanstack/compiler-test-utils/app-directory'
-import { runAsDevCommand } from '@tanstack/compiler-test-utils/dev-command'
+import { setNodeEnv } from '@tanstack/compiler-test-utils/build-harness'
 import { closeViteServer } from '@tanstack/compiler-test-utils/dev-server'
 import { linkStartRuntime } from '../build-harness'
 import {
@@ -117,33 +117,32 @@ describe('Vite dev server', () => {
         await writeFile(path.join(root, file), content)
       }
       await linkStartRuntime(root)
-      server = await runAsDevCommand(async () =>
-        createServer({
-          root,
-          configFile: false,
-          logLevel: 'silent',
-          cacheDir: path.join(root, '.vite'),
-          appType: 'custom',
-          // One address, as the harness's other servers: 127.0.0.1, because of
-          // Node's address-family selection
-          server: { host: '127.0.0.1', hmr: false, ws: false, watch: null },
-          plugins: [
-            {
-              name: 'record-activity',
-              enforce: 'pre',
-              resolveId: active,
-              load(id) {
-                if (id === fnFile) {
-                  fnLoading()
-                }
-                return active()
-              },
-              transform: active,
+      setNodeEnv('development')
+      server = await createServer({
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        cacheDir: path.join(root, '.vite'),
+        appType: 'custom',
+        // One address, as the harness's other servers: 127.0.0.1, because of
+        // Node's address-family selection
+        server: { host: '127.0.0.1', hmr: false, ws: false, watch: null },
+        plugins: [
+          {
+            name: 'record-activity',
+            enforce: 'pre',
+            resolveId: active,
+            load(id) {
+              if (id === fnFile) {
+                fnLoading()
+              }
+              return active()
             },
-            startPlugin(root, {}),
-          ],
-        }),
-      )
+            transform: active,
+          },
+          startPlugin(root, {}),
+        ],
+      })
       // A server that is not listening yet has not started its dependency
       // optimizer (Vite starts it in `listen()`)
       const transformed =
@@ -235,17 +234,16 @@ export const fn = createServerFn().handler(() => 'MARK_HANDLER')`,
    * SSR as the server fn provider.
    */
   function startServerFnDevServer(root: string) {
-    return runAsDevCommand(async () =>
-      createServer({
-        root,
-        configFile: false,
-        logLevel: 'silent',
-        cacheDir: path.join(root, '.vite'),
-        appType: 'custom',
-        server: { middlewareMode: true, hmr: false, ws: false, watch: null },
-        plugins: [startPlugin(root, {})],
-      }),
-    )
+    setNodeEnv('development')
+    return createServer({
+      root,
+      configFile: false,
+      logLevel: 'silent',
+      cacheDir: path.join(root, '.vite'),
+      appType: 'custom',
+      server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+      plugins: [startPlugin(root, {})],
+    })
   }
 
   /**

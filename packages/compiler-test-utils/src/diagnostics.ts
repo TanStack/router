@@ -16,15 +16,13 @@
  *   or an array.
  * - `captureThrow(run)`: the diagnostics of what `run` throws or rejects
  *   with; fails when it completes.
- * - `captureConsole(run)`: what `run` logs through `console`, by severity.
  * - `findDiagnostics(diagnostics, expectation)` and
  *   `expectDiagnostic(diagnostics, expectation)`: the diagnostics meeting
  *   an expectation; the latter fails unless one (or exactly `times`) does.
  *   An absence is `expectNoDiagnostic`, which reads every channel a
  *   build's result or error carries (`everyChannelOf`).
  *   Unless an expectation asks for `info`, only a `warning` or an `error`
- *   meets it (SPEC G5, §5.7). A diagnostic of unknown owner (`shared`)
- *   meets one only when it names the expected file by its absolute path.
+ *   meets it (SPEC G5, §5.7).
  * - `mentionsFile(text, file, { root })`: the text holds the file's absolute
  *   path, or its project-relative path as a whole path.
  * - `diagnosticPosition(source, needle)`: the 1-based line and column of
@@ -34,7 +32,6 @@ import path from 'node:path'
 import { realpathSync } from 'node:fs'
 import { inspect, stripVTControlCharacters } from 'node:util'
 import { expect } from 'vitest'
-import { listen } from './console-hook'
 
 export type Severity = 'error' | 'warning' | 'info'
 
@@ -78,13 +75,6 @@ export interface Diagnostic {
     /** Its file is a webpack or Rspack request (`loader!./src/a.ts`). */
     request?: true
   }>
-  /**
-   * Printed outside any async scope (a bundler's native callback) by work
-   * the harness could not tell apart: every open capture received it, so it
-   * may be another concurrent test's (`./console-hook`). It meets an
-   * expectation only when it names the file by its absolute path.
-   */
-  shared?: true
 }
 
 export interface DiagnosticExpectation {
@@ -349,66 +339,8 @@ export async function captureThrow(
   )
 }
 
-/**
- * Runs `run` and collects what it logs through `console` (silenced), as
- * diagnostics (`error`; `warn` is `warning`; `log`/`info`/`debug` are
- * `info`). The console is restored afterwards, also when `run` throws.
- * Captures may overlap and nest with every other capture of the harness
- * (the shared hook of `./console-hook`): each gets its own async work,
- * including nested captures. The console is restored when the last one ends.
- *
- * This reads the console only. A check that a compiler reports something,
- * or that nothing is reported, reads every channel instead
- * (`captureDiagnostics` of `./diagnostic-channel`, SPEC §5.7).
- */
-export async function captureConsole<T>(
-  run: () => T | Promise<T>,
-): Promise<{ result: T; diagnostics: Array<Diagnostic> }> {
-  const { printedDiagnostic } = await import('./diagnostic-channel')
-  const diagnostics: Array<Diagnostic> = []
-  const stop = listen({
-    console: true,
-    streams: false,
-    receive: (entry) => {
-      const { source: _source, ...diagnostic } = printedDiagnostic(entry)
-      diagnostics.push(diagnostic)
-    },
-  })
-  try {
-    return { result: await stop.run(run), diagnostics }
-  } finally {
-    stop()
-  }
-}
-
-/**
- * Why `diagnostic` does not meet `expected` (empty when it does): its
- * severity, file and position, and, for output of unknown owner (`shared`),
- * that it names the file by its absolute path.
- */
-export function mismatches(
-  diagnostic: Diagnostic,
-  expected: DiagnosticExpectation,
-): Array<string> {
-  const reasons = contentMismatches(diagnostic, expected)
-  if (
-    diagnostic.shared &&
-    (expected.file === undefined ||
-      !fileMentions(diagnostic.text, expected.file, expected).mentions.some(
-        ({ absolute }) => absolute,
-      ))
-  ) {
-    // Every open capture received it: a relative path or no path at all
-    // may be another work's (`./console-hook`)
-    reasons.push(
-      'printed outside any scope by work of unknown owner, and does not name the file by its absolute path',
-    )
-  }
-  return reasons
-}
-
 /** Why `diagnostic`'s severity, file or position do not meet `expected`. */
-function contentMismatches(
+export function mismatches(
   diagnostic: Diagnostic,
   expected: DiagnosticExpectation,
 ): Array<string> {
@@ -595,9 +527,7 @@ export function expectDiagnostic(
 
 /**
  * Asserts that no diagnostic of `captured` meets `expected` (the "is not
- * reported" check), and fails with the ones that do. Output of unknown owner
- * (`shared`) counts however it names the file: it may be this work's. A
- * build's result or error is read on every channel (`everyChannelOf`).
+ * reported" check), and fails with the ones that do. A build's result or error is read on every channel (`everyChannelOf`).
  */
 export function expectNoDiagnostic(
   captured: unknown,
@@ -605,14 +535,14 @@ export function expectNoDiagnostic(
   message = 'expected no diagnostic',
 ) {
   const matching = everyChannelOf(captured).filter(
-    (diagnostic) => contentMismatches(diagnostic, expected).length === 0,
+    (diagnostic) => mismatches(diagnostic, expected).length === 0,
   )
   if (matching.length > 0) {
     expect.fail(
       `${message} meeting ${inspect(expected, { depth: 2 })}, ${matching.length} do:\n${matching
         .map(
           (diagnostic) =>
-            `[${diagnostic.severity}${diagnostic.shared ? ', printed outside any scope by work of unknown owner' : ''}]\n${indent(diagnostic.text)}`,
+            `[${diagnostic.severity}]\n${indent(diagnostic.text)}`,
         )
         .join('\n')}`,
     )

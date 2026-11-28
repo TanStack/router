@@ -6,10 +6,8 @@
  * compiler only reads the imports of and one whose Start code it rewrites (a
  * server fn).
  */
-import {
-  captureConsole,
-  expectNoDiagnostic,
-} from '@tanstack/compiler-test-utils/diagnostics'
+import { expectNoDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
+import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { describe, expect, test } from 'vitest'
 import { violationRecorder } from '../../importProtection/start-apps'
 import {
@@ -20,7 +18,8 @@ import {
 } from './client-pages'
 import { importersIn } from './hosts'
 
-const compileTimeout = 60_000
+const timeout = 60_000
+const compileTimeout = timeout
 
 const serverFn = (
   name: string,
@@ -68,43 +67,51 @@ const expected = {
 }
 
 describe('vite dev', () => {
-  test('an import read only as the JSX factory is reported when the JSX transform keeps it', async () => {
-    const recorder = violationRecorder({ mockAccess: 'off' })
-    const server = await startDevServer({
-      browser: true,
-      start: { importProtection: recorder.importProtection },
-      files: app,
-    })
-    const { result } = await runViteClient(
-      server,
-      '/src/router.ts',
-      'return globalThis.factoryLoaded ?? null',
-    )
-    await server.idle()
-    expect({
-      factoryLoaded: result,
-      reported: importersIn({ root: server.root, ...recorder }, 'client'),
-    }).toEqual(expected)
-  })
+  test(
+    'an import read only as the JSX factory is reported when the JSX transform keeps it',
+    async () => {
+      const recorder = violationRecorder({ mockAccess: 'off' })
+      const server = await startDevServer({
+        browser: true,
+        start: { importProtection: recorder.importProtection },
+        files: app,
+      })
+      const { result } = await runViteClient(
+        server,
+        '/src/router.ts',
+        'return globalThis.factoryLoaded ?? null',
+      )
+      await server.idle()
+      expect({
+        factoryLoaded: result,
+        reported: importersIn({ root: server.root, ...recorder }, 'client'),
+      }).toEqual(expected)
+    },
+    timeout,
+  )
 })
 
 describe('rsbuild dev', () => {
-  test('an import read only as the JSX factory is reported when the JSX transform keeps it', async () => {
-    const recorder = violationRecorder({ mockAccess: 'off' })
-    const server = await startRsbuildStartDevServer({
-      compileTimeout,
-      browser: true,
-      hmr: false,
-      files: app,
-      start: { importProtection: recorder.importProtection },
-    })
-    expectNoDiagnostic(server.diagnostics, { severity: 'error' })
-    const { result } = await captureConsole(() =>
-      runInClient(server, 'return globalThis.factoryLoaded ?? null'),
-    )
-    expect({
-      factoryLoaded: (result as { result: unknown }).result,
-      reported: importersIn({ root: server.root, ...recorder }, 'client'),
-    }).toEqual(expected)
-  })
+  test(
+    'an import read only as the JSX factory is reported when the JSX transform keeps it',
+    async () => {
+      const recorder = violationRecorder({ mockAccess: 'off' })
+      const server = await startRsbuildStartDevServer({
+        compileTimeout,
+        browser: true,
+        hmr: false,
+        files: app,
+        start: { importProtection: recorder.importProtection },
+      })
+      expectNoDiagnostic(server.diagnostics, { severity: 'error' })
+      const { result } = await captureDiagnostics(() =>
+        runInClient(server, 'return globalThis.factoryLoaded ?? null'),
+      )
+      expect({
+        factoryLoaded: (result as { result: unknown }).result,
+        reported: importersIn({ root: server.root, ...recorder }, 'client'),
+      }).toEqual(expected)
+    },
+    timeout,
+  )
 })

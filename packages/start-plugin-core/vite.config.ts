@@ -192,7 +192,7 @@ const config = defineConfig({
         // Slow tier too (`test:integration`): `concurrentTests`, the tests of
         // a file at once, at most 4. `NODE_ENV` is `vite build`'s value
         // (`production`) for the whole run; a build holds its own mode's
-        // value while it runs (`node-env`), and an SSR run passes its build's
+        // value while it runs (`setNodeEnv`), and an SSR run passes its build's
         // mode to its process.
         ...integrationProject,
         test: {

@@ -7,7 +7,7 @@
  * (the page loads the split chunk too: a dev server compiles it when
  * requested).
  */
-import { captureConsole } from '@tanstack/compiler-test-utils/diagnostics'
+import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { describe, expect, test } from 'vitest'
 import { describeValuePrelude } from '../../importProtection/mock-helpers'
 import { violationRecorder } from '../../importProtection/start-apps'
@@ -57,7 +57,7 @@ async function devRun(
     files: partialPruneApp,
     start,
   })
-  const { result: run } = await captureConsole(() =>
+  const { result: run } = await captureDiagnostics(() =>
     runInClient(server, script).catch((error: unknown) => ({
       error: String(error),
     })),

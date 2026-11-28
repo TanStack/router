@@ -15,7 +15,7 @@
  * Vite and Rsbuild dev servers with Start's whole plugin; the same edits
  * seen by a browser page are in edits-page.test.ts.
  */
-import { captureConsole } from '@tanstack/compiler-test-utils/diagnostics'
+import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { describe, expect, test } from 'vitest'
 import {
   describeValue,
@@ -240,7 +240,7 @@ describe('vite dev', () => {
           '/src/router.ts',
           observeScript,
         )
-        const { result: serverValues } = await captureConsole(async () => {
+        const { result: serverValues } = await captureDiagnostics(async () => {
           const ssr = (await server.import(
             '/src/router.ts',
             'ssr',

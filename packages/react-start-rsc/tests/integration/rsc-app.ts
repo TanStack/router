@@ -31,7 +31,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import react from '@vitejs/plugin-react'
 import rsc from '@vitejs/plugin-rsc'
 import { pluginReact } from '@rsbuild/plugin-react'
-import { holdNodeEnv } from '@tanstack/compiler-test-utils/node-env'
 import { createDevServer } from '@tanstack/compiler-test-utils/dev-server'
 import {
   createRsbuildDevServer,
@@ -40,6 +39,7 @@ import {
 import {
   createApp,
   pluginNames,
+  setNodeEnv,
   stripAnsi,
   withBuildEnvironment,
 } from '@tanstack/compiler-test-utils/build-harness'
@@ -289,18 +289,16 @@ export async function openRscPreviewServer(
     throw built
   }
   // (`vite preview` runs under it, for as long as the server serves)
-  const { result: server, release: releaseNodeEnv } = await holdNodeEnv(
-    'production',
-    () =>
-      preview({
-        ...config(),
-        // Vite's default port: the server binds the next free port itself
-        // (`port: 0` makes Vite 8 probe a port and bind it after, which
-        // another process can take meanwhile).
-        preview: { host: '127.0.0.1' },
-      }),
-  ).catch(async (error: unknown) => {
+  const nodeEnv = setNodeEnv('production')
+  const server = await preview({
+    ...config(),
+    // Vite's default port: the server binds the next free port itself
+    // (`port: 0` makes Vite 8 probe a port and bind it after, which
+    // another process can take meanwhile).
+    preview: { host: '127.0.0.1' },
+  }).catch(async (error: unknown) => {
     // (a plugin's preview hook threw: the app goes as the server would)
+    setNodeEnv(nodeEnv)
     await app.dispose()
     throw error
   })
@@ -308,7 +306,7 @@ export async function openRscPreviewServer(
     try {
       await server.close()
     } finally {
-      releaseNodeEnv()
+      setNodeEnv(nodeEnv)
       await app.dispose()
     }
   }
@@ -539,17 +537,18 @@ export async function openRscRsbuildPreviewServer(
       )
     })
     options.signal?.throwIfAborted()
-    const {
-      result: { server, urls },
-      release: releaseNodeEnv,
-    } = await holdNodeEnv('production', async () =>
-      (await rsbuild()).preview({ getPortSilently: true }),
-    )
+    const nodeEnv = setNodeEnv('production')
+    const { server, urls } = await rsbuild()
+      .then((built) => built.preview({ getPortSilently: true }))
+      .catch((error: unknown) => {
+        setNodeEnv(nodeEnv)
+        throw error
+      })
     const close = async () => {
       try {
         await server.close()
       } finally {
-        releaseNodeEnv()
+        setNodeEnv(nodeEnv)
         await app.dispose()
       }
     }

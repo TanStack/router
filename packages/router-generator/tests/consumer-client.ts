@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createLogger, createServer } from 'vite'
 import { linkDirectory } from '@tanstack/compiler-test-utils/app-directory'
-import { runAsDevCommand } from '@tanstack/compiler-test-utils/dev-command'
+import { setNodeEnv } from '@tanstack/compiler-test-utils/build-harness'
 import { forgetApp, inputsOf } from './consumer-inputs'
 import type { Page } from '@tanstack/compiler-test-utils/test'
 import type { PluginOption, ViteDevServer } from 'vite'
@@ -72,32 +72,31 @@ export async function createClientServer(dir: string, framework: string) {
   if (framework === 'solid') {
     plugins.push((await import('vite-plugin-solid')).default())
   }
-  const server = await runAsDevCommand(async () =>
-    createServer({
-      root,
-      cacheDir: path.join(root, '.vite'),
-      configFile: false,
-      envDir: false,
-      appType: 'custom',
-      plugins,
-      customLogger: createLogger('silent'),
-      // (the apps are outside the root, in their own directories)
-      server: {
-        host: '127.0.0.1',
-        port: 0,
-        watch: null,
-        fs: { strict: false },
-      },
-      optimizeDeps: {
-        entries: [],
-        include: [
-          `@tanstack/${framework}-router`,
-          '@tanstack/compiler-test-utils/outcome',
-          ...prebundled[framework]!,
-        ],
-      },
-    }),
-  )
+  setNodeEnv('development')
+  const server = await createServer({
+    root,
+    cacheDir: path.join(root, '.vite'),
+    configFile: false,
+    envDir: false,
+    appType: 'custom',
+    plugins,
+    customLogger: createLogger('silent'),
+    // (the apps are outside the root, in their own directories)
+    server: {
+      host: '127.0.0.1',
+      port: 0,
+      watch: null,
+      fs: { strict: false },
+    },
+    optimizeDeps: {
+      entries: [],
+      include: [
+        `@tanstack/${framework}-router`,
+        '@tanstack/compiler-test-utils/outcome',
+        ...prebundled[framework]!,
+      ],
+    },
+  })
   await server.listen()
   return server
 }

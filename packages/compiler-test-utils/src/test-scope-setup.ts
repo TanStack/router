@@ -4,12 +4,10 @@
  * (`isolate: false`), so every file gets both:
  *
  * - the process environment (and working directory) is the one the file
- *   started with again once
- *   the file's tests ended: tools change it as they run (`vite build` sets
- *   `NODE_ENV=production` when it is unset, and a later dev server of the
- *   same process would then serve production code without React Refresh's
- *   page preamble), so with modules kept across files a file would see what
- *   an earlier file's tools left there;
+ *   started with again once the file's tests ended: tools change it as they
+ *   run (a dev server sets `NODE_ENV=development`, as `vite dev` does), so
+ *   with modules kept across files a file would see what an earlier file's
+ *   tools left there;
  * - the run pages of `./browser`, which the file's tests shared, are closed
  *   once its tests ended, after the file's own `afterAll` hooks (they ran
  *   first: hooks after the tests run in reverse order, and this file
@@ -24,7 +22,6 @@
  */
 import { afterAll, beforeAll } from 'vitest'
 import { closeRunPages } from './browser'
-import { setCommandNodeEnv } from './node-env'
 
 /** What the live compilers of this process count of stale plans and paths. */
 async function staleCounts(): Promise<
@@ -68,7 +65,6 @@ beforeAll(async () => {
 })
 
 const environment = { ...process.env }
-const cwd = process.cwd()
 afterAll(async () => {
   try {
     await closeRunPages()
@@ -88,15 +84,11 @@ afterAll(async () => {
       )
     }
   } finally {
-    process.chdir(cwd)
-    const { NODE_ENV: nodeEnv, ...rest } = environment
     for (const name of Object.keys(process.env)) {
-      if (!(name in environment) && name !== 'NODE_ENV') {
+      if (!(name in environment)) {
         delete process.env[name]
       }
     }
-    Object.assign(process.env, rest)
-    // (its owner's: a hold still running keeps it until it ends)
-    setCommandNodeEnv(nodeEnv)
+    Object.assign(process.env, environment)
   }
 })

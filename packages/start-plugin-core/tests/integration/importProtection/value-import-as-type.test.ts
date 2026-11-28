@@ -12,10 +12,8 @@
  * never loads the denied file either way. Client environment, mock mode, Vite and Rsbuild,
  * builds and dev servers.
  */
-import {
-  captureConsole,
-  expectNoDiagnostic,
-} from '@tanstack/compiler-test-utils/diagnostics'
+import { expectNoDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
+import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
 import {
@@ -269,7 +267,7 @@ async function rsbuildDev(
     start: { importProtection: recorder.importProtection },
   })
   expectNoDiagnostic(server.diagnostics, { severity: 'error' })
-  const { result } = await captureConsole(() =>
+  const { result } = await captureDiagnostics(() =>
     runInClient(server, 'return globalThis.typesLoaded ?? null'),
   )
   return {

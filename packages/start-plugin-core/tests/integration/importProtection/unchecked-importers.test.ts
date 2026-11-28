@@ -17,11 +17,11 @@
  * importer's plain import gets the real module. Client environment, mock
  * mode; builds and dev servers (Vite, Vite's bundled dev, Rsbuild).
  */
-import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import {
-  captureConsole,
-  mentionsFile,
-} from '@tanstack/compiler-test-utils/diagnostics'
+  captureDiagnostics,
+  problems,
+} from '@tanstack/compiler-test-utils/diagnostic-channel'
+import { mentionsFile } from '@tanstack/compiler-test-utils/diagnostics'
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
 import {
@@ -247,7 +247,9 @@ async function rsbuildDev(files: Record<string, string>): Promise<Outcome> {
     files,
     start: { importProtection: recorder.importProtection },
   })
-  const { result } = await captureConsole(() => runInClient(server, readScript))
+  const { result } = await captureDiagnostics(() =>
+    runInClient(server, readScript),
+  )
   return outcome((result as { result: Read }).result, {
     root: server.root,
     ...recorder,

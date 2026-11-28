@@ -12,7 +12,7 @@
  */
 import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
-import { captureConsole } from '@tanstack/compiler-test-utils/diagnostics'
+import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from '../../file-end'
 import { buildStartShared } from '../../build-harness'
@@ -428,7 +428,7 @@ describe('rsbuild dev', () => {
         start: { importProtection: recorder.importProtection },
       }),
     )
-    await captureConsole(() =>
+    await captureDiagnostics(() =>
       clientResult(server, readFormTexts({ count: forms.length })),
     )
     served = {
@@ -441,7 +441,7 @@ describe('rsbuild dev', () => {
     '%s is mocked and reported',
     async (name, entry, files, i) => {
       const { server, importers } = served
-      const { result } = await captureConsole(() =>
+      const { result } = await captureDiagnostics(() =>
         clientResult(server, readFormTexts({ index: i })),
       )
       // (the reader read something: a value, a URL's content)

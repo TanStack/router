@@ -1,42 +1,30 @@
 /**
- * One diagnostic channel (SPEC §5.7, G5):
- * everything a user would see reported while a piece of work runs, merged,
- * in order, whatever way a compiler or a tool reports it:
- * - `console.*` (`error`, `warn`; `log`, `info`, `debug` as `info`);
- * - direct writes to `process.stderr` (`warning`) and `process.stdout`
- *   (`info`);
+ * One diagnostic channel (SPEC §5.7, G5): everything a user would see
+ * reported while a piece of work runs, merged, in order:
  * - Vite's logger (`viteLogger()`: `warn`/`warnOnce` as `warning`, `error`
  *   with the error object it carries, `info` as `info`);
  * - a bundler compilation's errors and warnings (`reportCompilation()`:
  *   Rspack, webpack, Rsbuild), each recorded once, from the compilation;
  * - a tool's own logger (`reportLogged()`, e.g. Rsbuild's: source
  *   `rsbuild`), except what only prints a compilation report again;
- * - anything else a harness reads (`report()`), e.g. a page's console.
+ * - anything else a harness reads (`report()`), e.g. a page's console;
+ * - with `capturePrinted(channel)`, what the process prints meanwhile:
+ *   `console.*` (`error`, `warn`; `log`, `info`, `debug` as `info`) and
+ *   direct writes to `process.stderr` (`warning`) and `process.stdout`
+ *   (`info`), read through Vitest's spies and silenced. The spies are the
+ *   process's: only serial tests capture (a build runs one at a time; a
+ *   concurrent test's dev server reads its tool's logger only).
  *
  * SPEC §5.7 frees the channel: a compiler may warn through `console.warn`,
- * Vite's logger or the bundler's compilation. So an assertion that something
- * is reported reads every channel, and so does one that nothing is: "nothing
- * reported" is `expectNoProblems(channel.diagnostics)` (no `warning` and no
- * `error`; `info` is not a problem).
- *
- * Scoping: a channel records its `run()` work and async descendants until
- * `close()`, and what is printed outside any async scope (from a bundler's
- * native callbacks) when it is the channel's: it names an app root the
- * channel claimed (`claim()`), or no other work is open (`./console-hook`).
- * Output whose owner is unknown goes to every open channel, marked `shared`.
- * `mark()` / `since(mark)` slice what a step (an edit, a build) reported, and
- * `scope(run)` records exactly what `run` reported. Channels may overlap
- * (nested captures, or concurrent tests in one file): each receives what is
- * printed by their own work; concurrent scopes do not share output.
- *
- * Every entry is a `Diagnostic` of `./diagnostics` with its `source`, so the
- * content matchers (`expectDiagnostic`, `findDiagnostics`) read it as they
- * read any other diagnostic.
+ * Vite's logger or the bundler's compilation. So "nothing reported" is
+ * `expectNoProblems(channel.diagnostics)` (no `warning` and no `error`;
+ * `info` is not a problem). `mark()` / `since(mark)` slice what a step
+ * reported. Every entry is a `Diagnostic` of `./diagnostics` with its
+ * `source`, so the content matchers read it as any other diagnostic.
  */
 import { formatWithOptions, stripVTControlCharacters } from 'node:util'
-import { listen } from './console-hook'
+import { vi } from 'vitest'
 import { describeError, diagnosticsOf, everyChannelOf } from './diagnostics'
-import type { ConsoleMethod, PrintedEntry } from './console-hook'
 import type {
   BuildReports,
   Diagnostic,
@@ -44,7 +32,6 @@ import type {
   Severity,
 } from './diagnostics'
 import type { LogErrorOptions, Logger } from 'vite'
-import type { Rspack } from '@rsbuild/core'
 
 export type { DiagnosticSource } from './diagnostics'
 
@@ -58,10 +45,6 @@ export interface DiagnosticChannel {
   mark: () => number
   /** What was reported after `mark` (a value of `mark()`). */
   since: (mark: number) => Array<ChannelDiagnostic>
-  /** Runs `run`, and returns its result and what was reported meanwhile. */
-  scope: <T>(
-    run: () => T | Promise<T>,
-  ) => Promise<{ result: T; diagnostics: Array<ChannelDiagnostic> }>
   /**
    * A Vite `customLogger` feeding the channel (source `vite`). Vite's own
    * informational output (`info`) is recorded with severity `info`.
@@ -86,8 +69,7 @@ export interface DiagnosticChannel {
    * under `source`, unless it only prints again the latest compilation
    * report of a compiler this channel recorded (Rsbuild's "Build errors: …")
    * or is Rsbuild's status line of a failed compile ("build failed in
-   * 0.12s", while a compiler's latest compile failed). Each report is then recorded once, from the compilation;
-   * anything else the logger prints is recorded.
+   * 0.12s", while a compiler's latest compile failed).
    */
   reportLogged: (
     message: unknown,
@@ -99,26 +81,17 @@ export interface DiagnosticChannel {
   report: (value: unknown, severity: Severity, source: DiagnosticSource) => void
   /** Called with each diagnostic as it is recorded. */
   onDiagnostic: (listener: (diagnostic: ChannelDiagnostic) => void) => void
-  /** Runs work in this channel; descendants (watchers, requests) inherit it. */
-  run: <T>(run: () => T) => T
-  /**
-   * Claims an app root: what is printed outside any async scope (a
-   * bundler's native callbacks) and names it is this channel's.
-   */
-  claim: (root: string) => void
-  /** Restore this app’s scope at Rspack’s native-to-JS loader boundary. */
-  scopeRspack: (compiler: Rspack.Compiler) => void
   /** Stops recording (idempotent). */
   close: () => void
 }
 
-const consoleSeverities: Record<ConsoleMethod, Severity> = {
+const consoleSeverities = {
   error: 'error',
   warn: 'warning',
   log: 'info',
   info: 'info',
   debug: 'info',
-}
+} as const
 
 /** The text of `console.*` arguments, as the console would print them. */
 function consoleText(args: Array<unknown>) {
@@ -135,24 +108,81 @@ function consoleText(args: Array<unknown>) {
   )
 }
 
-/** A printed entry as a diagnostic. */
-export function printedDiagnostic(entry: PrintedEntry): ChannelDiagnostic {
-  const shared = entry.shared && { shared: entry.shared }
-  if (entry.kind === 'console') {
-    return {
-      severity: consoleSeverities[entry.method],
-      text: consoleText(entry.args),
-      raw: entry.args,
-      source: 'console',
-      ...shared,
+/**
+ * Records in `channel` what the process prints until the returned stop is
+ * called, silenced (see the module comment). A capture inside another
+ * passes what it records on to the enclosing one.
+ */
+export function capturePrinted(channel: DiagnosticChannel): () => void {
+  const consoleSpies = Object.entries(consoleSeverities).map(
+    ([method, severity]) =>
+      spyPrinting(console, method as keyof typeof consoleSeverities, (args) =>
+        channel.report(
+          { severity, text: consoleText(args), raw: args },
+          severity,
+          'console',
+        ),
+      ),
+  )
+  const streamSpies = (['stdout', 'stderr'] as const).map((stream) =>
+    spyPrinting(process[stream], 'write', ([chunk]) => {
+      const text =
+        typeof chunk === 'string'
+          ? chunk
+          : chunk instanceof Uint8Array
+            ? Buffer.from(chunk).toString('utf8')
+            : String(chunk)
+      const severity = stream === 'stderr' ? 'warning' : 'info'
+      channel.report(
+        {
+          severity,
+          text: stripVTControlCharacters(text).replace(/\r?\n$/, ''),
+          raw: text,
+        },
+        severity,
+        stream,
+      )
+    }),
+  )
+  return () => {
+    for (const stop of [...consoleSpies, ...streamSpies]) {
+      stop()
     }
   }
-  return {
-    severity: entry.stream === 'stderr' ? 'warning' : 'info',
-    text: stripVTControlCharacters(entry.text).replace(/\r?\n$/, ''),
-    raw: entry.text,
-    source: entry.stream,
-    ...shared,
+}
+
+/**
+ * Spies on `object[key]` with `record`: silenced (a write completes at
+ * once), or passed on to the implementation it replaces. The stop puts that
+ * implementation back, or restores the method when the spy is this one's.
+ */
+function spyPrinting<T extends object, TKey extends keyof T & string>(
+  object: T,
+  key: TKey,
+  record: (args: Array<unknown>) => void,
+): () => void {
+  const own = !vi.isMockFunction(object[key])
+  const spy = vi.spyOn(object, key as never) as unknown as ReturnType<
+    typeof vi.fn<(...args: Array<unknown>) => unknown>
+  >
+  const previous = spy.getMockImplementation()
+  spy.mockImplementation((...args) => {
+    record(args)
+    if (previous) {
+      return previous(...args)
+    }
+    const callback = args.at(-1)
+    if (key === 'write' && typeof callback === 'function') {
+      queueMicrotask(() => (callback as () => void)())
+    }
+    return key === 'write' ? true : undefined
+  })
+  return () => {
+    if (own) {
+      spy.mockRestore()
+    } else {
+      spy.mockImplementation(previous!)
+    }
   }
 }
 
@@ -190,7 +220,7 @@ function quotedOf(item: unknown) {
 const rsbuildFailedStatus =
   /^build failed in (?:\d+(?:\.\d+)?s|\d+m(?: \d+(?:\.\d+)?s)?)(?: \([^()\n]+\))?$/
 
-/** Opens a channel for run()/scope() work, recording until close(). */
+/** Opens a channel, recording until close(). */
 export function openDiagnosticChannel(): DiagnosticChannel {
   const diagnostics: Array<ChannelDiagnostic> = []
   const listeners: Array<(diagnostic: ChannelDiagnostic) => void> = []
@@ -204,11 +234,6 @@ export function openDiagnosticChannel(): DiagnosticChannel {
       listener(diagnostic)
     }
   }
-  const stop = listen({
-    console: true,
-    streams: true,
-    receive: (entry) => push(printedDiagnostic(entry)),
-  })
   /**
    * Each compiler's latest compilation report: its messages (`quotedOf`),
    * what a tool's summary of the compile repeats, and whether it failed
@@ -231,25 +256,10 @@ export function openDiagnosticChannel(): DiagnosticChannel {
     }
   }
 
-  const channel: DiagnosticChannel = {
+  return {
     diagnostics,
-    run: stop.run,
-    claim: stop.claim,
-    scopeRspack: (compiler) => {
-      const name = 'diagnostic-channel:loader-scope'
-      compiler.hooks.compilation.tap(name, (compilation) => {
-        compiler.webpack.NormalModule.getCompilationHooks(
-          compilation,
-        ).loader.tap(name, stop.enter)
-      })
-    },
     mark: () => diagnostics.length,
     since: (mark) => diagnostics.slice(mark),
-    scope: async (run) => {
-      const from = diagnostics.length
-      const result = await stop.run(run)
-      return { result, diagnostics: diagnostics.slice(from) }
-    },
     viteLogger: () => {
       const warned = new Set<string>()
       const logger: Logger = {
@@ -321,31 +331,32 @@ export function openDiagnosticChannel(): DiagnosticChannel {
     close: () => {
       if (!closed) {
         closed = true
-        stop()
         // A plugin holding the channel's logger may outlive the build (Vite 8
-        // keeps every plugin it was given): it keeps no listener's scope, nor
-        // the compilers it reported
+        // keeps every plugin it was given): it keeps no listener, nor the
+        // compilers it reported
         listeners.length = 0
         compiled.clear()
       }
     },
   }
-  return channel
 }
 
 /**
- * Runs `run` with a channel open and returns its result and everything
- * reported meanwhile. `channel` receives the channel first, e.g. to give a
+ * Runs `run` with a channel open and capturing what the process prints
+ * (`capturePrinted`; serial tests only), and returns its result and
+ * everything reported meanwhile. `run` receives the channel, e.g. to give a
  * dev server its Vite logger.
  */
 export async function captureDiagnostics<T>(
   run: (channel: DiagnosticChannel) => T | Promise<T>,
 ): Promise<{ result: T; diagnostics: Array<ChannelDiagnostic> }> {
   const channel = openDiagnosticChannel()
+  const stop = capturePrinted(channel)
   try {
-    const result = await channel.run(() => run(channel))
+    const result = await run(channel)
     return { result, diagnostics: [...channel.diagnostics] }
   } finally {
+    stop()
     channel.close()
   }
 }
@@ -375,7 +386,7 @@ export function expectNoProblems(
       `${message}: expected no warning or error on any channel, got ${found.length}:\n${found
         .map(
           (diagnostic) =>
-            `  [${diagnostic.source ?? 'unknown'} ${diagnostic.severity}${diagnostic.shared ? ', printed outside any scope by work of unknown owner' : ''}] ${diagnostic.text.replace(/\n/g, '\n    ')}`,
+            `  [${diagnostic.source ?? 'unknown'} ${diagnostic.severity}] ${diagnostic.text.replace(/\n/g, '\n    ')}`,
         )
         .join('\n')}`,
     )

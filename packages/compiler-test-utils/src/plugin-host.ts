@@ -32,13 +32,13 @@ import path from 'node:path'
 import { createBuilder, mergeConfig } from 'vite'
 import { runInPage } from './browser'
 import {
+  asBuildCommand,
   createApp,
   describeBuild,
   parsedModules,
   recordViteModules,
 } from './build-harness'
 import { createDevServer } from './dev-server'
-import { withNodeEnv } from './node-env'
 import { openDiagnosticChannel } from './diagnostic-channel'
 import { settleTimeoutIn } from './outcome'
 import type { PageRun } from './browser'
@@ -371,11 +371,11 @@ export async function createPluginHost(
       const outputs: Record<string, HostBuildEnvironment> = {}
       const clientModules = parsedModules()
       const channel = openDiagnosticChannel()
-      channel.claim(buildRoot)
-      // As `vite build` runs: under the production `NODE_ENV`, whatever the
-      // worker's (`./node-env`)
-      return withNodeEnv('production', () =>
-        channel.run(async (): Promise<HostBuild> => {
+      // As `vite build` runs: under the production `NODE_ENV`
+      return asBuildCommand(
+        'production',
+        channel,
+        async (): Promise<HostBuild> => {
           try {
             const builder = await createBuilder(
               mergeConfig(
@@ -450,7 +450,7 @@ export async function createPluginHost(
               })
             },
           }
-        }),
+        },
       )
     },
     close,

@@ -27,8 +27,7 @@ import { SourceMap as NodeSourceMap } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createAppDirectory } from './app-directory'
-import { openDiagnosticChannel } from './diagnostic-channel'
-import { withNodeEnv } from './node-env'
+import { capturePrinted, openDiagnosticChannel } from './diagnostic-channel'
 import { runDirectoryVariable } from './run-directory'
 import { SettleTimeout, settleTimeoutIn } from './outcome'
 import { runNodeProgram, runNodeStep } from './run-node'
@@ -417,7 +416,6 @@ export async function bundleApp(
 }
 
 interface BundlerConfig {
-  diagnosticChannel?: DiagnosticChannel
   root: string
   outDir: string
   entry: string
@@ -491,13 +489,7 @@ async function bundle(
   const output = await withBuildEnvironment(
     target.nodeEnv === undefined ? mode : target.nodeEnv,
     consoleMessages,
-    (channel) => {
-      channel.claim(root)
-      return builders[bundler](
-        { ...config, diagnosticChannel: channel },
-        warnings,
-      )
-    },
+    () => builders[bundler](config, warnings),
   )
   return describeBuild({
     bundler,
@@ -814,20 +806,16 @@ async function buildWithWebpackApi(
   const json = config.rebuildAfter
     ? await watchAndRebuild(
         bundler,
-        await createCompiler(
-          bundler,
-          {
-            ...options,
-            cache: bundler === 'rspack' ? true : { type: 'memory' },
-          },
-          config.diagnosticChannel,
-        ),
+        await createCompiler(bundler, {
+          ...options,
+          cache: bundler === 'rspack' ? true : { type: 'memory' },
+        }),
         config.root,
         config.rebuildAfter,
         config.rebuildTimeout,
         warnings,
       )
-    : await createCompiler(bundler, options, config.diagnosticChannel).then(
+    : await createCompiler(bundler, options).then(
         (compiler) =>
           new Promise<StatsJson>((resolve, reject) => {
             compiler.run((reported, result) => {
@@ -853,18 +841,15 @@ async function buildWithWebpackApi(
   return chunksOfStats(json, { entry: 'entry', extension: '.mjs' })
 }
 
-/** A webpack or Rspack compiler of `options`; Rspack's scoped to `channel`. */
+/** A webpack or Rspack compiler of `options`. */
 async function createCompiler(
   bundler: 'webpack' | 'rspack',
   options: Record<string, unknown>,
-  channel: DiagnosticChannel | undefined,
 ): Promise<WebpackCompiler> {
   if (bundler === 'rspack') {
-    const compiler = (await import('@rsbuild/core')).rspack(
+    return (await import('@rsbuild/core')).rspack(
       options as unknown as Rspack.Configuration,
-    )
-    channel?.scopeRspack(compiler)
-    return compiler as unknown as WebpackCompiler
+    ) as unknown as WebpackCompiler
   }
   return (await import('webpack')).default(
     options as never,
@@ -1921,33 +1906,35 @@ function swcOptions(development: boolean, lang: 'ts' | 'tsx' | 'jsx') {
 }
 
 /**
- * Runs a build the way a build command does (`NODE_ENV` set to the mode by
- * default, which decides e.g. the JSX runtime and the `development` export
- * condition; `null` unsets it; for the build alone: `./node-env`) and records in `messages` the warnings and
- * errors of the merged console/stream channel for this build’s async work,
- * with their severity; a `BuildError` it lets through keeps them
- * (`consoleMessages`). An error no one handles while the build runs fails the build: a
- * bundler that loses a plugin's error (e.g. a throw in a hook Rspack calls
- * without catching it) would otherwise never finish the build, and the test
- * would wait for its timeout.
+ * Sets the process's `NODE_ENV` (`null` or `undefined`: unset), as the
+ * command a test reproduces does, and returns what it was. One value per
+ * process at a time: serial tests only, an opener putting back what it
+ * found when it closes (TEST-TOOLS-DESIGN.md R8).
  */
-export function withBuildEnvironment<T>(
-  buildNodeEnv: string | null,
-  messages: Array<ChannelDiagnostic>,
-  run: (channel: DiagnosticChannel) => Promise<T>,
-): Promise<T> {
-  return withNodeEnv(buildNodeEnv, () => withBuildChannel(messages, run)).catch(
-    (error: unknown) => {
-      // What the build printed before it failed
-      if (error instanceof BuildError) {
-        error.consoleMessages.push(...messages)
-      }
-      throw error
-    },
-  )
+export function setNodeEnv(value: string | null | undefined) {
+  const found = process.env.NODE_ENV
+  if (value === null || value === undefined) {
+    delete process.env.NODE_ENV
+  } else {
+    process.env.NODE_ENV = value
+  }
+  return found
 }
 
-async function withBuildChannel<T>(
+/**
+ * Runs a build the way a build command does (`NODE_ENV` set to the mode by
+ * default, which decides e.g. the JSX runtime and the `development` export
+ * condition; `null` unsets it; put back when it ends) and records in
+ * `messages` the warnings and errors of its channel (`run` receives it),
+ * what it printed included (`capturePrinted`), with their severity; a `BuildError` it lets through keeps them
+ * (`consoleMessages`). An error no one handles while the build runs fails
+ * the build: a bundler that loses a plugin's error (e.g. a throw in a hook
+ * Rspack calls without catching it) would otherwise never finish the build,
+ * and the test would wait for its timeout. Builds touch the process's state:
+ * a test runs them one at a time (R9).
+ */
+export async function withBuildEnvironment<T>(
+  buildNodeEnv: string | null,
   messages: Array<ChannelDiagnostic>,
   run: (channel: DiagnosticChannel) => Promise<T>,
 ): Promise<T> {
@@ -1971,11 +1958,39 @@ async function withBuildChannel<T>(
   process.on('unhandledRejection', onUnhandled)
   process.on('uncaughtException', onUnhandled)
   try {
-    return await channel.run(() => Promise.race([run(channel), unhandled]))
+    return await asBuildCommand(buildNodeEnv, channel, () =>
+      Promise.race([run(channel), unhandled]),
+    )
+  } catch (error) {
+    // What the build printed before it failed
+    if (error instanceof BuildError) {
+      error.consoleMessages.push(...messages)
+    }
+    throw error
   } finally {
     process.off('unhandledRejection', onUnhandled)
     process.off('uncaughtException', onUnhandled)
     channel.close()
+  }
+}
+
+/**
+ * Runs `run` as a build command runs: under `NODE_ENV=nodeEnv` (`null`:
+ * unset; put back when it ends), what the process prints meanwhile recorded
+ * in `channel` (`capturePrinted`).
+ */
+export async function asBuildCommand<T>(
+  nodeEnv: string | null,
+  channel: DiagnosticChannel,
+  run: () => Promise<T>,
+): Promise<T> {
+  const found = setNodeEnv(nodeEnv)
+  const stop = capturePrinted(channel)
+  try {
+    return await run()
+  } finally {
+    stop()
+    setNodeEnv(found)
   }
 }
 

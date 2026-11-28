@@ -16,8 +16,10 @@ import { describe, expect, test } from 'vitest'
 import { viteVersions } from '@tanstack/compiler-vite-versions'
 import { servedDirectories } from '@tanstack/compiler-test-utils/app-directory'
 import { openPage } from '@tanstack/compiler-test-utils/browser'
-import { createApp } from '@tanstack/compiler-test-utils/build-harness'
-import { runAsDevCommand } from '@tanstack/compiler-test-utils/dev-command'
+import {
+  createApp,
+  setNodeEnv,
+} from '@tanstack/compiler-test-utils/build-harness'
 import { runNodeProgram } from '@tanstack/compiler-test-utils/run-node'
 import { tanstackRouter } from '../../src/vite'
 import { head, rootRoute, ssrRenderEntry } from '../build-harness'
@@ -190,40 +192,39 @@ export const Route = createFileRoute('/shared')({ component: Shared })
     const log = (level: string) => (message: unknown) => {
       logs.push(`${level}: ${String(message)}`)
     }
-    const server = await closeAtEnd(() =>
-      runAsDevCommand(async () =>
-        vite.createServer({
-          root: app.root,
-          configFile: false,
-          appType: 'spa',
-          clearScreen: false,
-          customLogger: {
-            info: log('info'),
-            warn: log('warn'),
-            warnOnce: log('warn'),
-            error: log('error'),
-            clearScreen() {},
-            hasErrorLogged: () => false,
-            hasWarned: false,
-          },
-          cacheDir: path.join(app.root, 'node_modules/.vite'),
-          esbuild: { jsx: 'automatic' },
-          optimizeDeps: {
-            include: [
-              'react',
-              'react/jsx-runtime',
-              'react/jsx-dev-runtime',
-              'react-dom/client',
-              '@tanstack/react-router',
-            ],
-          },
-          server: {
-            host: '127.0.0.1',
-            fs: { allow: await servedDirectories(app.root) },
-          },
-          plugins: [tanstackRouter(pluginOptions(app.root))],
-        }),
-      ),
+    setNodeEnv('development')
+    const server = await closeAtEnd(async () =>
+      vite.createServer({
+        root: app.root,
+        configFile: false,
+        appType: 'spa',
+        clearScreen: false,
+        customLogger: {
+          info: log('info'),
+          warn: log('warn'),
+          warnOnce: log('warn'),
+          error: log('error'),
+          clearScreen() {},
+          hasErrorLogged: () => false,
+          hasWarned: false,
+        },
+        cacheDir: path.join(app.root, 'node_modules/.vite'),
+        esbuild: { jsx: 'automatic' },
+        optimizeDeps: {
+          include: [
+            'react',
+            'react/jsx-runtime',
+            'react/jsx-dev-runtime',
+            'react-dom/client',
+            '@tanstack/react-router',
+          ],
+        },
+        server: {
+          host: '127.0.0.1',
+          fs: { allow: await servedDirectories(app.root) },
+        },
+        plugins: [tanstackRouter(pluginOptions(app.root))],
+      }),
     )
     await server.listen()
     const url = server.resolvedUrls?.local[0]

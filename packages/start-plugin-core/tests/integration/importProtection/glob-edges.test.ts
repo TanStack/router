@@ -10,7 +10,7 @@
  * bundled dev, Rsbuild); builds with the `error` behaviour (the default)
  * fail; `allowImport` gives the real module.
  */
-import { captureConsole } from '@tanstack/compiler-test-utils/diagnostics'
+import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../../build-harness'
 import { buildStart } from '../../build-start'
@@ -189,7 +189,9 @@ async function rsbuildDev(): Promise<Outcome> {
     files: rsbuildApp,
     start: { importProtection: recorder.importProtection },
   })
-  const { result } = await captureConsole(() => runInClient(server, readScript))
+  const { result } = await captureDiagnostics(() =>
+    runInClient(server, readScript),
+  )
   return outcome((result as { result: Read }).result, {
     root: server.root,
     ...recorder,

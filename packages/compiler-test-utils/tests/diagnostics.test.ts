@@ -1,13 +1,12 @@
 /**
  * Controls of the diagnostic collection (diagnostics.ts) on real channels:
- * thrown errors of real transforms, console output, aggregated build errors
+ * thrown errors of real transforms, aggregated build errors
  * and warnings, each read with the file and position it names.
  */
 import * as esbuild from 'esbuild'
 import { transformWithOxc } from 'vite'
 import { describe, expect, test } from 'vitest'
 import {
-  captureConsole,
   captureThrow,
   diagnosticsOf,
   expectDiagnostic,
@@ -59,54 +58,6 @@ describe('real channels', () => {
   test('captureThrow fails when the run completes', async () => {
     await expect(captureThrow(() => 'fine')).rejects.toThrow()
     await expect(captureThrow(() => Promise.resolve('fine'))).rejects.toThrow()
-  })
-
-  test('captureConsole reads console output by severity and restores the console', async () => {
-    const before = console.warn
-    const { result, diagnostics } = await captureConsole(() => {
-      console.warn('[plugin] could not split `loader` in src/routes/a.tsx')
-      console.error(new Error('broken'))
-      console.info('done')
-      return 'result'
-    })
-    expect(console.warn).toBe(before)
-    expect(result).toBe('result')
-    expect(diagnostics.map((diagnostic) => diagnostic.severity)).toEqual([
-      'warning',
-      'error',
-      'info',
-    ])
-    expectDiagnostic(diagnostics, {
-      severity: 'warning',
-      file: 'src/routes/a.tsx',
-      times: 1,
-    })
-  })
-
-  test('overlapping captureConsole calls keep their own output and restore the console', async () => {
-    const before = console.warn
-    let releaseFirst!: () => void
-    const first = captureConsole(async () => {
-      console.warn('first only')
-      await new Promise<void>((resolve) => {
-        releaseFirst = resolve
-      })
-      console.warn('after the second ended')
-    })
-    const second = await captureConsole(() => {
-      console.warn('second only')
-    })
-    expect(console.warn).not.toBe(before)
-    releaseFirst()
-    const { diagnostics } = await first
-    expect(console.warn).toBe(before)
-    expect(second.diagnostics.map((diagnostic) => diagnostic.text)).toEqual([
-      'second only',
-    ])
-    expect(diagnostics.map((diagnostic) => diagnostic.text)).toEqual([
-      'first only',
-      'after the second ended',
-    ])
   })
 
   test('an aggregated build error is one error; its warnings and a result’s messages are their own', () => {
@@ -560,18 +511,7 @@ describe('spellings', () => {
     expect(findDiagnostics(diagnostic!, at(2, 1))).toEqual([])
   })
 
-  test('output of unknown owner: a presence check needs its absolute path, an absence check sees it named any way', () => {
-    const shared = (text: string) => [
-      { severity: 'warning' as const, text, raw: text, shared: true as const },
-    ]
-    expect(findDiagnostics(shared('warning in src/a.ts:3:5'), a)).toEqual([])
-    expect(() =>
-      expectNoDiagnostic(shared('warning in src/a.ts:3:5'), a),
-    ).toThrow(/unknown owner/)
-    expect(() => expectNoDiagnostic(shared('warning'), {})).toThrow(
-      /unknown owner/,
-    )
-    expectDiagnostic(shared('warning in /app/src/a.ts:3:5'), a)
+  test('an absence check fails on a diagnostic naming the file, and passes on another file', () => {
     expectNoDiagnostic(warning('warning in src/b.ts:3:5'), a)
     expect(() => expectNoDiagnostic(warning('in src/a.ts'), a)).toThrow(
       /src\/a\.ts/,
@@ -656,39 +596,6 @@ describe('file and position', () => {
       findDiagnostics(warning('error in src/routes/[id]/page.tsx'), {
         file: 'routes/[slug]/page.tsx',
       }),
-    ).toEqual([])
-  })
-
-  test('output of unknown owner names its file only by its absolute path', () => {
-    const shared = (text: string) => [
-      { severity: 'warning' as const, text, raw: text, shared: true as const },
-    ]
-    const expected = {
-      file: 'src/routes/index.tsx',
-      root: '/tmp/apps/b',
-      position: { line: 3, column: 1 },
-    }
-    expect(
-      findDiagnostics(
-        shared('[plugin] src/routes/index.tsx:3:1 split'),
-        expected,
-      ),
-    ).toEqual([])
-    expect(() =>
-      expectDiagnostic(shared('[plugin] src/routes/index.tsx:3:1'), expected),
-    ).toThrow(/unknown owner/)
-    expect(
-      findDiagnostics(shared('[plugin] warned'), { severity: 'warning' }),
-    ).toEqual([])
-    expectDiagnostic(
-      shared('[plugin] /tmp/apps/b/src/routes/index.tsx:3:1 split'),
-      { ...expected, times: 1 },
-    )
-    expect(
-      findDiagnostics(
-        shared('[plugin] /tmp/apps/a/src/routes/index.tsx:3:1 split'),
-        expected,
-      ),
     ).toEqual([])
   })
 })

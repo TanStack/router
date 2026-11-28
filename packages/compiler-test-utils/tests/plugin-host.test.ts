@@ -7,12 +7,17 @@
  *   reached through different specifiers (relative, root-absolute, through a
  *   plugin's virtual module) is one instance;
  * - an edit settles and the next evaluation sees it;
- * - what a plugin reports on any channel is in `diagnostics`.
+ * - what a plugin reports through Vite is in `diagnostics`; what it prints,
+ *   in what the test captures (`captureDiagnostics`).
  * The plugins here stand for any public plugin: nothing in the host knows
  * them (no hook placement, id or query).
  */
 import { expect } from 'vitest'
-import { expectNoProblems, problems } from '../src/diagnostic-channel'
+import {
+  captureDiagnostics,
+  expectNoProblems,
+  problems,
+} from '../src/diagnostic-channel'
 import { expectDiagnostic } from '../src/diagnostics'
 import { test } from '../src/test'
 import type { Plugin } from 'vite'
@@ -94,21 +99,23 @@ test('an edit settles; the next evaluation runs the edited module', async ({
 })
 
 test.for(['console', 'context'] as const)(
-  'a plugin warning through %s is in the merged diagnostics',
+  'a plugin warning through %s is reported',
   async (warn, { pluginHost }) => {
     const app = await pluginHost(served(warn))
     const since = app.diagnostics.length
-    await app.importServer('/src/server.ts')
-    const reported = app.diagnostics.slice(since)
+    const { diagnostics: printed } = await captureDiagnostics(() =>
+      app.importServer('/src/server.ts'),
+    )
+    const reported = [...app.diagnostics.slice(since), ...printed]
     expectDiagnostic(problems(reported), {
       severity: 'warning',
       file: 'src/server.ts',
       root: app.root,
     })
     expect(() => expectNoProblems(reported)).toThrow()
-    // The dev server's text log reads the same channels
+    // The dev server's text log is Vite's logger
     expect(app.dev.logs.some((log) => log.includes('rewrote a marker'))).toBe(
-      true,
+      warn === 'context',
     )
   },
 )
@@ -117,33 +124,8 @@ test('nothing reported: a quiet plugin leaves no problem on any channel', async 
   pluginHost,
 }) => {
   const app = await pluginHost(served())
-  await app.importServer('/src/server.ts')
-  expectNoProblems(app.diagnostics)
-})
-
-test('two live apps keep console diagnostics scoped to their own work', async ({
-  pluginHost,
-}) => {
-  const [first, second] = await Promise.all([
-    pluginHost(served('console')),
-    pluginHost(served('console')),
-  ])
-  await Promise.all([
-    first.importServer('/src/server.ts'),
-    second.importServer('/src/server.ts'),
-  ])
-  for (const [app, other] of [
-    [first, second],
-    [second, first],
-  ]) {
-    expectDiagnostic(app!.diagnostics, {
-      severity: 'warning',
-      file: 'src/server.ts',
-      root: app!.root,
-      times: 1,
-    })
-    expect(
-      app!.diagnostics.some(({ text }) => text.includes(other!.root)),
-    ).toBe(false)
-  }
+  const { diagnostics: printed } = await captureDiagnostics(() =>
+    app.importServer('/src/server.ts'),
+  )
+  expectNoProblems([...app.diagnostics, ...printed])
 })

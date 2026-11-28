@@ -14,7 +14,7 @@ import {
   parseSync,
 } from 'vite'
 import { linkDirectory } from '@tanstack/compiler-test-utils/app-directory'
-import { runAsDevCommand } from '@tanstack/compiler-test-utils/dev-command'
+import { setNodeEnv } from '@tanstack/compiler-test-utils/build-harness'
 import { forgetApp, inputsOf, recordInputs } from './consumer-inputs'
 import type { PluginOption, ViteDevServer } from 'vite'
 import type {
@@ -175,24 +175,23 @@ export async function createHost(
   // app links)
   const root = await mkdtemp(path.join(dir, 'tsr-consumer-'))
   await linkDirectory(nodeModules, path.join(root, 'node_modules'))
-  const server = await runAsDevCommand(async () =>
-    createServer({
-      root,
-      configFile: false,
-      // (its own: Vite's default, the `node_modules/.vite` of a root without
-      // a package.json, is this package's)
-      cacheDir: path.join(root, '.vite'),
-      envDir: false,
-      appType: 'custom',
-      // (no row reads what Vite logs while it loads an app)
-      customLogger: createLogger('silent'),
-      clearScreen: false,
-      plugins,
-      server: { middlewareMode: true, hmr: false, watch: null, ws: false },
-      optimizeDeps: { noDiscovery: true, include: [] },
-      ssr: framework === 'solid' ? {} : { external: true },
-    }),
-  )
+  setNodeEnv('development')
+  const server = await createServer({
+    root,
+    configFile: false,
+    // (its own: Vite's default, the `node_modules/.vite` of a root without
+    // a package.json, is this package's)
+    cacheDir: path.join(root, '.vite'),
+    envDir: false,
+    appType: 'custom',
+    // (no row reads what Vite logs while it loads an app)
+    customLogger: createLogger('silent'),
+    clearScreen: false,
+    plugins,
+    server: { middlewareMode: true, hmr: false, watch: null, ws: false },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    ssr: framework === 'solid' ? {} : { external: true },
+  })
   return { server, loads }
 }
 
@@ -243,7 +242,7 @@ async function withModule<T>(
   }
   // (the process takes up the dev servers' environment again, as at their
   // start)
-  runAsDevCommand()
+  setNodeEnv('development')
   const environment = host.server.environments.ssr
   forgetApp(environment, root)
   const entry = path.join(path.dirname(file), `.consumer-${randomUUID()}.ts`)

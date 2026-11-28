@@ -760,8 +760,7 @@ async function buildAt(
     warnings.ssr.length = 0
     consoleMessages.length = 0
     target.violations.length = 0
-    // The build's own channel (`withBuildEnvironment`): its async scope
-    // and its app root (output a bundler prints from native callbacks)
+    // The build's own channel (`withBuildEnvironment`)
     let channel: Channel | undefined
     /** What the build described reported (a watch build: the rebuild's). */
     const described = () =>
@@ -769,7 +768,6 @@ async function buildAt(
     try {
       return await withBuildEnvironment(mode, consoleMessages, (scoped) => {
         channel = scoped
-        scoped.claim(app.root)
         return builders[bundler](target, warnings, scoped)
       })
     } catch (error) {
@@ -1570,7 +1568,6 @@ async function buildWithRsbuild(
         for (const child of 'compilers' in compiler
           ? compiler.compilers
           : [compiler]) {
-          channel.scopeRspack(child)
           // Each compile's report, once, before Rsbuild's logger prints its
           // summary of it (`reportLogged`)
           child.hooks.done.tap(
@@ -1682,14 +1679,7 @@ async function buildWithRsbuild(
       const close = (compiler: Rspack.Compiler | Rspack.MultiCompiler) =>
         new Promise<void>((resolve) => compiler.close(() => resolve()))
       let compiler = target.rsbuild?.compiler
-      if (compiler) {
-        // what the loaders print goes to this build's channel
-        for (const child of 'compilers' in compiler
-          ? compiler.compilers
-          : [compiler]) {
-          channel.scopeRspack(child)
-        }
-      } else {
+      if (!compiler) {
         const created = await rsbuild.createCompiler()
         compiler = created
         if (target.rsbuild) {

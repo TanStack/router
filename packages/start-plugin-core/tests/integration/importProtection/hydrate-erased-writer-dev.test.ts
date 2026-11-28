@@ -10,7 +10,7 @@
  * page renders the boundary (its chunk loads) and import protection in mock
  * mode reports no importer of the denied file.
  */
-import { captureConsole } from '@tanstack/compiler-test-utils/diagnostics'
+import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { describe, expect, test } from 'vitest'
 import { violationRecorder } from '../../importProtection/start-apps'
 import {
@@ -94,7 +94,7 @@ async function devRun(host: 'vite' | 'rsbuild', page: string) {
     files,
     start,
   })
-  const { result: run } = await captureConsole(() =>
+  const { result: run } = await captureDiagnostics(() =>
     runInClient(server, readChart),
   )
   return {

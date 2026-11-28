@@ -39,11 +39,13 @@ package. What the suite is and how to read it: [oracle/README.md](oracle/README.
   `errorsOutsideReloads`: a page's errors but for a document's after Vite announced its reload.
 - `./outcome` (`waitForOutcome`): wait for an edit's outcome within one bound. `SettleTimeout` is what every wait
   throws at its bound; build-error wrappers let it through (`settleTimeoutIn`).
-- `./diagnostic-channel`, `./diagnostics` (`expectDiagnostic`, `expectNoDiagnostic`, `expectNoProblems`): every
-  reporting channel merged; checks by severity, file and position. An absence check is `expectNoDiagnostic` (it also
-  sees output of unknown owner), not `findDiagnostics(...)` equal to `[]`.
-- `./node-env` (`withNodeEnv`, `holdNodeEnv`), `./dev-command` (`runAsDevCommand`): the one owner of the worker's
-  `NODE_ENV`; builds, dev-server starts and preview servers hold their value through it.
+- `./diagnostic-channel`, `./diagnostics` (`expectDiagnostic`, `expectNoDiagnostic`, `expectNoProblems`): a tool's
+  logger, its compilations and, in serial tests, what the process prints (`captureDiagnostics`: Vitest's spies)
+  merged; checks by severity, file and position. An absence check is `expectNoDiagnostic`, not `findDiagnostics(...)`
+  equal to `[]`.
+- `NODE_ENV`: one value per process. An opener sets what its command sets (`setNodeEnv` of `./build-harness`:
+  `development` for a dev server, the mode for a build) and puts back what it found when it closes; concurrent
+  projects set it in their config.
 - `./importers` (`loadMarker`, `loadedModulesExpression`, `expectNotLoaded`): load markers.
 - `./free-names`, `./known-globals`: a module's free names (Yuku), minus the environment's globals.
 - `./global-trap`: trap a page's dev-only globals (SPEC G7).
@@ -92,7 +94,7 @@ CI=1 NX_DAEMON=false pnpm nx run @tanstack/router-plugin:test:unit --outputStyle
   Vite 8 keeps the plugins of every finished build and closed server alive.
 - Those files share one heap, and it only grows: everything a Vite plugin reaches stays for the rest of the process, and
   native bundler callbacks keep the async contexts they were created in. So what a harness scope or plugin holds is
-  released when its work ends (a stopped sink, a closed channel, a finished test, a checked recording), however the
+  released when its work ends (a closed channel, a finished test, a checked recording), however the
   plugin itself lives on. To measure the slow tier's heap, give the worker the limit through `test.execArgv` in the
   config (Vitest's `--execArgv` flag did not reach the workers) and read `v8.getHeapStatistics().heap_size_limit` in
   the worker.
