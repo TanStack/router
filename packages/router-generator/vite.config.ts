@@ -22,10 +22,6 @@ const config = defineConfig({
     maxWorkers: 4,
     reporters: ['default', '@tanstack/compiler-test-utils/budget-reporter'],
     globalSetup: ['@tanstack/compiler-test-utils/run-directory'],
-    // Spies and env stubs a test made are undone before the next test
-    // (Vitest's own reset, also after a timeout)
-    restoreMocks: true,
-    unstubEnvs: true,
     setupFiles: [
       // Each file's environment back after it: its Vite servers run under
       // `NODE_ENV=development`, as `vite dev` does

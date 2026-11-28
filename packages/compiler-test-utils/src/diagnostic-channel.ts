@@ -172,9 +172,9 @@ type Mock = ReturnType<typeof vi.fn<Procedure>>
 
 /**
  * Puts the spies in place while a capture is open: at its start, and again
- * when Vitest restored them before a test (`restoreMocks`; the setup file
- * calls it in `beforeEach`). A spy the test made itself is kept: it records
- * the calls too.
+ * when Vitest restored them (`vi.restoreAllMocks` after each test in the
+ * setup file, `restoreMocks`). A spy the test made itself is kept: it
+ * records the calls too.
  */
 export function spyOnPrinting() {
   if (captures.size === 0) {

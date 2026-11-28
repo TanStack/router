@@ -90,10 +90,6 @@ const config = defineConfig({
     maxConcurrency: 1,
     reporters: ['default', '@tanstack/compiler-test-utils/budget-reporter'],
     globalSetup: ['@tanstack/compiler-test-utils/run-directory'],
-    // Spies and env stubs a test made are undone before the next test
-    // (Vitest's own reset, also after a timeout)
-    restoreMocks: true,
-    unstubEnvs: true,
     setupFiles: [
       '@tanstack/compiler-test-utils/test-scope-setup',
       '@tanstack/compiler-test-utils/pins-setup',
@@ -128,9 +124,7 @@ const config = defineConfig({
           sequence: { concurrent: true },
           maxConcurrency: 4,
           env: { NODE_ENV: 'development' },
-          // What its tests print, read for the file (`concurrent-setup`);
-          // no spy reset before each test, which would end that capture
-          restoreMocks: false,
+          // What its tests print, read for the file (`concurrent-setup`)
           setupFiles: ['@tanstack/compiler-test-utils/concurrent-setup'],
         },
       },

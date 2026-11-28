@@ -3,10 +3,13 @@
  * once per test file, also when the worker keeps its modules across files
  * (`isolate: false`), so every file gets both:
  *
- * - the spies of a capture a file hook opened (`capturePrinted`) are in
- *   place again before each test (`restoreMocks` restored them), and the
- *   working directory is the file's again after each test (a build that
- *   timed out in its app's directory leaves it there);
+ * - what a test stubbed and spied on ends with it (`vi.unstubAllEnvs`,
+ *   `vi.restoreAllMocks`; Vitest's own `unstubEnvs`/`restoreMocks` run only
+ *   before the next test, after the next file's `beforeAll`), but for the
+ *   spies of the captures still open (a file's dev server, a concurrent
+ *   file's capture), put back at once; and the working directory is the
+ *   file's again (a build that timed out in its app's directory leaves it
+ *   there);
  * - the process environment is the one the file started with again once
  *   the file's tests ended: tools change it as they run (a dev server sets
  *   `NODE_ENV=development`, as `vite dev` does), so with modules kept across
@@ -23,7 +26,7 @@
  *   keeps the compilers of earlier files alive (Vite 8 keeps every finished
  *   build's plugins): what the file found at its start is not its own.
  */
-import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest'
+import { afterAll, afterEach, beforeAll, vi } from 'vitest'
 import { closeRunPages } from './browser'
 import { spyOnPrinting } from './diagnostic-channel'
 
@@ -68,9 +71,13 @@ beforeAll(async () => {
   atStart = await staleCounts()
 })
 
-beforeEach(spyOnPrinting)
 const cwd = process.cwd()
-afterEach(() => process.chdir(cwd))
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.restoreAllMocks()
+  spyOnPrinting()
+  process.chdir(cwd)
+})
 
 const environment = { ...process.env }
 afterAll(async () => {

@@ -5,9 +5,9 @@
  * (`captureFilePrinted`), from before its own hooks to after their
  * teardowns (a setup file's `aroundAll` is the outermost), and fails when
  * anything printed is a problem (a warning or an error), quoting it. A test
- * asserting that something is printed belongs in a serial file. The project
- * runs with `restoreMocks` off: Vitest would restore the file's spies before
- * each test.
+ * asserting that something is printed belongs in a serial file. A project
+ * with `restoreMocks` turns it off: Vitest would restore the file's spies
+ * before each test.
  */
 import { aroundAll } from 'vitest'
 import { captureFilePrinted, expectNoProblems } from './diagnostic-channel'
