@@ -31,6 +31,7 @@ import { mkdir, readFile, readdir, rename, rm, utimes } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import path from 'node:path'
 import { createLogger, createRsbuild, mergeRsbuildConfig } from '@rsbuild/core'
+import { vi } from 'vitest'
 import { createApp, holdDevNodeEnv } from './build-harness'
 import {
   captureServerPrinted,
@@ -655,6 +656,8 @@ async function startServer(
     const accept = options.accept ?? (() => false)
     const timeout = options.timeout ?? compileTimeout
     const deadline = Date.now() + timeout
+    // (its own wait, as dev-server.ts's `until`: a settled state can hold
+    // for a moment only, which a check at each compile event sees)
     for (;;) {
       const reason = unsettled(accept)
       if (gaveUp) {
@@ -921,7 +924,6 @@ export function trackCompiles(): CompileTracker {
 
   /** See `CompileTracker.watching`. */
   const watching = async (root: string, timeout: number) => {
-    const deadline = Date.now() + timeout
     /** What every compiler's watcher knows, together. */
     const known = () => {
       const entries = new Set<string>()
@@ -942,30 +944,29 @@ export function trackCompiles(): CompileTracker {
       }
       return entries
     }
-    for (;;) {
-      // Against the union of the watchers: one compiler may watch for
-      // another (Rspack's RSC coordinator has the server compiler watch the
-      // client compiler's files and ignores everything in the client's own
-      // watcher).
-      const entries = known()
-      const ready =
-        entries !== undefined &&
-        compilers.every((compiler) => {
-          const last = dependencies.get(compiler)
-          return [...(last?.files ?? []), ...(last?.missing ?? [])]
-            .filter((file) => isAppFile(root, file))
-            .every((file) => entries.has(file))
-        })
-      if (ready) {
-        return
-      }
-      if (Date.now() > deadline) {
-        throw new SettleTimeout(
-          `Rsbuild's file watcher did not finish scanning the app within ${timeout} ms`,
-        )
-      }
-      await new Promise<void>((resolve) => setImmediate(resolve))
-    }
+    await vi.waitFor(
+      () => {
+        // Against the union of the watchers: one compiler may watch for
+        // another (Rspack's RSC coordinator has the server compiler watch
+        // the client compiler's files and ignores everything in the client's
+        // own watcher).
+        const entries = known()
+        const ready =
+          entries !== undefined &&
+          compilers.every((compiler) => {
+            const last = dependencies.get(compiler)
+            return [...(last?.files ?? []), ...(last?.missing ?? [])]
+              .filter((file) => isAppFile(root, file))
+              .every((file) => entries.has(file))
+          })
+        if (!ready) {
+          throw new SettleTimeout(
+            `Rsbuild's file watcher did not finish scanning the app within ${timeout} ms`,
+          )
+        }
+      },
+      { timeout, interval: 1 },
+    )
   }
 
   return {
