@@ -1,15 +1,8 @@
 /**
- * Assumption test (no tripwire: R136 superseded, "Assumption tests",
- * 2026-11-13). The assumption, of Vite's module graph, which Vite does not
- * document: a module its importer's import analysis created and nothing
- * requested has `isSelfAccepting` unset (it is set by the module's own
- * analysis), and an edit of such a module sends the page nothing (Vite
- * stops an update's propagation at a module it never analysed). The code
- * relying on it: the Vite hosts' hot update (router-utils `hosts/vite.ts`,
- * `liveModules`), which does not transform a route for derived modules that
- * were never loaded, in every environment (the SSR environment's graph
- * leaves the field unset as the client's does). Fails when Vite changes
- * either. No upstream issue (private behaviour).
+ * Assumption test of Vite's module graph (undocumented): a module only
+ * imported, never requested, has `isSelfAccepting` unset in every environment
+ * and its edit sends the page nothing. The Vite hosts' hot update
+ * (router-utils `hosts/vite.ts`, `liveModules`) relies on it.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -34,7 +27,6 @@ test('a module only imported, never requested, is not analysed and its edit send
   write('a.ts', `export const load = () => import('./lazy')\n`)
   write('lazy.ts', `export const lazy = 1\n`)
   write('control.ts', `export const control = 1\n`)
-  /** The payloads sent to the page, and the files whose hot update ran. */
   const sent: Array<HotPayload> = []
   const handled: Array<string> = []
   let notify = () => {}
@@ -81,9 +73,7 @@ test('a module only imported, never requested, is not analysed and its edit send
   const ssrLazy = await ssr.moduleGraph.getModuleByUrl('/lazy.ts')
   expect(ssrLazy).toBeDefined()
   expect(ssrLazy!.isSelfAccepting).toBeUndefined()
-  // an edit of the unanalysed module, then of an analysed one: the
-  // watcher reports them in order, so the second's payload comes after
-  // whatever the first sent
+  // (the watcher reports the edits in order: the control's payload comes last)
   const controlSent = new Promise<void>((resolve) => {
     notify = () => {
       if (handled.includes('control.ts')) {
@@ -99,7 +89,6 @@ test('a module only imported, never requested, is not analysed and its edit send
   expect(
     sent.filter((p) => p.type === 'update' || p.type === 'full-reload'),
   ).toHaveLength(1)
-  // once requested, the module is analysed
   await client.transformRequest('/lazy.ts')
   expect(typeof lazy!.isSelfAccepting).toBe('boolean')
   await ssr.transformRequest('/lazy.ts')

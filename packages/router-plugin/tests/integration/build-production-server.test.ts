@@ -1,15 +1,7 @@
 /**
- * A production server holds no route HMR runtime (SPEC G7), per framework:
- * Vite SSR builds of a split route, with the router packages bundled (the
- * harness's default for linked packages) and left for Node to load (an
- * app's installed dependencies, as Start's server leaves them; Solid's
- * router package only runs compiled with the app, so only router-core is
- * left). The server renders the split component; neither the modules Node
- * loads (a load hook registered before the app loads) nor the emitted
- * chunks hold a module of the runtime (`@tanstack/router-core/hmr`, the
- * framework's `/hmr`). The lazy wrapper's hot slot is no part of it: a
- * development block of the framework package, which only a build that
- * replaces `process.env.NODE_ENV` removes (build-production.test.ts).
+ * A production Vite SSR build of a split route loads and emits no route HMR
+ * runtime (SPEC G7), per framework, with the router packages bundled and left
+ * for Node to load.
  */
 import { describe, expect, test } from 'vitest'
 import { tanstackRouter } from '../../src/vite'
@@ -27,17 +19,14 @@ export const Route = createFileRoute('/')({
 })
 `
 
-/**
- * Names only the route HMR runtime reads (`router-core/src/hmr.ts`, the
- * framework's `src/hmr.ts`): properties and strings, which minifiers keep.
- */
+/** Names only the route HMR runtime reads (minifiers keep them). */
 const hmrMarkers =
   /__TSR_ROUTERS__|vite:afterUpdate|__tsrRouteHmr|MissingFactoryError|addStatusHandler/
 
-/** A module file of the route HMR runtime (`@tanstack/*-router/hmr`, `@tanstack/router-core/hmr`, Solid's `hmr-chunk-importer`). */
+/** A module file of the route HMR runtime. */
 const hmrModule = /\/dist\/(?:esm|cjs|source)\/hmr[.-][\w.-]*$/
 
-/** Records the URL of every module Node loads from now on, then loads the app and renders its route's component. */
+/** The modules Node loads for the app, and the rendered component. */
 const script = `const { registerHooks } = await import('node:module')
 const loaded = []
 registerHooks({

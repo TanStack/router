@@ -7,8 +7,7 @@ describe.each(['vite', 'rspack', 'webpack'] as const)(
   'a string export name of an extracted module on %s',
   (bundler) => {
     test.each([
-      // (webpack reads `export { K as "" } from` as `export *`: KNOWN-BUGS,
-      // "Upstream issues")
+      // (webpack reads `export { K as "" } from` as `export *`: upstream)
       ...(bundler === 'webpack' ? [] : ['']),
       'a.b',
       'a.css',
@@ -44,16 +43,12 @@ export const render = async () => {
 `,
         },
       })
-      try {
-        const { result } = await app.run(
-          'return [entry.value(), await entry.render()]',
-        )
-        expect(result).toEqual(['MARK_STRING_END', '<p>MARK_STRING_END</p>'])
-        // (`MARK_PAGE` is the component's own code: split)
-        expect(app.where('MARK_PAGE')).toBe('lazy')
-      } finally {
-        await app.dispose()
-      }
+      const { result } = await app.run(
+        'return [entry.value(), await entry.render()]',
+      )
+      expect(result).toEqual(['MARK_STRING_END', '<p>MARK_STRING_END</p>'])
+      // (`MARK_PAGE` is the component's own code: split)
+      expect(app.where('MARK_PAGE')).toBe('lazy')
     })
   },
 )

@@ -1,14 +1,7 @@
 /**
- * The emitted source maps of a split route name the route file once, as the
- * file it is (DECISIONS D3: a map's `sources` is the file's path without the
- * compiler's query): the chunk of the split component, the route module and
- * the module they share each name `routes/index.tsx`, never
- * `routes/index.tsx?tsr-split=…`, hold its text as written, and map a
- * position of the split component's code to its line in the route file. A
- * debugger then shows one file, a breakpoint set in it binds in the chunk's
- * code, and error trackers group by it. Production and (webpack family)
- * development builds, on every bundler the router plugin builds with. Maps
- * are read from the emitted `.map` files with a standard consumer.
+ * The emitted maps of a split route name the route file once, without the
+ * compiler's query (DECISIONS D3), hold its text as written and map the split
+ * component's code to its line, on every bundler.
  */
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -54,7 +47,6 @@ async function expectRouteFileNamedOnce(root: string, outDir: string) {
   const routeFile = path.join(root, 'routes/index.tsx')
   const maps = await emittedMaps(outDir)
   expectNamesFileOnce(maps, root, routeFile, route)
-  // a position of the split component's code maps to its line in the route file
   const page = maps.find(({ code }) => code.includes('MARK_PAGE '))
   expect(page, 'the chunk of the split component').toBeDefined()
   const original = originalPositionOf(
@@ -69,8 +61,6 @@ async function expectRouteFileNamedOnce(root: string, outDir: string) {
   )
 }
 
-// (Vite's dev server serves its own maps, which name the file:
-// dev-source-maps.test.ts; the webpack family also builds for development)
 const builds = [
   { bundler: 'vite', mode: 'production' },
   { bundler: 'rspack', mode: 'production' },
@@ -90,14 +80,11 @@ test.each(builds)(
       sourcemap: true,
       files,
     })
-    // (split: the component's chunk is one of the maps)
     expect(app.where('MARK_PAGE ')).toBe('lazy')
     await expectRouteFileNamedOnce(app.root, app.outDir)
   },
 )
 
-// An asset of the app named like a map is the app's (a game level, here):
-// the build keeps its bytes, and the maps still hold the route's text.
 test.each(['rspack', 'webpack'] as const)(
   'a %s development build with an asset named level.map keeps it, and names the route file once in every map',
   async (bundler) => {
@@ -129,11 +116,7 @@ test.each(['rspack', 'webpack'] as const)(
   },
 )
 
-// The app names the sources of its maps (`devtoolModuleFilenameTemplate`):
-// whatever the names, the sources naming the route file hold its text, and
-// the split component's code maps to its line there.
-
-/** A name per directory: route files in their own namespace, the other files by absolute path. */
+/** A `devtoolModuleFilenameTemplate` naming route files apart. */
 function routesApart(info: {
   resourcePath: string
   absoluteResourcePath: string
@@ -208,7 +191,6 @@ test.each(templateBuilds)(
   },
 )
 
-// After an edit in watch mode, the maps hold the route file as it is now.
 test.each(['rspack', 'webpack'] as const)(
   'a %s development watch build whose source names differ per directory holds the edited route text in every map',
   async (bundler) => {
@@ -232,10 +214,7 @@ test.each(['rspack', 'webpack'] as const)(
   },
 )
 
-/**
- * Builds the route with `vite` (the workspace's Vite 8 or an older major),
- * the router plugin and `output` options, unminified, with maps.
- */
+/** Builds the route with `vite` (any major), unminified, with maps. */
 async function viteBuild(
   vite: { build: (config: never) => Promise<unknown> },
   output: Record<string, unknown> = {},
@@ -285,8 +264,6 @@ test('a Vite 7 build names the route file once in every map', async () => {
   await expectRouteFileNamedOnce(root, outDir)
 })
 
-// The app's own `sourcemapPathTransform` still names the sources, once,
-// from the file's name.
 test('a Vite build with its own sourcemapPathTransform names the route file once, through it', async () => {
   const vite = await import('vite')
   const seen: Array<string> = []
@@ -298,11 +275,9 @@ test('a Vite build with its own sourcemapPathTransform names the route file once
   })
   const routeSources = seen.filter((s) => s.includes('routes/index.tsx'))
   expect(routeSources.length).toBeGreaterThan(0)
-  // (the app's transform sees the file's name, without the compiler's query)
   for (const source of routeSources) {
     expect(source).not.toContain('?')
   }
-  // a query the app adds is the app's: it stays
   const named = (await emittedMaps(outDir)).flatMap(({ map }) =>
     map.sources.filter((s) => s?.includes('routes/index.tsx')),
   )

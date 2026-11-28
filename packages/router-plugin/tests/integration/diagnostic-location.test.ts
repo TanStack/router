@@ -1,12 +1,7 @@
 /**
- * A router compile warning of a Vite build carries its position (the
- * plugin's warning location, SPEC G5). A router compile error or warning on
- * webpack, Rspack and Rsbuild names its position as the compilation's own
- * location (SPEC G5, §5.7): the bundlers
- * print the module and the location of a compilation error or warning from
- * its stats' `moduleName` and `loc` (webpack `WARNING in ./routes/index.tsx
- * 2:22`, Rsbuild `File: ./routes/index.tsx:2:22` in the terminal and the
- * overlay; `:1:1` without a `loc`). Columns are 1-based, as in the message.
+ * A router compile diagnostic carries its position (SPEC G5, §5.7): the Vite
+ * warning's location; on webpack, Rspack and Rsbuild the compilation's own
+ * `moduleName` and `loc` (1-based, as the bundlers print them).
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -26,7 +21,6 @@ import type { RsbuildPlugin } from '@rsbuild/core'
 
 const routers = { rspack: rspackRouter, webpack: webpackRouter } as const
 
-/** The apps live next to the other harness apps, where imports resolve. */
 const appsDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 interface Located {
@@ -43,7 +37,7 @@ interface StatsLike {
   }
 }
 
-/** A compilation's errors and warnings, as the bundler reads them to print them. */
+/** A compilation's errors and warnings, as the bundler prints them. */
 function readStats(stats: StatsLike | undefined, seen: Array<Located>) {
   const json = stats?.toJson({ all: false, errors: true, warnings: true })
   for (const severity of ['error', 'warning'] as const) {
@@ -110,8 +104,7 @@ export const Route = createFileRoute('/')({
 `
 const invalidGroupingsAt = at(invalidGroupings, "'all'")
 
-// A method option using its own `this` stays in the route module, with a
-// warning at the property (J2.9)
+// A method using its own `this` stays, with a warning at the property (J2.9)
 const thisMethod = `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/')({
   component() {

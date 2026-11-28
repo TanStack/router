@@ -1,16 +1,8 @@
 /**
- * Source maps in development (SPEC G6, dev as in build): a thrown error in
- * the route module, in what the loader and the split component share, and
- * in the split component, executed in a real browser page served by Vite's
- * dev server, by Rsbuild's and by webpack's, resolves through the maps the dev server
- * serves to the user's file and line, and the map holds the file as written
- * (what a debugger shows); on Vite, the module's map names the
- * route file itself as its source. The modules are those the throws run
- * in, named by the executed stack frames: their ids, how many there are and
- * which of them holds which code are free (SPEC §5.3). Maps are the ones the
- * page's modules point to (Vite's inline maps, Rsbuild's `sourceMappingURL`),
- * read with a standard consumer (`@tanstack/compiler-test-utils/source-maps`).
- * Source: #6667, #3828.
+ * Source maps in development (SPEC G6): a throw in the route module, in what
+ * the loader and the split component share and in the split component maps,
+ * through the maps the Vite, Rsbuild and webpack dev servers serve, to its
+ * line in the route file as written. Source: #6667, #3828.
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -41,15 +33,8 @@ import type { AnySourceMap } from '@tanstack/compiler-test-utils/source-maps'
 import type { BrowserPage } from '@tanstack/compiler-test-utils/browser'
 import type { PluginHost } from '@tanstack/compiler-test-utils/plugin-host'
 
-/** The apps live next to the other harness apps, where imports resolve. */
 const appsDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-/**
- * A route that throws from its loader (route module), from a function the
- * loader and the split component share, and from the split component, each
- * with its own marker string on the line of the throw. Only the split
- * component reads `page-label.ts`, which records when it loads.
- */
 const route = `${routeHead()}import { pageLabel } from '../page-label'
 function fail(): never {
   throw new Error('MARK_SHARED_THROW')
@@ -71,12 +56,7 @@ const markers = ['MARK_SHARED_THROW', 'MARK_PAGE_THROW ', 'MARK_LOADER_THROW']
 
 const pageLabel = `${loadMarker('page-label')}export const pageLabel = ''\n`
 
-/**
- * The page's code: runs each throw of the route (the loader's, the shared
- * function's through the loader, the split component's through React) and
- * returns each error's stack, by marker. `loadedWithRoute`: the modules
- * recorded as loaded once the route module evaluated.
- */
+/** Each throw's stack, by marker; the modules loaded with the route module. */
 const probe = `import { createElement } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
@@ -131,12 +111,7 @@ const frameLocations = (stack: string) =>
     )
     .filter((location) => /^https?:\/\//.test(location))
 
-/**
- * Asserts that the top frame of each throw's stack resolves, through the
- * map of the module it names (`maps`), to the route file at the line of the
- * throw, and that the map holds the route file. `mapUrl` gives what a
- * relative source of a module's map resolves against.
- */
+/** The top frame of each throw maps to its line in the route file. */
 function expectThrowsMapToRouteFile(
   stacks: Record<string, string | undefined>,
   maps: Map<string, AnySourceMap | undefined>,
@@ -169,7 +144,6 @@ describe('vite dev server', () => {
     origin: string
     loadedWithRoute: Array<string>
   }
-  // (what the tests read, taken once)
   let hosting: Promise<PluginHost> | undefined
   let paging: Promise<BrowserPage> | undefined
   afterAll(async () => {
@@ -231,35 +205,13 @@ describe('vite dev server', () => {
       '/probe.ts',
       'return { loadedWithRoute: module.loadedWithRoute, stacks: await module.throws() }',
     )
-    // The map of every module a frame names, as the dev server serves it
-    // (Vite inlines it)
-    const maps = new Map<string, AnySourceMap | undefined>()
+    const maps = await mapsOfFrames(stacks, host.dev.url!)
     const origin = new URL(host.dev.url!).origin
-    for (const location of new Set(
-      Object.values(stacks).flatMap((stack) => frameLocations(stack ?? '')),
-    )) {
-      const url = new URL(location)
-      if (url.origin !== origin) {
-        continue
-      }
-      const { body } = await host.dev.fetch(url.pathname + url.search)
-      maps.set(location, inlineSourceMap(body))
-    }
     throws = { stacks, maps, root: host.root, origin, loadedWithRoute }
   }, 60_000)
 
-  // The module each throw runs in maps it to its line in the route file,
-  // and names the route file as its source, as the browser resolves it
-  // against the module's URL: a debugger binds a breakpoint set in the
-  // route file by that URL.
-  // Bug: the module of the split component and the module of what the
-  // loader and the split component share name the route file with the code
-  // splitter's query (`index.tsx?tsr-split=component`,
-  // `index.tsx?tsr-shared=1`): the code splitter generates their maps with
-  // the module id as the source file name.
-  // Source: #6667; src/core/router-code-splitter-plugin.ts (`filename: id`).
-  // Impact: in Vite dev, a debugger sees the split component and the shared
-  // code as other files than the route file.
+  // main: the split and shared modules' maps name the route file with the
+  // splitter's query (#6667).
   const rows = [
     { name: 'the loader', marker: 'MARK_LOADER_THROW' },
     {
@@ -293,17 +245,6 @@ describe('vite dev server', () => {
 })
 
 describe('rsbuild dev server', () => {
-  // Bug: unplugin's Rspack transform loader drops the source map the
-  // router plugin's `transform` returns when no earlier loader passed one
-  // in, and the router plugin's loader is the first of a route file (same
-  // upstream cause as the Rspack and webpack pins of
-  // build-source-maps.test.ts). The modules compiled from the route file
-  // then map to the lines of the code splitter's output (here the throw of
-  // the shared function to line 2 instead of 3; re-verified 2026-10-21).
-  // Source: #6667, #3828; upstream (unplugin), not the router
-  // plugin.
-  // Impact: in Rsbuild dev, a thrown error in a split component, and a
-  // breakpoint in it, resolve to the generated split module's lines.
   test('the route module and every module derived from it map a throw to its line in the route file', async () => {
     const { tanstackRouter: tanstackRouterRspack } =
       await import('../../src/rspack')
@@ -360,7 +301,7 @@ describe('rsbuild dev server', () => {
   })
 })
 
-/** The map each module a frame of `stacks` names points to (`sourceMappingURL`), by the frame's location. */
+/** The map (`sourceMappingURL`) of each module a frame of `stacks` names. */
 async function mapsOfFrames(
   stacks: Record<string, string | undefined>,
   serverUrl: string,
@@ -408,8 +349,7 @@ void throws().then((stacks) => {
     const stacks = (await app.page.page.evaluate(
       () => (window as any).__throws,
     )) as Record<string, string | undefined>
-    // (webpack names a source `webpack://<namespace>/<path from the
-    // root>`: where a debugger finds it)
+    // (webpack names a source `webpack://<namespace>/<path>`)
     const maps = await mapsOfFrames(stacks, app.url)
     for (const [location, map] of maps) {
       const sources = (map as { sources?: Array<string | null> } | undefined)

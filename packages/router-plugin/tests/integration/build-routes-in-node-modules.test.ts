@@ -1,11 +1,7 @@
 /**
- * The router plugin does not compile files under `node_modules` (Vite's
- * transform filter and the webpack/Rspack loader rule leave them out), so a
- * route file there (a routes package resolved without following symlinks, a
- * `physical()` mount of an installed package) is not code-split: the build
- * warns once per such file, naming it, whatever name its module gives the
- * route constructor it imports, and the file is bundled as written.
- * A route file of the app's routes directory is split as before.
+ * A route file under `node_modules` (which the router plugin does not
+ * compile) is not split: the build warns once per such file, naming it, and
+ * bundles it as written. A route of the app's routes directory is split.
  */
 import { describe, expect, test } from 'vitest'
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'

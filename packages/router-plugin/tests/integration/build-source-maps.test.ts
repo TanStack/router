@@ -1,14 +1,7 @@
 /**
- * Source maps of real client builds point at the code the user wrote: an
- * error thrown inside a split route component maps, through the emitted
- * source map of the chunk it runs in, to the line (and, unminified, the
- * column) of the throw in the route file, also when another plugin
- * transformed the file before the router plugin (composed maps); so does a
- * throw in code the splitter leaves in the route module or moves into a
- * shared module. The map holds the route file as written (what a debugger
- * shows), in development builds too. Map layout, `names` and granularity
- * are free (SPEC G6, §5.14); how a map names the route file:
- * build-map-sources.test.ts.
+ * Source maps of client builds point at the route file as written: a throw in
+ * a split component, the route module or a shared module maps to its line
+ * (and, unminified, column), through composed maps too (SPEC G6, §5.14).
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -54,23 +47,13 @@ export async function mountError(component: any) {
 }
 `
 
-/**
- * Where the error of the route file's throw is created (its first
- * `new Error(`, which a stack frame points at), by its offset in the
- * route file as written: 1-based line and column, as `originalFrameOf`
- * reports them.
- */
+/** 1-based position of the first `new Error(` in `code`. */
 function thrownAt(code: string) {
   const { line, column } = positionAt(code, code.indexOf('new Error('))
   return { line, column: column + 1 }
 }
 
-/**
- * Asserts that the innermost frame of `stack` in a chunk of `app` maps to
- * the throw of `source` (`routes/index.tsx`): its line always, its column
- * unless the build minified (minifiers map the throw to different tokens of
- * the statement), and that the map holds `source` for the file.
- */
+/** The innermost frame maps to the throw in `source` (the column unless minified). */
 function expectFrameAtThrow(
   app: Parameters<typeof originalFrameOf>[0],
   stack: unknown,
@@ -95,12 +78,6 @@ const builds = [
   { name: 'unminified', minify: false },
 ]
 
-/**
- * Builds the route for the client with source maps, mounts its split
- * component, which throws, and maps the error's stack frame through the
- * emitted source map. `routerPlugins` puts other plugins around the router
- * plugin.
- */
 async function expectThrowMapsToRouteFile(
   bundler: Bundler,
   options: {
@@ -132,10 +109,6 @@ async function expectThrowMapsToRouteFile(
   expectFrameAtThrow(app, stack, route, options)
 }
 
-/**
- * Throws from code the splitter leaves in the route module, and from code
- * it moves into the module the route module and a chunk share.
- */
 const moduleThrows = [
   {
     name: 'the route module (an unsplit loader)',
@@ -169,11 +142,6 @@ export const Route = createFileRoute('/')({
   },
 ]
 
-/**
- * Builds `source` for the client (unminified, with source maps), calls its
- * loader, which throws `marker`, and maps the error's stack frame through
- * the emitted source map to the throw's line and column in the route file.
- */
 async function expectModuleThrowMapsToRouteFile(
   bundler: Bundler,
   source: string,
@@ -209,9 +177,7 @@ describe('vite', () => {
     (options) => expectThrowMapsToRouteFile('vite', options),
   )
 
-  // A plugin that transforms the route file before the router plugin (here
-  // Babel erasing TypeScript, with its own map): the maps compose, and the
-  // frame still resolves to the user's line and column.
+  // Babel erases TypeScript before the router plugin: the maps compose.
   test('a throw in a split component maps to its line in the route file through the map of a plugin before the router plugin (unminified)', async () => {
     const [{ default: babel }, { tanstackRouter }] = await Promise.all([
       import('@rolldown/plugin-babel'),
@@ -230,8 +196,6 @@ describe('vite', () => {
     })
   })
 
-  // Code the splitter leaves in the route module, and code it moves into the
-  // module the route module and a chunk share, map back the same way.
   test.each(moduleThrows)(
     'a throw in $name maps to its line and column in the route file',
     ({ route: source, marker }) =>
@@ -239,9 +203,6 @@ describe('vite', () => {
   )
 })
 
-// A Solid and a Vue split component: the chunk's map, composed with the
-// framework's JSX transform, maps a frame of the component's own code to its
-// line and column in the route file (SPEC G6, every emitted module).
 describe.each(['solid', 'vue'] as const)('vite, %s', (framework) => {
   const frameworkRoute = `${routeHead(framework)}function Page() {
   ;(globalThis as any).__stack = new Error('MARK_PAGE_STACK').stack
@@ -267,30 +228,12 @@ export const Route = createFileRoute('/')({ component: Page })
   })
 })
 
-// Bug: unplugin's webpack and Rspack transform loaders drop the source map
-// a plugin's `transform` returns when no earlier loader passed one in
-// (`callback(null, res.code, map == null ? map : res.map || map)` in
-// unplugin/dist/{webpack,rspack}/loaders/transform.mjs), and the router
-// plugin's transform is the first loader of a route file. The bundler then
-// maps the chunk to the code splitter's output instead of the route file.
-// (On webpack the harness's own TypeScript loader composes the map it gets.)
-// These rows flip once unplugin keeps the map: with a loader passing an
-// identity map in front of unplugin's (so it returns the plugin's map), the
-// four split-component rows pass (checked 2026-10-18). The route-module and
-// shared-module rows fail the same way: the frame
-// maps to the generated module's line, one above the throw's.
-// Source: upstream (unplugin), not the router plugin.
-// Impact: stack traces, devtools and error trackers point at lines of the
-// generated split module (here line 3 instead of line 5 of the route file).
 describe.each(['rspack', 'webpack'] as const)('%s', (bundler) => {
   test.each(builds)(
     'a throw in a split component maps to its line in the route file ($name)',
     (options) => expectThrowMapsToRouteFile(bundler, options),
   )
 
-  // A development build hot-updates the modules whose code changed, which
-  // these bundlers tell by a module's code and map: the file's text reaches
-  // the emitted map another way than a production build's.
   test('a throw in a split component maps to its line in the route file (development build)', () =>
     expectThrowMapsToRouteFile(bundler, {
       minify: false,
@@ -303,9 +246,6 @@ describe.each(['rspack', 'webpack'] as const)('%s', (bundler) => {
       expectModuleThrowMapsToRouteFile(bundler, source, marker),
   )
 
-  // A loader before the router's handing it an index map (a map of
-  // `sections`, which the source map format allows): the router composes it
-  // like any other input map.
   test('a throw in the route module maps to its line in the route file through an index map an earlier loader passes', async () => {
     const source = `${routeHead()}export const Route = createFileRoute('/')({
   loader: () => {
@@ -360,10 +300,7 @@ describe.each(['rspack', 'webpack'] as const)('%s', (bundler) => {
     )
   })
 
-  // A raw U+2028 inside a string of the component the splitter moves out of
-  // the route module: these bundlers' maps count lines at LF only (as editors
-  // and devtools show the file), so the loader's throw below it still maps
-  // to its line.
+  // These bundlers' maps count lines at LF only, as editors do.
   test('a throw below a raw line separator in a string maps to its line and column in the route file', async () => {
     const source = `${routeHead()}function Page() {
   return <p>{'MARK_LS \u2028 text'}</p>
@@ -399,13 +336,7 @@ export const Route = createFileRoute('/')({
   })
 })
 
-/**
- * `expectModuleThrowMapsToRouteFile` on Vite, through the public plugin host
- * (`vite build` with the app's plugins): every chunk the build emits is
- * read with the map it has, if any (a chunk with no mapping of its own, e.g.
- * a facade re-exporting another chunk, may have none); the frame of the
- * throw is resolved through the map of the chunk it names.
- */
+/** `expectModuleThrowMapsToRouteFile` through `vite build` of the plugin host. */
 async function expectModuleThrowMapsToRouteFileVite(
   source: string,
   marker: string,

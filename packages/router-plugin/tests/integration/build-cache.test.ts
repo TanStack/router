@@ -1,12 +1,8 @@
 /**
  * Persistent bundler caches (webpack's and Rspack's filesystem caches,
- * Rsbuild's `performance.buildCache`) rebuild a split route as the first
- * build did: the module state a loader and its split component share
- * initialises once and both see one instance, on a fully cached rebuild and
- * on a rebuild after an edit of an unrelated file (SPEC G3, G4, J2.4; §9:
- * a regression test, not a pin). A rebuild after a split configuration
- * edit the bundler's cache does not see splits as a fresh build does
- * (astra-r4-factcheck-router.md B1).
+ * Rsbuild's `performance.buildCache`) rebuild a split route as a fresh build
+ * does: shared module state initialises once, on a cached rebuild, after an
+ * unrelated edit and after a grouping edit (SPEC G3, G4, J2.4).
  */
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -17,13 +13,8 @@ import { createApp } from '@tanstack/compiler-test-utils/build-harness'
 import { buildWithRsbuild, routeApp, routeHead } from '../build-harness'
 import type { BuildResult } from '@tanstack/compiler-test-utils/build-harness'
 
-/** The apps live next to the other harness apps, where imports resolve. */
 const appsDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-/**
- * A route whose loader and split component share module state that counts
- * its own evaluations; the entry also imports an unrelated module.
- */
 const files = (unrelatedVersion: number) =>
   routeApp(
     `${routeHead()}const shared = {
@@ -45,14 +36,9 @@ export const Route = createFileRoute('/')({
     },
   )
 
-/** The entry of `routeApp`, also importing the unrelated module. */
-const withUnrelatedImport = (entry: string) =>
-  `import './lib/unrelated'\n${entry}`
-
 const script = `await entry.mount(entry.Route.options.component)
 return { inits: globalThis.__inits, loader: entry.Route.options.loader().inits }`
 
-/** The outcome every build (cold, cached, after an edit) must give. */
 async function expectOneSharedInstance(app: BuildResult) {
   const run = await app.run(script)
   expect({
@@ -67,16 +53,14 @@ async function expectOneSharedInstance(app: BuildResult) {
   })
 }
 
-/** The app files of the first build (version 1 of the unrelated module). */
 function initialFiles() {
   const initial = files(1)
-  return { ...initial, 'entry.ts': withUnrelatedImport(initial['entry.ts']!) }
+  return {
+    ...initial,
+    'entry.ts': `import './lib/unrelated'\n${initial['entry.ts']}`,
+  }
 }
 
-/**
- * A build of an app with the bundler's persistent filesystem cache in
- * `cacheDirectory` (shared by the builds given the same one).
- */
 async function bundleWithCache(
   app: Awaited<ReturnType<typeof createApp>>,
   bundler: 'rspack' | 'webpack',
@@ -132,10 +116,8 @@ describe.each(['rspack', 'webpack'] as const)('%s', (bundler) => {
     await expectOneSharedInstance(await bundle('dist-edited'))
   })
 
-  // the bundler's cache does not see a split configuration it is not told
-  // about (raw webpack without `buildDependencies`, options computed from
-  // the environment, `tsr.config.json`): the plans it restores are checked
-  // against the configuration of this build
+  // (raw webpack without `buildDependencies`: the cache is not told about
+  // the split configuration)
   test('with a persistent filesystem cache, a rebuild after a grouping edit splits as a build with a fresh cache does', async () => {
     const app = await closeAtEnd(
       () =>

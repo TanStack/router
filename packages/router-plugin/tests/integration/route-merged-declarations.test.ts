@@ -43,27 +43,11 @@ describe.each(['vite', 'rspack', 'webpack'] as const)('on %s', (bundler) => {
       root: app.root,
     }).length
 
-  test.each(typeShapes)(
-    '`Route` merged with %s splits, unreported',
-    async (_, declaration) => {
-      const app = await build({
-        bundler,
-        env: 'client',
-        minify: false,
-        files: files(`${head}${declaration}${route}`),
-      })
-      try {
-        expect({
-          where: app.where('MARK_PAGE_END'),
-          warnings: reportedIn(app),
-        }).toEqual({ where: 'lazy', warnings: 0 })
-      } finally {
-        await app.dispose()
-      }
-    },
-  )
-
   test.each([
+    ...typeShapes.map(([name, declaration]) => [
+      `\`Route\` merged with ${name}`,
+      `${declaration}${route}`,
+    ]),
     ['after the route', `${route}namespace Route { export type T = string }\n`],
     [
       'an options variable merged with a type namespace',
@@ -72,21 +56,17 @@ const opts = { component: () => <p>MARK_PAGE_END</p> }
 export const Route = createFileRoute('/')(opts)
 `,
     ],
-  ] as const)('%s splits, unreported', async (_, body) => {
+  ])('%s splits, unreported', async (_, body) => {
     const app = await build({
       bundler,
       env: 'client',
       minify: false,
       files: files(`${head}${body}`),
     })
-    try {
-      expect({
-        where: app.where('MARK_PAGE_END'),
-        warnings: reportedIn(app),
-      }).toEqual({ where: 'lazy', warnings: 0 })
-    } finally {
-      await app.dispose()
-    }
+    expect({
+      where: app.where('MARK_PAGE_END'),
+      warnings: reportedIn(app),
+    }).toEqual({ where: 'lazy', warnings: 0 })
   })
 
   test('a `Route` declared twice stays unsplit and warns once', async () => {
@@ -100,13 +80,9 @@ export const Route = createFileRoute('/')(opts)
 var Route
 `),
     })
-    try {
-      expect({
-        where: app.where('MARK_PAGE_END'),
-        warnings: reportedIn(app),
-      }).toEqual({ where: 'eager', warnings: 1 })
-    } finally {
-      await app.dispose()
-    }
+    expect({
+      where: app.where('MARK_PAGE_END'),
+      warnings: reportedIn(app),
+    }).toEqual({ where: 'eager', warnings: 1 })
   })
 })

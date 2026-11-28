@@ -1,10 +1,7 @@
 /**
- * A route registry change without a file change on each dev server: a
- * route file mounted at another path by the virtual route config (its route
- * id changes, its text does not) is compiled again with what its new id
- * decides (SPEC J1.10, J2.13; `codeSplittingOptions.splitBehavior` reads the
- * id). webpack and Rspack (through Rsbuild) run the router plugin's
- * webpack-family host; Vite its Vite host.
+ * A route file mounted at another path by the virtual route config (its id
+ * changes, its text does not) is compiled again with what its new id decides
+ * (SPEC J1.10, J2.13; `splitBehavior` reads the id), on each dev server.
  */
 import { expect, test } from 'vitest'
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
@@ -21,10 +18,7 @@ test.each(['webpack', 'rsbuild', 'vite'] as const)(
   },
 )
 
-// webpack with content hashes in its module snapshots
-// (`snapshot.module.hash`) reports a file written again with the same text
-// as modified and does not build it: a route whose id changed in that edit
-// is built all the same.
+// (with hash snapshots webpack does not build a file written again unchanged)
 test('a route id change rebuilds the route module written again unchanged (webpack dev, hash snapshots)', async () => {
   await expectRouteIdChangeRebuildsRoute('webpack', {
     rewritten: true,
@@ -32,11 +26,8 @@ test('a route id change rebuilds the route module written again unchanged (webpa
   })
 })
 
-// A rebuild of ours that fails (an app plugin's `buildModule` hook throws
-// once, at the route module's build after the route id change: webpack
-// reports that as an error of the compilation when it builds the module
-// itself) fails one compilation, which reports it: the dev server goes on
-// answering, the route is built again, and the next edit is served.
+// An app plugin's `buildModule` hook throws once, at the rebuild after the
+// id change.
 test('a failed rebuild of the route module fails one compilation, and the dev server goes on (webpack dev)', async () => {
   let builds = 0
   let failed = false
@@ -59,7 +50,6 @@ test('a failed rebuild of the route module fails one compilation, and the dev se
   const app = await expectRouteIdChangeRebuildsRoute('webpack', {
     webpack: { plugins: [failsOnce] },
   })
-  // (the plugin failed, at a rebuild of ours)
   expect(failed).toBe(true)
   expectDiagnostic(app.diagnostics(), { severity: 'error' })
   const contact = await app.read('routes/contact.tsx')
@@ -73,9 +63,7 @@ test('a failed rebuild of the route module fails one compilation, and the dev se
   expect(app.errors()).toEqual([])
 })
 
-// A start from the bundler's persistent cache restores the route module
-// without compiling it in that process: a route id change is compiled all
-// the same, made while the dev server runs or while none ran.
+// (a warm start restores the route module without compiling it)
 test.each([
   { bundler: 'webpack', whileDown: false },
   { bundler: 'webpack', whileDown: true },

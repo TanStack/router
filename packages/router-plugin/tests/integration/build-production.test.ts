@@ -1,9 +1,7 @@
 /**
  * Production client bundles carry nothing of the dev server's additions
- * (route HMR, React Refresh support): Vite, Rspack and Rsbuild. The checks
- * and their oracles are in ../production-bundle.ts; webpack's rows are in
- * build-production-webpack.test.ts (one file per bundler group, to keep each
- * file within its time budget).
+ * (route HMR, React Refresh support): Vite, Rspack and Rsbuild (webpack:
+ * build-production-webpack.test.ts).
  */
 import { describe, test } from 'vitest'
 import { frameworks } from '../build-harness'
@@ -17,12 +15,7 @@ describe.each(['vite', 'rspack'] as const)('%s', (bundler) => {
     },
   )
 
-  // Bug (Rspack): the router plugin reads the compiler's `mode` when it is
-  // applied, before Rspack fills in its default (`production`): a
-  // configuration without `mode` built in the plugin's dev mode.
-  // Source: src/hosts/webpack.ts (`compiler.options.mode === 'production'`).
-  // Impact: the production bundle ships route HMR code (`__tsrRouteHmr`
-  // calls, the lazy wrappers' hot slots).
+  // main read `mode` before Rspack defaulted it to `production`.
   if (bundler === 'rspack') {
     test('a production react client bundle of a configuration without mode has no dev-only code', async () => {
       await expectProductionClientBundle(
@@ -35,8 +28,7 @@ describe.each(['vite', 'rspack'] as const)('%s', (bundler) => {
     })
   }
 
-  // Routes whose route HMR compile differs from the plain route's (SPEC
-  // J3.7, G7)
+  // (routes whose route HMR compile differs, SPEC J3.7, G7)
   test.each(
     routeShapes.filter(({ name }) =>
       [
@@ -54,8 +46,6 @@ describe.each(['vite', 'rspack'] as const)('%s', (bundler) => {
   )
 })
 
-// Rsbuild with its production defaults (React apps), the router plugin of
-// Rspack added as an Rsbuild app adds it.
 test.each([true, false])(
   'a production react client bundle (autoCodeSplitting: %s) has no dev-only code (rsbuild)',
   async (autoCodeSplitting) => {
@@ -63,11 +53,7 @@ test.each([true, false])(
   },
 )
 
-// The route HMR plugin also runs in these builds (it follows `NODE_ENV`,
-// pinned for Rspack below); Vite drops the code `import.meta.hot` guards,
-// and the export the React HMR compile adds ships only to a module that
-// imports it, which the app (its route tree imports `Route`) does not
-// (SPEC G9, J2.4).
+// (the route HMR plugin runs in these builds too, SPEC G9, J2.4)
 test.each(frameworks)(
   'a production %s client bundle without code splitting has no dev-only code (vite)',
   async (framework) => {
@@ -75,13 +61,7 @@ test.each(frameworks)(
   },
 )
 
-// Bug: with automatic code splitting off, the composed router plugin adds
-// the route HMR plugin unless `NODE_ENV` is `production` when the plugin is
-// created (`router-composed-plugin.ts`), instead of following the bundler's
-// mode; webpack and Rspack set `NODE_ENV` only inside the bundle. For every
-// framework. (webpack: build-production-webpack.test.ts.)
-// Impact: webpack/Rspack production bundles built from a shell without
-// `NODE_ENV` ship the route HMR code of every route.
+// main added route HMR unless `NODE_ENV` was `production` at plugin creation.
 describe('rspack', () => {
   test.each(frameworks)(
     'a production %s client bundle without code splitting has no dev-only code',

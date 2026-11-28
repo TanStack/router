@@ -1,16 +1,9 @@
 /**
- * How often the route generator runs in a Vite build whose environments
- * share the app's plugins (`builder.sharedPlugins`, as Start sets it): Vite
- * resolves the config once at the top and once per environment, and hands
- * the top-level plugin objects to each environment's resolution. A build
- * whose plugins come from its config file generates the route tree once,
- * with `buildApp`, by hand and in watch mode; a dev server once. A build
- * never reuses an earlier build's routes: two builds in one process, with a
- * route file added between them, each generate the tree of their own files,
- * whether the config file gives each build new plugin objects or a program
- * passes the same ones inline. A watch build follows route files created
- * while it watches, and no longer once its watchers closed. Vite 6 and 7 are aliased packages
- * (`@tanstack/compiler-vite-versions`); the suite's own is Vite 8.
+ * How often the route generator runs in a Vite build whose environments share
+ * the app's plugins (`builder.sharedPlugins`, as Start sets it): once per
+ * build, watch build or dev server; a later build or a watch build sees route
+ * files added since. Vite 6 and 7 are aliased packages
+ * (`@tanstack/compiler-vite-versions`).
  */
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -46,11 +39,7 @@ interface Watcher {
   close: () => Promise<void>
 }
 
-/**
- * Builds every environment of `builder` in watch mode (closed when the test
- * finishes, or by `close`); `ended(env)` resolves at the next build of `env`
- * that ends, and rejects when that build fails (as the first builds do).
- */
+/** Watch-builds every environment; `ended(env)` settles at its next build's end. */
 async function watchBuild(builder: ViteModule.ViteBuilder) {
   const waiting = new Map<
     string,
@@ -64,7 +53,6 @@ async function watchBuild(builder: ViteModule.ViteBuilder) {
     name: string,
     environment: ViteModule.BuildEnvironment,
   ) => {
-    // (also closed by `close`: a watcher closes once)
     const watcher = await closeAtEnd(
       async () => (await builder.build(environment)) as unknown as Watcher,
     )
@@ -113,24 +101,16 @@ async function output(dir: string): Promise<string> {
 /** The routes a generated tree file declares (`'/'`, `'/about'`). */
 async function treeRoutes(root: string) {
   const tree = await readFile(path.join(root, 'routeTree.gen.ts'), 'utf8')
-  // (each route's path is in its definition and in the module declaration)
   return [
     ...new Set(Array.from(tree.matchAll(/^\s+path: '([^']*)'/gm), (m) => m[1])),
   ].sort()
 }
 
-/**
- * The plugin objects of each config file evaluation, by app root: the file
- * calls the app's factory, as an app's `vite.config.ts` calls
- * `tanstackRouter()` each time Vite loads it.
- */
+/** Each app's config file calls its factory, as a `vite.config.ts` calls `tanstackRouter()`. */
 const configFactories = new Map<string, () => ViteModule.InlineConfig>()
 ;(globalThis as Record<string, unknown>).__generatorRunsConfig = configFactories
 
-/**
- * An app with an index route, and a generator plugin counting the
- * generations that built the route tree (`onRouteTreeChanged`).
- */
+/** An app with an index route; `generations` counts `onRouteTreeChanged` calls. */
 async function routerApp(major: number) {
   const app = await closeAtEnd(
     () =>
@@ -230,28 +210,13 @@ describe.each(versions)('Vite $major', ({ major, load }) => {
         build: { watch: {}, rollupOptions: { external: [/^@tanstack\//] } },
       }),
     )
-    for (const environment of Object.values(builder.environments)) {
-      const watcher = await closeAtEnd(
-        async () => (await builder.build(environment)) as unknown as Watcher,
-      )
-      await new Promise<void>((resolve, reject) => {
-        watcher.on('event', (event) => {
-          if (event.code === 'END') {
-            resolve()
-          } else if (event.code === 'ERROR') {
-            reject(new Error(`the ${environment.name} watch build failed`))
-          }
-        })
-      })
-    }
+    await watchBuild(builder)
     expect(app.generations()).toBe(1)
     expect(await treeRoutes(app.root)).toEqual(['/'])
   })
 
-  // (Vite's watcher reports the files of the
-  // bundle only: the created route file never joined the tree, not even at
-  // a later rebuild). The first row then closes the watchers: a route file
-  // created afterwards joins no tree.
+  // The first row also closes the watchers: a route file created afterwards
+  // joins no tree.
   test.each([
     {
       plugins: 'the config file',
@@ -351,8 +316,6 @@ describe.each(versions)('Vite $major', ({ major, load }) => {
     expect(await treeRoutes(app.root)).toEqual(['/', '/about'])
   })
 
-  // (each config resolution's generation
-  // printed the generator's warnings again: three lines in one build)
   test('builds given the same plugin objects inline print a generator warning once each', async () => {
     const { createBuilder } = await vite()
     const app = await routerApp(major)

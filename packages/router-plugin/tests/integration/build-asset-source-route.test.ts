@@ -1,10 +1,6 @@
 /**
- * A route file imported as its text (webpack's and Rspack's `asset/source`,
- * a `?source` import of a source viewer): the router plugin leaves the module
- * as it is, its text and not the plugin's output (a split route module). The
- * loader attaches by file extension, so the host tells the compiler the
- * module's resolved type.
- * Source: whole-PR review R1-20 (Astra, `hosts.mjs asset`).
+ * A route file imported as its text (webpack's and Rspack's `asset/source`)
+ * is the file's text, and the route module still splits.
  */
 import { describe, expect, test } from 'vitest'
 import { build, head, rootRoute } from '../build-harness'
@@ -30,11 +26,7 @@ export { default as text } from './routes/index.tsx?source'
 `,
 }
 
-/**
- * The app's rule: `?source` imports are their text (`asset/source`), which
- * the app's own TypeScript and JSX rules leave alone (applied before the
- * router plugin, so its rule is not among them).
- */
+/** The app's rule: `?source` imports are their text (`asset/source`). */
 const assetSourceRule = {
   apply(compiler: {
     options: { module: { rules: Array<Record<string, unknown>> } }
@@ -65,8 +57,6 @@ const split = typeof component.preload
 await component.preload?.()
 return [entry.text, split, loader()]`,
     )
-    // the text is the file's, and the route module beside it still splits
-    // (its component is lazy; a resolved client component drops `preload`)
     expect(result).toEqual([index, 'function', 'MARK_PAYLOAD'])
   })
 })

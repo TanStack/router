@@ -1,12 +1,7 @@
 /**
- * Route modules a webpack or Rspack child compiler builds: what a worker or
- * service-worker plugin does (`worker-loader`, `worker-rspack-loader`,
- * workbox's `InjectManifest`): `compilation.createChildCompiler` with an
- * entry of its own, run during the app's compilation, its assets emitted
- * with the app's. The child takes the app's module rules, so its route
- * modules are split as the app's are: a route component the child reaches
- * through the route tree is a chunk of the child's, in a production build
- * and after an edit or a new route in watch mode.
+ * Route modules a webpack or Rspack child compiler builds (as worker plugins
+ * do: `createChildCompiler` with an entry of its own) are split as the app's:
+ * in a production build and after an edit or a new route in watch mode.
  */
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -16,13 +11,7 @@ import { createAppDirectory } from '@tanstack/compiler-test-utils/app-directory'
 import { build, routeApp, routeHead } from '../build-harness'
 import { until } from '../generator-watch-session'
 
-/**
- * The app's own plugin: builds `worker` in a child compiler of the app's
- * compilation, emitted as `worker.js` beside chunks named `worker-*.js`
- * (the bundler's public plugin API, as a worker plugin uses it).
- * The child's files are the app's to watch, as a worker plugin forwards
- * them; `childPlugins` are the child compiler's own.
- */
+/** Builds `worker` in a child compiler (`worker.js`, chunks `worker-*.js`), its files watched by the app. */
 function workerPlugin(
   worker: string,
   childPlugins: (compiler: any) => Array<unknown> = () => [],
@@ -69,10 +58,7 @@ function workerPlugin(
   }
 }
 
-/**
- * The assets of the worker in `outDir` that contain `marker`: `entry` (the
- * worker's entry asset) or `chunk` (another asset of the worker).
- */
+/** The worker's assets holding `marker`: `entry` or `chunk`. */
 async function workerAssetsWith(outDir: string, marker: string) {
   const holding: Array<string> = []
   for (const file of await readdir(outDir).catch(() => [])) {
@@ -121,8 +107,7 @@ self.onmessage = () => self.postMessage(Object.keys(routeTree.children ?? {}))
 export const Route = createFileRoute('${id}')({ component: () => '${marker}' })
 `
     await mkdir(file('routes'), { recursive: true })
-    // An app package of its own: the generated route tree imports route
-    // files without extensions
+    // (the generated tree imports route files without extensions)
     await writeFile(file('package.json'), '{}\n')
     await writeFile(file('app.js'), 'export const app = true\n')
     await writeFile(
@@ -200,7 +185,6 @@ export const Route = createRootRoute({})
       (opened: any) => new Promise((resolve) => opened.close(resolve)),
     )
 
-    /** Waits for a worker asset with `marker`, then gives the worker's assets with it. */
     const placementOf = async (marker: string) => {
       await until(
         async () => (await workerAssetsWith(file('dist'), marker)).length > 0,

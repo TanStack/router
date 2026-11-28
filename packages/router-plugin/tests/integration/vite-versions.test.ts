@@ -1,12 +1,8 @@
 /**
  * The router plugin on the Vite majors its peer range admits besides the
- * workspace's (6 and 7; the suite runs on 8): a production build splits the
- * route and renders it; a dev server splits it and a route-option edit
- * hot-updates the page in place. Each version is an aliased package
- * (`@tanstack/compiler-vite-versions`) running its own plugin container on a real Chromium
- * page, with Vite's own TypeScript and JSX transform (no framework plugin:
- * the workspace's React plugin needs Vite 8). Vite 5's latest release fails
- * the workspace's trust policy and cannot be installed: not covered.
+ * workspace's 8 (6 and 7, aliased packages `@tanstack/compiler-vite-versions`,
+ * with Vite's own JSX transform): a build splits and renders the route; a dev
+ * server splits it and hot-updates a route-option edit in place.
  */
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -107,13 +103,8 @@ console.log(await entry.render(entry.Route.options.component))`,
     expect(stdout.trim()).toBe('<p>MARK_COMPONENT</p>')
   })
 
-  // Bug: a route whose component is an imported binding (`component:
-  // Outlet`, or a component the root route imports too) lost its lazy
-  // chunk on Vite <= 7: Rollup resolved the route's lazy import to the
-  // entry chunk, which grew by the export glue of every such route.
-  // Source: src/planners/split.ts (the split module only re-exported the
-  // import, which Rollup forwards to the module owning the binding).
-  // Impact: a larger initial bundle than the released plugin's.
+  // An imported component (`component: Outlet`, or one the root imports too):
+  // a split module only re-exporting it was forwarded into the entry chunk.
   test('a production build gives a route component imported from a module the entry loads a lazy chunk of its own', async () => {
     const vite = await load()
     const app = await closeAtEnd(
@@ -188,26 +179,13 @@ export const Route = createFileRoute('/shared')({ component: Shared })
         }),
       (opened) => opened.dispose(),
     )
-    const logs: Array<string> = []
-    const log = (level: string) => (message: unknown) => {
-      logs.push(`${level}: ${String(message)}`)
-    }
     setNodeEnv('development')
     const server = await closeAtEnd(async () =>
       vite.createServer({
         root: app.root,
         configFile: false,
         appType: 'spa',
-        clearScreen: false,
-        customLogger: {
-          info: log('info'),
-          warn: log('warn'),
-          warnOnce: log('warn'),
-          error: log('error'),
-          clearScreen() {},
-          hasErrorLogged: () => false,
-          hasWarned: false,
-        },
+        logLevel: 'silent',
         cacheDir: path.join(app.root, 'node_modules/.vite'),
         esbuild: { jsx: 'automatic' },
         optimizeDeps: {
@@ -233,7 +211,6 @@ export const Route = createFileRoute('/shared')({ component: Shared })
     }
     const browser = await closeAtEnd(() => openPage(url))
     await browser.waitForText('MARK_COMPONENT', { selector: '#root' })
-    // The live route of the page's router, which the route HMR updates
     const label = () =>
       browser.page.evaluate(
         () =>
@@ -249,20 +226,7 @@ export const Route = createFileRoute('/shared')({ component: Shared })
     })
 
     await writeFile(path.join(app.root, 'routes/index.tsx'), route('MARK_V2'))
-    await browser.page
-      .waitForFunction(
-        () =>
-          (window as any).__tsrRouter.routesById['/'].options.staticData
-            .label === 'MARK_V2',
-        null,
-        { timeout: 15_000 },
-      )
-      .catch((error: unknown) => {
-        throw new Error(
-          `${String(error)}\nlogs:\n${logs.join('\n')}\nconsole:\n${browser.console.join('\n')}\nloads: ${browser.loads()}`,
-        )
-      })
-    // In place: the route module accepted its own update
+    await expect.poll(label, { timeout: 15_000 }).toBe('MARK_V2')
     expect({ loads: browser.loads(), errors: browser.errors }).toEqual({
       loads: 1,
       errors: [],

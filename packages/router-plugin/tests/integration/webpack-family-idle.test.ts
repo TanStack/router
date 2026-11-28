@@ -1,14 +1,8 @@
 /**
- * Assumption test (no tripwire: R136 superseded, "Assumption tests",
- * 2026-11-13). The assumption, which neither webpack nor Rspack documents: a
- * watching compiler is not idle in its `done` hook and is idle in
- * `afterDone`, and `watching.invalidate()` asked there starts one more
- * compilation. The code relying on it: the webpack-family hosts' stale-set
- * drain (router-utils `hosts/rebuild.ts`, `StaleSetDrain.wake`), which asks
- * an idle compiler for a compilation when a stale set fills between
- * compilations (another environment's event, a registry change). Fails on
- * the Rspack Rsbuild runs, or on webpack, when either changes. No upstream
- * issue (private behaviour).
+ * Assumption test of webpack and Rspack (undocumented): a watching compiler
+ * is not idle in `done`, is idle in `afterDone`, and `invalidate()` there
+ * starts one more compilation. The webpack-family stale-set drain
+ * (router-utils `hosts/rebuild.ts`) relies on it.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -53,7 +47,7 @@ describe.each(bundlers)('%s watch compiler', (_name, create) => {
     roots.push(root)
     fs.mkdirSync(path.join(root, 'src'))
     fs.writeFileSync(path.join(root, 'src/entry.js'), 'export const a = 1\n')
-    // older than the watcher's start, so its first scan reports no change
+    // (older than the watcher's start: its first scan reports no change)
     const past = new Date(Date.now() - 60_000)
     fs.utimesSync(path.join(root, 'src/entry.js'), past, past)
     const compiler = create({

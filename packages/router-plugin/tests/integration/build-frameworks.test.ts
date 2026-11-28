@@ -1,11 +1,8 @@
 /**
  * Real builds of a code-split route per bundler and framework: the split
- * component loads lazily and renders, module state the route and the
- * component share is initialised once, and the bundle holds only the
- * target framework: by provenance (the packages the bundle's modules come
- * from, as the bundler's own source maps record them, and the packages it
- * leaves for the runtime to load), not by fingerprints of a framework's
- * code.
+ * component loads lazily and renders, shared module state is initialised
+ * once, and the bundle holds only the target framework (by the packages its
+ * source maps and bare requests name).
  */
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -26,10 +23,6 @@ const sharedModule = `export const shared = {
 }
 `
 
-/**
- * A route whose options and split component read an imported module's state
- * and state the route file declares, each counting its evaluations.
- */
 const route = (
   framework: Framework,
 ) => `${routeHead(framework)}import { shared } from '../shared'
@@ -45,7 +38,6 @@ export const Route = createFileRoute('/')({
 })
 `
 
-/** The packages of each framework: its runtime and its router package. */
 const frameworkPackages: Record<Framework, RegExp> = {
   react: /^(?:react|react-dom|scheduler|@tanstack\/react-[\w-]+)$/,
   solid: /^(?:solid-js|@tanstack\/solid-[\w-]+)$/,
@@ -75,19 +67,13 @@ function packageOf(file: string): string | undefined {
 const requestedPackage = (request: string) =>
   /^(?:@[^/]+\/)?[^/.][^/]*/.exec(request)?.[0]
 
-/**
- * The packages a bundle holds or loads: the package of every module its
- * source maps name (the modules the bundler put in it), and of every bare
- * module request it leaves for the runtime (an SSR build's external React:
- * static and dynamic imports, `require` calls).
- */
+/** The packages of the modules a bundle's maps name, and of its bare requests. */
 function bundlePackages(app: Awaited<ReturnType<typeof build>>) {
   const packages = new Set<string>()
   for (const chunk of app.chunks) {
     const chunkDir = path.dirname(path.join(app.outDir, chunk.fileName))
     for (const source of chunk.map?.sources ?? []) {
-      // webpack and Rspack name sources `webpack://<namespace>/./<path>`
-      // from the app root; Vite relative to the chunk
+      // (`webpack://<namespace>/./<path>` from the root; Vite: from the chunk)
       const bundlerSource = /^webpack:\/\/[^/]*\/(.*)$/.exec(source)
       const file = bundlerSource
         ? path.resolve(app.root, bundlerSource[1]!.split('?')[0]!)
@@ -145,7 +131,6 @@ function bundlePackages(app: Awaited<ReturnType<typeof build>>) {
   return packages
 }
 
-/** What a run returns: evaluations of each state, and what the route read. */
 const stateScript = `{
   inits: { shared: globalThis.__sharedInits, local: globalThis.__localInits },
   routeShared: {
@@ -176,13 +161,9 @@ async function buildRoute(
     bundler,
     env,
     framework,
-    // No outcome here depends on webpack's minifier (terser), which takes
-    // most of a webpack build: placement and evaluation counts of live code,
-    // the rendering, and which framework packages the bundle holds.
+    // (no outcome here depends on terser, most of a webpack build's time)
     ...(bundler === 'webpack' && { minify: false }),
-    // The bundler's record of which modules it put in each chunk
     sourcemap: true,
-    // Files outlive the test that built them; the result is all we keep
     files: routeApp(route(framework), {
       env,
       framework,
@@ -246,8 +227,6 @@ describe.each(bundlers)('%s', (bundler) => {
 
       test('the bundle holds no other framework', async () => {
         const result = await cachedBuild(bundler, framework, env)
-        // The target framework's packages are there (the provenance is
-        // read), no other framework's
         expect(result.frameworks[framework].length).toBeGreaterThan(0)
         expect(
           Object.fromEntries(

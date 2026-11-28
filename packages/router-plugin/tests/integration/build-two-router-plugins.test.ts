@@ -1,11 +1,6 @@
 /**
- * Two `tanstackRouter()` instances in one Vite, webpack, Rspack or Rsbuild
- * build, each with its own routes directory and generated route tree
- * (TanStack/router#7174, #7313): each tree's component is split into a lazy
- * chunk, which the entry reaches only through a dynamic import (the
- * webpack-family loader runs both instances on every module, and each
- * leaves the other's routes as they are). Vite dev:
- * vite-two-router-plugins.test.ts.
+ * Two `tanstackRouter()` instances in one build, each with its own routes
+ * directory and route tree (#7174, #7313): each tree's component is split.
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -29,7 +24,6 @@ const files = {
   'entry.ts': `export { routeTree } from './routeTree.gen'\nexport { routeTree as widgetTree } from './widgetTree.gen'\n`,
 }
 
-/** The widget tree's instance options, next to the app tree's `config`. */
 const widgetOptions = (root: string): RouterPluginOptions => ({
   target: 'react',
   autoCodeSplitting: true,
@@ -69,7 +63,6 @@ test('rsbuild: each instance splits its own tree', async () => {
       }),
     (opened) => opened.dispose(),
   )
-  // (the app exists: the second instance's options name its root)
   const app = await buildWithRsbuild({
     root,
     files: {},

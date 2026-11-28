@@ -1,10 +1,7 @@
 /**
- * The router plugin alone on a Vite dev server with inline plugins that
- * restarts (`server.restart()`, as Vite itself does on an `.env` edit): the
- * new server is given the same plugin objects and serves the app as a dev
- * server of its own. A route registry change without a file change (a
- * route added to the virtual route config) re-plans the route file (SPEC
- * J1.10, J2.13) after the restart as before it.
+ * A Vite dev server with inline plugins that restarts (`server.restart()`)
+ * serves the app as before: a route added to the virtual route config
+ * re-plans the route file (SPEC J1.10, J2.13).
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -65,7 +62,6 @@ export const Route = createFileRoute('/contact')({
     if (restart) {
       await server.vite.restart()
     }
-    // not in the route tree yet: the module keeps its component
     expect(await server.transform('/routes/contact.tsx')).toContain(
       'MARK_CONTACT',
     )
@@ -74,7 +70,6 @@ export const Route = createFileRoute('/contact')({
         `index('index.tsx'), route('/contact', 'contact.tsx')`,
       ),
     })
-    // in the route tree now: its component is split out of the route module
     await expect
       .poll(() => server.transform('/routes/contact.tsx'), { timeout: 20_000 })
       .not.toContain('MARK_CONTACT')

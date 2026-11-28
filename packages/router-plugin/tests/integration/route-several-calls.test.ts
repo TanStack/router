@@ -1,9 +1,7 @@
 /**
- * Two calls of a route file's route constructor (SPEC J2.11, R172): not
- * supported, so the build fails at the call not bound to `Route`, whatever
- * its options hold, on each bundler running the code splitter; also when
- * the route file calls it through the router package's namespace
- * (`Router.createFileRoute`, Astra R9).
+ * Two calls of a route file's route constructor (SPEC J2.11, R172) fail the
+ * build at the call not bound to `Route`, also through the router package's
+ * namespace (`Router.createFileRoute`).
  */
 import { describe, expect, test } from 'vitest'
 import {

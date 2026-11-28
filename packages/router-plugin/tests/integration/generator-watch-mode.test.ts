@@ -1,24 +1,15 @@
 /**
- * The generator entries of webpack and Rspack in the compiler's own watch
- * mode (`compiler.watch`, as webpack-dev-server and `--watch` use it): a
- * route file created while the compiler watches is scaffolded and joins the
- * route tree the bundle runs (the real router, in Node), every compile
- * succeeds, and closing the watch session stops the generator's watching
- * (SPEC J1.10): a route file created afterwards is left as it is; a
- * watching opened again on the same compiler applies route config edits to
- * modules it already holds. Waits are on the compiler's own build events;
- * nothing reacting after the close is observed for a bounded time.
+ * The generator entries of webpack and Rspack in `compiler.watch` (as
+ * webpack-dev-server and `--watch` use it): a created route file is
+ * scaffolded and joins the route tree, every compile succeeds, and closing the
+ * watch session stops the generator (SPEC J1.10).
  */
 import { readFile, writeFile } from 'node:fs/promises'
 import { expect, test } from 'vitest'
 import { createFileRouteCall } from '../generator-dev-app'
 import { startWatchSession, until } from '../generator-watch-session'
 
-/**
- * How long nothing may react to a route file created after the close: a
- * watching generator scaffolds one within a build (`aggregateTimeout` 50 ms)
- * in these apps.
- */
+/** How long nothing may react after the close (a build batches 50 ms). */
 const quietFor = 1500
 
 test.each(['webpack', 'rspack'] as const)(
@@ -53,8 +44,6 @@ test.each(['webpack', 'rspack'] as const)(
       builds.filter((build) => build.error || build.errors.length),
     ).toEqual([])
 
-    // Closing the watch session stops the generator: a route file created
-    // afterwards is neither scaffolded nor added to the route tree.
     const tree = await readFile(file('routeTree.gen.js'), 'utf8')
     await session.close()
     await writeFile(file('routes/later.js'), '')
@@ -82,12 +71,8 @@ export const routes = {
 }
 `
 
-// The generator rewrites a route file whose path the virtual route config
-// changes; when the bundler's own watcher reports the config's edit (the app
-// imports it), the generator writes the route file and the route tree during
-// that compilation, which builds both from what it wrote. Source: review of
-// the route deletion fix (a tree-only fix ships the new route with the old
-// route file).
+// The generator writes the moved route file and the tree during the
+// compilation the config's edit started, which builds both from what it wrote.
 test.each(['webpack', 'rspack'] as const)(
   '%s: every build serving a route the virtual route config moved serves its rewritten route file',
   async (bundler) => {
@@ -123,7 +108,6 @@ export { default as routeConfigSource } from './routes.ts?source'
     expect(since.filter((build) => build.error || build.errors.length)).toEqual(
       [],
     )
-    // (no build served the new route with the route file's old text)
     expect(
       since
         .filter((build) => routesOf(build).includes('/second < __root__'))
@@ -142,15 +126,9 @@ const contactRouteConfig = (withContact: boolean) =>
 }
 `
 
-// A watching closed and another opened on the same compiler (a tool that
-// pauses and resumes a compiler): a module the bundle already holds becomes
-// a route through the virtual route config alone (its source unchanged),
-// edited while no watching ran, and the reopened watching's first build
-// splits it as configured (`deleteNodes`), as a fresh process does; the
-// route config's next edit, while it watches, makes it a plain module
-// again. Source: Astra review round 4 (B3: webpack regenerated the route
-// tree but kept the module built before, loader and all; main misses the
-// route config's edit on both bundlers).
+// A watching closed and reopened on the same compiler (a tool pausing a
+// compiler): a module it holds becomes a route through a config edit made
+// while closed, split as configured, and a plain module again on the next edit.
 test.each(['webpack', 'rspack'] as const)(
   '%s: after a watching closed, route config edits reach a module the next watching already holds',
   async (bundler) => {
@@ -176,7 +154,6 @@ export { Route as contact } from './routes/contact.js'
     })
     const { builds, file, routesOf } = session
     const last = () => builds.at(-1)!
-    /** Waits for a build whose route tree has `/contact` as `routed` says, and whose contact module has its loader unless it is a route. */
     const served = (from: number, routed: boolean) =>
       until(
         () =>

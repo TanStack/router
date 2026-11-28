@@ -1,7 +1,6 @@
 /**
- * Control tests of the router plugin's real-build harness (build-harness.ts):
- * with each bundler's router plugin, a split component loads lazily and
- * renders. The harness core has its own controls in `@tanstack/compiler-test-utils`.
+ * With the Rsbuild and esbuild router plugins, a split component loads
+ * lazily and renders.
  */
 import { expect, test } from 'vitest'
 import { BuildError } from '@tanstack/compiler-test-utils/build-harness'
@@ -50,8 +49,6 @@ const splitRouteExpected = {
   },
 }
 
-// Rsbuild with its production defaults and the router plugin of Rspack,
-// as an Rsbuild app adds it.
 test('router plugin with Rsbuild loads a split component lazily and renders it (client)', async () => {
   const app = await buildWithRsbuild({
     files: routeApp(splitRoute, {
@@ -64,16 +61,8 @@ test('router plugin with Rsbuild loads a split component lazily and renders it (
   )
 })
 
-// Bug: the esbuild adapter never runs the route generator in a build (its
-// generator only initialises in `esbuild.config`; generation happens in
-// `watchChange`), so the code splitter knows no route files and splits
-// nothing. The code splitter's esbuild adapter also never initialises its
-// config (no `esbuild` hook calls `initUserConfig`), so it would throw once
-// it saw a route file.
-// Splitting, or refusing (a build error), are both valid fixes (SPEC §1.3, J2.18);
-// a warning on a successful unsplit build is not a refusal.
-// Impact: `tanstackRouter({ autoCodeSplitting: true })` with esbuild bundles
-// every route component into the entry, without telling the user.
+// main split nothing with esbuild, silently. Splitting or a build error are
+// both valid (SPEC §1.3, J2.18).
 test.each(['ssr', 'client'] as const)(
   'router plugin with esbuild loads a split component lazily and renders it, or refuses the build (%s)',
   async (env) => {

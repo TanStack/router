@@ -1,13 +1,8 @@
 /**
- * A listed route file whose `Route` the code splitter does not read
- * (J2.10, design 5): it is reported naming the file when the router's own
- * route constructor is misused, and the fix the report offers makes it a
- * route the splitter reads (R101: each offered fix applied here). A route
- * made by the app's own helper is reported nothing, whatever else
- * the file imports from the router package. Source: REVIEW-design5-final
- * findings 3 and 4 (the report named a false cause, offered fixes that drop
- * a root's context or name the wrong constructor in a lazy file, and
- * warned about app helpers).
+ * A listed route file whose `Route` the code splitter does not read (J2.10):
+ * a misused router route constructor is reported naming the file, and the
+ * offered fix makes it a route the splitter reads (R101). A route made by the
+ * app's own helper is reported nothing.
  */
 import { describe, expect, it } from 'vitest'
 import { expectNoProblems } from '@tanstack/compiler-test-utils/diagnostic-channel'
@@ -24,6 +19,11 @@ const rootFile = `import { Outlet, createRootRoute } from '${RP}'
 export const Route = createRootRoute({ component: () => <Outlet /> })
 `
 const page = `{ component: () => <p>MARK_PAGE</p> }`
+const fixedIndex = {
+  'routes/index.tsx': `import { createFileRoute } from '${RP}'
+export const Route = createFileRoute('/')(${page})
+`,
+}
 
 /** A client build of an app of file routes (`routes/`) whose entry is its route tree. */
 async function buildApp(files: Record<string, string>) {
@@ -52,12 +52,7 @@ interface Row {
   split: boolean
   /** The text the report points at, when the row checks the printed position. */
   at?: string
-  /**
-   * A route that works as written, which the build does nothing to (a root
-   * or lazy file is not split, a build has no hot updates, nothing is
-   * removed): nothing is reported. Source: diagnostics spike (2026-11-24),
-   * Fable 1d, decision 4.
-   */
+  /** A route that works as written and the build does nothing to: nothing is reported. */
   quiet?: true
 }
 
@@ -70,11 +65,7 @@ const rows: Array<Row> = [
 export const Route = createFileRoute('/')
 `,
     },
-    fixed: {
-      'routes/index.tsx': `import { createFileRoute } from '${RP}'
-export const Route = createFileRoute('/')(${page})
-`,
-    },
+    fixed: fixedIndex,
     split: true,
     at: "Route = createFileRoute('/')\n",
   },
@@ -113,11 +104,7 @@ export const Route = createRootRoute()({ component: () => <Outlet /> })
 export const Route = createRootRoute()(${page})
 `,
     },
-    fixed: {
-      'routes/index.tsx': `import { createFileRoute } from '${RP}'
-export const Route = createFileRoute('/')(${page})
-`,
-    },
+    fixed: fixedIndex,
     split: true,
   },
   {
@@ -129,11 +116,7 @@ const wrap = <T,>(route: T) => route
 export const Route = wrap(createFileRoute('/')(${page}))
 `,
     },
-    fixed: {
-      'routes/index.tsx': `import { createFileRoute } from '${RP}'
-export const Route = createFileRoute('/')(${page})
-`,
-    },
+    fixed: fixedIndex,
     split: true,
   },
   {
@@ -184,8 +167,6 @@ export const Route = createFileRoute('/')(options)
     },
     split: true,
   },
-  // (the route was listed, not split, and
-  // nothing was reported: its server options shipped silently under Start)
   {
     name: 'a code-based `createRoute`',
     file: 'routes/index.tsx',
@@ -199,11 +180,7 @@ export const Route = createRoute({
 })
 `,
     },
-    fixed: {
-      'routes/index.tsx': `import { createFileRoute } from '${RP}'
-export const Route = createFileRoute('/')(${page})
-`,
-    },
+    fixed: fixedIndex,
     split: true,
     at: 'Route = createRoute({',
   },
@@ -218,8 +195,6 @@ export const Route = R.createRoute({ component: () => <R.Outlet /> } as any)
     fixed: { 'routes/__root.tsx': rootFile },
     split: false,
   },
-  // (a `Route` bound by a pattern was not seen
-  // by the report)
   {
     name: 'a `Route` destructured from an object',
     file: 'routes/index.tsx',
@@ -228,11 +203,7 @@ export const Route = R.createRoute({ component: () => <R.Outlet /> } as any)
 export const { Route } = { Route: createFileRoute('/')(${page}) }
 `,
     },
-    fixed: {
-      'routes/index.tsx': `import { createFileRoute } from '${RP}'
-export const Route = createFileRoute('/')(${page})
-`,
-    },
+    fixed: fixedIndex,
     split: true,
     at: '{ Route } = {',
   },
@@ -245,11 +216,7 @@ const routes = [createFileRoute('/')(${page})]
 export const [Route] = routes
 `,
     },
-    fixed: {
-      'routes/index.tsx': `import { createFileRoute } from '${RP}'
-export const Route = createFileRoute('/')(${page})
-`,
-    },
+    fixed: fixedIndex,
     split: true,
   },
 ]
@@ -269,8 +236,7 @@ describe('a listed route the code splitter does not read', () => {
         root: before.app.root,
       })
       if (at !== undefined) {
-        // the printed warning names the 1-based position (R101): a Vite
-        // build prints no location field of a warning, only its message
+        // (a Vite build prints the position in the message only)
         const { line, column } = diagnosticPosition(files[file]!, at)
         expect(before.diagnostics.map((d) => d.text).join('\n')).toContain(
           `${file}:${line}:${column}`,
@@ -286,8 +252,7 @@ describe('a listed route the code splitter does not read', () => {
   )
 })
 
-// (a dev server: the production build of such an app fails on the name
-// the type-only import leaves undeclared)
+// (a dev server: the production build fails on the undeclared name)
 it('a route constructor imported as a type only is reported, and the offered fix is read', async () => {
   const before = await loadRoute(
     `import type { createFileRoute } from '${RP}'

@@ -1,10 +1,7 @@
 /**
  * Code splitting in Vite's full-bundle dev mode (`experimental.bundledDev`,
- * SPEC §2.1 "Modes", J2.13): Rolldown's dev engine bundles the client
- * with the router plugin's emitted modules, a real browser page runs the
- * bundle with Vite's HMR client, and the test edits the route file on disk.
- * The page renders, the split component's code loads only when the router
- * needs it, and an edit of the split component hot-updates the page.
+ * SPEC §2.1, J2.13): the page renders, the split component loads on
+ * navigation, and its edit hot-updates the page.
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -62,7 +59,6 @@ export const Route = createFileRoute('/')({
   'routes/about.tsx': aboutRoute('MARK_ABOUT_V1'),
 }
 
-/** File names of the scripts the page loaded so far (resource entries). */
 const loadedScripts = (page: Awaited<ReturnType<typeof openPage>>) =>
   page.page.evaluate<Array<string>>(
     `performance.getEntriesByType('resource').map((entry) => new URL(entry.name).pathname.slice(1))`,
@@ -74,7 +70,6 @@ test('a split route renders, loads its component on demand and hot-updates in fu
       dir: harnessDir,
       prefix: '.dev-full-bundle-',
       browser: true,
-      // The client bundle starts from the page, as \`vite dev\` bundles it.
       bundledDev: { entry: 'index.html' },
       files,
       plugins: ({ root }) => [
@@ -88,7 +83,6 @@ test('a split route renders, loads its component on demand and hot-updates in fu
       ],
     }),
   )
-  // The chunks of the client bundle the about page's code is in.
   const bundle = await server.clientBundle()
   const aboutChunks = Object.keys(bundle).filter((fileName) =>
     bundle[fileName]!.includes('MARK_ABOUT_V1'),
@@ -102,14 +96,12 @@ test('a split route renders, loads its component on demand and hot-updates in fu
   await page.waitForText('MARK_ABOUT_V1', { selector: '#app' })
   const afterNavigation = await loadedScripts(page)
   expect({
-    // Not loaded with the home page: its own chunk, loaded on navigation.
     loadedAtHome: aboutChunks.filter((chunk) => atHome.includes(chunk)),
     loadedForAbout: aboutChunks.every((chunk) =>
       afterNavigation.includes(chunk),
     ),
   }).toEqual({ loadedAtHome: [], loadedForAbout: true })
 
-  // An edit of the split component reaches the page as a hot update.
   await server.edit({ 'routes/about.tsx': aboutRoute('MARK_ABOUT_V2') })
   await page.waitForText('MARK_ABOUT_V2', { selector: '#app' })
   expect({ loads: page.loads(), errors: page.errors }).toEqual({

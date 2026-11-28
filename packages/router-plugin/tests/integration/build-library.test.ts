@@ -1,9 +1,6 @@
 /**
- * A Vite library build of a route package (`build.lib`, the `router` package
- * of the `router-monorepo` examples): the build leaves its dependencies
- * external, so its chunks import packages that are not chunks of the bundle.
- * The plugin's end-of-build report (which split exports an entry chunk still
- * holds) walks the entry's imports and must skip those.
+ * A Vite library build (`build.lib`) with external dependencies builds: the
+ * plugin's end-of-build report skips imports that are not chunks.
  */
 import { expect, test } from 'vitest'
 import { build, head, rootRoute } from '../build-harness'
@@ -32,8 +29,6 @@ export const Route = createFileRoute('/')({ component: Page })
       },
     ],
   })
-  // the externals stayed imports of the entry chunk (not bundled) …
   expect(app.entry.code).toMatch(/\bfrom\s*["']@tanstack\/react-router["']/)
-  // … and the component still splits into a chunk of its own
   expect(app.lazy.length).toBeGreaterThan(0)
 })
