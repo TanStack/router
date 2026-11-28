@@ -1,51 +1,14 @@
 /**
- * Known code-splitter bugs. Each test asserts the correct behaviour for a bug
- * main had, which today's compiler fixes (a regression test,
- * oracle/KNOWN-BUGS.md).
- *
- * Every route is loaded the way an app loads it (`./route-app`): the public
- * router plugin in a real Vite dev server, and each check run in a real
- * browser page. The modules the route file imports are files of the app;
- * the page reads what they record. The other known code-splitter bugs are in
- * `known-bugs-code-splitter-{shapes,bindings,server}.test.ts`.
+ * Known code-splitter bugs of main (oracle/KNOWN-BUGS.md): module state shared
+ * with split chunks, top-level code, page code left in the route module and
+ * split route options. Each test asserts the correct behaviour.
  */
 
-import { parseSync } from 'vite'
 import { describe, expect, test } from 'vitest'
 import { head, loadRoute } from '../../route-app'
+import { servedImports } from '../../served-code'
 
-/**
- * The modules of the app the served module `code` depends on (static
- * imports, re-exports and dynamic imports), as the requests the dev server
- * resolved them to (`/lib.ts`): an independent parse of what the page
- * receives, for SPEC J2.5 checks that a split chunk does not depend on a module of
- * the app that its option does not use (SPEC J2.5).
- */
-function dependencies(code: string) {
-  const { module } = parseSync('module.js', code, { sourceType: 'module' })
-  const requests = [
-    ...module.staticImports.map((statement) => statement.moduleRequest.value),
-    ...module.staticExports.flatMap((statement) =>
-      statement.entries.flatMap((entry) =>
-        entry.moduleRequest ? [entry.moduleRequest.value] : [],
-      ),
-    ),
-    ...module.dynamicImports.map((dynamicImport) =>
-      code
-        .slice(
-          dynamicImport.moduleRequest.start,
-          dynamicImport.moduleRequest.end,
-        )
-        .replace(/^['"`]|['"`]$/g, ''),
-    ),
-  ]
-  return requests.map((request) => request.split('?')[0]!)
-}
-
-/**
- * `./state`: `init` returns its argument and `register` pushes an item;
- * `calls` counts the calls of both.
- */
+/** `./state`: `calls` counts the calls of `init` and `register`. */
 const stateFile = `export let calls = 0
 export const init = <T>(value: T) => {
   calls++
@@ -58,12 +21,8 @@ export const register = (items: Array<string>) => {
 `
 
 describe('module state shared with split chunks', () => {
-  // Bug: a `var` nested in a statement, an enum or a namespace is not shared.
-  // The `var` is missed because module bindings are collected from top-level
-  // declarations only (`collectLocalBindingsFromStatement`); same root cause
-  // as the nested-block `var` pin in
-  // start-plugin-core/tests/known-bugs-hydrate.test.ts.
-  // Impact: the route throws a ReferenceError or runs the declaration per module.
+  // main: a nested `var`, an enum or a namespace is not shared (ReferenceError
+  // or one init per module).
   test.each([
     {
       name: 'a var in an if block',
@@ -107,11 +66,8 @@ export const Route = createFileRoute('/')({
     },
   )
 
-  // Bug: a top-level statement that writes a binding stays in the reference
-  // module when the binding moves to the shared module or a split chunk.
-  // Impact: the write throws (an import is read-only, or the moved binding is
-  // not declared there) or runs after the shared declarations that it should
-  // precede.
+  // main: a top-level write stays in the route module when its binding moves
+  // (the write throws, or runs too late).
   test.each<{
     name: string
     filename?: string
@@ -124,7 +80,6 @@ export const Route = createFileRoute('/')({
   }>([
     {
       name: 'a function (reassignment)',
-      // Source: React Compiler fixture module-scoped-bindings.js
       // JavaScript: TypeScript refuses an assignment to a function (TS2630).
       filename: 'route.jsx',
       setup: `function format() {
@@ -137,8 +92,6 @@ format = () => 'reassigned'`,
     },
     {
       name: 'a registry a shared store is created from (push)',
-      // Source: Turbopack tree-shaker analyzer/write-order, analyzer/shared-2
-      // and analyzer/shared-regression
       setup: `import { init } from './state'
 const plugins: Array<string> = []
 plugins.push('auth')
@@ -146,27 +99,20 @@ const store = init({ plugins: [...plugins] })
 plugins.push('late')`,
       loader: 'store.plugins.join()',
       component: '() => <p>{store.plugins.join()}</p>',
-      // One store, created once, which the loader and the component share
-      // (which plugins it holds is `main`'s, not the source's: not checked)
+      // One store, created once (which plugins it holds is not checked)
       inits: 1,
     },
     {
       name: 'the split component (property assignment)',
-      // Source: React Router remove-exports-test.ts "function statement with
-      // property assignment" and "arrow function with property assignment"
       setup: `function Page() {
   return <div>{Page.displayName}</div>
 }
 Page.displayName = 'PageDisplay'`,
       loader: `'data'`,
       component: 'Page',
-      // Whether `Page` is still split is a build-level goal ("page code
-      // the route file writes to at the top level loads with its chunk").
       expected: ['data', '<div>PageDisplay</div>'],
     },
     {
-      // Source: React Router route-chunks-test.ts "reassignment with
-      // nullish coalescing" and "destructured reassignment"
       name: 'lets only the split component reads (reassignments)',
       setup: `let plain = 'initial'
 plain = 'assigned'
@@ -184,7 +130,6 @@ let swapped = () => 'original'
       expected: ['data', '<p>assigned 2 logical handler swapped</p>'],
     },
     {
-      // Source: Turbopack tree-shaker analyzer/assign-before-decl-var
       name: 'a var assigned before its declaration',
       setup: `value = 'assigned'
 var value: string`,
@@ -193,7 +138,6 @@ var value: string`,
       expected: ['data', '<p>assigned</p>'],
     },
     {
-      // Source: Turbopack tree-shaker analyzer/assign-before-decl-fn
       // JavaScript: TypeScript refuses an assignment to a function (TS2630).
       name: 'a function declaration assigned before its declaration',
       filename: 'route.jsx',
@@ -228,26 +172,17 @@ export const Route = createFileRoute('/')({
     },
   )
 
-  // Bug: shared bindings are computed from the statically named route options
-  // only, by their reads written as identifiers, so a declaration that one
-  // split chunk reads and that the reference module keeps as well (for
-  // another binding of the declaration, or an option reading it only as a
-  // JSX member tag) is not shared: the chunk declares its own copy.
-  // Impact: module state is duplicated; the component reads another instance.
+  // main: a declaration the route module keeps (for another of its bindings,
+  // or read only as a JSX member tag) is copied into the chunk: two instances.
   test.each([
     {
       name: 'an array destructuring with an unreferenced binding',
-      // Source: Next.js ssg/getStaticProps/destructuring-assignment-array
       declaration: `const [unused, value] = init(['unused', 'value'])`,
       render: '{value}',
       html: '<p>value</p>',
     },
     {
-      // The shared-binding analysis does not count a JSX member tag
-      // (`<ui.Box />`) as a read, so only the loader reads `ui` for it and
-      // the chunk declares its own copy.
       name: 'the loader, when the component renders it as a JSX member tag',
-      // Source: Next.js ssg/getStaticProps/should-not-remove-import-used-in-render
       declaration: `const ui = init({ Box: () => <b>box</b> })`,
       options: `  loader: () => typeof ui.Box,\n`,
       render: '<ui.Box />',
@@ -272,59 +207,9 @@ ${options}  component: () => <p>${render}</p>,
     },
   )
 
-  /**
-   * Loads a route with a component and an errorComponent next to the
-   * top-level `effect`, which calls `track` or `subscribe` (`./effects`,
-   * which counts the calls), loads both chunks and asserts that the effect
-   * ran once, with the route module.
-   */
-  async function expectEffectRunsOnce(effect: string) {
-    const route = await loadRoute(
-      `${head}import { subscribe, track } from './effects'
-${effect}
-export const Route = createFileRoute('/')({
-  component: () => <p>index</p>,
-  errorComponent: () => <p>error</p>,
-})`,
-      {
-        files: {
-          'effects.ts': `export let calls = 0
-export const track = (..._args: Array<unknown>) => calls++
-export const subscribe = (listener: () => unknown) => {
-  calls++
-  return listener
-}
-`,
-        },
-      },
-    )
-    // Both chunks loaded, and the effect ran once, with the route module.
-    expect(
-      await route.run(`const effects = await app('effects.ts')
-const callsBeforeChunks = effects.calls
-const rendered = [await render('component'), await render('errorComponent')]
-return [rendered, callsBeforeChunks, effects.calls]`),
-    ).toEqual([['<p>index</p>', '<p>error</p>'], 1, 1])
-  }
-
-  // Bug: split chunks keep the top-level statements that nothing references,
-  // except expression statements that read only imports: dead-code
-  // elimination only removes what the split made unreferenced, and
-  // `stripUnreferencedTopLevelExpressionStatements` only strips expression
-  // statements that name no module-level binding. So an `if` block, a
-  // declaration whose binding is never read, an `export * from`, or a call
-  // that reads a module-level binding (`register(...parts)`) is copied into
-  // every split chunk.
-  // A reference cycle that nothing else reads keeps its own references, so a
-  // fix that drops only declarations nothing references still copies it.
-  // Source: router-utils/src/compiler-helpers.ts:884-901 (called from
-  // compilers.ts:1278); the call rows: fuzzing, e.g.
-  // `const parts = [BarController, BarElement]; Chart.register(...parts)`.
-  // Impact: side effects run again for every chunk that loads, even a chunk
-  // holding only the errorComponent (duplicated subscriptions, logging,
-  // plugin registrations); every chunk depends on and re-exports all of the
-  // `export *` module through the opaque namespace of its dynamic import,
-  // which defeats tree-shaking of it.
+  // main: every split chunk copies the top-level statements nothing
+  // references (an `if`, an unused declaration, a call reading a module-level
+  // binding), so their side effects run again per chunk.
   test.each([
     {
       name: 'an if statement',
@@ -358,13 +243,36 @@ track(widget)`,
   ])(
     'an unreferenced top-level side effect ($name) runs once, with the route module',
     async ({ effect }) => {
-      await expectEffectRunsOnce(effect)
+      const route = await loadRoute(
+        `${head}import { subscribe, track } from './effects'
+${effect}
+export const Route = createFileRoute('/')({
+  component: () => <p>index</p>,
+  errorComponent: () => <p>error</p>,
+})`,
+        {
+          files: {
+            'effects.ts': `export let calls = 0
+export const track = (..._args: Array<unknown>) => calls++
+export const subscribe = (listener: () => unknown) => {
+  calls++
+  return listener
+}
+`,
+          },
+        },
+      )
+      // Both chunks loaded, and the effect ran once, with the route module.
+      expect(
+        await route.run(`const effects = await app('effects.ts')
+const callsBeforeChunks = effects.calls
+const rendered = [await render('component'), await render('errorComponent')]
+return [rendered, callsBeforeChunks, effects.calls]`),
+      ).toEqual([['<p>index</p>', '<p>error</p>'], 1, 1])
     },
   )
 
-  // Bug: same root cause as above: every split chunk keeps the route file's
-  // `export * from './lib'`.
-  // Impact: every split chunk depends on and re-exports all of `./lib`.
+  // main: as above, every split chunk keeps `export * from './lib'`.
   test('split chunks do not re-export a module-level export *, which importers of the route file still get', async () => {
     const route = await loadRoute(
       `${head}export * from './lib'
@@ -374,8 +282,7 @@ export const Route = createFileRoute('/')({
       {
         files: {
           'lib.ts': `export const x = 1\n`,
-          // Another module of the app imports a name the route file
-          // re-exports (SPEC G9, J2.4: through a real importer)
+          // A real importer of a re-exported name (SPEC G9, J2.4)
           'importer.ts': `import { x } from './route'\nexport const v = x\n`,
         },
       },
@@ -390,10 +297,9 @@ export const Route = createFileRoute('/')({
     expect({
       reExported,
       rendered,
-      // What loading the component requests depends on `./lib` (SPEC J2.5: an
-      // unrelated module of the app, by the request it resolves to)
+      // SPEC J2.5: the component's chunk does not depend on `./lib`
       componentRequestsLib: (await route.loadedBy('component')).some((code) =>
-        dependencies(code).includes('/lib.ts'),
+        servedImports(code).includes('/lib.ts'),
       ),
     }).toEqual({
       reExported: 1,
@@ -402,13 +308,8 @@ export const Route = createFileRoute('/')({
     })
   })
 
-  // Bug: an ambient `declare const` is handled as a module binding. Read by
-  // the loader and the split component, it is shared: the shared module
-  // exports a name that TypeScript erases, and the reference module and the
-  // chunk import it. (Used as the split option itself: pinned in "route
-  // options read from the environment".)
-  // Impact: the build fails with a missing export, e.g. for a constant
-  // injected with Vite's `define`.
+  // main: an ambient `declare const` is shared as a module binding: the shared
+  // module exports a name TypeScript erases (missing export).
   test('an ambient declare const read by the loader and the split component stays a global', async () => {
     const route = await loadRoute(`${head}declare const APP_VERSION: string
 export const Route = createFileRoute('/')({
@@ -432,10 +333,8 @@ export const init = (value: unknown) => {
 `
 
 describe('top-level code nothing reads at runtime', () => {
-  // Bug: same as the type alias row above, in a route module compiled by the
-  // route HMR plugin (automatic code splitting off), which runs the same
-  // reference compiler. Source: review of #8504.
-  // Impact: as above, in development without automatic code splitting.
+  // main: the route HMR compiler (splitting off) drops a declaration only an
+  // exported type alias reads, with its initializer's side effect.
   test('the initializer of a declaration only an exported type alias reads runs when a route module compiled for HMR loads', async () => {
     const route = await loadRoute(
       `${head}import { init } from './init'
@@ -458,11 +357,7 @@ export const Route = createFileRoute('/')({
 })
 
 describe('page code left in the route module', () => {
-  /**
-   * Whether `./heavy` loads with the route module (requested by it or by a
-   * module it imports statically), and what the split component renders: a
-   * fix must render the same and leave `./heavy` to the chunk.
-   */
+  /** Whether `./heavy` loads with the route module, and what the component renders. */
   async function splitComponent(code: string) {
     const route = await loadRoute(code, {
       files: { 'heavy.ts': `export const heavy = () => 'heavy'\n` },
@@ -473,18 +368,8 @@ describe('page code left in the route module', () => {
     }
   }
 
-  // Bug: page code that only the split component needs stays in the route
-  // module, with what it imports, when something there looks like a read of
-  // it: a type of the same name (TypeScript keeps types and values in
-  // separate namespaces), an overload signature or a second `var`
-  // declaration (dead-code elimination keeps them). (An unused function that
-  // renders it keeps it in the route module, as on `main`: code already
-  // unused stays, with what it reads.)
-  // Sources: tanstack.com src/routes/index.tsx (`type PrincipleProof` next to
-  // `function PrincipleProof`); babel-dead-code-elimination
-  // dead-code-elimination.test.ts "function" > "declaration" and "variable" >
-  // "identifier".
-  // Impact: the page's code and dependencies load with the entry chunk.
+  // main: page code only the split component needs stays in the route module
+  // next to a type of the same name or a second `var` declaration.
   test.each([
     {
       name: 'a type of the same name',
@@ -522,12 +407,8 @@ ${code}
 })
 
 describe('split route options', () => {
-  // Bug: same root cause as the object-form pins above. The router reads the
-  // keys of a loader object other than `handler` (`staleReloadMode`) from the
-  // route options, so they must keep working next to a split handler, and
-  // module state the handler, those keys and the split component read must
-  // be created once.
-  // Impact: the route cannot be built once the loader is split.
+  // main: a split loader in object form fails to build. The router reads its
+  // other keys (`staleReloadMode`) from the route options.
   test.each([
     {
       name: 'what the handler and the split component each read',
@@ -567,7 +448,6 @@ export const Route = createFileRoute('/')({
     async ({ code, expected }) => {
       const route = await loadRoute(`${head}${code}\n`, {
         files: {
-          'api.ts': `export const fetchPosts = () => 'posts'\n`,
           'store.ts': `export const created = { store: 0, theme: 0, config: 0 }
 export const createStore = () => {
   created.store++
@@ -584,7 +464,8 @@ export const createConfig = () => {
 `,
         },
       })
-      const observed = await route.run<Record<string, unknown>>(`
+      expect(
+        await route.run(`
 // The handler of a loader, in object form or not, split or not
 const loader = options.loader
 const handler = typeof loader === 'function' ? loader : loader.handler
@@ -593,13 +474,8 @@ return {
   staleReloadMode: options.loader.staleReloadMode,
   rendered: await render('component'),
   created: (await app('store.ts')).created,
-}`)
-      expect({
-        ...observed,
-        ...('apiLoadsEagerly' in expected && {
-          apiLoadsEagerly: (await route.requested()).includes('/api.ts'),
-        }),
-      }).toEqual(expected)
+}`),
+      ).toEqual(expected)
     },
   )
 })

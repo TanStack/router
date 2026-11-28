@@ -1,10 +1,7 @@
 /**
- * Known code-splitter bugs (route options and factories written in other
- * shapes, what split chunks hold, names the code splitter generates). Each
- * test asserts the correct behaviour for a bug main had, which today's
- * compiler fixes (a regression test, oracle/KNOWN-BUGS.md). Same harness as
- * `known-bugs-code-splitter.test.ts`: every route is loaded the way an app
- * loads it (`./route-app`), each check runs in a real browser page.
+ * Known code-splitter bugs of main (oracle/KNOWN-BUGS.md): route options and
+ * factories written in other shapes, what split chunks hold, names the code
+ * splitter generates. Each test asserts the correct behaviour.
  */
 
 import { parseSync } from 'vite'
@@ -20,41 +17,10 @@ import {
   holdsMarker,
   loadRoute,
 } from '../../route-app'
+import { servedImports } from '../../served-code'
 import type { RouteApp } from '../../route-app'
 
-/**
- * The modules of the app the served module `code` depends on (static
- * imports, re-exports and dynamic imports), as the requests the dev server
- * resolved them to (`/lib.ts`): an independent parse of what the page
- * receives, for SPEC J2.5 checks that a split chunk does not depend on a module of
- * the app that its option does not use (SPEC J2.5).
- */
-function dependencies(code: string) {
-  const { module } = parseSync('module.js', code, { sourceType: 'module' })
-  const requests = [
-    ...module.staticImports.map((statement) => statement.moduleRequest.value),
-    ...module.staticExports.flatMap((statement) =>
-      statement.entries.flatMap((entry) =>
-        entry.moduleRequest ? [entry.moduleRequest.value] : [],
-      ),
-    ),
-    ...module.dynamicImports.map((dynamicImport) =>
-      code
-        .slice(
-          dynamicImport.moduleRequest.start,
-          dynamicImport.moduleRequest.end,
-        )
-        .replace(/^['"`]|['"`]$/g, ''),
-    ),
-  ]
-  return requests.map((request) => request.split('?')[0]!)
-}
-
-/**
- * Whether the dev server warned, on any channel, naming the route file
- * (J2.8: an option the compiler leaves unsplit is reported; the wording is
- * free).
- */
+/** Whether the dev server warned naming the route file (J2.8; wording free). */
 async function reportsNotSplit(route: RouteApp) {
   return (
     findDiagnostics(await route.diagnostics(), {
@@ -66,19 +32,8 @@ async function reportsNotSplit(route: RouteApp) {
 }
 
 describe('route options written in other shapes', () => {
-  // Bug: a route whose options object or factory call is wrapped in a
-  // TypeScript cast is not split at all, and a component wrapped in
-  // `satisfies` cannot be split: the virtual compiler throws
-  // "Unexpected splitNode type ☝️: TSSatisfiesExpression". These are our
-  // limitations, so the goal is a split
-  // component (SPEC J2.8).
-  // Sources: real apps: openalgon-alt/agri-prep-path
-  // src/routes/admin/access.tsx (`createFileRoute('/admin/access')({ … } as
-  // any)`); differential fuzzing (casts around the route factory call);
-  // React Router route-chunks-test.ts "chunkable" detection of export
-  // values; #8504 (code-splitter-route-options.test.ts), where they pass.
-  // Impact: the component loads with the entry chunk, or the route cannot
-  // be built once code splitting is on.
+  // main: options or a factory call wrapped in a cast are not split; a
+  // `satisfies` component throws. Our limitation: the goal is a split (J2.8).
   test.each([
     {
       name: 'the options object wrapped in `as any`',
@@ -104,9 +59,8 @@ function Page() {
     })
   })
 
-  // Controls for the pins above and in "route factories written in other
-  // shapes": these routes keep working (split or not), so the pins fail only
-  // because the component is not split.
+  // Controls: these routes render (split or not), so the pins fail only on
+  // splitting.
   test.each([
     `createFileRoute('/')({ ssr: false, component: Page } as any)`,
     `(createFileRoute('/') as any)({ ssr: false, component: Page })`,
@@ -124,12 +78,7 @@ export const Route = ${route}
 })
 
 describe('route factories written in other shapes', () => {
-  // Bug: the code splitter only compiles files whose code matches
-  // `createFileRoute(`, so a route whose factory call has a type argument
-  // (`createFileRoute<'/'>('/')`) is left as is, and nothing says so. Our
-  // limitation, so the goal is a split component (SPEC J2.8).
-  // Source: mutation testing.
-  // Impact: the route's components load with the entry chunk, silently.
+  // main: `createFileRoute<'/'>('/')` is left unsplit, silently (J2.8).
   test('a component is split when createFileRoute has a type argument', async () => {
     const route = await loadRoute(`${head}function Page() {
   return <p>page</p>
@@ -142,14 +91,9 @@ export const Route = createFileRoute<'/'>('/')({ component: Page })
     })
   })
 
-  // Bug: route options returned by a call (`createFileRoute('/')(
-  // makeOptions())`) are neither split nor reported. The user can write the
-  // options inline, so a warning naming the file is an acceptable outcome
-  // (SPEC J2.8). Source: review of #8504.
-  // Impact: the route's components load with the entry chunk, silently.
+  // main: options returned by a call are neither split nor reported (J2.8).
   test('route options returned by a call are split or reported', async () => {
-    // A server of its own: the compiler warns once per file and run, and the
-    // control above loads the same file
+    // A server of its own: the compiler warns once per file and run
     const route = await loadRoute(
       `${head}function Page() {
   return <p>page</p>
@@ -166,13 +110,8 @@ export const Route = createFileRoute('/')(makeOptions())
     }).not.toEqual({ split: false, warned: false })
   })
 
-  // Bug: a route file that creates two file routes compiles both routes'
-  // split options into the same chunk names, so one route renders the
-  // other's component, silently. Supporting it, or refusing it with an error
-  // or a warning naming the file, are both valid fixes.
-  // Source: review of #8504 (the pin of #8630 was
-  // dropped without a decision).
-  // Impact: a route renders another route's component.
+  // main: two file routes of one module share chunk names, so one renders the
+  // other's component. Supporting it or reporting the file both fix it.
   test('each of two file routes of one module renders its own component, or the module is reported', async () => {
     const route =
       await loadRoute(`${head}export const Legacy = createFileRoute('/old')({
@@ -199,13 +138,7 @@ return [await renderComponent(legacy), await render('component')]`)
       )
       return
     }
-    if (
-      findDiagnostics(await route.diagnostics(), {
-        severity: 'warning',
-        file: 'route.tsx',
-        root,
-      }).length > 0
-    ) {
+    if (await reportsNotSplit(route)) {
       return
     }
     expect(rendered).toEqual(['<p>legacy</p>', '<p>index</p>'])
@@ -213,18 +146,9 @@ return [await renderComponent(legacy), await render('component')]`)
 })
 
 describe('what split chunks hold', () => {
-  // Bug: a split chunk keeps every exported `function`, `class` and
-  // `export default function` declaration of the route file, with the
-  // imports they use, whether its option reads them or not
-  // (`compilers.ts`, the virtual compiler keeps exported declarations).
-  // Bundlers cannot drop them: the chunk is imported with `import()` and read
-  // through a computed key (SPEC J2.5).
-  // Impact: every split chunk of the route downloads and evaluates the route
-  // file's exported helpers and their dependencies again.
+  // main: a split chunk keeps every exported declaration of the route file,
+  // with its imports (SPEC J2.5).
   test('a split chunk holds only what its option needs, not the other exports of the route file', async () => {
-    // Each exported declaration carries a marker its code keeps under any
-    // name a compiler gives it (SPEC J2.5: identified independently of
-    // names)
     const route = await loadRoute(
       `${head}import { heavy } from './heavy'
 export function helper() { return heavy() + 'MARK_helper' }
@@ -238,8 +162,6 @@ export const Route = createFileRoute('/')({ component: Page })
     expect(await route.run(`return render('component')`)).toBe(
       '<div>page</div>',
     )
-    // What loading the component requests, and what loads with the route
-    // module (the route file's exports, which it keeps)
     const loaded = await route.loadedBy('component')
     const eager = await route.eagerModules()
     expect({
@@ -247,7 +169,7 @@ export const Route = createFileRoute('/')({ component: Page })
         loaded.some((code) => holdsMarker(code, marker)),
       ),
       dependsOnHeavy: loaded.some((code) =>
-        dependencies(code).includes('/heavy.ts'),
+        servedImports(code).includes('/heavy.ts'),
       ),
       eagerHolds: ['MARK_helper', 'MARK_api', 'MARK_def'].filter((marker) =>
         eager.some((code) => holdsMarker(code, marker)),
@@ -259,16 +181,8 @@ export const Route = createFileRoute('/')({ component: Page })
     })
   })
 
-  // Bug: same root cause as above, for re-exports and a default-exported
-  // class: every split chunk re-exports them or declares the class again.
-  // Source: Next.js ssg/getStaticProps/should-remove-extra-named-export-speicifers,
-  // should-support-full-re-export and should-support-class-exports; #8504
-  // (code-splitter-imports-exports.test.ts), where it passes.
-  // Impact: every split chunk loads the re-exported modules and the class.
+  // main: as above, for re-exports and a default-exported class.
   test('split chunks do not re-export or declare the re-exports and default class of the route file', async () => {
-    // The class carries a marker its code keeps under any name a
-    // compiler gives the class (SPEC J2.5: identified independently
-    // of generated names).
     const marker = 'default-class-marker-7f3a'
     const route = await loadRoute(
       `${head}export { getPaths, a as getProps } from './lib'
@@ -300,32 +214,26 @@ export const bar = 4
         `return [await render('component'), await render('errorComponent')]`,
       ),
     ).toEqual(['<div>home</div>', '<div>error</div>'])
-    // Every module loading a split option requests: what the lazy options
-    // reach beyond what loads with the route module.
     const loaded = [
       ...(await route.loadedBy('component')),
       ...(await route.loadedBy('errorComponent')),
     ]
     expect(
       loaded.map((code) => ({
-        requests: dependencies(code).filter((request) =>
+        requests: servedImports(code).filter((request) =>
           ['/lib.ts', '/default-lib.ts'].includes(request),
         ),
         holdsClass: holdsMarker(code, marker),
       })),
     ).toEqual(loaded.map(() => ({ requests: [], holdsClass: false })))
-    // ... while what loads with the route module (which keeps the class)
-    // holds it
+    // ... while the route module keeps the class
     expect(
       (await route.eagerModules()).some((code) => holdsMarker(code, marker)),
     ).toBe(true)
   })
 
-  // Bug: a split option that names a binding declared by an array
-  // destructuring cannot be split: the virtual compiler throws
-  // "Unexpected splitNode type ☝️: VariableDeclarator".
-  // Impact: a route whose component comes from an array destructuring
-  // cannot be built once code splitting is on.
+  // main: a component from an array destructuring throws "Unexpected
+  // splitNode type".
   test('a component declared by an array destructuring of a call shared with the errorComponent renders', async () => {
     const route = await loadRoute(
       `${head}import { createPair } from './factory'
@@ -356,12 +264,7 @@ export const Route = createFileRoute('/')({
 })
 `
 
-  /**
-   * Loads a route file that declares `declaration` (or reads `name` as a
-   * global the page sets, `window` as the page's own) and whose split loader
-   * and components return `name`'s value, compiled for HMR; returns what the
-   * options return, and what they should return.
-   */
+  /** What the split options of `nameRoute` read for `name`, and what they should. */
   async function readName(name: string, declaration?: string) {
     const read = declaration?.startsWith('function') ? `${name}()` : name
     const route = await loadRoute(nameRoute(read, declaration), { hmr: true })
@@ -440,22 +343,15 @@ return {
     return names
   }
 
-  // Bug: as above, found adaptively, whatever names a compiler chooses: the
-  // top-level names the modules emitted for a route file declare that the
-  // same file, served untouched (an app module the router plugin does not
-  // compile, through the same framework transform), does not declare, given
-  // to bindings of the route file, keep their values in every split option.
-  // Names of Vite's own import rewriting (`__vite__`) are the tool's.
-  // Generated names: SPEC G9, §5.1.
-  // Impact: a route file whose binding has a name the compiler introduces
-  // cannot be built, or its options read the generated value.
+  // main: a route file binding named like a name the compiled modules
+  // introduce (beyond the untouched file's; `__vite__` is Vite's) loses its
+  // value (SPEC G9, §5.1).
   test('route file bindings named like what the compiled modules introduce keep their values', async () => {
     const code = nameRoute('userValue', `const userValue = 'value'`)
     const route = await loadRoute(code, {
       hmr: true,
       files: {
-        // The same file untouched; with a component the refresh runtime
-        // registers, as the compiled route module has one
+        // The same file untouched, with a component React Refresh registers
         'control.tsx': `${code}export function RefreshProbe() {\n  return null\n}\n`,
       },
     })
@@ -487,9 +383,7 @@ return {
     expect(lost).toEqual([])
   })
 
-  // The code splitter imports `lazyRouteComponent` and `lazyFn` from the
-  // router package; a route file that imports them itself, for an option
-  // the code splitter leaves alone, keeps working next to split options.
+  // The code splitter imports `lazyRouteComponent` and `lazyFn` itself.
   test.each([
     {
       name: 'lazyRouteComponent',

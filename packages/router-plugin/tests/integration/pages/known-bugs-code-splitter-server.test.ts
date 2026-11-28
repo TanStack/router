@@ -1,13 +1,7 @@
 /**
- * Known code-splitter bugs (part 4 of known-bugs-code-splitter.test.ts): code
- * that reads a split binding, class components, side-effect imports,
- * server-only route options on the client and look-alike route factories.
- * Each test asserts the correct behaviour for a bug main had, which today's
- * compiler fixes (a regression test, oracle/KNOWN-BUGS.md).
- *
- * Every route is loaded through the public router plugin in a real Vite dev
- * server and run in a real browser page (`./route-app`); what the user is
- * told is read from the dev server's merged diagnostic channel.
+ * Known code-splitter bugs of main (oracle/KNOWN-BUGS.md): code that reads a
+ * split binding, side-effect imports, server-only route options on the client
+ * and look-alike route factories. Each test asserts the correct behaviour.
  */
 import { describe, expect, test } from 'vitest'
 import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
@@ -24,12 +18,7 @@ import {
 } from '../../route-app'
 import type { RouteApp, RouteAppOptions } from '../../route-app'
 
-/**
- * Whether the dev server reported (a warning on any channel: the route
- * loaded, so nothing was refused) something about the route file, naming
- * it (J2.8: an option left unsplit is reported; the wording is free). Read
- * once the page loaded the route.
- */
+/** Whether the dev server warned naming the route file (J2.8; wording free). */
 async function reportsNotSplit(route: RouteApp) {
   return (
     findDiagnostics(await route.diagnostics(), {
@@ -41,51 +30,9 @@ async function reportsNotSplit(route: RouteApp) {
 }
 
 describe('code that reads a split binding', () => {
-  /**
-   * Loads a route whose component is `Page`, declared next to `exports`,
-   * and returns what the route renders, what the component `read` (an
-   * expression of the imported `value`) gets from the route module's export
-   * `name` (as another module of the app imports it) renders, and whether
-   * `Page` is split or the user is told it is not (a warning naming the
-   * route file and `component`).
-   */
-  async function renderPage(exports: string, name: string, read = 'value') {
-    const route = await loadRoute(
-      `${head}import { wrap } from './wrap'
-function Page() {
-  return <p>page</p>
-}
-${exports}
-export const Route = createFileRoute('/')({ component: Page })
-`,
-      {
-        files: {
-          'wrap.ts': `export const wrap = <T,>(component: T) => component\n`,
-          'importer.ts': `export { ${name} as value } from './route'\n`,
-        },
-      },
-    )
-    const rendered = await route.run(`const rendered = await render('component')
-const { value } = await app('importer.ts')
-return [rendered, await renderComponent(${read})]`)
-    return {
-      rendered,
-      splitOrReported:
-        (await route.isLazy('component')) || (await reportsNotSplit(route)),
-    }
-  }
-
-  // Bug: when a route option names a binding that the code splitter moves
-  // into a chunk, the splitter deletes the binding's declaration from the
-  // route module (`removeIdentifierLiteral`), even when other code there
-  // still reads it. Only `export function`/`export const` declarations are
-  // checked, so export lists, aliases and exports that use the binding lose
-  // it. Source: #8505 (`export { component as View }`).
-  // A fix may also leave `Page` unsplit, but must then tell the user, in
-  // production builds too (SPEC J2.8, G5): unsplit and silent is still this
-  // bug.
-  // Impact: the route module throws when it loads ("Page is not defined",
-  // "Export 'Page' is not defined"), so the route never renders.
+  // main: the route module loses the declaration of a split binding other
+  // code there reads ("Page is not defined"). Leaving `Page` unsplit is a fix
+  // only if the user is told, in production too (SPEC J2.8, G5).
   test.each([
     {
       name: 'an exported object',
@@ -114,40 +61,46 @@ return [rendered, await renderComponent(${read})]`)
       imported: 'View',
     },
     {
-      // Source: #8504.
       name: 'a default export by specifier',
       exports: 'export { Page as default }',
       imported: 'default',
     },
   ])(
     'a split component that $name reads renders from both',
-    async ({ exports, imported, read }) => {
-      expect(await renderPage(exports, imported, read)).toEqual({
+    async ({ exports, imported, read = 'value' }) => {
+      const route = await loadRoute(
+        `${head}import { wrap } from './wrap'
+function Page() {
+  return <p>page</p>
+}
+${exports}
+export const Route = createFileRoute('/')({ component: Page })
+`,
+        {
+          files: {
+            'wrap.ts': `export const wrap = <T,>(component: T) => component\n`,
+            'importer.ts': `export { ${imported} as value } from './route'\n`,
+          },
+        },
+      )
+      expect({
+        rendered: await route.run(`const rendered = await render('component')
+const { value } = await app('importer.ts')
+return [rendered, await renderComponent(${read})]`),
+        splitOrReported:
+          (await route.isLazy('component')) || (await reportsNotSplit(route)),
+      }).toEqual({
         rendered: ['<p>page</p>', '<p>page</p>'],
         splitOrReported: true,
       })
     },
   )
 
-  // Bug: same root cause as above, for a function that module-level code
-  // keeps reachable: it renders the split component, whose declaration the
-  // route module lost. Source: #8504 (code-splitter-dead-code.test.ts).
-  // `main` throws here (R153); chunk re-runs the registration as `main`'s
-  // chunk does: the chunk copying `Page` takes `registry.set('preview',
-  // Preview)` (it reaches `Page` through `Preview`, R1), so a second
-  // registry is created and filled when the chunk loads.
-  // Impact: the route module throws when it loads ("Page is not defined").
-  test.each([
-    {
-      name: 'module-level code registers',
-      setup: `registry.set('preview', Preview)`,
-      subscribes: 0,
-    },
-  ])(
-    'a split component renders through a function $name',
-    async ({ setup, subscribes }) => {
-      const route = await loadRoute(
-        `${head}import { createRegistry, subscribe } from './subscribe'
+  // main: as above, for a function module-level code registers. Like main's
+  // chunk, the chunk copying `Page` re-runs the registration: two registries.
+  test('a split component renders through a function module-level code registers', async () => {
+    const route = await loadRoute(
+      `${head}import { createRegistry, subscribe } from './subscribe'
 const registry = createRegistry()
 function Page() {
   return <p>page</p>
@@ -155,15 +108,15 @@ function Page() {
 function Preview() {
   return <Page />
 }
-${setup}
+registry.set('preview', Preview)
 export const Route = createFileRoute('/')({
   component: Page,
   loader: () => registry.get('preview')(),
 })
 `,
-        {
-          files: {
-            'subscribe.ts': `export const runs = { registries: 0, sets: 0, subscribes: 0 }
+      {
+        files: {
+          'subscribe.ts': `export const runs = { registries: 0, sets: 0, subscribes: 0 }
 export const createRegistry = () => {
   runs.registries++
   const map = new Map<string, any>()
@@ -180,29 +133,23 @@ export const subscribe = (callback: (name: string) => void) => {
   callback('preview')
 }
 `,
-          },
         },
-      )
-      expect(
-        await route.run(`// The loader returns the element \`Preview\` renders
+      },
+    )
+    expect(
+      await route.run(`// The loader returns the element \`Preview\` renders
 const element = options.loader()
 const loaded = await renderComponent(() => element)
 const rendered = await render('component')
 return [loaded, rendered, { ...(await app('subscribe.ts')).runs }]`),
-      ).toEqual([
-        '<p>page</p>',
-        '<p>page</p>',
-        { registries: 2, sets: 2, subscribes },
-      ])
-    },
-  )
+    ).toEqual([
+      '<p>page</p>',
+      '<p>page</p>',
+      { registries: 2, sets: 2, subscribes: 0 },
+    ])
+  })
 
-  // Bug: same root cause as above, for an unsplit option that names the
-  // split component. Source: real apps: bex-co/bex
-  // src/routes/databases.$databaseId.tsx (`component: Page,
-  // pendingComponent: Page`); #8504 (code-splitter-route-options.test.ts),
-  // where it passes.
-  // Impact: the route module throws when it loads ("Page is not defined").
+  // main: as above, for an unsplit option naming the split component.
   test('a component read by a split and an unsplit option renders from both', async () => {
     const route =
       await loadRoute(`${head}export const Route = createFileRoute('/')({
@@ -220,9 +167,7 @@ function Page() {
     ).toEqual(['<p>object</p>', '<p>object</p>'])
   })
 
-  // Bug: same as above, for an imported component: main left the unsplit
-  // option naming it and removed the import. Source: #8914.
-  // Impact: the route module throws when it loads ("Page is not defined").
+  // main: as above, for an imported component: the import is removed (#8914).
   test.each([
     {
       form: 'a named import, component and pendingComponent',
@@ -265,14 +210,8 @@ export default Page
     },
   )
 
-  // Bug: same root cause as above, for an unsplit option that reads the
-  // split component (which reads `Route`, so it moves to its chunk) with
-  // `typeof`. Reading an undeclared name with `typeof` does not throw, so
-  // the route module loads and the option silently sees `'undefined'`.
-  // Source: fuzzing (`beforeLoad` and `loaderDeps` readers of components of
-  // the repository's e2e routes).
-  // Impact: code that checks the component (`typeof Page === 'function'`)
-  // takes the wrong branch on every navigation, with no error.
+  // main: as above, read with `typeof`: no error, the option sees
+  // `'undefined'`.
   test('an unsplit option that reads the split component with typeof sees a function', async () => {
     const route =
       await loadRoute(`${head}export const Route = createFileRoute('/')({
@@ -290,11 +229,8 @@ function Page() {
     ).toEqual(['function', '<p>object</p>'])
   })
 
-  // Bug: same root cause as above, for a top-level call that reads the split
-  // component. Source: #8504 (differential fuzzing).
-  // Impact: the route module throws when it loads ("Page is not defined").
-  // (The chunk copies the call with the component, as `main`'s chunk does:
-  // every component it registers renders.)
+  // main: as above, for a top-level call reading the split component (the
+  // chunk copies the call, as main's does).
   test('a split component that a top-level call reads renders from both', async () => {
     const route = await loadRoute(
       `${head}import { register } from './registry'
@@ -323,17 +259,8 @@ return [[...new Set(fromRegistry)], rendered]`),
     ).toEqual([['<div>page</div>'], '<div>page</div>'])
   })
 
-  // Bug: when a split option names an imported binding, the code splitter
-  // deletes its import specifier from the route module
-  // (`removeIdentifierLiteral` removes the binding without checking for other
-  // reads), then the emptied import, even when other code there still reads
-  // it: an unsplit option, an exported function or anything else. Sibling of
-  // the pins above, which cover bindings declared in the route file.
-  // Source: compilers.ts:571-593 (`removeIdentifierLiteral`), :1555-1593
-  // (the binding is removed), :768-777 (the emptied import is dropped);
-  // fuzzing.
-  // Impact: the route throws "PostsPage is not defined" where the other code
-  // runs (head() on every navigation, an importer's render).
+  // main: the import of an imported split binding is removed though other
+  // code reads it.
   test('an imported split component that head() reads renders, and head() reads it', async () => {
     const route = await loadRoute(
       `${head}import { PostsPage } from './posts-page'
@@ -357,15 +284,8 @@ export const Route = createFileRoute('/posts')({
     ).toEqual([{ meta: [{ title: 'Posts' }] }, 'posts'])
   })
 
-  // Bug: same root cause as above, for an exported component that renders
-  // the imported split one, used by another module of the app (SPEC G9,
-  // J2.4, J4.13: through a real importer, not the export list). Adapted from the
-  // repository's
-  // examples/solid/start-supabase-basic/src/routes/_authed/posts.$postId.tsx
-  // (written for React here; the code splitter handles the import the same
-  // way for every framework).
-  // Impact: rendering `PostErrorComponent` throws "ErrorComponent is not
-  // defined".
+  // main: as above, for an exported component rendering it, used by a real
+  // importer (SPEC G9, J2.4, J4.13).
   test('an imported split errorComponent that an exported component renders works for an importer', async () => {
     const route = await loadRoute(
       `import { ErrorComponent, createFileRoute } from '@tanstack/react-router'
@@ -403,9 +323,7 @@ return [
     expect([imported, component]).toEqual([routeError, '<h4>post</h4>'])
   })
 
-  // Bug: same root cause as above, for a pendingComponent that custom
-  // groupings split and an unsplit errorComponent renders.
-  // Impact: rendering the errorComponent throws "Spinner is not defined".
+  // main: as above, for a pendingComponent split by custom groupings.
   test('an imported pendingComponent split by custom groupings renders, and an unsplit option renders it', async () => {
     const route = await loadRoute(
       `${head}import { Spinner } from './spinner'
@@ -427,10 +345,7 @@ export const Route = createFileRoute('/')({
 })
 
 describe('side-effect imports', () => {
-  /**
-   * `./setup` and `./Page`, which record when each module runs (in
-   * `./log`).
-   */
+  /** `./setup` and `./Page` record in `./log` when they run. */
   const recordingModules = {
     'log.ts': `export const log: Array<string> = []\n`,
     'setup.ts': `import { log } from './log'
@@ -447,8 +362,6 @@ export const Page = () => 'page'
   const loadThenRender = `const ran = [...(await app('log.ts')).log]
 return [ran, await render('component')]`
 
-  // A side-effect import of another module runs when the route module
-  // loads, not with the chunk.
   test('a side-effect import runs when the route module loads', async () => {
     const route = await loadRoute(
       `${head}import './setup'
@@ -460,12 +373,7 @@ export const Route = createFileRoute('/')({ component: Page })
     expect(await route.run(loadThenRender)).toEqual([['./setup'], 'page'])
   })
 
-  // Bug: when the split component is imported (`import { Page } from
-  // './Page'`), the code splitter also removes every bare import of that path
-  // from the route module (`removableImportPaths`), including the user's own
-  // `import './Page'`.
-  // Impact: what that module does when it loads (registrations, styles,
-  // polyfills) is deferred until the component chunk loads.
+  // main: `import './Page'` is removed with the split `Page`'s import.
   test("a side-effect import of the split component's module runs when the route module loads", async () => {
     const route = await loadRoute(
       `${head}import './Page'
@@ -495,12 +403,7 @@ describe('server-only route options on the client', () => {
     'opts.ts': `export const makeOpts = <T,>(options: T) => options\n`,
   }
 
-  /**
-   * What the page loads for the route compiled for the client as Start
-   * compiles it: whether loading the route module and every option it has
-   * requests `./secret-db` (the server-only module), which server-only
-   * options the route still has, and what it renders.
-   */
+  /** Whether triggering every option requests `./secret-db`, the server-only options left, what renders. */
   async function clientRoute(route: RouteApp) {
     return route.run(`for (const option of Object.keys(options)) await trigger(option)
 return {
@@ -524,8 +427,6 @@ return {
   headers: () => db.headers(),
   component: () => <p>x</p>,`
 
-  // Options written as `key: value` are removed with their imports, on file
-  // routes and root routes, for every framework.
   test.each([
     {
       name: 'a file route',
@@ -557,11 +458,6 @@ ${serverOptions}
     },
   )
 
-  // The same for a Solid route, run with the real Solid router in the
-  // page: every module the page loads is valid (no name the route file
-  // binds, such as `db`, is left without its binding), `./secret-db` is
-  // never requested, the route has none of the options, and no module the
-  // page loads for the route holds the server-only code (its marker).
   test('server-only options of a Solid file route written as properties are removed with their imports', async () => {
     const route = await loadForClient(
       `import { createFileRoute } from '@tanstack/solid-router'
@@ -606,8 +502,6 @@ export const Route = createFileRoute('/')({
     ).toBe(true)
   })
 
-  // Without `deleteNodes` (a Router app without Start), the options are the
-  // route's own and stay.
   test('server-only options stay without deleteNodes', async () => {
     const route = await loadRoute(
       `${head}import { db } from './secret-db'
@@ -623,12 +517,8 @@ ${serverOptions}
     ).toEqual([deleteNodes, true])
   })
 
-  // Bug: `deleteNodes` only removes route options written as `key: value`
-  // (`ObjectProperty`); a method (`ssr() {}`, `async ssr() {}`,
-  // `headers() {}`) is kept, with the imports it uses. Source: docs
-  // (`selective-ssr.md` promise `ssr` is stripped).
-  // Impact: Start's client bundle ships the route's `ssr`/`headers` code and
-  // its server-only imports.
+  // main: a server-only option written as a method is kept with its imports
+  // (docs: `selective-ssr.md` promise `ssr` is stripped).
   test.each([
     'ssr() { return db.flag() }',
     'async ssr() { return db.flag() }',
@@ -645,54 +535,41 @@ export const Route = createFileRoute('/')({
     },
   )
 
-  // Bug: server-only options whose key is not written literally in the
-  // route options (a spread, a computed key, options built by a call) are
-  // kept, with their imports, and nothing reports it. Removing them is best
-  // effort; refusing the route with an error naming the route file and the
-  // option is a valid fix too (SPEC J2.8).
-  // Impact: Start's client bundle silently ships server handlers and their
-  // server-only imports.
-  test.each([
-    {
-      name: 'a computed key',
-      code: `export const Route = createFileRoute('/')({
+  // main: a computed server-only key is kept, silently. Refusing the route,
+  // naming the file, is a fix too (SPEC J2.8).
+  test('a server-only option given through a computed key is removed, or the route is refused', async () => {
+    const route = await loadForClient(
+      `${head}import { db } from './secret-db'
+export const Route = createFileRoute('/')({
   ['server']: { handlers: { GET: () => db.all() } },
   component: () => <p>x</p>,
 })`,
-    },
-  ])(
-    'a server-only option given through $name is removed, or the route is refused',
-    async ({ code }) => {
-      const route = await loadForClient(
-        `${head}import { db } from './secret-db'\n${code}`,
+    )
+    let result
+    try {
+      result = await clientRoute(route)
+    } catch (error) {
+      // A refusal names the route file, on any channel
+      const compiled = await route.transform().then(
+        () => [],
+        (compileError: unknown) => diagnosticsOf(compileError),
       )
-      let result
-      try {
-        result = await clientRoute(route)
-      } catch (error) {
-        // A refusal names the route file and the server-only option, on any
-        // channel (the compile error the dev server serves, what it logged)
-        const compiled = await route.transform().then(
-          () => [],
-          (compileError: unknown) => diagnosticsOf(compileError),
-        )
-        expectDiagnostic(
-          [
-            ...diagnosticsOf(error),
-            ...compiled,
-            ...problems(await route.diagnostics()),
-          ],
-          {
-            severity: 'error',
-            file: 'route.tsx',
-            root: route.host.root,
-          },
-        )
-        return
-      }
-      expect(result).toEqual(stripped)
-    },
-  )
+      expectDiagnostic(
+        [
+          ...diagnosticsOf(error),
+          ...compiled,
+          ...problems(await route.diagnostics()),
+        ],
+        {
+          severity: 'error',
+          file: 'route.tsx',
+          root: route.host.root,
+        },
+      )
+      return
+    }
+    expect(result).toEqual(stripped)
+  })
 
   // What the compiler can't read builds and warns: the server code is the
   // user's responsibility.
@@ -740,15 +617,8 @@ export const Route = createFileRoute('/')(
     },
   )
 
-  // Bug: a route whose options object is wrapped in a TypeScript cast or a
-  // `satisfies` (statically visible options, valid TypeScript) keeps its
-  // server-only options and their imports on the client. Unlike opaque
-  // options above, these must be removed: the options are written in the
-  // file, so refusing the route is not an option.
-  // Source: review of #8504 (4 files in 3 repositories of real apps cast their
-  // options, `as never` or `as any`, when the handlers' types do not fit).
-  // Impact: Start's client bundle ships server handlers and their
-  // server-only imports (build-level canary in
+  // main: options wrapped in a cast keep their server-only options. Written
+  // in the file, so they must be removed (build canary:
   // integration/known-bugs-code-splitter-client-output.test.ts).
   test.each(['as never', 'as any', 'satisfies object'])(
     'a server-only option of options wrapped in `%s` is removed with its imports',
@@ -764,21 +634,9 @@ export const Route = createFileRoute('/')({
 })
 
 describe('look-alike route factories', () => {
-  // Bug: in a registered route file, the code splitter treats every call of
-  // a function named `createFileRoute` as the route's factory, including a
-  // local function shadowing the router's: it splits the options of that
-  // call too, so the local factory gets a lazy route component instead of
-  // the function it was given (and in a dev server, where route HMR is on,
-  // the route module loses that function's declaration and throws
-  // "LocalWidget is not defined" when it loads). Only the call
-  // bound to `Route` is the route's (SPEC J2.1, G15). A look-alike from
-  // another package (a namespace member call) is left alone
-  // (code-splitter-plugin-pipeline.test.ts).
-  // Source: found while replacing the spelling-only look-alike controls of
-  // code-splitter-plugin-pipeline.test.ts.
-  // Impact: a route file whose own code uses a helper named
-  // `createFileRoute` (a widget registry, a test fixture builder) fails to
-  // load once code splitting is on.
+  // main: a local `createFileRoute` is split as the route's factory, and its
+  // component loses its declaration. Only the call bound to `Route` is the
+  // route's (SPEC J2.1, G15).
   test('a local factory shadowing createFileRoute in a route file keeps its own semantics', async () => {
     const route = await loadRoute(`${head}function LocalWidget() {
   return <p>local widget</p>
