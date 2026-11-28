@@ -44,7 +44,9 @@ const routes = routeShapes
  * for the edit (`settlePage`: the update applied, or the reload done),
  * whether the page reloaded and whether the live router's route got the new
  * option in place. No time bound decides the outcome: a slow update is
- * waited for.
+ * waited for. `settlePage`, not a wait on the outcome: the control's "no
+ * reload" needs the round trip on Vite's HMR socket (a reload an accept
+ * callback's `invalidate()` causes comes after the update applied).
  */
 async function editWhileLoaded(
   route: string,

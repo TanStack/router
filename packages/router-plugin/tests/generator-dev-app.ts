@@ -780,7 +780,11 @@ async function webpackApp(
       }),
       ...own,
     })
-    /** Compiles started, whether one runs or is pending, and the last one's errors. */
+    /**
+     * Compiles started, whether one runs or is pending, and the last one's
+     * errors. Its own flags, not webpack-dev-middleware's valid state (as
+     * `webpack-hmr-page.ts`): that stays invalid after a failed (`bail`) compile.
+     */
     let started = 0
     let compiling = false
     let invalidated = false
