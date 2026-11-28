@@ -310,6 +310,7 @@ export class Generator {
   private readonly listed: (name: string) => boolean
   private readonly publisher: AtomicPublisher
   private readonly onWrite: ((written: WrittenFile) => void) | undefined
+  private readonly writeRouteFiles: boolean
 
   private scan: ScanResult | undefined
   /** The route files of the last scan (a file a failed read left out of `files` is still known). */
@@ -353,6 +354,12 @@ export class Generator {
      * router plugin's webpack and Rspack watch mode).
      */
     onWrite?: (written: { destination: string; file: string }) => void
+    /**
+     * `false` keeps the generator from scaffolding empty route files and from
+     * updating the route path or factory in existing ones. Only the route tree
+     * is written. A route file that would have been written gets a warning.
+     */
+    writeRouteFiles?: boolean
   }) {
     this.config = opts.config
     this.root = opts.root
@@ -372,6 +379,7 @@ export class Generator {
     this.listed = listsEntryNamed(this.config)
     this.publisher = new AtomicPublisher(this.config.tmpDir)
     this.onWrite = opts.onWrite
+    this.writeRouteFiles = opts.writeRouteFiles ?? true
     this.plugins = [...(this.config.plugins ?? [])]
     for (const plugin of this.plugins) {
       plugin.init?.({ generator: this })
@@ -1065,7 +1073,24 @@ export class Generator {
       this.files.set(key, { ...previous, stamp: stamp!, realPath })
       return
     }
-    const { pending, ...state } = this.factsOf(node, isRoot, content, known)
+    let { pending, ...state } = this.factsOf(node, isRoot, content, known)
+    if (pending !== undefined && !this.writeRouteFiles) {
+      if (content !== '') {
+        this.logger.warn(
+          `Warning: Route file "${file}" is out of date: its route path or route factory does not match its location. It is left as it is, because this run does not write route files.`,
+        )
+      } else if (isRoot) {
+        throw new RouteGenerationError(
+          `The root route file "${file}" is empty, and this run does not write route files.`,
+        )
+      } else {
+        this.logger.warn(
+          `Warning: Route file "${file}" is empty. It is left as it is and is not included in the route tree, because this run does not write route files.`,
+        )
+        state = { facts: { included: false } }
+      }
+      pending = undefined
+    }
     this.files.set(key, {
       ...state,
       digest,

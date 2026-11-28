@@ -150,8 +150,8 @@ export interface StartCompilerSessionOptions {
   generateFunctionId: GenerateFunctionId | undefined
   /** The user's `router.codeSplittingOptions` (Start's rules apply over them). */
   codeSplittingOptions: RouterConfig['codeSplittingOptions']
-  /** The bundler's hot API, for route HMR. */
-  hmrStyle: 'vite' | 'webpack'
+  /** The bundler's hot API, for route HMR; null when there is none (a Vitest run). */
+  hmrStyle: 'vite' | 'webpack' | null
   importProtection: ImportProtectionOptions | undefined
   /** How the host names import-protection edge modules (default: Vite ids). */
   edgeModuleIds?: EdgeModuleIds

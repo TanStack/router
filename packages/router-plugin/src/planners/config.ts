@@ -39,8 +39,8 @@ interface RouterPlannerEnv {
   framework: RouterPlannerConfig['framework']
   envType: 'client' | 'server'
   mode: 'dev' | 'build'
-  /** The bundler's hot API: Vite's, or webpack's (Rspack too). */
-  hmrStyle: HmrStyle
+  /** The bundler's hot API: Vite's, or webpack's (Rspack too); null when there is none (a Vitest run): no route HMR. */
+  hmrStyle: HmrStyle | null
   /**
    * Start's rules instead of the router plugin's. The router plugin splits
    * when `autoCodeSplitting` is on and applies `addHmr` and `deleteNodes` as
@@ -69,8 +69,10 @@ export function routerPlannerConfigFrom(
   env: RouterPlannerEnv,
 ): RouterPlannerConfig {
   const client = env.envType === 'client'
-  const hmr =
+  const hmrStyle =
     env.mode === 'dev' && client && (env.start || (options?.addHmr ?? true))
+      ? env.hmrStyle
+      : null
   return {
     framework: env.framework,
     split: env.start || env.autoCodeSplitting === true,
@@ -82,7 +84,7 @@ export function routerPlannerConfigFrom(
         : (options?.deleteNodes ?? []),
     serverOptions: env.start ? START_CLIENT_DELETE_NODES : [],
     clientReports: env.start && !client,
-    hmr: hmr ? { style: env.hmrStyle } : null,
+    hmr: hmrStyle ? { style: hmrStyle } : null,
   }
 }
 

@@ -106,6 +106,8 @@ export function createClientRouteTree(opts: {
 
   return {
     plugin,
+    /** Whether a generator made it (a Vite test run of a project without routes has none). */
+    generated: () => generator !== undefined,
     async code(): Promise<ClientRouteTreeCode> {
       if (!generator) {
         throw new Error('Generator instance not initialized')

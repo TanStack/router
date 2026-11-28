@@ -15,7 +15,10 @@
   "sitemap-output.test.ts",
   "start-manifest-plugin.test.ts",
   "start-manifest-plugin/manifestBuilder.test.ts",
+  "test-mode.test.ts",
   "utils.test.ts",
   "vite/bundled-dev-styles.test.ts",
-  "vite/dev-styles.test.ts"
+  "vite/dev-styles.test.ts",
+  "vite/test-config-plan.test.ts",
+  "vite/test-run.test.ts"
 ]

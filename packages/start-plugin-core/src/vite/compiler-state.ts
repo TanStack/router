@@ -35,6 +35,7 @@ import {
 } from '@tanstack/router-plugin/context'
 import { DEV_CLIENT_ENTRY, VITE_ENVIRONMENT_NAMES } from '../constants'
 import { StartCompilerSession } from '../compiler/session'
+import { isVitestRun } from '../test-mode'
 import {
   DEPENDENCY_SCRIPT_RE,
   dependencyTextFilter,
@@ -675,7 +676,8 @@ export class ViteCompilerState implements ClientBuilds {
         rsc: this.opts.rsc,
         generateFunctionId: this.opts.generateFunctionId,
         codeSplittingOptions: startConfig.router.codeSplittingOptions,
-        hmrStyle: 'vite',
+        // (Vitest's server has no hot API)
+        hmrStyle: isVitestRun(config) ? null : 'vite',
         importProtection: startConfig.importProtection,
         isEntry: (p) => this.entriesOf(s).has(normalizePath(p)),
         routes: new RouteRegistryView(this.opts.routerPluginContext),

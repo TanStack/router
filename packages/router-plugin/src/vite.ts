@@ -6,6 +6,7 @@ import { createRouterPluginContext } from './core/router-plugin-context'
 import { createRouterCompilerVitePlugin } from './hosts/vite'
 import { INLINE_CSS_DEFAULT_DEFINES } from './core/inline-css-defaults'
 import type { CodeSplittingOptions, Config } from './core/config'
+import type { RouterGeneratorHostOptions } from './core/host-options'
 import type { RouterPluginContext } from './core/router-plugin-context'
 import type { Plugin, PluginOption } from 'vite'
 
@@ -25,10 +26,11 @@ const defaultRouterPluginContext = createRouterPluginContext()
 const tanstackRouterGenerator = (
   options?: RouterPluginOptions,
   routerPluginContext?: RouterPluginContext,
+  hostOptions?: RouterGeneratorHostOptions,
 ) => {
   const pluginContext = routerPluginContext ?? defaultRouterPluginContext
   return createVitePlugin((pluginOptions: RouterPluginOptions) =>
-    createRouterGeneratorPlugin(pluginOptions, pluginContext),
+    createRouterGeneratorPlugin(pluginOptions, pluginContext, hostOptions),
   )(options)
 }
 

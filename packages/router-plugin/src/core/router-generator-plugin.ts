@@ -22,6 +22,7 @@ import {
 import type { UnpluginFactory } from 'unplugin'
 import type { ViteDevServer } from 'vite'
 import type { Config } from './config'
+import type { RouterGeneratorHostOptions } from './host-options'
 import type { RouterPluginContext } from './router-plugin-context'
 
 const PLUGIN_NAME = 'unplugin:router-generator'
@@ -95,12 +96,15 @@ function invalidateReplacedFiles(
 export function createRouterGeneratorPlugin(
   options: Partial<Config | (() => Config)> | undefined = {},
   routerPluginContext: RouterPluginContext,
+  hostOptions?: RouterGeneratorHostOptions,
 ): ReturnType<UnpluginFactory<Partial<Config | (() => Config)> | undefined>> {
   // a context the factory didn't make fails here, not at the first publication
   contextInternals(routerPluginContext)
   let ROOT: string = process.cwd()
   let userConfig: Config
-  let generator: Generator
+  /** Undefined while the host disables the generator (`hostOptions`). */
+  let generator: Generator | undefined
+  let host: ReturnType<RouterGeneratorHostOptions> = {}
   /** Vite dev: watches the route roots outside Vite's root. */
   let watchOutsideRoot: (() => void) | undefined
   /** Rspack/webpack watch mode: the generator's own watcher reports every route file event. */
@@ -126,7 +130,7 @@ export function createRouterGeneratorPlugin(
   let devServer: ViteDevServer | undefined
   let replaced = new Set<string>()
   const session = createGeneratorSession({
-    generator: () => generator,
+    generator: () => generator!,
     publish: (routesByFile, failure) => {
       publishRoutes(routerPluginContext, routesByFile, failure)
       if (devServer && replaced.size > 0) {
@@ -154,10 +158,16 @@ export function createRouterGeneratorPlugin(
     }
     const logger = logging({ disabled: userConfig.disableLogging })
     // (a run of the generator this one replaces may still be in flight)
-    ;(generator as Generator | undefined)?.retire()
+    generator?.retire()
+    host = hostOptions?.(userConfig) ?? {}
+    if (host.enabled === false) {
+      generator = undefined
+      return
+    }
     const created: Generator = new Generator({
       config: userConfig,
       root: ROOT,
+      writeRouteFiles: host.writeRouteFiles,
       onWrite: ({ destination, file }) => {
         if (watching) {
           unbuilt.add(destination)
@@ -220,6 +230,9 @@ export function createRouterGeneratorPlugin(
       printed = undefined
     },
     async watchChange(id, { event }) {
+      if (host.watch === false) {
+        return
+      }
       if (isConfigFile(id)) {
         initConfigAndGenerator()
         if (watching) {
@@ -230,7 +243,7 @@ export function createRouterGeneratorPlugin(
         return
       }
       // (Rspack/webpack: the session hands the compiler's events over itself)
-      if (watching) {
+      if (watching || !generator) {
         return
       }
       await session.run({ path: normalize(id), type: event })
@@ -257,13 +270,17 @@ export function createRouterGeneratorPlugin(
           printed ??= new Set()
         }
         initConfigAndGenerator({ root: config.root })
+        if (!generator) {
+          return
+        }
         if (config.command !== 'build') {
           await session.run()
         } else if (
-          config.build.watch ||
-          Object.values(config.environments).some(
-            (environment) => environment.build.watch,
-          )
+          host.watch !== false &&
+          (config.build.watch ||
+            Object.values(config.environments).some(
+              (environment) => environment.build.watch,
+            ))
         ) {
           // An environment of the build watches (its own `build.watch`, or
           // the top level's it inherits). Rolldown's and Rollup's watchers
@@ -292,6 +309,9 @@ export function createRouterGeneratorPlugin(
         // the routes may also come from outside it (`physical()` mounts,
         // the virtual route config): those are watched too (SPEC J1.10).
         const addOutsideRoot = () => {
+          if (!generator || host.watch === false) {
+            return
+          }
           const { directories, files } = generator.watchTargets()
           const outside = [...directories, ...files].filter((target) => {
             const fromRoot = relative(server.config.root, target)
