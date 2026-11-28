@@ -154,6 +154,19 @@
   flex-direction: column;
 }
 
+/* Stacked sections share a sized panel and scroll on their own. The
+   percentage basis resolves to the content height under an auto-height
+   panel. */
+@media (max-width: 700px) {
+  .tsrd-first-container,
+  .tsrd-second-container,
+  .tsrd-third-container,
+  .tsrd-fourth-container {
+    flex: 1 1 25%;
+    min-height: 0;
+  }
+}
+
 .tsrd-router-explorer-container {
   overflow-y: auto;
   flex: 1;

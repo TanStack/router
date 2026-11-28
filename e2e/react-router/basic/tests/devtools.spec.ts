@@ -121,6 +121,35 @@ test('embedded devtools panel fits a fixed-height container', async ({
       await column.evaluate((el) => el.scrollWidth <= el.clientWidth),
     ).toBe(true)
   }
+
+  // Narrow viewports stack the sections; they must share the panel's height.
+  await page.setViewportSize({ width: 600, height: 800 })
+  await expect(panel.locator('.tsrd-fourth-container')).toBeVisible()
+  const stacked = await panel.evaluate((el) => {
+    const bottom = el.getBoundingClientRect().bottom
+    return {
+      overflow: el.scrollHeight - el.clientHeight,
+      sections: [
+        ...el.querySelectorAll(
+          ':scope > :is(.tsrd-first-container, .tsrd-second-container, .tsrd-third-container, .tsrd-fourth-container)',
+        ),
+      ].map((section) => {
+        const rect = section.getBoundingClientRect()
+        return { height: rect.height, below: rect.bottom - bottom }
+      }),
+    }
+  })
+  expect(stacked.overflow).toBe(0)
+  expect(stacked.sections).toHaveLength(4)
+  for (const section of stacked.sections) {
+    expect(section.height).toBeGreaterThan(0)
+    expect(section.below).toBeLessThanOrEqual(0)
+  }
+
+  await panel
+    .getByRole('button', { name: 'Close TanStack Router Devtools' })
+    .click()
+  await expect(embed).toHaveCount(0)
 })
 
 test('floating devtools keep their height and close button', async ({

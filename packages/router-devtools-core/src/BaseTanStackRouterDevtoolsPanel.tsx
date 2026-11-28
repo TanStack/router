@@ -443,7 +443,7 @@ export const BaseTanStackRouterDevtoolsPanel =
         <div class="tsrd-first-container">
           <div class="tsrd-row">
             <Logo
-              aria-hidden
+              aria-label="Close TanStack Router Devtools"
               onClick={(e: any) => {
                 if (setIsOpen) {
                   setIsOpen(false)

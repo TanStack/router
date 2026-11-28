@@ -125,12 +125,7 @@ function RootComponent() {
       {devtools === 'panel' ? (
         <TanStackRouterDevtoolsPanel />
       ) : devtools === 'embedded' ? (
-        <div
-          data-testid="devtools-embed"
-          style={{ position: 'relative', height: 400 }}
-        >
-          <TanStackRouterDevtoolsPanel />
-        </div>
+        <EmbeddedDevtoolsPanel />
       ) : devtools === 'shadow' || devtools === 'shadow-auto' ? (
         <ShadowDevtoolsPanel passShadowDOMTarget={devtools === 'shadow'} />
       ) : (
@@ -138,6 +133,19 @@ function RootComponent() {
       )}
     </>
   )
+}
+
+function EmbeddedDevtoolsPanel() {
+  const [isOpen, setIsOpen] = useState(true)
+
+  return isOpen ? (
+    <div
+      data-testid="devtools-embed"
+      style={{ position: 'relative', height: 400 }}
+    >
+      <TanStackRouterDevtoolsPanel setIsOpen={setIsOpen} />
+    </div>
+  ) : null
 }
 
 function ShadowDevtoolsPanel({
