@@ -223,10 +223,10 @@ test('a run whose page reloads itself while it evaluates fails', async () => {
     response.setHeader('Content-Type', 'text/html')
     response.end('<p>page</p>')
   })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   onTestFinished(
     () => new Promise<void>((resolve) => server.close(() => resolve())),
   )
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   await expect(
     runInPage({
       pageUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
@@ -241,10 +241,10 @@ test('a run whose page navigates elsewhere while it evaluates fails', async () =
     response.setHeader('Content-Type', 'text/html')
     response.end('<p>page</p>')
   })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   onTestFinished(
     () => new Promise<void>((resolve) => server.close(() => resolve())),
   )
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   await expect(
     runInPage({
       pageUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
@@ -293,10 +293,11 @@ test('waitForText ends at its own bound when the element never appears', async (
 })
 
 test('waitForText with no time left fails at once, not without a bound', async () => {
-  const page = await openPage('http://127.0.0.1:9/page', {
-    html: '<p id="later"></p><script>setTimeout(() => { later.textContent = "ready" }, 200)</script>',
-    registerCleanup: onTestFinished,
-  })
+  const page = await closeAtEnd(() =>
+    openPage('http://127.0.0.1:9/page', {
+      html: '<p id="later"></p><script>setTimeout(() => { later.textContent = "ready" }, 200)</script>',
+    }),
+  )
   await expect(page.waitForText('ready', { timeout: 0 })).rejects.toThrow(
     /Timeout 1ms exceeded/,
   )
