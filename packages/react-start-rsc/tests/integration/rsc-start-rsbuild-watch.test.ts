@@ -20,8 +20,7 @@ export const old = createServerFn().handler(() => 'MARK_OLD')
 
 // The edit removes the module's only server fn: the module names no Start
 // API any more, and the rebuilt server provides nothing of it (its custom
-// id is in no output). c9701e2fc1: the rebuilt modules kept the record of
-// their previous compile, so the server's manifest still listed it.
+// id is in no output).
 test('a server fn an edit removes from its module leaves the rebuilt server', async () => {
   const server = await startRscRsbuildPreviewServer({
     start: {
@@ -108,7 +107,7 @@ function Page() {
 }
 `
 
-// SPEC J4.2 (R182) in a watch rebuild: the edit moves the page's call from
+// SPEC J4.2 in a watch rebuild: the edit moves the page's call from
 // one server fn to another; the rebuilt server answers the browser for the
 // one the rebuilt client calls and refuses the other (the resolver's gate
 // follows the client build of the rebuild).

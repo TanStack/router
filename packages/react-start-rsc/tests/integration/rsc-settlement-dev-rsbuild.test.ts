@@ -21,12 +21,6 @@
  * - A late lowering: the real module of `upper.client.ts` imports
  *   exempt `ghost.ts`, which reads `lower.client.ts` through a pattern
  *   import and names it in an import the bundler drops (`if (false)`).
- * Source: the RSC phase 1 re-check 3 (/var/tmp/rsc-p1-recheck3/report.md
- * §1, §2 and "Resolver removal, watch and other limits": `restorecycle.py`,
- * `twice.py`), design-rsc-phase1-settlement.md facts 6 and 9 (`reenter.py`,
- * `selfsupport.py`), S1d, S2, S6, S7; re-check 4
- * (/var/tmp/rsc-p1-recheck4/report.md §1 `late-guess.py`, §2
- * `newprobes.py cycle`).
  */
 import { describe, expect, test } from 'vitest'
 import { recorder, summary } from './rsc-environments-app'
@@ -111,7 +105,7 @@ async function page(server: RsbuildDevServer, tag: string) {
   }
 }
 
-/** Whether the server reported R147 (a denied file served as it is that a checked importer reaches) since `since`. */
+/** Whether the server reported a conflict (a denied file served as it is that a checked importer reaches) since `since`. */
 const conflict = (server: RsbuildDevServer, since: number) =>
   server.diagnostics
     .slice(since)
@@ -167,7 +161,7 @@ describe('Rsbuild dev with RSC, a denied file whose exempt importer only a real 
         reported: Array<string>
       }> = [
         // (with the pattern import of the lower file, its exempt importer
-        // and the pattern import disagree: R147)
+        // and the pattern import disagree: a conflict)
         {
           tag: 'LIVE',
           from: 'feature',
@@ -268,7 +262,7 @@ describe('Rsbuild dev with RSC, one edit that flips two denied files', () => {
         // (the watcher may split the flip's two writes into two
         // compilations, and the first state, the bridge real with the
         // pattern import of the lower file, has importers that disagree: the
-        // final state's R147, if any, is reported again by the touch's
+        // final state's conflict, if any, is reported again by the touch's
         // compilation, as by every compilation holding it)
         expect({
           page: await page(server, tag),
@@ -295,7 +289,6 @@ describe('Rsbuild dev with RSC, a denied file in a cycle with its barrel', () =>
       exclude: ['**/kit/index.ts'],
       allow: undefined,
     },
-    // (re-check 4 §2: 012645978b and db260cf3a3 kept `A_REAL H`, with R147)
     {
       grant: 'a checked barrel whose import allowImport allows',
       exclude: [],

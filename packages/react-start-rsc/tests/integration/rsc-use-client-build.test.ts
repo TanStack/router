@@ -5,8 +5,7 @@
  * client reference: none of its code runs there, and its own imports are
  * not judged there. The server component's import of it brings it to SSR,
  * which renders it: a denied one is reported at that import, in `rsc`
- * (the environment of the file that has it; design-rsc-phase1-graph.md
- * §4, option B).
+ * (the environment of the file that has it).
  */
 import { describe, expect, test } from 'vitest'
 import {

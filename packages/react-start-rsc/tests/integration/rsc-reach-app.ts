@@ -1,7 +1,7 @@
 /**
  * The server-fn reach gate: one RSC app with two consumer graphs whose
  * server fns only client code calls, which restarts and caches affect in
- * opposite ways (RSC investigation, Astra 11-19), so neither stands in for
+ * opposite ways, so neither stands in for
  * the other:
  * - the public #7943 counter: a POST server fn whose only importer is a
  *   `'use client'` component a server component renders, with no route
@@ -20,12 +20,14 @@
  */
 import { openPage } from '@tanstack/compiler-test-utils/browser'
 import { expect } from 'vitest'
+import { visit, waitForHydration } from './rsc-app'
 import {
   clickOutcome,
   clientOnlyPositions,
   clientOnlyReachFiles,
 } from './client-only-reach-app'
 import type { ClickOutcome } from './client-only-reach-app'
+import type { Page } from '@tanstack/compiler-test-utils/test'
 
 /** The public #7943 counter (`G4RDS/tanstack-router-7943-repro`'s shape). */
 export const publicCounterFiles = {
@@ -60,7 +62,6 @@ function Page() {
 }
 `,
 }
-
 export const reachFiles = {
   ...publicCounterFiles,
   ...clientOnlyReachFiles,
@@ -160,3 +161,103 @@ export const reachPositions = clientOnlyPositions
 /** The public counter's test name. */
 export const counterTest =
   "a server fn only a 'use client' component of a server component imports answers (#7943)"
+
+/**
+ * Server fns only server code calls (`internal` in another module and
+ * `sameFile` in `greet`'s, both called by `greet`'s handler) next to one
+ * the client references, and a page exposing their URLs and a caller that
+ * sends the real request envelope to a URL.
+ */
+export const privateFnFiles = {
+  'src/private/internal.ts': `import { createServerFn } from '@tanstack/react-start'
+export const internal = createServerFn().handler(() => 'MARK_INTERNAL')
+`,
+  'src/private/fns.ts': `import { createServerFn } from '@tanstack/react-start'
+import { internal } from './internal'
+const sameFile = createServerFn().handler(() => 'MARK_SAME_FILE')
+export const greet = createServerFn().handler(async () => 'MARK_GREET:' + (await internal()) + ':' + (await sameFile()))
+export const urls = createServerFn().handler(() => ({ internal: internal.url, sameFile: sameFile.url }))
+`,
+  'src/routes/private.tsx': `import { createFileRoute } from '@tanstack/react-router'
+import { greet, urls } from '../private/fns'
+export const Route = createFileRoute('/private')({
+  loader: async () => ({ label: await greet(), urls: await urls() }),
+  component: Page,
+})
+if (typeof window !== 'undefined') {
+  // The public caller supplies the real request envelope; only its URL
+  // changes (no id parsing: the server decides by the id in the URL).
+  ;(window as any).callUrl = async (url: string) => {
+    let outcome: { ok: boolean; value: string } | undefined
+    let error: string | undefined
+    try {
+      const value: unknown = await greet({ fetch: async (_input, init) => {
+        const response = await fetch(url, init)
+        outcome = { ok: response.ok, value: await response.clone().text() }
+        return response
+      } } as any)
+      if (value instanceof Error) { error = String(value) }
+    } catch (thrown) {
+      if (!outcome) { throw thrown }
+      error = String(thrown)
+    }
+    return { ...outcome, error }
+  }
+}
+function Page() {
+  const data = Route.useLoaderData()
+  return (
+    <main>
+      <p data-testid="label">label {data.label}</p>
+      <p data-testid="urls">{JSON.stringify({ greet: greet.url, ...data.urls })}</p>
+    </main>
+  )
+}
+`,
+}
+
+/**
+ * `/private` of `privateFnFiles`: `greet` (the client calls it) answers a
+ * request from the browser by its URL, `internal` and `sameFile` (called by
+ * `greet`'s handler only, a server-origin call, which works) are refused.
+ */
+export async function expectOnlyClientCalledFnsCallable(
+  page: Page,
+  server: { url?: string },
+) {
+  await visit(page, server, '/private')
+  await page
+    .locator('[data-testid=label]', {
+      hasText: /label MARK_GREET:MARK_INTERNAL/,
+    })
+    .waitFor()
+  await waitForHydration(page)
+  const urls = JSON.parse(
+    (await page.locator('[data-testid=urls]').textContent())!,
+  ) as {
+    greet: string
+    internal: string
+    sameFile: string
+  }
+  expect(typeof urls.internal).toBe('string')
+  expect(typeof urls.sameFile).toBe('string')
+  const call = (url: string) =>
+    page.evaluate(
+      (functionUrl) => (window as any).callUrl(functionUrl),
+      url,
+    ) as Promise<{ ok?: boolean; value?: string; error?: string }>
+  // the same envelope reaches an exposed function, so a malformed request
+  // cannot masquerade as a refusal of `internal`
+  expect(await call(urls.greet)).toMatchObject({
+    ok: true,
+    value: expect.stringContaining('MARK_GREET:MARK_INTERNAL'),
+  })
+  const refused = await call(urls.internal)
+  expect(refused.ok).toBe(false)
+  expect(refused.value ?? '').not.toContain('MARK_INTERNAL')
+  // Also a server fn of a module the client imports, which no client
+  // code calls
+  const refusedSameFile = await call(urls.sameFile)
+  expect(refusedSameFile.ok).toBe(false)
+  expect(refusedSameFile.value ?? '').not.toContain('MARK_SAME_FILE')
+}

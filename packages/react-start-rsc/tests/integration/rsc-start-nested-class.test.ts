@@ -52,7 +52,7 @@ const files = {
 `,
     'K.fn',
   ),
-  // R3-G7-3: a chain nested in the statement right after the declaration
+  // A chain nested in the statement right after the declaration
   // it reads outside its handler (hoisted before that statement)
   ...route(
     'after-declaration',

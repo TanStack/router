@@ -12,9 +12,6 @@
  * - a build where the layer's rule resolves `#where` with a condition of its
  *   own: Rspack builds that file, and Start judges the import with the
  *   compiler's base resolution.
- * Source: RSC model v2 §5 (G12), user decision 7 (11-20); the restart rows
- * as the phase 1 review found them (Astra's report Part B: 55c11d81b8
- * answered 500 after the restart, `Can't resolve` the edge module).
  */
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'

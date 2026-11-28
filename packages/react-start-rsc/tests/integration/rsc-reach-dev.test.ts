@@ -6,8 +6,6 @@ import { startRscDevServer } from './rsc-serial'
  * dev` restarting in place, as on a config edit) and after a real edit of
  * every server fn; each click answers 200 and shows its server fn's value
  * (SPEC J4.2: a server fn the client calls is callable by id).
- * Source: RSC investigation (Astra, 11-19: reach outcomes depend on the
- * host, the restart history and the persistent cache).
  */
 import { expectReachHistory, reachFiles } from './rsc-reach-app'
 

@@ -1,5 +1,5 @@
 /**
- * The openers of serial tests (TEST-TOOLS-DESIGN.md, Decision B), closed
+ * The openers of serial tests, closed
  * with the current test (`closeAtEnd`; a start that failed has nothing left
  * to close: the openers remove their app then). Concurrent files and the
  * helper modules never import this module (ESLint, `eslint.config.js`). KNOWN-BUGS, "Accepted limits": what a test

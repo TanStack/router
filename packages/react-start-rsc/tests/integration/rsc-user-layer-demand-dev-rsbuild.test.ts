@@ -6,12 +6,7 @@
  * compile environment (SPEC J6.7), after an edit of the denied file too,
  * and nothing reports the file; once only a checked file reaches it, it is
  * mocked and reported: through a pattern import (the file is its own
- * violation), then through a static import.
- * Source: the RSC phase 1 re-check (/var/tmp/rsc-p1-recheck/report.md §1:
- * 407da6ddac served the mock), design-rsc-phase1-graph.md §5.4 R1d; the
- * re-check 2 (/var/tmp/rsc-p1-recheck2/report.md §5, `live.py r1d`:
- * 2f8afeccc0 served the real file and reported it at its first compile)
- * and opinion-rsc-p1-dev-reporting.md (a): a module's own verdict is
+ * violation), then through a static import. A module's own verdict is
  * reported once it is final, and a report that never happened leaves the
  * file's `log: 'once'` key for the pattern import's.
  */

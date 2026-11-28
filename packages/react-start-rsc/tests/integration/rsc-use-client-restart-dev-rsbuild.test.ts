@@ -6,10 +6,6 @@
  * J6.7), on a cold start and on a restart that changed nothing alike, and
  * nothing reports the file: a module's own verdict is reported once it is
  * final for the module the server serves.
- * Source: the RSC phase 1 re-check 2 (/var/tmp/rsc-p1-recheck2/report.md §5,
- * `devwarm.py`: 2f8afeccc0 rendered the box on the restart and reported
- * `ssr src/utils/ClientBox.client.tsx` once), opinion-rsc-p1-dev-reporting.md
- * (a).
  */
 import { describe, expect, test } from 'vitest'
 import { recorder, summary } from './rsc-environments-app'

@@ -8,16 +8,12 @@
  *   file of the server compiler, which is written and resolves: the build
  *   serves the mock and reports each environment's import;
  * - the `rsc` environment's rules are the server rules, as when reports
- *   named it `ssr` (user decision 1: the name changed, the rules did not);
+ *   named it `ssr` (the name changed, the rules did not);
  * - a worker (a child compiler of the client) that imports a server fn the
  *   page calls compiles as the client: it gets the client stub, with the
  *   page's function id, and no handler code;
  * - a child compiler of the server maps its modules through their layer, as
- *   its parent does: a child entry in the RSC layer is of `rsc` (A15).
- * Source: RSC model v2 §2.5 (rows for A2, A14, A15 and the `allowImport`
- * call count; user decisions 1 and 2, 11-20); the child of the server as
- * the phase 1 review gave it (Astra's report Part B: 88dded8da0 reports it
- * in `ssr`).
+ *   its parent does: a child entry in the RSC layer is of `rsc`.
  */
 import { describe, expect, test } from 'vitest'
 import {

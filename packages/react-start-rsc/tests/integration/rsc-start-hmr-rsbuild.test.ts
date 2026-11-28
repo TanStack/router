@@ -71,8 +71,6 @@ describe('Rsbuild dev: edits with a separate RSC provider (SPEC J3.6)', () => {
   // for the edit: the edit ends, the page takes the update without a full
   // reload, the client output no longer has the handler, and the call
   // reaches the server.
-  // Source: F7-6 (Fable review 2026-11-10: Start and the coordinator both
-  // started a client compilation for one edit).
   test('an edit that makes the import of a client module a server fn builder hot-updates the page once built', async () => {
     const page = await blankPage()
     const plainBase = `export const base = { handler: (fn: () => string) => fn }
@@ -130,9 +128,6 @@ export const baseText = 'base: builder'
   // client's compilations are started by Rspack's RSC coordinator from the
   // server's: the dev server keeps compiling, the tab is reloaded for the
   // new route set, and each later edit of the page reaches it.
-  // Source: Fable review of design 3 step 2, finding 1 (a client
-  // compilation asked for beside the coordinator; observed: the compiles of
-  // the route's creation never ended).
   test('edits after a route file is created reach the page', async () => {
     const page = await blankPage()
     const server = await startRscRsbuildDevServer({

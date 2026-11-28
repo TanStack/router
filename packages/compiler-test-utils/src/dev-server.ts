@@ -23,8 +23,8 @@
  *   handling its event, or when chokidar dropped a change of it); until a
  *   round sees no new event.
  * The outcome is bounded, not counted: `settle()` ends once a round of
- * events brings no new one, and fails when the app's files still change at
- * `settleTimeout` (a plugin that keeps writing files on each event never
+ * events brings no new one, and fails when the app's files still change
+ * after 60 s (a plugin that keeps writing files on each event never
  * settles). How many events, rounds or hot updates an edit causes is the
  * plugins' business.
  *
@@ -100,13 +100,6 @@ export interface DevServerOptions extends AppOptions {
   config?: InlineConfig
   /** Serves over HTTP on a free port, for `fetch()`. Default `false`. */
   listen?: boolean
-  /**
-   * How long one `settle()` may take in all, in milliseconds: a bound on
-   * the outcome, not a count of events (an app whose files keep changing,
-   * e.g. a plugin rewriting a file on each event, fails at this deadline).
-   * Default 60 000; a control test of that failure lowers it.
-   */
-  settleTimeout?: number
   /**
    * Serves the client environment in Vite's full-bundle dev mode
    * (`experimental.bundledDev`: Rolldown's dev engine bundles it) from
@@ -322,7 +315,7 @@ async function startServer(
   // the server handling a file event): only a guard against an event that
   // never comes
   const eventTimeout = 20_000
-  const settleTimeout = options.settleTimeout ?? 60_000
+  const settleTimeout = 60_000
   // Vite handles file events with HMR only: without it, nothing tells when
   // the server has handled one, so the server runs without a watcher. In
   // full-bundle dev, Vite's watcher watches only what plugins add to it, and

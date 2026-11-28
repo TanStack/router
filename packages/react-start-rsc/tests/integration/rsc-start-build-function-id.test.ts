@@ -137,10 +137,9 @@ describe.each(['vite', 'rsbuild'] as const)('%s', (bundler) => {
     expectDiagnostic(failure, { severity: 'error', file: 'src/fns.ts' })
   })
 
-  // SPEC J4.2 (R182) with a custom generator: the server fn whose stub
-  // the client's emitted code holds answers the browser; `unused`, whose
-  // custom id is also a label the page shows, is refused (c9701e2fc1: the
-  // client build was scanned for the id's text, which admitted it)
+  // SPEC J4.2 with a custom generator: the server fn whose stub the
+  // client's emitted code holds answers the browser; `unused`, whose custom
+  // id is also a label the page shows, is refused
   test('a custom id that is also a label of the page admits nothing: the unused server fn is refused', async () => {
     const server = await serveRscBuild({
       bundler,

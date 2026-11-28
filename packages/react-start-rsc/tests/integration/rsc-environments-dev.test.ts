@@ -16,10 +16,6 @@
  *   renders with the mock;
  * - each environment resolves with its own conditions: `#where` is the
  *   `react-server` file in `rsc`, the default one in SSR.
- * Source: RSC model v2 §2.5 (rows for A3, A4, A14 and the `allowImport` call
- * count; user decisions 1 and 2, 11-20); the A4 row as the phase 1 reviews
- * gave it (review-rsc-phase1-fable.md §4, Astra's report Part B): 88dded8da0
- * builds `label.ts` in both layers and reports `ssr`.
  */
 import { describe, expect, test } from 'vitest'
 import {

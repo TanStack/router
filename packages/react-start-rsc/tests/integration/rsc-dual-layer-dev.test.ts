@@ -8,7 +8,6 @@
  * consumer removed and restored; then a fresh start on the final source.
  * Each step reads the document (both spans and their labels) and the
  * errors reported since the edit.
- * Source: RSC investigation (Astra, 11-19, L1 on Rsbuild; Vite passes).
  */
 import { describe, test } from 'vitest'
 import {
@@ -66,9 +65,7 @@ test("Vite dev with RSC: an exempt client component in the ssr and rsc environme
 // SPEC J6.6, J6.7: Vite names the environments `allowImport` answers for:
 // a positive answer for `rsc` and `ssr` gives the real module to the server
 // component's own import (the `rsc` environment) and to the client
-// component SSR renders, from both the route and the server component
-// (model audit row 33: allowed targets keyed by environment type; Astra
-// 11-19: passes).
+// component SSR renders, from both the route and the server component.
 describe('Vite dev with RSC: allowImport by environment name', () => {
   test('the denied helper is real for the server component and for the client component in SSR', async () => {
     const server = await startRscDevServer({

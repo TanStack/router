@@ -39,7 +39,7 @@ export interface DeadCodeShape {
   alreadyDead?: true
   /**
    * `setup` declares a class: route splitting keeps it in the route module,
-   * with what it reads (R163: main never removes one); erasure removes it.
+   * with what it reads (main never removes one); erasure removes it.
    */
   declaresClass?: true
 }

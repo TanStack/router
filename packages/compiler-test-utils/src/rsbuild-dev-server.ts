@@ -87,8 +87,7 @@ export interface RsbuildDevServerOptions extends AppOptions {
  * emitted chunks carry Rsbuild's HMR client, which tests that evaluate the
  * output outside a browser cannot run (no WebSocket server to reach), and
  * tests that look for the chunk of a module find the runtime's changes
- * elsewhere (2026-10-18: 15 tests of router-plugin and start-plugin-core
- * fail with it on). Tests of hot updates set `hmr: true`.
+ * elsewhere. Tests of hot updates set `hmr: true`.
  */
 const defaultHmr = false
 
@@ -156,13 +155,12 @@ export interface RsbuildDevServer {
    * change with the `invalid` hook), the outputs of the last one are
    * recorded, and every app file the last compile read is as it was when
    * that compile started (else Rspack's watcher compiles again). Bounded by
-   * `timeout` in all (default `compileTimeout`), not by a count of compiles:
+   * `compileTimeout` in all, not by a count of compiles:
    * an app that keeps compiling (a plugin rewriting a file on each compile)
    * fails there. Rejects with the error of a compile Rspack gave up on.
    */
   settle: (options?: {
     accept?: (relative: string) => boolean
-    timeout?: number
   }) => Promise<void>
   /**
    * JavaScript files an environment (default: the only one) emitted by the
@@ -190,8 +188,6 @@ export interface RsbuildDevServer {
   rebuiltBy: Record<string, Array<string>>
   /** Errors of the last compile (`diagnostics` keeps every compile's). */
   errors: Array<string>
-  /** Warnings of the last compile (`diagnostics` keeps every compile's). */
-  warnings: Array<string>
   /**
    * Everything reported since the server started, in order
    * (`./diagnostic-channel`): the errors and warnings of every compile of
@@ -291,7 +287,6 @@ async function startServer(
   const rebuilt: Array<string> = []
   const rebuiltBy: Record<string, Array<string>> = {}
   const errors: Array<string> = []
-  const warnings: Array<string> = []
   const diagnostics = channel.diagnostics
   const compiles = trackCompiles()
 
@@ -460,16 +455,12 @@ async function startServer(
         const names = Object.keys(environments)
         const compilers = [...hotUpdateChunks.keys()]
         const compileErrors: Array<string> = []
-        const compileWarnings: Array<string> = []
         try {
           all.forEach((environmentStats, index) => {
             const { compilation } = environmentStats
             compilerOf[compilation.name ?? names[index]!] = compilers[index]!
             for (const error of compilation.errors) {
               compileErrors.push(error.message)
-            }
-            for (const warning of compilation.warnings) {
-              compileWarnings.push(warning.message)
             }
           })
         } catch (error) {
@@ -482,7 +473,6 @@ async function startServer(
           throw error
         }
         errors.splice(0, errors.length, ...compileErrors)
-        warnings.splice(0, warnings.length, ...compileWarnings)
         recordedAt = ended
         notify()
         compiles.done()
@@ -651,10 +641,10 @@ async function startServer(
   }
 
   async function settle(
-    options: { accept?: (relative: string) => boolean; timeout?: number } = {},
+    options: { accept?: (relative: string) => boolean } = {},
   ) {
     const accept = options.accept ?? (() => false)
-    const timeout = options.timeout ?? compileTimeout
+    const timeout = compileTimeout
     const deadline = Date.now() + timeout
     // (its own wait, as dev-server.ts's `until`: a settled state can hold
     // for a moment only, which a check at each compile event sees)
@@ -727,7 +717,6 @@ async function startServer(
     rebuilt,
     rebuiltBy,
     errors,
-    warnings,
     diagnostics,
     devServer: server,
     stop,

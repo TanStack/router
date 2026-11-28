@@ -75,8 +75,6 @@ export interface Chunk {
    * the other chunks of its chunk group).
    */
   imports: Array<string>
-  /** Chunks this chunk loads on demand (`import()`). */
-  dynamicImports: Array<string>
   /** Source map of the chunk (`sourcemap` builds only). */
   map?: SourceMap
 }
@@ -134,8 +132,6 @@ export interface AppInfo {
 
 export interface BundleTarget {
   bundler: Bundler
-  /** Entry module relative to the app root (default `entry.ts`). */
-  entry?: string
   /** Default `production`. */
   mode?: BuildMode
   /**
@@ -183,11 +179,6 @@ export interface BundleTarget {
    */
   rebuildAfter?: Record<string, string>
   /**
-   * With `rebuildAfter`: how long to wait for the build of the edit, in
-   * milliseconds (default 30 000); a `SettleTimeout` (`./run-node`) after it.
-   */
-  rebuildTimeout?: number
-  /**
    * webpack and Rspack: adjusts the bundler's configuration the harness
    * built before the compiler is created (e.g. a persistent `cache`), as an
    * app's own configuration file would set it.
@@ -211,8 +202,6 @@ export interface BuildResult {
   outDir: string
   chunks: Array<Chunk>
   entry: Chunk
-  /** The entry and every chunk loaded with it, transitively. */
-  eager: Array<string>
   /** Chunks loaded only on demand. */
   lazy: Array<string>
   /**
@@ -432,7 +421,6 @@ interface BundlerConfig {
   sourceRules: Array<Record<string, unknown>> | undefined
   conditions: Array<string>
   rebuildAfter: Record<string, string> | undefined
-  rebuildTimeout: number
   configure: ((options: Record<string, unknown>) => void) | undefined
   /** Production client builds: records `describeBuild`'s `parsedModules`. */
   parsedModules: ParsedModules | undefined
@@ -445,8 +433,6 @@ export interface EmittedChunk {
   isEntry: boolean
   /** Chunks loaded with this one (see `Chunk.imports`). */
   imports: Array<string>
-  /** Chunks this chunk loads on demand. */
-  dynamicImports: Array<string>
 }
 
 async function bundle(
@@ -454,17 +440,11 @@ async function bundle(
   dispose: () => Promise<void>,
   target: BundleTarget,
 ): Promise<BuildResult> {
-  const {
-    bundler,
-    entry = 'entry.ts',
-    mode = 'production',
-    env = 'ssr',
-    plugin,
-  } = target
+  const { bundler, mode = 'production', env = 'ssr', plugin } = target
   const config: BundlerConfig = {
     root,
     outDir: path.join(root, target.outDir ?? 'dist'),
-    entry: path.join(root, entry),
+    entry: path.join(root, 'entry.ts'),
     mode,
     env,
     // `vite build --ssr` does not minify
@@ -476,7 +456,6 @@ async function bundle(
     sourceRules: target.sourceRules,
     conditions: target.conditions ?? [],
     rebuildAfter: target.rebuildAfter,
-    rebuildTimeout: target.rebuildTimeout ?? 30_000,
     configure: target.configure,
     parsedModules:
       bundler !== 'esbuild' && env === 'client' && mode === 'production'
@@ -697,7 +676,6 @@ export function chunksOfBundle(
         fileName: string
         isEntry: boolean
         imports: Array<string>
-        dynamicImports: Array<string>
       }
     | { type: 'asset' }
   >,
@@ -709,7 +687,6 @@ export function chunksOfBundle(
         fileName: item.fileName,
         isEntry: item.isEntry,
         imports: item.imports,
-        dynamicImports: item.dynamicImports,
       })
     }
   }
@@ -817,7 +794,6 @@ async function buildWithWebpackApi(
         }),
         config.root,
         config.rebuildAfter,
-        config.rebuildTimeout,
         warnings,
       )
     : await createCompiler(bundler, options).then(
@@ -869,16 +845,16 @@ async function createCompiler(
  * their changes (`compiler.modifiedFiles` at `watchRun`). A build that ran
  * while the files were written ends with what it read before (or is not
  * reported: an invalidated build starts again). A `SettleTimeout` after
- * `timeout` ms without it.
+ * 30 s without it.
  */
 async function watchAndRebuild(
   bundler: 'webpack' | 'rspack',
   compiler: WebpackCompiler,
   root: string,
   files: Record<string, string>,
-  timeout: number,
   warnings: Array<ChannelDiagnostic>,
 ): Promise<StatsJson> {
+  const timeout = 30_000
   type Build = { error: Error | null; json?: StatsJson }
   /** The written files no build started with yet (each by its path and real path). */
   let unseen: Array<Array<string>> | undefined
@@ -983,7 +959,6 @@ export function chunksOfStats(
         fileName,
         isEntry: initial && chunk.entry === true,
         imports: loadedWith.filter((file) => file !== fileName),
-        dynamicImports: filesOf(chunk.children),
       })
     }
   }
@@ -1058,9 +1033,6 @@ const require = __createRequire(import.meta.url)`,
       isEntry: output.entryPoint === entryPoint,
       imports: output.imports
         .filter((item) => !item.external && item.kind === 'import-statement')
-        .map((item) => relative(item.path)),
-      dynamicImports: output.imports
-        .filter((item) => !item.external && item.kind === 'dynamic-import')
         .map((item) => relative(item.path)),
     }))
 }
@@ -1185,7 +1157,6 @@ export async function describeBuild(
       ...raw,
       // Externals (e.g. `react` in SSR builds) are not chunks
       imports: raw.imports.filter((name) => emitted.has(name)),
-      dynamicImports: raw.dynamicImports.filter((name) => emitted.has(name)),
       code: await readFile(file, 'utf8'),
       ...(map && { map }),
     })
@@ -1246,7 +1217,6 @@ export async function describeBuild(
     outDir: input.outDir,
     chunks,
     entry,
-    eager: [...eager],
     lazy: [...emitted].filter((fileName) => !eager.has(fileName)),
     warnings: input.warnings,
     consoleMessages: input.consoleMessages,
@@ -1941,8 +1911,7 @@ export function holdDevNodeEnv(): () => void {
 
 /**
  * Sets the process's `NODE_ENV` (`null` or `undefined`: unset), as the
- * command a test reproduces does, and returns what it was (TEST-TOOLS-DESIGN
- * R8). In a test through `vi.stubEnv`: Vitest puts the value back before the
+ * command a test reproduces does, and returns what it was. In a test through `vi.stubEnv`: Vitest puts the value back before the
  * next test (`unstubEnvs`), also after a timeout. In a file hook, or while a
  * dev server runs (`holdDevNodeEnv`), directly: the caller puts it back, and
  * the setup file puts the environment back when the file ends. One value per
@@ -1968,7 +1937,7 @@ export function setNodeEnv(value: string | null | undefined) {
  * the build: a bundler that loses a plugin's error (e.g. a throw in a hook
  * Rspack calls without catching it) would otherwise never finish the build,
  * and the test would wait for its timeout. Builds touch the process's state:
- * a test runs them one at a time (R9).
+ * a test runs them one at a time.
  */
 export async function withBuildEnvironment<T>(
   buildNodeEnv: string | null,
@@ -2038,7 +2007,6 @@ export interface StatsJson {
     files?: Array<string>
     entry?: boolean
     siblings?: Array<string | number>
-    children?: Array<string | number>
   }>
   entrypoints?: Record<string, { chunks?: Array<string | number> }>
   errors?: Array<{ message: string; moduleName?: string }>

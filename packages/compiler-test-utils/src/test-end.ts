@@ -1,5 +1,5 @@
 /**
- * The serial openers' close (TEST-TOOLS-DESIGN.md, Decision B): `close`
+ * The serial openers' close: `close`
  * (default: the opened resource's `close()`) is registered with Vitest's
  * global `onTestFinished` before the start begins, so what a test began to
  * open closes with it; called outside a test, it throws before anything
@@ -18,10 +18,8 @@ export function closeAtEnd(
   start: () => Promise<any>,
   close = (opened: any) => opened.close(),
 ) {
-  const opened: { starting?: Promise<unknown> } = {}
-  onTestFinished(async () => {
-    await opened.starting?.then(close, () => {})
-  })
-  opened.starting = start()
-  return opened.starting
+  // (registered first: outside a test, it throws before the start)
+  onTestFinished(() => starting.then(close, () => {}))
+  const starting = start()
+  return starting
 }

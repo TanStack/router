@@ -6,10 +6,6 @@
  * `onViolation` hears about it once, under both behaviours: the child's
  * module is in the parent compilation's graph, reached from the child's
  * entry, though no module of the parent imports it.
- * Source: the RSC phase 1 re-check 3 (/var/tmp/rsc-p1-recheck3/report.md
- * §3, `childcheck.py`: 2169b4165c called it 0 times for the entry and the
- * pattern import under `behavior: 'error'`, db260cf3a3 once),
- * design-rsc-phase1-settlement.md §5, S3, S3c.
  */
 import { describe, expect, test } from 'vitest'
 import { recorder, summary } from './rsc-environments-app'

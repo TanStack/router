@@ -12,8 +12,6 @@
  * the same removal and restoration from there. Each step reads the
  * document (both spans and their labels) and the errors reported since the
  * edit: a page answering 200 is not the outcome.
- * Source: RSC investigation (Astra, 11-19, L1; rsc-investigation-model.md
- * §5.1: the edge index of import protection is keyed by importer only).
  */
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -97,7 +95,7 @@ test("Rsbuild dev with RSC: an exempt client component in both layers, through a
 // SPEC J6.6, J6.7: `allowImport` answers for an import in each environment
 // (both layers' modules of the importer make it, `ssr` and `rsc`): a
 // positive answer by importer gives the real module in both, through the
-// same dev-first start (model audit row 27; Astra 11-19: passes).
+// same dev-first start.
 describe('Rsbuild dev with RSC: allowImport for a client component in both layers', () => {
   test('a route added while the server was stopped shows both real labels once the generator rebuilt the tree', async () => {
     let server = await startRscRsbuildDevServer({

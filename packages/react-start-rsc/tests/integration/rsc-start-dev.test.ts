@@ -9,7 +9,7 @@
 import { describe, expect, test } from 'vitest'
 import { errorsOf, visit, waitForHydration } from './rsc-app'
 import { blankPage, startRscDevServer } from './rsc-serial'
-import { callFromPage, envMarkerPackage } from './rsc-start-page'
+import { callFromPage, envMarkerFiles } from './rsc-start-page'
 
 describe('Vite dev: a separate RSC provider', () => {
   // J4.3, J4.16: SSR (the loader during the page render) and a client call
@@ -31,36 +31,7 @@ describe('Vite dev: a separate RSC provider', () => {
         // a page discovers it.
         optimizeDeps: { include: ['env-marker'] },
       },
-      files: {
-        ...envMarkerPackage,
-        'src/fns.ts': `import { createServerFn } from '@tanstack/react-start'
-import { where } from 'env-marker'
-export const greet = createServerFn().handler(() => where())
-`,
-        'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
-import { useState } from 'react'
-import { where } from 'env-marker'
-import { greet } from '../fns'
-export const Route = createFileRoute('/')({
-  loader: async () => ({ own: where(), provider: await greet() }),
-  component: Page,
-})
-function Page() {
-  const data = Route.useLoaderData()
-  const [called, setCalled] = useState('')
-  const [browser, setBrowser] = useState('')
-  return (
-    <main>
-      <p data-testid="label">ssr {data.own} provider {data.provider}</p>
-      <p data-testid="called">called {called}</p>
-      <p data-testid="browser">browser {browser}</p>
-      <button data-testid="call" onClick={() => greet().then(setCalled)}>call</button>
-      <button data-testid="where" onClick={() => setBrowser(where())}>where</button>
-    </main>
-  )
-}
-`,
-      },
+      files: envMarkerFiles,
     })
     // What the browser loaded as code, as it received it (its full URL: a
     // split route module is the route's path with a query), not the
@@ -75,7 +46,7 @@ function Page() {
         loaded.push(response)
       }
     })
-    const browser = await visit(page, server, '/')
+    const browser = await visit(page, server, '/env')
     await browser
       .locator('[data-testid=label]', {
         hasText: /ssr MARK_DEFAULT provider MARK_REACT_SERVER:1/,

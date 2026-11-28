@@ -20,11 +20,10 @@
  * Route `/c`: server fn `getC` renders `<Comp />` of `src/c/Comp.client.tsx`
  * itself. Route `/n`: server fn `getN` renders server component
  * `ServerChart`, which renders `<Comp />` of `src/n/Comp.client.tsx`.
- * Source: fact-check of the Astra review round 4 of #8817, import
- * protection B3, N2 and C1.
  */
 import { expect } from 'vitest'
 import { waitForHydration } from './rsc-app'
+import { recorder } from './rsc-use-client-app'
 import type { Page } from '@tanstack/compiler-test-utils/test'
 
 /** A `'use client'` button showing `MARK_OK` once clicked. */
@@ -60,7 +59,7 @@ function Page() {
 `
 
 /** The app as written: both `Comp` files are `.client.tsx`. */
-export const deniedApp: Record<string, string> = {
+const deniedApp: Record<string, string> = {
   'src/c/Comp.client.tsx': comp,
   'src/c/page.tsx': serverFn(
     'getC',
@@ -89,7 +88,7 @@ const renderedBy: Record<string, string> = {
 }
 
 /** The report's text: a failed Vite build's error, or each of a failed Rsbuild build's errors. */
-export function reportOf(error: unknown): string {
+function reportOf(error: unknown): string {
   return error instanceof AggregateError
     ? error.errors
         .map((e: unknown) => (typeof e === 'string' ? e : String(e)))
@@ -98,7 +97,7 @@ export function reportOf(error: unknown): string {
 }
 
 /** The fixes the report prints: each rename (from → to), and the package of `<ClientOnly>` per denied file. */
-export function printedFixes(report: string) {
+function printedFixes(report: string) {
   const renames = [
     ...report.matchAll(
       /if it can render there, rename (\S+) to (\S+) \(and the imports of it\)/g,
@@ -113,7 +112,7 @@ export function printedFixes(report: string) {
 }
 
 /** `deniedApp` with each file renamed as the report gives it, and the imports of it. */
-export function renamedApp(
+function renamedApp(
   renames: ReadonlyArray<readonly [string, string]>,
 ): Record<string, string> {
   const files = { ...deniedApp }
@@ -136,7 +135,7 @@ export function renamedApp(
 }
 
 /** `deniedApp` with each component rendered inside `<ClientOnly>` (of `pkg`) in a `'use client'` component its server component renders. */
-export function clientOnlyApp(pkg: string): Record<string, string> {
+function clientOnlyApp(pkg: string): Record<string, string> {
   const files = { ...deniedApp }
   for (const [denied, importer] of Object.entries(renderedBy)) {
     const dir = denied.slice(0, denied.lastIndexOf('/'))
@@ -156,7 +155,7 @@ export function CompClientOnly() {
 }
 
 /** Each route's server-rendered HTML holds `ssr`, and after hydration its `Comp` responds to a click. */
-export async function expectRoutesWork(
+async function expectRoutesWork(
   url: string,
   open: (pathname: string) => Promise<Page>,
   ssr: 'component' | 'fallback',
@@ -180,4 +179,44 @@ export async function expectRoutesWork(
 }
 
 /** The denied files, as the report names them. */
-export const deniedFiles = Object.keys(renderedBy).sort()
+const deniedFiles = Object.keys(renderedBy).sort()
+
+/**
+ * The report's fixes, applied as written, build and work in the browser:
+ * `build` is a production build of an app (rejecting when it fails), `open`
+ * opens a path of it in a page.
+ */
+export async function expectPrintedFixesWork<TServer extends { url: string }>(
+  build: (options: {
+    start: Record<string, unknown>
+    files: Record<string, string>
+  }) => Promise<TServer>,
+  open: (server: TServer, pathname: string) => Promise<Page>,
+) {
+  const builtWith = (files: Record<string, string>) =>
+    build({ start: recorder('error').start, files })
+  const report = reportOf(
+    await builtWith(deniedApp).then(
+      () => 'built',
+      (error: unknown) => error,
+    ),
+  )
+  // (no trace of framework and virtual modules: no NUL byte)
+  expect(report).not.toContain('\0')
+  const { renames, clientOnly } = printedFixes(report)
+  expect(renames.map(([from]) => from).sort()).toEqual(deniedFiles)
+  expect(clientOnly).toEqual(deniedFiles.map(() => '@tanstack/react-router'))
+
+  const renamed = await builtWith(renamedApp(renames))
+  await expectRoutesWork(
+    renamed.url,
+    (pathname) => open(renamed, pathname),
+    'component',
+  )
+  const wrapped = await builtWith(clientOnlyApp(clientOnly[0]!))
+  await expectRoutesWork(
+    wrapped.url,
+    (pathname) => open(wrapped, pathname),
+    'fallback',
+  )
+}

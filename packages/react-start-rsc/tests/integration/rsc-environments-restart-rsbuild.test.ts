@@ -6,8 +6,6 @@
  * with the plan and the import-protection record of its own environment,
  * builds again the ones the edit made stale, and judges again what another
  * session reported, in each environment.
- * Source: RSC model v2 §2.5 (rows for A5 and A6: the restore groups modules
- * by compile environment before the plan dedupe and the record replay).
  */
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'

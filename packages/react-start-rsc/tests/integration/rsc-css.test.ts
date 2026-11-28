@@ -115,7 +115,7 @@ const rows = {
     input: true,
     consumer: 'flight',
   },
-  // Astra review 2 (B3): the JSX of a `||` left operand is the result.
+  // The JSX of a `||` left operand is the result.
   logicalOr: {
     key: 'logical-or',
     imports: streamImport,

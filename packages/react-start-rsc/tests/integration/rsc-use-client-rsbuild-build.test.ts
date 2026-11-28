@@ -5,8 +5,7 @@
  * component is a client reference: none of its code runs there. The
  * server component's import of it brings it to the SSR layer, which
  * renders it: a denied one is reported at that import, in `rsc` (the
- * environment of the file that has it; design-rsc-phase1-graph.md §4,
- * option B).
+ * environment of the file that has it).
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -47,10 +46,7 @@ describe('Rsbuild build with RSC', () => {
   // reaches the client through the RSC client reference alone (a module of
   // Rspack's own, with no resource, that no module imports). The client
   // keeps the widget's use of a server-only-marked module: the build must
-  // fail at the widget's import, as on Vite. It exited 0 with the mock in
-  // the page's chunk (the widget's importers were not known).
-  // Source: Astra's and Gemini's reviews of node_modules policy decision 12
-  // (`route-rsc-rsbuild-actual`).
+  // fail at the widget's import, as on Vite.
   test("a package 'use client' widget a server component renders, using a server-only module, fails the build at the widget (error)", async () => {
     const { violations, start } = recorder('error')
     const built = await startRscRsbuildPreviewServer({

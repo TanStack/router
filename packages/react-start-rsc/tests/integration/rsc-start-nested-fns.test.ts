@@ -1,6 +1,6 @@
 /**
  * A server fn hoisted from where its module creates it once (an object's
- * entry, SPEC J4.6, R162) with a separate provider (Vite's `rsc`
+ * entry, SPEC J4.6) with a separate provider (Vite's `rsc`
  * environment, Rsbuild's RSC layer): hoisted into the provider, so the
  * object holds a server fn in every environment and the handler runs in the
  * provider; one created inside a function that captures a binding of it is

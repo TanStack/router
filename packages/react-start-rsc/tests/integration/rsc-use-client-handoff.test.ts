@@ -2,22 +2,14 @@
  * A server component's import of a `'use client'` file that a server rule
  * denies (`ClientBox.client.tsx`, `**\/*.client.*`), in Vite and Rsbuild
  * production builds with RSC: the import is an import like any other of
- * the `rsc` environment (SPEC J6.1, J6.3; user decision 2026-11-20, option
- * B of design-rsc-phase1-graph.md §4). `allowImport` is asked about it once
+ * the `rsc` environment (SPEC J6.1, J6.3). `allowImport` is asked about it once
  * with the environment of the file that has it (`rsc`), its importer, its
  * specifier as written and its position; what it answers is what SSR,
  * which renders the file as a client component, gets. A denied one is
  * reported at that position, also when another importer needs the file as
- * it is (R147).
- * Source: the RSC phase 1 re-check (/var/tmp/rsc-p1-recheck/report.md §2,
- * probes case-legacy-all and case-legacy-route: 407da6ddac failed the
- * allow-all app with R147, db260cf3a3 never asked the server component's
- * import; the Vite build failed it too on both), design-rsc-phase1-graph.md
- * §5.4 R2, R2b, R2c, R2e; R5: the server component a report names is the
- * one importing the file, also when it is not its chunk's entry or its
- * chunk is shared (on Vite, the file's importer in SSR is plugin-rsc's
- * client-reference module, named after the chunk's entry or after none:
- * 407da6ddac and db260cf3a3 named the entry, or mocked silently).
+ * it is. The server component a report names is the one importing the
+ * file, also when it is not its chunk's entry or its chunk is shared (on
+ * Vite, the file's importer in SSR is plugin-rsc's client-reference module).
  */
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { describe, expect, test } from 'vitest'
@@ -151,9 +143,6 @@ describe.each(hosts)('$host build with RSC', ({ bundler }) => {
 
   // each import statement is an edge with its own answer: the denied one
   // fails the build whichever comes first.
-  // Source: the RSC phase 1 re-check 2 (/var/tmp/rsc-p1-recheck2/report.md
-  // §2, `isolated.py aliases_only`: 2f8afeccc0 built the allowed-first app
-  // with zero reports and failed the denied-first one)
   test.for([
     { order: 'allowed first', deniedFirst: false, line: 4 },
     { order: 'denied first', deniedFirst: true, line: 3 },

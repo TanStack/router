@@ -7,8 +7,6 @@
  * module is judged like any import the app reaches: `allowImport` and an
  * exemption give the real module, a mock is reported at the widget (also
  * next to another importer of the same mock), in builds and in dev.
- * Source: the reviews of the node_modules policy implementation (Gemini
- * F1 `case6a`, `rsbuild-rsc-dev`; Astra 3 `head-rsbuild-rsc-mixed`).
  */
 import { describe, expect, test } from 'vitest'
 import { diagnosticPosition } from '@tanstack/compiler-test-utils/diagnostics'
@@ -90,9 +88,7 @@ describe('Rsbuild build with RSC', () => {
 
 // An exempt app module needs the marked file as it is, and the widget, a
 // checked importer the compiler does not compile, reaches it too: the
-// build fails (R147), naming the widget at its import of the file.
-// Source: reviews of the node_modules policy implementation (Gemini F6.2,
-// case 6b: the widget was named as an import another plugin added).
+// build fails, naming the widget at its import of the file.
 describe('Rsbuild build with RSC, importers that disagree', () => {
   test('the conflict names the widget at its import of the marked file', async () => {
     const { start } = protection({

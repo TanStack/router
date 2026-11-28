@@ -76,10 +76,8 @@ describe('a server fn nothing calls, beside a label the browser renders', () => 
     await expectLabelOnly(page, await startRscPreviewServer({ files }))
   })
 
-  // c640edebf2: the server compilation's last settlement run listed every
-  // function a client compile stubbed and built its provider, whose
-  // package export the production conditions do not match (main and
-  // db260cf3a3 built it)
+  // (the provider of a function a client compile stubbed has a package
+  // export the production conditions do not match)
   test('Rsbuild: the build serves the label and holds no copy of the handler', async () => {
     const page = await blankPage()
     const server = await startRscRsbuildPreviewServer({ files })

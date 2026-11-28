@@ -16,29 +16,8 @@ import {
   waitForHydration,
 } from './rsc-app'
 import { blankPage, openRscPage } from './rsc-serial'
-import type { Page } from '@tanstack/compiler-test-utils/test'
+import { callFromPage, envMarkerFiles } from './rsc-start-page'
 import type { RsbuildDevServer } from '@tanstack/compiler-test-utils/rsbuild-dev-server'
-
-/** A dependency whose entry differs by export condition. */
-const envMarkerPackage = {
-  'node_modules/env-marker/package.json': JSON.stringify({
-    name: 'env-marker',
-    type: 'module',
-    exports: {
-      '.': {
-        'react-server': './react-server.js',
-        browser: './browser.js',
-        default: './default.js',
-      },
-    },
-  }),
-  // Counts its initialisations in the server process.
-  'node_modules/env-marker/react-server.js': `globalThis.__envMarkerInits = (globalThis.__envMarkerInits ?? 0) + 1
-export const where = () => 'MARK_REACT_SERVER:' + globalThis.__envMarkerInits
-`,
-  'node_modules/env-marker/browser.js': `export const where = () => 'MARK_BROWSER'\n`,
-  'node_modules/env-marker/default.js': `export const where = () => 'MARK_DEFAULT'\n`,
-}
 
 /**
  * `/edit`: a server fn whose handler returns `MARK_HANDLER_*`, the loader
@@ -67,12 +46,6 @@ function Page() {
 }
 `
 
-/** Clicks the page's call button and waits for the answer. */
-async function callFromPage(page: Page, expected: RegExp) {
-  await page.locator('[data-testid=call]').click()
-  await page.locator('[data-testid=called]', { hasText: expected }).waitFor()
-}
-
 describe('Rsbuild dev with RSC', () => {
   let server: RsbuildDevServer
 
@@ -80,34 +53,7 @@ describe('Rsbuild dev with RSC', () => {
     server = await openRscRsbuildDevServer({
       browser: true,
       files: {
-        ...envMarkerPackage,
-        'src/fns.ts': `import { createServerFn } from '@tanstack/react-start'
-import { where } from 'env-marker'
-export const greet = createServerFn().handler(() => where())
-`,
-        'src/routes/env.tsx': `import { createFileRoute } from '@tanstack/react-router'
-import { useState } from 'react'
-import { where } from 'env-marker'
-import { greet } from '../fns'
-export const Route = createFileRoute('/env')({
-  loader: async () => ({ own: where(), provider: await greet() }),
-  component: Page,
-})
-function Page() {
-  const data = Route.useLoaderData()
-  const [called, setCalled] = useState('')
-  const [browser, setBrowser] = useState('')
-  return (
-    <main>
-      <p data-testid="label">ssr {data.own} provider {data.provider}</p>
-      <p data-testid="called">called {called}</p>
-      <p data-testid="browser">browser {browser}</p>
-      <button data-testid="call" onClick={() => greet().then(setCalled)}>call</button>
-      <button data-testid="where" onClick={() => setBrowser(where())}>where</button>
-    </main>
-  )
-}
-`,
+        ...envMarkerFiles,
         'src/routes/edit.tsx': editRoute('V1'),
       },
     })

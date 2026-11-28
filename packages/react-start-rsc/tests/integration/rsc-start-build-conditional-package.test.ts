@@ -108,8 +108,6 @@ describe('Vite production build with RSC: a package whose export conditions give
     const lines = error.split('\n')
     expect(lines).toContain('  - pkgPing of node_modules/pkg-cond/browser.js')
     // the way out for a package that declares Start: its conditions
-    // (Gemini's review of the implementation, F6.1: the error told the
-    // package to declare Start)
     expect(lines).toContain(conditionalWayOut)
     expect(lines.some((line) => line.includes('must declare'))).toBe(false)
   })

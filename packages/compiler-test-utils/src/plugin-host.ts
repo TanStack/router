@@ -53,10 +53,9 @@ import type { DevServer, HmrMessage } from './dev-server'
 import type { ChannelDiagnostic } from './diagnostic-channel'
 import type { InlineConfig, Plugin, PluginOption } from 'vite'
 
-/** What the plugins are created for: a dev server, or a build. */
+/** The app the plugins are created for. */
 export interface PluginHostApp {
   root: string
-  command: 'serve' | 'build'
 }
 
 export interface PluginHostOptions extends AppOptions {
@@ -87,6 +86,8 @@ export interface PluginHostOptions extends AppOptions {
 
 /** An emitted chunk of one environment of a build, with its code. */
 export interface HostChunk extends EmittedChunk {
+  /** Chunks this chunk loads on demand (`import()`). */
+  dynamicImports: Array<string>
   code: string
   /** The chunk's source map, when the build emits one. */
   map?: SourceMap
@@ -292,8 +293,8 @@ export async function createPluginHost(
   options: PluginHostOptions,
 ): Promise<PluginHost> {
   const { plugins, config = {}, client = false, serve = true } = options
-  const pluginsFor = (command: PluginHostApp['command'], root: string) =>
-    typeof plugins === 'function' ? plugins({ root, command }) : plugins
+  const pluginsFor = (root: string) =>
+    typeof plugins === 'function' ? plugins({ root }) : plugins
   const prefix = options.prefix ?? '.plugin-host-'
 
   let server: DevServer | undefined
@@ -303,7 +304,7 @@ export async function createPluginHost(
       ...options,
       prefix,
       plugins: ({ root }) => [
-        ...pluginsFor('serve', root),
+        ...pluginsFor(root),
         ...(client ? [hostPagePlugin()] : []),
       ],
       config,
@@ -352,11 +353,6 @@ export async function createPluginHost(
     transform: (url, environment = 'client') =>
       devServer().transform(url, environment),
     runClient: (url, script) => {
-      if (!client) {
-        return Promise.reject(
-          new Error('runClient() needs a host created with `client: true`'),
-        )
-      }
       const base = devServer().url!
       return runInPage({
         pageUrl: new URL(hostPagePath, base).href,
@@ -389,7 +385,7 @@ export async function createPluginHost(
                     clearScreen: false,
                     customLogger: channel.viteLogger(),
                     plugins: [
-                      ...pluginsFor('build', buildRoot),
+                      ...pluginsFor(buildRoot),
                       outputRecorder(outputs),
                       // The evidence of the client's dangling-name check
                       recordViteModules(clientModules, {
@@ -432,14 +428,11 @@ export async function createPluginHost(
                 mode,
                 root: buildRoot,
                 outDir: environment.outDir,
-                chunks: chunks.map(
-                  ({ fileName, isEntry, imports, dynamicImports }) => ({
-                    fileName,
-                    isEntry,
-                    imports,
-                    dynamicImports,
-                  }),
-                ),
+                chunks: chunks.map(({ fileName, isEntry, imports }) => ({
+                  fileName,
+                  isEntry,
+                  imports,
+                })),
                 sourcemap: chunks.some((chunk) => chunk.map !== undefined),
                 ...(name === 'client' && { parsedModules: clientModules }),
                 warnings: diagnostics.filter(

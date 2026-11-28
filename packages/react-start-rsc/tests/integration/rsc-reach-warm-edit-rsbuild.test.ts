@@ -5,8 +5,6 @@
  * again (restored from the first build's cache, the edited modules
  * compiled again), the second build served; every button clicked answers
  * 200 and shows its server fn's edited value (SPEC J4.2).
- * Source: RSC investigation (Astra, 11-19: the public counter fails in a
- * cold build and answers from a warm cache, on head and main).
  */
 import { expect } from 'vitest'
 import { clickOutcome } from './client-only-reach-app'
@@ -40,8 +38,7 @@ test.aroundAll(async (runSuite, { fileRoot }) => {
 
 // SPEC J4.2: a server fn only client-only code imports is callable by id
 // (the server compilation's last settlement run builds the resolver again
-// once the client compiled, from what it calls; db260cf3a3 and 0a261a0259
-// answered "Server function info not found").
+// once the client compiled, from what it calls).
 test.for(reachPositions)(
   'a warm build after an edit: a server fn only $position of a $where imports answers with the edited value',
   async ({ name }, { page }) => {
