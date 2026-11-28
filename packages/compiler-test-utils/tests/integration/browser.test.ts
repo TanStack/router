@@ -197,31 +197,28 @@ test('a run whose script never settles fails within its bound, and the next run 
 })
 
 // macOS CI (Vite 8.4): a dev server's page reloaded while a run evaluated
-// (`full-reload *`), and the run failed with "Execution context was
-// destroyed"
-test("a run whose page reloads while it evaluates gives the reloaded document's result", async () => {
-  let loads = 0
-  const server = createServer((_, response) => {
-    loads++
-    response.setHeader('Content-Type', 'text/html')
-    response.end(`<p>load ${loads}</p>`)
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  onTestFinished(
-    () => new Promise<void>((resolve) => server.close(() => resolve())),
-  )
-  const { result } = await runInPage<string>({
-    pageUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
-    script: `if (document.body.textContent === 'load 1') {
-  setTimeout(() => location.reload(), 50)
-  await new Promise(() => {})
-}
-return document.body.textContent`,
-  })
-  expect(result).toBe('load 2')
-})
+// (`full-reload *`, which Vite kept while no page was connected), and the
+// run failed with "Execution context was destroyed"
+test(
+  "a run of a Vite page that gets the full reload Vite kept for the next page is the reloaded document's",
+  async ({ devServer }) => {
+    const server = await devServer({
+      browser: true,
+      files: { 'index.html': '<p>page</p>' },
+    })
+    // (an edit while no page is connected)
+    server.vite.environments.client.hot.send({ type: 'full-reload', path: '*' })
+    const { result } = await runInPage<string>({
+      pageUrl: server.url!,
+      script: `await new Promise((resolve) => setTimeout(resolve, 300))
+return performance.getEntriesByType('navigation')[0].type`,
+    })
+    expect(result).toBe('reload')
+  },
+  timeout,
+)
 
-test("a run whose page reloads again while it evaluates fails, with the first load's errors", async () => {
+test('a run whose page reloads itself while it evaluates fails', async () => {
   const server = createServer((_, response) => {
     response.setHeader('Content-Type', 'text/html')
     response.end('<p>page</p>')
@@ -230,14 +227,13 @@ test("a run whose page reloads again while it evaluates fails, with the first lo
   onTestFinished(
     () => new Promise<void>((resolve) => server.close(() => resolve())),
   )
-  const failure = await runInPage({
-    pageUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
-    script: `console.error('loaded')
-setTimeout(() => location.reload(), 50)
+  await expect(
+    runInPage({
+      pageUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
+      script: `setTimeout(() => location.reload(), 50)
 await new Promise(() => {})`,
-  }).catch((error: unknown) => String(error))
-  expect(failure).toMatch(/the page reloaded again/)
-  expect(failure).toMatch(/errors:\nloaded\nloaded\n/)
+    }),
+  ).rejects.toThrow(/Execution context was destroyed/)
 })
 
 test('a run whose page navigates elsewhere while it evaluates fails', async () => {
@@ -294,6 +290,16 @@ test('waitForText ends at its own bound when the element never appears', async (
     page.waitForText('ready', { selector: '#missing', timeout: 150 }),
   ).rejects.toThrow(/Timeout 150ms exceeded/)
   expect(Date.now() - started).toBeLessThan(5_000)
+})
+
+test('waitForText with no time left fails at once, not without a bound', async () => {
+  const page = await openPage('http://127.0.0.1:9/page', {
+    html: '<p id="later"></p><script>setTimeout(() => { later.textContent = "ready" }, 200)</script>',
+    registerCleanup: onTestFinished,
+  })
+  await expect(page.waitForText('ready', { timeout: 0 })).rejects.toThrow(
+    /Timeout 1ms exceeded/,
+  )
 })
 
 test(

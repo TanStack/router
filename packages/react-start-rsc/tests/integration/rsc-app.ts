@@ -45,7 +45,7 @@ import {
 } from '@tanstack/compiler-test-utils/build-harness'
 import { createBuilder, mergeConfig, preview } from 'vite'
 import { workspacePackageLinks } from '@tanstack/compiler-test-utils/workspace-packages'
-import { expect, vi } from 'vitest'
+import { expect } from 'vitest'
 import type { ChannelDiagnostic } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import type { Page } from '@tanstack/compiler-test-utils/test'
 import type {
@@ -479,10 +479,7 @@ export async function openRscRsbuildPreviewServer(
           // Start serves the pages, not an HTML template
           tools: { ...options.tools, htmlPlugin: false },
           performance: options.performance,
-          // A port the system assigns: Rsbuild's port search from 3000 binds
-          // the port it found free later, which a preview of another worker
-          // can take meanwhile (EADDRINUSE)
-          server: { host: '127.0.0.1', port: 0 },
+          server: { host: '127.0.0.1' },
           // Absolute: Start's preview middleware imports the server build
           // from the output directory, which it resolves against the
           // process's working directory when the first request comes
@@ -764,26 +761,20 @@ export async function visit(
 export const errorsOf = (page: Page) => pageErrors.get(page) ?? []
 
 /**
- * The text of `selector` once `answered` takes it (the outcome of a click
- * that sends a request), within 15 s. A click that got no answer throws a
- * plain error: a broken test, not the value under test, so a known-bug pin
- * does not read it as its bug (`pins-setup.ts`).
+ * The text of `selector` once it matches `answered` (the outcome of a click
+ * that sends a request): Playwright's locator wait, within 15 s. A click that
+ * got no answer fails with Playwright's `TimeoutError`: a broken test, not
+ * the value under test, so a known-bug pin does not read it as its bug
+ * (`pins-setup.ts`).
  */
-export function answeredText(
+export async function answeredText(
   page: Page,
   selector: string,
-  answered: (text: string) => boolean,
+  answered: RegExp,
 ): Promise<string> {
-  return vi.waitFor(
-    async () => {
-      const text = (await page.locator(selector).first().textContent()) ?? ''
-      if (!answered(text)) {
-        throw new Error(`${selector}: the click got no answer (${text})`)
-      }
-      return text
-    },
-    { timeout: 15_000 },
-  )
+  const answer = page.locator(selector).first().filter({ hasText: answered })
+  await answer.waitFor({ state: 'attached', timeout: 15_000 })
+  return (await answer.textContent()) ?? ''
 }
 
 /**

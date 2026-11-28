@@ -26,6 +26,7 @@ import type {
   BrowserContext,
   ConsoleMessage,
   Page,
+  WebSocket,
 } from '@playwright/test'
 
 export interface BrowserPage {
@@ -203,7 +204,16 @@ async function leaveRunDocument(page: Page): Promise<boolean> {
   try {
     await page.goto('about:blank', { timeout: 5000 })
     return true
-  } catch {
+  } catch (error) {
+    // (a reload the page started, e.g. one that ended the run: it leaves
+    // once that document loaded; closing it mid-navigation can hang)
+    if (/interrupted by another navigation/.test(String(error))) {
+      try {
+        await page.waitForLoadState('load', { timeout: 5000 })
+        await page.goto('about:blank', { timeout: 5000 })
+        return true
+      } catch {}
+    }
     await page.close().catch(() => {})
     return false
   }
@@ -286,11 +296,47 @@ export async function runOnPage<T = unknown>(
   }
   const timeout = input.timeout ?? 15_000
   let timer: ReturnType<typeof setTimeout> | undefined
+  /**
+   * Vite's HMR client of the run's document: `connected` once its socket is
+   * open, then a `full-reload` that Vite kept while no page was connected
+   * (an edit made meanwhile), which reloads the document.
+   */
+  let viteSocket = false as boolean
+  let connected!: () => void
+  const connecting = new Promise<void>((resolve) => (connected = resolve))
+  let keptReload: Promise<unknown> | undefined
+  const onWebSocket = (socket: WebSocket) => {
+    // (Vite's HMR socket: its URL carries the server's token)
+    if (!new URL(socket.url()).searchParams.has('token')) {
+      return
+    }
+    viteSocket = true
+    socket.on('framereceived', ({ payload }) => {
+      const type = (() => {
+        try {
+          return (JSON.parse(String(payload)) as { type?: string }).type
+        } catch {
+          return undefined
+        }
+      })()
+      if (type === 'connected') {
+        connected()
+      } else if (type === 'full-reload' && keptReload === undefined) {
+        // (the reloaded document, once it loaded)
+        keptReload = page
+          .waitForEvent('framenavigated', {
+            predicate: (frame) => frame === page.mainFrame(),
+          })
+          .then(() => page.waitForLoadState('load'))
+        keptReload.catch(() => {})
+      }
+    })
+  }
   page.on('pageerror', onError)
   page.on('console', onConsole)
+  page.on('websocket', onWebSocket)
   try {
     await load(page, input.pageUrl, timeout)
-    const loaded = page.url()
     // An import or a script that never settles must not hold the page (and
     // every later run) forever: the run fails after `timeout`, and leaving
     // the document ends the script.
@@ -306,53 +352,46 @@ export async function runOnPage<T = unknown>(
       )
     })
     bound.catch(() => {})
-    let result: T
-    for (let reloaded = false; ; reloaded = true) {
-      // (the document the page goes to next, once it commits)
-      const navigated = page
-        .waitForEvent('framenavigated', {
-          predicate: (frame) => frame === page.mainFrame(),
-          timeout: 0,
-        })
-        .then((frame) => frame.url())
-      navigated.catch(() => {})
-      // A string, run as the page's own code: a function would be
-      // serialised from this module as the test runner transformed it
-      // (its `import()` rewritten for Node)
-      const evaluated = page.evaluate(
-        `(async () => {\nconst module = ${
-          input.moduleUrl === undefined
-            ? 'undefined'
-            : `await import(${JSON.stringify(input.moduleUrl)})`
-        }\n${input.script ?? ''}\n})()`,
-      )
-      evaluated.catch(() => {})
-      try {
-        result = (await Promise.race([evaluated, bound])) as T
-        break
-      } catch (error) {
-        // (Playwright's error for an evaluation a navigation ended)
-        if (
-          !/Execution context was destroyed/.test(String(error)) ||
-          error instanceof SettleTimeout
-        ) {
-          throw error
-        }
-        // The dev server reloaded the page during the run (e.g. the full
-        // reload of an edit made while no page was connected, which Vite
-        // keeps for the next page that connects): the run is the reloaded
-        // document's, once it loaded, and the first document's errors stay
-        // the run's. Any other navigation, and a second reload (a page that
-        // keeps reloading itself), fail the run.
-        if ((await Promise.race([navigated, bound])) !== loaded) {
-          throw error
-        }
-        if (reloaded) {
-          throw new Error('the page reloaded again', { cause: error })
-        }
-        await Promise.race([page.waitForLoadState('load'), bound])
+    // A reload Vite kept for the next page comes right after `connected`
+    // (one write of the server; a round trip of the page reports what came
+    // with it): the run is the reloaded document's. Any other reload or
+    // navigation during the run fails it.
+    const reloadKept = async (error?: unknown) => {
+      if (keptReload) {
+        await Promise.race([keptReload, bound])
+      } else if (error !== undefined) {
+        throw error
       }
     }
+    await reloadKept()
+    // (Vite's client of the document, which may connect once it loaded)
+    const viteClient =
+      viteSocket ||
+      (await page
+        .evaluate(
+          () => document.querySelector('script[src*="/@vite/client"]') !== null,
+        )
+        .catch(async (error: unknown) => {
+          await reloadKept(error)
+          return true
+        }))
+    if (viteClient) {
+      await Promise.race([connecting, bound])
+      await page.evaluate('0').catch(reloadKept)
+      await reloadKept()
+    }
+    // A string, run as the page's own code: a function would be
+    // serialised from this module as the test runner transformed it
+    // (its `import()` rewritten for Node)
+    const evaluated = page.evaluate(
+      `(async () => {\nconst module = ${
+        input.moduleUrl === undefined
+          ? 'undefined'
+          : `await import(${JSON.stringify(input.moduleUrl)})`
+      }\n${input.script ?? ''}\n})()`,
+    )
+    evaluated.catch(() => {})
+    const result = (await Promise.race([evaluated, bound])) as T
     return { result, errors, console: messages }
   } catch (error) {
     throw new Error(
@@ -367,6 +406,7 @@ export async function runOnPage<T = unknown>(
     clearTimeout(timer)
     page.off('pageerror', onError)
     page.off('console', onConsole)
+    page.off('websocket', onWebSocket)
   }
 }
 
@@ -499,7 +539,8 @@ export async function openPage(
         .locator(selector)
         .first()
         .filter({ hasText })
-        .waitFor({ state: 'attached', timeout })
+        // (Playwright's 0 is no bound)
+        .waitFor({ state: 'attached', timeout: Math.max(1, timeout) })
         .catch(async (error: Error) => {
           error.message = [
             error.message,

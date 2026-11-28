@@ -33,9 +33,7 @@ export const Route = createFileRoute('/')({ component: () => <main><Widget /></m
     await browser.locator('[data-testid=widget]').click()
     // The answer, or what the page shows once its requests are done
     expect(
-      await answeredText(browser, '[data-testid=widget]', (text) =>
-        text.includes('MARK_WIDGET_DATA'),
-      ),
+      await answeredText(browser, '[data-testid=widget]', /MARK_WIDGET_DATA/),
     ).toBe('widget MARK_WIDGET_DATA')
   })
 })

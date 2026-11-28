@@ -562,9 +562,7 @@ describe('Vite production build with RSC', () => {
     await waitForHydration(page)
     await page.locator('[data-testid=counter]').click()
     expect(
-      await answeredText(page, '[data-testid=counter]', (text) =>
-        text.includes('MARK_UPDATED'),
-      ),
+      await answeredText(page, '[data-testid=counter]', /MARK_UPDATED/),
     ).toBe('counter MARK_UPDATED')
   })
 

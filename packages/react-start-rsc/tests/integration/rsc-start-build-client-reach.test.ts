@@ -397,9 +397,9 @@ describe("Vite production build with RSC: server fns only 'use client' component
       await waitForHydration(page)
       const button = `[data-testid=${name}]`
       await page.locator(button).click()
-      expect(
-        await answeredText(page, button, (text) => text.includes('MARK_')),
-      ).toBe(`${name} MARK_${name.toUpperCase()}`)
+      expect(await answeredText(page, button, /MARK_/)).toBe(
+        `${name} MARK_${name.toUpperCase()}`,
+      )
     },
   )
 
@@ -469,13 +469,9 @@ describe("Vite production build with RSC: server fns only 'use client' component
     await waitForHydration(page)
     const button = '[data-testid=inner]'
     await page.locator(button).click()
-    expect(
-      await answeredText(
-        page,
-        button,
-        (text) => text.includes('MARK_') || text.includes('error'),
-      ),
-    ).toBe('inner MARK_INNER')
+    expect(await answeredText(page, button, /MARK_|error/)).toBe(
+      'inner MARK_INNER',
+    )
   })
 
   // The build error's ways out (rsc-start-build-not-provided.test.ts),
@@ -524,13 +520,9 @@ describe("Vite production build with RSC: server fns only 'use client' component
       )
       await page.locator(button).click()
       expect((await response).status()).toBe(200)
-      expect(
-        await answeredText(
-          page,
-          button,
-          (text) => text.includes('MARK_') || text.includes('error'),
-        ),
-      ).toBe(`${name} MARK_${name.toUpperCase()}`)
+      expect(await answeredText(page, button, /MARK_|error/)).toBe(
+        `${name} MARK_${name.toUpperCase()}`,
+      )
     },
   )
 })

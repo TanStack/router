@@ -912,9 +912,12 @@ export const fn = base.handler(async () => db.x())
 `,
       },
     })
-    expect(
-      containing(await server.clientBundle(), 'MARK_DB_SECRET'),
-    ).not.toEqual([])
+    // (the starting state, a prerequisite of the pin below: no assertion)
+    if (
+      containing(await server.clientBundle(), 'MARK_DB_SECRET').length === 0
+    ) {
+      throw new Error('before the edit, the client bundle has no handler')
+    }
     await beforeEdit?.(server)
     await server.edit({ 'src/b.ts': factory })
     return server

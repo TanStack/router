@@ -172,11 +172,7 @@ test("a server fn only a 'use client' component of a server component imports ru
   await waitForHydration(page)
   await page.locator('[data-testid=counter]').click()
   expect(
-    await answeredText(
-      page,
-      '[data-testid=counter]',
-      (text) => text.includes('MARK_UPDATED') || text.includes('error'),
-    ),
+    await answeredText(page, '[data-testid=counter]', /MARK_UPDATED|error/),
   ).toBe('counter MARK_UPDATED')
 })
 

@@ -312,6 +312,12 @@ interface AppServer {
 const defaultEditTimeout = 15_000
 
 /**
+ * How long the dev server and the page stay quiet without the page showing a
+ * pin's edit before that is the edit's final state (its assertion fails).
+ */
+const editQuietFailure = 3_000
+
+/**
  * Starts a dev server on an app of `files` (see `RouteHmrPageOptions`) in a
  * new directory of `at.parent` (or the shared one), opens it in a browser
  * page and waits until it shows `ready`. `close()` closes the page and the
@@ -403,12 +409,33 @@ export const Route = createRootRoute({})
           : expected.test(shown)
       }
       if (outcome) {
-        await testExpect
-          .poll(text, {
-            timeout: Math.max(1, deadline - Date.now()),
-            message: `the page after the edit of ${files}`,
-          })
-          .toMatch(expected)
+        // Until the page shows the edit, or neither the dev server nor the
+        // page has anything of it in flight for `editQuietFailure` (its final
+        // state): no assertion while something is in flight (a held
+        // request, a server that never goes idle). Then the assertion.
+        let quietSince: number | undefined
+        await vi.waitFor(
+          async () => {
+            await server.idle()
+            const quiet = pageRequests() === 0
+            if (quiet && (await shows())) {
+              return
+            }
+            quietSince = quiet ? (quietSince ?? Date.now()) : undefined
+            if (
+              quietSince === undefined ||
+              Date.now() - quietSince < editQuietFailure
+            ) {
+              throw new SettleTimeout(
+                `the page after the edit of ${files} did not settle: ${pageRequests()} request(s) in flight`,
+              )
+            }
+          },
+          { timeout: Math.max(1, deadline - Date.now()), interval: 25 },
+        )
+        testExpect(await text(), `the page after the edit of ${files}`).toMatch(
+          expected,
+        )
       } else {
         await vi.waitFor(
           async () => {

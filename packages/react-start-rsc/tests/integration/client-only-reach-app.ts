@@ -204,10 +204,6 @@ export async function clickOutcome(
   const response = page.waitForResponse((r) => r.url().includes('/_serverFn/'))
   await page.locator(selector).click()
   const status = (await response).status()
-  const text = await answeredText(
-    page,
-    selector,
-    (value) => value.includes('MARK_') || value.includes('error'),
-  )
+  const text = await answeredText(page, selector, /MARK_|error/)
   return { status, text }
 }
