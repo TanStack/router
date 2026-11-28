@@ -1,23 +1,9 @@
 /**
- * The route generator on a running dev server, as an app sees it: a real
- * dev server (Vite with the router plugin and `@vitejs/plugin-react`,
- * Rsbuild with the router plugin's Rspack entry and `@rsbuild/plugin-react`,
- * or `webpack-dev-server` with the router plugin's webpack entry, the setup
- * of `docs/router/installation/with-webpack.md`) serves a React app with
- * file-based routes in `routes/` and the real `@tanstack/react-router`, a
- * real browser page (headless Chromium) runs it,
- * and the test creates, edits, renames and deletes files on disk, which the
- * dev server's own watchers report (and the generator's, on Rspack and
- * webpack).
- *
- * The test reads what an app shows: the live router's routes (the app's
- * own router, which its entry publishes as `window.__APP_ROUTER__`), what a
- * page renders at a path, and which scripts the page loaded before and
- * after a navigation (code splitting: a route's component loads when the
- * app navigates to it). `settle()` waits for the dev server by its events
- * (the harnesses' own `settle()`), then for the page's outcome: neither the
- * dev server nor the page has work in flight, never on how many hot updates
- * or invalidations an edit takes.
+ * The route generator on a running dev server (Vite, Rsbuild or
+ * `webpack-dev-server` as `docs/router/installation/with-webpack.md` sets it
+ * up) serving a React app with routes in `routes/`, in a real browser page.
+ * Tests edit files on disk and read the live router (`window.__APP_ROUTER__`),
+ * what the page renders and which scripts it loaded.
  */
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -67,7 +53,6 @@ const harnessDir = path.dirname(fileURLToPath(import.meta.url))
 
 export type Bundler = 'vite' | 'rsbuild' | 'webpack'
 
-/** A root route that renders `MARK_ROOT` around its child routes. */
 export const rootRoute = `import { Outlet, createRootRoute } from '@tanstack/react-router'
 export const Route = createRootRoute({
   component: () => (
@@ -79,7 +64,6 @@ export const Route = createRootRoute({
 })
 `
 
-/** A route file whose component renders `text`. */
 export const route = (routePath: string, text: string) =>
   `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('${routePath}')({
@@ -90,26 +74,19 @@ function Page() {
 }
 `
 
-/** The app's entry, importing the route tree from `routeTree` (relative to the app root). */
 export const appEntry = (
   routeTree = './routeTree.gen',
 ) => `import { createRoot } from 'react-dom/client'
 import { RouterProvider, createRouter } from '@tanstack/react-router'
 import { routeTree } from '${routeTree}'
 const router = createRouter({ routeTree })
-// The app's own reference to its router, for the test to read
 ;(window as any).__APP_ROUTER__ = router
 createRoot(document.getElementById('app')!).render(<RouterProvider router={router} />)
 `
 
 const main = appEntry()
 
-/**
- * Dependencies the app imports, pre-bundled up front as Vite does for an app
- * that installed them (the router package is a linked workspace package
- * here, which Vite would otherwise serve as source and discover the
- * dependencies of late, reloading the page).
- */
+// (the linked router package would otherwise be discovered late: a reload)
 const prebundled = [
   'react',
   'react/jsx-dev-runtime',
@@ -118,87 +95,47 @@ const prebundled = [
   '@tanstack/react-router',
 ]
 
-/** A route of the live router. */
 export interface LiveRoute {
   id: string
   fullPath: string
-  /** Id of the parent route (none for the root route). */
   parent: string | undefined
 }
 
 export interface GeneratorDevApp {
   root: string
-  /** Content of an app file (relative to the app root). */
   read: (relative: string) => Promise<string>
-  /**
-   * Writes app files (relative to the app root; `null` deletes a file)
-   * without waiting for the dev server.
-   */
+  /** Writes app files (`null` deletes) without waiting. */
   write: (files: Record<string, string | null>) => Promise<void>
-  /** Moves an app file without waiting for the dev server. */
   rename: (from: string, to: string) => Promise<void>
-  /**
-   * Waits until the dev server is done with every write so far, and (Vite)
-   * the page with what the server sent it meanwhile: neither the dev server
-   * (transforms) nor the page (module and hot-update fetches, the document
-   * of a reload) has work in flight. A
-   * report of an edit therefore comes before the next write. `timeout`
-   * bounds the wait in all.
-   */
+  /** Until the dev server and (Vite) the page have no work in flight. */
   settle: (options?: { timeout?: number }) => Promise<void>
-  /** `write(files)`, then `settle()`. */
   edit: (files: Record<string, string | null>) => Promise<void>
-  /** The browser page running the app (a new one at each `visit()`). */
+  /** A new one at each `visit()`. */
   page: BrowserPage
-  /**
-   * Loads `pathname` in a new page (which starts the record of loaded
-   * scripts anew) and waits until the app shows `expected`.
-   */
+  /** Opens `pathname` in a new page until the app shows `expected`. */
   visit: (pathname: string, expected: string | RegExp) => Promise<void>
-  /**
-   * Navigates the running app to `pathname` (the live router, no page load)
-   * and waits until it shows `expected`.
-   */
+  /** Navigates the live router until the app shows `expected`. */
   navigate: (pathname: string, expected: string | RegExp) => Promise<void>
   /**
-   * webpack and Rsbuild: stops the dev server (the bundler's cache is
-   * written), writes `files` while no dev server runs, starts a new one on
-   * the app, with new plugin instances, and opens the app at `/` once it
-   * settled (`persistentCache`: a start from the cache).
+   * webpack and Rsbuild: stops the dev server, writes `files`, starts a new
+   * one (from the cache with `persistentCache`) and opens `/`.
    */
   restart: (files?: Record<string, string | null>) => Promise<void>
-  /** The routes of the live router in the page, sorted by id. */
   routes: () => Promise<Array<LiveRoute>>
-  /** Each script the page loaded since the last `visit()`. */
+  /** Scripts loaded since the last `visit()`. */
   scripts: () => Promise<Array<{ url: string; code: string }>>
-  /**
-   * Errors of the dev server in the state after the last edit settled
-   * (SPEC §8: the state after the last write; not the states an edit passes
-   * through): Vite's errors logged since the last `settle()` ended, the
-   * last compile's errors on Rsbuild.
-   */
+  /** Dev server errors of the state after the last settled edit (SPEC §8). */
   errors: () => Array<string>
-  /**
-   * Stops the dev server (and closes the page), like stopping `vite`/
-   * `rsbuild dev`, but keeps the app on disk, to edit it afterwards and
-   * observe that nothing reacts; the app is removed when the test ends.
-   */
+  /** Stops the dev server and the page; the app stays on disk. */
   stop: () => Promise<void>
-  /** A point in the app's diagnostics, to read those after it. */
   mark: () => DiagnosticsMark
   /**
-   * What the app reported through every real channel (since `since`, by
-   * default since it started), as diagnostics (`@tanstack/compiler-test-
-   * utils/diagnostics`): what its plugins printed (every `console` method,
-   * `log`/`info`/`debug` and stdout writes as `info`, stderr writes as
-   * `warning`; e.g. the generator), and the dev server's own errors
-   * and warnings (Vite's logger, Rsbuild's compile errors and warnings). A
-   * report may come through any of them (SPEC G5, §5.7).
+   * What the app reported (since `since`) on every channel: what its plugins
+   * printed and the dev server's errors and warnings (SPEC G5, §5.7).
    */
   diagnostics: (since?: DiagnosticsMark) => Array<Diagnostic>
 }
 
-/** How many diagnostics each channel had at a point (`mark()`). */
 export interface DiagnosticsMark {
   console: number
   server: number
@@ -206,52 +143,28 @@ export interface DiagnosticsMark {
 
 export interface GeneratorDevAppOptions {
   bundler: Bundler
-  /**
-   * App files relative to its root: route files in `routes/`
-   * (`routes/__root.tsx` defaults to `rootRoute`) and other modules.
-   */
+  /** App files; `routes/__root.tsx` defaults to `rootRoute`. */
   files: Record<string, string>
-  /**
-   * Router plugin options over the defaults (`autoCodeSplitting: true`), or
-   * a function of the app root returning them (the Rspack plugin resolves
-   * relative paths from the working directory).
-   */
+  /** Over the defaults, or a function of the app root. */
   pluginOptions?: Partial<Config> | ((root: string) => Partial<Config>)
-  /** Workspace packages linked into the app's `node_modules`. */
   links?: Array<string>
-  /** Symbolic links in the app (link → target, both relative to its root). */
+  /** link → target, relative to the app root. */
   symlinks?: Record<string, string>
-  /** webpack: the app's own configuration over the harness's (e.g. `snapshot`; its `plugins` come after the router's). */
+  /** webpack configuration over the harness's (`plugins` after the router's). */
   webpack?: Record<string, unknown>
-  /** Rsbuild: the app's own configuration over the harness's. */
   rsbuild?: RsbuildConfig
-  /**
-   * webpack and Rsbuild: a compilation stops at its first error (`bail`;
-   * Rsbuild's through `tools.rspack`).
-   */
+  /** webpack and Rsbuild: stop at the first error. */
   bail?: boolean
-  /**
-   * webpack and Rsbuild: the bundler's persistent cache, in the app's
-   * directory (webpack's `filesystem` cache, Rsbuild's `buildCache`): a
-   * `restart()` starts from it.
-   */
+  /** webpack and Rsbuild: the persistent cache `restart()` starts from. */
   persistentCache?: boolean
 }
 
-/**
- * Starts a dev server on an app of `files`, waits until it settled, and
- * opens the app in a browser page at `/`.
- */
+/** Starts the dev server, waits until it settled, and opens `/`. */
 export async function generatorDevApp(
   options: GeneratorDevAppOptions,
 ): Promise<GeneratorDevApp> {
   const { bundler } = options
-  /**
-   * Every channel a plugin of the test process can print through: the
-   * console's methods and direct writes to stdout and stderr (a write to
-   * stderr carries no severity: it counts as a warning, a report, not as an
-   * error), merged (`openDiagnosticChannel`).
-   */
+  // (stderr writes count as warnings)
   const channel = await closeAtEnd(
     () => {
       const opened = openDiagnosticChannel()
@@ -300,15 +213,10 @@ export async function generatorDevApp(
 
   let page: BrowserPage
   let scripts: Array<Promise<{ url: string; code: string }>> = []
-  /** The page's requests in flight (module fetches, a reload's document). */
   let inFlight = new Set<unknown>()
   const waitForApp = (expected: string | RegExp) =>
     page.waitForText(expected, { selector: '#app' })
-  /**
-   * Opens `pathname` in a new page (and closes the last one): a page the
-   * dev server's client is reloading meanwhile (e.g. after a route tree
-   * update) cannot take another navigation reliably.
-   */
+  // (a new page: one the client is reloading takes no navigation reliably)
   const open = async (pathname: string) => {
     const last = page as BrowserPage | undefined
     page = await closeAtEnd(() => openPage('about:blank'))
@@ -317,9 +225,7 @@ export async function generatorDevApp(
     const requests = new Set<unknown>()
     inFlight = requests
     page.page.on('request', (request) => {
-      // A navigation of the page (a reload) ends the old document: its
-      // requests in flight end with it, whether or not the browser reports
-      // them as finished or failed
+      // (a reload ends the old document's requests)
       if (
         request.isNavigationRequest() &&
         request.frame() === page.page.mainFrame()
@@ -328,16 +234,11 @@ export async function generatorDevApp(
       }
       requests.add(request)
     })
-    // Answered: the server's work for it is done (its body, which the
-    // browser may stop reading when it drops the module, is not awaited)
     page.page.on('response', (response) => requests.delete(response.request()))
     page.page.on('requestfinished', (request) => requests.delete(request))
     page.page.on('requestfailed', (request) => requests.delete(request))
     page.page.on('response', (response) => {
-      // A script the server answered with an error ran no code; and
-      // Playwright fetches the body of such a response again (the browser
-      // kept none): a request of the harness's own, which the dev server
-      // would transform and report on, late
+      // (Playwright would refetch an error's body: a request of its own)
       if (
         response.request().resourceType() === 'script' &&
         response.status() < 400
@@ -354,17 +255,7 @@ export async function generatorDevApp(
   }
   await open('/')
 
-  /**
-   * Vite: until the page handled what the server sent it: neither the dev
-   * server nor the page has work in flight (a hot update's fetches, whose
-   * transforms may report errors; a reload), within one bound.
-   */
-  /**
-   * The page's requests in flight, but for a module whose file an edit
-   * deleted or renamed away: the page's hot import of it (a module it had
-   * loaded) can stay unanswered, as nothing serves the file any more; what
-   * the page shows decides the edit's outcome, not that request.
-   */
+  // (a module an edit deleted may stay unanswered: the page decides)
   const pending = () =>
     [...inFlight]
       .map((request) => (request as { url: () => string }).url())
@@ -465,8 +356,7 @@ export async function generatorDevApp(
     }),
     diagnostics: (since = { console: 0, server: 0 }) => {
       const server = app.diagnostics().slice(since.server)
-      // What the process printed outside the dev server's work reaches both
-      // captures: count each entry once
+      // (both captures get what the process printed: once each)
       const unmatched = server.map(
         (diagnostic) => `${diagnostic.severity}\0${diagnostic.text}`,
       )
@@ -487,7 +377,6 @@ export async function generatorDevApp(
   }
 }
 
-/** The part of a dev server the app needs. */
 interface AppServer {
   root: string
   url: string
@@ -497,20 +386,13 @@ interface AppServer {
   errors: () => Array<string>
   close: () => Promise<void>
   stop: () => Promise<void>
-  /**
-   * The server's own errors and warnings so far, in order: its logger's and
-   * its compilations' (what the process prints is the app's channel).
-   */
   diagnostics: () => Array<Diagnostic>
-  /** Vite: a wait until no transform is in flight. */
   hmr?: {
     idle: () => Promise<void>
   }
-  /** Stops the server, writes `files`, and starts a new one on the app (webpack, Rsbuild). */
   restart?: (files: Record<string, string | null>) => Promise<AppServer>
 }
 
-/** Writes app files (relative to `root`; `null` deletes one). */
 async function writeAppFiles(
   root: string,
   files: Record<string, string | null>,
@@ -563,7 +445,6 @@ async function viteApp(
       ],
     }),
   )
-  // Where the state after the last settled edit begins in Vite's log
   let settled = 0
   return {
     root: server.root,
@@ -581,8 +462,6 @@ async function viteApp(
         .map((log) => log.slice('error: '.length)),
     close: server.close,
     stop: server.stop,
-    // The dev server's merged channel: its logger and what the plugins it
-    // runs print (console, streams), which reaches the server's capture
     diagnostics: () =>
       server.diagnostics.filter((diagnostic) => diagnostic.severity !== 'info'),
     hmr: {
@@ -623,8 +502,6 @@ async function rsbuildApp(
               config.plugins.push(
                 tanstackRouterRspack({
                   target: 'react',
-                  // The Rspack plugin resolves relative paths from the working
-                  // directory
                   routesDirectory: path.join(root, 'routes'),
                   generatedRouteTree: path.join(root, 'routeTree.gen.ts'),
                   autoCodeSplitting: true,
@@ -642,13 +519,10 @@ async function rsbuildApp(
   return rsbuildAppServer(first, printedTexts)
 }
 
-/** The `AppServer` of an Rsbuild dev server (`rsbuildApp`, and again after `restart`). */
 function rsbuildAppServer(
   server: RsbuildDevServer,
   printedTexts: () => Array<string>,
 ): AppServer {
-  // What the test process printed and what the dev server's own capture
-  // received (the generator prints in the server's scope), since a mark
   const mark = () => ({
     printed: printedTexts().length,
     server: server.diagnostics.length,
@@ -674,16 +548,13 @@ function rsbuildAppServer(
     settle: (settleOptions = {}) =>
       server.settle({
         ...settleOptions,
-        // The generator reports a route file it cannot handle, which no
-        // compile then reads
+        // (a file the generator reported is read by no compile)
         accept: (relative) =>
           loggedSince(logsBefore).some((log) => log.includes(relative)),
       }),
     errors: () => [...server.errors],
     close: server.close,
     stop: server.stop,
-    // The dev server's merged channel: its compilations, Rsbuild's logger and what the plugins it
-    // runs print (console, streams), which reaches the server's capture
     diagnostics: () =>
       server.diagnostics.filter((diagnostic) => diagnostic.severity !== 'info'),
     restart: async (written) => {
@@ -696,11 +567,9 @@ function rsbuildAppServer(
 }
 
 /**
- * `webpack-dev-server` (`hot: true`) on the app, its TypeScript and JSX
- * compiled by the harness's loader (webpack has no transform of its own).
- * `settle()` waits until a compile started after the last write (or the
- * generator reported a written file, which no compile then reads) and webpack
- * has nothing compiling or pending.
+ * `webpack-dev-server` (`hot: true`), the harness's loader compiling TS/JSX;
+ * `settle()`: a compile started after the last write (or the generator
+ * reported the file) and nothing compiles or is pending.
  */
 async function webpackApp(
   files: Record<string, string>,
@@ -731,8 +600,7 @@ async function webpackApp(
     (opened) => opened.dispose(),
   )
   const root = app.root
-  // Files older than the watcher's start: webpack's watcher reports a file
-  // modified right before it started as changed
+  // (webpack's watcher reports a file modified right before it started)
   const past = new Date(Date.now() - 60_000)
   for (const file of Object.keys(files)) {
     await utimes(path.join(root, file), past, past)
@@ -740,7 +608,6 @@ async function webpackApp(
   const { plugins: ownPlugins = [], ...own } = config as {
     plugins?: Array<WebpackPluginInstance>
   }
-  /** A dev server on the app (again, after `restart`). */
   const serve = async (): Promise<AppServer> => {
     const compiler = webpack({
       mode: 'development',
@@ -780,11 +647,7 @@ async function webpackApp(
       }),
       ...own,
     })
-    /**
-     * Compiles started, whether one runs or is pending, and the last one's
-     * errors. Its own flags, not webpack-dev-middleware's valid state (as
-     * `webpack-hmr-page.ts`): that stays invalid after a failed (`bail`) compile.
-     */
+    // (own flags: webpack-dev-middleware stays invalid after a `bail` compile)
     let started = 0
     let compiling = false
     let invalidated = false
@@ -815,7 +678,6 @@ async function webpackApp(
     compiler.hooks.failed.tap(name, (error) => {
       compiling = false
       errors = [error.stack ?? error.message]
-      // (a compilation that stopped at its first error: `bail`)
       diagnostics.push({ severity: 'error', text: error.message, raw: error })
     })
     const server = new WebpackDevServer(
@@ -834,7 +696,6 @@ async function webpackApp(
     const stop = () => {
       stopped ??= (async () => {
         await server.stop()
-        // (the cache is written when the compiler closes)
         await new Promise<void>((resolve, reject) =>
           compiler.close((error) => (error ? reject(error) : resolve())),
         )
@@ -843,9 +704,7 @@ async function webpackApp(
     }
     await closeAtEnd(() => server.start(), stop)
     const port = (server.server!.address() as AddressInfo).port
-    /** `started` at the last write; `-1`: the first compile is owed. */
     let writtenAt = -1
-    /** The files of the last write (relative), and what the process had printed before it. */
     let lastWrite: { files: Array<string>; printed: number } = {
       files: [],
       printed: 0,
@@ -906,22 +765,12 @@ async function webpackApp(
   return serve()
 }
 
-/** A marker that occurs in no source (where an import statement was). */
 const owned = '\u0000'
 
 /**
- * The path a route file's `createFileRoute(path)` call names (parsed), the
- * file's code outside its import statements with that string literal left
- * out (`rest`), and what the import statements bind (`imports`): the
- * generator may write, edit, merge, reorder or reprint import statements
- * (SPEC J1.2), so they are compared by their bindings, and the lines
- * holding only import statements go, with the blank lines next to them or
- * at the start of the file (where a removed import leaves its line break
- * and blanks). The call is found by
- * its binding, not its spelling: a local the file imports as
- * `createFileRoute` (an alias included) or a member of a namespace import
- * (`router.createFileRoute`); in a file that imports no such binding, a
- * call of `createFileRoute` by that name.
+ * The path a route file's `createFileRoute(path)` names (by binding: alias or
+ * namespace member), the code outside import statements without it (`rest`),
+ * and the imports' bindings: the generator may rewrite imports (SPEC J1.2).
  */
 export function createFileRouteCall(code: string): {
   path: string | undefined
@@ -1021,7 +870,6 @@ export function createFileRouteCall(code: string): {
       rest += lines[index++]
       continue
     }
-    // A run of blank lines and lines holding import statements only
     const start = index
     while (index < lines.length && blank(lines[index]!)) {
       index++
@@ -1035,10 +883,8 @@ export function createFileRouteCall(code: string): {
 }
 
 /**
- * Asserts that the route file at `relative` names `routePath` in its
- * `createFileRoute()` call and is otherwise `expected` (the route file as
- * written, whatever path it named): the same code outside the import
- * statements, and imports binding the same names (`createFileRouteCall`).
+ * The route file at `relative` names `routePath` and is otherwise `expected`
+ * (`createFileRouteCall`).
  */
 export async function expectRouteFile(
   app: GeneratorDevApp,
@@ -1053,21 +899,16 @@ export async function expectRouteFile(
   expect(actual.imports).toEqual(written.imports)
 }
 
-/** Whether each loaded script holds each text `scriptHolds` was asked for. */
 const scriptMarkers = new WeakMap<object, Map<string, boolean>>()
 
 /**
- * Whether a script the page loaded holds the user's string `text`: a
- * decoded string value of its code (`holdsMarker`), whatever its quoting,
- * escaping or JSX compilation. Every script counts, wherever it is served
- * from: a compiler's module may be served under `/node_modules/` or `/@fs/`
- * too (SPEC §5.3), and the tools' own modules hold no user marker.
+ * Whether a loaded script holds the string `text` (`holdsMarker`), wherever
+ * it is served from (SPEC §5.3).
  */
 export function scriptHolds(
   script: { url: string; code: string },
   text: string,
 ) {
-  // (a loaded script, as `scripts()` returns it again, is read once per text)
   let found = scriptMarkers.get(script)
   if (!found) {
     found = new Map()
@@ -1082,9 +923,8 @@ export function scriptHolds(
 }
 
 /**
- * Asserts that the app loads the code rendering `text` (a route component's)
- * only when it navigates to `pathname`: no script the page loaded at `from`
- * holds it (`scriptHolds`), and the app shows it after navigating.
+ * No script loaded at `from` holds `text`; one does after navigating to
+ * `pathname`.
  */
 export async function expectLoadedOnNavigation(
   app: GeneratorDevApp,

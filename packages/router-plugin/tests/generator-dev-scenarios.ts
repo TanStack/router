@@ -1,14 +1,8 @@
 /**
- * Scenarios of the route generator on a running dev server, run per bundler
- * by the integration files `dev-server-*.test.ts` (Vite, and a row per
- * bundler), `rsbuild-dev-server-*.test.ts` (Rsbuild) and
- * `webpack-dev-server-*.test.ts` (webpack), on a real page
- * (`generator-dev-app.ts`): a route file created, renamed, moved or deleted
- * while the dev server runs keeps its `createFileRoute(path)` in line with
- * its location and the rest of the file untouched, the live router's routes
- * follow the route files, and each route's component loads when the app
- * navigates to it; edits of the routes a page shows, created ones included,
- * are hot updates.
+ * Route generator scenarios on a running dev server, per bundler: a route
+ * file created, renamed, moved or deleted keeps its `createFileRoute(path)`
+ * in line with its location and its other code, the live routes follow, each
+ * component loads on navigation, and edits of shown routes are hot updates.
  */
 import { rename, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -37,7 +31,6 @@ import type {
 
 const rootLive: LiveRoute = { id: '__root__', fullPath: '/', parent: undefined }
 
-/** A live route under the root route. */
 const live = (id: string, fullPath = id): LiveRoute => ({
   id,
   fullPath,
@@ -47,10 +40,7 @@ const live = (id: string, fullPath = id): LiveRoute => ({
 const index = { 'routes/index.tsx': route('/', 'MARK_INDEX') }
 const atIndex = { pathname: '/', shows: 'MARK_INDEX' }
 
-/**
- * Asserts that an edit of a route component the page shows appears in the
- * page without a page load.
- */
+/** The edit shows without a page load. */
 async function expectHotUpdate(
   app: GeneratorDevApp,
   files: Record<string, string>,
@@ -62,12 +52,7 @@ async function expectHotUpdate(
   expect(app.page.loads(), 'page loads').toBe(loads)
 }
 
-/**
- * Asserts that the app reported `file` (an error or a warning naming it)
- * since `since`, through any real channel (`app.diagnostics`: the
- * generator's console output, the dev server's logger or compile
- * diagnostics; SPEC G5, §5.7).
- */
+/** The app reported `file` since `since`, on any channel (SPEC G5, §5.7). */
 function expectReported(
   app: GeneratorDevApp,
   since: DiagnosticsMark,
@@ -80,11 +65,6 @@ function expectReported(
   })
 }
 
-/**
- * Asserts that the app reported no error since `since` (e.g. since the
- * edit fixing a broken file: a report of the broken file before it is
- * allowed, through any channel).
- */
 function expectNoErrorsSince(app: GeneratorDevApp, since: DiagnosticsMark) {
   expect(
     findDiagnostics(app.diagnostics(since), { severity: 'error' }).map(
@@ -94,10 +74,8 @@ function expectNoErrorsSince(app: GeneratorDevApp, since: DiagnosticsMark) {
 }
 
 /**
- * On an app with the route file `routes/bar.tsx` (and `options`): the route
- * file deleted, then created again with another component, leaves the live
- * routes and joins them again, the app serving each state, and no compile
- * reported an error meanwhile.
+ * `routes/bar.tsx` deleted, then created again, leaves and rejoins the live
+ * routes, served each time, with no error reported.
  */
 async function expectDeletedAndCreatedAgain(
   options: Omit<GeneratorDevAppOptions, 'files'> & {
@@ -126,7 +104,6 @@ async function expectDeletedAndCreatedAgain(
 
 export function describeRouteFileUpkeep(bundler: Bundler) {
   describe(`route generator in ${bundler} dev`, () => {
-    // A route template whose component is a marker of its own.
     test('a created empty route file is scaffolded from the route template, joins the live routes and loads its component on navigation', async () => {
       const app = await generatorDevApp({
         bundler,
@@ -232,8 +209,6 @@ export function describeRouteFileUpkeep(bundler: Bundler) {
 
       await app.visit('/', 'MARK_INDEX')
       expect(await app.routes()).toEqual([rootLive, live('/')])
-      // (no compile of the delete reported the deleted file missing, the
-      // last one's errors included)
       expectNoErrorsSince(app, deleting)
     })
 
@@ -242,9 +217,6 @@ export function describeRouteFileUpkeep(bundler: Bundler) {
     })
 
     if (bundler !== 'vite') {
-      // The route tree generated into a linked directory (`generated` names
-      // `physical`): the bundler builds its module from the directory the
-      // link names. Source: review of the route deletion fix.
       test('a route file deleted and created again is served when the route tree is generated into a linked directory', async () => {
         await expectDeletedAndCreatedAgain({
           bundler,
@@ -259,14 +231,9 @@ export function describeRouteFileUpkeep(bundler: Bundler) {
         })
       })
 
-      // A compilation that fails stops at its first error: the deletion's
-      // compile must not resolve the deleted file from the route tree.
-      // Source: review of the route deletion fix. (Rsbuild without its
-      // default lazy compilation of dynamic imports: with it and `bail`,
-      // Rspack (2.3.1 to 2.3.3) fails the compilation that deletes a module
-      // whose lazy `import()` the page loaded, on that import, though nothing
-      // imports the module any more; plain Rsbuild does the same. Upstream,
-      // not filed yet.)
+      // The deletion's compile must not resolve the deleted file. (Without
+      // lazy compilation: with it and `bail`, Rspack 2.3.1–2.3.3 fails on the
+      // deleted module's loaded `import()`; upstream, not filed yet.)
       test('a route file deleted and created again is served when the compilation stops at its first error (bail)', async () => {
         await expectDeletedAndCreatedAgain({
           bundler,
@@ -276,9 +243,7 @@ export function describeRouteFileUpkeep(bundler: Bundler) {
       })
     }
 
-    // Source: #6775 (reload loop): the dev
-    // server settles (a bounded number of regenerations) and the page
-    // updates in place.
+    // Source: #6775 (reload loop).
     test('an edit of a route component the page shows is a hot update, and the dev server settles', async () => {
       const app = await generatorDevApp({ bundler, files: index })
       await app.visit('/', 'MARK_INDEX')
@@ -290,9 +255,6 @@ export function describeRouteFileUpkeep(bundler: Bundler) {
       expect(app.errors()).toEqual([])
     })
 
-    // The route tree update that makes the app know a new route must not let
-    // the new route be served unsplit, however soon the app navigates to it.
-    // Source: review (a suspected race).
     test('a route created while the page runs, navigated to as soon as the live router has it, loads its component on navigation', async () => {
       const app = await generatorDevApp({ bundler, files: index })
       await app.visit('/', 'MARK_INDEX')
@@ -309,7 +271,6 @@ export function describeRouteFileUpkeep(bundler: Bundler) {
       ).toEqual([])
       await app.navigate('/posts', 'MARK_POSTS')
       await app.settle()
-      // (the check sees the component's code once it loaded)
       expect(
         (await app.scripts()).some((script) =>
           scriptHolds(script, 'MARK_POSTS'),
@@ -318,27 +279,18 @@ export function describeRouteFileUpkeep(bundler: Bundler) {
       expect(app.errors()).toEqual([])
     })
 
-    // Route files under a `physical()` mount outside the routes directory
-    // are delivered edits like route-directory files (SPEC J1.10).
+    // SPEC J1.10
     test('a route file created, edited and deleted under a physical() mount outside the routes directory reaches the live routes', async () => {
       await expectPhysicalMountRouteFile(bundler)
     })
 
-    // A checkout whose committed route tree is up to date: the dev server
-    // starts without writing it (the mounts are watched from the start).
     test('a route file created under a physical() mount outside the routes directory reaches the live routes when the dev server starts with an up-to-date route tree', async () => {
       await expectPhysicalMountRouteFile(bundler, { upToDateTree: true })
     })
   })
 }
 
-/**
- * Created route files the generator cannot handle yet, and edits of routes
- * created or renamed while the page runs.
- */
 export function describeCreatedRoutes(bundler: Bundler) {
-  // A route created in dev joins HMR like the routes the server started
-  // with (the root route too).
   describe(`created routes in ${bundler} dev`, () => {
     test('an edit of a created route the page shows is a hot update', async () => {
       const app = await generatorDevApp({ bundler, files: index })
@@ -389,9 +341,6 @@ export function describeCreatedRoutes(bundler: Bundler) {
     })
   })
 
-  // A route file the generator cannot
-  // handle is reported, the dev server keeps running, and fixing the file
-  // brings the route back.
   describe(`route generator failures in ${bundler} dev`, () => {
     test('a route file broken by an edit is reported, and fixing it brings the route back', async () => {
       const app = await generatorDevApp({
@@ -421,8 +370,7 @@ export function describeCreatedRoutes(bundler: Bundler) {
   })
 }
 
-/** Route files the generator cannot handle as they are first saved. */
-export const createdBrokenRouteFiles = [
+const createdBrokenRouteFiles = [
   { name: 'cannot parse', initial: 'export const Route = (' },
   {
     name: 'finds no Route export in',
@@ -431,15 +379,12 @@ export const createdBrokenRouteFiles = [
 ]
 
 /**
- * Creates `routes/posts.tsx` as `initial`, which the generator reports and
- * leaves out of the routes, then fixes it (with another path) and asserts
- * that the route joins the live routes with its own path. `settleTimeout`
- * guards the wait for the fix (see the Rsbuild pin).
+ * `routes/posts.tsx` created as `initial` is reported and left out; fixed
+ * (with another path), it joins the live routes with its own path.
  */
-export async function expectCreatedBrokenRouteFileFixed(
+async function expectCreatedBrokenRouteFileFixed(
   bundler: Bundler,
   initial: string,
-  settleTimeout?: number,
 ) {
   const app = await generatorDevApp({ bundler, files: index })
   const creating = app.mark()
@@ -448,11 +393,8 @@ export async function expectCreatedBrokenRouteFileFixed(
   await app.visit('/', 'MARK_INDEX')
   expect(await app.routes()).toEqual([rootLive, live('/')])
 
-  // What the fix brings: only the reports from here on count (a report of
-  // the broken file, through any channel, is the one above).
   const fixing = app.mark()
-  await app.write({ 'routes/posts.tsx': route('/wrong', 'MARK_POSTS') })
-  await app.settle({ timeout: settleTimeout })
+  await app.edit({ 'routes/posts.tsx': route('/wrong', 'MARK_POSTS') })
   await expectRouteFile(
     app,
     'routes/posts.tsx',
@@ -465,28 +407,19 @@ export async function expectCreatedBrokenRouteFileFixed(
 }
 
 /**
- * An app with virtual routes mounting `features/` with `physical()` next to
- * the routes directory: a route file created there (with another path),
- * edited and deleted reaches the live routes each time. `settleTimeout`
- * guards the wait for the creation (see the Rsbuild pin). `upToDateTree`:
- * the app starts with the route tree a first dev server of it wrote, as a
- * checkout with a committed tree does.
+ * A route file created (with another path), edited and deleted under a
+ * `physical()` mount reaches the live routes each time; `upToDateTree`: the
+ * app starts with the tree a first dev server wrote (a committed tree).
  */
-export async function expectPhysicalMountRouteFile(
+async function expectPhysicalMountRouteFile(
   bundler: Bundler,
-  options: { settleTimeout?: number; upToDateTree?: boolean } = {},
+  { upToDateTree = false } = {},
 ) {
-  const { settleTimeout, upToDateTree = false } = options
   const appOptions: GeneratorDevAppOptions = {
     bundler,
     links: ['@tanstack/virtual-file-routes'],
-    // A path relative to the root the plugin resolves it from (the Rspack
-    // plugin's: the working directory)
     pluginOptions: (root) => ({
-      virtualRouteConfig:
-        bundler === 'vite'
-          ? './routes.ts'
-          : path.relative(process.cwd(), path.join(root, 'routes.ts')),
+      virtualRouteConfig: routesTs(bundler, root),
     }),
     files: {
       'routes.ts': `import { index, physical, rootRoute } from '@tanstack/virtual-file-routes'
@@ -513,11 +446,9 @@ export const routes = rootRoute('__root.tsx', [
     },
   })
   if (tree !== undefined) {
-    // (the tree it started with was up to date: the generator kept it)
     expect(await app.read('routeTree.gen.ts')).toBe(tree)
   }
-  await app.write({ 'features/b.tsx': route('/wrong', 'MARK_B') })
-  await app.settle({ timeout: settleTimeout })
+  await app.edit({ 'features/b.tsx': route('/wrong', 'MARK_B') })
   await expectRouteFile(
     app,
     'features/b.tsx',
@@ -544,12 +475,6 @@ export const routes = rootRoute('__root.tsx', [
   expect(app.errors()).toEqual([])
 }
 
-/**
- * Edits of the virtual route config the generator reads (SPEC J1.10: the
- * file `virtualRouteConfig` names, and `__virtual.ts` files, are delivered
- * edits like route files), and the end of the generator's watching with the
- * dev server that owns it.
- */
 export function describeGeneratorWatching(bundler: Bundler) {
   describe(`route generator watching in ${bundler} dev`, () => {
     test('closing the dev server stops the generator: a route file created afterwards is left as it is, and the route tree with it', async () => {
@@ -558,10 +483,7 @@ export function describeGeneratorWatching(bundler: Bundler) {
   })
 }
 
-/**
- * Waits until the live router in the page has a route with `fullPath`;
- * `timeout` only guards against an edit the generator never reacts to.
- */
+/** Until the live router has a route at `fullPath`. */
 async function waitForLiveRoute(
   app: GeneratorDevApp,
   fullPath: string,
@@ -577,28 +499,24 @@ async function waitForLiveRoute(
   )
 }
 
-/** A virtual route config module with a root route of `children`. */
+/** The Rspack plugin resolves relative paths from the working directory. */
+const routesTs = (bundler: Bundler, root: string) =>
+  bundler === 'vite'
+    ? './routes.ts'
+    : path.relative(process.cwd(), path.join(root, 'routes.ts'))
+
 const virtualRouteConfig = (children: string) =>
   `import { index, rootRoute, route } from '@tanstack/virtual-file-routes'
 export const routes = rootRoute('__root.tsx', [${children}])
 `
 
-/**
- * An app whose routes come from a virtual route config file (`routes.ts`,
- * path form): adding a route to the config while the dev server runs adds
- * it to the live routes, and the app serves its page.
- */
+/** A route added to the virtual route config joins the live routes and is served. */
 export async function expectVirtualRouteConfigEdit(bundler: Bundler) {
   const app = await generatorDevApp({
     bundler,
     links: ['@tanstack/virtual-file-routes'],
-    // A path relative to the root the plugin resolves it from (the Rspack
-    // plugin's: the working directory)
     pluginOptions: (root) => ({
-      virtualRouteConfig:
-        bundler === 'vite'
-          ? './routes.ts'
-          : path.relative(process.cwd(), path.join(root, 'routes.ts')),
+      virtualRouteConfig: routesTs(bundler, root),
     }),
     files: {
       'routes.ts': virtualRouteConfig(`index('index.tsx')`),
@@ -619,14 +537,9 @@ export async function expectVirtualRouteConfigEdit(bundler: Bundler) {
 }
 
 /**
- * An app whose virtual route config (`routes.ts`) does not list
- * `routes/contact.tsx` at first, a module the index route imports (so the
- * dev server compiled it as a plain module); when `linked`, the route file
- * is a symlink to `linked/contact.tsx` (bundlers resolve it to the real
- * path, the generator scans the link). Adding it to the config changes the
- * route registry without changing the file: the dev server compiles it as
- * a route (its component in its own chunk, loaded on navigation), and the
- * app serves its page.
+ * `routes/contact.tsx`, first a plain module the index route imports (with
+ * `linked`, a symlink the generator scans), then added to the config without
+ * changing the file: compiled as a route, its component loads on navigation.
  */
 export async function expectRegistryChangeRecompilesRoute(
   bundler: Bundler,
@@ -637,10 +550,7 @@ export async function expectRegistryChangeRecompilesRoute(
     bundler,
     links: ['@tanstack/virtual-file-routes'],
     pluginOptions: (root) => ({
-      virtualRouteConfig:
-        bundler === 'vite'
-          ? './routes.ts'
-          : path.relative(process.cwd(), path.join(root, 'routes.ts')),
+      virtualRouteConfig: routesTs(bundler, root),
     }),
     files: {
       'routes.ts': virtualRouteConfig(`index('index.tsx')`),
@@ -668,7 +578,6 @@ export const Route = createFileRoute('/')({
   })
   await waitForLiveRoute(app, '/contact')
   await app.visit('/', 'MARK_INDEX')
-  // the route's component is in its own chunk now: nothing loaded holds it
   expect(
     (await app.scripts())
       .filter((script) => scriptHolds(script, 'MARK_CONTACT'))
@@ -680,13 +589,8 @@ export const Route = createFileRoute('/')({
 }
 
 /**
- * An app whose route file `routes/contact.tsx` is a symlink to
- * `linked/one.tsx`; the link is then pointed at `linked/two.tsx` (replaced
- * atomically by a new link, as tools that manage links do), a change of the
- * file the route file is, not of its text: the dev server compiles the new
- * target as the route (its component in its own chunk, loaded on
- * navigation; the compiler's plans live at the real path the bundler
- * resolves to), and the app serves its page.
+ * The route file's symlink replaced atomically by one to another target (the
+ * file changes, not its text): the new target is served as the route.
  */
 export async function expectRetargetedSymlinkServedAsRoute(bundler: Bundler) {
   const app = await generatorDevApp({
@@ -708,20 +612,13 @@ export async function expectRetargetedSymlinkServedAsRoute(bundler: Bundler) {
   expect(app.errors()).toEqual([])
 }
 
-/** The virtual route config of the route-id-change app (below): `contact.tsx` at `contact`. */
 const contactConfig = (contact: string) =>
   virtualRouteConfig(`index('index.tsx'), route('${contact}', 'contact.tsx')`)
 
 /**
- * An app whose virtual route config (`routes.ts`) mounts
- * `routes/contact.tsx` at `/contact`, with groupings by route id
- * (`codeSplittingOptions.splitBehavior`) that keep the route `/contact`
- * unsplit. The file names its id through a binding, which the generator
- * leaves as it is (it warns that it cannot keep the id in sync): mounting
- * the file at `/about` (`contactConfig('/about')`) changes its route id,
- * not its text. Opened at `/`, where the route module, loaded with the
- * route tree, holds the component. `holdingContact`: the scripts of the
- * page that hold the component.
+ * `contact.tsx` mounted at `/contact`, kept unsplit by `splitBehavior` for
+ * that id; its id is a binding the generator leaves as is, so remounting it
+ * changes its route id, not its text. Opened at `/`, which holds it.
  */
 async function routeIdChangeApp(
   bundler: Bundler,
@@ -732,10 +629,7 @@ async function routeIdChangeApp(
     links: ['@tanstack/virtual-file-routes'],
     ...options,
     pluginOptions: (root) => ({
-      virtualRouteConfig:
-        bundler === 'vite'
-          ? './routes.ts'
-          : path.relative(process.cwd(), path.join(root, 'routes.ts')),
+      virtualRouteConfig: routesTs(bundler, root),
       codeSplittingOptions: {
         splitBehavior: ({ routeId }) =>
           routeId === '/contact' ? [['loader']] : undefined,
@@ -764,11 +658,7 @@ function Page() {
   return { app, holdingContact }
 }
 
-/**
- * After `contact.tsx` was mounted at `/about`: the dev server compiled the
- * route module again with the groupings of its new id (its component in its
- * own chunk, loaded on navigation).
- */
+/** Recompiled with its new id's groupings: the component loads on navigation. */
 async function expectContactAtAbout(
   app: GeneratorDevApp,
   holdingContact: () => Promise<Array<string>>,
@@ -780,15 +670,11 @@ async function expectContactAtAbout(
   expect(app.errors()).toEqual([])
 }
 
-/**
- * The route-id-change app (`routeIdChangeApp`): mounting `contact.tsx` at
- * `/about` while the dev server runs compiles the route module again with
- * its new id. Returns the app, for a test that goes on editing it.
- */
+/** Remounting `contact.tsx` at `/about` recompiles it with its new id. */
 export async function expectRouteIdChangeRebuildsRoute(
   bundler: Bundler,
   options: {
-    /** The route file is written again with the same text in the same edit. */
+    /** The route file is rewritten unchanged in the same edit. */
     rewritten?: boolean
     webpack?: GeneratorDevAppOptions['webpack']
   } = {},
@@ -807,10 +693,8 @@ export async function expectRouteIdChangeRebuildsRoute(
 }
 
 /**
- * The same route id change (`expectRouteIdChangeRebuildsRoute`) after a
- * start from the bundler's persistent cache, which restores the route
- * module without compiling it: made while the new dev server runs, or
- * (`whileDown`) while no dev server ran, before the start.
+ * The same after a start from the persistent cache, made while it runs or
+ * (`whileDown`) before it starts.
  */
 export async function expectRouteIdChangeAfterWarmStart(
   bundler: 'webpack' | 'rsbuild',
@@ -831,18 +715,12 @@ export async function expectRouteIdChangeAfterWarmStart(
   await expectContactAtAbout(app, holdingContact)
 }
 
-/** A `__virtual.ts` subtree config of `children`. */
 const virtualSubtree = (children: string) =>
   `import { defineVirtualSubtreeConfig, index, route } from '@tanstack/virtual-file-routes'
 export default defineVirtualSubtreeConfig([${children}])
 `
 
-/**
- * An app whose `routes/posts/` directory is configured by a `__virtual.ts`
- * file (routing/virtual-file-routes.md): adding a route to it while the dev
- * server runs adds the route to the live routes, and the app serves its
- * page.
- */
+/** A route added to a `__virtual.ts` subtree joins the live routes and is served. */
 export async function expectVirtualSubtreeEdit(bundler: Bundler) {
   const app = await generatorDevApp({
     bundler,
@@ -869,18 +747,12 @@ export async function expectVirtualSubtreeEdit(bundler: Bundler) {
 }
 
 /**
- * Closing the dev server stops the generator's watching (SPEC J1.10): a
- * route file created afterwards is neither scaffolded nor added to the route
- * tree. A route file the running generator sees first shows its watching
- * was live. Nothing reacting cannot be awaited: the observation is bounded
- * by `quietFor`, at least three times as long as the running generator
- * took to scaffold that first file (a few hundred milliseconds in these
- * harnesses), so a generator that is slower here is watched longer.
+ * Closing the dev server stops the generator (SPEC J1.10). Absence is watched
+ * for at least three times the running generator's first reaction.
  */
-export async function expectGeneratorStopsWithServer(bundler: Bundler) {
+async function expectGeneratorStopsWithServer(bundler: Bundler) {
   const quietFor = 1500
   const app = await generatorDevApp({ bundler, files: index })
-  // (a route file the running generator sees: its watching is live)
   const started = Date.now()
   await app.edit({ 'routes/posts.tsx': '' })
   const reaction = Date.now() - started

@@ -1,24 +1,9 @@
 /**
- * Real-build harness of the router plugin: builds an app with the router
- * plugin of a bundler through the shared build harness
- * (`@tanstack/compiler-test-utils/build-harness`). The temporary apps stand
- * in for apps in this directory (`@tanstack/compiler-test-utils/
- * app-directory`), so their imports resolve to this package's dependencies.
- * Each app has its own package.json, without a `sideEffects` field unless
- * the test sets one (`sideEffects`), so its modules count as side-effectful;
- * only `packageJson: null` makes it inherit this package's
- * (`"sideEffects": false`).
- *
- * Each framework builds with its own JSX compiler, the way its apps do. On
- * Vite, the framework's Vite plugin (`@vitejs/plugin-react`,
- * `vite-plugin-solid`, `@vitejs/plugin-vue-jsx`) unless the test gives it.
- * On webpack and Rspack, which have no framework plugins, the loader an app
- * configures: React with the bundler's TypeScript/JSX transform (SWC or the
- * harness's loader, `@tanstack/compiler-test-utils/build-harness`), Solid
- * with `babel-preset-solid`, Vue with Vue's Babel JSX plugin
- * (`@vue/babel-plugin-jsx`, the one `@vitejs/plugin-vue-jsx` runs), both
- * through `babel-loader`. Rsbuild apps (`buildWithRsbuild`) add
- * `@rsbuild/plugin-react`.
+ * Real builds of apps with the router plugin, per bundler, through the shared
+ * build harness. An app has its own package.json without `sideEffects` (its
+ * modules count as side-effectful) unless the test sets one; each framework
+ * builds with the JSX compiler its apps use (Vite plugins; on webpack and
+ * Rspack the bundler's transform for React, `babel-loader` for Solid and Vue).
  */
 import { writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -61,17 +46,14 @@ const require = createRequire(import.meta.url)
 
 export type RouterPluginOptions = Partial<Config>
 
-/** A framework the router plugin targets. */
 export type Framework = 'react' | 'solid' | 'vue'
 
 export const frameworks: ReadonlyArray<Framework> = ['react', 'solid', 'vue']
 
-/** Imports `createFileRoute` from the router package of `framework`. */
 export function routeHead(framework: Framework = 'react') {
   return `import { createFileRoute } from '@tanstack/${framework}-router'\n`
 }
 
-/** An empty root route of the router package of `framework`. */
 export function rootRouteOf(framework: Framework = 'react') {
   return `import { createRootRoute } from '@tanstack/${framework}-router'
 export const Route = createRootRoute({})
@@ -81,11 +63,8 @@ export const Route = createRootRoute({})
 export const rootRoute = rootRouteOf('react')
 
 /**
- * SSR entry: re-exports the index route's `Route` (what an app's route tree
- * imports of a route module, so the route module's other exports do not
- * ship for it) next to `render(component)`, which preloads a component and
- * renders it to a string. A test that needs another export of a route
- * module re-exports it by name.
+ * SSR entry: the index route's `Route` (only it ships, as from a route tree)
+ * and `render(component)`, preloading and rendering it to a string.
  */
 export const ssrRenderEntry = `import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
@@ -96,11 +75,7 @@ export async function render(component: any) {
 }
 `
 
-/**
- * Client entry: re-exports the index route's `Route` (as the SSR entry)
- * next to `mount(component)`, which preloads a component and renders it
- * into `#root` synchronously.
- */
+/** Client entry: `Route` and `mount(component)` into `#root`, synchronously. */
 export const clientMountEntry = `import { createElement } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
@@ -112,7 +87,6 @@ export async function mount(component: any) {
 }
 `
 
-/** `render` and `mount` entries (see above) of each framework. */
 const entries: Record<Framework, Record<BuildEnv, string>> = {
   react: { ssr: ssrRenderEntry, client: clientMountEntry },
   solid: {
@@ -153,9 +127,8 @@ export async function mount(component: any) {
 }
 
 /**
- * Files of a one-route app: the root route, `route` as `routes/index.tsx`
- * and the render (`ssr`) or mount (`client`) entry of `framework` (default
- * React); `files` adds or replaces files.
+ * A one-route app: root route, `route` as `routes/index.tsx` and the `ssr`
+ * or `client` entry; `files` adds or replaces files.
  */
 export function routeApp(
   route: string,
@@ -175,14 +148,9 @@ export function routeApp(
 }
 
 /**
- * Builds an app with the router plugin of the bundler: file-based routes in
- * `routes/`, `framework` (default React, also the plugin's `target`), code
- * splitting on, HMR off; `pluginOptions` overrides these. `files` holds the
- * routes and the entry (see `routeApp`). `routerPlugins` creates the router
- * plugins from the harness's plugin options instead of the bundler's
- * `tanstackRouter` (e.g. other entry points). A framework plugin of Vite
- * that `routerPlugins` already gives (by its name) is not added again. The
- * app is removed when the test ends.
+ * Builds `files` with the bundler's router plugin (code splitting on, HMR
+ * off) and the framework's plugin, unless `routerPlugins` gives one of that
+ * name. The app is removed when the test ends.
  */
 export function build(options: BuildOptions): Promise<BuildResult> {
   return closeAtEnd(() => buildShared(options), disposeApp)
@@ -196,7 +164,7 @@ type BuildOptions = Omit<BundleOptions, 'dir'> & {
   routerPlugins?: (config: RouterPluginOptions) => Array<unknown>
 }
 
-/** `build` for a file's shared build (a hook's): the caller disposes of it. */
+/** `build` whose caller disposes of the app. */
 export async function buildShared(options: BuildOptions): Promise<BuildResult> {
   const {
     pluginOptions = {},
@@ -218,8 +186,7 @@ export async function buildShared(options: BuildOptions): Promise<BuildResult> {
           target: framework,
           autoCodeSplitting: true,
           ...pluginOptions,
-          // The webpack, Rspack and esbuild adapters resolve these against
-          // the working directory
+          // (resolved against the working directory by other adapters)
           routesDirectory: path.resolve(
             app.root,
             pluginOptions.routesDirectory ?? 'routes',
@@ -253,7 +220,6 @@ export async function buildShared(options: BuildOptions): Promise<BuildResult> {
         if (options.bundler === 'esbuild') {
           throw new Error('esbuild: one plugin per build')
         }
-        // webpack and Rspack: one plugin applying them all
         type WebpackPlugin = { apply: (compiler: unknown) => void }
         return {
           apply(compiler: unknown) {
@@ -274,11 +240,7 @@ const routerPlugins: Record<Bundler, () => Promise<unknown>> = {
   esbuild: async () => (await import('../src/esbuild')).tanstackRouter,
 }
 
-/**
- * A rule of webpack or Rspack compiling the app's TypeScript and JSX with
- * Babel (`babel-loader`): the TypeScript preset, then the framework's JSX
- * `presets` or `plugins`.
- */
+/** A `babel-loader` rule: the TypeScript preset, then the framework's JSX. */
 function babelRule(babel: {
   presets?: Array<unknown>
   plugins?: Array<unknown>
@@ -303,9 +265,7 @@ function babelRule(babel: {
 }
 
 interface FrameworkBuild {
-  /** Bundle options of the framework (JSX compilation). */
   target: Pick<BundleOptions, 'sourceRules' | 'conditions'>
-  /** Bundler plugins of the framework, after the router plugin. */
   plugins: (app: AppInfo) => Array<unknown>
 }
 
@@ -328,9 +288,7 @@ const frameworkBuilds: Record<
     if (bundler === 'esbuild') {
       throw new Error('The build harness has no Vue JSX for esbuild')
     }
-    // Vue's Babel JSX plugin, the one `@vitejs/plugin-vue-jsx` (and
-    // `@rsbuild/plugin-vue-jsx`) run, through `babel-loader`, as Vue's docs
-    // configure a webpack app
+    // (the Babel JSX plugin `@vitejs/plugin-vue-jsx` runs)
     return {
       target: {
         sourceRules: [
@@ -349,15 +307,12 @@ const frameworkBuilds: Record<
   solid: async ({ bundler, env = 'ssr' }) => {
     if (bundler === 'vite') {
       const { default: solid } = await import('vite-plugin-solid')
-      // `ssr`: SSR builds compile for the server (hydratable, as in
-      // SolidStart apps)
       return { target: {}, plugins: () => [solid({ ssr: true })] }
     }
     if (bundler === 'esbuild') {
       throw new Error('The build harness has no Solid JSX for esbuild')
     }
-    // Like `@rsbuild/plugin-solid`: the `solid` condition selects the JSX
-    // source of Solid packages, compiled for the environment with the app
+    // (as `@rsbuild/plugin-solid`: Solid packages' JSX source)
     return {
       target: {
         conditions: ['solid'],
@@ -377,18 +332,12 @@ const frameworkBuilds: Record<
   },
 }
 
-/** Global the Rsbuild app's entry assigns the exports of `entry.ts` to. */
 const rsbuildEntryGlobal = '__routerBuildHarnessEntry'
 
 /**
- * Builds a React app for the client in production with Rsbuild, the way an
- * Rsbuild app adds the router plugin (`tools.rspack.plugins`) next to
- * `pluginReact()` (unless `rsbuildConfig.plugins` has it), with Rsbuild's
- * defaults (TypeScript and JSX detection, chunk splitting, minifier). Only
- * differences: no HTML page is emitted, and the output is ES modules
- * (`output.module`) so that `run()` can load it in Node; what is split, and
- * where, does not depend on that. `files` holds the routes and `entry.ts`
- * (see `routeApp`). The app is removed when the test ends.
+ * A production client build of a React app with Rsbuild's defaults, the
+ * router plugin in `tools.rspack.plugins`; ES module output (`run()` loads it
+ * in Node), no HTML. Removed when the test ends.
  */
 export function buildWithRsbuild(
   options: RsbuildBuildOptions,
@@ -401,23 +350,13 @@ type RsbuildBuildOptions = Pick<
   'files' | 'packageJson' | 'sideEffects'
 > & {
   pluginOptions?: RouterPluginOptions
-  /**
-   * `NODE_ENV` of the build process (default `production`, as the
-   * Rsbuild CLI sets it; `null` unsets it).
-   */
+  /** Default `production`; `null` unsets it. */
   nodeEnv?: string | null
-  /**
-   * Builds an app that already exists at this root (its files as they
-   * are; `files` is ignored) instead of writing a new one, e.g. to build
-   * the same app again with a persistent build cache. The caller owns the
-   * directory.
-   */
+  /** An existing app to build as it is (`files` ignored; the caller owns it). */
   root?: string
-  /** Rsbuild configuration merged over the harness's. */
   rsbuildConfig?: RsbuildConfig
 }
 
-/** `buildWithRsbuild` for a file's shared build: the caller disposes of it. */
 export async function buildSharedWithRsbuild(
   options: RsbuildBuildOptions,
 ): Promise<BuildResult> {
@@ -449,7 +388,6 @@ export async function buildSharedWithRsbuild(
     const errors: Array<string> = []
     const consoleMessages: Array<ChannelDiagnostic> = []
     let output: { outDir: string; chunks: Array<EmittedChunk> } | undefined
-    /** The evidence of the dangling-name check (`describeBuild`). */
     const parsed = parsedModules()
     const outputPlugin: RsbuildPlugin = {
       name: 'router-build-harness:outputs',
@@ -551,23 +489,14 @@ export async function buildSharedWithRsbuild(
   }
 }
 
-/** The groupings of `codeSplittingOptions.defaultBehavior` (public type). */
 export type CodeSplitGroupings = NonNullable<
   CodeSplittingOptions['defaultBehavior']
 >
 
 /**
- * Builds a small app with the real Vite plugin (code splitting on, default
- * groupings unless `groupings` is given): `routes/index.tsx` holds `route`,
- * and `entry.ts` re-exports the route module next to `render(component)`,
- * which preloads a component and renders it to a string. `files` adds files
- * or replaces `entry.ts`. The app directory name starts with `prefix`. Then
- * imports the built entry in a separate Node process and returns the JSON
- * value returned by `script`, which has the entry's exports in scope as
- * `entry`.
- *
- * A production Vite SSR build, without minification. The app's
- * `package.json` declares no side-effect hint, like an app's.
+ * A production Vite SSR build (unminified) of `routeApp(route)`, then
+ * `script` run on its entry (`entry`) in a separate Node process: its JSON
+ * value.
  */
 export async function buildAndRun(
   route: string,
@@ -595,5 +524,4 @@ export async function buildAndRun(
   return (await app.run(script)).result
 }
 
-/** Imports `createFileRoute` from the React router package. */
 export const head = routeHead('react')

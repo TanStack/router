@@ -1,44 +1,9 @@
 /**
- * A route file loaded the way an app loads it (SPEC §8: real tools only):
- * the public composed `tanstackRouter` plugin and the framework's own Vite
- * plugin run in a real Vite dev server
- * (`@tanstack/compiler-test-utils/plugin-host`), on an app written to disk
- * (`__root.tsx`, the route file, the files the test gives). The router
- * plugin's own route generator registers the route (a virtual route config
- * naming the route file: the public `virtualRouteConfig` option), so nothing
- * of the compiler is assumed: no hook placement, no recorder, no module id,
- * query or registration.
- *
- * Client semantics run in a real browser: every check is a script run in
- * the file's page (`runInPage`: a fresh document of the app per run, one
- * run at a time), which imports the route module from the dev server
- * with real ES module linking, the real Vite client and the framework's
- * refresh runtime, and renders with the real framework's client renderer
- * and the real router. The test's own modules (what the route file imports)
- * are files of the app; the page reads what they record.
- *
- * Laziness is observed through the router's public lazy contract (a route
- * component's `preload()`, a loader call) and the modules the page actually
- * requests from the dev server. Which of them the compilers emitted for the
- * route is told by provenance, never by id or path (SPEC §5.3: whatever its
- * id, wherever it is served from, `/@fs/` and `/node_modules/` included):
- * the dev server observes the router plugin's own `load` and `transform`
- * hooks (`observeEmitted`) and answers the page which requested modules got
- * their code from them; a file the test wrote, a dependency, Vite's client
- * or a refresh runtime gets none. Never by recognising the helper that
- * builds a lazy value (J2.6, §5.8).
- *
- * Hosts are shared by the tests of a file (one per configuration: target,
- * plugin options, the route's file and id, the app's tsconfig), which run
- * one at a time, and close when the file ends (`closeRouteHosts`). Each
- * `loadRoute` writes its files to the app as a dev server sees an edit
- * (`edit`: written to disk, reported by Vite's watcher, settled on a bounded
- * outcome), and removes the files of the previous route of that host. A
- * route whose host has moved on to another route's files writes its own
- * back before its next page run. Diagnostics are the dev server's merged
- * channel (console, process streams, Vite's logger) since the route's files
- * were written. A host of its own (`fresh`, `plugins`) closes when the test
- * ends.
+ * A route file loaded as an app loads it: the public `tanstackRouter` plugin
+ * and the framework's Vite plugin on a real Vite dev server, checks run as
+ * scripts in a real browser page. What the compilers emitted is told by
+ * provenance (`observeEmitted`), never by id or path (SPEC §5.3, J2.6). Hosts
+ * are shared per configuration within a file (`closeRouteHosts`).
  */
 import path from 'node:path'
 import react from '@vitejs/plugin-react'
@@ -70,84 +35,36 @@ export type TargetFramework = 'react' | 'solid' | 'vue'
 export interface RouteAppOptions {
   /** Default `react`. */
   targetFramework?: TargetFramework
-  /**
-   * Path of the route file in the app (default `route.tsx`); its extension
-   * gives its language.
-   */
+  /** Route file path in the app (default `route.tsx`). */
   filename?: string
-  /**
-   * Route id the route file is registered under (default `/`, an index
-   * route under the root). A route file creating a root route
-   * (`createRootRoute`, `createRootRouteWithContext`) is the app's root.
-   */
+  /** Route id (default `/`); a file creating a root route is the root. */
   routeId?: string
-  /**
-   * Whether the route file is the app's root route (default: whether it
-   * creates one, `createRootRoute(…)`); `false` registers a file holding a
-   * root constructor as a route at `routeId`.
-   */
+  /** Whether the file is the root route (default: whether it creates one). */
   root?: boolean
-  /**
-   * Compile for route HMR (`codeSplittingOptions.addHmr`, default `false`
-   * here: the dev server's own default is `true`).
-   */
+  /** `codeSplittingOptions.addHmr` (default `false` here). */
   hmr?: boolean
-  /**
-   * Route options removed from the output, as Start configures the client
-   * (`['ssr', 'server', 'headers']`).
-   */
+  /** `codeSplittingOptions.deleteNodes`. */
   deleteNodes?: Array<DeletableNodes>
-  /**
-   * Router plugin options over the harness's (`target`, `autoCodeSplitting:
-   * true`, the virtual route config, `codeSplittingOptions` merged with
-   * `hmr` and `deleteNodes`).
-   */
+  /** Router plugin options over the harness's. */
   pluginOptions?: Partial<Config>
-  /**
-   * Other Vite plugins, before and after the router plugin and the
-   * framework's plugin (a host of its own).
-   */
+  /** Other Vite plugins (a host of its own). */
   plugins?: {
     before?: Array<PluginOption>
     after?: Array<PluginOption>
   }
-  /**
-   * The other files of the app (what the route file imports), by path
-   * relative to the app root (the route file's directory by default):
-   * `{ 'config.ts': 'export const …' }` for `import … from './config'`.
-   */
+  /** Other app files, by path relative to the app root. */
   files?: Record<string, string>
-  /**
-   * `compilerOptions` of the app's `tsconfig.json` over the default
-   * (`verbatimModuleSyntax: true`): what Vite's TypeScript transform reads,
-   * e.g. `experimentalDecorators`, `jsx`.
-   */
+  /** `compilerOptions` over `verbatimModuleSyntax: true`. */
   tsconfig?: Record<string, unknown>
   /** A host of its own (a fresh dev server), not shared with other tests. */
   fresh?: boolean
-  /**
-   * Directory the app is created in (default this tests directory), e.g.
-   * another project root; bare imports resolve from there, so it must be
-   * inside this package.
-   */
+  /** Directory the app is created in (inside this package). */
   dir?: string
-  /**
-   * Other dependencies the app imports that the page needs pre-bundled, as
-   * Vite pre-bundles an app's installed dependencies (e.g. a CommonJS
-   * package, or `@emotion/react` and its JSX runtimes).
-   */
+  /** Other dependencies to pre-bundle. */
   prebundle?: Array<string>
-  /**
-   * Options of the framework's own Vite plugin, as an app gives them (e.g.
-   * `{ jsxRuntime: 'classic' }` for `@vitejs/plugin-react`: a project whose
-   * JSX runtime is classic).
-   */
+  /** Options of the framework's Vite plugin. */
   frameworkPluginOptions?: Record<string, unknown>
-  /**
-   * A script the app's page runs before the route module loads, in every
-   * page run of the route (as a `<script>` of the page defining globals the
-   * route reads); a run's `before` runs after it.
-   */
+  /** A script every page run runs before the route module loads. */
   pageScript?: string
 }
 
@@ -160,7 +77,6 @@ export const splittableOptions = [
   'loader',
 ]
 
-/** Dependencies the app imports, pre-bundled up front as Vite does for an app. */
 const prebundled: Record<TargetFramework, Array<string>> = {
   react: [
     'react',
@@ -179,7 +95,6 @@ const prebundled: Record<TargetFramework, Array<string>> = {
   vue: ['vue', '@tanstack/vue-router'],
 }
 
-/** The framework's own Vite plugin, as an app adds it. */
 const frameworkPlugins: Record<
   TargetFramework,
   (options?: Record<string, unknown>) => PluginOption
@@ -189,53 +104,32 @@ const frameworkPlugins: Record<
   vue: (options) => vueJsx(options),
 }
 
-/** The page-side helper module every app holds (see `probeSource`). */
 export const probeFile = 'route-app-probe.ts'
 
 /**
- * The app module the page imports the route module through, as the app's
- * own modules import it (the route tree does): after an edit, Vite's import
- * analysis gives every import of the edited module its HMR timestamp, so
- * the split chunks import `/route.tsx?t=…`; a page importing
- * `/route.tsx` itself would get a second instance of the route module.
+ * The page imports the route module through an app module, as the route tree
+ * does: after an edit, chunks import `/route.tsx?t=…`, so a direct import
+ * would be a second instance.
  */
 export const entryFile = 'route-app-entry.ts'
 
 const entrySource = (filename: string) =>
   `export * as route from ${JSON.stringify(`./${filename.replace(/^\.\//, '')}`)}\n`
 
-/**
- * The dev server's answer to the page: which requested modules the compilers
- * emitted (see `emittedEndpointPlugin`).
- */
 const emittedEndpoint = '/__route-app__/emitted'
 
-/**
- * The dev server's answer to the page: the URL the app's own modules import
- * each request by now (see `emittedEndpointPlugin`).
- */
 const stampedEndpoint = '/__route-app__/stamped'
 
-/**
- * The modules the compilers emitted code for, by environment and module id:
- * for each, the hooks that gave it its code (see `observeEmitted`).
- */
+/** By environment and module id: the hooks that gave the module its code. */
 export type EmittedModules = Map<string, Set<string>>
 
 export const emittedKey = (environment: string, id: string) =>
   `${environment}\0${id}`
 
 /**
- * Observes the hooks of `option` (the router plugin as its public entry
- * point returns it, or a plugin a harness control has stand in for a
- * compiler), in place: a module whose code one of their `load` hooks
- * returned, or whose code one of their `transform` hooks changed, is a
- * module they emitted. The hooks run as before and their results pass
- * through unchanged; nothing of their ids, queries or paths is assumed.
- * Every plugin of the option is observed, however Vite gets it: in nested
- * arrays, as a Promise (the option is returned with each Promise replaced
- * by one that resolves to the same, observed, plugins), or returned by a
- * plugin's `applyToEnvironment` for an environment.
+ * Observes the `load` and `transform` hooks of every plugin of `option`
+ * (nested, Promise or `applyToEnvironment` plugins included): a module one
+ * loaded or changed is emitted. Results pass through unchanged.
  */
 export function observeEmitted(
   option: PluginOption,
@@ -284,7 +178,6 @@ export function observeEmitted(
       : { ...(hook as object), handler: observed }
   }
   const observed = new WeakSet<object>()
-  /** `value`, its plugins observed (a Promise: one resolving to them). */
   const visit = (value: unknown): unknown => {
     if (Array.isArray(value)) {
       value.forEach((item, index) => {
@@ -301,8 +194,6 @@ export function observeEmitted(
     observed.add(value)
     const plugin = value as Plugin
     const name = plugin.name
-    // Plugins it returns for an environment (`applyToEnvironment` may
-    // return a plugin option instead of a boolean)
     const applyToEnvironment = plugin.applyToEnvironment
     if (typeof applyToEnvironment === 'function') {
       plugin.applyToEnvironment = function (this: unknown, ...args) {
@@ -336,29 +227,17 @@ export function observeEmitted(
   return visit(option) as PluginOption
 }
 
-/**
- * The URL Vite's module graph knows a served module by: decoded, and a
- * virtual module's id out of the `/@id/` form Vite serves it under (`\0`
- * spelled `__x00__`: Vite's documented convention for virtual modules).
- */
+/** The module graph URL of a served URL (`/@id/`, `__x00__` undone). */
 function servedId(url: string) {
   const decoded = decodeURI(url).replaceAll('__x00__', '\0')
   return decoded.startsWith('/@id/') ? decoded.slice('/@id/'.length) : decoded
 }
 
 /**
- * Answers the page's questions, each a JSON list of requests (path and
- * query) posted to an endpoint:
- * - `emittedEndpoint`, from what `observeEmitted` saw: for each, whether the
- *   module the client environment serves for it got its code from the
- *   compilers;
- * - `stampedEndpoint`: for each, the URL the app's own modules import it by
- *   now. Vite's import analysis adds the time of a module's last hot update
- *   or prune (`t=`) to the imports of it, so a page importing the plain URL
- *   would get a second instance. Asked at import time, never ahead of the
- *   run: a module the previous route imported and the new one does not is
- *   pruned when the page loads the module that dropped the import (the
- *   route module, a chunk), which gives it a new time once the run started.
+ * `emittedEndpoint`: whether each request's client module got its code from
+ * the compilers. `stampedEndpoint`: the URL the app's modules import each
+ * request by now (with Vite's `t=`), asked at import time since a module
+ * pruned during the run gets a new time.
  */
 function emittedEndpointPlugin(emitted: EmittedModules): Plugin {
   return {
@@ -383,11 +262,7 @@ function emittedEndpointPlugin(emitted: EmittedModules): Plugin {
   }
 }
 
-/**
- * Serves `endpoint`: a JSON list posted to it is answered with `answer` of
- * each item, as a JSON list (answered whatever happens: a request left open
- * would hold one of the page's connections to the dev server).
- */
+/** Answers a posted JSON list item by item (always: an open request holds a connection). */
 function answerPosts(
   server: ViteDevServer,
   endpoint: string,
@@ -418,11 +293,8 @@ function answerPosts(
 }
 
 /**
- * The framework part of the page helper: `mount(target, el)` renders a
- * component or the router into `el` with the framework's client renderer,
- * and resolves once the framework flushed what rendering queued (React's
- * \`act\`, Vue's \`nextTick\`; Solid applies it at once), with what
- * rendering threw; `element(component, props)`.
+ * `mount` renders into `el` and resolves once the framework flushed what
+ * rendering queued (React's `act`, Vue's `nextTick`), with its errors.
  */
 const frameworkProbe: Record<TargetFramework, string> = {
   react: `import { act, createElement } from 'react'
@@ -436,7 +308,6 @@ export async function mount(component: any, props: Record<string, unknown>, el: 
     onRecoverableError: (error) => errors.push(error),
     ...(caught ? {} : { onCaughtError: (error: unknown) => errors.push(error) }),
   })
-  // (only while it renders: React warns about updates outside \`act\` then)
   ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
   try {
     await act(() => root.render(createElement(component, props)))
@@ -482,22 +353,14 @@ export async function mount(component: any, props: Record<string, unknown>, el: 
 `,
 }
 
-/**
- * The page-side helper: request observation (resource timing of the
- * document), option triggers, rendering of a component or of the app
- * through the generated route tree and the real router.
- */
+/** The page-side helper module. */
 function probeSource(framework: TargetFramework) {
   return `${frameworkProbe[framework]}
 performance.setResourceTimingBufferSize(1_000_000)
 
-/** Whether the compilers emitted a request, as the dev server observed it. */
 const emittedAnswers = new Map<string, boolean>()
 
-/**
- * The requests so far whose modules the compilers emitted (asked of the dev
- * server once per request and document: \`${emittedEndpoint}\`).
- */
+/** The requests whose modules the compilers emitted (asked once per request). */
 async function emitted(requests: Array<string>) {
   const unknown = requests.filter((request) => !emittedAnswers.has(request))
   if (unknown.length > 0) {
@@ -509,11 +372,7 @@ async function emitted(requests: Array<string>) {
   return requests.filter((request) => emittedAnswers.get(request))
 }
 
-/**
- * Modules the compilers emitted that the document requested so far, in
- * order (path and query): the route module, and every module the compilers
- * emitted that is not a file of the test as written (\`own\`: their paths).
- */
+/** Compiled modules requested so far, in order: the route module and emitted ones not in \`own\`. */
 export async function compiledRequests(routeUrl: string, own: Array<string>): Promise<Array<string>> {
   const owned = new Set(own)
   const requests = [...requestUrls().keys()]
@@ -521,29 +380,19 @@ export async function compiledRequests(routeUrl: string, own: Array<string>): Pr
   return requests.filter((request) => request === routeUrl || (!owned.has(request) && emittedRequests.has(request)))
 }
 
-/**
- * App-local modules the document requested so far, in order (path and
- * query): the compiled ones and the files of the test (\`own\`), whatever
- * the query a tool serves them with (e.g. \`/data.json?import\`).
- */
+/** App-local requests so far: compiled ones and the test's files (\`own\`), whatever their query. */
 export async function appRequests(routeUrl: string, own: Array<string>): Promise<Array<string>> {
   const owned = new Set(own)
   const compiled = new Set(await compiledRequests(routeUrl, own))
   return [...requestUrls().keys()].filter((request) => compiled.has(request) || owned.has(request.split('?')[0]!))
 }
 
-/**
- * The app-local requests so far, each without the timestamp Vite's import
- * analysis adds to imports of a file it hot-updated (\`t=\`), with the URL
- * the page actually requested.
- */
+/** App-local requests so far without Vite's \`t=\`, each with the URL actually requested. */
 function requestUrls(): Map<string, string> {
   const seen = new Map<string, string>()
   for (const entry of performance.getEntriesByType('resource')) {
     const url = new URL(entry.name)
     if (url.origin !== location.origin) continue
-    // Without Vite's HMR timestamp (the t= query, which import analysis adds to
-    // imports of a module an edit changed): one request per module
     const actual = url.pathname + url.search
     url.searchParams.delete('t')
     const request = url.pathname + url.search
@@ -553,13 +402,7 @@ function requestUrls(): Map<string, string> {
   return seen
 }
 
-/**
- * The URL to import an app module by to get the instance the page's other
- * modules share: the URL they requested it by, or else the URL they would
- * import it by now, asked of the dev server at import time
- * (\`${stampedEndpoint}\`). (The import itself happens in the page's
- * script: Vite rewrites the dynamic imports of the modules it serves.)
- */
+/** The URL that imports the instance the page's modules share. */
 export async function importUrl(request: string): Promise<string> {
   const requested = requestUrls().get(request)
   if (requested !== undefined) {
@@ -587,15 +430,10 @@ export async function trigger(route: any, option: string) {
 }
 
 /**
- * Throws when a module of the app the document requested failed (an HTTP
- * error: the dev server could not compile it). The router hides a failed
- * route chunk until it renders the lazy component, and then reloads the
- * page once (as after a deployment): rendering it would navigate the page
- * away from the run instead of failing it.
+ * Throws when a requested app module failed (HTTP error): the router would
+ * otherwise reload the page on the failed chunk instead of failing the run.
  */
 export function assertNoFailedRequests() {
-  // A full Chromium (not Playwright's headless shell) also requests the
-  // page's favicon, which no app serves: the browser's request, not a module
   const failed = performance
     .getEntriesByType('resource')
     .filter((entry: any) => entry.responseStatus >= 400 && new URL(entry.name).pathname !== '/favicon.ico')
@@ -611,7 +449,7 @@ export async function load(route: any, option: string) {
   return value
 }
 
-/** Renders a component with the framework's client renderer: its HTML. */
+/** Renders a component: its HTML. */
 export async function renderComponent(component: any, props: Record<string, unknown> = {}) {
   assertNoFailedRequests()
   const el = document.createElement('div')
@@ -624,15 +462,9 @@ export async function renderComponent(component: any, props: Record<string, unkn
   return html
 }
 
-/**
- * Renders the app at \`at\`: the generated route tree, the real router
- * (memory history), \`router.load()\`, then \`RouterProvider\`, until the
- * router reports the matches rendered (\`onRendered\`).
- */
+/** Renders the app at \`at\` through the route tree and the real router. */
 export async function renderRoute(at: string, routerOptions: Record<string, unknown> = {}) {
-  // Imported by its URL when the app renders, not linked when this helper
-  // loads: a run that renders no route does not depend on the route tree
-  // (which a generator that rejects the route file never writes)
+  // (imported on demand: a rejected route file gets no route tree)
   const routeTreeUrl = '/routeTree.gen.ts'
   const { routeTree } = await import(/* @vite-ignore */ routeTreeUrl)
   const router = createRouter({
@@ -653,40 +485,29 @@ export async function renderRoute(at: string, routerOptions: Record<string, unkn
 `
 }
 
-/** The app's root route, when the route file is not the root. */
 const rootRoute = (target: TargetFramework) =>
   `import { createRootRoute } from '@tanstack/${target}-router'
 export const Route = createRootRoute({})
 `
 
-/** Whether a route file creates a root route (it is then the app's root). */
 const createsRootRoute = (code: string) =>
   /\bcreateRootRoute(?:WithContext)?\s*[(<]/.test(code)
 
-/** URL of an app file (relative to the app root). */
 export const appUrl = (file: string) =>
   `/${file.replace(/^\.\//, '').replaceAll('\\', '/')}`
 
 interface HostState {
   host: PluginHost
-  /** Files the current route wrote (other than the fixed ones), by path. */
   current: Record<string, string>
-  /** The route whose files the app holds now. */
   owner: object
 }
 
-/** The shared hosts of the running file, by configuration (`hostKey`). */
 const hosts = new Map<string, Promise<HostState>>()
 
-/** The page the running file's routes run in (a browser context of its own). */
 let filePage: Promise<BrowserPage> | undefined
-/** Whether a run holds the file's page (two at once are refused). */
 let pageHeld = false
 
-/**
- * Closes the running file's browser context, then its shared hosts, one at a time,
- * the last started first: when a file ends (`route-hosts-setup.ts`).
- */
+/** Closes the file's page, then its hosts, newest first (`route-hosts-setup.ts`). */
 export async function closeRouteHosts() {
   const page = filePage
   filePage = undefined
@@ -704,14 +525,9 @@ export async function closeRouteHosts() {
   }
 }
 
-/**
- * The bound of one page run's script: a guard against a run that never
- * settles (e.g. a page left suspended while a navigation is pending), well
- * above what a run takes on a loaded machine.
- */
+/** Bound of a page run's script (a run that never settles). */
 const pageRunBound = 10_000
 
-/** The app's page: Vite's client and the framework's refresh preamble. */
 export const pageHtml = `<!doctype html>
 <html>
   <head><meta charset="utf-8" /></head>
@@ -719,12 +535,7 @@ export const pageHtml = `<!doctype html>
 </html>
 `
 
-/**
- * Imports the client module `url` of `host` (an app with an `index.html`,
- * `pageHtml`) in a fresh document of `page` and runs `script`, as
- * `runOnPage` of compiler-test-utils/browser does. The page leaves the
- * document when the run ends (a page that cannot fails the run).
- */
+/** Imports `url` of `host` in a fresh document of `page` and runs `script`. */
 export async function runInPage<T = unknown>(
   page: Page,
   host: PluginHost,
@@ -737,13 +548,11 @@ export async function runInPage<T = unknown>(
     script,
     timeout: pageRunLimit,
   })
-  // Out of the app's document: it no longer follows the dev server (an edit
-  // of the next route would reach it)
+  // (leaves the document: the next route's edit must not reach it)
   await page.goto('about:blank')
   return run
 }
 
-/** How long a page run's load, and then its import and script, may take each. */
 const pageRunLimit = 15_000
 
 function hostKey(options: RouteAppOptions, root: boolean) {
@@ -759,19 +568,15 @@ function hostKey(options: RouteAppOptions, root: boolean) {
       tsconfig: options.tsconfig,
       prebundle: options.prebundle,
       dir: options.dir,
-      // Vite's watcher does not watch `node_modules`: package stubs are
-      // written with the app, so each set of them has its own host
+      // (Vite does not watch `node_modules`: a host per set of stubs)
       packages: packageFiles(options.files ?? {}),
       frameworkPluginOptions: options.frameworkPluginOptions,
-      // A function option (e.g. `splitBehavior`) by its source: two routes
-      // with different functions get different hosts
     },
     (_, value: unknown) =>
       typeof value === 'function' ? `function ${String(value)}` : value,
   )
 }
 
-/** The files of `files` that are packages (under `node_modules/`). */
 function packageFiles(files: Record<string, string>) {
   return Object.fromEntries(
     Object.entries(files).filter(([file]) => isPackageFile(file)),
@@ -780,7 +585,6 @@ function packageFiles(files: Record<string, string>) {
 
 const isPackageFile = (file: string) => /^(?:\.\/)?node_modules\//.test(file)
 
-/** The router plugin's options for a route app. */
 function routerOptions(
   options: RouteAppOptions,
   root: boolean,
@@ -794,8 +598,6 @@ function routerOptions(
     target,
     routesDirectory: '.',
     generatedRouteTree: './routeTree.gen.ts',
-    // The generator renames its temporary files into place: on the app's
-    // device
     tmpDir: path.join(appRoot, '.tanstack/tmp'),
     disableLogging: true,
     virtualRouteConfig: root
@@ -865,10 +667,7 @@ async function startHost(
   }
 }
 
-/**
- * Writes the files of a route into its host's app (an edit, as a dev
- * server sees one), removing the files of the route the app held before.
- */
+/** Writes a route's files as an edit, removing the previous route's. */
 async function writeRoute(
   state: HostState,
   owner: object,
@@ -878,7 +677,6 @@ async function writeRoute(
     return
   }
   const edit: Record<string, string | null> = {}
-  // Package stubs are the host's own (see `hostKey`)
   for (const file of Object.keys(state.current)) {
     if (!(file in files) && !isPackageFile(file)) {
       edit[file] = null
@@ -896,7 +694,6 @@ async function writeRoute(
   state.owner = owner
 }
 
-/** The page-side names a script runs with (see `RouteApp.run`). */
 function prelude(
   routeUrl: string,
   own: Array<string>,
@@ -906,15 +703,8 @@ function prelude(
   return `const probe = module
 const own = new Set(${JSON.stringify(own)})
 const routeUrl = ${JSON.stringify(routeUrl)}
-/** Modules the compilers emitted that the page requested so far (path and query; async). */
 const compiled = () => probe.compiledRequests(routeUrl, [...own])
-/**
- * Every app-local module the page requested so far: compiled ones and the
- * test's files, each once, by path (\`/data.json\`, whatever query a tool or
- * a compiler requests it with; async).
- */
 const requested = async () => [...new Set((await probe.appRequests(routeUrl, [...own])).map((request) => request.split('?')[0]))]
-/** An app file the test wrote, as the page imports it (the instance the route gets: \`probe.importUrl\`). */
 const app = async (file) => import(await probe.importUrl('/' + file.replace(/^\\.?\\//, '')))
 ${before}
 const exports = (await import(${JSON.stringify(`/${entryFile}`)})).route
@@ -925,19 +715,15 @@ const load = (option) => probe.load(Route, option)
 const renderComponent = (component, props) => probe.renderComponent(component, props)
 const render = async (option, props) => probe.renderComponent(await probe.load(Route, option), props)
 const renderRoute = async (input = {}) => (await probe.renderRoute(input.at ?? ${JSON.stringify(at)}, input.router)).html
-/** Code of a module as the dev server serves it to the page. */
 const served = async (request) => (await fetch(request)).text()
 `
 }
 
 export interface RouteModules {
   /**
-   * Code of each module the compilers emitted for the route, as the dev
-   * server serves it, by label: `reference` (the route module), `shared`
-   * (another module loading with it), `lazy <option>` (a module that loads
-   * when the option loads, labelled by the first option, in
-   * `splittableOptions` order, whose loading requests it). Where a label
-   * has several modules, each is labelled `<label> (<request>)`.
+   * Served code by label: `reference` (route module), `shared`, `lazy
+   * <option>` (first option, in `splittableOptions` order, loading it);
+   * duplicates as `<label> (<request>)`.
    */
   modules: Record<string, string>
   /** The request (path and query) of each label. */
@@ -945,91 +731,45 @@ export interface RouteModules {
 }
 
 export interface RouteApp {
-  /** The route's host (its dev server and app). */
   host: PluginHost
-  /** Request of the route module (`/route.tsx`). */
   url: string
-  /** The route file as written. */
   code: string
   /**
-   * Runs `body` (an async function body) in a fresh document of the file's
-   * page and returns its JSON value. In scope: `exports` and `Route` (the
-   * route module and its route, imported from the dev server), `options`,
-   * `trigger(option)`, `load(option)` (a component after `preload()`),
-   * `render(option, props?)` and `renderComponent(component, props?)` (the
-   * framework's client renderer: the HTML), `renderRoute({ at?, router? })`
-   * (the app at `at`, default the route's path, through the generated route
-   * tree and the real router: the HTML), `app(file)` (an app file the test
-   * wrote, the instance the route gets), `await requested()` and
-   * `await compiled()` (requests so far: the compiled ones and the test's
-   * files; the modules the compilers emitted only, by provenance),
-   * `served(request)`. `before` runs before the route module is imported
-   * (e.g. to set a global the route reads).
+   * Runs an async function body in a fresh document and returns its JSON
+   * value. In scope: `exports`, `Route`, `options`, `trigger`, `load`,
+   * `render`, `renderComponent`, `renderRoute({ at?, router? })`, `app(file)`,
+   * `requested()`, `compiled()`, `served(request)`; `before` runs first.
    */
   run: <T = unknown>(body: string, options?: { before?: string }) => Promise<T>
-  /**
-   * The production client build of the app (its route tree as the input),
-   * for what ships after the bundler's tree-shaking (`locate`, `where`).
-   */
+  /** The production client build (the route tree as input). */
   production: () => Promise<BuildResult>
   /** `run`, with the page's errors and console. */
   runPage: <T = unknown>(
     body: string,
     options?: { before?: string },
   ) => Promise<PageRun<T>>
-  /**
-   * Whether loading the option (its public trigger, awaited) requests a
-   * module the compilers emitted that did not load with the route module.
-   */
+  /** Whether loading the option requests an emitted module the route module did not. */
   isLazy: (option: string) => Promise<boolean>
-  /**
-   * `isLazy(option)`, then `render(option)` in the same document: whether
-   * loading the option requested a module the compilers emitted that did
-   * not load with the route module, and the HTML the option renders (which
-   * loads it as `render` does: a document of its own would give the same).
-   */
+  /** `isLazy` and `render` of the option in one document. */
   renderLazy: (option: string) => Promise<{ lazy: boolean; html: string }>
-  /**
-   * Code of each module the compilers emitted that loading the option
-   * requests (one or more: facades and support modules are allowed); fails
-   * for an option that is not lazy.
-   */
+  /** Code of the emitted modules loading the option requests (fails if none). */
   loadedBy: (option: string) => Promise<Array<string>>
   /**
-   * The lazy options grouped by what loads together: once an option
-   * loaded, loading every other option of its group requests no new module
-   * holding user code (each pair observed in a fresh document): no file of
-   * the test, and no compiled module but one that only imports and
-   * re-exports (`forwardsOnly`: a small forwarding module over the group's
-   * module is allowed, SPEC J2.2). Groups sorted, each sorted.
+   * Lazy options grouped by what loads together: after one loads, the others
+   * request no module with user code (forwarding modules allowed, SPEC J2.2).
    */
   groups: () => Promise<Array<Array<string>>>
-  /**
-   * Every app-local module loading the route module requests (compiled
-   * modules and the test's files), each once, by path (`/config.ts`,
-   * whatever query it is requested with).
-   */
+  /** App-local modules the route module requests, by path. */
   requested: () => Promise<Array<string>>
-  /** Code of the compiled modules that load with the route module. */
   eagerModules: () => Promise<Array<string>>
-  /** The modules the compilers emitted for the route (see `RouteModules`). */
   modules: () => Promise<RouteModules>
-  /**
-   * The route module (or another request) as the dev server serves it to
-   * the client, without a page: rejects with the error compiling it threw.
-   */
+  /** A request as served to the client, without a page. */
   transform: (request?: string) => Promise<string>
-  /**
-   * What the dev server reported since the route's files were written, on
-   * every channel, once its work is done.
-   */
+  /** What the dev server reported since the route's files were written. */
   diagnostics: () => Promise<Array<ChannelDiagnostic>>
 }
 
-/**
- * Writes a route file (and `options.files`) into a route app and returns
- * the route, loaded on demand by page runs (see the module comment).
- */
+/** Writes a route file (and `options.files`) into a route app. */
 export async function loadRoute(
   code: string,
   options: RouteAppOptions = {},
@@ -1059,7 +799,6 @@ export async function loadRoute(
     : (shared ?? startHost(options, root, files, owner))
   if (!custom && created) {
     hosts.set(key, starting)
-    // (a start that failed is not reused)
     starting.catch(() => hosts.delete(key))
   }
   const state = await starting
@@ -1070,8 +809,6 @@ export async function loadRoute(
     body: string,
     runOptions: { before?: string } = {},
   ) => {
-    // The file's page, one run at a time (no test runs two at once: a
-    // second would replace the first one's document, or its route)
     if (pageHeld) {
       throw new Error(
         `"${expect.getState().currentTestName}" starts a page run while another one runs: await the first run`,
@@ -1088,8 +825,6 @@ export async function loadRoute(
         state.host,
         appUrl(probeFile),
         `${prelude(url, [...own], at, `${options.pageScript ?? ''}\n${runOptions.before ?? ''}`)}
-// A run that never settles (e.g. a page left suspended while a navigation
-// is pending) fails at a bound, instead of holding its page
 return await Promise.race([
   (async () => {
 ${body}
@@ -1099,7 +834,6 @@ ${body}
       )
       return run
     } catch (error) {
-      // (a page whose run failed goes: it may not have left the document)
       if (filePage === opened) {
         filePage = undefined
         await opened.then((page) => page.close()).catch(() => {})
@@ -1118,13 +852,10 @@ ${body}
   const run = async <T>(body: string, runOptions?: { before?: string }) =>
     (await runPage<T>(body, runOptions)).result
 
-  /** A page run's code: `newly`, the modules loading `option` requested. */
   const loadOption = (
     option: string,
   ) => `const before = new Set(await compiled())
 await trigger(${JSON.stringify(option)})
-// A module the option requested that failed to compile is no lazily
-// loaded module: the option is broken (fail, never count it as lazy)
 probe.assertNoFailedRequests()
 const newly = (await compiled()).filter((request) => !before.has(request))`
   const newlyCompiled = (option: string) =>
@@ -1132,14 +863,8 @@ const newly = (await compiled()).filter((request) => !before.has(request))`
 return newly`)
 
   /**
-   * The production client build of the app as it is now (`vite build` of
-   * the host), as the build harness describes it (`describeBuild`: chunk
-   * placement, and the dangling-name check, `DanglingNameError`, on the
-   * modules the compilers produced). Its input is the generated route tree,
-   * with its export kept, as an app's router reads it: each route's `Route`
-   * and what its options load, not the route file's other exports. Its
-   * output goes under `node_modules/`, which the dev server's watcher
-   * ignores.
+   * `vite build` of the host with the route tree as input (export kept, as a
+   * router reads it), output under the unwatched `node_modules/`.
    */
   const production = async (): Promise<BuildResult> => {
     await writeRoute(state, owner, files)
@@ -1159,7 +884,6 @@ return newly`)
     return built.describe('client')
   }
 
-  /** The free names the production build's dangling-name check finds. */
   const shipped = async (): Promise<Array<string>> => {
     try {
       await production()
@@ -1258,8 +982,6 @@ return Promise.all(found.map(async (module) => ({ ...module, code: await served(
       )
       const modules: Record<string, string> = {}
       const ids: Record<string, string> = {}
-      // A label several modules have names each by its request, whatever
-      // the order the page requested them in (a cached module loads first)
       const counts = new Map<string, number>()
       for (const module of found) {
         counts.set(module.label, (counts.get(module.label) ?? 0) + 1)
@@ -1275,9 +997,7 @@ return Promise.all(found.map(async (module) => ({ ...module, code: await served(
       routeSources.set(modules, {
         code,
         filename,
-        // Route HMR code runs in dev, on an update, and the production
-        // build drops it: a route compiled with HMR is checked on its
-        // modules alone
+        // (production drops HMR code: such modules are checked alone)
         shipped:
           options.hmr ||
           options.pluginOptions?.codeSplittingOptions?.addHmr === true
@@ -1302,10 +1022,7 @@ function isRouteApp(value: unknown): value is RouteApp {
   return typeof (value as RouteApp).run === 'function'
 }
 
-/**
- * Route file each `modules()` result was compiled from, and the production
- * build of its app (`shipped`).
- */
+/** Route file and production build of each `modules()` result. */
 const routeSources = new WeakMap<
   object,
   {
@@ -1316,18 +1033,9 @@ const routeSources = new WeakMap<
 >()
 
 /**
- * Asserts that every module the compilers emitted for the route is a valid
- * client module as the browser receives it (SPEC G1, G8 at module level):
- * it parses, and reads no name it does not bind (`readNames`, Yuku's
- * unresolved references) other than a browser global, a global the
- * framework's refresh runtime installs in the page, or a name the route
- * file itself reads free once its TypeScript is erased.
- *
- * Code the bundler deletes from the production build may dangle (G8,
- * §5.9): when a module reads such a name, the production build of the same
- * app decides, through the build harness's dangling-name check. A route
- * compiled with route HMR (`hmr: true`) has no such build here (production
- * drops its HMR code): its modules' free names count as they are.
+ * Every emitted module parses and reads no unbound name but a browser or
+ * refresh global or one the route file reads free (SPEC G1, G8). A name the
+ * production build may drop is decided by that build's dangling-name check.
  */
 export async function expectValidModules(
   route: RouteApp | RouteModules['modules'],
@@ -1336,9 +1044,6 @@ export async function expectValidModules(
     ? (await route.modules()).modules
     : route
   const source = routeSources.get(modules)
-  // What the route file reads free at run time: its code with TypeScript
-  // erased (a `declare` binding has no runtime value), read in its language
-  // (JSX is allowed in a `.js` route file)
   const sourceLang = /\.[cm]?ts$/.test(source?.filename ?? '')
     ? 'ts'
     : /\.tsx$/.test(source?.filename ?? '')
@@ -1380,16 +1085,11 @@ export async function expectValidModules(
   )
 }
 
-/** Globals the refresh runtimes install in the page for the modules they compile. */
 const refreshGlobals = ['$RefreshReg$', '$RefreshSig$']
 
 /**
- * The decoded values of the string literals and template quasis of a module
- * (an independent parse: a user marker is found whatever its quoting or
- * escaping), for SPEC J2.5 checks that user code is absent from a module. The
- * module specifiers of imports and exports are not values of the code (a
- * request's query may name an option). Throws on code that does not parse:
- * an absence check on it would prove nothing.
+ * The decoded string literal, template and JSX text values of a module, not
+ * import/export specifiers; throws on code that does not parse.
  */
 function stringValues(code: string): Set<string> {
   const { program, errors } = parseSync('module.js', code, {
@@ -1440,10 +1140,7 @@ function stringValues(code: string): Set<string> {
   return values
 }
 
-/**
- * Whether a served module only imports and re-exports (no statement of its
- * own: a forwarding module, which holds no user code).
- */
+/** Whether a module only imports and re-exports. */
 function forwardsOnly(code: string) {
   const { program } = parseSync('module.js', code, { sourceType: 'module' })
   return (program.body as Array<Record<string, any>>).every(
@@ -1454,10 +1151,7 @@ function forwardsOnly(code: string) {
   )
 }
 
-/**
- * The uncaught errors of a page run (`runPage`), without what the page
- * logged with `console.error` (dev diagnostics are free, SPEC §5.11).
- */
+/** A page run's uncaught errors, not what it logged with `console.error` (SPEC §5.11). */
 export function uncaughtErrors(run: PageRun) {
   return run.errors.filter((error) => !run.console.includes(`error: ${error}`))
 }

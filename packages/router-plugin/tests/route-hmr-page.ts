@@ -1,25 +1,9 @@
 /**
- * Route HMR as an app sees it: a real dev server (Vite with the router
- * plugin and the framework's own Vite plugin, or Rsbuild with the router
- * plugin's Rspack entry and the framework's Rsbuild plugin) serves a small
- * file-based app with the real router package, a real browser page
- * (headless Chromium) runs it with the dev server's own HMR client, and the
- * test edits route files on disk, which the dev server's own file watcher
- * reports. The test reads the page: what it shows, whether it reloaded, and
- * what it logged.
- *
- * Nothing of the HMR path is modelled: the bundler decides which modules
- * accept the update, the framework's refresh runtime (React Refresh, Solid
- * Refresh, Vue's HMR runtime) patches components, and the route HMR code
- * the router plugin emits updates the live router. The harness waits on the
- * edit's outcome: the dev-server harnesses' `settle()`, then the page
- * showing the edit (`expect.poll`), then neither the dev server nor the
- * page having work in flight (transforms, the page's requests, a reload),
- * within one overall bound; never on how many hot updates or client events
- * an edit takes. Warnings are diagnostics
- * (`@tanstack/compiler-test-utils/diagnostics`): every channel of the dev
- * server (its logger or the bundler's compilation, and what the process
- * printed while it ran) and the page's console.
+ * Route HMR as an app sees it: a real Vite or Rsbuild dev server with the
+ * router plugin and the framework's plugin, a real browser page with the dev
+ * server's HMR client, route files edited on disk. An edit settles on its
+ * outcome (the page shows it, nothing in flight) within one bound, never on
+ * counts of updates or events.
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -62,11 +46,7 @@ import type { At } from './test'
 
 const harnessDir = path.dirname(fileURLToPath(import.meta.url))
 
-/**
- * How the app mounts the router into `#app`, per framework. The app keeps
- * its own reference to its router (`window.__APP_ROUTER__`), which tests
- * read.
- */
+/** The app's entry; the router is `window.__APP_ROUTER__`. */
 const mains: Record<TargetFramework, string> = {
   react: `import { createRoot } from 'react-dom/client'
 import { RouterProvider, createRouter } from '@tanstack/react-router'
@@ -91,20 +71,13 @@ createApp({ setup: () => () => <RouterProvider router={router} /> }).mount('#app
 `,
 }
 
-/**
- * The framework's own Vite plugins, as an app adds them (a Vue app compiles
- * its single-file components and its JSX).
- */
 const frameworkVitePlugins: Record<TargetFramework, () => PluginOption> = {
   react: () => react(),
   solid: () => solid(),
   vue: () => [vue(), vueJsx()],
 }
 
-/**
- * The framework's own Rsbuild plugins, as an app adds them (the Solid and
- * Vue JSX plugins compile JSX with Babel: `@rsbuild/plugin-babel`).
- */
+// (Solid and Vue JSX compile with Babel on Rsbuild)
 const frameworkRsbuildPlugins: Record<
   TargetFramework,
   (options: RouteHmrPageOptions) => Array<RsbuildPlugin>
@@ -120,12 +93,7 @@ const frameworkRsbuildPlugins: Record<
   ],
 }
 
-/**
- * Dependencies the app imports, pre-bundled up front as Vite does for an app
- * that installed them (the router package is a linked workspace package
- * here, which Vite would otherwise serve as source and discover the
- * dependencies of late, reloading the page).
- */
+// (the linked router package would otherwise be discovered late: a reload)
 const prebundled: Record<TargetFramework, Array<string>> = {
   react: [
     'react',
@@ -143,180 +111,86 @@ export interface RouteHmrPageOptions {
   bundler?: 'vite' | 'rsbuild'
   /** Default `react`. */
   target?: TargetFramework
-  /**
-   * Router plugin options over the defaults (`autoCodeSplitting: true`, the
-   * app's `routes/` directory and route tree); `null` gives the plugin no
-   * options (Vite only: it reads the app's `tsr.config.json`).
-   */
+  /** Over the defaults; `null`: no options (Vite: `tsr.config.json`). */
   pluginOptions?: Partial<Config> | null
-  /**
-   * Gives the router plugin its options as a function returning them, as
-   * `tanstackRouter(() => config)` allows (Vite only). Default: an object.
-   */
+  /** Vite: options as `tanstackRouter(() => config)`. */
   pluginOptionsAsFunction?: boolean
-  /**
-   * Whether the app adds its framework's plugin (default `true`):
-   * `@vitejs/plugin-react`, `vite-plugin-solid` or `@vitejs/plugin-vue` +
-   * `@vitejs/plugin-vue-jsx` with Vite, `@rsbuild/plugin-react`, `@rsbuild/plugin-solid` or
-   * `@rsbuild/plugin-vue` + `@rsbuild/plugin-vue-jsx` with Rsbuild. Without
-   * it, a React app runs without React Refresh (Vite compiles its JSX
-   * itself; Rsbuild's SWC does too).
-   */
+  /** Whether the app adds its framework's plugin (default `true`). */
   frameworkPlugin?: boolean
-  /**
-   * Vite: adds the framework's plugin before the router plugin, as an app
-   * whose config lists `react()` (or `solid()`, `vueJsx()`) first does.
-   * Default: after it.
-   */
+  /** Vite: the framework's plugin before the router plugin. */
   frameworkPluginFirst?: boolean
-  /**
-   * Rsbuild: `@rsbuild/plugin-react`'s `fastRefresh` (default `true`); a
-   * React app on Rsbuild without React Refresh sets it to `false`.
-   */
+  /** Rsbuild: `@rsbuild/plugin-react`'s `fastRefresh` (default `true`). */
   reactRefresh?: boolean
   /**
-   * App files relative to its root: route files in `routes/`
-   * (`routes/__root.tsx` defaults to an empty root route, which renders its
-   * child routes) and any other module they import. `main.tsx` defaults to
-   * an entry mounting the router into `#app`.
+   * App files: routes in `routes/` (`__root.tsx` defaults to an empty root
+   * route), `main.tsx` defaults to mounting the router into `#app`.
    */
   files: Record<string, string>
   /** Text the app shows once it rendered. */
   ready: string | RegExp
-  /**
-   * More route trees in the app, each compiled by a router plugin instance
-   * of its own (an app with one plugin per route tree, TanStack/router#7174):
-   * its routes directory and generated route tree, relative to the app's
-   * root. The instance takes `pluginOptions` too.
-   */
+  /** More route trees, each with a plugin instance of its own (#7174). */
   moreRouteTrees?: Array<{
     routesDirectory: string
     generatedRouteTree: string
   }>
-  /**
-   * Vite: each route tree's instance is the generator and the code splitter
-   * of a context of their own (`createRouterPluginContext()`, as an app
-   * pairing them by hand does, TanStack/router#7313), instead of
-   * `tanstackRouter()`. Default `false`.
-   */
+  /** Vite: generator and splitter paired by `createRouterPluginContext()` (#7313). */
   explicitContext?: boolean
 }
 
 export interface EditResult {
-  /** Whether the page reloaded, observed through the caller's final assertions. */
   reloaded: boolean
-  /**
-   * Uncaught errors of the page and what it logged with `console.error`
-   * since the edit began: the HMR client's and the framework's reports of a
-   * failed update, and whatever the app logs itself (a test with a route
-   * that deliberately throws leaves those out).
-   */
+  /** The page's uncaught errors and `console.error`s since the edit began. */
   errors: Array<string>
 }
 
 export interface RouteHmrPage {
-  /** The browser page. */
   page: BrowserPage
-  /** The app's root on disk. */
   root: string
   /** How many times the page loaded (its first load included). */
   loads: () => number
-  /** Clicks the first element matching `selector`. */
   click: (selector: string) => Promise<void>
   /**
-   * Writes app files (`null` deletes one) for the dev server's watcher to
-   * pick up, waits until the dev server handled them (`settle()`), then for
-   * the edit's outcome: the app shows `expected`, then neither the dev
-   * server (transforms) nor the page (requests, a reload) has work in
-   * flight; returns whether the page reloaded meanwhile and what it logged.
-   * One overall bound (15 s): how many updates or client events the edit
-   * takes is the compiler's business (a full reload shows `expected` once
-   * the page loaded again). An edit that does not show fails with a
-   * `SettleTimeout`, not an assertion, unless it is the test's `outcome` (a
-   * pin's pinned edit: a failed assertion there).
+   * Writes app files (`null` deletes), then waits until the app shows
+   * `expected` with nothing in flight (one 15 s bound). Not showing it is a
+   * `SettleTimeout`, or a failed assertion for the test's `outcome`.
    */
   edit: (
     files: Record<string, string | null>,
     expected: string | RegExp,
     options?: { outcome?: boolean },
   ) => Promise<EditResult>
-  /**
-   * Runs `script` in the page (e.g. reads the app's live router,
-   * `window.__APP_ROUTER__`) and returns its JSON value.
-   */
+  /** Runs `script` in the page: its JSON value. */
   evaluate: <T>(script: string) => Promise<T>
-  /**
-   * Warnings reported so far through the real channels, as diagnostics (read
-   * them with `findDiagnostics` / `expectDiagnostic`): every channel of the
-   * dev server (`appWarnings`: its logger or the bundler's compilation, and
-   * what the process printed while it ran), and what the page logged as a warning (e.g. a warning the compiler put into
-   * the served module).
-   */
+  /** Warnings so far: the dev server's channels and the page's console. */
   warnings: () => Array<Diagnostic>
-  /**
-   * The errors the dev server reported so far (its logger, the bundler's
-   * compilations), as they read: a file it failed to compile shows here.
-   */
+  /** Errors the dev server reported so far. */
   serverErrors: () => Array<string>
-  /**
-   * Vite only: how many client modules the router plugin's own `load` hook
-   * gave code so far, the outputs it derives from a route file (split
-   * chunks, the modules they share), told by provenance (route-app's
-   * `observeEmitted`), never by id. A route split as configured: at least
-   * one once the page rendered it; none when nothing is split.
-   */
+  /** Vite: client modules the router plugin's `load` gave code (by provenance). */
   splitOutputs: () => number
-  /** Closes the page, then the dev server. */
   close: () => Promise<void>
 }
 
-/**
- * The warnings of an app on every channel of its dev server (`server`):
- * its logger (Vite's, Rsbuild's), its compilations and what the process
- * printed while it ran (in a concurrent file, the file's capture reads that
- * instead).
- */
 function appWarnings(server: Array<ChannelDiagnostic>) {
   return server
     .filter((diagnostic) => diagnostic.severity === 'warning')
     .map((diagnostic) => diagnostic.text)
 }
 
-/** The part of a dev server the page needs. */
 interface AppServer {
   url: string
-  /** The app's root on disk. */
   root: string
-  /**
-   * What the dev server's own logger and compilations reported so far
-   * (`appWarnings` takes their warnings).
-   */
   diagnostics: () => Array<ChannelDiagnostic>
-  /**
-   * Writes files for the server's watcher and waits until the server
-   * handled them, by the harness's event-based `settle()` (Vite: the
-   * watcher reported each file, Vite handled each event, and the files
-   * plugins wrote meanwhile; Rsbuild: the compiles read every written file
-   * and nothing is compiling or pending).
-   */
+  /** Writes files and waits until the server handled them (`settle()`). */
   write: (files: Record<string, string | null>) => Promise<void>
-  /** Waits until the server has no work in flight. */
   idle: () => Promise<void>
-  /** Full reloads the server sent the page so far. */
   fullReloads: () => number
-  /** `RouteHmrPage.splitOutputs` (Vite only). */
   splitOutputs?: () => number
   close: () => Promise<void>
 }
 
 const defaultEditTimeout = 15_000
 
-/**
- * Starts a dev server on an app of `files` (see `RouteHmrPageOptions`) in a
- * new directory of `at.parent` (or the shared one), opens it in a browser
- * page and waits until it shows `ready`. `close()` closes the page and the
- * server (which removes the app); a start that fails does so itself.
- */
+/** Starts the dev server, opens the page and waits until it shows `ready`. */
 export async function openRouteHmrPageAt(
   at: At,
   options: RouteHmrPageOptions,
@@ -357,14 +231,9 @@ export const Route = createRootRoute({})
     try {
       return await page.text('#app')
     } catch {
-      // The page is reloading
       return ''
     }
   }
-  /**
-   * The page's requests in flight: module and hot-update fetches, and the
-   * document of a full reload.
-   */
   const pageRequests = trackRequests(page)
   const serverErrors = () =>
     server
@@ -388,15 +257,10 @@ export const Route = createRootRoute({})
       }
       const deadline = Date.now() + defaultEditTimeout
       await server.write(edited)
-      // The edit's outcome: the page shows the edit (an assertion only for
-      // the test's `outcome`: in a pin, every step before the pinned one
-      // fails as no assertion, pins-setup.ts). Then the page shows it with neither the dev server nor
-      // the page having work in flight, twice in a row: a page that showed
+      // Then shown with nothing in flight twice in a row: a page that showed
       // a hot update can still reload right after (plugin-react's
-      // `invalidate()`, route-hmr-after-split-change). How many hot updates,
-      // invalidations or reloads the edit takes is the compiler's business.
+      // `invalidate()`).
       const files = Object.keys(edited).join(', ')
-      // (the test's own `expect`: a concurrent test's polls are its own)
       const { expect: testExpect = expect } = at
       const shows = async () => {
         const shown = await text()
@@ -405,11 +269,8 @@ export const Route = createRootRoute({})
           : expected.test(shown)
       }
       if (outcome) {
-        // Until the page shows the edit with nothing in flight, within the
-        // edit's whole bound: no assertion while it waits. An error the dev
-        // server recorded for the edit is no pinned outcome (a plain Error);
-        // at the bound, a page with nothing in flight reached its final
-        // state: the assertion.
+        // A recorded server error is no outcome (a plain Error); a page with
+        // nothing in flight at the bound is: the assertion.
         const recorded = () => serverErrors().slice(start.serverErrors)
         let quiet = false
         await vi
@@ -498,7 +359,6 @@ export const Route = createRootRoute({})
   }
 }
 
-/** The options of each router plugin instance of an app at `root` (one per route tree). */
 function routerPluginOptions(
   target: TargetFramework,
   root: string,
@@ -642,8 +502,6 @@ async function rsbuildServer(
   return {
     url: server.url!,
     write: async (edited) => {
-      // Until the edit's outcome on the server: a compile that read it
-      // ended and nothing compiles anymore
       await server.write(edited)
       await server.settle()
     },
@@ -651,17 +509,14 @@ async function rsbuildServer(
     // Rsbuild's client reloads the page itself: the page's loads tell
     fullReloads: () => 0,
     root: server.root,
-    // Every compile's (the page's edits settle before they are read)
     diagnostics: () => server.diagnostics,
     close: () => server.close(),
   }
 }
 
 /**
- * Whether a page error (`EditResult.errors`) is the app's own deliberate
- * error `message` (\`throw new Error(message)\`): it reports that error
- * (\`Error: <message>\`), not a report quoting the source that throws it (a
- * transform or HMR error's code frame), which stays an error of the edit.
+ * Whether a page error is the app's own `throw new Error(message)`, not a
+ * code frame quoting it (an error of the edit).
  */
 export function isAppError(error: string, message: string) {
   return (
@@ -673,30 +528,19 @@ export function isAppError(error: string, message: string) {
 }
 
 /**
- * A statement for the body of a React component (with `useState` in scope)
- * that counts the component's mounts under `name` (`mountsOf`): a state
- * initializer, which React runs when it mounts the component only. React
- * Refresh keeps the state of a component it patches in place, so a body
- * edit it patches mounts nothing anew; a remount counts again.
+ * A React component body statement counting its mounts under `name` (a state
+ * initializer: React Refresh keeps state when it patches in place).
  */
 export const countMounts = (name: string) =>
   `useState(() => { const mounts = (window.__mounts ??= {}); mounts[${JSON.stringify(name)}] = (mounts[${JSON.stringify(name)}] ?? 0) + 1 })`
 
-/** The mounts `countMounts` counted in the page, by name. */
 export function mountsOf(app: RouteHmrPage): Promise<Record<string, number>> {
   return app.evaluate('window.__mounts ?? {}')
 }
 
 /**
- * Edits a route the compiler may handle, or leave to a reported fallback
- * (an unsupported but user-fixable shape: SPEC J2.10, J2.8), and asserts what
- * both outcomes share: the page shows the edit (`expected`: new loader data
- * and component, also after a reload) without errors. A diagnostic never
- * stands in for that. Without a warning naming `file` through a real
- * channel (`app.warnings()`: the dev server's logger, its console, the
- * page), the edit must also apply in place (no reload); with one (the
- * fallback, e.g. the route left unsplit), a reload is allowed (SPEC G10).
- * Returns which outcome it was.
+ * The edit shows without errors (SPEC J2.10, J2.8); without a warning naming
+ * `file` it applies in place, with one a reload is allowed (SPEC G10).
  */
 export async function expectEditShownOrReportedFallback(
   app: RouteHmrPage,
@@ -706,7 +550,6 @@ export async function expectEditShownOrReportedFallback(
 ): Promise<'in place' | 'reported fallback'> {
   const result = await app.edit(edited, expected)
   expect(result.errors, 'errors of the page during the edit').toEqual([])
-  // (a warning: the page shows the edit, so nothing was refused)
   const reported =
     findDiagnostics(app.warnings(), {
       severity: 'warning',

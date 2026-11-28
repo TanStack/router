@@ -1,16 +1,10 @@
-/**
- * The `test` of `integration-concurrent`: the shared fixtures and the page
- * openers bound to the test (its `appRoot`; the close registered
- * before the start is awaited). Serial files open through `./serial`.
- */
+/** The `test` of `integration-concurrent`: page openers bound to the test. */
 import { test as base } from '@tanstack/compiler-test-utils/test'
 import type { ExpectStatic, TestAPI, TestContext } from 'vitest'
 import type { RouteHmrPage, RouteHmrPageOptions } from './route-hmr-page'
 import type { WebpackHmrPage, WebpackHmrPageOptions } from './webpack-hmr-page'
 
-/**
- * Where an opener opens: the directory it writes under and `expect` (a concurrent test's own; Vitest's global one otherwise).
- */
+/** The directory an opener writes under, and the test's own `expect`. */
 export interface At {
   parent?: string
   expect?: ExpectStatic
@@ -54,7 +48,6 @@ export const test = base.extend<{
     }),
 })
 
-/** A test's context, for the helpers that take some of it. */
 export type RouterFixtures = TestContext &
   (typeof test extends TestAPI<infer TFixtures> ? TFixtures : never)
 

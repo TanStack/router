@@ -1,17 +1,7 @@
 /**
- * Dev-server harness of the router plugin: a Vite dev server with the
- * router plugin (React, file-based routes in `routes/`, the route tree in
- * `routeTree.gen.ts`, code splitting on) on a temporary app, through the
- * shared dev-server harness (`@tanstack/compiler-test-utils/dev-server`). The
- * temporary apps stand in for apps in this directory
- * (`@tanstack/compiler-test-utils/app-directory`), so their imports resolve
- * to this package's dependencies: the real router packages, React, Solid and
- * Vue.
- *
- * Its server-side helpers (`renderRoutePath`, `import` of the SSR
- * environment) judge server semantics. Client semantics of route module
- * exports (`expectExportedRouteOptions`, `expectSharedOverloads`) run in a
- * real page through `route-app.ts`.
+ * A Vite dev server with the router plugin (React, routes in `routes/`, code
+ * splitting on) on a temporary app; route module export checks run in a real
+ * page through `route-app.ts`.
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -21,6 +11,7 @@ import { renderToString } from 'react-dom/server'
 import { expect } from 'vitest'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 import { tanstackRouter } from '../src/vite'
+import { rootRouteOf } from './build-harness'
 import { loadRoute } from './route-app'
 import type {
   DevServer,
@@ -31,37 +22,21 @@ import type { Config } from '../src'
 
 const harnessDir = path.dirname(fileURLToPath(import.meta.url))
 
-/** An empty root route of the router package of `target`. */
-export function rootRouteOf(target: Config['target'] = 'react') {
-  return `import { createRootRoute } from '@tanstack/${target}-router'
-export const Route = createRootRoute({})
-`
-}
-
-export const rootRoute = rootRouteOf('react')
+export { rootRoute } from './build-harness'
 
 export interface RouterDevServerOptions extends Omit<
   DevServerOptions,
   'dir' | 'plugins'
 > {
-  /**
-   * Router plugin options over the harness defaults (e.g. `target`); `null`
-   * starts the server without the plugin options of the harness (e.g. to
-   * read them from `tsr.config.json`).
-   */
+  /** Over the harness defaults; `null`: none (`tsr.config.json`). */
   pluginOptions?: Partial<Config> | null
-  /** Other Vite plugins, after the router plugin (e.g. a framework plugin). */
+  /** Vite plugins after the router plugin. */
   plugins?: Array<PluginOption>
 }
 
 /**
- * Renders the app's generated route tree (`routeTree.gen.ts`) at `pathname`
- * through the real router and React, in the SSR environment of `server`:
- * `createRouter` over the tree, `router.load()` (which runs the loaders and
- * loads the split route options), then `<RouterProvider>` to HTML. React
- * targets only. (The router package is the one the served modules use: the
- * SSR environment's; React and its server renderer are this process's, as
- * the SSR environment loads them from Node too.)
+ * The route tree rendered at `pathname` in the SSR environment through the
+ * real router (`router.load()`) and React.
  */
 export async function renderRoutePath(
   server: Pick<DevServer, 'import'>,
@@ -78,46 +53,29 @@ export async function renderRoutePath(
   return renderToString(createElement(RouterProvider, { router }))
 }
 
-/**
- * A module of the app importing the route module's exports (`bindings`:
- * its namespace), as another module of an app does.
- */
+/** An app module importing the route module's namespace as `bindings`. */
 export const exportsImporter = `import * as route from './route'
 export const bindings = route
 `
 
-/**
- * The TypeScript settings of the apps of `routerDevServer` (TypeScript's
- * defaults, `isolatedModules`: without `verbatimModuleSyntax`, the
- * transform drops imports that only types read), for route apps standing in
- * for them.
- */
+/** Without `verbatimModuleSyntax`: type-only imports are dropped. */
 export const appTsconfig = {
   verbatimModuleSyntax: false,
   isolatedModules: true,
 }
 
 /**
- * Loads `route` (route id `/page`) with React HMR and `autoCodeSplitting`
- * (the component and the loader in their own chunks) next to a module that
- * imports the route module's exports (`importer.ts`), in a real page
- * (`route-app.ts`), and asserts that each imported export named in
- * `exported` is a component the given route options render as: its body
- * reports its own identity through a separate module (`see.ts`), including
- * behind a lazy wrapper; the page at `/page` renders the route's component
- * through the real router.
+ * `route` at `/page` (React HMR, component and loader split) next to a
+ * module importing its exports: each export in `exported` is a component the
+ * listed options render as, reporting its identity through `see.ts`; the
+ * page renders the component through the router.
  */
 export async function expectExportedRouteOptions(
   route: string,
   exported: Record<string, Array<string>>,
   autoCodeSplitting: boolean,
-  /**
-   * Whether each option must render the very instance importers get
-   * (default). With code splitting the chunk renders its own copy of a pure
-   * exported component by rule: the rendering checks alone apply then.
-   */
+  /** The option renders the instance importers get (a chunk may copy a pure one). */
   sharedInstance = true,
-  /** Whether the component option is split (default: with code splitting). */
   lazy = autoCodeSplitting,
 ) {
   const app = await loadRoute(`import { see } from './see'\n${route}`, {
@@ -158,8 +116,7 @@ for (const [name, keys] of Object.entries(${JSON.stringify(exported)})) {
     const option = await load(key)
     seen.length = 0
     const html = await renderComponent(option)
-    // The rendered body reports its own binding across an opaque module
-    // boundary: equal HTML alone cannot detect a copied function or class
+    // (equal HTML cannot tell a copied function or class)
     entry.options[key] = { html, sees: seen.includes(value) }
   }
   out[name] = entry
@@ -185,13 +142,8 @@ return { exports: out, page: await renderRoute({ at: '/page' }), component: awai
 }
 
 /**
- * A route file case of `expectExportedRouteOptions`: `declaration` declares
- * and exports components (each rendering something of its own), `options`
- * are the route options, and `exported` maps each export to the route
- * options whose value it is. `split`: whether code splitting splits the
- * component option (an option whose value is a binding the route file
- * exports by its declaration, `export function` / `export const` /
- * `export default function`, stays in the route file, as a class does).
+ * A case of `expectExportedRouteOptions`; `split`: whether the component is
+ * split (one exported by its declaration stays, as a class does).
  */
 export type ExportedRouteOptionsCase = {
   name: string
@@ -202,11 +154,8 @@ export type ExportedRouteOptionsCase = {
 }
 
 /**
- * Loads a route whose `beforeLoad` and split `loader` call an exported,
- * overloaded and aliased function, next to a module importing the route
- * module's exports, in a real page (`route-app.ts`), and asserts that the
- * imported function and alias are the same working function, and that both
- * options keep working.
+ * An exported overloaded, aliased function called by `beforeLoad` and the
+ * split `loader`: importers get one working function, both options work.
  */
 export async function expectSharedOverloads(autoCodeSplitting: boolean) {
   const app = await loadRoute(
@@ -242,19 +191,14 @@ return [
   ).toEqual(['imported', true, 'before', 42])
 }
 
-/**
- * Starts a Vite dev server with the router plugin on an app of `files`
- * (`routes/__root.tsx` defaults to an empty root route of the target's
- * router package). The app resolves the real router packages
- * (`@tanstack/{react,solid,vue}-router`, dependencies of this package).
- */
+/** A Vite dev server with the router plugin on `files` (an empty root by default). */
 export function routerDevServer(
   options: RouterDevServerOptions,
 ): Promise<DevServer> {
   return closeAtEnd(() => startRouterDevServer(options))
 }
 
-/** `routerDevServer` for a file's hook: the caller closes it. */
+/** `routerDevServer` whose caller closes it. */
 export function startRouterDevServer(
   options: RouterDevServerOptions,
 ): Promise<DevServer> {

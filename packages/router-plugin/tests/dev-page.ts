@@ -1,12 +1,6 @@
 /**
- * A React app served by a real Vite dev server with the router plugins a
- * test configures itself (`@tanstack/compiler-test-utils/plugin-host`, the
- * public plugin array plus `@vitejs/plugin-react`), for tests whose plugin
- * setup is not the one route of `route-app.ts`: several router plugins,
- * environment-scoped code splitters, a whole app of route and non-route
- * modules. Client code runs in a run page of the test process (`runClient`);
- * server code through the SSR environment's own module runner
- * (`importServer`).
+ * A React app on a real Vite dev server with the router plugins the test
+ * configures (several plugins, environment-scoped splitters, whole apps).
  */
 import react from '@vitejs/plugin-react'
 import { createPluginHost } from '@tanstack/compiler-test-utils/plugin-host'
@@ -17,7 +11,6 @@ import type {
 } from '@tanstack/compiler-test-utils/plugin-host'
 import type { PluginOption } from 'vite'
 
-/** Dependencies the app imports, pre-bundled up front as Vite does for an app. */
 const prebundled = [
   'react',
   'react/jsx-runtime',
@@ -27,11 +20,7 @@ const prebundled = [
   '@tanstack/react-router',
 ]
 
-/**
- * An app module the page imports to render a component with React's client
- * renderer (`render(component, props)`, after `preload()` when the
- * component is a lazy route component): the HTML it renders.
- */
+/** An app module whose `render(component, props)` returns the HTML (after `preload()`). */
 export const renderProbe = '/render-probe.ts'
 
 const renderProbeSource = `import { createElement } from 'react'
@@ -52,10 +41,7 @@ export async function render(component: any, props: Record<string, unknown> = {}
 }
 `
 
-/**
- * Starts the dev server on `files` with `plugins(app)` (the router plugins)
- * followed by `@vitejs/plugin-react`; it closes when the test ends.
- */
+/** The dev server on `files` with `plugins(app)`, then plugin-react; closes when the test ends. */
 export function createReactDevPage(options: {
   files: Record<string, string>
   plugins: (app: PluginHostApp) => Array<PluginOption>

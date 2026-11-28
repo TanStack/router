@@ -1,21 +1,9 @@
 /**
  * Production client bundles carry nothing of the dev server's additions
- * (route HMR, React Refresh support), per bundler and framework (SPEC G7):
- * the checks of integration/build-production*.test.ts (one file per bundler
- * group, to keep each file within its time budget).
- * The build decides production by its own signal (the bundler's production
- * mode), with `NODE_ENV` unset, and the plugin's default for `addHmr`.
- *
- * The decision is by purpose, through paired real builds: a build
- * with route HMR off (`addHmr: false`, `NODE_ENV=production` when the
- * plugin is created) is the control, which differs in the development
- * features only. The production bundle renders the route in a real browser
- * and is the control's output, chunk for chunk: whatever it ships beyond
- * the control serves development. Development code of the framework
- * packages themselves would be in the control too: the bundle carries none
- * of their dev runtime's markers (the lazy route component's hot slot
- * `__tsrHot`, the route HMR entry `__tsrRouteHmr`, and the property names
- * and strings of the runtime, which minifiers keep).
+ * (route HMR, React Refresh support; SPEC G7). The production build (the
+ * bundler's mode, `NODE_ENV` unset, default `addHmr`) must equal a control
+ * with route HMR off, chunk for chunk, render the route, and hold none of the
+ * dev runtime's markers.
  */
 import { expect } from 'vitest'
 import {
@@ -46,11 +34,7 @@ export const Route = createFileRoute('/')({
 })
 `
 
-/**
- * The app files of `routeFile` for the client: a file route as the index
- * route; a root route (`createRootRoute`, `createRootRouteWithContext`) as
- * the root, which the entry then re-exports.
- */
+/** `routeFile` as the index route, or as the root the entry re-exports. */
 function appOf(routeFile: string, framework: Framework) {
   if (!/\bcreateRootRoute(?:WithContext)?\b/.test(routeFile)) {
     return routeApp(routeFile, { env: 'client', framework })
@@ -72,11 +56,8 @@ function appOf(routeFile: string, framework: Framework) {
 }
 
 /**
- * Builds the route for production: as an app builds it (`NODE_ENV` unset,
- * the plugin's default `addHmr`), or as the control with route HMR off.
- * `modeLeftOut` (webpack and Rspack): the configuration has no `mode`,
- * which builds for production (the control's neither: Rspack's own output
- * differs without it).
+ * As an app builds it, or the control (route HMR off). `modeLeftOut`
+ * (webpack, Rspack): no `mode` in the app's build (the control's has one).
  */
 async function productionBuild(
   bundler: Bundler | 'rsbuild',
@@ -109,19 +90,13 @@ async function productionBuild(
       })
 }
 
-/** The emitted chunks, by file name. */
 function output(result: BuildResult) {
   return Object.fromEntries(
     result.chunks.map((chunk) => [chunk.fileName, chunk.code]),
   )
 }
 
-/**
- * Builds the route (default: the module's own) for production and asserts
- * that the bundle renders the route's component (`MARK_PAGE` for the
- * module's own route) and equals the control's (see the module comment).
- * `modeLeftOut`: the app's webpack or Rspack configuration has no `mode`.
- */
+/** See the module comment; the module's own route renders `MARK_PAGE`. */
 export async function expectProductionClientBundle(
   bundler: Bundler | 'rsbuild',
   framework: Framework,
@@ -150,7 +125,6 @@ export async function expectProductionClientBundle(
   )
   if (routeFile === undefined) {
     expect(run.html).toContain('MARK_PAGE')
-    // the plain route's component: in its chunk when split
     expect(app.where('MARK_PAGE')).toBe(autoCodeSplitting ? 'lazy' : 'eager')
   }
   expect(output(app)).toEqual(output(control))
@@ -162,12 +136,8 @@ export async function expectProductionClientBundle(
 }
 
 /**
- * Routes whose route HMR compile differs (source: the add-hmr snapshot
- * fixtures): split options, lowercase component names, root routes (with
- * `shellComponent`, with context), an undefined component, a Solid route.
- * The dev rows of integration/route-hmr-dev-addhmr-off.test.ts run every
- * one; production builds run the React ones the plain route above does not
- * stand for.
+ * Routes whose route HMR compile differs, run in dev by
+ * integration/route-hmr-dev-addhmr-off.test.ts.
  */
 const fileRoute = (
   options: string,

@@ -1,16 +1,10 @@
 /**
- * Independent observers of code as the dev server serves it to the page:
- * an Oxc parse of the served JavaScript, for the few checks that SPEC states
- * on modules (J2.5 dependency absence, directives), never on generated
- * names, layout or printing.
+ * Oxc parses of served code for the few module-level SPEC checks (J2.5
+ * dependency absence, directives), never generated names or printing.
  */
 import { parseSync } from 'vite'
 
-/**
- * The requests a module served to the page imports, statically or by a
- * literal dynamic import, without their query (an independent parse of the
- * served code: what Vite resolved each import to).
- */
+/** The requests a served module imports or re-exports (literal ones), without query. */
 export function servedImports(code: string): Array<string> {
   const { module } = parseSync('module.js', code, { sourceType: 'module' })
   const requests: Array<string> = []
@@ -39,7 +33,6 @@ export function servedImports(code: string): Array<string> {
 
 type Node = Record<string, any>
 
-/** Visits every node of an ESTree tree. */
 function walk(node: unknown, visit: (node: Node, parent?: Node) => void) {
   const go = (value: unknown, parent?: Node) => {
     if (!value || typeof value !== 'object') {
@@ -65,12 +58,9 @@ function walk(node: unknown, visit: (node: Node, parent?: Node) => void) {
 }
 
 /**
- * Whether a served module reads the binding `name` (any binding when
- * `name` is left out) that it imports from `request` (its path, or a
- * pattern of its request), by a named or default import, or as a member of
- * a namespace import (a namespace read whole reads every binding), or
- * re-exports it. An unused import specifier is free (SPEC §5.9: the
- * bundler drops it); reading it would carry the code that reads it.
+ * Whether a served module reads (or re-exports) the binding `name` (any when
+ * left out) it imports from `request`; a namespace read whole reads every
+ * binding, an unused specifier is free (SPEC §5.9).
  */
 export function readsImport(
   code: string,
@@ -125,7 +115,6 @@ export function readsImport(
       parent?.type === 'ImportSpecifier' ||
       parent?.type === 'ImportDefaultSpecifier' ||
       parent?.type === 'ImportNamespaceSpecifier' ||
-      // A property name, not a read of the binding
       (parent?.type === 'MemberExpression' &&
         parent.property === node &&
         !parent.computed) ||
@@ -162,10 +151,8 @@ const functionTypes = new Set([
 ])
 
 /**
- * For each function of a served module whose own body (nested functions
- * left out) holds a string `marker`: the directive its body starts with,
- * if any. Name- and form-independent (a declaration, an expression, an
- * arrow with a block body).
+ * For each function whose own body (nested functions left out) holds the
+ * string `marker`: the directive its body starts with, if any.
  */
 export function directivesOfFunctionsHolding(code: string, marker: string) {
   const { program } = parseSync('module.js', code, { sourceType: 'module' })

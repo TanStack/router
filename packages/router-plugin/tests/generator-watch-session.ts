@@ -1,9 +1,6 @@
 /**
- * The generator entries of webpack and Rspack in the compiler's own watch
- * mode (`compiler.watch`, as webpack-dev-server and `--watch` use it), on a
- * temporary app with file-based routes: what generator-watch-mode.test.ts
- * (a compiler test) and a file-watcher control run. Waits
- * are on the compiler's own build events.
+ * The webpack and Rspack generator entries in the compiler's own watch mode
+ * (`compiler.watch`) on a temporary app; waits are on its build events.
  */
 import { mkdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -19,15 +16,13 @@ const harnessDir = path.dirname(fileURLToPath(import.meta.url))
 
 export type WatchBundler = 'webpack' | 'rspack'
 
-/** One completed build of the watch session. */
 export interface Build {
   error: string | undefined
   errors: Array<string>
-  /** The exports of the bundle it wrote, loaded right after it (a build without errors). */
+  /** The bundle's exports, loaded right after a build without errors. */
   exports?: Record<string, any>
 }
 
-/** Waits until `check` holds (`vi.waitFor`); `what()` says what did not come. */
 export const until = (
   check: () => boolean | Promise<boolean>,
   what: () => string,
@@ -43,51 +38,27 @@ export const until = (
   )
 
 export interface WatchSession {
-  /** Absolute path of an app file. */
   file: (relative: string) => string
-  /** The completed builds so far. */
   builds: Array<Build>
-  /**
-   * The routes of a router over the route tree of the last build, and the
-   * page it renders at `pathname` once loaded (when it has that route).
-   */
+  /** The last build's routes, and its page at `pathname` (when routed). */
   run: (pathname: string) => Promise<{ routes: Array<string>; html: string }>
-  /** The routes of a router over the route tree of `build` (one with `exports`), as `run` lists them. */
   routesOf: (build: Build) => Array<string>
-  /**
-   * Closes the watching, runs `whileClosed`, and opens another watching on
-   * the same compiler (as a tool pausing and resuming a compiler does);
-   * waits for its first build.
-   */
+  /** Closes the watching, runs `whileClosed`, watches again: its first build. */
   reopen: (whileClosed?: () => Promise<void>) => Promise<void>
-  /** Closes the watch session (idempotent). */
   close: () => Promise<unknown>
 }
 
 export interface WatchSessionOptions {
-  /**
-   * App files over the session's (relative to its root; `main.js` is the
-   * entry). A module imported with the query `?source` is its text
-   * (`asset/source`).
-   */
+  /** Over the session's (`main.js` is the entry; `?source` imports text). */
   files?: Record<string, string>
-  /** Generator options over the session's, given the app's `file`. */
   pluginOptions?: (
     file: (relative: string) => string,
   ) => Record<string, unknown>
-  /**
-   * The bundler's plugin: its generator entry (default), or its router
-   * plugin (`TanStackRouterWebpack`, `TanStackRouterRspack`: the generator
-   * and the route code splitter).
-   */
+  /** The generator entry (default) or the router plugin. */
   plugin?: 'generator' | 'router'
 }
 
-/**
- * Starts a watch session of the bundler's generator entry on an app with a
- * root route and its route tree, and waits for its first build. The session
- * closes and the app is removed when the test ends.
- */
+/** Starts the session and waits for its first build; closes when the test ends. */
 export async function startWatchSession(
   bundler: WatchBundler,
   options: WatchSessionOptions = {},
@@ -102,9 +73,7 @@ export async function startWatchSession(
   )
   const file = (relative: string) => path.join(root, relative)
   await mkdir(file('routes'), { recursive: true })
-  // An app package of its own: the generated route tree imports route
-  // files without extensions, which an ES module package (this test
-  // package's) resolves only with the generator's `addExtensions`
+  // (not an ES module package: the route tree imports without extensions)
   await writeFile(file('package.json'), '{}\n')
   await writeFile(
     file('routes/__root.js'),
@@ -127,7 +96,6 @@ export const Route = createRootRoute({ component: () => createElement('main', nu
     generatedRouteTree: file('routeTree.gen.js'),
     disableTypes: true,
     disableLogging: true,
-    // A component the bundler compiles without a JSX loader
     customScaffolding: {
       routeTemplate:
         "%%tsrImports%%\n\n%%tsrExportStart%%{\n  component: () => 'MARK_SCAFFOLD',\n}%%tsrExportEnd%%\n",
@@ -180,14 +148,9 @@ export const Route = createRootRoute({ component: () => createElement('main', nu
     } as any)
   }
 
-  // The app as a developer starts watching it: with its route tree, from a
-  // build (`compiler.run`), and no file changed in the last minute. The
-  // session's first build then changes no file, and nothing is new to the
-  // bundler's watcher (webpack rebuilds for files changed up to 2 s before
-  // it started watching), so no rebuild is pending when the test creates a
-  // route file. (A route file created while a rebuild runs the generator
-  // for the unchanged route tree is dropped: router-generator
-  // generator-dev.test.ts "events that arrive together", a pinned bug.)
+  // The app as a developer starts watching it: built once, nothing changed in
+  // the last minute (webpack rebuilds for files changed up to 2 s before it
+  // watched), so no rebuild is pending when the test creates a route file.
   const build = await createCompiler()
   await new Promise<void>((resolve, reject) => {
     build.run((error: Error | null, stats: any) => {
@@ -215,7 +178,6 @@ export const Route = createRootRoute({ component: () => createElement('main', nu
 
   const require = createRequire(file('main.js'))
   const bundle = file('dist/main.cjs')
-  /** The exports of the bundle as built last. */
   const load = () => {
     delete require.cache[bundle]
     return require(bundle) as Record<string, any>
