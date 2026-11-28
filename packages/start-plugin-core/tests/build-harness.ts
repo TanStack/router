@@ -57,7 +57,11 @@ import {
   workspacePackage,
   workspacePackageLinks,
 } from '@tanstack/compiler-test-utils/workspace-packages'
-import { runNodeStep } from '@tanstack/compiler-test-utils/run-node'
+import {
+  SettleTimeout,
+  runNodeStep,
+  settleTimeoutIn,
+} from '@tanstack/compiler-test-utils/run-node'
 import {
   BuildError,
   bundlerReports,
@@ -75,10 +79,6 @@ import {
   stripAnsi,
   withBuildEnvironment,
 } from '@tanstack/compiler-test-utils/build-harness'
-import {
-  SettleTimeout,
-  settleTimeoutIn,
-} from '@tanstack/compiler-test-utils/run-node'
 import {
   rsbuildLogger,
   trackCompiles,

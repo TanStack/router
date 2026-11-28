@@ -53,7 +53,7 @@ describe('Vite dev server', () => {
     let fnLoading!: () => void
     // Vite calls the load hooks of a module once it tracks its request
     const fnLoaded = new Promise<void>((resolve) => (fnLoading = resolve))
-    let settled = false
+    let settled = false as boolean
     try {
       for (const [file, content] of Object.entries({
         ...startPluginFiles,

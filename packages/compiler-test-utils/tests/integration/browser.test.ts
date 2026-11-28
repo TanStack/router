@@ -20,8 +20,11 @@ import {
   runInPage,
   runPageLimit,
 } from '../../src/browser'
-import { SettleTimeout, settleTimeoutIn } from '../../src/run-node'
-import { runNodeProgram } from '../../src/run-node'
+import {
+  SettleTimeout,
+  runNodeProgram,
+  settleTimeoutIn,
+} from '../../src/run-node'
 import { test } from '../../src/test'
 import type { AddressInfo } from 'node:net'
 import type { Rspack } from '@rsbuild/core'

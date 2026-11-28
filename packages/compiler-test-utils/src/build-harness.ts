@@ -34,8 +34,12 @@ import {
   stopWithTest,
 } from './diagnostic-channel'
 import { runDirectoryVariable } from './run-directory'
-import { SettleTimeout, settleTimeoutIn } from './run-node'
-import { runNodeProgram, runNodeStep } from './run-node'
+import {
+  SettleTimeout,
+  runNodeProgram,
+  runNodeStep,
+  settleTimeoutIn,
+} from './run-node'
 import { savingDirectory } from './save-file'
 import type { AddressInfo } from 'node:net'
 import type { BrowserPage } from './browser'
