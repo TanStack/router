@@ -45,7 +45,7 @@ import {
 } from '@tanstack/compiler-test-utils/build-harness'
 import { createBuilder, mergeConfig, preview } from 'vite'
 import { workspacePackageLinks } from '@tanstack/compiler-test-utils/workspace-packages'
-import { expect } from 'vitest'
+import { expect, vi } from 'vitest'
 import type { ChannelDiagnostic } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import type { Page } from '@tanstack/compiler-test-utils/test'
 import type {
@@ -722,23 +722,12 @@ export async function openRscRsbuildDevServer(
   })
 }
 
-/**
- * A page's HTTP requests in flight and when that last changed (for
- * `settledValue`), and its uncaught errors and `console.error` messages
- * (`errorsOf`), from its first `visit` on.
- */
-interface Network {
-  pending: Set<unknown>
-  changed: number
-  errors: Array<string>
-}
-
-const networks = new WeakMap<Page, Network>()
+/** A page's uncaught errors and `console.error` messages, from its first `visit` on (`errorsOf`). */
+const pageErrors = new WeakMap<Page, Array<string>>()
 
 /**
  * Opens `pathname` of a server (a dev server with `browser`, a preview) in
- * `page`; from its first visit on, the page's requests and errors are
- * tracked.
+ * `page`; from its first visit on, the page's errors are recorded.
  */
 export async function visit(
   page: Page,
@@ -748,14 +737,10 @@ export async function visit(
   if (!server.url) {
     throw new Error('the dev server does not listen: start it with `browser`')
   }
-  if (!networks.has(page)) {
-    const network: Network = {
-      pending: new Set(),
-      changed: Date.now(),
-      errors: [],
-    }
+  if (!pageErrors.has(page)) {
+    const errors: Array<string> = []
     page.on('pageerror', (error) => {
-      network.errors.push(error.stack ?? error.message)
+      errors.push(error.stack ?? error.message)
     })
     page.on('console', (message) => {
       // (the browser's own `/favicon.ico` request: no test app serves it)
@@ -763,90 +748,39 @@ export async function visit(
         message.type() === 'error' &&
         !message.location().url.endsWith('/favicon.ico')
       ) {
-        network.errors.push(message.text())
+        errors.push(message.text())
       }
     })
-    page.on('request', (request) => {
-      network.pending.add(request)
-      network.changed = Date.now()
-    })
-    const done = (request: unknown) => {
-      if (network.pending.delete(request)) {
-        network.changed = Date.now()
-      }
-    }
-    page.on('requestfinished', done)
-    page.on('requestfailed', done)
-    networks.set(page, network)
+    pageErrors.set(page, errors)
   }
   await page.goto(new URL(pathname, server.url).href)
   return page
 }
 
 /** The errors of a page since its first `visit`. */
-export const errorsOf = (page: Page) => networks.get(page)?.errors ?? []
-
-/**
- * Reads `read()` until `accept` takes its value, or until the page's
- * network has settled (no request in flight for `quiet` ms, default 500)
- * and one more read still does not: then whatever the page will show
- * without another request, e.g. a stylesheet that never arrives. Gives up
- * after `timeout` ms (default 15 000). Gives the last value read; the test
- * asserts on it. For pages opened with `visit`.
- */
-export async function settledValue<T>(
-  page: Page,
-  read: () => Promise<T>,
-  accept: (value: T) => boolean,
-  { quiet = 500, timeout = 15_000 } = {},
-): Promise<T> {
-  const network = networks.get(page)
-  if (!network) {
-    throw new Error('settledValue needs a page opened with visit')
-  }
-  const deadline = Date.now() + timeout
-  for (;;) {
-    const settled =
-      network.pending.size === 0 && Date.now() - network.changed >= quiet
-    let value: T | undefined
-    let readable = true
-    try {
-      value = await read()
-    } catch (error) {
-      // The page is (re)loading
-      readable = false
-      if (Date.now() > deadline) {
-        throw error
-      }
-    }
-    if (readable && (accept(value as T) || settled || Date.now() > deadline)) {
-      return value as T
-    }
-    await new Promise((resolve) => setTimeout(resolve, 50))
-  }
-}
+export const errorsOf = (page: Page) => pageErrors.get(page) ?? []
 
 /**
  * The text of `selector` once `answered` takes it (the outcome of a click
- * that sends a request), read as `settledValue` reads it. A click that got
- * no answer by the time the network settled throws a plain error: a broken
- * test, not the value under test, so a known-bug pin does not read it as
- * its bug (`pins-setup.ts`).
+ * that sends a request), within 15 s. A click that got no answer throws a
+ * plain error: a broken test, not the value under test, so a known-bug pin
+ * does not read it as its bug (`pins-setup.ts`).
  */
-export async function answeredText(
+export function answeredText(
   page: Page,
   selector: string,
   answered: (text: string) => boolean,
 ): Promise<string> {
-  const text = await settledValue(
-    page,
-    async () => (await page.locator(selector).first().textContent()) ?? '',
-    answered,
+  return vi.waitFor(
+    async () => {
+      const text = (await page.locator(selector).first().textContent()) ?? ''
+      if (!answered(text)) {
+        throw new Error(`${selector}: the click got no answer (${text})`)
+      }
+      return text
+    },
+    { timeout: 15_000 },
   )
-  if (!answered(text)) {
-    throw new Error(`${selector}: the click got no answer (${text})`)
-  }
-  return text
 }
 
 /**

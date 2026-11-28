@@ -5,7 +5,6 @@
  */
 import { expect, test } from 'vitest'
 import { workspacePackageLinks } from '@tanstack/compiler-test-utils/workspace-packages'
-import { waitForOutcome } from '@tanstack/compiler-test-utils/outcome'
 import { startDevServer } from '../dev-server'
 
 const virtualRouteConfig = (children: string) =>
@@ -60,14 +59,10 @@ export const Route = createFileRoute('/contact')({
       ),
     })
     // in the route tree now: its component is split out of the route module
-    let last = ''
-    await waitForOutcome({
-      applied: async () => {
-        last = await server.transform('/src/routes/contact.tsx')
-        return !last.includes('MARK_CONTACT')
-      },
-      timeout: 20_000,
-      describe: () => `the route module is still served as:\n${last}`,
-    })
+    await expect
+      .poll(() => server.transform('/src/routes/contact.tsx'), {
+        timeout: 20_000,
+      })
+      .not.toContain('MARK_CONTACT')
   },
 )

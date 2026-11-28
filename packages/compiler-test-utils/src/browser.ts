@@ -20,7 +20,7 @@
  *   browser context) open at once; a test asking for more waits until one
  *   closes.
  */
-import { SettleTimeout } from './outcome'
+import { SettleTimeout } from './run-node'
 import type {
   Browser,
   BrowserContext,
@@ -43,10 +43,10 @@ export interface BrowserPage {
   /** Text content of the first element matching `selector` (default `body`). */
   text: (selector?: string) => Promise<string>
   /**
-   * Waits until the text content of `selector` (default `body`) matches
-   * `expected` (a substring, or a pattern), for at most `timeout` ms
-   * (default 15 000). Throws with the page's text, errors and console
-   * otherwise.
+   * Waits until the text of the first element matching `selector` (default
+   * `body`) holds `expected` (case-sensitive), or matches it (a pattern), for
+   * at most `timeout` ms (default 15 000): Playwright's locator wait, whose
+   * `TimeoutError` also gives the page's text, errors and console.
    */
   waitForText: (
     expected: string | RegExp,
@@ -452,40 +452,29 @@ export async function openPage(
     errors,
     console: messages,
     text: (selector) => text(selector),
-    waitForText: async (expected, waitOptions = {}) => {
-      const selector = waitOptions.selector ?? 'body'
-      const timeout = waitOptions.timeout ?? 15_000
-      const matches = (current: string) =>
+    waitForText: async (
+      expected,
+      { selector = 'body', timeout = 15_000 } = {},
+    ) => {
+      const hasText =
         typeof expected === 'string'
-          ? current.includes(expected)
-          : expected.test(current)
-      const deadline = Date.now() + timeout
-      let current = ''
-      for (;;) {
-        try {
-          // (within the wait's bound: Playwright's own default is 30 s)
-          current = await text(selector, Math.max(1, deadline - Date.now()))
-        } catch {
-          // The page is reloading
-          current = ''
-        }
-        // (a text read after the bound counts for nothing)
-        if (matches(current) && Date.now() <= deadline) {
-          return
-        }
-        if (Date.now() > deadline) {
-          throw new SettleTimeout(
-            [
-              `the page's ${selector} did not show ${String(expected)} within ${timeout} ms`,
-              `it shows: ${JSON.stringify(current)}`,
-              `page loads: ${loads}`,
-              `errors:\n${errors.join('\n') || '(none)'}`,
-              `console:\n${messages.join('\n') || '(none)'}`,
-            ].join('\n'),
-          )
-        }
-        await new Promise((resolve) => setTimeout(resolve, 25))
-      }
+          ? new RegExp(expected.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+          : expected
+      await page
+        .locator(selector)
+        .first()
+        .filter({ hasText })
+        .waitFor({ state: 'attached', timeout })
+        .catch(async (error: Error) => {
+          error.message = [
+            error.message,
+            `it shows: ${JSON.stringify(await text(selector, 1).catch(() => ''))}`,
+            `page loads: ${loads}`,
+            `errors:\n${errors.join('\n') || '(none)'}`,
+            `console:\n${messages.join('\n') || '(none)'}`,
+          ].join('\n')
+          throw error
+        })
     },
     close,
   }

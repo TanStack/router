@@ -40,7 +40,7 @@ import {
 } from './build-harness'
 import { createDevServer } from './dev-server'
 import { openDiagnosticChannel } from './diagnostic-channel'
-import { settleTimeoutIn } from './outcome'
+import { settleTimeoutIn } from './run-node'
 import type { PageRun } from './browser'
 import type {
   App,
@@ -116,7 +116,7 @@ export interface HostBuild {
 /**
  * A build that failed: its error, with what it reported meanwhile. A wait
  * that ran out of time during the build is no failed build: its
- * `SettleTimeout` (`./outcome`) is thrown as it is.
+ * `SettleTimeout` (`./run-node`) is thrown as it is.
  */
 export class HostBuildError extends Error {
   constructor(

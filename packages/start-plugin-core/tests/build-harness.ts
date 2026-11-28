@@ -78,7 +78,7 @@ import {
 import {
   SettleTimeout,
   settleTimeoutIn,
-} from '@tanstack/compiler-test-utils/outcome'
+} from '@tanstack/compiler-test-utils/run-node'
 import {
   rsbuildLogger,
   trackCompiles,

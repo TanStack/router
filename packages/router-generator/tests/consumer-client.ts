@@ -90,11 +90,7 @@ export async function createClientServer(dir: string, framework: string) {
     },
     optimizeDeps: {
       entries: [],
-      include: [
-        `@tanstack/${framework}-router`,
-        '@tanstack/compiler-test-utils/outcome',
-        ...prebundled[framework]!,
-      ],
+      include: [`@tanstack/${framework}-router`, ...prebundled[framework]!],
     },
   })
   await server.listen()
@@ -135,21 +131,13 @@ const mount = async (router, target) => {
 const mount = (router, target) => render(() => createComponent(runtime.RouterProvider, { router }), target)`
   await writeFile(
     entry,
-    `import { waitForOutcome } from '@tanstack/compiler-test-utils/outcome'
-import * as runtime from '@tanstack/${framework}-router'
+    `import * as runtime from '@tanstack/${framework}-router'
 import { routeTree } from ${JSON.stringify('./' + path.basename(treeFile))}
 ${mount}
-export async function renderAt(url, expectedParagraphs) {
+export async function renderAt(url) {
   const router = runtime.createRouter({ routeTree, history: runtime.createMemoryHistory({ initialEntries: [url] }) })
   await router.load()
-  const target = document.getElementById('root')
-  await mount(router, target)
-  await waitForOutcome({
-    applied: () => JSON.stringify([...target.querySelectorAll('p')].map((element) => element.textContent)) === JSON.stringify(expectedParagraphs),
-    timeout: 15_000,
-    describe: () => target.innerHTML,
-  })
-  return target.innerHTML
+  await mount(router, document.getElementById('root'))
 }
 `,
   )
@@ -168,13 +156,23 @@ export async function renderAt(url, expectedParagraphs) {
       await page.goto(new URL('/__consumer.html', base).href)
       // (a string, run as the page's own code: a function would be
       // serialised as the test runner transformed it)
-      const html = await page.evaluate<string>(
-        `import(${JSON.stringify(moduleUrl)}).then((module) => module.renderAt(${JSON.stringify(url)}, ${JSON.stringify(expectedParagraphs)}))`,
+      await page.evaluate(
+        `import(${JSON.stringify(moduleUrl)}).then((module) => module.renderAt(${JSON.stringify(url)}))`,
+      )
+      await page.waitForFunction(
+        (expected) =>
+          JSON.stringify(
+            [...document.querySelectorAll('#root p')].map(
+              (element) => element.textContent,
+            ),
+          ) === expected,
+        JSON.stringify(expectedParagraphs),
+        { timeout: 15_000 },
       )
       if (pageErrors.length > errors) {
         throw new Error(pageErrors.slice(errors).join('\n'))
       }
-      return html
+      return page.locator('#root').innerHTML()
     },
     async close() {
       await rm(entry, { force: true })

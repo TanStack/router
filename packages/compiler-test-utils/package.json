@@ -20,7 +20,6 @@
     "./hmr-sync": "./src/hmr-sync.ts",
     "./importers": "./src/importers.ts",
     "./known-globals": "./src/known-globals.ts",
-    "./outcome": "./src/outcome.ts",
     "./pins": "./src/pins.ts",
     "./pins-setup": "./src/pins-setup.ts",
     "./plugin-host": "./src/plugin-host.ts",

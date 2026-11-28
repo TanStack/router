@@ -89,14 +89,11 @@ describe('RSC helpers by import form (Vite dev)', () => {
   test.each(matrix)(
     '$api through $form of $from styles the server component',
     async ({ row, consumer }) => {
-      expect(
-        await app.style(
-          row,
-          '[data-testid=card]',
-          'background-color',
-          CARD_BACKGROUND,
-        ),
-      ).toBe(CARD_BACKGROUND)
+      await expect
+        .poll(() => app.style(row, '[data-testid=card]', 'background-color'), {
+          timeout: 15_000,
+        })
+        .toBe(CARD_BACKGROUND)
       // The server component renders unchanged; a composite's slot renders
       // after it (J7.4: injection changes nothing else).
       expect(await app.text(row)).toBe(

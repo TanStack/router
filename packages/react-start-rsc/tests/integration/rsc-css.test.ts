@@ -18,12 +18,7 @@ import {
   streamImport,
   stylesheetsOf,
 } from './rsc-css-app'
-import {
-  computedStyle,
-  errorsOf,
-  settledValue,
-  waitForHydration,
-} from './rsc-app'
+import { computedStyle, errorsOf, waitForHydration } from './rsc-app'
 import { openRscPage } from './rsc-serial'
 import type { Row, RscCssApp } from './rsc-css-app'
 
@@ -331,31 +326,28 @@ export const wrap = (node: React.ReactNode) => renderServerComponent(node)
       const page = await openRscPage(app.server, `/pair-${name}`)
       await page.locator('main', { hasText: marker }).waitFor()
       await waitForHydration(page)
-      expect(
-        await settledValue(
-          page,
-          () => computedStyle(page, selector, 'background-color'),
-          (value) => value === expected,
-        ),
-      ).toBe(expected)
+      await expect
+        .poll(() => computedStyle(page, selector, 'background-color'), {
+          timeout: 15_000,
+        })
+        .toBe(expected)
       expect(errorsOf(page)).toEqual([])
     }
   })
 
   test('a JavaScript provider carries its stylesheet with the RSC payload', async () => {
     expect(await app.text(rows.javascript)).toBe('MARK_CARD')
-    expect(
-      await app.style(
-        rows.javascript,
-        '[data-testid=card]',
-        'background-color',
-        CARD_BACKGROUND,
-      ),
-    ).toBe(CARD_BACKGROUND)
+    await expect
+      .poll(
+        () =>
+          app.style(rows.javascript, '[data-testid=card]', 'background-color'),
+        { timeout: 15_000 },
+      )
+      .toBe(CARD_BACKGROUND)
   })
 
   const cardBackground = (row: Row) =>
-    app.style(row, '[data-testid=card]', 'background-color', CARD_BACKGROUND)
+    app.style(row, '[data-testid=card]', 'background-color')
 
   // A JSX fragment root must get the CSS of every child,
   // like an element root.
@@ -364,33 +356,36 @@ export const wrap = (node: React.ReactNode) => renderServerComponent(node)
     { name: 'createCompositeComponent', row: rows.fragmentComposite },
     { name: 'renderToReadableStream', row: rows.fragmentFlight },
   ])('$name with a fragment root styles every child', async ({ row }) => {
-    expect({
-      card: await cardBackground(row),
-      badge: await app.style(
-        row,
-        '[data-testid=badge]',
-        'background-color',
-        BADGE_BACKGROUND,
-      ),
-    }).toEqual({ card: CARD_BACKGROUND, badge: BADGE_BACKGROUND })
+    await expect
+      .poll(
+        async () => ({
+          card: await cardBackground(row),
+          badge: await app.style(
+            row,
+            '[data-testid=badge]',
+            'background-color',
+          ),
+        }),
+        { timeout: 15_000 },
+      )
+      .toEqual({ card: CARD_BACKGROUND, badge: BADGE_BACKGROUND })
   })
 
   test('a render call in a helper module, with a global stylesheet, styles the server component', async () => {
-    expect(
-      await app.style(
-        rows.globalCss,
-        '[data-testid=plain]',
-        'color',
-        GLOBAL_COLOR,
-      ),
-    ).toBe(GLOBAL_COLOR)
+    await expect
+      .poll(() => app.style(rows.globalCss, '[data-testid=plain]', 'color'), {
+        timeout: 15_000,
+      })
+      .toBe(GLOBAL_COLOR)
   })
 
   test.each([
     { wrapped: '(<Card />)', row: rows.parenthesised },
     { wrapped: '<Card /> as any', row: rows.asserted },
   ])('renderToReadableStream($wrapped) styles the stream', async ({ row }) => {
-    expect(await cardBackground(row)).toBe(CARD_BACKGROUND)
+    await expect
+      .poll(() => cardBackground(row), { timeout: 15_000 })
+      .toBe(CARD_BACKGROUND)
     expect(await app.text(row)).toBe('MARK_CARD')
   })
 
@@ -411,7 +406,9 @@ export const wrap = (node: React.ReactNode) => renderServerComponent(node)
     { argument: 'flag && <Card />', row: rows.logicalAnd },
     { argument: '(flag && <Card />) || <Badge />', row: rows.logicalOr },
   ])('renderToReadableStream($argument) styles the stream', async ({ row }) => {
-    expect(await cardBackground(row)).toBe(CARD_BACKGROUND)
+    await expect
+      .poll(() => cardBackground(row), { timeout: 15_000 })
+      .toBe(CARD_BACKGROUND)
   })
 
   // Selection/effects are separate from the known missing-CSS goal above:
@@ -456,14 +453,17 @@ export const wrap = (node: React.ReactNode) => renderServerComponent(node)
   // wraps either branch with the CSS fragment (`createCssFragment`).
   // Impact: choosing false renders the badge without its stylesheet.
   test('a false ternary stream carries its selected badge CSS', async () => {
-    expect(
-      await app.style(
-        rows.ternaryFalse,
-        '[data-testid=badge]',
-        'background-color',
-        BADGE_BACKGROUND,
-      ),
-    ).toBe(BADGE_BACKGROUND)
+    await expect
+      .poll(
+        () =>
+          app.style(
+            rows.ternaryFalse,
+            '[data-testid=badge]',
+            'background-color',
+          ),
+        { timeout: 15_000 },
+      )
+      .toBe(BADGE_BACKGROUND)
   })
 
   // The second `options` argument is undocumented (React Start's public
@@ -563,7 +563,9 @@ export const wrap = (node: React.ReactNode) => renderServerComponent(node)
       'renderToReadableStream does not render $name before the JSX argument',
       async ({ row }) => {
         expect(await app.text(row)).toBe('MARK_CARD')
-        expect(await cardBackground(row)).toBe(CARD_BACKGROUND)
+        await expect
+          .poll(() => cardBackground(row), { timeout: 15_000 })
+          .toBe(CARD_BACKGROUND)
       },
     )
 
@@ -571,7 +573,9 @@ export const wrap = (node: React.ReactNode) => renderServerComponent(node)
     // detection ("inner call in a chain").
     // On main, the server component renders without its CSS.
     test('renderServerComponent styles the server component when its result is chained', async () => {
-      expect(await cardBackground(rows.chained)).toBe(CARD_BACKGROUND)
+      await expect
+        .poll(() => cardBackground(rows.chained), { timeout: 15_000 })
+        .toBe(CARD_BACKGROUND)
     })
   })
 })

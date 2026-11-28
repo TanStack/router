@@ -60,7 +60,7 @@ import path from 'node:path'
 import { createServer, isRunnableDevEnvironment, mergeConfig } from 'vite'
 import { servedDirectories } from './app-directory'
 import { createApp, holdDevNodeEnv, stripAnsi } from './build-harness'
-import { SettleTimeout } from './outcome'
+import { SettleTimeout } from './run-node'
 import {
   captureServerPrinted,
   openDiagnosticChannel,

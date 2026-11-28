@@ -22,7 +22,6 @@ import {
   computedStyle,
   devStylesGone,
   openRscDevServer,
-  settledValue,
   visit,
   waitForHydration,
 } from './rsc-app'
@@ -226,18 +225,11 @@ export interface RscCssApp {
   /** The text of a row's section. */
   text: (row: Row) => Promise<string>
   /**
-   * The computed `property` of `selector` in a row's section once it is
-   * `expected`, or once the page's network has settled without it (a
-   * stylesheet loads asynchronously; a page whose requests are all done has
-   * every stylesheet it will get). `missing` if the section has no such
-   * element.
+   * The computed `property` of `selector` in a row's section now (a
+   * stylesheet loads asynchronously: poll it), `missing` if the section has
+   * no such element.
    */
-  style: (
-    row: Row,
-    selector: string,
-    property: string,
-    expected: string,
-  ) => Promise<string>
+  style: (row: Row, selector: string, property: string) => Promise<string>
   /**
    * The URLs of the client environment's module of a row and of what it
    * imports, outside `node_modules` and Vite's own modules.
@@ -304,15 +296,10 @@ export async function rscCssApp(options: {
       server: started,
       page,
       text: async (row) => (await page.locator(inRow(row)).textContent()) ?? '',
-      style: (row, selector, property, expected) =>
-        settledValue(
-          page,
-          async () =>
-            (await page.locator(inRow(row, selector)).count()) === 0
-              ? 'missing'
-              : computedStyle(page, inRow(row, selector), property),
-          (value) => value === expected,
-        ),
+      style: async (row, selector, property) =>
+        (await page.locator(inRow(row, selector)).count()) === 0
+          ? 'missing'
+          : computedStyle(page, inRow(row, selector), property),
       clientModules: async (row) =>
         Object.keys(
           await started.load(

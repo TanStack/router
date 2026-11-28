@@ -9,9 +9,10 @@
  * server answered it are what the tests read.
  */
 import path from 'node:path'
+import { vi } from 'vitest'
 import { pluginReact } from '@rsbuild/plugin-react'
 import { trackRequests } from '@tanstack/compiler-test-utils/hmr-sync'
-import { waitForOutcome } from '@tanstack/compiler-test-utils/outcome'
+import { SettleTimeout } from '@tanstack/compiler-test-utils/run-node'
 import { workspacePackage } from '@tanstack/compiler-test-utils/workspace-packages'
 import { openTestPage } from '../../test-page'
 import { startServerEntryFiles } from '../../dev-server'
@@ -283,34 +284,40 @@ export async function openTab(reload: ReloadServer, path: string) {
       await browser.waitForText(expected, { selector: '#app' })
     },
     loaded: (count, options) =>
-      waitForOutcome({
-        timeout: 15_000,
-        applied: async () =>
-          browser.loads() >= count &&
-          (options?.app === false ||
-            (await browser.page
-              .evaluate(() => document.readyState === 'complete')
-              .catch(() => false))) &&
-          (options?.app === false || (await hydrated())),
-        quiet: () => inFlight() === 0,
-        describe: async () =>
-          `the tab did not load ${count} documents: ${browser.loads()} loads, #app ${JSON.stringify(await tab.shows())}, errors ${JSON.stringify(browser.errors)}`,
-      }),
-    settled: () =>
-      waitForOutcome({
-        timeout: 10_000,
-        applied: async () => {
-          const [hash, readyState] = await pageState()
-          return (
-            hash === reload.clientHash() &&
-            readyState === 'complete' &&
-            (await hydrated())
-          )
+      vi.waitFor(
+        async () => {
+          const loaded =
+            browser.loads() >= count &&
+            (options?.app === false ||
+              ((await browser.page
+                .evaluate(() => document.readyState === 'complete')
+                .catch(() => false)) &&
+                (await hydrated())))
+          if (!loaded || inFlight() > 0) {
+            throw new SettleTimeout(
+              `the tab did not load ${count} documents: ${browser.loads()} loads, #app ${JSON.stringify(await tab.shows())}, errors ${JSON.stringify(browser.errors)}`,
+            )
+          }
         },
-        quiet: () => inFlight() === 0,
-        describe: async () =>
-          `the tab did not run the client's last compile ${reload.clientHash()}: ${JSON.stringify(await pageState())}`,
-      }),
+        { timeout: 15_000, interval: 25 },
+      ),
+    settled: () =>
+      vi.waitFor(
+        async () => {
+          const [hash, readyState] = await pageState()
+          if (
+            hash !== reload.clientHash() ||
+            readyState !== 'complete' ||
+            !(await hydrated()) ||
+            inFlight() > 0
+          ) {
+            throw new SettleTimeout(
+              `the tab did not run the client's last compile ${reload.clientHash()}: ${JSON.stringify(await pageState())}`,
+            )
+          }
+        },
+        { timeout: 10_000, interval: 25 },
+      ),
   }
   return tab
 }

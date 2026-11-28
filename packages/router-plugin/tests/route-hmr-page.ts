@@ -12,11 +12,11 @@
  * accept the update, the framework's refresh runtime (React Refresh, Solid
  * Refresh, Vue's HMR runtime) patches components, and the route HMR code
  * the router plugin emits updates the live router. The harness waits on the
- * edit's outcome (`waitForOutcome`): the dev-server harnesses'
- * `settle()`, then the page showing the edit with neither the dev server
- * nor the page having work in flight (transforms, the page's requests, a
- * reload), within one overall bound; never on how many hot updates or
- * client events an edit takes. Warnings are diagnostics
+ * edit's outcome: the dev-server harnesses' `settle()`, then the page
+ * showing the edit (`expect.poll`), then neither the dev server nor the
+ * page having work in flight (transforms, the page's requests, a reload),
+ * within one overall bound; never on how many hot updates or client events
+ * an edit takes. Warnings are diagnostics
  * (`@tanstack/compiler-test-utils/diagnostics`): every channel of the dev
  * server (its logger or the bundler's compilation, and what the process
  * printed while it ran) and the page's console.
@@ -40,7 +40,6 @@ import {
   findDiagnostics,
 } from '@tanstack/compiler-test-utils/diagnostics'
 import { trackRequests } from '@tanstack/compiler-test-utils/hmr-sync'
-import { waitForOutcome } from '@tanstack/compiler-test-utils/outcome'
 import { createRsbuildDevServer } from '@tanstack/compiler-test-utils/rsbuild-dev-server'
 import { tanstackRouter as tanstackRouterRspack } from '../src/rspack'
 import { createRouterPluginContext } from '../src/context'
@@ -226,14 +225,12 @@ export interface RouteHmrPage {
   /**
    * Writes app files (`null` deletes one) for the dev server's watcher to
    * pick up, waits until the dev server handled them (`settle()`), then for
-   * the edit's outcome (`waitForOutcome`): the app shows `expected` and
-   * neither the dev server (transforms) nor the page (requests, a reload)
-   * has work in flight, twice in a row; returns whether the page reloaded
-   * meanwhile and what it logged. One overall bound (15 s): how many updates or client events the edit takes is the
-   * compiler's business (a full reload shows `expected` once the page
-   * loaded again). An edit that leaves the page without `expected` while
-   * neither has anything of it in flight for 3 s (`editQuietFailure`) has
-   * reached its final state: it fails then.
+   * the edit's outcome: the app shows `expected` (a failed assertion
+   * otherwise), then neither the dev server (transforms) nor the page
+   * (requests, a reload) has work in flight; returns whether the page
+   * reloaded meanwhile and what it logged. One overall bound (15 s): how
+   * many updates or client events the edit takes is the compiler's business
+   * (a full reload shows `expected` once the page loaded again).
    */
   edit: (
     files: Record<string, string | null>,
@@ -311,14 +308,6 @@ interface AppServer {
 const defaultEditTimeout = 15_000
 
 /**
- * How long the dev server and the page stay quiet (nothing of the edit in
- * flight on either) while the page does not show the edit, before the edit
- * counts as not shown (`waitForOutcome`'s `failWhenQuietFor`): an edit a
- * compiler does not apply fails then, not at `defaultEditTimeout`.
- */
-const editQuietFailure = 3_000
-
-/**
  * Starts a dev server on an app of `files` (see `RouteHmrPageOptions`) in a
  * new directory of `at.parent` (or the shared one), opens it in a browser
  * page and waits until it shows `ready`. `close()` closes the page and the
@@ -378,19 +367,6 @@ export const Route = createRootRoute({})
    */
   const pageRequests = trackRequests(page)
 
-  const matches = (expected: string | RegExp, current: string) =>
-    typeof expected === 'string'
-      ? current.includes(expected)
-      : expected.test(current)
-  const describe = (expected: string | RegExp, current: string) =>
-    [
-      `the page shows: ${JSON.stringify(current)}`,
-      `expected: ${String(expected)}`,
-      `page loads: ${page.loads()}`,
-      `errors:\n${page.errors.join('\n') || '(none)'}`,
-      `console:\n${page.console.join('\n') || '(none)'}`,
-    ].join('\n')
-
   return {
     page,
     root: server.root,
@@ -398,51 +374,47 @@ export const Route = createRootRoute({})
     click: async (selector) => {
       await page.page.locator(selector).first().click()
     },
-    edit: (edited, expected) =>
-      (async () => {
-        const timeout = defaultEditTimeout
-        const start = {
-          loads: page.loads(),
-          errors: page.errors.length,
-          fullReloads: server.fullReloads(),
-        }
-        const reloaded = () =>
-          page.loads() > start.loads || server.fullReloads() > start.fullReloads
-        const deadline = Date.now() + timeout
-        const files = Object.keys(edited).join(', ')
-        await server.write(edited)
-
-        // Until the edit's outcome (`waitForOutcome`): the page shows
-        // the edit, and neither the dev server nor the page has work of it
-        // in flight, within one overall bound. How many hot updates,
-        // invalidations or `vite:afterUpdate` events the edit takes, and how
-        // soon after the first one the page shows it, are the compiler's
-        // business.
-        await waitForOutcome({
-          timeout: Math.max(0, deadline - Date.now()),
-          // The server handled the edit (`write` settled): once neither it
-          // nor the page has anything of it in flight for this long, the
-          // page shows what the edit leads to
-          failWhenQuietFor: editQuietFailure,
-          applied: async () => matches(expected, await text()),
-          quiet: async () => {
-            await server.idle()
-            return pageRequests() === 0
-          },
-          describe: async () =>
-            `edit of ${files}\n${describe(expected, await text())}`,
-          // (the page's text holds or matches the expected one)
-          observed: async () => ({ actual: await text(), expected }),
+    edit: async (edited, expected) => {
+      const start = {
+        loads: page.loads(),
+        errors: page.errors.length,
+        fullReloads: server.fullReloads(),
+      }
+      const deadline = Date.now() + defaultEditTimeout
+      await server.write(edited)
+      // The edit's outcome, an assertion (a pin's outcome): the page shows
+      // the edit, then neither the dev server nor the page has work of it
+      // in flight. How many hot updates, invalidations or reloads the edit
+      // takes is the compiler's business.
+      // (the test's own `expect`: a concurrent test's polls are its own)
+      const { expect: testExpect = expect } = at
+      await testExpect
+        .poll(text, {
+          timeout: Math.max(1, deadline - Date.now()),
+          message: `the page after the edit of ${Object.keys(edited).join(', ')}`,
         })
-        return {
-          get reloaded() {
-            return reloaded()
+        .toMatch(expected)
+      await testExpect
+        .poll(
+          async () => {
+            await server.idle()
+            return pageRequests()
           },
-          get errors() {
-            return page.errors.slice(start.errors)
-          },
-        }
-      })(),
+          { timeout: Math.max(1, deadline - Date.now()) },
+        )
+        .toBe(0)
+      return {
+        get reloaded() {
+          return (
+            page.loads() > start.loads ||
+            server.fullReloads() > start.fullReloads
+          )
+        },
+        get errors() {
+          return page.errors.slice(start.errors)
+        },
+      }
+    },
     evaluate: (script) => page.page.evaluate(script),
     splitOutputs: () => {
       if (!server.splitOutputs) {

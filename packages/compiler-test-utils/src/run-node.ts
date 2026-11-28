@@ -11,7 +11,45 @@
  *   while the program's own thread is stuck in a synchronous loop.
  */
 import { execFile } from 'node:child_process'
-import { SettleTimeout } from './outcome'
+
+/**
+ * A wait that ran out of time (for an edit, a build, a page, a
+ * program): not the outcome it waited for. Every wait of the harness throws
+ * it at its bound, and a host that turns build failures into its own error
+ * lets it through (`settleTimeoutIn`), so a row that expects a failure cannot
+ * pass on something that never settled.
+ */
+export class SettleTimeout extends Error {
+  override name = 'SettleTimeout'
+}
+
+/**
+ * The `SettleTimeout` that `error` is or carries, if any: as its `cause`, or
+ * as a bundler wraps a plugin's error (Rolldown's `errors`, webpack's
+ * `error`, esbuild's `errors[].detail`). Rspack passes on an error thrown in
+ * a hook it calls from native code (`make`, ...) as its message only: none
+ * is found there.
+ */
+export function settleTimeoutIn(
+  error: unknown,
+  seen = new Set<unknown>(),
+): SettleTimeout | undefined {
+  if (error instanceof SettleTimeout) {
+    return error
+  }
+  // (an error may be among its own causes)
+  seen.add(error)
+  const {
+    cause,
+    error: inner,
+    detail,
+    errors,
+  } = (error as Record<string, unknown> | null | undefined) ?? {}
+  return [cause, inner, detail, ...(Array.isArray(errors) ? errors : [])]
+    .filter((wrapped) => typeof wrapped === 'object' && !seen.has(wrapped))
+    .map((wrapped) => settleTimeoutIn(wrapped, seen))
+    .find((found) => found !== undefined)
+}
 
 export interface RunNodeOptions {
   /** Node options placed before the program (e.g. `--enable-source-maps`). */

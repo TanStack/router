@@ -7,8 +7,8 @@
  * start-router-dev-server.test.ts). Its own file so that each bundler's dev
  * servers run in a worker of their own.
  */
-import { describe, expect, test } from 'vitest'
-import { waitForOutcome } from '@tanstack/compiler-test-utils/outcome'
+import { describe, expect, test, vi } from 'vitest'
+import { SettleTimeout } from '@tanstack/compiler-test-utils/run-node'
 import {
   reportedErrors,
   startRsbuildStartDevServer,
@@ -81,16 +81,21 @@ async function startPageServer(): Promise<{
       edit: (files) => server.edit(files),
       settled: () => server.settle(),
       settlePage: (page, inFlight) =>
-        waitForOutcome({
-          timeout: 10_000,
-          applied: async () => {
+        vi.waitFor(
+          async () => {
             const [hash, readyState] = await pageState(page)
-            return hash === clientHash && readyState === 'complete'
+            if (
+              hash !== clientHash ||
+              readyState !== 'complete' ||
+              inFlight() > 0
+            ) {
+              throw new SettleTimeout(
+                `the page did not run the client's last compile ${clientHash}: ${JSON.stringify(await pageState(page))}`,
+              )
+            }
           },
-          quiet: () => inFlight() === 0,
-          describe: async () =>
-            `the page did not run the client's last compile ${clientHash}: ${JSON.stringify(await pageState(page))}`,
-        }),
+          { timeout: 10_000, interval: 25 },
+        ),
     },
   }
 }

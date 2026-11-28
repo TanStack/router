@@ -17,22 +17,23 @@
  * in place. A Solid app compiles its JSX with `babel-preset-solid`, as
  * `docs/router/installation/with-webpack.md` sets it up (no solid-refresh).
  *
- * An edit settles on its outcome (`waitForOutcome`): first webpack compiled
- * the written file (a compile that started after the write ended and nothing
- * compiles), then the page shows the expected text with no request in
- * flight, within one bound; never on how many compiles, hot updates or
- * client messages it takes.
+ * An edit settles on its outcome: first webpack compiled the written file (a
+ * compile that started after the write ended and nothing compiles), then the
+ * page shows the expected text, then no request is in flight, within one
+ * bound; never on how many compiles, hot updates or client messages it
+ * takes.
  */
 import { utimes, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { expect, vi } from 'vitest'
 import webpack from 'webpack'
 import WebpackDevServer from 'webpack-dev-server'
 import { createApp } from '@tanstack/compiler-test-utils/build-harness'
 import { openPage } from '@tanstack/compiler-test-utils/browser'
 import { trackRequests } from '@tanstack/compiler-test-utils/hmr-sync'
-import { waitForOutcome } from '@tanstack/compiler-test-utils/outcome'
+import { SettleTimeout } from '@tanstack/compiler-test-utils/run-node'
 import { tanstackRouter } from '../src/webpack'
 import type { AddressInfo } from 'node:net'
 import type { BrowserPage } from '@tanstack/compiler-test-utils/browser'
@@ -120,12 +121,6 @@ export interface WebpackHmrPage {
 }
 
 const editTimeout = 20_000
-
-/**
- * How long webpack and the page stay quiet without the page showing the
- * edit before the edit counts as not shown (`failWhenQuietFor`).
- */
-const editQuietFailure = 3_000
 
 /**
  * Starts a webpack dev server on an app of `files` (in a new directory of
@@ -291,13 +286,16 @@ export const Route = createRootRoute({})
     for (const [file, code] of Object.entries(files)) {
       await writeFile(path.join(root, file), code)
     }
-    await waitForOutcome({
-      timeout: deadline - Date.now(),
-      applied: () => started > compiles,
-      quiet: webpackQuiet,
-      describe: () =>
-        `webpack did not compile the edit of ${Object.keys(files).join(', ')}`,
-    })
+    await vi.waitFor(
+      () => {
+        if (started === compiles || !webpackQuiet()) {
+          throw new SettleTimeout(
+            `webpack did not compile the edit of ${Object.keys(files).join(', ')}`,
+          )
+        }
+      },
+      { timeout: Math.max(1, deadline - Date.now()), interval: 25 },
+    )
   }
 
   return {
@@ -315,23 +313,23 @@ export const Route = createRootRoute({})
       }
       const deadline = Date.now() + editTimeout
       await write(files, deadline)
-      // Until the page shows the edit, with nothing in flight
-      await waitForOutcome({
-        timeout: Math.max(0, deadline - Date.now()),
-        failWhenQuietFor: editQuietFailure,
-        problems: () => compileErrors,
-        applied: async () => (await text()).includes(expected),
-        quiet: () => webpackQuiet() && requests() === 0,
-        // (the page's text holds the expected text)
-        observed: async () => ({ actual: await text(), expected }),
-        describe: async () =>
-          [
-            `the opened shows: ${JSON.stringify(await text())}`,
-            `expected: ${expected}`,
-            `opened loads: ${opened.loads()}`,
-            `console:\n${opened.console.join('\n') || '(none)'}`,
-          ].join('\n'),
-      })
+      // The edit's outcome, an assertion (a pin's outcome): the page shows
+      // the edit with no compile error, then nothing is in flight
+      // (the test's own `expect`: a concurrent test's polls are its own)
+      const { expect: testExpect = expect } = at
+      await testExpect
+        .poll(async () => ({ shows: await text(), compileErrors }), {
+          timeout: Math.max(1, deadline - Date.now()),
+        })
+        .toEqual({
+          shows: expect.stringContaining(expected),
+          compileErrors: [],
+        })
+      await testExpect
+        .poll(() => webpackQuiet() && requests() === 0, {
+          timeout: Math.max(1, deadline - Date.now()),
+        })
+        .toBe(true)
       return {
         reloaded: opened.loads() > start.loads,
         errors: opened.errors.slice(start.errors),

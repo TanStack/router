@@ -34,7 +34,7 @@ import {
   stopWithTest,
 } from './diagnostic-channel'
 import { runDirectoryVariable } from './run-directory'
-import { SettleTimeout, settleTimeoutIn } from './outcome'
+import { SettleTimeout, settleTimeoutIn } from './run-node'
 import { runNodeProgram, runNodeStep } from './run-node'
 import { savingDirectory } from './save-file'
 import type { AddressInfo } from 'node:net'
@@ -184,7 +184,7 @@ export interface BundleTarget {
   rebuildAfter?: Record<string, string>
   /**
    * With `rebuildAfter`: how long to wait for the build of the edit, in
-   * milliseconds (default 30 000); a `SettleTimeout` (`./outcome`) after it.
+   * milliseconds (default 30 000); a `SettleTimeout` (`./run-node`) after it.
    */
   rebuildTimeout?: number
   /**
@@ -271,7 +271,7 @@ export class DanglingNameError extends Error {
  * A build failed; `errors` are the bundler's error messages, `warnings`
  * what it reported before (see `BuildResult.warnings`), `consoleMessages`
  * what it printed before (`BuildResult.consoleMessages`). A wait that ran out
- * of time is no failed build: its `SettleTimeout` (`./outcome`) is thrown as
+ * of time is no failed build: its `SettleTimeout` (`./run-node`) is thrown as
  * it is.
  */
 export class BuildError extends Error {

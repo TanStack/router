@@ -15,7 +15,6 @@ import {
   answeredText,
   computedStyle,
   openRscPreviewServer,
-  settledValue,
   waitForHydration,
 } from './rsc-app'
 import { HELPER_CARD_BACKGROUND, helperRow } from './rsc-css-rsbuild-app'
@@ -658,6 +657,7 @@ describe('Vite production build with RSC', () => {
   // SPEC J7.1, J7.2: the CSS is delivered wherever the render runs, here in
   // a helper module the server fn calls (the dev twin: rsc-css.test.ts).
   test('a render call in a helper module styles the server component', async ({
+    expect,
     pageErrors,
     openRscPage,
   }) => {
@@ -665,30 +665,26 @@ describe('Vite production build with RSC', () => {
     const selector = '[data-testid=helper-card]'
     await page.locator(selector).waitFor()
     await waitForHydration(page)
-    expect(
-      await settledValue(
-        page,
-        () => computedStyle(page, selector, 'background-color'),
-        (value) => value === HELPER_CARD_BACKGROUND,
-      ),
-    ).toBe(HELPER_CARD_BACKGROUND)
+    await expect
+      .poll(() => computedStyle(page, selector, 'background-color'), {
+        timeout: 15_000,
+      })
+      .toBe(HELPER_CARD_BACKGROUND)
     expect(pageErrors).toEqual([])
   })
 
   test.for(['renderable', 'composite', 'flight'])(
     'the %s row styles its server component',
-    async (row, { pageErrors, openRscPage }) => {
+    async (row, { expect, pageErrors, openRscPage }) => {
       const page = await openRscPage(server, '/css')
       const selector = `section[data-row=${row}] [data-testid=card]`
       await page.locator(selector).waitFor()
       await waitForHydration(page)
-      expect(
-        await settledValue(
-          page,
-          () => computedStyle(page, selector, 'background-color'),
-          (value) => value === CARD_BACKGROUND,
-        ),
-      ).toBe(CARD_BACKGROUND)
+      await expect
+        .poll(() => computedStyle(page, selector, 'background-color'), {
+          timeout: 15_000,
+        })
+        .toBe(CARD_BACKGROUND)
       expect(pageErrors).toEqual([])
     },
   )

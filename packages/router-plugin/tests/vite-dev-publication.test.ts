@@ -20,7 +20,6 @@ import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 import { expect, onTestFinished, test } from 'vitest'
 import { build, createServer } from 'vite'
 import { createApp } from '@tanstack/compiler-test-utils/build-harness'
-import { waitForOutcome } from '@tanstack/compiler-test-utils/outcome'
 import { tanstackRouter, tanstackRouterGenerator } from '../src/vite'
 import { head, rootRoute } from './build-harness'
 import type { Plugin, PluginOption, ViteDevServer } from 'vite'
@@ -76,16 +75,13 @@ async function addRoute(server: ViteDevServer, file: string, id: string) {
 
 /** Waits until the client environment serves `url` importing `text`. */
 function serves(server: ViteDevServer, url: string, text: string) {
-  let last = ''
-  return waitForOutcome({
-    timeout: 10_000,
-    applied: async () => {
-      last =
-        (await server.environments.client.transformRequest(url))?.code ?? ''
-      return last.includes(text)
-    },
-    describe: () => `${url} does not import ${text}:\n${last}`,
-  })
+  return expect
+    .poll(
+      async () =>
+        (await server.environments.client.transformRequest(url))?.code ?? '',
+      { timeout: 10_000, message: `${url} imports ${text}` },
+    )
+    .toContain(text)
 }
 
 const options = (root: string, tree = 'src/routeTree.gen.ts') => ({

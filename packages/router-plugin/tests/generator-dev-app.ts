@@ -16,8 +16,8 @@
  * after a navigation (code splitting: a route's component loads when the
  * app navigates to it). `settle()` waits for the dev server by its events
  * (the harnesses' own `settle()`), then for the page's outcome: neither the
- * dev server nor the page has work in flight (`waitForOutcome`), never on
- * how many hot updates or invalidations an edit takes.
+ * dev server nor the page has work in flight, never on how many hot updates
+ * or invalidations an edit takes.
  */
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -36,7 +36,7 @@ import react from '@vitejs/plugin-react'
 import { parseSync } from 'vite'
 import webpack from 'webpack'
 import WebpackDevServer from 'webpack-dev-server'
-import { expect } from 'vitest'
+import { expect, vi } from 'vitest'
 import { openPage } from '@tanstack/compiler-test-utils/browser'
 import { createDevServer } from '@tanstack/compiler-test-utils/dev-server'
 import {
@@ -47,7 +47,7 @@ import {
   createApp,
   oxcLoader,
 } from '@tanstack/compiler-test-utils/build-harness'
-import { waitForOutcome } from '@tanstack/compiler-test-utils/outcome'
+import { SettleTimeout } from '@tanstack/compiler-test-utils/run-node'
 import { createRsbuildDevServer } from '@tanstack/compiler-test-utils/rsbuild-dev-server'
 import { workspacePackageLinks } from '@tanstack/compiler-test-utils/workspace-packages'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
@@ -141,7 +141,7 @@ export interface GeneratorDevApp {
    * Waits until the dev server is done with every write so far, and (Vite)
    * the page with what the server sent it meanwhile: neither the dev server
    * (transforms) nor the page (module and hot-update fetches, the document
-   * of a reload) has work in flight, twice in a row (`waitForOutcome`). A
+   * of a reload) has work in flight. A
    * report of an edit therefore comes before the next write. `timeout`
    * bounds the wait in all.
    */
@@ -357,8 +357,7 @@ export async function generatorDevApp(
   /**
    * Vite: until the page handled what the server sent it: neither the dev
    * server nor the page has work in flight (a hot update's fetches, whose
-   * transforms may report errors; a reload), twice in a row, within one
-   * bound.
+   * transforms may report errors; a reload), within one bound.
    */
   /**
    * The page's requests in flight, but for a module whose file an edit
@@ -384,18 +383,17 @@ export async function generatorDevApp(
     if (!hmr) {
       return
     }
-    await waitForOutcome({
-      timeout,
-      applied: () => Promise.resolve(true),
-      quiet: async () => {
+    await vi.waitFor(
+      async () => {
         await hmr.idle()
-        return pending().length === 0
+        if (pending().length > 0) {
+          throw new SettleTimeout(
+            `the page still has ${pending().length} request(s) in flight: ${pending().join(', ')}`,
+          )
+        }
       },
-      describe: () =>
-        Promise.resolve(
-          `the page still has ${pending().length} request(s) in flight: ${pending().join(', ')}`,
-        ),
-    })
+      { timeout, interval: 25 },
+    )
   }
   const settle = async (settleOptions?: { timeout?: number }) => {
     await app.settle(settleOptions)
@@ -699,8 +697,7 @@ function rsbuildAppServer(
  * compiled by the harness's loader (webpack has no transform of its own).
  * `settle()` waits until a compile started after the last write (or the
  * generator reported a written file, which no compile then reads) and webpack
- * has nothing compiling or pending, checked twice in a row
- * (`waitForOutcome`).
+ * has nothing compiling or pending.
  */
 async function webpackApp(
   files: Record<string, string>,
@@ -869,13 +866,20 @@ async function webpackApp(
         await rename(path.join(root, from), path.join(root, to))
       },
       settle: (settleOptions = {}) =>
-        waitForOutcome({
-          timeout: settleOptions.timeout ?? 20_000,
-          applied: () => started > writtenAt || reportedByGenerator(),
-          quiet: () => !compiling && !invalidated,
-          describe: () =>
-            `webpack did not compile the app after the last write (${started} compiles started)`,
-        }),
+        vi.waitFor(
+          () => {
+            if (
+              !(started > writtenAt || reportedByGenerator()) ||
+              compiling ||
+              invalidated
+            ) {
+              throw new SettleTimeout(
+                `webpack did not compile the app after the last write (${started} compiles started)`,
+              )
+            }
+          },
+          { timeout: settleOptions.timeout ?? 20_000, interval: 25 },
+        ),
       errors: () => [...errors],
       close: stop,
       stop,

@@ -12,7 +12,6 @@ import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 import react from '@vitejs/plugin-react'
 import { expect, test } from 'vitest'
 import { createDevServer } from '@tanstack/compiler-test-utils/dev-server'
-import { waitForOutcome } from '@tanstack/compiler-test-utils/outcome'
 import { workspacePackageLinks } from '@tanstack/compiler-test-utils/workspace-packages'
 import { tanstackRouter } from '../../src/vite'
 
@@ -76,14 +75,8 @@ export const Route = createFileRoute('/contact')({
       ),
     })
     // in the route tree now: its component is split out of the route module
-    let last = ''
-    await waitForOutcome({
-      applied: async () => {
-        last = await server.transform('/routes/contact.tsx')
-        return !last.includes('MARK_CONTACT')
-      },
-      timeout: 20_000,
-      describe: () => `the route module is still served as:\n${last}`,
-    })
+    await expect
+      .poll(() => server.transform('/routes/contact.tsx'), { timeout: 20_000 })
+      .not.toContain('MARK_CONTACT')
   },
 )

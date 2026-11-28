@@ -9,7 +9,6 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { chmod, open, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { expect, onTestFinished, vi } from 'vitest'
-import { waitForOutcome } from '@tanstack/compiler-test-utils/outcome'
 import {
   rootRoute as virtualRootRoute,
   route as virtualRoute,
@@ -45,6 +44,20 @@ async function watchApp(
       ),
   }
 }
+
+/**
+ * Waits until `holds()`, with nothing in `problems()` meanwhile (one
+ * assertion: its diff shows both), for at most 10 s.
+ */
+const until = (
+  holds: () => boolean | Promise<boolean>,
+  problems: () => Array<string> = () => [],
+) =>
+  expect
+    .poll(async () => ({ holds: await holds(), problems: problems() }), {
+      timeout: 10_000,
+    })
+    .toEqual({ holds: true, problems: [] })
 
 const app = {
   'src/routes/__root.tsx': rootRoute(),
@@ -104,14 +117,12 @@ test('a route tree written as a route file is deleted is never replaced by one t
   writeFileSync(config.generatedRouteTree, committed)
   rmSync(extra)
 
-  await waitForOutcome({
-    applied: async () =>
+  await until(
+    async () =>
       !session.routeFiles().includes('src/routes/extra.tsx') &&
       (await readFile(config.generatedRouteTree, 'utf8')) === committed,
-    problems: () => session.reported,
-    timeout: 10_000,
-    describe: () => `routes handed over: ${session.routeFiles().join(', ')}`,
-  })
+    () => session.reported,
+  )
 
   // Each tree the generator published loads with the app's files (the
   // deleted one gone)
@@ -140,12 +151,10 @@ test('after the temporary directory is deleted, an added route reaches the route
   const config = configOf(root)
   const session = await watchApp(root, config)
   await save(root, 'src/routes/b.tsx', fileRoute('/b'))
-  await waitForOutcome({
-    applied: () => session.routeFiles().includes('src/routes/b.tsx'),
-    problems: () => session.reported,
-    timeout: 10_000,
-    describe: () => `routes handed over: ${session.routeFiles().join(', ')}`,
-  })
+  await until(
+    () => session.routeFiles().includes('src/routes/b.tsx'),
+    () => session.reported,
+  )
 
   expect(replaceBackslash(config.tmpDir)).toBe(
     replaceBackslash(path.join(root, '.tanstack/tmp')),
@@ -153,12 +162,10 @@ test('after the temporary directory is deleted, an added route reaches the route
   await rm(path.join(root, '.tanstack'), { recursive: true, force: true })
   await save(root, 'src/routes/c.tsx', fileRoute('/c'))
 
-  await waitForOutcome({
-    applied: () => session.routeFiles().includes('src/routes/c.tsx'),
-    problems: () => session.reported,
-    timeout: 10_000,
-    describe: () => `routes handed over: ${session.routeFiles().join(', ')}`,
-  })
+  await until(
+    () => session.routeFiles().includes('src/routes/c.tsx'),
+    () => session.reported,
+  )
   expect(await routesOf(config.generatedRouteTree)).toEqual({
     ...appRoutes,
     '/b': 'routes/b.tsx',
@@ -187,12 +194,10 @@ test('an edit of a route file the virtual route config names outside the routes 
   })
   const session = await watchApp(root, config)
   const item = await save(root, 'src/external/item.tsx', fileRoute('/wrong'))
-  await waitForOutcome({
-    applied: async () => (await readFile(item, 'utf8')).includes(`'/item'`),
-    problems: () => session.reported,
-    timeout: 10_000,
-    describe: () => readFileSync(item, 'utf8'),
-  })
+  await until(
+    async () => (await readFile(item, 'utf8')).includes(`'/item'`),
+    () => session.reported,
+  )
 })
 
 /**
@@ -259,12 +264,10 @@ test('a save of a route file right after the generator handled the previous one 
 
   await saveInPlace(b, 'export const draft = true\n')
 
-  await waitForOutcome({
-    applied: () => session.routeFiles().includes('src/routes/b.tsx'),
-    problems: () => [...session.reported, ...saveFailures],
-    timeout: 10_000,
-    describe: () => `routes handed over: ${session.routeFiles().join(', ')}`,
-  })
+  await until(
+    () => session.routeFiles().includes('src/routes/b.tsx'),
+    () => [...session.reported, ...saveFailures],
+  )
   await secondSave
   expect(await routesOf(config.generatedRouteTree)).toEqual({
     ...appRoutes,
@@ -297,11 +300,7 @@ test('after the routes directory is deleted and created again, its routes reach 
   })
   // The generator notices the lost route files: its run fails (no root
   // route, no routes directory)
-  await waitForOutcome({
-    applied: () => session.reported.length > 0,
-    timeout: 10_000,
-    describe: () => `routes handed over: ${session.routeFiles().join(', ')}`,
-  })
+  await until(() => session.reported.length > 0)
 
   for (const [file, content] of Object.entries(app)) {
     await save(root, file, content)
@@ -309,12 +308,7 @@ test('after the routes directory is deleted and created again, its routes reach 
   await save(root, 'src/routes/b.tsx', fileRoute('/b'))
 
   // (runs of the deletion's events may still fail meanwhile)
-  await waitForOutcome({
-    applied: () => session.routeFiles().includes('src/routes/b.tsx'),
-    timeout: 10_000,
-    describe: () =>
-      `routes handed over: ${session.routeFiles().join(', ')}\nreported: ${session.reported.join('\n')}`,
-  })
+  await until(() => session.routeFiles().includes('src/routes/b.tsx'))
   expect(await routesOf(config.generatedRouteTree)).toEqual({
     ...appRoutes,
     '/b': 'routes/b.tsx',
@@ -398,11 +392,7 @@ export const routes = rootRoute('__root.tsx', [route('/a', 'a.tsx')${mounts}])
   await inFlight
   // The session hands over the routes of the run (after it refreshed the
   // watcher's targets, which a closed session does not)
-  await waitForOutcome({
-    applied: () => routeFiles().includes('src/legacy/b.tsx'),
-    timeout: 10_000,
-    describe: () => `routes handed over: ${routeFiles().join(', ')}`,
-  })
+  await until(() => routeFiles().includes('src/legacy/b.tsx'))
   expect(await routesOf(config.generatedRouteTree)).toEqual({
     __root__: 'routes/__root.tsx',
     '/a': 'routes/a.tsx',
@@ -437,11 +427,7 @@ test.runIf(process.platform === 'linux' && process.getuid?.() !== 0)(
     expect(session.reported).not.toEqual([])
 
     await save(root, 'src/routes/c.tsx', fileRoute('/c'))
-    await waitForOutcome({
-      applied: () => session.routeFiles().includes('src/routes/c.tsx'),
-      timeout: 10_000,
-      describe: () => `routes handed over: ${session.routeFiles().join(', ')}`,
-    })
+    await until(() => session.routeFiles().includes('src/routes/c.tsx'))
     expect(await routesOf(config.generatedRouteTree)).toEqual({
       ...appRoutes,
       // (the module loaded from the link's target)
@@ -492,11 +478,7 @@ test('a session closed before its watcher is ready ends its watch() without a ru
   expect(handedOver('src/routes/a.tsx')).toBe(true)
   expect(await routesOf(config.generatedRouteTree)).toEqual(appRoutes)
   await save(root, 'src/routes/b.tsx', fileRoute('/b'))
-  await waitForOutcome({
-    applied: () => handedOver('src/routes/b.tsx'),
-    timeout: 10_000,
-    describe: () => 'the session did not follow the route created',
-  })
+  await until(() => handedOver('src/routes/b.tsx'))
   expect(await routesOf(config.generatedRouteTree)).toEqual({
     ...appRoutes,
     '/b': 'routes/b.tsx',
@@ -538,12 +520,10 @@ test('after the host replaces the generator, the watcher hands each event to the
   await session.run()
 
   const created = await save(root, 'src/routes/new.tsx', fileRoute('/new'))
-  await waitForOutcome({
-    applied: () => routes.has(replaceBackslash(created)),
-    problems: () => reported,
-    timeout: 10_000,
-    describe: () => `routes handed over: ${[...routes.keys()].join(', ')}`,
-  })
+  await until(
+    () => routes.has(replaceBackslash(created)),
+    () => reported,
+  )
   expect(generator.getRoutesByFileMap().has(replaceBackslash(created))).toBe(
     true,
   )

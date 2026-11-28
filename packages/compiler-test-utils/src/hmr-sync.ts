@@ -26,7 +26,8 @@
  * holds the token; a page with requests in flight (an update's modules, a
  * reload's document) is not settled yet. One overall bound.
  */
-import { waitForOutcome } from './outcome'
+import { vi } from 'vitest'
+import { SettleTimeout } from './run-node'
 import type { BrowserPage } from './browser'
 import type { DevServer, HmrMessage } from './dev-server'
 
@@ -168,10 +169,10 @@ export async function settlePage(
       // The page is between two documents
       .catch(() => [undefined, undefined, true, 'loading'] as const)
   try {
-    await waitForOutcome({
-      timeout,
-      applied: async () => {
-        const [synced, page, reloading, readyState] = await state()
+    await vi.waitFor(
+      async () => {
+        const current = await state()
+        const [synced, page, reloading, readyState] = current
         const answered =
           synced === round.token && page !== undefined
             ? round.answers.get(page)
@@ -188,15 +189,20 @@ export async function settlePage(
             data: { token: round.token },
           })
         }
-        return answered === true && !reloading && readyState === 'complete'
-      },
-      quiet: async () => {
         await server.idle()
-        return inFlight() === 0
+        if (
+          answered !== true ||
+          reloading ||
+          readyState !== 'complete' ||
+          inFlight() > 0
+        ) {
+          throw new SettleTimeout(
+            `the page did not take in the server's HMR messages within ${timeout} ms: ${JSON.stringify(current)}, ${inFlight()} request(s) in flight`,
+          )
+        }
       },
-      describe: async () =>
-        `the page did not take in the server's HMR messages: ${JSON.stringify(await state())}`,
-    })
+      { timeout, interval: 25 },
+    )
   } finally {
     hot.off('harness:synced', onSynced)
   }

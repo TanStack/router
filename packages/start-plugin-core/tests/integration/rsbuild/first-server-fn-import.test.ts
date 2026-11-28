@@ -16,7 +16,6 @@
  */
 import { describe, expect, test } from 'vitest'
 import { pluginReact } from '@rsbuild/plugin-react'
-import { waitForOutcome } from '@tanstack/compiler-test-utils/outcome'
 import { openTestPage } from '../../test-page'
 import {
   reportedErrors,
@@ -112,19 +111,8 @@ export const Route = createFileRoute('/')({ component: () => <p>index</p> })
     options.target === 'loader'
       ? '[data-probe=loader]'
       : '[data-probe=server-fn]'
-  // The outcome: the page shows the result; an error of the page ends the
-  // wait at once (SPEC G10).
-  const shown = () =>
-    page.page.evaluate(
-      (selector: string) => document.querySelector(selector)?.textContent ?? '',
-      shows,
-    )
-  await waitForOutcome({
-    applied: async () => (await shown()).includes('probe-v1'),
-    problems: () => page.errors,
-    timeout: 20_000,
-    describe: async () => `the page shows ${JSON.stringify(await page.text())}`,
-  })
+  // The outcome: the page shows the result (SPEC G10)
+  await page.waitForText('probe-v1', { selector: shows, timeout: 20_000 })
   expect(page.errors).toEqual([])
   expect(page.loads()).toBe(1)
 }

@@ -35,10 +35,11 @@ package. What the suite is and how to read it: [oracle/README.md](oracle/README.
   dangling-name check (SPEC G8).
 - `./dev-server`, `./rsbuild-dev-server`: dev servers on a temp app with `edit`/`settle`; `closeViteServer`.
 - `./browser`: Chromium pages; `runInPage` (bounded run pages, a fresh document per run), `openPage`.
+- Waits: Playwright's locator waits for what a page shows, `expect.poll` for other outcomes and for a pin's outcome,
+  `vi.waitFor` (throwing `SettleTimeout`) for a step before it. `./run-node`'s `SettleTimeout` is what a wait of the
+  harness throws at its bound; build-error wrappers let it through (`settleTimeoutIn`).
 - `./hmr-sync` (`settlePage`): whether a page reloaded or updated in place, told by the page;
   `errorsOutsideReloads`: a page's errors but for a document's after Vite announced its reload.
-- `./outcome` (`waitForOutcome`): wait for an edit's outcome within one bound. `SettleTimeout` is what every wait
-  throws at its bound; build-error wrappers let it through (`settleTimeoutIn`).
 - `./diagnostic-channel`, `./diagnostics` (`expectDiagnostic`, `expectNoDiagnostic`, `expectNoProblems`): a tool's
   logger, its compilations and, in serial tests, what the process prints (`captureDiagnostics`: Vitest's spies)
   merged; checks by severity, file and position. An absence check is `expectNoDiagnostic`, not `findDiagnostics(...)`

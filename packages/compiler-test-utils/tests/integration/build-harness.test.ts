@@ -18,7 +18,7 @@ import {
 } from '../../src/build-harness'
 import { expectNoProblems } from '../../src/diagnostic-channel'
 import { findDiagnostics } from '../../src/diagnostics'
-import { SettleTimeout } from '../../src/outcome'
+import { SettleTimeout } from '../../src/run-node'
 import { test } from '../../src/test'
 import type { BundlerPlugins, Placement } from '../../src/build-harness'
 

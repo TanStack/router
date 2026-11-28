@@ -36,7 +36,7 @@ import {
   captureServerPrinted,
   openDiagnosticChannel,
 } from './diagnostic-channel'
-import { SettleTimeout, settleTimeoutIn } from './outcome'
+import { SettleTimeout, settleTimeoutIn } from './run-node'
 import { saveAppFile } from './save-file'
 import type { App, AppOptions } from './build-harness'
 import type { ChannelDiagnostic, DiagnosticChannel } from './diagnostic-channel'

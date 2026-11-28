@@ -29,7 +29,7 @@ import {
   recordParsedModules,
 } from './build-harness'
 import { openDiagnosticChannel } from './diagnostic-channel'
-import { settleTimeoutIn } from './outcome'
+import { settleTimeoutIn } from './run-node'
 import { createRsbuildDevServer, rsbuildLogger } from './rsbuild-dev-server'
 import type { PageRun } from './browser'
 import type { App, AppOptions, ParsedModules } from './build-harness'

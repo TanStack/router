@@ -15,7 +15,6 @@ import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 import { expect, onTestFinished, test, vi } from 'vitest'
 import { createServer } from 'vite'
 import { createApp } from '@tanstack/compiler-test-utils/build-harness'
-import { waitForOutcome } from '@tanstack/compiler-test-utils/outcome'
 import { tanstackRouterGenerator } from '../src/vite'
 import { head, rootRoute } from './build-harness'
 
@@ -117,21 +116,17 @@ export default async function () {
     // a run of the old generator, held in the virtual config
     await writeFile(file('armed'), '')
     server.watcher.emit('change', virtualConfig)
-    await waitForOutcome({
-      timeout: 10_000,
-      applied: () => existsSync(file('entered')),
-      describe: () => 'the old generator did not run the virtual config',
-    })
+    await expect
+      .poll(() => existsSync(file('entered')), {
+        timeout: 10_000,
+        message: 'the old generator ran the virtual config',
+      })
+      .toBe(true)
     // the config changes, and a file event runs the new generator
     await writeFile(file('tsr.config.json'), config('./src/new'))
     server.watcher.emit('change', file('tsr.config.json'))
     server.watcher.emit('change', file('src/new/fresh.tsx'))
-    await waitForOutcome({
-      timeout: 10_000,
-      applied: async () => (await tree()).includes('/fresh'),
-      describe: async () =>
-        `the new route tree was not written:\n${await tree()}`,
-    })
+    await expect.poll(tree, { timeout: 10_000 }).toContain('/fresh')
     // the old run ends (or fails): the tree stays the new one, and the old
     // generator publishes and reports nothing
     const publishedBefore = published.length
