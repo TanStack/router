@@ -12,7 +12,7 @@ package. What the suite is and how to read it: [oracle/README.md](oracle/README.
   internals, module ids, queries, generated names, printed code or chunk layout.
 - Client code runs in a real browser (`runClient`, `runInPage`, `openPage`); server code in Node, inside real requests
   through Start's server entry. No jsdom, no fake `window` or `import.meta.hot`.
-- No tests of the helpers' internals; this package's own tests are controls of the harness.
+- No tests of the helpers: the tests are of the product (the tests aren't the product).
 - Tests never write into the repository. Apps live in the run's temp dir (`./app-directory`); checked-in fixtures run
   on a copy (router-generator `copyFixture`).
 - Diagnostics are checked by severity, file and position only, never by wording, except a test whose subject is text the
@@ -27,7 +27,7 @@ package. What the suite is and how to read it: [oracle/README.md](oracle/README.
 - `./test`: Vitest's `test` with the shared fixtures (`browser`, `workerRoot`/`fileRoot`/`appRoot`, `context`,
   `page`, `pageErrors`, and the openers `build`, `devServer`, `rsbuildServer`, `pluginHost`, `rsbuildPluginHost`):
   what a test opens closes when it ends (pages first, then the openers newest first, then `appRoot`); a package
-  extends it once in `tests/test.ts`. Its controls: `tests/integration/test-fixtures.test.ts`.
+  extends it once in `tests/test.ts`.
 - `./plugin-host` (`createPluginHost`): the public Vite plugins on a real Vite dev server (server code through the
   environment's module runner, client code in the browser) and `vite build`.
 - `./rsbuild-plugin-host` (`createRsbuildPluginHost`): the same through Rsbuild's JavaScript API.
