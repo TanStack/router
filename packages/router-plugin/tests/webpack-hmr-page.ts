@@ -272,6 +272,12 @@ export const Route = createRootRoute({})
       return ''
     }
   }
+  /** A compile error is no pinned outcome: a plain Error (pins-setup.ts). */
+  const throwCompileErrors = () => {
+    if (compileErrors.length > 0) {
+      throw new Error(`the edit did not compile:\n${compileErrors.join('\n')}`)
+    }
+  }
   /** webpack-dev-middleware's own state: nothing compiles or is pending. */
   const valid = () => devServer.middleware!.context.state
   /** Writes `files`, then waits until webpack compiled them: a compile started after the write and nothing compiles or is pending. */
@@ -342,11 +348,7 @@ export const Route = createRootRoute({})
               throw error
             }
           })
-        if (compileErrors.length > 0) {
-          throw new Error(
-            `the edit did not compile:\n${compileErrors.join('\n')}`,
-          )
-        }
+        throwCompileErrors()
         // (the test's own `expect`: a concurrent test's polls are its own)
         const { expect: testExpect = expect } = at
         testExpect(await text(), 'the page after the edit').toContain(expected)
@@ -379,6 +381,8 @@ export const Route = createRootRoute({})
         },
         { timeout: Math.max(1, deadline - Date.now()), interval: 25 },
       )
+      // (a compile that ended meanwhile, too)
+      throwCompileErrors()
       return {
         reloaded: opened.loads() > start.loads,
         errors: opened.errors.slice(start.errors),
