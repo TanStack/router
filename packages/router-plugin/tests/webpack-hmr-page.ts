@@ -152,14 +152,8 @@ export const Route = createRootRoute({})
     },
   })
   const root = app.root
-  /**
-   * Compiles started and failed, whether one runs or is pending, and the
-   * last one's errors (webpack's own hooks: webpack-dev-middleware's state
-   * stays invalid after a failed compile).
-   */
+  /** Compiles started, and the last one's errors. */
   let started = 0
-  let failures = 0
-  let busy = false
   let compileErrors: Array<string> = []
   let server: WebpackDevServer | undefined
   let listening = false
@@ -230,25 +224,17 @@ export const Route = createRootRoute({})
       stats: 'none',
     })
 
-    compiler.hooks.invalid.tap('webpack-hmr-page', () => {
-      busy = true
-    })
     compiler.hooks.watchRun.tap('webpack-hmr-page', () => {
       started++
-      busy = true
     })
     compiler.hooks.done.tap('webpack-hmr-page', (stats) => {
-      busy = false
       compileErrors = stats.hasErrors()
         ? stats
             .toJson({ all: false, errors: true })
             .errors!.map((error) => error.message)
         : []
     })
-    // (also when a plugin's `watchRun` threw: no compile started then)
     compiler.hooks.failed.tap('webpack-hmr-page', (error) => {
-      busy = false
-      failures++
       compileErrors = [error.stack ?? error.message]
     })
 
@@ -274,15 +260,13 @@ export const Route = createRootRoute({})
     throw error
   }
   const opened = page
+  const devServer = server
 
   /** The page's requests in flight (hot-update fetches, a reload). */
   const requests = trackRequests(opened)
-  /** What `#app` shows now, without waiting for it (an edit may remove it). */
   const text = async () => {
     try {
-      return await opened.page.evaluate(
-        () => document.querySelector('#app')?.textContent ?? '',
-      )
+      return await opened.text('#app')
     } catch {
       // The page is reloading
       return ''
@@ -294,10 +278,11 @@ export const Route = createRootRoute({})
       throw new Error(`the edit did not compile:\n${compileErrors.join('\n')}`)
     }
   }
+  /** webpack-dev-middleware's own state: nothing compiles or is pending. */
+  const valid = () => devServer.middleware!.context.state
   /** Writes `files`, then waits until webpack compiled them: a compile started after the write and nothing compiles or is pending. */
   const write = async (files: Record<string, string>, deadline: number) => {
     const compiles = started
-    const failed = failures
     for (const [file, code] of Object.entries(files)) {
       await writeFile(path.join(root, file), code)
     }
@@ -305,10 +290,7 @@ export const Route = createRootRoute({})
     let quietChecks = 0
     await vi.waitFor(
       () => {
-        quietChecks =
-          (started > compiles || failures > failed) && !busy
-            ? quietChecks + 1
-            : 0
+        quietChecks = started > compiles && valid() ? quietChecks + 1 : 0
         if (quietChecks < 2) {
           throw new SettleTimeout(
             `webpack did not compile the edit of ${Object.keys(files).join(', ')}`,
@@ -348,7 +330,7 @@ export const Route = createRootRoute({})
         await vi
           .waitFor(
             async () => {
-              quiet = !busy && requests() === 0
+              quiet = valid() && requests() === 0
               if (
                 compileErrors.length > 0 ||
                 (quiet && (await text()).includes(expected))
@@ -374,10 +356,7 @@ export const Route = createRootRoute({})
         await vi.waitFor(
           async () => {
             const seen = await observed()
-            if (seen.compileErrors.length > 0) {
-              return
-            }
-            if (!seen.shows.includes(expected)) {
+            if (!seen.shows.includes(expected) || seen.compileErrors.length) {
               throw new SettleTimeout(
                 `the page after the edit does not show ${expected}: ${JSON.stringify(seen)}`,
               )
@@ -390,11 +369,8 @@ export const Route = createRootRoute({})
       let quietChecks = 0
       await vi.waitFor(
         async () => {
-          if (compileErrors.length > 0) {
-            return
-          }
           quietChecks =
-            !busy && requests() === 0 && (await text()).includes(expected)
+            valid() && requests() === 0 && (await text()).includes(expected)
               ? quietChecks + 1
               : 0
           if (quietChecks < 2) {
@@ -405,7 +381,7 @@ export const Route = createRootRoute({})
         },
         { timeout: Math.max(1, deadline - Date.now()), interval: 25 },
       )
-      // (a compile that ended meanwhile, too: it ends the waits above)
+      // (a compile that ended meanwhile, too)
       throwCompileErrors()
       return {
         reloaded: opened.loads() > start.loads,

@@ -436,14 +436,12 @@ export async function mount(component: any, props: Record<string, unknown>, el: 
     onRecoverableError: (error) => errors.push(error),
     ...(caught ? {} : { onCaughtError: (error: unknown) => errors.push(error) }),
   })
-  // (only while it renders, then the page's own setting: with it, React
-  // warns about updates outside \`act\`)
-  const actEnvironment = (globalThis as any).IS_REACT_ACT_ENVIRONMENT
+  // (only while it renders: React warns about updates outside \`act\` then)
   ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
   try {
     await act(() => root.render(createElement(component, props)))
   } finally {
-    ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = actEnvironment
+    ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = false
   }
   return { errors, unmount: () => root.unmount() }
 }
