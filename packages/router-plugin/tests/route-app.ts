@@ -419,23 +419,30 @@ function answerPosts(
 
 /**
  * The framework part of the page helper: `mount(target, el)` renders a
- * component or the router into `el` with the framework's client renderer
- * and throws what rendering threw; `element(component, props)`.
+ * component or the router into `el` with the framework's client renderer,
+ * and resolves once the framework flushed what rendering queued (React's
+ * \`act\`, Vue's \`nextTick\`; Solid applies it at once), with what
+ * rendering threw; `element(component, props)`.
  */
 const frameworkProbe: Record<TargetFramework, string> = {
-  react: `import { createElement } from 'react'
-import { flushSync } from 'react-dom'
+  react: `import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router'
 export { RouterProvider, createMemoryHistory, createRouter }
-export function mount(component: any, props: Record<string, unknown>, el: HTMLElement, caught: boolean) {
+export async function mount(component: any, props: Record<string, unknown>, el: HTMLElement, caught: boolean) {
   const errors: Array<unknown> = []
   const root = createRoot(el, {
     onUncaughtError: (error) => errors.push(error),
     onRecoverableError: (error) => errors.push(error),
     ...(caught ? {} : { onCaughtError: (error: unknown) => errors.push(error) }),
   })
-  flushSync(() => root.render(createElement(component, props)))
+  // (only while it renders: React warns about updates outside \`act\` then)
+  ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+  try {
+    await act(() => root.render(createElement(component, props)))
+  } finally {
+    ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = false
+  }
   return { errors, unmount: () => root.unmount() }
 }
 `,
@@ -443,7 +450,7 @@ export function mount(component: any, props: Record<string, unknown>, el: HTMLEl
 import { render } from 'solid-js/web'
 import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/solid-router'
 export { RouterProvider, createMemoryHistory, createRouter }
-export function mount(component: any, props: Record<string, unknown>, el: HTMLElement) {
+export async function mount(component: any, props: Record<string, unknown>, el: HTMLElement) {
   const errors: Array<unknown> = []
   let unmount = () => {}
   try {
@@ -454,10 +461,10 @@ export function mount(component: any, props: Record<string, unknown>, el: HTMLEl
   return { errors, unmount }
 }
 `,
-  vue: `import { createApp, h } from 'vue'
+  vue: `import { createApp, h, nextTick } from 'vue'
 import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/vue-router'
 export { RouterProvider, createMemoryHistory, createRouter }
-export function mount(component: any, props: Record<string, unknown>, el: HTMLElement) {
+export async function mount(component: any, props: Record<string, unknown>, el: HTMLElement) {
   const errors: Array<unknown> = []
   const app = createApp({ render: () => h(component, props) })
   app.config.errorHandler = (error) => {
@@ -469,6 +476,7 @@ export function mount(component: any, props: Record<string, unknown>, el: HTMLEl
   } catch (error) {
     errors.push(error)
   }
+  await nextTick()
   return { errors, unmount: () => app.unmount() }
 }
 `,
@@ -603,16 +611,12 @@ export async function load(route: any, option: string) {
   return value
 }
 
-/**
- * Renders a component with the framework's client renderer: its HTML. Each
- * renderer commits before \`mount\` returns (React's \`flushSync\`, Solid's
- * \`render\`, Vue's \`mount\`).
- */
+/** Renders a component with the framework's client renderer: its HTML. */
 export async function renderComponent(component: any, props: Record<string, unknown> = {}) {
   assertNoFailedRequests()
   const el = document.createElement('div')
   document.body.append(el)
-  const { errors, unmount } = mount(component, props, el, false)
+  const { errors, unmount } = await mount(component, props, el, false)
   if (errors.length > 0) throw errors[0]
   const html = el.innerHTML
   unmount()
@@ -641,7 +645,7 @@ export async function renderRoute(at: string, routerOptions: Record<string, unkn
   const el = document.createElement('div')
   document.body.append(el)
   const rendered = new Promise((resolve) => router.subscribe('onRendered', resolve))
-  const { errors } = mount(RouterProvider, { router }, el, true)
+  const { errors } = await mount(RouterProvider, { router }, el, true)
   if (errors.length > 0) throw errors[0]
   await rendered
   return { html: el.innerHTML, router }
