@@ -28,7 +28,7 @@ import { routeCallSpansOf } from './route-id'
 const routerPackages = /^@tanstack\/(?:react|solid|vue)-router$/
 
 /**
- * The route constructors the generator may add, switch or drop (R144: a
+ * The route constructors the generator may add, switch or drop (a
  * root constructor in a route file and a file route constructor in the root
  * route file are switched to the one of the file's kind).
  */

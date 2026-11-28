@@ -271,7 +271,6 @@ describe('generator fixtures', async () => {
 
 // Windows checkouts with `autocrlf` give route files CRLF line endings: the
 // routes are the same as with LF sources, and a second run changes nothing.
-// Source: review of #8504.
 describe('route files with CRLF line endings', () => {
   const routeFiles = {
     'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'

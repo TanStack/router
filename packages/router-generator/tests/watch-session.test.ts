@@ -442,7 +442,6 @@ test.runIf(process.platform === 'linux' && process.getuid?.() !== 0)(
 // which a closed watcher never emits.
 // Impact: a host that closes the session early (a dev server stopped while
 // it starts, a config change) never sees its `watch()` end.
-// Source: external review of #8817 (design-routeset-v5.md §2.4).
 test('a session closed before its watcher is ready ends its watch() without a run, and watches again on the next', async ({
   createApp,
   routesOf,
@@ -492,8 +491,6 @@ test('a session closed before its watcher is ready ends its watch() without a ru
 // created route was not listed until the host watched again.
 // The host's getter may be a method of its own (`generator()` reading
 // `this`): the session calls it on the options object.
-// Source: whole-PR review R2-30, VERIFY-router V-66; review of the generation
-// record (Astra 3: the method form lost `this`).
 test('after the host replaces the generator, the watcher hands each event to the current one', async ({
   createApp,
 }) => {
@@ -532,7 +529,6 @@ test('after the host replaces the generator, the watcher hands each event to the
 // The session handed a replacement generator's registry over with the error
 // of the generator it replaced: the planners then failed every route module
 // with that error until the new generator's first run.
-// Source: whole-PR review R2-05 (Fable R2 #5, Astra R2 #13).
 test('a generator that replaces a failed one is handed over without its failure', async ({
   createApp,
 }) => {

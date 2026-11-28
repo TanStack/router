@@ -13,7 +13,6 @@
  * expires a virtual module (`expireVirtual`). The read in flight held the
  * text from before the edit and, since it held a marker literal, `marker`
  * went on to build the target facts.
- * Source: Fable's re-check of the marker's read (`stale.mjs`).
  */
 import { describe, expect, it } from 'vitest'
 import { RawFactsCache } from '../src/compiler'

@@ -1,5 +1,5 @@
 /**
- * The server-code check (R132): server-only text a planner's recorder
+ * The server-code check: server-only text a planner's recorder
  * (`Planner.serverCode`) finds never reaches an output of a client compile,
  * the derived ones included. A hit fails the compile: it throws in our test
  * runs (self-checks on) and is an error for the module in users' runs.
@@ -202,7 +202,6 @@ describe('the server-code check', () => {
     }
   })
 
-  // Source: R132 (an error in users' builds, where self-checks are off).
   it("fails the module in users' runs, naming the file (absolute: the host has no root), the place and the output", async () => {
     vi.stubEnv('TSR_COMPILER_VERIFY', undefined)
     vi.resetModules()

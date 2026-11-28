@@ -1,6 +1,5 @@
 /** Fixture-owned files, recorded before generation; generated support is free. */
 import { existsSync, realpathSync } from 'node:fs'
-import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
 import type { EnvironmentModuleGraph } from 'vite'
 
@@ -37,28 +36,6 @@ export function recordInputs(
   }
   app.target = target ?? app.target
   apps.set(absolute, app)
-}
-
-export async function recordDirectoryInputs(root: string, excluded: string) {
-  const files: Record<string, string> = {}
-  async function visit(dir: string) {
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
-      const file = path.join(dir, entry.name)
-      if (entry.isDirectory()) {
-        if (entry.name !== 'node_modules' && !entry.name.startsWith('.')) {
-          await visit(file)
-        }
-      } else if (
-        file !== excluded &&
-        /\.(?:[cm]?[jt]sx?|vue)$/.test(file) &&
-        !file.endsWith('.test-d.ts')
-      ) {
-        files[path.relative(root, file)] = await readFile(file, 'utf8')
-      }
-    }
-  }
-  await visit(root)
-  recordInputs(root, files)
 }
 
 export function inputsOf(file: string) {

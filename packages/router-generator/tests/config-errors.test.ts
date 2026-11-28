@@ -5,8 +5,6 @@
  * nothing printed before it, and an invalid option is named with its
  * problem (the router plugin's own formatting, SPEC P14), not a raw schema
  * error.
- * Source: diagnostics spike (2026-11-24), inventory flag 16, agreed change
- * A4 (G14, G17, G27).
  */
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -54,8 +52,6 @@ describe('generator configuration errors', () => {
     expect(error!.message).toContain('tsr.config.json')
   })
 
-  // Source: the reviews of the implementation (Astra 5: a directory read
-  // as "not valid JSON: EISDIR"; Gemini P3-1: `[]` spread as options).
   test('a tsr.config.json that cannot be read fails with its read error', async ({
     createApp,
   }) => {

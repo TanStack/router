@@ -6,17 +6,13 @@
  * and real Vue: each option, once the router loaded the route, renders the
  * single-file component (compiled by the Vue plugin of a real Vite server).
  */
-import { afterEach, describe, expect, vi } from 'vitest'
+import { describe, expect } from 'vitest'
 import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { fileRoute, generate, read, rootRoute } from './app'
 import { routeIdOf } from './route-id'
 import { test } from './test'
 import type { Fixtures } from './test'
-
-afterEach(() => {
-  vi.restoreAllMocks()
-})
 
 /** A Vue single-file component rendering `text`. */
 const sfc = (text: string) => `<script setup lang="ts">
@@ -198,34 +194,60 @@ describe('Vue piece files', () => {
     })
   })
 
-  // A `.lazy` route file is a piece of its route too, and may come first (a
-  // scan for the pieces the route tree needs `lazyRouteComponent` for that
-  // stopped at the first route with any piece made the tree call it without
-  // importing it).
-  test('a route with a lazy route file next to a route with a component piece both get their lazy parts', async ({
-    createApp,
-    withRouteTree,
-  }) => {
-    const root = await createApp({
-      'src/routes/__root.ts': rootRoute('vue'),
-      'src/routes/about.ts': fileRoute('/about', '{}', 'vue'),
-      'src/routes/about.lazy.ts': `import { h } from 'vue'
+  test.for<{
+    name: string
+    files: Record<string, string>
+    pieces: Record<string, Record<string, string>>
+  }>([
+    // A `.lazy` route file is a piece of its route too, and may come first (a
+    // scan for the pieces the route tree needs `lazyRouteComponent` for that
+    // stopped at the first route with any piece made the tree call it without
+    // importing it).
+    {
+      name: 'a route with a lazy route file next to a route with a component piece both get their lazy parts',
+      files: {
+        'src/routes/about.ts': fileRoute('/about', '{}', 'vue'),
+        'src/routes/about.lazy.ts': `import { h } from 'vue'
 import { createLazyFileRoute } from '@tanstack/vue-router'
 
 export const Route = createLazyFileRoute('/about')({
   component: () => h('p', 'about lazy'),
 })
 `,
-      'src/routes/posts.ts': fileRoute('/posts', '{}', 'vue'),
-      'src/routes/posts.component.vue': sfc('posts'),
+        'src/routes/posts.ts': fileRoute('/posts', '{}', 'vue'),
+        'src/routes/posts.component.vue': sfc('posts'),
+      },
+      pieces: {
+        __root__: {},
+        '/about': { component: 'about lazy' },
+        '/posts': { component: 'posts' },
+      },
+    },
+    // Bug: when only the root route has piece files, the route tree calls
+    // `lazyRouteComponent` without importing it, and fails to load with
+    // "ReferenceError: lazyRouteComponent is not defined".
+    // Source: src/generator.ts:652-680 (the runtime import is added for the
+    // pieces of non-root routes only).
+    // Impact: a Vue app whose only piece file is, e.g., `__root.component.vue`
+    // fails to start.
+    {
+      name: 'pieces of the root route only are lazy components of their default export',
+      files: {
+        'src/routes/__root.component.vue': sfc('root'),
+        'src/routes/index.ts': fileRoute('/', '{}', 'vue'),
+      },
+      pieces: { __root__: { component: 'root' }, '/': {} },
+    },
+  ])('$name', async ({ files, pieces }, { createApp, withRouteTree }) => {
+    const root = await createApp({
+      'src/routes/__root.ts': rootRoute('vue'),
+      ...files,
     })
     const { generatedRouteTree } = await generate(root, { target: 'vue' })
 
-    expect((await treeOf(withRouteTree, generatedRouteTree)).pieces).toEqual({
-      __root__: {},
-      '/about': { component: 'about lazy' },
-      '/posts': { component: 'posts' },
-    })
+    expect((await treeOf(withRouteTree, generatedRouteTree)).pieces).toEqual(
+      pieces,
+    )
   })
 
   // Bug: the route file of a directory route is `route.ts` (the default
@@ -238,7 +260,6 @@ export const Route = createLazyFileRoute('/about')({
   // Impact: in a Vue app with directory routes, the layout's component
   // piece is a page at `/posts/route` instead of the `/posts` layout's
   // component.
-  // Source: mutation testing.
   test('a component piece of a directory route (route.component.vue) is the component of the route', async ({
     createApp,
     withRouteTree,
@@ -272,7 +293,6 @@ export const Route = createLazyFileRoute('/about')({
   // loads (low: the documented Vue piece is `.component.vue`). A
   // `.lazy.vue` file is the lazily loaded component of its route (SPEC
   // J1.17).
-  // Source: mutation testing.
   test('a .lazy.vue route file is the lazily loaded component of the route', async ({
     createApp,
     withRouteTree,
@@ -330,30 +350,6 @@ export default createLazyFileRoute('/about')({
       expect(pages['/about']).toBe('about')
     },
   )
-
-  // Bug: when only the root route has piece files, the route tree calls
-  // `lazyRouteComponent` without importing it, and fails to load with
-  // "ReferenceError: lazyRouteComponent is not defined".
-  // Source: src/generator.ts:652-680 (the runtime import is added for the
-  // pieces of non-root routes only).
-  // Impact: a Vue app whose only piece file is, e.g., `__root.component.vue`
-  // fails to start.
-  test('pieces of the root route only are lazy components of their default export', async ({
-    createApp,
-    withRouteTree,
-  }) => {
-    const root = await createApp({
-      'src/routes/__root.ts': rootRoute('vue'),
-      'src/routes/__root.component.vue': sfc('root'),
-      'src/routes/index.ts': fileRoute('/', '{}', 'vue'),
-    })
-    const { generatedRouteTree } = await generate(root, { target: 'vue' })
-
-    expect((await treeOf(withRouteTree, generatedRouteTree)).pieces).toEqual({
-      __root__: { component: 'root' },
-      '/': {},
-    })
-  })
 })
 
 describe('empty files', () => {
@@ -393,7 +389,6 @@ describe('empty files', () => {
   // files; the other Vue pieces are left empty, the rows above).
   // Impact: creating an empty `about.lazy.vue` in a Vue app turns it into a
   // file that fails to compile (low).
-  // Source: mutation testing.
   test('an empty .lazy.vue route file is not filled with TypeScript route code', async ({
     createApp,
     evaluateModule,

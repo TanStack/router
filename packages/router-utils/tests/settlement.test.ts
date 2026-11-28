@@ -1,15 +1,15 @@
 /**
  * Kept as the sole coverage of the request lifetime no public input reaches
- * deterministically (settlement design, step 1): what a request settles on
+ * deterministically: what a request settles on
  * (`settleModule`) and whether it is still current while its host acts on it,
  * across the overlaps the key's generation orders. A request's `use` waits
  * on a gate while newer requests and events land, then reads `current()`.
  * Hosts write shared state only for a current answer: an older untouched
- * answer that is no longer current clears nothing (C6-02a), an older answer
+ * answer that is no longer current clears nothing, an older answer
  * of the text the file has again (A, B, A), of a file removed and created
  * again with the same bytes, or judged before a dependency-only change is no
  * longer current, and sibling outputs of one text all are. A derived id of an
- * untouched module settles as the empty module (C6-19).
+ * untouched module settles as the empty module.
  */
 import { describe, expect, it } from 'vitest'
 import { invalidate } from '../src/compiler'
@@ -101,11 +101,10 @@ describe('a settlement while its request is open', () => {
     expect(await older.close()).toBe(true)
   })
 
-  // C6-02a: the older request's text names nothing the planners take
-  // (untouched); a request of the file's newer text arrives while the older
-  // answer's host acts on it. Source: whole-PR review C6-02 (a) (Astra's
-  // session probe, `order.mjs`).
-  it('C6-02a: an older untouched answer is not current once a newer text is requested', async () => {
+  // The older request's text names nothing the planners take (untouched); a
+  // request of the file's newer text arrives while the older answer's host
+  // acts on it.
+  it('an older untouched answer is not current once a newer text is requested', async () => {
     const host = memoryHost({
       '/app/a.ts': PLAIN,
       '/app/b.ts': 'export const make = 1\n',
@@ -117,7 +116,6 @@ describe('a settlement while its request is open', () => {
   })
 
   // A, B, A: the older answer's text is the file's text again.
-  // Source: Astra's review of the settlement design, change 2.
   it('an older answer of the text the file has again (A, B, A) is not current', async () => {
     const host = memoryHost({
       '/app/a.ts': A,
@@ -131,30 +129,39 @@ describe('a settlement while its request is open', () => {
     expect(await older.close()).toBe(false)
   })
 
-  it('an older answer of a file removed and created again with the same bytes is not current', async () => {
+  it.for([
+    {
+      name: 'of a file removed and created again with the same bytes',
+      events: async (host: MemoryHost) => {
+        delete host.files['/app/a.ts']
+        await invalidate(
+          host.caches,
+          { path: '/app/a.ts', kind: 'unlink' },
+          host,
+        )
+        host.write('/app/a.ts', A)
+        await invalidate(host.caches, { path: '/app/a.ts', kind: 'add' }, host)
+      },
+    },
+    {
+      name: 'judged before a dependency-only change',
+      events: async (host: MemoryHost) => {
+        host.write('/app/b.ts', 'export function make() {}\n')
+        await invalidate(
+          host.caches,
+          { path: '/app/b.ts', kind: 'change' },
+          host,
+        )
+      },
+    },
+  ])('an older answer $name is not current', async ({ events }) => {
     const host = memoryHost({
       '/app/a.ts': A,
       '/app/b.ts': 'export const make = 1\n',
     })
     const older = held(host, '/app/a.ts')
     await older.settled
-    delete host.files['/app/a.ts']
-    await invalidate(host.caches, { path: '/app/a.ts', kind: 'unlink' }, host)
-    host.write('/app/a.ts', A)
-    await invalidate(host.caches, { path: '/app/a.ts', kind: 'add' }, host)
-    expect(await currentNow(host, '/app/a.ts')).toBe(true)
-    expect(await older.close()).toBe(false)
-  })
-
-  it('an older answer judged before a dependency-only change is not current', async () => {
-    const host = memoryHost({
-      '/app/a.ts': A,
-      '/app/b.ts': 'export const make = 1\n',
-    })
-    const older = held(host, '/app/a.ts')
-    await older.settled
-    host.write('/app/b.ts', 'export function make() {}\n')
-    await invalidate(host.caches, { path: '/app/b.ts', kind: 'change' }, host)
+    await events(host)
     expect(await currentNow(host, '/app/a.ts')).toBe(true)
     expect(await older.close()).toBe(false)
   })
@@ -163,8 +170,7 @@ describe('a settlement while its request is open', () => {
 describe('a settlement while its request is open: the generation it was taken at', () => {
   // The older request's compile waits on a resolution while a request of
   // another text arrives and is answered: the older answer is of a text that
-  // is no longer the latest (the old `superseded` case).
-  // Source: Fable's review of settlement step 1, P4.
+  // is no longer the latest.
   it('an answer of a text a newer request arrived for while it compiled is not current', async () => {
     const { host, holding, release } = holdingB({
       '/app/a.ts': A,
@@ -182,8 +188,6 @@ describe('a settlement while its request is open: the generation it was taken at
   // check that its text differs from the published plan's) while a request
   // of another text arrives and is answered; the derived request then settles
   // untouched: of a text that is no longer the latest.
-  // Source: Fable's review of settlement step 1, P4 (a wait before the
-  // answer is taken).
   it('an answer taken after a newer text arrived during its wait is not current', async () => {
     const host = memoryHost({
       '/app/a.ts': A,
@@ -215,7 +219,6 @@ describe('a settlement while its request is open: the generation it was taken at
 
   // A dependency's save changes no fact the open request read (a comment):
   // its plan stays published, nothing is stale, no newer answer is coming.
-  // Source: Fable's review of settlement step 1, P1.
   it('an answer stays current across a comment-only save of a dependency', async () => {
     const host = memoryHost({
       '/app/a.ts': A,
@@ -232,7 +235,6 @@ describe('a settlement while its request is open: the generation it was taken at
   // Two requests share one compile; the first's host, acting on the answer,
   // applies a change that evicts the plan (a route-registry change). The second request's answer is
   // the same pre-eviction answer: not current.
-  // Source: Astra's review of settlement step 1, finding 1.
   it('a request sharing a compile whose plan an earlier sharer saw evicted is not current', async () => {
     const { host, holding, release } = holdingB({
       '/app/a.ts': A,
@@ -270,7 +272,7 @@ describe('outputs of one text', () => {
 
   // Two outputs of one file in one environment, both requested and open at
   // once (the chunk requested while the env module's host acts on its
-  // answer): both are current. Source: the settlement design, §2.
+  // answer): both are current.
   it('sibling outputs of one text are all current', async () => {
     const host = memoryHost({ [ROUTE]: route })
     const split = [toySplitPlanner()]
@@ -298,7 +300,6 @@ describe('outputs of one text', () => {
   // A sibling request arrives while the first one's host still acts on its
   // answer: of a published plan (the sibling is a plan hit), of an untouched
   // text, of a text that does not parse. Both are current.
-  // Source: Fable's review of settlement step 1, P2.
   it.for([
     ['a published plan (a plan hit)', A],
     ['an untouched text', PLAIN],
@@ -314,8 +315,8 @@ describe('outputs of one text', () => {
     expect(await first.close()).toBe(true)
   })
 
-  // C6-19: a derived id of a module the planners leave untouched is the
-  // empty module, not the module's text.
+  // A derived id of a module the planners leave untouched is the empty
+  // module, not the module's text.
   it('a derived id of an untouched module settles as the empty module', async () => {
     const host = memoryHost({ '/app/plain.ts': PLAIN })
     const out = await host.settle(
@@ -327,15 +328,13 @@ describe('outputs of one text', () => {
   })
 })
 
-// The same-text rule of the settlement design (§2 rev 3, §8.2), not built
-// (KNOWN-BUGS, accepted limits): a request whose every attempt was
+// Known limit (KNOWN-BUGS): a request whose every attempt was
 // overtaken (a dependency saved during each) answers unpublished, and its
 // host still acts on it while the stale-set rebuild of the same text
 // publishes with the current facts: both read current, facts differing.
 // Accepted: moving the generation at publication would also end an
 // unpublished env-module answer whose split sibling publishes first, which
 // writes no server functions (worse).
-// Source: Fable's and Gemini's reviews of settlement step 1, question 3.
 describe('an answer every attempt of which was overtaken', () => {
   it.fails(
     'is not current once the rebuild of its text publishes',

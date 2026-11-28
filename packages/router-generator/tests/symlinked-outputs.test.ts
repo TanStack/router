@@ -4,9 +4,9 @@
  * file it names (shared with other consumers) is what gets the new content
  * (SPEC J1.6). A file two route files of the tree link to can't hold both
  * routes: a link whose route its target doesn't hold becomes a file of its
- * own, as on `main`, and the router loads both routes (Astra overall #5).
+ * own, as on `main`, and the router loads both routes.
  * The route tree gets a file of its own, as on `main`: its imports are
- * relative to where it is configured (Astra round 3, B1). `onWrite` is told
+ * relative to where it is configured. `onWrite` is told
  * of each file replaced, and a run settles after all its writes.
  */
 import {

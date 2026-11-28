@@ -9,7 +9,6 @@ import type { Node } from 'yuku'
 // oracle's public inputs cannot write. Each row is a contract the renderer
 // owns for any planner (statement separation, an expression boundary's
 // shape, rule L), checked as text and re-parsed.
-// Source: whole-PR review C5-gemini-r2 (V-21, V-24, V-26).
 
 /** A planner running `plan` on every module. */
 const planner = (plan: (ctx: PlanContext) => void): Planner => ({
@@ -133,7 +132,6 @@ describe('statement separation', () => {
 describe('directive prologue', () => {
   // A string statement following a removed statement joins its function's
   // prologue unless something precedes it: a generated comment is no token.
-  // Source: emit prototype review (Gemini, `lastTokenBefore`)
   it('keeps a string statement after a removed one and a generated comment an expression', async () => {
     const source =
       "export function f(...a: Array<unknown>) {\n  wrap()\n  'use strict'\n  return a.length\n}\n"

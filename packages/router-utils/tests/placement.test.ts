@@ -59,8 +59,7 @@ describe('a declaration only a chunk reads moves with its initialiser', () => {
 
 // What a function a declaration or an option value holds, passes to a call
 // or calls at load does decides nothing: placement reads names, references
-// and assignments. Source: review of 2026-11-10, F1 (F1-1,
-// F1-2, F1-3a, F1-5a, Q2).
+// and assignments.
 describe('functions held, passed or called at load', () => {
   const lib = { '/app/lib.ts': 'export const f = (x: unknown) => x\n' }
   /** The env module's compile of `/app/route.tsx` (a client build). */

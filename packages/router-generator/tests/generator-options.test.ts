@@ -15,7 +15,7 @@ import {
 } from 'node:fs/promises'
 import path from 'node:path'
 import { parseSync } from 'vite'
-import { afterEach, describe, expect, vi } from 'vitest'
+import { describe, expect } from 'vitest'
 import {
   expectDiagnostic,
   findDiagnostics,
@@ -38,11 +38,6 @@ import { codeStyle, routeCallOf, routeIdOf } from './route-id'
 import { test } from './test'
 import type { Fixtures } from './test'
 import type { Config } from '../src'
-
-afterEach(() => {
-  vi.restoreAllMocks()
-  vi.unstubAllEnvs()
-})
 
 describe('route files whose id the generator fixes', () => {
   const postsRoute = (
@@ -367,34 +362,33 @@ describe('route tree options', () => {
   })
 
   /**
-   * Asserts the imports of the app's route files `files` in a route tree,
-   * static and dynamic (or `kinds` only): each file is imported, and each
-   * import passes `check`; imports of other modules (packages, generated
-   * support modules) are left out, the options are about the route files.
-   * And, in the same load, the tree's routes are `app()`'s.
+   * Asserts the imports of the app's route files in a route tree, static and
+   * dynamic: each file is imported, and each import passes `check`; imports
+   * of other modules (packages, generated support modules) are left out, the
+   * options are about the route files. And, in the same load, the tree's
+   * routes are `app()`'s.
    */
   async function expectRouteFileImports(
     withRouteTree: Fixtures['withRouteTree'],
     root: string,
     treeFile: string,
-    files: Array<string>,
     check: (edge: { specifier: string; importer: string }) => void,
-    kinds: Array<'static' | 'dynamic'> = ['static', 'dynamic'],
   ) {
     await withRouteTree(treeFile, async (tree) => {
       expect(tree.routeFiles()).toEqual(appRoutes())
-      const initial = [...tree.imports]
-      if (kinds.includes('dynamic')) {
-        for (const route of Object.values(tree.router.routesById)) {
-          await tree.router.loadRouteChunk(route)
-        }
+      for (const route of Object.values(tree.router.routesById)) {
+        await tree.router.loadRouteChunk(route)
       }
       const withoutExtension = (file: string) => file.replace(/\.[^./]+$/, '')
       const imports: Record<
         string,
         Array<{ specifier: string; importer: string }>
-      > = Object.fromEntries(files.map((file) => [withoutExtension(file), []]))
-      for (const edge of kinds.includes('dynamic') ? tree.imports : initial) {
+      > = Object.fromEntries(
+        Object.keys(app())
+          .filter((file) => file.startsWith('src/routes/'))
+          .map((file) => [withoutExtension(file), []]),
+      )
+      for (const edge of tree.imports) {
         const file = withoutExtension(
           path.relative(root, edge.file).replaceAll(path.sep, '/'),
         )
@@ -406,10 +400,6 @@ describe('route tree options', () => {
       }
     })
   }
-
-  /** The route files of `app()`. */
-  const appFiles = (ext = 'tsx') =>
-    Object.keys(app(ext)).filter((file) => file.startsWith('src/routes/'))
 
   test.for([
     { config: {}, quote: "'", semicolons: false },
@@ -454,7 +444,6 @@ describe('route tree options', () => {
       withRouteTree,
       root,
       generatedRouteTree,
-      appFiles(),
       ({ specifier, importer }) => {
         expect(specifier).toMatch(/\.tsx$/)
         expect(
@@ -477,7 +466,6 @@ describe('route tree options', () => {
         withRouteTree,
         root,
         generatedRouteTree,
-        appFiles(),
         ({ specifier }) => {
           expect(specifier).toMatch(/[^.]\.js$/)
         },
@@ -507,38 +495,8 @@ describe('route tree options', () => {
     expect(await routesOf(generatedRouteTree)).toEqual(appRoutes('jsx'))
   })
 
-  test('importRoutesUsingAbsolutePaths imports the route files by absolute paths', async ({
-    createApp,
-    withRouteTree,
-  }) => {
-    const root = await createApp(app())
-    const { generatedRouteTree } = await generate(root, {
-      importRoutesUsingAbsolutePaths: true,
-    })
-
-    // (the static imports of the route files; the lazy file: below)
-    await expectRouteFileImports(
-      withRouteTree,
-      root,
-      generatedRouteTree,
-      appFiles().filter((file) => !file.includes('.lazy.')),
-      ({ specifier }) => {
-        expect(path.isAbsolute(specifier), specifier).toBe(true)
-      },
-      ['static'],
-    )
-  })
-
-  // Bug: with importRoutesUsingAbsolutePaths, the route tree still imports
-  // lazy route files (and lazy components) by paths relative to itself;
-  // only the eager route file imports are absolute.
-  // Source: src/generator.ts (the `.lazy(() => import('./…'))` and
-  // `lazyRouteComponent(() => import('./…'))` templates ignore the option;
-  // src/utils.ts `getImportForRouteNode` honours it for static imports).
-  // Impact: the option holds for eager routes only; whatever needs the
-  // tree's route imports to be absolute (a tree evaluated from another
-  // location than the one it was generated for) still gets relative imports
-  // for every lazy route.
+  // The static imports of the route files and the dynamic ones of the lazy
+  // route file (main imported lazy route files by relative paths).
   test('importRoutesUsingAbsolutePaths imports the lazy route files by absolute paths too', async ({
     createApp,
     withRouteTree,
@@ -548,12 +506,10 @@ describe('route tree options', () => {
       importRoutesUsingAbsolutePaths: true,
     })
 
-    // (static imports of the route files and dynamic ones of the lazy file)
     await expectRouteFileImports(
       withRouteTree,
       root,
       generatedRouteTree,
-      appFiles(),
       ({ specifier }) => {
         expect(path.isAbsolute(specifier), specifier).toBe(true)
       },
@@ -717,49 +673,35 @@ describe('custom scaffolding', () => {
 })
 
 describe('token options', () => {
-  test('a RegExp indexToken with the default routeToken generates index and layout routes', async ({
-    createApp,
-    routesOf,
-  }) => {
-    const root = await createApp({
-      'src/routes/__root.tsx': rootRoute(),
-      'src/routes/posts/route.tsx': fileRoute('/posts'),
-      'src/routes/posts/page.tsx': fileRoute('/posts/'),
-    })
-    const { generatedRouteTree } = await generate(root, {
-      indexToken: /^page$/,
-    })
-
-    expect(await routesOf(generatedRouteTree)).toEqual({
-      __root__: 'routes/__root.tsx',
-      '/posts': 'routes/posts/route.tsx',
-      '/posts/': 'routes/posts/page.tsx',
-    })
-  })
-})
-
-describe('custom tokens matching longer names', () => {
   // The routeToken regex of the docs (file-based-routing.md: "filenames like
   // `dashboard.main-layout.tsx` ... would all be recognized as layout
   // routes") matches the whole name of a layout file (a generator that read
   // every name as bracket-wrapped missed it).
-  test('a routeToken regex matching whole names makes such a file the layout route of its directory', async ({
-    createApp,
-    routesOf,
-  }) => {
+  test.for([
+    {
+      name: 'a RegExp indexToken with the default routeToken generates index and layout routes',
+      config: { indexToken: /^page$/ },
+      layout: 'route.tsx',
+      index: 'page.tsx',
+    },
+    {
+      name: 'a routeToken regex matching whole names makes such a file the layout route of its directory',
+      config: { routeToken: /[a-z]+-layout/ },
+      layout: 'main-layout.tsx',
+      index: 'index.tsx',
+    },
+  ])('$name', async ({ config, layout, index }, { createApp, routesOf }) => {
     const root = await createApp({
       'src/routes/__root.tsx': rootRoute(),
-      'src/routes/posts/main-layout.tsx': fileRoute('/posts'),
-      'src/routes/posts/index.tsx': fileRoute('/posts/'),
+      [`src/routes/posts/${layout}`]: fileRoute('/posts'),
+      [`src/routes/posts/${index}`]: fileRoute('/posts/'),
     })
-    const { generatedRouteTree } = await generate(root, {
-      routeToken: /[a-z]+-layout/,
-    })
+    const { generatedRouteTree } = await generate(root, config)
 
     expect(await routesOf(generatedRouteTree)).toEqual({
       __root__: 'routes/__root.tsx',
-      '/posts': 'routes/posts/main-layout.tsx',
-      '/posts/': 'routes/posts/index.tsx',
+      '/posts': `routes/posts/${layout}`,
+      '/posts/': `routes/posts/${index}`,
     })
   })
 

@@ -33,7 +33,6 @@ describe('the registry', () => {
   // the replaced route (`/a`), as it was computed before that write: the
   // router plugin compiled `/b`'s module with `/a`'s HMR id, and an edit of
   // `/b`'s loader reached the page only after a reload.
-  // Source: VERIFY-router V-64a (R2-01), a regression vs main.
   test('a route file replaced by a link to the file of another route lists that file under the other route', async ({
     createApp,
   }) => {
@@ -69,7 +68,6 @@ describe('the registry', () => {
   // object again is the same registry (the router plugin's context skips its
   // listeners for it). A run that scanned the routes again replaced it with
   // an equal one.
-  // Source: whole-PR review R2-02.
   test('a run that changes no entry keeps the same registry, and one that adds a route replaces it', async ({
     createApp,
   }) => {
@@ -104,10 +102,9 @@ describe('the registry', () => {
     )
   })
 
-  // V-64a under a linked routes directory: the replaced file, made a file of
+  // The same under a linked routes directory: the replaced file, made a file of
   // its own, still has a real path (the directory's link resolves), which is
   // the module id a bundler gives it. The registry dropped it.
-  // Source: review of the generation record (Astra 1).
   test('a route file made a file of its own under a linked routes directory keeps its real path', async ({
     createApp,
   }) => {
@@ -144,7 +141,6 @@ describe('the registry', () => {
   // told of is done: the registry and the digests follow the file on disk.
   // The run published the facts from before the write (the shared file
   // under `/a`, the old digest of `a.tsx`).
-  // Source: review of the generation record (Astra 2).
   test('a write an onWrite observer throws on is published as written', async ({
     createApp,
   }) => {
@@ -188,7 +184,6 @@ describe('the registry', () => {
   // A generator retired during its run (the host replaced it) publishes
   // nothing more: it installed the model of that run beside the tree it
   // did not write.
-  // Source: review of the generation record (Gemini).
   test('a generator retired during its run publishes nothing from it', async ({
     createApp,
   }) => {
@@ -265,8 +260,8 @@ describe('a batch that fails', () => {
     }
   }
 
-  // Source: VERIFY-router V-64b (R2-01): the registry kept `routerConstructor:
-  // true` for a file whose `Route` was gone.
+  // The registry kept `routerConstructor: true` for a file whose `Route` was
+  // gone.
   test('a route file that lost its Route is no route constructor in the registry', async ({
     createApp,
   }) => {
@@ -286,11 +281,10 @@ describe('a batch that fails', () => {
     })
   })
 
-  // V-64a while batches fail: `a.tsx` replaced by a link to the file `b.tsx`
+  // While batches fail: `a.tsx` replaced by a link to the file `b.tsx`
   // links to. Its upkeep (a file of its own) waits for a batch that
   // succeeds, so the shared file is still `/b`'s, as its text says; the
   // registry gave it to `/a`, the first link.
-  // Source: review of the generation record (Fable F1), head only.
   test('a route file replaced by a link to the file of another route leaves that file to the other route', async ({
     createApp,
   }) => {
@@ -335,7 +329,6 @@ describe('a batch that fails', () => {
   // A route file linked out of the routes directory, pointed at another
   // file while batches fail: the registry listed both files, and the digest
   // of the new one was unknown though the generator had read it.
-  // Source: whole-PR review R2-01 (Astra R2 #8, FP-A4).
   test('a link pointed at another file lists the new file only, with its digest', async ({
     createApp,
   }) => {
@@ -381,7 +374,6 @@ describe('onRouteTreeChanged', () => {
   // a route's options, plugins were told before the run wrote the file's
   // upkeep (its route id fixed) and before the registry followed the file
   // (its `Route` now the app's own factory).
-  // Source: whole-PR review R2-01 (Fable R2 #1, Astra R2 #9, FP-A5).
   test("a plugin reads the registry and the route files of the generation it's told of", async ({
     createApp,
   }) => {

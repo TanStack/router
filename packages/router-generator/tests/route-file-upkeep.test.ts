@@ -12,7 +12,7 @@
  * (SPEC J1.2).
  */
 import path from 'node:path'
-import { afterEach, describe, expect, vi } from 'vitest'
+import { describe, expect } from 'vitest'
 import {
   diagnosticPosition,
   diagnosticsOf,
@@ -29,10 +29,6 @@ import { routeCallOf } from './route-id'
 import { test as base } from './test'
 import type { Fixtures } from './test'
 import type { Config } from '../src'
-
-afterEach(() => {
-  vi.restoreAllMocks()
-})
 
 const routerPackage = '@tanstack/react-router'
 const router = `'${routerPackage}'`
@@ -182,6 +178,26 @@ const test = base.extend<{
     use(routeFileCheck({ evaluateModule })),
 })
 
+/** A row whose `source` in `new.tsx` is kept up: the id `/new`, `createFileRoute`. */
+const keptUp = async (
+  { source }: { source: string },
+  {
+    expectRouteFile,
+    upkeep,
+  }: { expectRouteFile: ReturnType<typeof routeFileCheck>; upkeep: Upkeep },
+) => {
+  await expectRouteFile((await upkeep('new.tsx', source)).written, {
+    id: '/new',
+    source,
+  })
+}
+
+/** The routes of a tree whose route file `new.tsx` is the route `/new`. */
+const NEW_ROUTES = {
+  __root__: 'routes/__root.tsx',
+  '/new': 'routes/new.tsx',
+}
+
 describe('route ids the generator fixes', () => {
   test.for([
     {
@@ -211,10 +227,7 @@ export const Route = ${call}
         id: '/new',
         source,
       })
-      expect(routes).toEqual({
-        __root__: 'routes/__root.tsx',
-        '/new': 'routes/new.tsx',
-      })
+      expect(routes).toEqual(NEW_ROUTES)
     },
   )
 
@@ -253,7 +266,7 @@ export const other = otherPath
     },
   )
 
-  // Source: TanStack/router#7341. In a `.ts` file, `<T>value` is a type
+  // TanStack/router#7341. In a `.ts` file, `<T>value` is a type
   // assertion and `<T>(value: T) => value` a generic arrow function, not JSX.
   test('a .ts route file with angle-bracket type assertions gets its id fixed', async ({
     expectRouteFile,
@@ -384,6 +397,7 @@ export { Route }
 })
 
 describe('route constructors', () => {
+  // (a type import stays a type import: expectOnlyOwnedEdits)
   test.for([
     {
       name: 'only the lazy constructor imported',
@@ -409,38 +423,8 @@ export const Route = createLazyFileRoute('/old')({})
     },
   ])(
     'a route file created with createLazyFileRoute gets createFileRoute, with $name',
-    async ({ source }, { expectRouteFile, upkeep }) => {
-      const { written } = await upkeep('new.tsx', source)
-
-      // (a type import stays a type import: expectOnlyOwnedEdits)
-      await expectRouteFile(written, {
-        id: '/new',
-        source,
-      })
-    },
+    keptUp,
   )
-
-  test('a lazy route file with a multi-line import of createFileRoute gets createLazyFileRoute', async ({
-    expectRouteFile,
-    upkeep,
-  }) => {
-    const source = `import {
-  Link,
-  createFileRoute,
-} from ${router}
-
-export const Route = createFileRoute('/new')({
-  component: () => Link,
-})
-`
-    const { written } = await upkeep('new.lazy.tsx', source)
-
-    await expectRouteFile(written, {
-      id: '/new',
-      createdWith: 'createLazyFileRoute',
-      source,
-    })
-  })
 
   test.for([
     {
@@ -478,6 +462,19 @@ export const Route = createFileRoute('/new')({})
 export const Route = createFileRoute('/new')({})
 `,
     },
+    {
+      name: 'a multi-line import of createFileRoute in a lazy route file',
+      lazy: true,
+      source: `import {
+  Link,
+  createFileRoute,
+} from ${router}
+
+export const Route = createFileRoute('/new')({
+  component: () => Link,
+})
+`,
+    },
   ])(
     'a route file whose id is right gets the right constructor, with $name',
     async ({ lazy, source }, { expectRouteFile, upkeep }) => {
@@ -496,7 +493,7 @@ export const Route = createFileRoute('/new')({})
   )
 })
 
-// R144: a route file holding the constructor of the other kind of route
+// A route file holding the constructor of the other kind of route
 // file (a root constructor in a route file, a file route constructor in the
 // root route file) is repaired to the constructor of its kind, as
 // `createLazyFileRoute` in a route file is: the generator's verdict is the
@@ -542,10 +539,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
         ),
       })
       expect(exports.Route.options.component()).toBe('new page')
-      expect(routes).toEqual({
-        __root__: 'routes/__root.tsx',
-        '/new': 'routes/new.tsx',
-      })
+      expect(routes).toEqual(NEW_ROUTES)
     },
   )
 
@@ -592,9 +586,8 @@ export const Route = createLazyFileRoute('/__root')({
 
 // A constructor of the other kind whose id is not a string literal: the
 // generator gives the file the constructor of its kind (a route compiler
-// waits for that repair) and reports the id it cannot keep up. Source:
-// REVIEW-design5-final finding 1 (before: left with the wrong constructor
-// for ever, and Start builds shipped its `server` code).
+// waits for that repair) and reports the id it cannot keep up (left with the
+// wrong constructor, Start builds shipped its `server` code).
 describe('a constructor of the other kind with an id that is not a string literal', () => {
   test.for([
     {
@@ -670,17 +663,7 @@ export const state = useState
 export const Route = createFileRoute('/old')({})
 `,
     },
-  ])(
-    'a route file without the constructor import gets it, with $name',
-    async ({ source }, { expectRouteFile, upkeep }) => {
-      const { written } = await upkeep('new.tsx', source)
-
-      await expectRouteFile(written, {
-        id: '/new',
-        source,
-      })
-    },
-  )
+  ])('a route file without the constructor import gets it, with $name', keptUp)
 
   test.for([
     {
@@ -724,6 +707,7 @@ export const Route = createFileRoute('/old')({})
     },
   )
 
+  // (expectOnlyOwnedEdits: `LinkProps` is still imported as a type)
   test.for([
     {
       name: 'an inline type specifier in a declaration with the other constructor',
@@ -740,18 +724,7 @@ export type Props = LinkProps
 export const Route = createFileRoute('/old')({})
 `,
     },
-  ])(
-    'type imports stay type-only: $name',
-    async ({ source }, { expectRouteFile, upkeep }) => {
-      const { written } = await upkeep('new.tsx', source)
-
-      // (expectOnlyOwnedEdits: `LinkProps` is still imported as a type)
-      await expectRouteFile(written, {
-        id: '/new',
-        source,
-      })
-    },
-  )
+  ])('type imports stay type-only: $name', keptUp)
   // The added import goes after what must lead the file (a directive
   // prologue, a license comment, a JSX pragma) and before the comment of
   // the first statement, which stays with it.
@@ -928,17 +901,7 @@ import { createFileRoute as cfr } from ${router}
 export const uses = [Link, cfr]
 export const Route = createFileRoute('/old')({})`,
     },
-  ])(
-    'a route file with $name gets its id fixed',
-    async ({ source }, { expectRouteFile, upkeep }) => {
-      const { written } = await upkeep('new.tsx', source)
-
-      await expectRouteFile(written, {
-        id: '/new',
-        source,
-      })
-    },
-  )
+  ])('a route file with $name gets its id fixed', keptUp)
 })
 
 // Recognition is by binding, not spelling (SPEC G15): a `createFileRoute`
@@ -1138,10 +1101,7 @@ export const Route = createFileRoute(\`/\${x}\`)({})
           id: '/new',
           source,
         })
-        expect(outcome.routes).toEqual({
-          __root__: 'routes/__root.tsx',
-          '/new': 'routes/new.tsx',
-        })
+        expect(outcome.routes).toEqual(NEW_ROUTES)
       } else {
         expectReported(outcome)
         expect(written).toBe(source)
@@ -1175,10 +1135,7 @@ export const Route = createFileRoute(('/old' as const))({})
       expect(written).toBe(
         source.replace(/createFileRoute\(.*\)\(\{\}\)/, kept),
       )
-      expect(routes).toEqual({
-        __root__: 'routes/__root.tsx',
-        '/new': 'routes/new.tsx',
-      })
+      expect(routes).toEqual(NEW_ROUTES)
     },
   )
 
@@ -1263,9 +1220,9 @@ export const Route = fileRoute('/old')
     },
   )
 
-  // R130: a route made by the app's own helper gets nothing, whatever the
-  // helper is named (REVIEW-design5-final finding 3: the generator decided
-  // "the router's constructor" by the callee's name).
+  // A route made by the app's own helper gets nothing, whatever the helper is
+  // named (the generator decided "the router's constructor" by the callee's
+  // name).
   test('an app helper named createFileRoute called without an options call is left alone, nothing reported', async ({
     upkeep,
   }) => {

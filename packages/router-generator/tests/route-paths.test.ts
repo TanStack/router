@@ -48,153 +48,135 @@ function pathByFile(
 }
 
 describe('underscores', () => {
-  test('an escaped leading underscore after the first segment of a flat route file name stays in the URL', async ({
-    appWithRoutes,
-    urlsOf,
-  }) => {
-    const root = await appWithRoutes([
-      'foo.[_]bar.tsx',
-      'posts.tsx',
-      'posts.a.[_]b.tsx',
-    ])
-    const { generatedRouteTree } = await generate(root)
-
-    expect(await urlsOf(generatedRouteTree)).toEqual({
-      __root__: '/',
-      '/foo/_bar': '/foo/_bar',
-      '/posts': '/posts',
-      '/posts/a/_b': '/posts/a/_b',
-    })
-  })
-
-  test('a virtual route path with an underscore after its first segment keeps it in the URL', async ({
-    appWithRoutes,
-    urlsOf,
-  }) => {
-    const root = await appWithRoutes([
-      'foobar.tsx',
-      'deep.tsx',
-      'sub/index.tsx',
-    ])
-    const { generatedRouteTree } = await generate(root, {
-      virtualRouteConfig: virtualRootRoute('__root.tsx', [
-        virtualRoute('/foo/_bar', 'foobar.tsx'),
-        virtualRoute('/x/y/_z', 'deep.tsx'),
-        physical('/api/_v1', 'sub'),
-      ]),
-    })
-
-    expect(await urlsOf(generatedRouteTree)).toEqual({
-      __root__: '/',
-      '/foo/_bar': '/foo/_bar',
-      '/x/y/_z': '/x/y/_z',
-      '/api/_v1/': '/api/_v1/',
-    })
-  })
-
-  test('escaped underscores in a physical directory mounted under a virtual route with a literal underscore stay in the URLs', async ({
-    appWithRoutes,
-    withRouteTree,
-  }) => {
-    const root = await appWithRoutes([
-      'foo.tsx',
-      'phys/[_]hello.tsx',
-      'phys/blog[_].tsx',
-      'phys/[_]q/w.tsx',
-      'phys/index.tsx',
-    ])
-    const { generatedRouteTree } = await generate(root, {
-      virtualRouteConfig: virtualRootRoute('__root.tsx', [
-        virtualRoute('/_foo', 'foo.tsx', [physical('/_p', 'phys')]),
-      ]),
-    })
-
-    expect(await pathByFile(withRouteTree, generatedRouteTree)).toEqual({
-      'routes/__root.tsx': '/',
-      'routes/foo.tsx': '/_foo',
-      'routes/phys/[_]hello.tsx': '/_foo/_p/_hello',
-      'routes/phys/blog[_].tsx': '/_foo/_p/blog_',
-      'routes/phys/[_]q/w.tsx': '/_foo/_p/_q/w',
-      'routes/phys/index.tsx': '/_foo/_p/',
-    })
-  })
-
-  test('virtual layouts and an index under a virtual route with a literal underscore', async ({
-    appWithRoutes,
-    withRouteTree,
-  }) => {
-    const root = await appWithRoutes([
-      'foo.tsx',
-      'lay.tsx',
-      'inner.tsx',
-      'fooindex.tsx',
-    ])
-    const { generatedRouteTree } = await generate(root, {
-      virtualRouteConfig: virtualRootRoute('__root.tsx', [
-        virtualRoute('/_foo', 'foo.tsx', [
-          layout('lay', 'lay.tsx', [virtualRoute('/inner', 'inner.tsx')]),
-          index('fooindex.tsx'),
+  test.for<{
+    name: string
+    files: Array<string>
+    config?: Partial<Config>
+    urls: Record<string, string>
+  }>([
+    {
+      name: 'an escaped leading underscore after the first segment of a flat route file name stays in the URL',
+      files: ['foo.[_]bar.tsx', 'posts.tsx', 'posts.a.[_]b.tsx'],
+      urls: {
+        '/foo/_bar': '/foo/_bar',
+        '/posts': '/posts',
+        '/posts/a/_b': '/posts/a/_b',
+      },
+    },
+    {
+      name: 'a virtual route path with an underscore after its first segment keeps it in the URL',
+      files: ['foobar.tsx', 'deep.tsx', 'sub/index.tsx'],
+      config: {
+        virtualRouteConfig: virtualRootRoute('__root.tsx', [
+          virtualRoute('/foo/_bar', 'foobar.tsx'),
+          virtualRoute('/x/y/_z', 'deep.tsx'),
+          physical('/api/_v1', 'sub'),
         ]),
-      ]),
-    })
+      },
+      urls: {
+        '/foo/_bar': '/foo/_bar',
+        '/x/y/_z': '/x/y/_z',
+        '/api/_v1/': '/api/_v1/',
+      },
+    },
+    {
+      name: 'a pathless layout under a route with an escaped leading underscore adds no path segment',
+      files: ['[_]api.tsx', '[_]api/_auth.tsx', '[_]api/_auth/users.tsx'],
+      urls: {
+        '/_api': '/_api',
+        '/_api/_auth': '/_api',
+        '/_api/_auth/users': '/_api/users',
+      },
+    },
+  ])('$name', async ({ files, config, urls }, { appWithRoutes, urlsOf }) => {
+    const root = await appWithRoutes(files)
+    const { generatedRouteTree } = await generate(root, config)
 
-    expect(await pathByFile(withRouteTree, generatedRouteTree)).toEqual({
-      'routes/__root.tsx': '/',
-      'routes/foo.tsx': '/_foo',
-      'routes/lay.tsx': '/_foo',
-      'routes/inner.tsx': '/_foo/inner',
-      'routes/fooindex.tsx': '/_foo/',
-    })
+    expect(await urlsOf(generatedRouteTree)).toEqual({ __root__: '/', ...urls })
   })
 
-  test('a pathless layout under a route with an escaped leading underscore adds no path segment', async ({
-    appWithRoutes,
-    urlsOf,
-  }) => {
-    const root = await appWithRoutes([
-      '[_]api.tsx',
-      '[_]api/_auth.tsx',
-      '[_]api/_auth/users.tsx',
-    ])
-    const { generatedRouteTree } = await generate(root)
+  test.for<{
+    name: string
+    files: Array<string>
+    config?: Partial<Config>
+    paths: Record<string, string>
+  }>([
+    {
+      name: 'escaped underscores in a physical directory mounted under a virtual route with a literal underscore stay in the URLs',
+      files: [
+        'foo.tsx',
+        'phys/[_]hello.tsx',
+        'phys/blog[_].tsx',
+        'phys/[_]q/w.tsx',
+        'phys/index.tsx',
+      ],
+      config: {
+        virtualRouteConfig: virtualRootRoute('__root.tsx', [
+          virtualRoute('/_foo', 'foo.tsx', [physical('/_p', 'phys')]),
+        ]),
+      },
+      paths: {
+        'routes/foo.tsx': '/_foo',
+        'routes/phys/[_]hello.tsx': '/_foo/_p/_hello',
+        'routes/phys/blog[_].tsx': '/_foo/_p/blog_',
+        'routes/phys/[_]q/w.tsx': '/_foo/_p/_q/w',
+        'routes/phys/index.tsx': '/_foo/_p/',
+      },
+    },
+    {
+      name: 'virtual layouts and an index under a virtual route with a literal underscore',
+      files: ['foo.tsx', 'lay.tsx', 'inner.tsx', 'fooindex.tsx'],
+      config: {
+        virtualRouteConfig: virtualRootRoute('__root.tsx', [
+          virtualRoute('/_foo', 'foo.tsx', [
+            layout('lay', 'lay.tsx', [virtualRoute('/inner', 'inner.tsx')]),
+            index('fooindex.tsx'),
+          ]),
+        ]),
+      },
+      paths: {
+        'routes/foo.tsx': '/_foo',
+        'routes/lay.tsx': '/_foo',
+        'routes/inner.tsx': '/_foo/inner',
+        'routes/fooindex.tsx': '/_foo/',
+      },
+    },
+    // Escapes and un-nesting in directory route files under pathless
+    // layouts (file-naming-conventions.md: `_` prefix pathless, `_` suffix
+    // un-nesting, `[x]` escapes); ported from the helper tests of utils.ts.
+    {
+      name: 'escaped and trailing underscores under pathless layouts keep or drop their underscores as escaped',
+      files: [
+        '_layout.tsx',
+        '_layout/[_][_]foo.tsx',
+        '_layout/bar_/index.tsx',
+        '_layout/[_]baz[_]/index.tsx',
+        '[_]a/bar[_]/[_baz_]/index.tsx',
+        '[_]auth/_admin.tsx',
+        '[_]auth/_admin/dashboard.tsx',
+      ],
+      paths: {
+        'routes/_layout.tsx': '/',
+        'routes/_layout/[_][_]foo.tsx': '/__foo',
+        'routes/_layout/bar_/index.tsx': '/bar/',
+        'routes/_layout/[_]baz[_]/index.tsx': '/_baz_/',
+        'routes/[_]a/bar[_]/[_baz_]/index.tsx': '/_a/bar_/_baz_/',
+        'routes/[_]auth/_admin.tsx': '/_auth',
+        'routes/[_]auth/_admin/dashboard.tsx': '/_auth/dashboard',
+      },
+    },
+  ])(
+    '$name',
+    async ({ files, config, paths }, { appWithRoutes, withRouteTree }) => {
+      const root = await appWithRoutes(files)
+      const { generatedRouteTree } = await generate(root, config)
 
-    expect(await urlsOf(generatedRouteTree)).toEqual({
-      __root__: '/',
-      '/_api': '/_api',
-      '/_api/_auth': '/_api',
-      '/_api/_auth/users': '/_api/users',
-    })
-  })
-
-  // Escapes and un-nesting in directory route files under pathless
-  // layouts (file-naming-conventions.md: `_` prefix pathless, `_` suffix
-  // un-nesting, `[x]` escapes); ported from the helper tests of utils.ts.
-  test('escaped and trailing underscores under pathless layouts keep or drop their underscores as escaped', async ({
-    appWithRoutes,
-    withRouteTree,
-  }) => {
-    const root = await appWithRoutes([
-      '_layout.tsx',
-      '_layout/[_][_]foo.tsx',
-      '_layout/bar_/index.tsx',
-      '_layout/[_]baz[_]/index.tsx',
-      '[_]a/bar[_]/[_baz_]/index.tsx',
-      '[_]auth/_admin.tsx',
-      '[_]auth/_admin/dashboard.tsx',
-    ])
-    const { generatedRouteTree } = await generate(root)
-
-    expect(await pathByFile(withRouteTree, generatedRouteTree)).toEqual({
-      'routes/__root.tsx': '/',
-      'routes/_layout.tsx': '/',
-      'routes/_layout/[_][_]foo.tsx': '/__foo',
-      'routes/_layout/bar_/index.tsx': '/bar/',
-      'routes/_layout/[_]baz[_]/index.tsx': '/_baz_/',
-      'routes/[_]a/bar[_]/[_baz_]/index.tsx': '/_a/bar_/_baz_/',
-      'routes/[_]auth/_admin.tsx': '/_auth',
-      'routes/[_]auth/_admin/dashboard.tsx': '/_auth/dashboard',
-    })
-  })
+      expect(await pathByFile(withRouteTree, generatedRouteTree)).toEqual({
+        'routes/__root.tsx': '/',
+        ...paths,
+      })
+    },
+  )
 })
 
 describe('virtual route paths', () => {
@@ -429,7 +411,6 @@ describe('layouts and groups', () => {
   // links typed `/foo/bar` lead nowhere. Unlike the case of SPEC J1.14 (a
   // pathless layout with a route file under a lazy-only route: which route
   // is its parent), here the URL disagrees with the generated types.
-  // Source: mutation testing.
   test.for<{
     name: string
     target: 'react' | 'vue'
@@ -566,39 +547,68 @@ describe('the root route', () => {
 describe('conflicting routes', () => {
   // (Files are named absolute or project-relative, telling same-named files
   // apart, SPEC J1.7, §5.7.)
-  test('routes with the same URL fail the generator with an error naming both files', async ({
-    appWithRoutes,
-  }) => {
-    const root = await appWithRoutes(['index.tsx', '_auth/index.tsx'])
+  test.for<{
+    name: string
+    files: Array<string>
+    config?: Partial<Config>
+    named: Array<string>
+  }>([
+    {
+      name: 'routes with the same URL fail the generator with an error naming both files',
+      files: ['index.tsx', '_auth/index.tsx'],
+      named: ['index.tsx', '_auth/index.tsx'],
+    },
+    // A pathless layout whose directory has no route file of its own
+    // (`foo/_layout.tsx` without `foo.tsx`) carries the directory's path, so
+    // it conflicts with another route at `/foo`.
+    ...['(group)/foo.tsx', 'foo_.tsx'].map((file) => ({
+      name: `a pathless layout without child routes yet that adds a path conflicts with ${file} at the same URL, naming both files`,
+      files: ['foo/_layout.tsx', file],
+      named: ['foo/_layout.tsx', file],
+    })),
+    {
+      name: 'a route of a directory merged at the current level with the path of a virtual route fails the generator with an error naming both files',
+      files: ['about.tsx', 'features/about.tsx'],
+      config: {
+        virtualRouteConfig: virtualRootRoute('__root.tsx', [
+          virtualRoute('/about', 'about.tsx'),
+          physical('', 'features'),
+        ]),
+      },
+      named: ['about.tsx', 'features/about.tsx'],
+    },
+    // (A layout route file at the root of a directory merged at the current
+    // level, `physical('', 'merged')` with `merged/route.tsx`: not tested;
+    // the spec, J1.7, leaves virtual route configs the docs do not describe
+    // open.)
 
-    const error = await captureThrow(() => generate(root))
-    const files = ['src/routes/index.tsx', 'src/routes/_auth/index.tsx']
-    for (const file of files) {
+    // Bug: a route file and a layout route file of one route (`posts.tsx`,
+    // `posts/route.tsx`) with a child route give two routes with one id
+    // without an error; the router then throws "Duplicate routes found with
+    // id: /posts", naming no file.
+    // Source: src/model/build.ts `checkRouteFullPathUniqueness()` (checked
+    // childless routes only, by full path).
+    // Impact: the app fails at startup with no hint which files clash.
+    ...[
+      { child: 'an index route', file: 'posts/index.tsx' },
+      { child: 'a param route', file: 'posts/$id.tsx' },
+    ].map(({ child, file }) => ({
+      name: `a route file and a layout route file of one route with ${child} under it fail the generator with an error naming both files`,
+      files: ['posts.tsx', 'posts/route.tsx', file],
+      named: ['posts.tsx', 'posts/route.tsx'],
+    })),
+  ])('$name', async ({ files, config, named }, { appWithRoutes }) => {
+    const root = await appWithRoutes(files)
+
+    const error = await captureThrow(() => generate(root, config))
+    for (const file of named) {
       expectDiagnostic(error, {
         severity: 'error',
-        file,
+        file: `src/routes/${file}`,
         root,
       })
     }
   })
-
-  // A pathless layout whose directory has no route file of its own
-  // (`foo/_layout.tsx` without `foo.tsx`) carries the directory's path, so
-  // it conflicts with another route at `/foo`.
-  test.for(['(group)/foo.tsx', 'foo_.tsx'])(
-    'a pathless layout without child routes yet that adds a path conflicts with %s at the same URL, naming both files',
-    async (file, { appWithRoutes }) => {
-      const root = await appWithRoutes(['foo/_layout.tsx', file])
-
-      const error = await captureThrow(() => generate(root))
-      for (const named of [
-        'src/routes/foo/_layout.tsx',
-        `src/routes/${file}`,
-      ]) {
-        expectDiagnostic(error, { severity: 'error', file: named, root })
-      }
-    },
-  )
 
   // The docs' example of a physical directory merged at the current level
   // (virtual-file-routes.md, "Merging Physical Routes at Current Level"): an
@@ -684,153 +694,90 @@ describe('conflicting routes', () => {
     },
   )
 
-  test('a route of a directory merged at the current level with the path of a virtual route fails the generator with an error naming both files', async ({
-    appWithRoutes,
-  }) => {
-    const root = await appWithRoutes(['about.tsx', 'features/about.tsx'])
-
-    const error = await captureThrow(() =>
-      generate(root, {
-        virtualRouteConfig: virtualRootRoute('__root.tsx', [
-          virtualRoute('/about', 'about.tsx'),
-          physical('', 'features'),
-        ]),
-      }),
-    )
-    const files = ['src/routes/about.tsx', 'src/routes/features/about.tsx']
-    for (const file of files) {
-      expectDiagnostic(error, {
-        severity: 'error',
-        file,
-        root,
-      })
-    }
-  })
-
-  // (A layout route file at the root of a directory merged at the current
-  // level, `physical('', 'merged')` with `merged/route.tsx`: not tested; the
-  // spec, J1.7, leaves virtual route configs the docs do not describe open.)
-
-  // Bug: a route file and a layout route file of one route (`posts.tsx`,
-  // `posts/route.tsx`) with a child route give two routes with one id
-  // without an error; the router then throws "Duplicate routes found with
-  // id: /posts", naming no file.
-  // Source: src/model/build.ts `checkRouteFullPathUniqueness()` (checked
-  // childless routes only, by full path).
-  // Impact: the app fails at startup with no hint which files clash.
-  test.for([
-    { name: 'an index route', child: 'posts/index.tsx' },
-    { name: 'a param route', child: 'posts/$id.tsx' },
-  ])(
-    'a route file and a layout route file of one route with $name under it fail the generator with an error naming both files',
-    async ({ child }, { appWithRoutes }) => {
-      const root = await appWithRoutes(['posts.tsx', 'posts/route.tsx', child])
-
-      const error = await captureThrow(() => generate(root))
-      for (const file of [
-        'src/routes/posts.tsx',
-        'src/routes/posts/route.tsx',
-      ]) {
-        expectDiagnostic(error, { severity: 'error', file, root })
-      }
-    },
-  )
-
-  // Bug: a route file the virtual route config uses for two routes is
-  // imported twice by the route tree (one `Route` object updated with two
-  // ids: the router's duplicate route invariant at startup), or the run fails
-  // with an `ENOENT` of a temporary file (two concurrent writes of the file).
-  // Source: src/generator.ts `processBatch()` (one update per scanned node,
-  // in parallel), src/publish/atomic.ts (one temporary file per destination).
-  // Impact: a config mistake gives a broken app or a bare fs error instead
-  // of an error naming the file.
+  // (each file already has the id of its first route: nothing writes it)
   test.for<{
     name: string
     files: Record<string, string>
-    config: Config['virtualRouteConfig']
-    file: string
+    config?: Config['virtualRouteConfig']
+    named: Array<string>
   }>([
+    // Bug: a route file the virtual route config uses for two routes is
+    // imported twice by the route tree (one `Route` object updated with two
+    // ids: the router's duplicate route invariant at startup), or the run
+    // fails with an `ENOENT` of a temporary file (two concurrent writes of
+    // the file).
+    // Source: src/generator.ts `processBatch()` (one update per scanned
+    // node, in parallel), src/publish/atomic.ts (one temporary file per
+    // destination).
+    // Impact: a config mistake gives a broken app or a bare fs error instead
+    // of an error naming the file.
     {
-      name: 'two route() entries',
-      files: { 'src/routes/x.tsx': fileRoute('/a') },
+      name: 'a route file used for two routes by two route() entries fails the generator with an error naming it',
+      files: { 'x.tsx': fileRoute('/a') },
       config: virtualRootRoute('__root.tsx', [
         virtualRoute('/a', 'x.tsx'),
         virtualRoute('/b', 'x.tsx'),
       ]),
-      file: 'src/routes/x.tsx',
+      named: ['x.tsx'],
     },
     {
-      name: 'two physical() mounts of one directory',
-      files: { 'src/routes/sub/users.tsx': fileRoute('/a/users') },
+      name: 'a route file used for two routes by two physical() mounts of one directory fails the generator with an error naming it',
+      files: { 'sub/users.tsx': fileRoute('/a/users') },
       config: virtualRootRoute('__root.tsx', [
         physical('/a', 'sub'),
         physical('/b', 'sub'),
       ]),
-      file: 'src/routes/sub/users.tsx',
+      named: ['sub/users.tsx'],
     },
-  ])(
-    'a route file used for two routes by $name fails the generator with an error naming it',
-    async ({ files, config, file }, { createApp }) => {
-      // (the file already has the first route's id: nothing writes it)
-      const root = await createApp({
-        'src/routes/__root.tsx': rootRoute(),
-        ...files,
-      })
-
-      const error = await captureThrow(() =>
-        generate(root, { virtualRouteConfig: config }),
-      )
-      expectDiagnostic(error, { severity: 'error', file, root })
+    // Bug: two routes of a virtual route config on files with one name and
+    // two extensions (`x.ts`, `x.tsx`) pass the check above (two files), but
+    // the route tree imports both as `./routes/x`: one `Route` object updated
+    // with two ids, the router's duplicate route invariant at startup.
+    // Source: src/filesystem/scan.ts `checkRouteFilesUsedOnce()` (keyed by
+    // the file path with its extension; the tree's import specifiers drop
+    // it).
+    // Impact: the app fails at startup with no hint which files clash.
+    {
+      name: 'two routes of a virtual route config on files with one name and two extensions fail the generator with an error naming both files',
+      files: { 'x.ts': fileRoute('/a'), 'x.tsx': fileRoute('/b') },
+      config: virtualRootRoute('__root.tsx', [
+        virtualRoute('/a', 'x.ts'),
+        virtualRoute('/b', 'x.tsx'),
+      ]),
+      named: ['x.ts', 'x.tsx'],
     },
-  )
-
-  // Bug: two routes of a virtual route config on files with one name and two
-  // extensions (`x.ts`, `x.tsx`) pass the check above (two files), but the
-  // route tree imports both as `./routes/x`: one `Route` object updated with
-  // two ids, the router's duplicate route invariant at startup.
-  // Source: src/filesystem/scan.ts `checkRouteFilesUsedOnce()` (keyed by the
-  // file path with its extension; the tree's import specifiers drop it).
-  // Impact: the app fails at startup with no hint which files clash.
-  test('two routes of a virtual route config on files with one name and two extensions fail the generator with an error naming both files', async ({
-    createApp,
-  }) => {
-    const root = await createApp({
-      'src/routes/__root.tsx': rootRoute(),
-      'src/routes/x.ts': fileRoute('/a'),
-      'src/routes/x.tsx': fileRoute('/b'),
-    })
-
-    const error = await captureThrow(() =>
-      generate(root, {
-        virtualRouteConfig: virtualRootRoute('__root.tsx', [
-          virtualRoute('/a', 'x.ts'),
-          virtualRoute('/b', 'x.tsx'),
-        ]),
-      }),
-    )
-    for (const file of ['src/routes/x.ts', 'src/routes/x.tsx']) {
-      expectDiagnostic(error, { severity: 'error', file, root })
-    }
-  })
-
-  test('a route file a __virtual.ts subtree config uses while the directory scan also routes it fails the generator with an error naming it', async ({
-    createApp,
-  }) => {
-    const root = await createApp({
-      'src/routes/__root.tsx': rootRoute(),
-      'src/routes/x.tsx': fileRoute('/x'),
-      'src/routes/sub/__virtual.ts': `import { route } from '@tanstack/virtual-file-routes'
+    {
+      name: 'a route file a __virtual.ts subtree config uses while the directory scan also routes it fails the generator with an error naming it',
+      files: {
+        'x.tsx': fileRoute('/x'),
+        'sub/__virtual.ts': `import { route } from '@tanstack/virtual-file-routes'
 
 export default [route('/y', '../x.tsx')]
 `,
+      },
+      named: ['x.tsx'],
+    },
+  ])('$name', async ({ files, config, named }, { createApp }) => {
+    const root = await createApp({
+      'src/routes/__root.tsx': rootRoute(),
+      ...Object.fromEntries(
+        Object.entries(files).map(([file, text]) => [
+          `src/routes/${file}`,
+          text,
+        ]),
+      ),
     })
 
-    const error = await captureThrow(() => generate(root))
-    expectDiagnostic(error, {
-      severity: 'error',
-      file: 'src/routes/x.tsx',
-      root,
-    })
+    const error = await captureThrow(() =>
+      generate(root, { virtualRouteConfig: config }),
+    )
+    for (const file of named) {
+      expectDiagnostic(error, {
+        severity: 'error',
+        file: `src/routes/${file}`,
+        root,
+      })
+    }
   })
 })
 
@@ -849,41 +796,29 @@ describe('route names', () => {
     })
   })
 
-  test('a route file name with a space gets a route with the space in its URL', async ({
-    appWithRoutes,
-    urlsOf,
-  }) => {
-    const root = await appWithRoutes(['about us.tsx'])
-    const { generatedRouteTree } = await generate(root)
+  test.for([
+    { name: 'a space', url: '/about us' },
+    // Bug: the route tree writes route file paths and route ids into
+    // single-quoted strings unescaped, so a route file whose name contains
+    // an apostrophe ends the string: the route tree does not parse and the
+    // run fails ("';' expected").
+    // Source: src/utils.ts:1196 (`buildImportString`: `from '${source}'`),
+    // src/generator.ts:703-706 (`id: '${node.path}'`, `path: '...'`).
+    // Impact: an app with, e.g., `what's-new.tsx` gets no route tree until
+    // the file is renamed.
+    { name: 'an apostrophe', url: "/what's-new" },
+  ])(
+    'a route file name with $name gets a route with it in its URL',
+    async ({ url }, { appWithRoutes, urlsOf }) => {
+      const root = await appWithRoutes([`${url.slice(1)}.tsx`])
+      const { generatedRouteTree } = await generate(root)
 
-    expect(await urlsOf(generatedRouteTree)).toEqual({
-      __root__: '/',
-      '/about us': '/about us',
-    })
-  })
-
-  // Control: the test above (same harness, a name with a space).
-
-  // Bug: the route tree writes route file paths and route ids into
-  // single-quoted strings unescaped, so a route file whose name contains an
-  // apostrophe ends the string: the route tree does not parse and the run
-  // fails ("';' expected").
-  // Source: src/utils.ts:1196 (`buildImportString`: `from '${source}'`),
-  // src/generator.ts:703-706 (`id: '${node.path}'`, `path: '...'`).
-  // Impact: an app with, e.g., `what's-new.tsx` gets no route tree until
-  // the file is renamed.
-  test('a route file name with an apostrophe gets a route with it in its URL', async ({
-    appWithRoutes,
-    urlsOf,
-  }) => {
-    const root = await appWithRoutes(["what's-new.tsx"])
-    const { generatedRouteTree } = await generate(root)
-
-    expect(await urlsOf(generatedRouteTree)).toEqual({
-      __root__: '/',
-      "/what's-new": "/what's-new",
-    })
-  })
+      expect(await urlsOf(generatedRouteTree)).toEqual({
+        __root__: '/',
+        [url]: url,
+      })
+    },
+  )
 
   // Control: "routes whose names differ only by a leading @ get their own
   // routes" above (same harness, two names the route tree tells apart).

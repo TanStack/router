@@ -65,22 +65,15 @@ describe('a kept slice cuts no edited region', () => {
       cutting(c.code, c.outer, c.kept, c.inner),
     ])
 
-  it('fails the compile when an edit lies between an edit and the slice it keeps', async () => {
-    await expect(compileIn(MemoryHost, between)).rejects.toThrow(
-      /conflict: .* cuts /,
-    )
-  })
-
-  it('fails the compile when an edit straddles the start of a kept slice', async () => {
-    await expect(compileIn(MemoryHost, straddling)).rejects.toThrow(
-      /conflict: .* cuts /,
-    )
+  it.each([
+    ['lies between an edit and the slice it keeps', between],
+    ['straddles the start of a kept slice', straddling],
+  ])('fails the compile when an edit %s', async (_, c) => {
+    await expect(compileIn(MemoryHost, c)).rejects.toThrow(/conflict: .* cuts /)
   })
 
   // The compile's caller gets one error a user can act on: an internal
   // error to report, naming the file, with the detail after it.
-  // Source: diagnostics spike (2026-11-24), inventory flag 15, Fable's
-  // change 8.
   it('fails as an internal compiler error to report, naming the file, with the detail', async () => {
     const error = await compileIn(MemoryHost, between).then(
       () => undefined,
@@ -90,8 +83,7 @@ describe('a kept slice cuts no edited region', () => {
       /^Internal compiler error in \S*mod\.ts\. Please report it at https:\/\/github\.com\/TanStack\/router\/issues with this file and the detail below\.\nconflict: .* cuts /,
     )
     // a host printing the error (Node's `inspect`, as Vite's and Rsbuild's
-    // loggers do) shows the detail once (Fable's review of the
-    // implementation, 6)
+    // loggers do) shows the detail once
     expect(inspect(error).match(/conflict: /g)).toHaveLength(1)
   })
 

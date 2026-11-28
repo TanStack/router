@@ -3,7 +3,7 @@
  * names its route files. A named file that does not exist fails the run
  * naming the file, as on main: the route (a layout, its loader, its
  * `beforeLoad` guard) must never silently drop out of a build, its children
- * re-parented to the root (SPEC J1, R86/R101). A running session reports it
+ * re-parented to the root (SPEC J1). A running session reports it
  * and keeps the tree it last published.
  */
 import { readFile, rm } from 'node:fs/promises'

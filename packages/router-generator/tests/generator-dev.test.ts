@@ -406,9 +406,13 @@ describe('route tree file events', () => {
 describe('files no scan lists', () => {
   /**
    * An app whose `src/routes/blog/__virtual.ts` subtree appends a line to
-   * `scans.log` on each evaluation: every scan evaluates it.
+   * `scans.log` on each evaluation (every scan evaluates it), and its running
+   * generator.
    */
-  async function countingApp(createApp: Fixtures['createApp']) {
+  async function countingApp(
+    createApp: Fixtures['createApp'],
+    inlineConfig: Partial<Config> = {},
+  ) {
     const root = await createApp({
       'src/routes/__root.tsx': rootRoute(),
       'src/routes/index.tsx': fileRoute('/'),
@@ -427,7 +431,7 @@ export default defineVirtualSubtreeConfig(() => {
 })
 `
     await save(root, 'src/routes/blog/__virtual.ts', subtree('/posts'))
-    const { config, generator } = await startGenerator(root)
+    const { config, generator } = await startGenerator(root, inlineConfig)
     const scans = async () =>
       (await read(root, 'scans.log')).split('\n').length - 1
     return { root, config, generator, scans, subtree }
@@ -724,31 +728,11 @@ export default defineVirtualSubtreeConfig(() => {
   test('with an inline virtualRouteConfig, a save under -components/ in its physical() mount scans nothing', async ({
     createApp,
   }) => {
-    const root = await createApp({
-      'src/routes/__root.tsx': rootRoute(),
-      'src/routes/index.tsx': fileRoute('/'),
-      'src/routes/-components/Card.tsx': 'export const Card = () => null\n',
-      'src/routes/blog/posts.tsx': fileRoute('/blog/posts'),
-    })
-    await save(
-      root,
-      'src/routes/blog/__virtual.ts',
-      `import { appendFileSync } from 'node:fs'
-import { defineVirtualSubtreeConfig, route } from '@tanstack/virtual-file-routes'
-
-export default defineVirtualSubtreeConfig(() => {
-  appendFileSync(${JSON.stringify(path.join(root, 'scans.log'))}, 'scan\\n')
-  return [route('/posts', 'posts.tsx')]
-})
-`,
-    )
     let changes = 0
-    const { generator } = await startGenerator(root, {
+    const { root, generator, scans } = await countingApp(createApp, {
       virtualRouteConfig: virtualRootRoute('__root.tsx', [physical('.')]),
       plugins: [{ name: 'changes', onRouteTreeChanged: () => changes++ }],
     })
-    const scans = async () =>
-      (await read(root, 'scans.log')).split('\n').length - 1
     const tree = await read(root, 'src/routeTree.gen.ts')
     expect([await scans(), changes]).toEqual([1, 1])
 
@@ -769,55 +753,52 @@ describe('events that arrive together', () => {
   // once after the first build, which wrote it) while the generator's own
   // file watcher reports a created route file: both events reach `run()`
   // before either run ends.
-  const createdWith = async (
-    createApp: Fixtures['createApp'],
-    routesOf: Fixtures['routesOf'],
-    together: boolean,
-  ) => {
-    const root = await createApp({
-      'src/routes/__root.tsx': rootRoute(),
-      'src/routes/index.tsx': fileRoute('/'),
-    })
-    const { config, generator } = await startGenerator(root)
-    const about = await save(root, 'src/routes/about.tsx', fileRoute('/about'))
-    const update = { type: 'update', path: config.generatedRouteTree } as const
-    const create = { type: 'create', path: about } as const
-    if (together) {
-      await Promise.all([generator.run(update), generator.run(create)])
-    } else {
-      await generator.run(update)
-      await generator.run(create)
-    }
-    return routesOf(config.generatedRouteTree)
-  }
-  const withAbout = {
-    __root__: 'routes/__root.tsx',
-    '/': 'routes/index.tsx',
-    '/about': 'routes/about.tsx',
-  }
-
-  test('a route created after an update event that changed nothing joins the route tree', async ({
-    createApp,
-    routesOf,
-  }) => {
-    expect(await createdWith(createApp, routesOf, false)).toEqual(withAbout)
-  })
-
-  // Bug: an event that arrives while a run checks events that changed
-  // nothing is dropped: that run ends without looking at the events queued
-  // meanwhile, so the created route is not added.
-  // Source: src/generator.ts `run()` (the early `break` when every event of
-  // the batch is an unchanged update skips the `while` check of the queue).
-  // Impact: in webpack's watch mode, a route file created just after the
-  // first build (when webpack rebuilds for the route tree the generator
-  // wrote) is neither scaffolded nor routed until another route file
-  // changes (router-plugin generator-watch-mode.test.ts hit it now and then).
-  test('a route created while an update event that changed nothing is checked joins the route tree', async ({
-    createApp,
-    routesOf,
-  }) => {
-    expect(await createdWith(createApp, routesOf, true)).toEqual(withAbout)
-  })
+  test.for([
+    { name: 'after an update event that changed nothing', together: false },
+    // Bug: an event that arrives while a run checks events that changed
+    // nothing is dropped: that run ends without looking at the events queued
+    // meanwhile, so the created route is not added.
+    // Source: src/generator.ts `run()` (the early `break` when every event of
+    // the batch is an unchanged update skips the `while` check of the queue).
+    // Impact: in webpack's watch mode, a route file created just after the
+    // first build (when webpack rebuilds for the route tree the generator
+    // wrote) is neither scaffolded nor routed until another route file
+    // changes (router-plugin generator-watch-mode.test.ts hit it now and then).
+    {
+      name: 'while an update event that changed nothing is checked',
+      together: true,
+    },
+  ])(
+    'a route created $name joins the route tree',
+    async ({ together }, { createApp, routesOf }) => {
+      const root = await createApp({
+        'src/routes/__root.tsx': rootRoute(),
+        'src/routes/index.tsx': fileRoute('/'),
+      })
+      const { config, generator } = await startGenerator(root)
+      const about = await save(
+        root,
+        'src/routes/about.tsx',
+        fileRoute('/about'),
+      )
+      const update = {
+        type: 'update',
+        path: config.generatedRouteTree,
+      } as const
+      const create = { type: 'create', path: about } as const
+      if (together) {
+        await Promise.all([generator.run(update), generator.run(create)])
+      } else {
+        await generator.run(update)
+        await generator.run(create)
+      }
+      expect(await routesOf(config.generatedRouteTree)).toEqual({
+        __root__: 'routes/__root.tsx',
+        '/': 'routes/index.tsx',
+        '/about': 'routes/about.tsx',
+      })
+    },
+  )
 })
 
 describe('first runs', () => {
@@ -827,17 +808,12 @@ describe('first runs', () => {
     const root = await createApp({
       'src/routes/index.tsx': fileRoute('/'),
     })
-    const error = await new Generator({ config: configOf(root), root })
-      .run()
-      .then(
-        () => undefined,
-        (e: unknown) => e as Error,
-      )
-    // what is missing and the file to add, in the user's terms (diagnostics
-    // spike, 2026-11-24, G12)
-    expect(error?.message).toBe(
-      `[tanstack-router] The routes have no root route. Add the file ${path.join(root, 'src/routes/__root.tsx')}.`,
-    )
+    // what is missing and the file to add, in the user's terms
+    await expect(
+      new Generator({ config: configOf(root), root }).run(),
+    ).rejects.toMatchObject({
+      message: `[tanstack-router] The routes have no root route. Add the file ${path.join(root, 'src/routes/__root.tsx')}.`,
+    })
   })
 })
 

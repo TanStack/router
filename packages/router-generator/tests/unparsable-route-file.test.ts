@@ -41,6 +41,18 @@ function routeFiles(generator: Generator) {
   return [...generator.getRoutesByFileMap().keys()]
 }
 
+/** A dev session of the app at `root` (`report` takes its failures), after its first run. */
+async function devSession(
+  root: string,
+  report: (error: unknown) => void = () => {},
+) {
+  const config = configOf(root)
+  const generator = new Generator({ config, root })
+  const session = createGeneratorSession({ generator: () => generator, report })
+  await session.run()
+  return { config, generator, session }
+}
+
 // Main's `run()` rejected naming the file (`tsr generate` exited 1).
 test('a cold generation with a route file that does not parse fails naming the file', async ({
   postsRoot: root,
@@ -77,7 +89,7 @@ test('a route file an edit breaks in a running generator keeps its route and is 
     root,
     position: { line: 1 },
   })
-  // (audit-diagnostics P6: the parser's message ends its sentence)
+  // (the parser's message ends its sentence)
   expect(warning.text).toContain('. The route tree keeps')
   expect(routeFiles(generator)).toContain(replaceBackslash(posts))
   expect(await readFile(config.generatedRouteTree, 'utf8')).toBe(tree)
@@ -120,7 +132,7 @@ test('a build starting with a route file that does not parse fails, naming the f
   ).rejects.toThrow('posts.tsx')
 })
 
-// Other failures of a generation fail a build too (R101): two route files for
+// Other failures of a generation fail a build too: two route files for
 // one route, two routes with one URL, an empty path. The build never goes on
 // with a tree that leaves the new file out.
 const brokenTrees: Array<[string, Record<string, string>, string]> = [
@@ -171,14 +183,10 @@ test.for(brokenTrees)(
     const root = await createApp({
       'src/routes/__root.tsx': rootRouteFile(),
     })
-    const config = configOf(root)
-    const generator = new Generator({ config, root })
     const reports: Array<unknown> = []
-    const session = createGeneratorSession({
-      generator: () => generator,
-      report: (error) => reports.push(error),
-    })
-    await session.run()
+    const { config, generator, session } = await devSession(root, (error) =>
+      reports.push(error),
+    )
     // every file but the last generates; the last one breaks the tree
     const entries = Object.entries(files)
     const add = async ([file, content]: [string, string]) => {
@@ -284,14 +292,8 @@ test('a build of a generator that built before fails when a route file no longer
 test('a build after a watch run that kept the route of a broken file fails, naming the file', async ({
   postsRoot: root,
 }) => {
-  const config = configOf(root)
   const posts = path.join(root, 'src/routes/posts.tsx')
-  const generator = new Generator({ config, root })
-  const session = createGeneratorSession({
-    generator: () => generator,
-    report: () => {},
-  })
-  await session.run()
+  const { generator, session } = await devSession(root)
   await writeFile(posts, 'export const Route = (')
   await captureDiagnostics(() => session.run({ type: 'update', path: posts }))
   expect(routeFiles(generator)).toContain(replaceBackslash(posts))
@@ -445,12 +447,7 @@ test('a build fails on a route file known not to parse when the root route is go
   postsRoot: root,
 }) => {
   const posts = path.join(root, 'src/routes/posts.tsx')
-  const generator = new Generator({ config: configOf(root), root })
-  const session = createGeneratorSession({
-    generator: () => generator,
-    report: () => {},
-  })
-  await session.run()
+  const { session } = await devSession(root)
   await writeFile(posts, 'export const Route = (')
   await captureDiagnostics(() => session.run({ type: 'update', path: posts }))
   await rm(path.join(root, 'src/routes/__root.tsx'))
@@ -458,8 +455,8 @@ test('a build fails on a route file known not to parse when the root route is go
 })
 
 // The scan failed, so the build read nothing: the file is known broken only
-// while it still holds what broke it; the gone root route fails the build
-// (R101), not the route file.
+// while it still holds what broke it; the gone root route fails the build,
+// not the route file.
 test.for([
   ['fixed', (posts: string) => writeFile(posts, postsRoute)],
   ['deleted', (posts: string) => rm(posts)],
@@ -468,22 +465,14 @@ test.for([
   async ([_, change], { postsRoot: root }) => {
     const posts = path.join(root, 'src/routes/posts.tsx')
     const reports: Array<unknown> = []
-    const generator = new Generator({ config: configOf(root), root })
-    const session = createGeneratorSession({
-      generator: () => generator,
-      report: (error) => reports.push(error),
-    })
-    await session.run()
+    const { session } = await devSession(root, (error) => reports.push(error))
     await writeFile(posts, 'export const Route = (')
     await captureDiagnostics(() => session.run({ type: 'update', path: posts }))
     await change(posts)
     await rm(path.join(root, 'src/routes/__root.tsx'))
-    const failure = await session.build().then(
-      () => null,
-      (error: unknown) => String(error),
-    )
-    expect(failure).toContain('__root')
-    expect(failure).not.toContain('posts.tsx')
+    const built = session.build()
+    await expect(built).rejects.toThrow('__root')
+    await expect(built).rejects.not.toThrow('posts.tsx')
     expect(reports).toEqual([])
   },
 )
@@ -492,12 +481,7 @@ test('a build names a route file known not to parse and one that never did', asy
   postsRoot: root,
 }) => {
   const posts = path.join(root, 'src/routes/posts.tsx')
-  const generator = new Generator({ config: configOf(root), root })
-  const session = createGeneratorSession({
-    generator: () => generator,
-    report: () => {},
-  })
-  await session.run()
+  const { session } = await devSession(root)
   await writeFile(posts, 'export const Route = (')
   await captureDiagnostics(() => session.run({ type: 'update', path: posts }))
   await writeFile(
@@ -533,12 +517,7 @@ test('a build fails on a route file known not to parse next to an unreadable one
   postsRoot: root,
 }) => {
   const posts = path.join(root, 'src/routes/posts.tsx')
-  const generator = new Generator({ config: configOf(root), root })
-  const session = createGeneratorSession({
-    generator: () => generator,
-    report: () => {},
-  })
-  await session.run()
+  const { session } = await devSession(root)
   await writeFile(posts, 'export const Route = (')
   await captureDiagnostics(() => session.run({ type: 'update', path: posts }))
   const link = path.join(root, 'src/routes/about.tsx')

@@ -12,19 +12,12 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { expect, it, onTestFinished } from 'vitest'
 import { fileModifiedAt } from '../src/compiler'
-
-const dirs: Array<string> = []
-afterEach(() => {
-  for (const dir of dirs.splice(0)) {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
 
 it('truncating an empty file moves its modification time, or the clock is whole seconds', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'tsr-file-times-'))
-  dirs.push(dir)
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
   const file = path.join(dir, 'a.ts')
   writeFileSync(file, '')
   const before = await fileModifiedAt(file)

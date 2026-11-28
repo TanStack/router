@@ -175,7 +175,6 @@ describe('events that move the file set', () => {
   // across it and finds the twin. Its key has a published plan (of a text
   // that did not import `./a`) or none; `a.ts` is back with its text or
   // another.
-  // Source: design 3 final review, finding 2.
   it.for([
     [false, true],
     [false, false],
@@ -252,7 +251,6 @@ describe('a request of an older text', () => {
   // to import `m.ts`, and the request of that text compiles it. The older
   // request then answers its own text, and the newer text's plan keeps its
   // dependencies: an edit of `m.ts` re-plans `a.ts`.
-  // Source: phase-end gates F-PEG-2.
   it("an older text's request answered after the newer text's compile leaves the newer plan's dependencies", async () => {
     let holding = false
     let release!: () => void
@@ -303,11 +301,9 @@ describe('a request of an older text', () => {
   })
 })
 
-// Settlement design, step 0 (design-settlement.md §4, §6): a plan reused or
-// published after a check that waited on the resolver (or a read) while an
-// event changed what the check reads. Each row ends with what a cold compile
-// of the final files gives: one `stable(snapshot)` accepted in the
-// caller's turn, and the generation rule (step 6a).
+// A plan reused or published after a check that waited on the resolver (or a
+// read) while an event changed what the check reads. Each row ends with what
+// a cold compile of the final files gives.
 describe('a check that waits while an event lands', () => {
   const PAGE = '/app/page.ts'
   const files = {
@@ -329,14 +325,13 @@ describe('a check that waits while an event lands', () => {
   const cold = async () =>
     factsOf(await aliasHost().host.compile(PAGE, planners()))
 
-  // C6-03. An upstream plugin prepends a banner to the file's text; the
+  // An upstream plugin prepends a banner to the file's text; the
   // file's change event (its own save, read without the banner) lands
   // while the compile of that save waits on a resolution. No newer request
   // exists: the host builds the file again if the compile was not kept (its
   // stale set), and afterwards a change of what the file reads reaches the
   // host as a rebuild of the file.
-  // Source: whole-PR review C6-03; settlement step 0 review, finding 6.
-  it("C6-03: after the event of a file's own save, a change of what it reads still rebuilds it", async () => {
+  it("after the event of a file's own save, a change of what it reads still rebuilds it", async () => {
     const { host, arm } = aliasHost()
     const banner = `/* a plugin's banner */\n${files[PAGE]}`
     const { reached, release } = arm()
@@ -357,8 +352,6 @@ describe('a check that waits while an event lands', () => {
   // A route-registry digest the plan read changes while the hit's check
   // waits on the resolver: a watch build publishes the generator's view
   // with no file event the caches see.
-  // Source: Astra's review of the settlement design, change 1
-  // (`registry-during-hit.mjs`).
   it('a plan hit whose route-registry digest changed during its check answers the new digest', async () => {
     let digest = 'first'
     const routePlanner = (): Planner => ({
@@ -397,13 +390,10 @@ describe('a check that waits while an event lands', () => {
   })
 })
 
-// The facts version moving during a check (design-settlement.md §4, p1):
-// the snapshot alone answers it (its check asks again when the facts
-// version moved during it). `a.ts` read `b.ts`'s export; `b.ts` is saved,
+// The facts version moving during a check: its check asks again. `a.ts` read `b.ts`'s export; `b.ts` is saved,
 // and its event (the file set moved) waits on its read of `b.ts`; the
 // attempt reaches its check, which asks `./b` again and waits; the event
 // applies; the resolver answers. The comment-only edit is the control.
-// Source: Fable's settlement design probe `p1-facts-move-during-check.mjs`.
 describe('a dependency saved while a compile checks its snapshot', () => {
   /**
    * The compile of `a.ts` while `b.ts` is saved as `saved` in the timeline
@@ -486,10 +476,7 @@ describe('a dependency saved while a compile checks its snapshot', () => {
     checkResolve.open()
     const out = await compiling
     const tried = attempts
-    const cold = await new MemoryHost({
-      files: host.files,
-      recognizer: RECOGNIZER,
-    }).compile('/app/a.ts', [planner()])
+    const cold = await memoryHost(host.files).compile('/app/a.ts', [planner()])
     return { out, cold, attempts: tried }
   }
 
@@ -505,22 +492,18 @@ describe('a dependency saved while a compile checks its snapshot', () => {
   )
 
   // The control's cost: the comment changes no fact the compile read, so its
-  // attempt stands (one attempt): the snapshot alone decides (step 6b).
-  // Source: Astra's re-check of settlement step 0 (round 3), finding 7.
+  // attempt stands (one attempt).
   it('a comment-only edit: the compile is not attempted again', async () => {
     const { attempts } = await duringSave('// a note\nexport const make = 1\n')
     expect(attempts).toBe(1)
   })
 })
 
-// The same-text rule of the settlement design (§2, §8.2): a compile whose
+// A compile whose
 // every attempt was overtaken (a dependency saved during each) answers
 // without publishing and leaves its file for the host to build again; that
 // rebuild, of the same text, compiles the file as it now is and publishes
-// (a later change of the dependency rebuilds the file). Whether the first
-// answer is still current while its caller acts on it is the session's
-// question (step 1's `current()`), not reachable here.
-// Source: Fable's review of settlement step 0 (narrowing 3).
+// (a later change of the dependency rebuilds the file).
 describe('a compile whose attempts were all overtaken, and the rebuild of its text', () => {
   it('the rebuild answers the dependency as it is and publishes', async () => {
     const files = {
@@ -562,7 +545,6 @@ describe('a compile whose attempts were all overtaken, and the rebuild of its te
 // importers' decisions stand), with other exports, or with a comment only,
 // stales the same importers under every knob. The knobs are read when the
 // caches are created.
-// Source: Fable's re-check of settlement step 0 (round 3), finding 2.
 describe('a cache knob and what a dependency save reaches', () => {
   const reader = (): Planner => ({
     name: 'reads-target',
@@ -607,11 +589,10 @@ describe('a cache knob and what a dependency save reaches', () => {
   })
 })
 
-// C6-09. A restored plan's module is compiled again (the bundler's request,
+// A restored plan's module is compiled again (the bundler's request,
 // of a text with nothing to compile): the latest answer is untouched, so
 // nothing of the module depends on what the restored plan read, and a
 // change of that dependency stales nothing.
-// Source: whole-PR review C6-09 (Astra).
 describe('a restored plan, and an untouched compile of its module', () => {
   /** A host with `a.ts`'s plan, which read `b.ts`, restored. */
   async function restored() {
@@ -641,7 +622,6 @@ describe('a restored plan, and an untouched compile of its module', () => {
 
   // The control: with no compile of the module, the restored plan is what
   // the module depends on, and the change stales it.
-  // Source: Fable's review of settlement step 6a, finding 5.
   it('without a compile, a change of what the restored plan read stales its module', async () => {
     const host = await restored()
     host.write('/app/b.ts', 'export function make() {}\n')
@@ -650,11 +630,9 @@ describe('a restored plan, and an untouched compile of its module', () => {
   })
 })
 
-// Step 6a review, finding 1 (Fable, Astra, Gemini): a plan hit of an older
-// text fails its check while the newer text's compile publishes in the same
+// A plan hit of an older text fails its check while the newer text's compile publishes in the same
 // turn rank; the refusal is acted on in the turn it was judged, so the
 // newer plan stays and its answer stays current.
-// Source: Fable's `p2-moved-gap.probe.ts`.
 describe('an older text whose plan hit fails while the newer text publishes', () => {
   // (`together`: both resolver answers at once; `newer first`: the newer
   // text publishes before the older hit's check reads its answer)
@@ -749,17 +727,16 @@ describe('an older text whose plan hit fails while the newer text publishes', ()
   )
 })
 
-// Step 6a review, finding 2 (Gemini, Fable): an own-file event of the
-// latest request's text moves nothing: an open settlement of that text
-// stays current, and a compile of it in flight takes one attempt.
-// Source: Gemini's probes 2a and 2c; Fable's `p1-own-event.probe.ts`.
+// An own-file event of the latest request's text moves nothing: an open
+// settlement of that text stays current, and a compile of it in flight takes
+// one attempt.
 describe("an own-file event of the latest request's text", () => {
   const OLD = "import { make } from './b'\nexport const x = make\n"
   const NEW = "import { make } from './b'\nexport const y = make\n"
   const files = { '/app/a.ts': OLD, '/app/b.ts': 'export const make = 1\n' }
 
   it('an open untouched settlement of that text stays current', async () => {
-    const host = new MemoryHost({ files, recognizer: RECOGNIZER })
+    const host = memoryHost(files)
     const UNTOUCHED = 'export const x = 1\n'
     host.write('/app/a.ts', UNTOUCHED)
     let current: boolean | undefined
@@ -777,7 +754,7 @@ describe("an own-file event of the latest request's text", () => {
   ] as const)(
     'a compile of that text in flight takes one attempt (%s)',
     async ([, prior]) => {
-      const host = new MemoryHost({ files, recognizer: RECOGNIZER })
+      const host = memoryHost(files)
       const reader = heldReader()
       if (prior) {
         await host.compile('/app/a.ts', [reader.planner()])
@@ -799,23 +776,18 @@ describe("an own-file event of the latest request's text", () => {
   )
 })
 
-// Step 6a review, finding 3 (Astra, Gemini, Fable): an event of another
-// text than the latest request's, or of a text the compiler cannot compare
+// An event of another text than the latest request's, or of a text the compiler cannot compare
 // (a module compiled in place: `.vue`, `.mdx`), moves the generation and
 // leaves the file in the stale set until a request settles the event's
 // text; only a removal clears the latest text.
 describe("an own-file event of another text than the latest request's", () => {
   const DEP = 'export const make = 1\n'
 
-  // Source: Fable's `p3-c603.probe.ts` (a).
   it('a module compiled in place: its compile publishes, and a change of what it reads rebuilds it', async () => {
     const PAGE = '/app/page.vue'
-    const host = new MemoryHost({
-      files: {
-        [PAGE]: "import { make } from './b'\nexport const x = make\n",
-        '/app/b.ts': DEP,
-      },
-      recognizer: RECOGNIZER,
+    const host = memoryHost({
+      [PAGE]: "import { make } from './b'\nexport const x = make\n",
+      '/app/b.ts': DEP,
     })
     const reader = heldReader()
     const extra = { lang: 'ts', inPlace: true } as const
@@ -833,12 +805,11 @@ describe("an own-file event of another text than the latest request's", () => {
 
   // An answer the bundler acts on when the event lands: not current, even
   // with no plan to evict (an untouched module).
-  // Source: Gemini's probe 9; the mutation run of the step 6a fixes.
   it('an open untouched answer is not current after the event', async () => {
     const PAGE = '/app/page.ts'
-    const host = new MemoryHost({
-      files: { [PAGE]: 'export const x = 1\n', '/app/b.ts': DEP },
-      recognizer: RECOGNIZER,
+    const host = memoryHost({
+      [PAGE]: 'export const x = 1\n',
+      '/app/b.ts': DEP,
     })
     let current: boolean | undefined
     await host.settle(PAGE, [toySummaryPlanner()], async (s) => {
@@ -851,15 +822,11 @@ describe("an own-file event of another text than the latest request's", () => {
     expect(host.caches.stale.take(CLIENT.name)).toEqual([PAGE])
   })
 
-  // Source: Gemini's probe 3a, Astra's finding 2.
   it('a compile of the old text in flight, and the event of a new text no request asked for: the file is built again', async () => {
     const PAGE = '/app/page.ts'
-    const host = new MemoryHost({
-      files: {
-        [PAGE]: "import { make } from './b'\nexport const x = make\n",
-        '/app/b.ts': DEP,
-      },
-      recognizer: RECOGNIZER,
+    const host = memoryHost({
+      [PAGE]: "import { make } from './b'\nexport const x = make\n",
+      '/app/b.ts': DEP,
     })
     const reader = heldReader()
     const { reached, proceed } = reader.hold()
@@ -873,11 +840,9 @@ describe("an own-file event of another text than the latest request's", () => {
   })
 })
 
-// Step 6a review (Astra, finding 3): one attempt reads one answer of a
-// fact, however many times it asks. A dependency saved between two reads of
+// One attempt reads one answer of a fact, however many times it asks. A dependency saved between two reads of
 // its exports, and saved back before the check: the attempt's answer and the
 // next hit's are a cold compile's (no read of the saved text).
-// Source: Astra's `probe.mjs` (`readConflict`).
 describe('two reads of one dependency during a save and its revert', () => {
   it('the compile answers what a cold compile does', async () => {
     const OLDER = 'export const older = 1\n'
@@ -918,7 +883,7 @@ describe('two reads of one dependency during a save and its revert', () => {
         }
       },
     })
-    const host = new MemoryHost({ files, recognizer: RECOGNIZER })
+    const host = memoryHost(files)
     const pending = host.compile('/app/page.ts', [reads()])
     await first.opened
     host.write('/app/dep.ts', 'export const newer = 2\n')
@@ -930,19 +895,14 @@ describe('two reads of one dependency during a save and its revert', () => {
     finish.open()
     const out = await pending
     const again = await host.compile('/app/page.ts', [reads()])
-    const cold = await new MemoryHost({
-      files,
-      recognizer: RECOGNIZER,
-    }).compile('/app/page.ts', [reads()])
+    const cold = await memoryHost(files).compile('/app/page.ts', [reads()])
     expect(out!.diagnostics).toEqual(cold!.diagnostics)
     expect(again!.diagnostics).toEqual(cold!.diagnostics)
   })
 })
 
-// Step 6a review (Gemini, finding 4): a virtual module that read as
-// missing, then loads (a Vite watch rebuild: `expireVirtual`, no event
+// A virtual module that read as missing, then loads (a Vite watch rebuild: `expireVirtual`, no event
 // names it). The plan that read the miss is not reused.
-// Source: Gemini's probe 5a.
 describe('a virtual module that read as missing and then loads', () => {
   it('a watch rebuild compiles its importer against the loaded module', async () => {
     const files = {
@@ -961,8 +921,7 @@ describe('a virtual module that read as missing and then loads', () => {
   })
 })
 
-// Step 6a re-check (Fable p5, Gemini R1a/R1c, Astra's probe): a plan hit
-// whose resolution moves during its check: a file the resolver now finds
+// A plan hit whose resolution moves during its check: a file the resolver now finds
 // first is created while the resolver answers (an alias target elsewhere:
 // no event re-checks the plan, its check asks again). The check refuses:
 // the plan is evicted (the file is stale, an open answer of it is not
@@ -1076,8 +1035,7 @@ describe('a resolution that moves during a check', () => {
   })
 })
 
-// Step 6a re-check (Gemini R2a/R2b, Astra's `marker.mjs`): a virtual module
-// read only for its marker, missing, then loading with a marker import.
+// A virtual module read only for its marker, missing, then loading with a marker import.
 // Its miss is kept as its text would be, so its expiry (a watch rebuild)
 // and its change event (a dev host's update) reach the importer.
 describe("a virtual module's marker read as missing, and the module loading", () => {
@@ -1134,8 +1092,6 @@ describe("a virtual module's marker read as missing, and the module loading", ()
       false,
     ],
     // The thrown load's entry stays: a watch rebuild's expiry finds it.
-    // Source: Astra's and Gemini's look at the thrown-load rule
-    // (`rejected-event.mjs`).
     [
       'a watch rebuild after a load that threw and then recovers sees the marker',
       true,
@@ -1156,7 +1112,6 @@ describe("a virtual module's marker read as missing, and the module loading", ()
   // A load that throws is no evidence (a plugin whose `load` failed once,
   // with no hot update naming the module later): the next request after a
   // facts move reads the module again, and sees its marker.
-  // Source: Fable's `recheck2/p7-virtual-miss-unannounced.probe.ts`.
   it('a load that threw is read again: the next request after a save sees the marker', async () => {
     const { loaded, virtual } = throwingOnce()
     const host = markerHost(virtual, {
@@ -1181,7 +1136,6 @@ describe("a virtual module's marker read as missing, and the module loading", ()
     // A thrown load announced during the same compile (its host's update
     // names the module): the kept entry lets the event through, and the
     // compile's check reads the module again.
-    // Source: Astra's `rejected-event.mjs`, Fable's p8 (c).
     [
       "a load that threw, announced during the importer's compile, reaches the importer",
       true,
@@ -1222,7 +1176,6 @@ describe("a virtual module's marker read as missing, and the module loading", ()
 
 // The summary half of the thrown-load rule (`RawFactsCache.get`): an export
 // read through a virtual module whose first load threw.
-// Source: Fable's look at the thrown-load rule (p8, the summary row).
 describe("a virtual module's exports read when its load threw", () => {
   it('the next request after a save reads the loaded module', async () => {
     const files = {
@@ -1247,7 +1200,7 @@ describe("a virtual module's exports read when its load threw", () => {
   })
 })
 
-// Step 6a re-check (Fable, p3 (c)): the file removed and created again with
+// The file removed and created again with
 // the same bytes while its compile is in flight. The removal clears the
 // latest text (`PlanCache.removed`): the answer is not current and nothing
 // is published until the bundler's request of the recreated file.
@@ -1255,9 +1208,9 @@ describe('a file removed and created again with the same bytes during its compil
   it('the answer is not current; the rebuild of the file is', async () => {
     const PAGE = '/app/page.ts'
     const TEXT = "import { make } from './b'\nexport const x = make\n"
-    const host = new MemoryHost({
-      files: { [PAGE]: TEXT, '/app/b.ts': 'export const make = 1\n' },
-      recognizer: RECOGNIZER,
+    const host = memoryHost({
+      [PAGE]: TEXT,
+      '/app/b.ts': 'export const make = 1\n',
     })
     const reader = heldReader()
     const { reached, proceed } = reader.hold()
@@ -1284,7 +1237,6 @@ describe('a file removed and created again with the same bytes during its compil
 
 // One answer per fact is one per importer and specifier: a barrel's `./x`
 // is not its importer's `./x`.
-// Source: the mutation run of the step 6a re-check fixes (Fable's M26).
 describe('one specifier from two importers in one attempt', () => {
   it('each importer gets its own resolution', async () => {
     const files = {
@@ -1294,10 +1246,9 @@ describe('one specifier from two importers in one attempt', () => {
       '/app/lib/index.ts': "export * from './x'\n",
       '/app/lib/x.ts': SERVER_ONLY,
     }
-    const out = await new MemoryHost({ files, recognizer: RECOGNIZER }).compile(
-      '/app/page.ts',
-      [toySummaryPlanner()],
-    )
+    const out = await memoryHost(files).compile('/app/page.ts', [
+      toySummaryPlanner(),
+    ])
     const facts = out!.facts.planners['toy-summary'] as Record<string, unknown>
     expect(facts['./lib']).toEqual(SERVER_ONLY_MAKE)
     expect(facts['./x']).not.toEqual(facts['./lib'])
@@ -1337,7 +1288,6 @@ function saveInPlace(host: MemoryHost, path: string, text: string) {
 // throttle). The event reads the file empty and reads it again for a
 // moment, since a compile in flight read what resolves to it; the compile
 // then reads the saved exports.
-// Source: settlement step 6b review (`physical-vite-6b.mjs`).
 describe('a dependency truncated and written while a compile that resolved it runs', () => {
   onFakeClock()
   const DEP = '/app/dep.ts'
@@ -1354,7 +1304,7 @@ describe('a dependency truncated and written while a compile that resolved it ru
       [DEP]: 'export const oldValue = 1\n',
     }
     const reader = exportsReader(true)
-    const host = new MemoryHost({ files, recognizer: RECOGNIZER })
+    const host = memoryHost(files)
     const compiling = host.compile('/app/page.ts', [reader.planner()])
     await reader.reached
     // (the compile goes on once the event applied, as a bundler's does)
@@ -1374,7 +1324,6 @@ describe('a dependency truncated and written while a compile that resolved it ru
   // The compile that read the dependency is of an older text of its file
   // (a newer request of the file replaced it): what it reads in the window
   // is what another importer then reads.
-  // Source: Astra's re-check of settlement step 6b (`physical-vite-superseded.mjs`).
   it('a compile of an older text reading it does not leave the empty text to another importer', async () => {
     const files = {
       '/app/page.ts': importer,
@@ -1382,7 +1331,7 @@ describe('a dependency truncated and written while a compile that resolved it ru
       [DEP]: 'export const oldValue = 1\n',
     }
     const reader = exportsReader(true)
-    const host = new MemoryHost({ files, recognizer: RECOGNIZER })
+    const host = memoryHost(files)
     const compiling = host.compile('/app/page.ts', [reader.planner()])
     await reader.reached
     // the page is edited: its newer text imports nothing of `./dep`
@@ -1412,8 +1361,6 @@ describe('a dependency truncated and written while a compile that resolved it ru
 // does not read (an asset: no language) reads as '' after its event and
 // waits for nothing; and an empty code file whose event already waited
 // for its text in vain is empty: no reader waits again for that event.
-// Source: the re-checks of settlement step 6b (Astra's `maysave-cost.mjs`,
-// Gemini's `recheck2-probes-gemini.mjs`).
 describe("an empty read after a file's event", () => {
   onFakeClock()
   /** A policy reading the marker of what `spec` resolves to. */
@@ -1465,9 +1412,8 @@ describe("an empty read after a file's event", () => {
   // A later in-place save (truncated, its one event, written 12 ms later)
   // while an importer that resolved the file is in flight: that event is
   // not the one that waited in vain, so the importer waits for the text.
-  // Source: Gemini's re-check of settlement step 6b (`recheck3-probes-gemini.mjs`, probe A).
   it('a later in-place save of a file emptied before: the importer reads the saved text', async () => {
-    const host = new MemoryHost({ files, recognizer: RECOGNIZER })
+    const host = memoryHost(files)
     await emptied(host)
     const reader = exportsReader(true)
     const compiling = host.compile('/app/page.ts', [reader.planner()])
@@ -1481,7 +1427,7 @@ describe("an empty read after a file's event", () => {
   // What an event's wait in vain confirmed (the file empty) ends with a read
   // that finds text: the event is no longer evidence for a later read.
   it('a read that finds text ends what an event confirmed empty', async () => {
-    const host = new MemoryHost({ files, recognizer: RECOGNIZER })
+    const host = memoryHost(files)
     await emptied(host)
     // written with no event of its own (the watcher's throttle), then read
     host.write('/app/dep.ts', 'export const newValue = 2\n')
@@ -1506,12 +1452,9 @@ describe("an empty read after a file's event", () => {
   })
 
   it("an asset's next read after its event schedules no wait", async () => {
-    const host = new MemoryHost({
-      files: {
-        '/app/page.ts': "import './style.css'\nexport const ok = 1\n",
-        '/app/style.css': 'body { color: red }\n',
-      },
-      recognizer: RECOGNIZER,
+    const host = memoryHost({
+      '/app/page.ts': "import './style.css'\nexport const ok = 1\n",
+      '/app/style.css': 'body { color: red }\n',
     })
     await host.compile('/app/page.ts', [markerOf('./style.css')])
     host.write('/app/style.css', 'body { color: blue }\n')
@@ -1524,12 +1467,9 @@ describe("an empty read after a file's event", () => {
   })
 
   it('an empty code file is read once per event, its retries included', async () => {
-    const host = new MemoryHost({
-      files: {
-        '/app/page.ts': "import './empty'\nexport const ok = 1\n",
-        '/app/empty.ts': 'export const v = 1\n',
-      },
-      recognizer: RECOGNIZER,
+    const host = memoryHost({
+      '/app/page.ts': "import './empty'\nexport const ok = 1\n",
+      '/app/empty.ts': 'export const v = 1\n',
     })
     await host.compile('/app/page.ts', [markerOf('./empty')])
     host.write('/app/empty.ts', '')

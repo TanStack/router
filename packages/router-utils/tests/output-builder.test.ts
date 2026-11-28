@@ -35,15 +35,17 @@ interface Run {
   genStart: number
 }
 
-/** A naive oracle renderer recording each copied run. */
+/** `ops` written to `b`, and a naive oracle renderer's output, recording each copied run. */
 function oracle(
   code: string,
   ops: Array<{ copy: [number, number] } | { text: string }>,
+  b: OutputBuilder,
 ): { out: string; runs: Array<Run> } {
   let out = ''
   const runs: Array<Run> = []
   for (const op of ops) {
     if ('copy' in op) {
+      b.copy(op.copy[0], op.copy[1])
       runs.push({
         origStart: op.copy[0],
         origEnd: op.copy[1],
@@ -51,6 +53,7 @@ function oracle(
       })
       out += code.slice(op.copy[0], op.copy[1])
     } else {
+      b.text(op.text)
       out += op.text
     }
   }
@@ -120,16 +123,9 @@ describe('OutputBuilder', () => {
       { copy: [throwEnd, code.length] },
       { text: 'export { Comp as tsrComp }\n' },
     ]
-    for (const op of ops) {
-      if ('copy' in op) {
-        b.copy(op.copy[0], op.copy[1])
-      } else {
-        b.text(op.text)
-      }
-    }
+    const { out: expected, runs } = oracle(code, ops, b)
     const { code: out, map } = b.finish()
     expect(map).not.toBeNull()
-    const { out: expected, runs } = oracle(code, ops)
     expect(out).toBe(expected)
     expect(map!.sources).toEqual(['/app/route.tsx'])
     const n = checkAllTokens(code, out, runs, map!)
@@ -157,15 +153,8 @@ describe('OutputBuilder', () => {
       { copy: [lines[0]![0], lines[0]![1]] },
       { text: 'export { Comp as component }\n' },
     ]
-    for (const op of ops) {
-      if ('copy' in op) {
-        b.copy(op.copy[0], op.copy[1])
-      } else {
-        b.text(op.text)
-      }
-    }
+    const { out: expected, runs } = oracle(code, ops, b)
     const { code: out, map } = b.finish()
-    const { out: expected, runs } = oracle(code, ops)
     expect(out).toBe(expected)
     const n = checkAllTokens(code, out, runs, map!)
     expect(n).toBeGreaterThan(50)
@@ -221,34 +210,19 @@ describe('OutputBuilder', () => {
   })
 
   // Generated text follows the source's line convention as copied text does
-  // (a planner may copy a comment holding a lone CR as text, C5-05): the
-  // map's lines are the code's lines.
+  // (a planner may copy a comment holding a lone CR as text): the map's lines
+  // are the code's lines.
   it.each([
-    {
-      name: 'a lone CR',
-      glue: '/* a\rb */\n',
-      lines: 'ecma' as const,
-      breaks: 2,
-    },
-    {
-      name: 'a CRLF',
-      glue: '/* a\r\nb */\n',
-      lines: 'ecma' as const,
-      breaks: 2,
-    },
-    {
-      name: 'U+2028',
-      glue: '/* a\u2028b */\n',
-      lines: 'ecma' as const,
-      breaks: 2,
-    },
+    { name: 'a lone CR', glue: '/* a\rb */\n', lines: 'ecma', breaks: 2 },
+    { name: 'a CRLF', glue: '/* a\r\nb */\n', lines: 'ecma', breaks: 2 },
+    { name: 'U+2028', glue: '/* a\u2028b */\n', lines: 'ecma', breaks: 2 },
     {
       name: 'a lone CR, LF lines',
       glue: '/* a\rb */\n',
-      lines: 'lf' as const,
+      lines: 'lf',
       breaks: 1,
     },
-  ])(
+  ] as const)(
     'counts the lines of generated text holding $name',
     ({ glue, lines, breaks }) => {
       const code = 'const marker = 1\n'
@@ -266,13 +240,22 @@ describe('OutputBuilder', () => {
     },
   )
 
-  it('ends an output that ends with a lone CR without another line terminator', () => {
+  // `lines: 'lf'` (the webpack-family hosts): a CR is no line terminator,
+  // so an output ending with one still gets its final LF.
+  it.each([
+    {
+      name: 'a lone CR without another line terminator',
+      lines: 'ecma',
+      end: '',
+    },
+    { name: 'a CR with an LF under LF lines', lines: 'lf', end: '\n' },
+  ] as const)('ends an output that ends with $name', ({ lines, end }) => {
     const code = 'const a = 1\r'
-    const b = new OutputBuilder(new SourceText(code), '/app/m.ts')
+    const b = new OutputBuilder(new SourceText(code, { lines }), '/app/m.ts')
     b.copy(0, code.length)
     b.newline()
     const { code: out, map } = b.finish()
-    expect(out).toBe(code)
+    expect(out).toBe(code + end)
     expect(map!.mappings.split(';').length).toBe(2)
   })
 
@@ -294,18 +277,6 @@ describe('OutputBuilder', () => {
       [],
       [],
     ])
-  })
-
-  // `lines: 'lf'` (the webpack-family hosts): a CR is no line terminator,
-  // so an output ending with one still gets its final LF.
-  it('ends an output that ends with a CR with an LF under LF lines', () => {
-    const code = 'const a = 1\r'
-    const b = new OutputBuilder(new SourceText(code, { lines: 'lf' }), '/m.ts')
-    b.copy(0, code.length)
-    b.newline()
-    const { code: out, map } = b.finish()
-    expect(out).toBe(`${code}\n`)
-    expect(map!.mappings.split(';').length).toBe(2)
   })
 
   // A CR ending one write and an LF starting the next are one terminator
@@ -333,8 +304,7 @@ describe('OutputBuilder', () => {
 
   // A source CRLF a write ends inside: the output keeps one line end, and
   // the source's line still ends at its LF (the map points into the line
-  // the source has, never past it). Source: emit review re-check (Astra 2,
-  // Gemini 3)
+  // the source has, never past it).
   it.each([
     ['two copies', (b: OutputBuilder) => (b.copy(0, 2), b.copy(2, 9))],
     [

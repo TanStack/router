@@ -1,5 +1,5 @@
 /**
- * Kept (R169 gate, 2026-11-17): the sole coverage of a dev path no oracle test
+ * Kept: the sole coverage of a dev path no oracle test
  * reaches yet: an import the resolver answers external is asked again when a
  * `package.json` changes. To become a behaviour test of a dev server.
  */

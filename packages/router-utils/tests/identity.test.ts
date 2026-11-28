@@ -29,25 +29,33 @@ describe('identity', () => {
   })
 
   it("gives an asset query (`?raw`, `?url`, `?worker`) no language: its module is not the file's code", () => {
-    expect(langFromId('/app/page.tsx?raw')).toBeNull()
-    expect(langFromId('/app/page.ts?v=1&url')).toBeNull()
-    expect(langFromId('/app/worker.ts?worker')).toBeNull()
-    expect(langFromId('/app/esbuild.wasm?url')).toBeNull()
-    // the worker's own code is code
-    expect(langFromId('/app/worker.ts?worker_file&type=module')).toBe('ts')
-    expect(langFromId('/app/page.tsx?rawish')).toBe('tsx')
-    expect(langFromId('/app/page.tsx?raw#a')).toBe('tsx')
-    // no bundler inlines a script: its code
-    expect(langFromId('/app/page.ts?inline')).toBe('ts')
+    expect(
+      [
+        '/app/page.tsx?raw',
+        '/app/page.ts?v=1&url',
+        '/app/worker.ts?worker',
+        '/app/esbuild.wasm?url',
+        // the worker's own code is code
+        '/app/worker.ts?worker_file&type=module',
+        '/app/page.tsx?rawish',
+        '/app/page.tsx?raw#a',
+        // no bundler inlines a script: its code
+        '/app/page.ts?inline',
+      ].map(langFromId),
+    ).toEqual([null, null, null, null, 'ts', 'tsx', 'tsx', 'ts'])
   })
 
   it('tells an asset id (the file’s text, URL, inline data or worker) from a script’s code', () => {
-    expect(isAssetId('/app/page.ts?raw')).toBe(true)
-    expect(isAssetId('/app/logo.svg?inline')).toBe(true)
-    expect(isAssetId('/app/notes.txt?url')).toBe(true)
-    expect(isAssetId('/app/page.ts?inline')).toBe(false)
-    expect(isAssetId('/app/page.ts')).toBe(false)
-    expect(isAssetId('/app/logo.svg')).toBe(false)
+    expect(
+      [
+        '/app/page.ts?raw',
+        '/app/logo.svg?inline',
+        '/app/notes.txt?url',
+        '/app/page.ts?inline',
+        '/app/page.ts',
+        '/app/logo.svg',
+      ].map(isAssetId),
+    ).toEqual([true, true, true, false, false, false])
   })
 
   it("`pathOfId` is `identify`'s path for every id shape", () => {
@@ -272,13 +280,17 @@ describe('identity', () => {
   })
 
   it('derives the language from the id, query-aware', () => {
-    expect(langFromId('/a/b.ts?tsr-split=component')).toBe('ts')
-    expect(langFromId('/a/b.js')).toBe('jsx')
-    expect(langFromId('/a/b.mjs?x')).toBe('jsx')
-    expect(langFromId('/a/comp.vue?vue&type=script&lang.ts')).toBe('ts')
-    expect(langFromId('/a/comp.vue?vue&type=script&lang.tsx')).toBe('tsx')
-    expect(langFromId('/a/style.css')).toBeNull()
-    expect(langFromId('/a/comp.vue')).toBeNull()
+    expect(
+      [
+        '/a/b.ts?tsr-split=component',
+        '/a/b.js',
+        '/a/b.mjs?x',
+        '/a/comp.vue?vue&type=script&lang.ts',
+        '/a/comp.vue?vue&type=script&lang.tsx',
+        '/a/style.css',
+        '/a/comp.vue',
+      ].map(langFromId),
+    ).toEqual(['ts', 'jsx', 'jsx', 'ts', 'tsx', null, null])
   })
 
   // A project path may carry `#`, spaces, `%` and non-ASCII characters;
@@ -332,17 +344,18 @@ describe('identity', () => {
 
   it('gives a webpack-family resource the id of its file, a fragment dropped', () => {
     // Rspack escapes a path's `#` as `\u200b#`, webpack as `\0#`; a fragment is a raw `#`
-    expect(webpackResourceId('/home/me/C\u200b#/src/a.ts?x=1')).toBe(
+    expect(
+      [
+        '/home/me/C\u200b#/src/a.ts?x=1',
+        '/home/me/C\0#/src/a.ts',
+        '/app/src/secrets.ts#x',
+        '/home/me/C\u200b#/src/a.ts?raw#x',
+      ].map(webpackResourceId),
+    ).toEqual([
       '/home/me/C#/src/a.ts?x=1',
-    )
-    expect(webpackResourceId('/home/me/C\0#/src/a.ts')).toBe(
       '/home/me/C#/src/a.ts',
-    )
-    expect(webpackResourceId('/app/src/secrets.ts#x')).toBe(
       '/app/src/secrets.ts',
-    )
-    expect(webpackResourceId('/home/me/C\u200b#/src/a.ts?raw#x')).toBe(
       '/home/me/C#/src/a.ts?raw',
-    )
+    ])
   })
 })

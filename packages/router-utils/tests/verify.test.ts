@@ -218,7 +218,7 @@ describe('the verifier on a var only erased code read', () => {
 // (d) with a generated unit whose body text maps inside a top-level
 // statement and which claims a region nested in it (a `<Hydrate>` chunk's
 // wrapper, mapped to the boundary): the unit's own text is no rendering of
-// the statement, which the env module emits once (spec-phase3 4.3 V2)
+// the statement, which the env module emits once
 it('passes a derived output whose generated text maps inside a statement it claims part of', async () => {
   const code = dedent(`
     import { register } from './register'

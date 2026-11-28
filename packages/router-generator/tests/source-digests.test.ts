@@ -82,8 +82,8 @@ describe('sourceDigest', () => {
     expect(generator.sourceDigest(replaceBackslash(real))).toBe(digest)
   })
 
-  // Source: review of the route-set work (Gemini L3: the real path answered
-  // the first scanned file linked to it, which the tree does not import).
+  // (the real path answered the first scanned file linked to it, which the
+  // tree does not import)
   test('a real path two scanned files link to answers the one the route tree imports', async ({
     createApp,
   }) => {
@@ -153,7 +153,6 @@ describe('treeDigest', () => {
 // the page at `/`. The order was decided by a layout's own children only,
 // so `_a` was declared after the index route and the router matched the
 // layouts at `/`.
-// Source: design-routeset-v5.1.md item 3 (recursive `ownersLast`).
 test('a pathless layout whose children are childless pathless layouts does not take `/` from the index route', async ({
   createApp,
   matchesOf,
