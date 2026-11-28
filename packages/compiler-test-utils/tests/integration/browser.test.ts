@@ -235,9 +235,7 @@ test(
       browser: true,
       files: { 'index.html': '<p>page</p>' },
     })
-    const page = await openPage('about:blank', {
-      registerCleanup: onTestFinished,
-    })
+    const page = await closeAtEnd(() => openPage('about:blank'))
     const sockets: Array<{ listenerCount: (event: string) => number }> = []
     // (Playwright's WebSocket is an EventEmitter; its type leaves that out)
     page.page.on('websocket', (socket) =>
