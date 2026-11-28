@@ -196,6 +196,31 @@ test('a run whose script never settles fails within its bound, and the next run 
   ).toBe(2)
 })
 
+// macOS CI (Vite 8.4): a dev server's page reloaded while a run evaluated
+// (`full-reload *`), and the run failed with "Execution context was
+// destroyed"
+test("a run whose page reloads while it evaluates gives the reloaded document's result", async () => {
+  let loads = 0
+  const server = createServer((_, response) => {
+    loads++
+    response.setHeader('Content-Type', 'text/html')
+    response.end(`<p>load ${loads}</p>`)
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  onTestFinished(
+    () => new Promise<void>((resolve) => server.close(() => resolve())),
+  )
+  const { result } = await runInPage<string>({
+    pageUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
+    script: `if (document.body.textContent === 'load 1') {
+  setTimeout(() => location.reload(), 50)
+  await new Promise(() => {})
+}
+return document.body.textContent`,
+  })
+  expect(result).toBe('load 2')
+})
+
 test('a run whose script never settles or whose page never loads carries a SettleTimeout', async () => {
   const unsettled = await runInPage({
     pageUrl: 'about:blank',

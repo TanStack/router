@@ -290,34 +290,52 @@ export async function runOnPage<T = unknown>(
   page.on('console', onConsole)
   try {
     await load(page, input.pageUrl, timeout)
-    // A string, run as the page's own code: a function would be
-    // serialised from this module as the test runner transformed it
-    // (its `import()` rewritten for Node)
-    const evaluated = page.evaluate(
-      `(async () => {\nconst module = ${
-        input.moduleUrl === undefined
-          ? 'undefined'
-          : `await import(${JSON.stringify(input.moduleUrl)})`
-      }\n${input.script ?? ''}\n})()`,
-    )
     // An import or a script that never settles must not hold the page (and
     // every later run) forever: the run fails after `timeout`, and leaving
     // the document ends the script.
-    evaluated.catch(() => {})
-    const result = (await Promise.race([
-      evaluated,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () =>
-            reject(
-              new SettleTimeout(
-                `the import and script did not settle within ${timeout} ms`,
-              ),
+    const bound = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            new SettleTimeout(
+              `the import and script did not settle within ${timeout} ms`,
             ),
-          timeout,
-        )
-      }),
-    ])) as T
+          ),
+        timeout,
+      )
+    })
+    bound.catch(() => {})
+    let result: T
+    for (;;) {
+      // A string, run as the page's own code: a function would be
+      // serialised from this module as the test runner transformed it
+      // (its `import()` rewritten for Node)
+      const evaluated = page.evaluate(
+        `(async () => {\nconst module = ${
+          input.moduleUrl === undefined
+            ? 'undefined'
+            : `await import(${JSON.stringify(input.moduleUrl)})`
+        }\n${input.script ?? ''}\n})()`,
+      )
+      evaluated.catch(() => {})
+      try {
+        result = (await Promise.race([evaluated, bound])) as T
+        break
+      } catch (error) {
+        // (Playwright's error for an evaluation a navigation ended)
+        if (
+          !/Execution context was destroyed/.test(String(error)) ||
+          error instanceof SettleTimeout
+        ) {
+          throw error
+        }
+        // The dev server reloaded the page during the run (e.g. the full
+        // reload of an edit made while no page was connected, which Vite
+        // keeps for the next page that connects): the run is the reloaded
+        // document's
+        await Promise.race([page.waitForLoadState('load'), bound])
+      }
+    }
     return { result, errors, console: messages }
   } catch (error) {
     throw new Error(
