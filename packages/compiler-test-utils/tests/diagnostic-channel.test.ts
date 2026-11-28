@@ -332,9 +332,8 @@ describe('tool logger', () => {
 // `unstubEnvs`), also after a timeout: a capture and a NODE_ENV a test left.
 describe('what a test leaves behind', () => {
   const nodeEnv = process.env.NODE_ENV
-  const left = openDiagnosticChannel()
   test('a test leaves a capture open and NODE_ENV set', () => {
-    capturePrinted(left)
+    void captureDiagnostics(() => new Promise(() => {}))
     setNodeEnv('left-by-a-test')
   })
   test('is undone before the next test', () => {

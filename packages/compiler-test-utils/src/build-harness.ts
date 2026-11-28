@@ -28,7 +28,11 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { TestRunner, vi } from 'vitest'
 import { createAppDirectory } from './app-directory'
-import { capturePrinted, openDiagnosticChannel } from './diagnostic-channel'
+import {
+  capturePrinted,
+  openDiagnosticChannel,
+  stopWithTest,
+} from './diagnostic-channel'
 import { runDirectoryVariable } from './run-directory'
 import { SettleTimeout, settleTimeoutIn } from './outcome'
 import { runNodeProgram, runNodeStep } from './run-node'
@@ -2023,7 +2027,7 @@ export async function asBuildCommand<T>(
   run: () => Promise<T>,
 ): Promise<T> {
   const found = setNodeEnv(nodeEnv)
-  const stop = capturePrinted(channel)
+  const stop = stopWithTest(capturePrinted(channel))
   try {
     return await run()
   } finally {

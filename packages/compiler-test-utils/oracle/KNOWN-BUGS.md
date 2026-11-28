@@ -210,6 +210,12 @@ function info not found` when one of them calls it, and the build says nothing, 
 
 ## Accepted limits
 
+- **What a serial test's resources print is not told apart when two are open at once** (`capturePrinted` of
+  `src/diagnostic-channel.ts`): the process has one console, so every capture open at once (two dev servers, a dev
+  server and a build) receives everything printed meanwhile; a silent server's diagnostics can hold the other's
+  warning. Its logger and compilations stay its own. No test asserts printed output per resource with two open
+  (checked 11-28, chunk 5); one that needs it reads the tool's logger or opens its own capture window. Source:
+  Astra's re-check of chunk 5. No test.
 - **A serial test that timed out may still open what its body opens afterwards** (TEST-TOOLS-DESIGN.md, Decision B):
   a serial file's openers register their close with Vitest's global `onTestFinished` when called, so a start already
   called is closed when its test ends (the close waits for it), but the body of a test that timed out goes on, and what

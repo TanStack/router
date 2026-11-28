@@ -209,19 +209,26 @@ export function spyOnPrinting() {
 
 /**
  * Records in `channel` what the process prints until the returned stop is
- * called (or the test ends), silenced (see the module comment). Captures
- * that are open at once each receive everything; stopping one leaves the
- * others'. Serial files only.
+ * called, silenced (see the module comment): as long as what opened it (a
+ * dev server a file shares included). Captures that are open at once each
+ * receive everything; stopping one leaves the others'. Serial files only.
  */
 export function capturePrinted(channel: DiagnosticChannel): () => void {
   captures.add(channel)
   spyOnPrinting()
-  const stop = () => {
+  return () => {
     if (captures.delete(channel) && captures.size === 0) {
       unspyPrinting()
     }
   }
-  // (a test that times out never reaches its stop)
+}
+
+/**
+ * `stop`, also called when the current test ends: for a capture of a step
+ * of a test (a build, `captureDiagnostics`), which a test that times out
+ * never ends itself.
+ */
+export function stopWithTest(stop: () => void) {
   if (TestRunner.getCurrentTest()) {
     onTestFinished(stop)
   }
@@ -436,7 +443,7 @@ export async function captureDiagnostics<T>(
   run: (channel: DiagnosticChannel) => T | Promise<T>,
 ): Promise<{ result: T; diagnostics: Array<ChannelDiagnostic> }> {
   const channel = openDiagnosticChannel()
-  const stop = capturePrinted(channel)
+  const stop = stopWithTest(capturePrinted(channel))
   try {
     const result = await run(channel)
     return { result, diagnostics: [...channel.diagnostics] }

@@ -11,8 +11,12 @@
  * The plugins here stand for any public plugin: nothing in the host knows
  * them (no hook placement, id or query).
  */
-import { afterAll, describe, expect } from 'vitest'
-import { expectNoProblems, problems } from '../src/diagnostic-channel'
+import { afterAll, beforeEach, describe, expect } from 'vitest'
+import {
+  expectNoProblems,
+  problems,
+  spyOnPrinting,
+} from '../src/diagnostic-channel'
 import { withBuildEnvironment } from '../src/build-harness'
 import { createDevServer } from '../src/dev-server'
 import { expectDiagnostic } from '../src/diagnostics'
@@ -139,8 +143,11 @@ test('a dev server closed during a build leaves the build its NODE_ENV', async (
 })
 
 // A dev server a test opens for the file (a host started on first use)
-// keeps NODE_ENV for the next tests, until it closes
+// keeps NODE_ENV and its capture of what is printed for the next tests,
+// until it closes
 describe('a dev server the file shares', () => {
+  // (as `test-scope-setup` does: the spies back after Vitest's reset)
+  beforeEach(spyOnPrinting)
   let server: Awaited<ReturnType<typeof createDevServer>> | undefined
   afterAll(() => server?.close())
   test('opened by the first test', async () => {
@@ -149,7 +156,11 @@ describe('a dev server the file shares', () => {
       files: { 'src/a.ts': 'export const a = 1\n' },
     })
   })
-  test('runs under development in the next', () => {
+  test('runs under development in the next, and still reads what is printed', () => {
     expect(process.env.NODE_ENV).toBe('development')
+    console.error('printed in the next test')
+    expect(server!.diagnostics.map(({ text }) => text)).toContain(
+      'printed in the next test',
+    )
   })
 })
