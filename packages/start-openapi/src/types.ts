@@ -83,13 +83,7 @@ export interface ResponseObject {
 
 /** HTTP methods that carry an OpenAPI operation (HEAD/OPTIONS are excluded by default). */
 export type OpenApiMethod =
-  | 'get'
-  | 'post'
-  | 'put'
-  | 'patch'
-  | 'delete'
-  | 'options'
-  | 'head'
+  'get' | 'post' | 'put' | 'patch' | 'delete' | 'options' | 'head'
 
 /**
  * A single, fully-normalized operation — the unit the emitter consumes. The

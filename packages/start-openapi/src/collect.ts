@@ -21,9 +21,7 @@ export interface RuntimeRouteNode {
   path?: string
   id?: string
   children?:
-    | Array<RuntimeRouteNode>
-    | Record<string, RuntimeRouteNode>
-    | undefined
+    Array<RuntimeRouteNode> | Record<string, RuntimeRouteNode> | undefined
   options?: {
     server?: RuntimeServerOptions
   }
@@ -42,8 +40,7 @@ export interface RuntimeServerOptions {
 
 /** A method entry: either a bare handler fn (no metadata) or a builder options object. */
 export type RuntimeMethodHandler =
-  | ((...args: Array<any>) => unknown)
-  | RuntimeMethodBuilderOptions
+  ((...args: Array<any>) => unknown) | RuntimeMethodBuilderOptions
 
 export interface RuntimeMethodBuilderOptions {
   handler?: (...args: Array<any>) => unknown

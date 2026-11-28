@@ -27,8 +27,7 @@ export const defaultToJSONSchema: ToJSONSchema = async (schema, io) => {
     const z = await import('zod')
     // `z.toJSONSchema` is a static helper on the Zod v4 namespace.
     const toJSONSchema = (z as any).toJSONSchema as
-      | ((s: unknown, opts?: Record<string, unknown>) => JSONSchema)
-      | undefined
+      ((s: unknown, opts?: Record<string, unknown>) => JSONSchema) | undefined
     if (typeof toJSONSchema !== 'function') {
       throw new Error(
         '[start-openapi] `z.toJSONSchema` not found. Zod v4+ is required for the built-in converter.',
