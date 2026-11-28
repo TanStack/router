@@ -21,7 +21,7 @@
     "@types/react": "catalog:",
     "seroval": "^1.6.7",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "jsdom": "29.1.1",
+    "jsdom": "31.0.1",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vite": "^8.0.14",
     "vite-plugin-solid": "^2.11.11",
