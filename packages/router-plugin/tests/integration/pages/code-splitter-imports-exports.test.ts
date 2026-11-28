@@ -1,12 +1,7 @@
 /**
- * Imports and exports of a split route file, loaded the way an app loads it
- * (`route-app.ts`: the public router plugin in a real Vite dev server, the
- * route run in a page of the test process's browser). What each module imports is
- * judged by what loads and works (requests, rendered output, the instances
- * other modules of the app import), and by J2.5 checks of user code absent
- * from a module (decoded user markers), never by the spelling of import
- * statements. Imports with attributes: a bundler that honours them,
- * integration/code-splitter-import-attributes.test.ts.
+ * Imports and exports of a split route file, judged by what loads and works
+ * (requests, rendered output, the instances other modules import) and by
+ * user markers absent from a module (J2.5), never by import statements.
  */
 import { parse as parseWithBabel } from '@babel/core'
 import { describe, expect, it } from 'vitest'
@@ -20,7 +15,6 @@ import {
 import type { Plugin } from 'vite'
 import type { RouteApp } from '../../route-app'
 
-/** A package of the app's `node_modules`, as files of the app. */
 const packageFiles = (name: string, source: string) => ({
   [`node_modules/${name}/package.json`]: JSON.stringify({
     name,
@@ -30,13 +24,7 @@ const packageFiles = (name: string, source: string) => ({
   [`node_modules/${name}/index.js`]: source,
 })
 
-/**
- * The code of every module of the route as the dev server serves it,
- * following the dev server's own module graph from the route module (the
- * modules it imports, statically or lazily, that are files of the app or
- * derived from them, or virtual modules), without running them: for code
- * the browser cannot run yet.
- */
+/** The served code of the route's modules (the app's files and virtual modules), not run. */
 async function servedGraph(route: RouteApp) {
   const graph = route.host.dev.vite.environments.client.moduleGraph
   const modules: Record<string, string> = {}
@@ -50,7 +38,6 @@ async function servedGraph(route: RouteApp) {
     const node = await graph.getModuleByUrl(url)
     for (const imported of node?.importedModules ?? []) {
       if (
-        // A virtual module (a plugin's id: a compiler's support module)
         imported.id?.startsWith('\0') ||
         (imported.file?.startsWith(route.host.root) &&
           !imported.file.includes('/node_modules/'))
@@ -63,9 +50,7 @@ async function servedGraph(route: RouteApp) {
 }
 
 describe('each module imports only the specifiers it reads', () => {
-  // Source: React Router route-chunks-test.ts "functions referencing their own
-  // identifiers"; babel-dead-code-elimination dead-code-elimination.test.ts
-  // "import" > "mixed default and named" and "namespace"
+  // Source: React Router route-chunks-test.ts, babel-dead-code-elimination
   it('splits default, named and namespace specifiers between the modules', async () => {
     const route = await loadRoute(
       `${head}import defaultMessage, { targetMessage, otherMessage } from './messages'
@@ -95,17 +80,12 @@ export const namespaced = 'namespaced'
         },
       },
     )
-    // Nothing that loads with the route module (the route module and the
-    // modules it imports statically) holds what only the split
-    // components read, and no split chunk holds what only the loader reads
-    // (SPEC J2.5: the user code, found by its markers).
+    // SPEC J2.5: nothing eager holds what only split components read
     const eager = await route.eagerModules()
     for (const marker of [
       'MARK_COMPONENT',
       'MARK_ERROR',
       'MARK_NOT_FOUND',
-      // The helpers only one split component reads (the default, named
-      // and namespace imports they read leave with them)
       'MARK_GET_DEFAULT',
       'MARK_GET_TARGET',
       'MARK_GET_NAMESPACED',
@@ -115,7 +95,6 @@ export const namespaced = 'namespaced'
         marker,
       ).toBe(false)
     }
-    // Each component and helper loads with the component that reads it
     for (const [option, marker] of [
       ['component', 'MARK_COMPONENT'],
       ['errorComponent', 'MARK_ERROR'],
@@ -191,20 +170,15 @@ export const Route = createFileRoute('/')({
         },
       },
     )
-    // Nothing the route module loads requests what only the component reads.
     expect(await route.requested()).not.toContain('/icons.ts')
     await expectValidModules(route)
     expect(await route.run(`return render('component')`)).toBe('kebab')
   })
 
-  // Source: babel-dead-code-elimination dead-code-elimination.test.ts "import" >
-  // "mixed default and named: none used" and "side-effect"
+  // Source: babel-dead-code-elimination
   it.each([{ hmr: false }, { hmr: true }])(
     'removes an import whose specifiers all moved instead of leaving a side-effect import (hmr: $hmr)',
     async ({ hmr }) => {
-      // React HMR rewrites the route module before unused code is removed.
-      // (Where a route's CSS import loads: start-plugin-core
-      // tests/integration/known-bugs-route-css.test.ts.)
       const route = await loadRoute(
         `${head}import a, { b } from 'pkg'
 export const Route = createFileRoute('/')({
@@ -223,7 +197,6 @@ export const b = 'b'
           ),
         },
       )
-      // What only the component reads does not load with the route.
       expect(await route.run(`return globalThis.pkgLoads ?? 0`)).toBe(0)
       await expectValidModules(route)
       expect(
@@ -234,10 +207,8 @@ export const b = 'b'
     },
   )
 
-  // With React's classic JSX runtime, JSX compiles to `React.createElement`,
-  // so a React import that the TypeScript code only uses in types must stay
-  // in a module that keeps the JSX: the app's own classic transform runs on
-  // what the router plugin emits, and the page renders the component.
+  // Classic JSX compiles to `React.createElement`: an import used only in
+  // types must stay where the JSX is
   it('keeps the React import of the route module compiled for HMR for classic JSX', async () => {
     const route = await loadRoute(
       `import * as React from 'react'
@@ -252,7 +223,6 @@ export const Route = createFileRoute('/')({ component: Page })
         hmr: true,
       },
     )
-    // `React.createElement` reads an imported `React`.
     expect(await route.run(`return render('component')`)).toBe('<p>classic</p>')
     await expectValidModules(route)
   })
@@ -276,7 +246,7 @@ function Page() {
         {
           files: {
             'foo.ts': `export const Foo = () => 'foo'\n`,
-            // Another module of the app imports the re-export (SPEC G9, J2.4)
+            // SPEC G9, J2.4
             'importer.ts': `export { ${exported} } from './route'\n`,
           },
         },
@@ -289,9 +259,6 @@ return [importer.${exported} === (await app('foo.ts')).Foo, await render('compon
     },
   )
 
-  // That `getStuff` runs once is pinned in known-bugs-code-splitter.test.ts
-  // ("module state that the reference module keeps for a destructuring with
-  // one exported binding is initialized once"): the chunk calls it again.
   it('are not redeclared when destructured next to a non-exported binding', async () => {
     const route = await loadRoute(
       `${head}import { getStuff } from './stuff'
@@ -337,7 +304,6 @@ export const Route = createFileRoute('/')({
 })
 export default ${declaration}
 `,
-        // As another module of the app imports it.
         { files: { 'importer.ts': `export { default } from './route'\n` } },
       )
       await expectValidModules(route)
@@ -352,8 +318,6 @@ return [
     },
   )
 
-  // Spec: what other modules import from the route file keeps working, as
-  // the instances the route uses (not the route module's export list).
   it('stay importable through an export list next to bindings the route module shares', async () => {
     const route = await loadRoute(
       `${head}import { createStore } from './store'
@@ -379,7 +343,7 @@ return [other.title, other.Route === Route, options.loader(), await render('comp
     await expectValidModules(route)
   })
 
-  // Source: Next.js ssg/getStaticProps/issue-31855 and multi-declarator-export
+  // Source: Next.js getStaticProps removal
   it('keep one instance when declared in one statement and read by the chunk', async () => {
     const route = await loadRoute(
       `${head}export const a = { n: 0 },
@@ -399,7 +363,6 @@ export const read = () => [a.n, b.n]
         },
       },
     )
-    // The component updated the object other modules import.
     expect(
       await route.run(`const other = await app('importer.ts')
 return [await render('component'), other.read()]`),
@@ -407,7 +370,6 @@ return [await render('component'), other.read()]`),
     await expectValidModules(route)
   })
 
-  // Source: #8504.
   it('keep working when the route module reassigns a binding declared with what the split component reads', async () => {
     const route = await loadRoute(
       `${head}let { title, visits } = { title: 'Home', visits: 0 }
@@ -458,9 +420,7 @@ return [other.read(), options.loader(), await render('component')]`),
     await expectValidModules(route)
   })
 
-  // A declaration a split chunk needs must not read, at module evaluation, a
-  // binding the route module keeps before the route module defines it (G3:
-  // no TDZ a user never wrote; found by differential fuzzing).
+  // G3: no TDZ read of a binding the route module keeps
   const keptBindings = [
     {
       name: 'a class',
@@ -508,14 +468,8 @@ return [await render('component'), other.label, typeof other.Page]`),
     },
   )
 
-  // An exported split option keeps working and keeps its identity (the
-  // component the route renders records itself with `see`: it is the one
-  // other modules import), and the other options are still split.
-  // Splitting it anyway is the goal, decided by the build (pinned in
-  // known-bugs-code-splitter.test.ts, "page code exported from the route
-  // file loads with its chunk").
-  // (distinct export names: the warning prints once per file and wording in a
-  // run, and these routes share one dev server and one file name, J2.19)
+  // An exported option keeps its identity; the other options are still split.
+  // (Distinct export names: the warning prints once per file and wording, J2.19)
   const exportedOptions = [
     {
       name: 'an exported component, with the errorComponent split',
@@ -628,8 +582,7 @@ return [result, seen.length]`)
       const [result, seen] = await runExported(route, option)
       expect([result, seen]).toEqual([value, 1])
       expect(await route.isLazy(split)).toBe(true)
-      // Left unsplit, the option is reported once, naming the route file
-      // (SPEC J2.8, J2.19)
+      // SPEC J2.8, J2.19
       if (!(await route.isLazy(option))) {
         expectDiagnostic(await route.diagnostics(), {
           severity: 'warning',
@@ -641,10 +594,7 @@ return [result, seen.length]`)
     },
   )
 
-  // With route HMR, as a dev server has it: an exported component that
-  // another route imports is split, or the user is told once per file
-  // (SPEC J2.8, J2.19), however often the route module and its split
-  // modules are served and transformed.
+  // SPEC J2.8, J2.19: once, however often the modules are transformed
   it('an exported component another route imports is split, or reported once naming the file, with route HMR', async () => {
     const route = await loadRoute(
       `${head}export function Page() {
@@ -735,9 +685,7 @@ export const Route = createFileRoute('/')({
     },
   )
 
-  // The chunk of a split option holds only what that option needs: an
-  // exported component of another option is not copied into it (J2.5: its
-  // code, found by its marker).
+  // J2.5
   it.each([
     {
       name: 'export default function',
@@ -771,9 +719,7 @@ export const Route = createFileRoute('/')({
       ).toEqual(['<p>page</p>', '<i>MARK_NF</i>'])
       const loaded = await route.loadedBy('component')
       expect(loaded.some((code) => holdsMarker(code, 'MARK_NF'))).toBe(false)
-      // ... but in what the notFoundComponent needs: its split code, or the
-      // modules that load with the route (left in the route module, J2.8, or
-      // an exported binding a split chunk imports back from it)
+      // ... but in what the notFoundComponent loads, or the eager modules
       const notFound = [
         ...(await route.eagerModules()),
         ...((await route.isLazy('notFoundComponent'))
@@ -787,8 +733,7 @@ export const Route = createFileRoute('/')({
 
 describe('TypeScript-only syntax', () => {
   it('erases type-only imports and exports from the split modules', async () => {
-    // `./types` is no file of the app: a module that still imported a value
-    // from it would fail to load in the page.
+    // `./types` is no file of the app
     const route = await loadRoute(
       `${head}import type { User } from './types'
 import type * as Types from './types'
@@ -811,8 +756,7 @@ return [...result, (await requested()).filter((request) => request.startsWith('/
     ).toEqual(['defaults', '<div>defaults</div>', []])
   })
 
-  // Ambient declarations (`declare ...`) have no runtime binding: the
-  // environment provides the value (a <script> tag, a bundler define, a global).
+  // Ambient declarations: the environment provides the value
   it.each([
     {
       name: 'a declare function',
@@ -862,10 +806,7 @@ export const Route = createFileRoute('/ambient')({
     },
   )
 
-  // An import the code only references from types (without `import type`)
-  // is not imported by the route module when only the split component's
-  // types reference it: a use in a type is a use the split removed. Source:
-  // #8504.
+  // A use in a type is a use the split removed
   it('leaves an import only the split component references from types out of the route module', async () => {
     const route = await loadRoute(
       `${head}import { useState } from 'react'
@@ -885,9 +826,7 @@ export const Route = createFileRoute('/')({
     expect(await route.run(`return render('component')`)).toBe('<p>react</p>')
   })
 
-  // The same with a module TypeScript keeps under `verbatimModuleSyntax` (a
-  // namespace with values, imported by default): no module imports it, as
-  // nothing reads it by value (`main` loads it with the chunk)
+  // A namespace with values, imported by default: nothing reads it by value
   it('leaves a namespace import only the split component references in a type argument out of the route module', async () => {
     const route = await loadRoute(
       `${head}import { useState } from 'react'
@@ -915,8 +854,7 @@ export default Model
     expect(await route.run(`return render('component')`)).toBe('<p>0</p>')
   })
 
-  // Source: @babel/plugin-transform-typescript class/private-method-override;
-  // #8504 (a guard against a parser bug, yuku-toolchain/yuku#257).
+  // Source: @babel/plugin-transform-typescript class/private-method-override
   it('gives the split component a class with an overloaded private method', async () => {
     const route = await loadRoute(`${head}class Parser {
   #parse(value: string): number
@@ -937,13 +875,17 @@ export const Route = createFileRoute('/')({
     expect(await route.run(`return render('component')`)).toBe('<p>3|7</p>')
   })
 
-  // An ambient var merged with an interface has no runtime declaration:
-  // a declaration the loader and the split component share reads the
-  // global. Source: TypeScript conformance test
-  // expressions/functionCalls/overloadResolutionConstructors.ts; #8504.
-  async function readsAmbientVar(verbatimModuleSyntax: boolean) {
-    const route = await loadRoute(
-      `${head}interface readVersion {
+  // An ambient var merged with an interface has no runtime declaration (with
+  // `verbatimModuleSyntax`, main's chunk imported it from the shared module).
+  // Source: TypeScript conformance overloadResolutionConstructors.ts
+  it.each([
+    { suffix: '', verbatimModuleSyntax: false },
+    { suffix: ', with verbatimModuleSyntax', verbatimModuleSyntax: true },
+  ])(
+    'reads an ambient var merged with an interface from the environment in a shared declaration$suffix',
+    async ({ verbatimModuleSyntax }) => {
+      const route = await loadRoute(
+        `${head}interface readVersion {
   (): string
 }
 declare var readVersion: readVersion
@@ -953,34 +895,17 @@ export const Route = createFileRoute('/')({
   component: () => <p>{version}</p>,
 })
 `,
-      {
-        tsconfig: { verbatimModuleSyntax },
-        pageScript: `globalThis.readVersion = () => '1.0'`,
-      },
-    )
-    await expectValidModules(route)
-    expect(
-      await route.run(`return [options.loader(), await render('component')]`),
-    ).toEqual(['1.0', '<p>1.0</p>'])
-  }
-
-  it('reads an ambient var merged with an interface from the environment in a shared declaration', async () => {
-    await readsAmbientVar(false)
-  })
-
-  // Bug: the route module and the split chunk import the ambient var from
-  // the shared module (the interface of the same name stays in them and
-  // counts as a read of the shared binding), and the shared module has no
-  // runtime binding to export. TypeScript erasure without
-  // `verbatimModuleSyntax` drops the unused import by chance.
-  // Source: router-plugin src/core/code-splitter/compilers.ts:143-299
-  // (shared bindings) and the shared imports it adds to every module.
-  // Impact: with `verbatimModuleSyntax` (Vite reads it from tsconfig) the
-  // client build fails ([MISSING_EXPORT] "readVersion" is not exported by
-  // "routes/index.tsx?tsr-shared=1"); in dev the route module fails to load.
-  it('reads an ambient var merged with an interface from the environment in a shared declaration, with verbatimModuleSyntax', async () => {
-    await readsAmbientVar(true)
-  })
+        {
+          tsconfig: { verbatimModuleSyntax },
+          pageScript: `globalThis.readVersion = () => '1.0'`,
+        },
+      )
+      await expectValidModules(route)
+      expect(
+        await route.run(`return [options.loader(), await render('component')]`),
+      ).toEqual(['1.0', '<p>1.0</p>'])
+    },
+  )
 
   it('keeps the namespace import that an import alias refers to', async () => {
     const route = await loadRoute(
@@ -998,7 +923,7 @@ export const Route = createFileRoute('/')({
     )
   })
 
-  // Source: Qwik optimizer test.rs example_ts_enums, example_exports
+  // Source: Qwik optimizer
   it('gives the split component the enum and the overloaded function it uses', async () => {
     const route = await loadRoute(`${head}enum Tone { Loud = 'LOUD' }
 function label(value: string): string
@@ -1016,15 +941,12 @@ export const Route = createFileRoute('/')({
 
   it.each([
     {
-      // Source: @babel/plugin-transform-typescript enum/const
       name: 'a const enum',
       setup: `const enum Direction { Up = 1, Down }`,
       render: '[Direction.Up, Direction.Down].join()',
       expected: '1,2',
     },
     {
-      // Sources: @babel/plugin-transform-typescript class/parameter-properties
-      // and @babel/generator typescript/class-abstract
       name: 'an abstract class with parameter properties',
       setup: `abstract class Base {
   constructor(protected readonly label: string, public count = 2) {}
@@ -1053,46 +975,32 @@ export const Route = createFileRoute('/')({
     },
   )
 
-  // TypeScript lets a type and a value share a name; exporting both is
-  // valid: another module of the app imports the value, from the split
-  // route module and from the route module the route HMR plugin compiles
-  // (automatic code splitting off).
-  it.each([
-    {
-      name: 'a type alias and an export specifier',
-      exports: `export type Post = { id: string }
+  // Split, and compiled by the route HMR plugin
+  it('exports a type and a value with the same name: a type alias and an export specifier', async () => {
+    const code = `${head}export type Post = { id: string }
 function Post(id: string): Post {
   return { id }
 }
-export { Post }`,
-    },
-  ])(
-    'exports a type and a value with the same name: $name',
-    async ({ exports }) => {
-      const code = `${head}${exports}
+export { Post }
 export const Route = createFileRoute('/posts')({
   component: () => <p>posts</p>,
 })
 `
-      const files = { 'importer.ts': `export { Post } from './route'\n` }
-      const read = `return (await app('importer.ts')).Post('1')`
-      const route = await loadRoute(code, { routeId: '/posts', files })
-      await expectValidModules(route)
-      expect(await route.run(read)).toEqual({ id: '1' })
-      const hmr = await loadRoute(code, {
-        routeId: '/posts',
-        files,
-        hmr: true,
-        pluginOptions: { autoCodeSplitting: false },
-      })
-      expect(await hmr.run(read)).toEqual({ id: '1' })
-    },
-  )
+    const files = { 'importer.ts': `export { Post } from './route'\n` }
+    const read = `return (await app('importer.ts')).Post('1')`
+    const route = await loadRoute(code, { routeId: '/posts', files })
+    await expectValidModules(route)
+    expect(await route.run(read)).toEqual({ id: '1' })
+    const hmr = await loadRoute(code, {
+      routeId: '/posts',
+      files,
+      hmr: true,
+      pluginOptions: { autoCodeSplitting: false },
+    })
+    expect(await hmr.run(read)).toEqual({ id: '1' })
+  })
 
-  // Source: TanStack/router#6480 (an exported type that reads an imported
-  // value kept the import in the client module); replaces router-utils
-  // stripTypeExports "handles the issue #6480 scenario", which never checked
-  // the symptom.
+  // #6480: an exported type that reads an imported value kept the import
   it('drops an import that only an exported type and a split component read from the route module', async () => {
     const route = await loadRoute(
       `${head}import { secret } from './server-thing'
@@ -1109,12 +1017,8 @@ export const Route = createFileRoute('/')({
   })
 
   it('keeps decorators before `export` for legacy decorator transforms', async () => {
-    // TypeScript `experimentalDecorators` and Babel `decorators-legacy` only
-    // accept decorators before the `export` keyword: every module the
-    // router plugin emits must still parse with them. The app runs Babel's
-    // parser with `decorators-legacy` on every module of the app right
-    // after the router plugin (as a Babel step of an app's pipeline would),
-    // then Vite's legacy decorator transform (`experimentalDecorators`).
+    // Legacy decorators are only accepted before `export`: every emitted
+    // module must parse with Babel's `decorators-legacy`
     const legacyDecorators: Plugin = {
       name: 'app:decorators-legacy',
       enforce: 'pre',
@@ -1162,9 +1066,7 @@ export const Route = createFileRoute('/')({
     ).toEqual([0, '<div></div>'])
   })
 
-  // Auto-accessor fields (TypeScript 4.9+, ES decorators; MobX 6 and Lit use
-  // them). Compiled only: the browser does not run `accessor` yet, so the
-  // modules are read from the dev server's own module graph.
+  // Compiled only: the browser does not run `accessor` yet
   it('compiles a class with an auto-accessor field that the split component uses', async () => {
     const route = await loadRoute(`${head}class Store { accessor count = 1 }
 const store = new Store()
@@ -1179,13 +1081,7 @@ export const Route = createFileRoute('/')({
   })
 })
 
-// The route module re-exports an exported declaration that moves into a
-// module of its own; one that eagerly reads a binding the route module keeps
-// would read it before the route module created it (a circular import), so
-// it stays. What the route module keeps is decided with every other export
-// and every effect: another export the route module keeps, or an effectful
-// declaration a chunk needs that stays in the route module, keeps what it
-// reads there.
+// Moved out, it would read the binding before the route module created it
 describe('an exported declaration reading what the route module keeps', () => {
   it('stays when another export reads the same binding', async () => {
     const route = await loadRoute(

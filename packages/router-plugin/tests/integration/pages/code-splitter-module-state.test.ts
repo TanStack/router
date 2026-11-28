@@ -2,9 +2,7 @@
  * Split chunks keep the module state the route relies on (SPEC G3, J2.4,
  * J2.12, G9): every value is created once, every reader gets that instance,
  * and what the rest of the app imports from the route file is what the
- * options read. Routes load in a real browser page from a real dev server
- * (`./route-app`); the modules a route file imports are files of the app,
- * which record what ran, and the page reads them.
+ * options read.
  */
 import { describe, expect, it } from 'vitest'
 import { findDiagnostics } from '@tanstack/compiler-test-utils/diagnostics'
@@ -27,7 +25,6 @@ async function reportsNotSplit(route: RouteApp) {
   )
 }
 
-/** An app module whose `see` records what it is given (`seen`). */
 const recordingSee = `export const seen: Array<unknown> = []
 export const see = (value: unknown) => {
   seen.push(value)
@@ -36,8 +33,7 @@ export const see = (value: unknown) => {
 `
 
 describe('split chunks keep the module state the route relies on', () => {
-  // Source: Qwik optimizer test.rs
-  // should_keep_non_migrated_binding_from_shared_destructuring_declarator_with_default (+ _with_rest)
+  // Source: Qwik optimizer
   it('evaluates a destructuring split between the loader and the component once', async () => {
     const route = await loadRoute(
       `${head}import { makeConfig } from './config'
@@ -68,8 +64,7 @@ export const makeConfig = () => {
     ).toEqual(['A', '<div>{"x":1}</div>', 1])
   })
 
-  // Source: Qwik optimizer test.rs root_level_self_referential_qrl,
-  // example_self_referential_component_migration
+  // Source: Qwik optimizer
   it('declares mutually recursive components used by two lazy chunks once', async () => {
     const route = await loadRoute(
       `${head}import { see } from './see'
@@ -120,7 +115,7 @@ export const Route = createFileRoute('/')({
     ).toEqual([1, '<div>true</div>'])
   })
 
-  // Source: Turbopack tree-shaker analyzer/nanoid, analyzer/let-bug-1
+  // Source: Turbopack tree-shaker
   it('keeps one let that a helper the loader and the component call reassigns', async () => {
     const route =
       await loadRoute(`${head}let pool: Array<number> = [], offset = 0
@@ -137,11 +132,7 @@ export const Route = createFileRoute('/')({
   })
 })
 
-// Exported destructurings whose bindings split options read: each
-// initializer runs once, and the route module exports the objects the
-// options read. Shapes of the deleted code-splitter snapshot fixtures
-// destructured-export-multiple, destructured-export-nested and
-// shared-destructured-export.
+// Each initializer runs once; the route module exports the objects the options read.
 it('keeps one instance of exported destructured bindings the loader and the component read', async () => {
   const route = await loadRoute(
     `${head}import { init, init2, see } from './state'
@@ -172,7 +163,6 @@ export const see = (values: Record<string, unknown>) => {
   return ''
 }
 `,
-        // What the rest of the app imports from the route file
         'importer.ts': `export { rest, base, x, y } from './route'\n`,
       },
     },
@@ -187,8 +177,6 @@ return {
   loaded,
   html,
   calls: state.calls,
-  // What the rest of the app imports from the route file is what the
-  // options read.
   rest: imported.rest === loaded,
   base: imported.base === state.seen.base,
   x: imported.x === state.seen.x,
@@ -205,10 +193,8 @@ return {
   })
 })
 
-// Initializers whose side effects hide in their syntax, read by the loader
-// and the split component: each runs once and both options read the one
-// value (when it runs is free). Source: #8504
-// (shared-bindings-helpers.test.ts).
+// Side effects hidden in syntax: each runs once, both options read one value
+// (when it runs is free).
 describe('a shared initializer with side effects', () => {
   it.each([
     {
@@ -231,8 +217,6 @@ const value = new Map()`,
 }
 const value = Store`,
     },
-    // Creating the element does not call the component (no effect); the
-    // loader and the component still read one element.
     {
       name: 'JSX of a component that calls an import',
       declaration: `function Tracked() {
@@ -301,8 +285,7 @@ return {
 })
 
 describe('split chunks keep reassigned bindings next to their writers', () => {
-  // Source: React Router route-chunks-test.ts "reassignment"; babel-dead-code-elimination
-  // find-removable-bindings.test.ts "constant violations mark as external"
+  // Source: React Router route-chunks-test.ts, babel-dead-code-elimination
   it('keeps a binding that only the split component reassigns writable, and its imports out of the route module', async () => {
     const route = await loadRoute(
       `${head}import { next } from './next'
@@ -318,7 +301,6 @@ export const Route = createFileRoute('/')({
 `,
       { files: { 'next.ts': `export const next = 'next'\n` } },
     )
-    // Nothing the route module loads requests what only the component reads.
     expect(await route.requested()).not.toContain('/next.ts')
     await expectValidModules(route)
     expect(
@@ -330,8 +312,7 @@ export const Route = createFileRoute('/')({
     ).toEqual(['data', '<p>initial-next</p>', '<p>next-next</p>'])
   })
 
-  // A lazily initialised getter that replaces itself after the first call.
-  // Source: Next.js ssg/getStaticProps/should-support-babel-style-memoized-function
+  // A getter that replaces itself after the first call. Source: Next.js
   it.each([
     { name: 'the component', loader: `'data'`, loaded: 'data' },
     {
@@ -391,16 +372,13 @@ return [...results, config.created, config.seen.size]`),
     },
   )
 
-  // Two split options writing one module binding share it, in one chunk or
-  // in two (SPEC G3, J2.4): an option that cannot be split for it stays
-  // working in the route module, and the run says so (J2.8).
+  // SPEC G3, J2.4; one that cannot be split stays, reported (J2.8)
   it.each([
     { name: 'from one chunk', groupings: [['component', 'errorComponent']] },
   ])(
     'keeps one binding that two split options write $name',
     async ({ groupings }) => {
-      // A host of its own: a not-split warning is reported once per (file,
-      // reason) and dev server
+      // A warning is reported once per (file, reason) and dev server
       const route = await loadRoute(
         `${head}let count = 0
 export const Route = createFileRoute('/')({
@@ -435,10 +413,6 @@ export const Route = createFileRoute('/')({
     },
   )
 
-  // A const only the split component reads works with the module-level
-  // statements that write to it. Enums and namespaces do not: pinned in
-  // known-bugs-code-splitter.test.ts ("top-level writes to ... stay with the
-  // binding they write"). Source: #8504.
   it('keeps the writes to a const the split component reads', async () => {
     const route = await loadRoute(`${head}const State = { count: 0 }
 Object.assign(State, { extra: 7 })
@@ -454,11 +428,8 @@ export const Route = createFileRoute('/')({
   })
 })
 
-// A binding the loader (route module) and the split component both read
-// (directly or through what they call) is created once, and both get it.
+// A binding the loader and the split component both read is created once.
 describe('a binding the loader and the split component share', () => {
-  // `useQuery({ ... })` in a split component: only `createFileRoute(...)`
-  // gives the route options.
   it('is created once when the component calls a hook with an options object', async () => {
     const route = await loadRoute(
       `${head}import { useThing } from './thing'
@@ -482,9 +453,7 @@ export const Route = createFileRoute('/')({
     ).toEqual([1, '<p>1x</p>'])
   })
 
-  // The exported classes are read by the split component alone (the loader
-  // reads only the local one): the chunk copies them, as on `main`
-  // (spec-main-splitting 1.6), and the route file keeps exporting them.
+  // Exported classes only the component reads are copied, as on `main`
   it('keeps exported classes next to it importable', async () => {
     const route = await loadRoute(
       `${head}import { see } from './see'
@@ -531,13 +500,7 @@ return {
     })
   })
 
-  /**
-   * Loads a route whose loader passes `loader` and whose split component
-   * passes `component` (expressions over `declarations`) to `see`, and
-   * checks that both ran with what the route file declares: `init` (called
-   * once by `declarations`) ran once, and the loader and the component got
-   * the same value when they read the same expression.
-   */
+  /** `init` ran once, and loader and component got one value for one expression. */
   async function expectSharedOnce({
     declarations,
     loader = 'value',
@@ -616,7 +579,6 @@ const value = new Store()`,
       loader: 'first',
       component: 'rest',
     },
-    // Each call creates a new element: both read the tag it renders.
     {
       name: 'an object read as a JSX member tag',
       declarations: `const Parts = init({ Title: () => 'title' })
@@ -641,8 +603,7 @@ const value = {
   read() { return config },
 }`,
     },
-    // The private method is the only code reading `config` (found by
-    // mutation testing: a compiler ignoring private method bodies).
+    // The private method is the only code reading `config`
     {
       name: 'a private method, the only reader of the binding',
       declarations: `const config = init({ name: 'config' })
@@ -659,9 +620,7 @@ class Vault {
     },
   ])('reaches the split component through $name', expectSharedOnce)
 
-  // Each row declares a module-level `title` (or component) that reads
-  // `Route`, and a local of the same name inside the shared value: the local
-  // is not a read of the module-level binding.
+  // A local of the same name is not a read of the module-level binding
   it.each([
     ['an arrow function parameter', `init({ format: (title) => title })`],
     [
@@ -763,8 +722,6 @@ const value = init({ render: () => <div Title="x" /> })`,
   )
 })
 
-// The route module keeps what the rest of the app imports from the route
-// file working when a split component comes from the same declaration.
 describe('a split component declared next to other bindings', () => {
   it.each([
     { name: 'plain', pattern: '{ Panel, usePanel }' },
@@ -833,10 +790,7 @@ return [html, title, (await app('config.ts')).calls]`),
   })
 })
 
-// In a JavaScript route file, imports are not elided by a type-aware
-// transform: state that split options share is still created once, every
-// option reads the same instance, and what only one split option imports
-// does not load with the route module.
+// No type-aware import elision in JavaScript route files
 describe('state only split options read, in a .jsx route file', () => {
   const stateRoute = (
     options: string,
@@ -868,9 +822,7 @@ export const see = (store) => {
         },
       },
     )
-    // When the store is created is free (initialiser timing is not pinned,
-    // nor whether its module loads with the route module): it is created
-    // once and both options read that one instance.
+    // When the store is created is free
     expect(
       await route.run(`const html = [await render('component'), await render('errorComponent')]
 const state = await app('init.js')
@@ -896,8 +848,7 @@ export const see = (store) => store.label
         },
       },
     )
-    // Whether the route module creates it is free; loading the
-    // notFoundComponent chunk does not (it holds only what it needs, SPEC J2.5).
+    // The notFoundComponent chunk does not create it (SPEC J2.5)
     expect(
       await route.run(`// Until the page requests the module, nothing has created the store
 const inits = async () =>
@@ -933,7 +884,6 @@ export const Route = createFileRoute('/')({
         },
       },
     )
-    // Nothing the route module loads requests `./chart`.
     expect(await route.requested()).not.toContain('/chart.js')
     expect(
       await route.run(`return [options.loader(), await render('component')]`),
@@ -941,11 +891,8 @@ export const Route = createFileRoute('/')({
   })
 })
 
-// A split component wrapped in a call (`memo(Page)`, an HOC) of a `const`
-// component: the call runs when the chunk loads, after `Page` is
-// initialized (SPEC G3: ordering dependencies kept; J2.6: the chunk loads
-// and renders). A `function Page() {}` declaration is hoisted and would hide
-// a wrapper evaluated above it (found by mutation testing).
+// `memo(Page)` of a `const` component runs after `Page` is initialized (SPEC
+// G3, J2.6); a hoisted function declaration would hide the order.
 describe('a split component wrapped in a call of a const component', () => {
   it.each([
     {
@@ -973,20 +920,8 @@ export const Route = createFileRoute('/')({ component: withAuth(Page) })
 })
 
 // Effectful declarations only the split component reads move with it, each
-// one, as on main (no effect that stays in the route module
-// follows them once the later ones moved too; G3 allows the lazy
-// initialisation). Their effects still run in source order: an effect that
-// stays in the route module, or moves to another chunk, keeps the ones
-// before it in the route module. Found by the real-app differential corpus:
-// a route file with `const A = import.meta.env.X || ''` and `const B = …`
-// kept every one but the last in the route module (exported there, imported
-// back by the chunk), so the eager bundle grew.
+// one, as on main (G3 allows the lazy initialisation; no order rule).
 describe('effectful declarations only the split component reads', () => {
-  /**
-   * `state.ts`: `register(name)` records `name` in `ran` and returns it;
-   * `recordFirst`, `recordSecond`, … are the same function under the names
-   * the cases below import, one per declaration.
-   */
   const files = {
     'state.ts': `export const ran: Array<string> = []
 export const register = (name: string) => {
@@ -1003,15 +938,10 @@ export {
 `,
   }
   const recorders = `import { recordFirst, recordSecond, recordThird, recordMiddle, recordShared } from './state'\n`
-  /** `const <name> = record<Name>('MARK_<name>')`. */
   const record = (name: string) =>
     `const ${name} = record${name[0]!.toUpperCase()}${name.slice(1)}('MARK_${name}')`
 
-  /**
-   * Loads `body` (after the route's imports), then returns what ran once
-   * the route module loaded and once `options` rendered, in that order,
-   * the HTML they rendered, and which of `lazy` the eager modules hold.
-   */
+  /** What ran once the route module loaded and once `options` rendered, the HTML, and which of `lazy` the eager modules hold. */
   async function observe(
     body: string,
     options: Array<string>,
@@ -1064,12 +994,10 @@ function Page() {
     },
   )
 
-  // (no order rule: the bare call after them stays, they move; the row
-  // kept the ones before it)
-  it('moves the ones before an effect that stays in the route module', async () => {
-    expect(
-      await observe(
-        `export const Route = createFileRoute('/')({ component: Page })
+  for (const { name, body, options, lazy, ...expected } of [
+    {
+      name: 'moves the ones before an effect that stays in the route module',
+      body: `export const Route = createFileRoute('/')({ component: Page })
 ${record('first')}
 recordMiddle('MARK_middle')
 ${record('second')}
@@ -1078,22 +1006,15 @@ function Page() {
   return <p>{first + second + third}</p>
 }
 `,
-        ['component'],
-        ['first', 'second', 'third'],
-      ),
-    ).toEqual({
+      options: ['component'],
+      lazy: ['first', 'second', 'third'],
       loaded: ['MARK_middle'],
       rendered: ['MARK_middle', 'MARK_first', 'MARK_second', 'MARK_third'],
       html: ['<p>MARK_firstMARK_secondMARK_third</p>'],
-      eagerHolds: [],
-    })
-  })
-
-  // (no order rule; the row kept the ones before it)
-  it('keeps one the route module also reads, once, and loads the ones before it with the chunk', async () => {
-    expect(
-      await observe(
-        `${record('first')}
+    },
+    {
+      name: 'keeps one the route module also reads, once, and loads the ones before it with the chunk',
+      body: `${record('first')}
 ${record('shared')}
 ${record('third')}
 export const Route = createFileRoute('/')({
@@ -1104,46 +1025,31 @@ function Page() {
   return <p>{first + shared + third}</p>
 }
 `,
-        ['component'],
-        ['first', 'third'],
-      ),
-    ).toEqual({
+      options: ['component'],
+      lazy: ['first', 'third'],
       loaded: ['MARK_shared'],
       rendered: ['MARK_shared', 'MARK_first', 'MARK_third'],
       html: ['<p>MARK_firstMARK_sharedMARK_third</p>'],
-      eagerHolds: [],
-    })
-  })
-
-  // (R138, design 2 step 5: both evaluate in the component's chunk, in
-  // source order; the row asserted that both stayed in the route module)
-  it('moves one another one reads with it, in source order', async () => {
-    expect(
-      await observe(
-        `export const Route = createFileRoute('/')({ component: Page })
+    },
+    {
+      name: 'moves one another one reads with it, in source order',
+      body: `export const Route = createFileRoute('/')({ component: Page })
 ${record('first')}
 const second = [first, recordSecond('MARK_second')]
 function Page() {
   return <p>{second.join(' ')}</p>
 }
 `,
-        ['component'],
-        ['first', 'second'],
-      ),
-    ).toEqual({
+      options: ['component'],
+      lazy: ['first', 'second'],
       loaded: [],
       rendered: ['MARK_first', 'MARK_second'],
       html: ['<p>MARK_first MARK_second</p>'],
-      eagerHolds: [],
-    })
-  })
-
-  // A const the route module keeps (the loader reads it) is evaluated
-  // before the chunk loads; the chunk imports that one instance
-  it('moves one reading a const the route module keeps, which runs once', async () => {
-    expect(
-      await observe(
-        `export const Route = createFileRoute('/')({
+    },
+    {
+      // The chunk imports the one instance the route module keeps
+      name: 'moves one reading a const the route module keeps, which runs once',
+      body: `export const Route = createFileRoute('/')({
   loader: () => first.value,
   component: Page,
 })
@@ -1153,22 +1059,15 @@ function Page() {
   return <p>{second.join(' ')}</p>
 }
 `,
-        ['component'],
-        ['second'],
-      ),
-    ).toEqual({
+      options: ['component'],
+      lazy: ['second'],
       loaded: ['MARK_first'],
       rendered: ['MARK_first', 'MARK_second'],
       html: ['<p>MARK_second MARK_first</p>'],
-      eagerHolds: [],
-    })
-  })
-
-  // (no order rule; the row kept `second` before `third`)
-  it('moves one reading a const the route module keeps past a later one it keeps', async () => {
-    expect(
-      await observe(
-        `export const Route = createFileRoute('/')({
+    },
+    {
+      name: 'moves one reading a const the route module keeps past a later one it keeps',
+      body: `export const Route = createFileRoute('/')({
   loader: () => first.value + third.value,
   component: Page,
 })
@@ -1179,23 +1078,16 @@ function Page() {
   return <p>{second.join(' ')}</p>
 }
 `,
-        ['component'],
-        ['second'],
-      ),
-    ).toEqual({
+      options: ['component'],
+      lazy: ['second'],
       loaded: ['MARK_first', 'MARK_third'],
       rendered: ['MARK_first', 'MARK_third', 'MARK_second'],
       html: ['<p>MARK_second MARK_first</p>'],
-      eagerHolds: [],
-    })
-  })
-
-  it('moves each one to its chunk when one moves to another chunk', async () => {
-    // the error component's chunk loads first: `second` runs before `first`
-    // (no order rule)
-    expect(
-      await observe(
-        `export const Route = createFileRoute('/')({
+    },
+    {
+      // the error component's chunk loads first
+      name: 'moves each one to its chunk when one moves to another chunk',
+      body: `export const Route = createFileRoute('/')({
   component: () => <p>{first + third}</p>,
   errorComponent: () => <p>{second}</p>,
 })
@@ -1203,26 +1095,24 @@ ${record('first')}
 ${record('second')}
 ${record('third')}
 `,
-        ['errorComponent', 'component'],
-        ['first', 'second', 'third'],
-      ),
-    ).toEqual({
+      options: ['errorComponent', 'component'],
+      lazy: ['first', 'second', 'third'],
       loaded: [],
       rendered: ['MARK_second', 'MARK_first', 'MARK_third'],
       html: ['<p>MARK_second</p>', '<p>MARK_firstMARK_third</p>'],
-      eagerHolds: [],
+    },
+  ]) {
+    it(name, async () => {
+      expect(await observe(body, options, lazy)).toEqual({
+        ...expected,
+        eagerHolds: [],
+      })
     })
-  })
+  }
 })
 
 // A page-only effectful declaration moves even when the import it calls is
-// also read by a declaration the route module keeps. Found by the real-app
-// differential corpus (thenishantsapkota/streamly, routes/index.tsx:
-// `SERIES_ROWS`/`ANIME_ROWS`, arrays of `apiQuery(…)` read only by the page,
-// next to `FILM_ROWS`/`q`, also `apiQuery(…)`, read by the loader too): main
-// moves the page-only ones into the chunk, the PR keeps them in the route
-// module (+~1 KB initial): an import specifier moves only when no other
-// output uses it.
+// also read by a declaration the route module keeps, as on main.
 describe('a page-only effectful declaration calling an import the route module also uses', () => {
   it('loads with the component', async () => {
     const route = await loadRoute(
@@ -1255,11 +1145,7 @@ function Page() {
   })
 })
 
-// The same app file: `SERIES_ROWS` also reads `q.popularTv`, where `q` is an
-// object of `apiQuery(…)` calls the loader keeps in the route module. Main
-// moves `q` into a shared module both import (one evaluation) and
-// `SERIES_ROWS` into the page chunk; the PR kept `SERIES_ROWS` in the route
-// module (+727 B initial). The chunk imports `q` from the route module.
+// ... also when it reads an object the loader keeps: the chunk imports it.
 describe('a page-only effectful declaration reading a const object the loader keeps', () => {
   it('loads with the component, and the object is created once', async () => {
     const route = await loadRoute(

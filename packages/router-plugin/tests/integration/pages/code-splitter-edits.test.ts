@@ -35,12 +35,7 @@ export const Route = createFileRoute('/changing')({
     const separate = load([['component'], ['loader']])
     const combined = load([['component', 'loader']])
 
-    /**
-     * The route rendered by the router: the value the component reads and
-     * whether the loader's data is that same object. Then checks which
-     * options load together: activating an option of a group makes the
-     * whole group available, another group stays unrequested.
-     */
+    /** The route the router renders, after checking which options load together. */
     const read = async (route: RouteApp, groups: Array<Array<string>>) => {
       const html = await route.run<string>('return renderRoute()')
       expect(await route.groups()).toEqual(groups)
@@ -61,8 +56,7 @@ export const Route = createFileRoute('/changing')({
     for (const [name, output] of Object.entries(secondModules.modules)) {
       expect(holdsMarker(output, 'first version'), name).toBe(false)
     }
-    // ... and they hold the second version's (the same check finds the
-    // route's code where it is)
+    // ... and they hold the second version's
     expect(
       Object.values(secondModules.modules).some((output) =>
         holdsMarker(output, 'second version'),
@@ -76,16 +70,11 @@ export const Route = createFileRoute('/changing')({
         ['component', 'loader'],
       ]),
     ).toBe('<p>second version true</p>')
-    // The same version compiled again by the same dev server (the file
-    // written again, unchanged): the same modules, groups and behaviour
-    // (SPEC G4; the emitted text is free).
+    // The same file written again, unchanged: the same modules, groups and
+    // behaviour (SPEC G4)
     const again = await separate(source('secondState', 'second version'))
     await again.host.edit({ 'route.tsx': again.code })
     expect((await again.modules()).ids).toEqual(secondModules.ids)
     expect(await read(again, separateGroups)).toBe('<p>second version true</p>')
   })
-
-  // The first edit of a route file through the public plugin setup
-  // (`tanstackRouter({...})`) hot-updates the page:
-  // integration/route-hmr-browser.test.ts (every test's first edit).
 })

@@ -1,11 +1,6 @@
 /**
- * Code splitting does not depend on where the project lives: the same route
- * splits the same way and runs the same under any project root (SPEC G4,
- * relocation: emitted code may differ, `@tanstack/compiler-test-utils/
- * determinism`). Each root is a real app directory served by its own dev
- * server (`./route-app`), observed in a real browser page. The slow tier
- * builds the same app in two directories. Windows module ids are platform
- * evidence for a Windows run.
+ * The same route splits and runs the same under any project root (SPEC G4:
+ * semantics, not bytes).
  */
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -27,14 +22,8 @@ export const Route = createFileRoute('/')({
 })
 `
 
-/** Directory of the other project roots of this file. */
 const rootsDir = path.join(import.meta.dirname, '.relocation-roots')
 
-/**
- * Project roots the same route file is served from (directories the app
- * stands in for: `@tanstack/compiler-test-utils/app-directory` creates it at
- * the same path below a temporary directory).
- */
 const roots: Record<string, string> = {
   reference: import.meta.dirname,
   'another root': path.join(rootsDir, 'srv/apps/project/src'),
@@ -44,12 +33,6 @@ const roots: Record<string, string> = {
   ),
 }
 
-/**
- * What the route served from the root `name` does (SPEC G4: semantics, not
- * bytes): the options that load lazily and how they group, the loader's
- * data and the rendered components. Its emitted code and generated names
- * are free to differ between roots.
- */
 async function serveUnder(name: string) {
   const dir = roots[name]!
   const loaded = await loadRoute(route, {

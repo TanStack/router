@@ -1,8 +1,8 @@
 /**
- * Module-level bindings read by route options (SPEC G3, J2.4, J2.5, J2.12),
- * across binding kinds, groupings and readers. Split from
- * code-splitter-module-state.test.ts (same harness, `./route-app`): its own
- * file so that the tier runs it in parallel with the rest.
+ * Module-level bindings read by route options, across binding kinds, groupings
+ * and readers (SPEC G3, J2.4, J2.5, J2.12): every reader gets the value, created
+ * once with one identity; what only one option reads loads with that option
+ * (told by a string marker in the user's code).
  */
 import { describe, expect, it } from 'vitest'
 import {
@@ -15,24 +15,10 @@ import type { CodeSplittingOptions } from '../../../src/vite'
 
 type CodeSplitGroupings = NonNullable<CodeSplittingOptions['defaultBehavior']>
 
-// Module-level bindings read by route options, across binding kinds,
-// groupings and readers: every reader gets the value, the binding is created
-// once with one identity, a function only the component reads is not in
-// what loads with the route module but in what loading the component loads,
-// and a binding only the loader reads is not in what loading the component
-// loads (when the two are not grouped) but in what loads with the route
-// module or the loader (SPEC J2.5: the user's own code, told by a string marker in
-// its body or initializer, whatever the compiler names or prints). A route
-// whose readers do not include the component gets one reading no binding,
-// so that what loading it loads can be checked, except next to a class.
-// (Where a const only the component reads is initialised, and so when, is
-// free. A class whose readers are all one split group's stays in the route
-// module and the chunk copies it, as on `main` (R163): `init` runs in both.)
 describe('module-level bindings read by route options', () => {
   type Kind = 'const' | 'function' | 'class'
   type Reader = 'loader' | 'component' | 'beforeLoad'
 
-  /** The user marker in the code declaring `name`. */
   const marker = (name: string) => `MARK_BINDING_${name}`
 
   /** Declares `name` as `kind`; consts and classes call `init` once. */
@@ -68,20 +54,16 @@ describe('module-level bindings read by route options', () => {
 
   type Case = {
     name: string
-    /** Declarations of the route file, after the imports. */
     declarations: string
     /** Bindings each route option passes to `seen`. */
     readers: Partial<Record<Reader, Array<string>>>
     /** How many times `init` runs: once per const or class binding. */
     inits: number
-    /** The declarations are classes (R163: one split group's runs twice). */
+    /** The declarations are classes (one split group's runs twice, as on `main`). */
     classes?: true
     /** Identities that must be the same object, as expressions over `values`. */
     same?: Array<[string, string]>
-    /**
-     * The route also has a component that reads no binding (a split chunk
-     * next to the bindings), where the readers do not include it.
-     */
+    /** The route also has a component reading no binding (else not next to a class). */
     nextToComponent?: true
   }
 
@@ -256,9 +238,8 @@ return {
                 : readers[reader]!.length,
             ),
         )
-        // A class whose readers are all one split group's stays in the route
-        // module, as on `main`, and the chunk copies it: its body runs in
-        // both on `main`, once in the source; either way it runs
+        // A class whose readers are all one split group's is copied into the
+        // chunk, as on `main`: its body runs in both
         const groupsOfReaders = new Set(
           Object.keys(readers).map((reader) =>
             codeSplitGroupings.findIndex((group) =>
@@ -280,11 +261,8 @@ return {
         )
         expect(observed.same.every(Boolean)).toBe(true)
 
-        // A function only the component reads is not in what loads with the
-        // route module, but in what loading the component loads; a binding
-        // only the loader reads is not in what loading the component loads
-        // (unless the loader is grouped with the component), but in what
-        // loads with the route module or the loader.
+        // A function only the component reads loads with the component; a
+        // binding only the loader reads does not (unless grouped with it).
         const readBy = (name: string) =>
           (Object.keys(readers) as Array<Reader>).filter((reader) =>
             readers[reader]!.includes(name),

@@ -1,7 +1,5 @@
-// Second half of code-splitter-route-options.test.ts (split for the fast
-// tier's per-file time): code-split groupings, source text the split route
-// keeps, options that read the Route singleton, root routes and code next
-// to the route options.
+// Code-split groupings, source text the split route keeps, options that read
+// the Route singleton, root routes and code next to the route options.
 import { describe, expect, it } from 'vitest'
 import {
   diagnosticsOf,
@@ -31,7 +29,6 @@ ${groupings}  loader: () => 'data',
 })
 `
 
-  /** The route works: its loader and both components. */
   const works = (loaded: RouteApp) =>
     loaded.run(`return [
   await options.loader(),
@@ -39,20 +36,14 @@ ${groupings}  loader: () => 'data',
   await render('errorComponent'),
 ]`)
 
-  /**
-   * Which options load lazily, grouped by what loads together (`groups`),
-   * once the route still works.
-   */
+  /** Which options load together, once the route still works. */
   async function lazyGroups(code: string, options: RouteAppOptions = {}) {
     const loaded = await loadRoute(code, options)
     expect(await works(loaded)).toEqual(['data', '<p>page</p>', '<p>error</p>'])
     return loaded.groups()
   }
 
-  /**
-   * Compiles the route module: what compiling it threw (none: `undefined`),
-   * with everything the dev server reported, on every channel.
-   */
+  /** What compiling the route module threw, and what the dev server reported. */
   async function compileOutcome(loaded: RouteApp) {
     let thrown: Array<Diagnostic> | undefined
     try {
@@ -75,14 +66,9 @@ ${groupings}  loader: () => 'data',
     expect(await lazyGroups(route(`  codeSplitGroupings: [],\n`))).toEqual([])
   })
 
-  // Type-invalid input (TS2322 against the real `codeSplitGroupings` type:
-  // an array of option names where groups are expected), so a
-  // never-fail-silently diagnostic control (SPEC §8, G5), not supported
-  // grouping coverage: an error naming the route file, or a working
-  // route that is either reported (naming the file) or split safely (unsplit, or the one group `[['loader']]` the input
-  // spells). Valid groupings: the tests around this one. The error is read
-  // with every channel of the dev server (§5.7: the thrown error may point
-  // at a report logged next to it).
+  // Type-invalid input, so a never-fail-silently control (SPEC §8, G5): an
+  // error naming the route file, or a working route that is reported or split
+  // safely (unsplit, or the one group `[['loader']]` the input spells).
   it('of the route that are not arrays of arrays (type-invalid) are refused, reported or applied safely', async () => {
     const loaded = await loadRoute(route(`  codeSplitGroupings: ['loader'],\n`))
     const { thrown, diagnostics } = await compileOutcome(loaded)
@@ -137,12 +123,8 @@ ${groupings}  loader: () => 'data',
   })
 })
 
-// Windows checkouts with `autocrlf` give route files CRLF line endings: the
-// split route keeps the values the file has untouched (a template literal's
-// line break is LF in its value, whatever the file's line ending; JSX text
-// and attributes as the JSX transform reads them). The untouched file is the
-// same source as another module of the app, which no route registers: the
-// project's own transform, without the router's compilers.
+// Windows checkouts with `autocrlf`: the split route keeps the values the
+// file has untouched (the same source as a module no route registers).
 it('keeps the runtime values of a route file with CRLF line endings', async () => {
   const lines = (code: string) => code.replaceAll('\n', '\r\n')
   const source = `${head}const banner = \`first
@@ -179,9 +161,8 @@ return [
   }
 })
 
-// Source: TanStack/router#2361 and #3183, where non-ASCII text in a route
-// file was printed as escape sequences, which JSX text and attributes do not
-// interpret.
+// #2361, #3183: non-ASCII text was printed as escape sequences, which JSX
+// text and attributes do not interpret.
 it('keeps non-ASCII characters of strings, JSX text and JSX attributes', async () => {
   const route = await loadRoute(`${head}function Labelled({ title, children }) {
   return <div>{title}: {children}</div>
@@ -228,8 +209,7 @@ export const Route = createFileRoute('/posts')({
 `,
         { routeId: '/posts' },
       )
-      // SPEC J2.5: the split component's modules hold neither `fetchPosts` nor
-      // `prefix` (their user markers).
+      // SPEC J2.5: the split component's modules hold neither `fetchPosts` nor `prefix`
       const chunk = await route.loadedBy('component')
       expect(
         chunk.some(
@@ -245,7 +225,6 @@ export const Route = createFileRoute('/posts')({
         ),
       ).toEqual(['MARK_FETCH_POSTS', 'post:'])
       await expectValidModules(route)
-      // The loader's data has two items; the search has `page=2`.
       expect(
         await route.run(`return [
   options.loader(),
@@ -271,9 +250,6 @@ export const Route = createFileRoute('/label')({
     expect(await route.run('return renderRoute()')).toBe('<p>updated</p>')
   })
 
-  // That the loader and the component share one `cache` is pinned in
-  // known-bugs-code-splitter.test.ts ("a destructuring whose sibling reads
-  // Route").
   it('keep a destructuring whose sibling reads Route working', async () => {
     const route = await loadRoute(`${head}const getRoute = () => Route
 const [cache, routeGetter] = [new Map(), getRoute]
@@ -316,8 +292,7 @@ export const Route = createFileRoute('/about')({
         { routeId: '/about' },
       )
       await expectValidModules(route)
-      // The router gives the route it loads its path: every option reads it
-      // from that one route.
+      // Every option reads the path from the one route the router loads
       expect(
         await route.run(`return [
   await renderRoute(),
@@ -333,9 +308,6 @@ export const Route = createFileRoute('/about')({
   )
 })
 
-// Whether a root route's error and not-found components are split is pinned
-// in known-bugs-code-splitter.test.ts ("a root route's errorComponent and
-// notFoundComponent load lazily").
 describe('root routes', () => {
   it('keep module state the route options share, created once', async () => {
     const route = await loadRoute(
@@ -374,10 +346,7 @@ export const init = (value: number) => {
 })
 
 describe('code next to the route options', () => {
-  // A top-level call on the route after its definition runs once, with the
-  // route module, also once a split option loads. Shape of the deleted
-  // code-splitter snapshot fixture inline (`Route.addChildren([])`), as an
-  // app registers a route with a helper of its own.
+  // It runs with the route module, also once a split option loads.
   it('runs a top-level call that receives the route once', async () => {
     const route = await loadRoute(
       `${head}import { registerRoute } from './registry'
@@ -402,12 +371,8 @@ return [html, registered.length, registered[0] === Route]`),
     expect(await route.isLazy('component')).toBe(true)
   })
 
-  // A directive in a function body applies to that function, wherever it
-  // moves: here React Compiler's opt-out of a component. Shape of the
-  // deleted code-splitter snapshot fixture random-number. Name- and
-  // form-independent: every function of the route's modules whose own body
-  // renders the chart starts with the directive (SPEC G12; names are free,
-  // §5.1: not one FunctionDeclaration named Chart).
+  // React Compiler's opt-out: every function whose own body renders the
+  // chart starts with the directive (SPEC G12; names and forms are free).
   it("keeps a 'use no memo' directive in the body of a component that moves into a chunk", async () => {
     const route = await loadRoute(`${head}function Chart() {
   'use no memo'

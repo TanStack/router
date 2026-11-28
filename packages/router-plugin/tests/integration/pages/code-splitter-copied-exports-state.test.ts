@@ -1,9 +1,6 @@
 /**
- * Dev twin of ../code-splitter-copied-exports-state.test.ts (G13 dev/build
- * parity): the same route files on a real dev server, in a real browser
- * page (`../../route-app`); the chunk copies or imports an export exactly
- * as in a build, so state and identity agree between the two modes.
- * Source: external review 2 of the compiler rewrite, finding 4.
+ * Dev twin of ../code-splitter-copied-exports-state.test.ts (G13): in dev, the
+ * chunk copies or imports an export as in a build, so state and identity agree.
  */
 import { describe, expect, it } from 'vitest'
 import { expectValidModules, head, loadRoute } from '../../route-app'
@@ -153,9 +150,6 @@ const html = await render('component')
 return [html, imported.pick([]) === imported.EMPTY]`,
     expected: ['<p>true</p>', true],
   },
-]
-
-identity.push(
   {
     name: 'an exported constructor function is recognised by instanceof in an importer of the route file',
     route: `${head}export function Point(this: any, x: number) {
@@ -209,7 +203,7 @@ const html = await render('component')
 return [html, imported.config.helper === imported.helper]`,
     expected: ['<p>2</p>', true],
   },
-)
+]
 
 const suite = (title: string, cases: Array<Case>) =>
   describe(title, () => {

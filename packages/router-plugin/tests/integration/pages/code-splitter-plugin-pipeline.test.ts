@@ -1,11 +1,6 @@
 /**
  * The router plugin in a real Vite pipeline (SPEC J2.1, J2.13, G4, G5, G11):
- * the public composed `tanstackRouter` and the framework's Vite plugin in a
- * real dev server (`route-app.ts`, or `dev-page.ts` for a whole app), Vite
- * resolving the config, ordering the plugins, applying their hook filters,
- * and the page importing what the dev server serves. Diagnostics are judged
- * by content on every channel at once (the error a compile throws, the
- * console, Vite's logger).
+ * Vite resolves the config, orders the plugins and applies their hook filters.
  */
 import { createServerModuleRunner, parseSync } from 'vite'
 import { describe, expect, it } from 'vitest'
@@ -35,28 +30,7 @@ export const Route = createFileRoute('/${name}')({
 })
 `
 
-/**
- * A virtual route config (the public `virtualRouteConfig` option) of an app
- * whose root has the route files `files` (path → route id).
- */
-const routesOf = (files: Record<string, string>) =>
-  ({
-    type: 'root',
-    file: '__root.tsx',
-    children: Object.entries(files).map(([file, path]) => ({
-      type: 'route',
-      path,
-      file,
-    })),
-  }) as Config['virtualRouteConfig']
-
-/**
- * The directive prologue of a module as the page receives it: the leading
- * string-literal expression statements, after the statements Vite's import
- * analysis puts first (its hot context and the CommonJS interop of
- * dependencies, which name Vite's own `__vite__` bindings: not the
- * module's code). An independent parse of the served module.
- */
+/** The directive prologue of a served module, after Vite's own `__vite__` statements. */
 function servedPrologue(code: string) {
   const { program } = parseSync('module.js', code, { sourceType: 'module' })
   const body = program.body as Array<ESTree.Statement>
@@ -82,23 +56,9 @@ function servedPrologue(code: string) {
   return directives
 }
 
-// The router plugin's public Vite adapter in a real Vite dev server: Vite
-// resolves the config, orders the plugins, applies their hook filters and
-// resolves and loads the emitted modules.
 describe('code-splitter plugin pipeline', () => {
-  // A request with Vite's cache-busting parameter (`t=…`) reaches a split
-  // module the way real usage does: after an edit, Vite's import analysis
-  // adds it to the imports of the modules the edit changed
-  // (code-splitter-edits.test.ts renders the edited route in a new document;
-  // the route-hmr-browser*.test.ts pages hot-update it). Vite strips the
-  // parameter before any plugin hook sees a file's id, and a module whose
-  // id never changes is never requested with it, so no test imports an
-  // emitted module by its id (SPEC §8, §5.3).
-
-  // One plugin instance compiles every route of an app: what it emits for a
-  // route does not depend on the routes it compiled before (SPEC G4). The
-  // same modules, the same groups and the same behaviour, and the same
-  // diagnostics; the emitted text is free.
+  // What one plugin instance emits for a route does not depend on the routes
+  // it compiled before (SPEC G4): same modules, groups, behaviour, diagnostics.
   it('compiles the modules of a route the same way after compiling another route', async () => {
     const options: RouteAppOptions = {
       filename: 'first.tsx',
@@ -111,13 +71,16 @@ export const Route = createFileRoute('/other')({ component: () => <p /> })
 `,
       },
       pluginOptions: {
-        virtualRouteConfig: routesOf({
-          'first.tsx': '/first',
-          'other.tsx': '/other',
-        }),
+        virtualRouteConfig: {
+          type: 'root',
+          file: '__root.tsx',
+          children: [
+            { type: 'route', path: '/first', file: 'first.tsx' },
+            { type: 'route', path: '/other', file: 'other.tsx' },
+          ],
+        },
       },
     }
-    /** What the first route is and does, and what its compile reported. */
     const observe = async (route: RouteApp) => {
       const mark = route.host.diagnostics.length
       const observed = {
@@ -176,8 +139,6 @@ export const Route = createFileRoute('/other')({ component: () => <p /> })
       '<p>behavior</p>',
       '<p>error in behavior</p>',
     ])
-    // The three options load lazily, together: loading one makes the
-    // others available.
     expect(await route.groups()).toEqual([
       ['component', 'errorComponent', 'loader'],
     ])
@@ -194,8 +155,7 @@ export const Route = createFileRoute('/other')({ component: () => <p /> })
         },
       },
     })
-    // The error the compile throws, with what every channel reported (the
-    // wording and the channel are free, SPEC §5.7)
+    // The wording and the channel are free (SPEC §5.7)
     const thrown = await captureThrow(() => route.transform())
     expectDiagnostic([...thrown, ...(await route.diagnostics())], {
       severity: 'error',
@@ -221,12 +181,8 @@ export const Route = createFileRoute('/other')({ component: () => <p /> })
     ).toEqual([{ name: 'route' }, '<p>route</p>'])
   })
 
-  // The documented order: the framework's JSX plugin after the router
-  // plugin (the order of every route app: `@vitejs/plugin-react` /
-  // `vite-plugin-solid` after `tanstackRouter`, as Vite resolves them). The
-  // other order (a correct split, or an actionable diagnostic naming the
-  // plugins, SPEC G11) goes through real builds:
-  // integration/code-splitter-pragmas.test.ts.
+  // The documented order (the other one, SPEC G11:
+  // integration/code-splitter-pragmas.test.ts)
   it.each([
     {
       name: '@vitejs/plugin-react',
@@ -253,8 +209,6 @@ export const Route = createFileRoute('/')({ component: () => <p>solid</p> })
     },
   )
 
-  // A dev server compiles each edit of a route file with the same plugin
-  // instance.
   it('compiles an edited route like a fresh one after a version whose loader and component shared a binding', async () => {
     const files = { 'label.ts': `export const label = { text: 'imported' }\n` }
     const before = await loadRoute(
@@ -282,10 +236,8 @@ export const Route = createFileRoute('/')({
     ).toEqual(['data', '<p>imported</p>'])
   })
 
-  // A Solid directive (`use:tip`) names its function in a JSX attribute
-  // only; Solid's JSX transform turns it into a call of `tip` in the module
-  // the JSX ends up in. The split component keeps the module-level
-  // directive it uses (SPEC J2.3, G1).
+  // `use:tip` names `tip` in a JSX attribute only; Solid's JSX transform
+  // calls it in the module the JSX ends up in (SPEC J2.3, G1).
   it('a split Solid component runs the module-level directive it uses', async () => {
     const route = await loadRoute(
       `import { createFileRoute } from '@tanstack/solid-router'
@@ -302,10 +254,7 @@ export const Route = createFileRoute('/')({ component: () => <p use:tip>tip</p> 
     })
   })
 
-  // Each framework's route module imports the lazy route helpers from its
-  // own router package, and no module the page loads is another
-  // framework's router: the routes run with the real router of their
-  // framework in the page.
+  // No module the page loads is another framework's router
   describe.each(['solid', 'vue'] as const)('a %s route', (framework) => {
     const routerPackage = `@tanstack/${framework}-router`
     const otherRouters = ['react', 'solid', 'vue']
@@ -361,12 +310,8 @@ return {
   })
 })
 
-// A route compiled for route HMR also serves where no HMR runtime runs:
-// the dev server's SSR environment through a module runner without HMR
-// (Vite's public \`createServerModuleRunner(environment, { hmr: false })\`,
-// as a custom SSR server or a non-Node runtime creates one: no
-// \`import.meta.hot\`). SPEC J3.8: without an HMR runtime the module still
-// evaluates and \`Route\` works.
+// SPEC J3.8: a module runner without HMR (no `import.meta.hot`), as a custom
+// SSR server creates one
 it.each([
   { name: 'code splitter', options: {} },
   {
@@ -396,10 +341,7 @@ it.each([
   },
 )
 
-// Shape of the deleted code-splitter snapshot fixture directive-prologue. A
-// directive only applies as the first statement of a module: the route
-// module and every module carrying the route file's code keep it first
-// (a pure support module the compiler adds may have none, §5.8).
+// A pure support module the compiler adds may have none (§5.8)
 it('keeps the directive prologue of a route file first in the route module and every module holding its code', async () => {
   const route = await loadRoute(
     `'use client'
@@ -432,9 +374,6 @@ export const Route = createFileRoute('/directive')({
   }
 })
 
-// Source: #8504 router-utils prepend-statements.test.ts ("inserts after the
-// complete prologue"), at compiler level: the route HMR code and the
-// splitter's imports go after the whole prologue.
 it.each([false, true])(
   'keeps the whole directive prologue first (hmr: %s)',
   async (hmr) => {
@@ -448,8 +387,7 @@ export const Route = createFileRoute('/directive')({
 `,
       { hmr, routeId: '/directive' },
     )
-    // The order among the directives of one prologue is free (SPEC §5.5):
-    // both lead the module, each once.
+    // Their order is free (SPEC §5.5)
     expect(servedPrologue(await route.transform()).sort()).toEqual([
       'use client',
       'use strict',
@@ -457,9 +395,6 @@ export const Route = createFileRoute('/directive')({
   },
 )
 
-// Source: #8504 router-utils diagnostics.test.ts ("reports actionable syntax
-// locations"), at plugin level. Bundlers name the file of a plugin error;
-// the plugin reports where in it the error is.
 it.each(['\n', '\r\n', '\r', ' ', ' '])(
   'reports the line and column of a syntax error in a route file with %j line endings and Unicode source',
   async (newline) => {
@@ -467,8 +402,6 @@ it.each(['\n', '\r\n', '\r', ' ', ' '])(
 export const Route = createFileRoute('/')({})
 // 😀é${newline}/* 😀é */ export const broken = ;`
     const route = await loadRoute(code, { hmr: true })
-    // The error points at the unexpected `;` (structured fields or a
-    // rendered code frame; the wording and the channel are free).
     const thrown = await captureThrow(() => route.transform())
     expectDiagnostic([...thrown, ...(await route.diagnostics())], {
       severity: 'error',

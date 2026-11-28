@@ -1,13 +1,8 @@
 /**
  * Dead code around split route options: what the route module keeps, what
- * moves into a chunk, and that every surviving effect runs once (SPEC
- * J2.5, J2.12, G1, G3). Each route runs in a real browser page served by a
- * real Vite dev server with the public router plugin (`route-app.ts`); the
- * route's other modules are files of the app, which record what runs. J2.5
- * absence checks read the modules the page loads: a user marker (a decoded
- * string of the user's code), never declared names, import specifiers or
- * printed text; what an unused import leaves is judged in a production
- * build of the app, after tree-shaking (SPEC J2.5, §5.9).
+ * moves into a chunk, and that every surviving effect runs once (SPEC J2.5,
+ * J2.12, G1, G3). What an unused import leaves is judged in a production
+ * build, after tree-shaking (§5.9).
  */
 import { describe, expect, it } from 'vitest'
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
@@ -18,16 +13,10 @@ import {
   loadRoute,
   uncaughtErrors,
 } from '../../route-app'
-import type { RouteAppOptions } from '../../route-app'
 
-/**
- * The route compiled without and with React HMR: HMR rewrites the route
- * options (hoisted components, refresh anchor) before dead code is removed,
- * so the removal runs on a different program.
- */
+/** HMR rewrites the route options before dead code is removed. */
 const hmrModes = [{ hmr: false }, { hmr: true }]
 
-/** A package of the app (`node_modules/<name>`), ES module `source`. */
 function appPackage(name: string, source: string) {
   return {
     [`node_modules/${name}/package.json`]: JSON.stringify({
@@ -42,25 +31,7 @@ function appPackage(name: string, source: string) {
 /** A module recording what runs, in `calls` (read it with `app('calls.ts')`). */
 const callsModule = { 'calls.ts': 'export const calls: Array<string> = []\n' }
 
-/**
- * Renders the split component the way an app loads it: the route module (and
- * what it imports) runs first, then the component loads lazily, every module
- * linked to the others. A top-level statement may then reach the component
- * by moving into its chunk or by staying in the route module and writing to
- * a shared binding.
- */
-async function renderSplitComponent(
-  code: string,
-  options: RouteAppOptions = {},
-) {
-  return (await loadRoute(code, options)).run<string>(
-    `return render('component')`,
-  )
-}
-
 describe('the reference module only drops code that splitting left unused', () => {
-  // An import only the split component reads is the component's: it loads
-  // with the component.
   describe.each(hmrModes)('imports, with hmr: $hmr', ({ hmr }) => {
     const sideModule = {
       ...callsModule,
@@ -70,7 +41,6 @@ export default function Side() { return <b>side</b> }
 export const Named = () => 'named'
 `,
     }
-    /** What ran when the route module loaded, then the split component. */
     async function loadThenRender(code: string) {
       const route = await loadRoute(code, { hmr, files: sideModule })
       const run =
@@ -90,14 +60,8 @@ export const Route = createFileRoute('/')({ component: () => <p><Side /></p> })
     })
   })
 
-  // Source: babel-dead-code-elimination dead-code-elimination.test.ts "only
-  // eliminates newly unreferenced identifiers", "unexported circular references"
-  // and "SCC with external caller used -> all preserved". Whether unused user
-  // code is kept or dropped is free, and unused code may name a binding its
-  // module no longer declares (SPEC G8: the bundlers
-  // delete it; the validator checks what Rolldown's tree-shaking keeps);
-  // every module stays valid and the split component still reaches its
-  // helper.
+  // Source: babel-dead-code-elimination. Whether unused code is kept is free
+  // (SPEC G8); every module stays valid.
   const unusedFunctions = `${head}function helper() { return 'helper' }
 function unused() { return 'MARK_UNUSED_END' + helper() }
 function ping(): number { return pong() + 'MARK_PING_END'.length }
@@ -105,20 +69,17 @@ function pong(): number { return ping() }
 export const Route = createFileRoute('/')({ component: () => <p>{helper()}</p> })
 `
   it('keeps the modules of unused functions, one calling a helper of the split component, valid', async () => {
-    await expectValidModules(await loadRoute(unusedFunctions))
+    const route = await loadRoute(unusedFunctions)
+    await expectValidModules(route)
     await expectValidModules(await loadRoute(unusedFunctions, { hmr: true }))
-    expect(await renderSplitComponent(unusedFunctions)).toBe('<p>helper</p>')
+    expect(await route.run(`return render('component')`)).toBe('<p>helper</p>')
   })
 
-  // Source: babel-dead-code-elimination dead-code-elimination.test.ts "SCC dead
-  // code elimination" > "arrow functions in mutual recursion -> removed"
+  // Source: babel-dead-code-elimination
   it.each(hmrModes)(
     'moves mutually recursive helpers only the component uses, and their imports, out of the route module (hmr: $hmr)',
     async ({ hmr }) => {
-      // The helpers carry user markers (their results are unchanged), so
-      // that their code is recognised wherever it goes (SPEC J2.5). The
-      // markers join values of another module, so no compiler can fold
-      // them away.
+      // Markers joined with another module's values: no compiler folds them
       const route = await loadRoute(
         `${head}import { dep } from './dep'
 const ping = (n: number): number => (n > 0 ? pong(n - 1) : ('MARK_PING' + dep).length)
@@ -130,8 +91,6 @@ export const Route = createFileRoute('/')({
 `,
         { hmr, files: { 'dep.ts': `export const dep = 'dep'\n` } },
       )
-      // Nothing that loads with the route holds the helpers, or requests
-      // what only they read; what the component loads holds them.
       const eager = await route.eagerModules()
       expect(
         eager.filter((code) => holdsMarker(code, 'MARK_PING')),
@@ -151,7 +110,7 @@ export const Route = createFileRoute('/')({
     },
   )
 
-  // Source: Next.js ssg/getStaticProps/should-remove-re-exported-function-declarations-dependents-variables-functions-imports
+  // Source: Next.js getStaticProps removal
   it('stops importing what only the split component reads from a module with an unused specifier', async () => {
     const route = await loadRoute(
       `${head}import { used, preUnused } from 'bar'
@@ -162,8 +121,7 @@ export const Route = createFileRoute('/')({
 })
 `,
       {
-        // A package of the app is written with a host of its own (Vite's
-        // watcher does not report files in node_modules)
+        // Vite's watcher does not report files in node_modules
         fresh: true,
         files: appPackage(
           'bar',
@@ -175,9 +133,7 @@ export const Route = createFileRoute('/')({
     expect(await route.run(`return render('component')`)).toBe(
       '<p>MARK_APPLES used</p>',
     )
-    // What loads with the route in a production build no longer holds the
-    // code that reads `used` (whether it keeps loading `bar`, or an import
-    // specifier tree-shaking drops, is free: SPEC §5.9).
+    // Whether it keeps loading `bar` is free (SPEC §5.9)
     expect((await route.production()).locate('MARK_APPLES').eager).toEqual([])
   })
 
@@ -213,8 +169,7 @@ return [options.beforeLoad(), await render('component'), counts.created]`),
     ).toEqual([1, '<p>1</p>', 1])
   })
 
-  // Source: React Router route-chunks-test.ts "shared imports across chunks but
-  // not main chunk with shared side effect usage"
+  // Source: React Router route-chunks-test.ts
   it('runs a top-level call once, with the route module, even when the chunks import its callee', async () => {
     const route = await loadRoute(
       `${head}import { shared } from './shared'
@@ -249,10 +204,6 @@ return [loaded, rendered, [...calls]]`),
     await expectValidModules(route)
   })
 
-  // Source: #8504 (differential fuzzing). Other unused declarations with
-  // side effects run again in every chunk: pinned in
-  // known-bugs-code-splitter.test.ts ("an unreferenced top-level side
-  // effect").
   it('runs the initializer of a namespace no split option reads once, with the route module', async () => {
     const route = await loadRoute(
       `${head}import { track } from './track'
@@ -284,22 +235,10 @@ return [loaded, await render('component'), [...calls]]`),
     ])
   })
 
-  // TypeScript erases type positions, so a declaration whose binding only
-  // appears in a type is still live code that runs when the route loads.
-  it.each([
-    {
-      name: 'a route module compiled for HMR',
-      // The composed plugin without code splitting: its route HMR plugin
-      options: {
-        hmr: true,
-        pluginOptions: { autoCodeSplitting: false },
-      } satisfies RouteAppOptions,
-    },
-  ])(
-    'runs a declaration only referenced from types in $name',
-    async ({ options }) => {
-      const route = await loadRoute(
-        `${head}import { registerAnalytics } from './analytics'
+  // A binding only a type names is still live code
+  it('runs a declaration only referenced from types in a route module compiled for HMR', async () => {
+    const route = await loadRoute(
+      `${head}import { registerAnalytics } from './analytics'
 const analytics = registerAnalytics('/posts')
 declare module './analytics' {
   interface Registry {
@@ -310,28 +249,26 @@ export const Route = createFileRoute('/posts')({
   component: () => <p>posts</p>,
 })
 `,
-        {
-          ...options,
-          routeId: '/posts',
-          files: {
-            'analytics.ts': `export interface Registry {}
+      {
+        hmr: true,
+        pluginOptions: { autoCodeSplitting: false },
+        routeId: '/posts',
+        files: {
+          'analytics.ts': `export interface Registry {}
 export const registered: Array<string> = []
 export const registerAnalytics = (path: string) => registered.push(path)
 `,
-          },
         },
-      )
-      expect(
-        await route.run(`return [...(await app('analytics.ts')).registered]`),
-      ).toEqual(['/posts'])
-      await expectValidModules(route)
-    },
-  )
+      },
+    )
+    expect(
+      await route.run(`return [...(await app('analytics.ts')).registered]`),
+    ).toEqual(['/posts'])
+    await expectValidModules(route)
+  })
 })
 
-// Type arguments name types only: TypeScript erases them, so a type, its
-// parameters and the values a `typeof` there names are no reads of module
-// bindings. Source: #8504 (shared-bindings helper tests).
+// Type arguments are erased: no reads of module bindings
 it.each([
   { name: 'a function type', type: '(value: Item) => void' },
   { name: 'a constructor type', type: 'new (value: Item) => object' },
@@ -344,8 +281,6 @@ it.each([
 ])(
   'keeps a context created with $name as type argument working in the split component',
   async ({ type }) => {
-    // A user module stands for the context factory (React is never
-    // stubbed): it counts the contexts created.
     const route = await loadRoute(
       `${head}import { createContext } from './context'
 type Item = { id: string }
@@ -379,8 +314,7 @@ export const createContext = <T,>(value: T) => {
 )
 
 describe('code a split option needs moves with it', () => {
-  // Source: Qwik optimizer test.rs should_not_move_over_side_effects,
-  // example_drop_side_effects; Turbopack tree-shaker analyzer/route-kind
+  // Source: Qwik optimizer, Turbopack tree-shaker
   it.each([
     {
       name: 'a compound component member assignment',
@@ -419,12 +353,7 @@ export const Route = createFileRoute('/')({
     },
   )
 
-  // An unused function that renders the split component was already unused:
-  // it stays, and so does `Page`, which it reads, with its imports, as on
-  // `main` (the R153 amendment: only what the split made unused leaves; the
-  // bundler drops the rest). The split component still loads and renders.
-  // Source: #8504 (real apps: Jp-K/DmCompanionAi
-  // frontend_old/src/routes/_layout/chat.tsx).
+  // Code already unused stays, with what it reads, as on `main` (R153)
   it('keeps the split component in the route module when an unused function renders it, as on main', async () => {
     const route = await loadRoute(
       `${head}import { heavy } from './heavy'
@@ -445,13 +374,7 @@ function Unused() {
     expect(await route.run(`return render('component')`)).toBe('<p>heavy</p>')
   })
 
-  // A function annotated #__NO_SIDE_EFFECTS__ keeps its annotation where the
-  // code splitter moves it (a file with a pragma): its unused calls leave
-  // production builds, integration/code-splitter-dead-code.test.ts.
-
-  // Source: React Compiler hook-ref-callback.js and
-  // dont-memoize-primitive-function-call-non-escaping.js: a function shared by
-  // the loader and the split component declares a local it never reads.
+  // Source: React Compiler fixtures
   it.each([
     { name: 'a call', initializer: 'track(id)' },
     { name: 'an optional call', initializer: 'track?.(id)' },
@@ -488,8 +411,7 @@ export const track = (label: string) => calls.push(label)
     },
   )
 
-  // Source: babel-dead-code-elimination dead-code-elimination.test.ts "object
-  // pattern" > "within function param"
+  // Source: babel-dead-code-elimination
   it('keeps empty destructuring parameters of helpers moved into the chunk', async () => {
     const route =
       await loadRoute(`${head}function f(a: any, {}: any) { return a }
@@ -505,10 +427,8 @@ export const Route = createFileRoute('/')({
     })
   })
 
-  // Source: React Router remove-exports-test.ts "iife with dependencies".
-  // The IIFE has no purity hint, so a compiler may also keep it eager, once,
-  // and warn once naming the file and the option (J2.8); splitting it with
-  // its dependencies is the better outcome.
+  // Source: React Router remove-exports-test.ts. Without a purity hint it may
+  // also stay eager with one warning (J2.8).
   it('moves a component created by an IIFE with its dependencies, next to a helper the loader uses too', async () => {
     const route = await loadRoute(
       `${head}import { removedLib } from 'removed-lib'
@@ -543,10 +463,6 @@ export const Route = createFileRoute('/')({
     )
     await expectValidModules(route)
     if (await route.isLazy('component')) {
-      // Nothing that loads with the route requests what only the component
-      // reads; in a production build, nothing the component loads holds the
-      // code only the loader runs (an import specifier tree-shaking drops
-      // is free: SPEC §5.9).
       expect(
         await route.run(
           `return performance.getEntriesByType('resource').map((entry) => new URL(entry.name).pathname)`,
@@ -570,12 +486,7 @@ export const Route = createFileRoute('/')({
     ).toEqual(['shared:kept', '<div>shared:removed</div>'])
   })
 
-  // Source: React Router route-chunks-test.ts "isolated exported variable
-  // declarations sharing an export statement"; Next.js
-  // ssg/getStaticProps/should-remove-re-exported-variable-declarations-safe
-  // The declarators carry user markers, so that each one's code is
-  // recognised wherever it goes (SPEC J2.5). The markers are part of what the
-  // route shows and returns, so no compiler can fold them away.
+  // Source: React Router route-chunks-test.ts, Next.js getStaticProps removal
   it.each([
     {
       name: 'plain declarators',
@@ -604,8 +515,6 @@ export const Route = createFileRoute('/')({
           },
         },
       )
-      // What loads with the route holds nothing of the component, what the
-      // component loads nothing of the loader; each holds its own.
       const eager = await route.eagerModules()
       expect(eager.filter((code) => holdsMarker(code, 'MARK_PAGE'))).toEqual([])
       expect(eager.some((code) => holdsMarker(code, 'MARK_MAIN'))).toBe(true)
@@ -620,8 +529,7 @@ export const Route = createFileRoute('/')({
       expect(
         await route.run(`return [options.loader(), await render('component')]`),
       ).toEqual(['MARK_MAIN main', '<div title="MARK_PAGE">chunk</div>'])
-      // In a production build too, after tree-shaking (what each module
-      // imports from './messages' is free: SPEC §5.9)
+      // In a production build too (SPEC §5.9)
       const built = await route.production()
       expect({
         page: built.locate('MARK_PAGE').eager,
@@ -630,10 +538,7 @@ export const Route = createFileRoute('/')({
     },
   )
 
-  // Source: React Router route-chunks-test.ts "exported variable declarations
-  // sharing an export statement"
-  // The component records the instance of `Page` it runs as: the one the
-  // loader returns.
+  // Source: React Router route-chunks-test.ts
   it('keeps one component that a sibling declarator reads', async () => {
     const route = await loadRoute(
       `${head}import { sharedMessage, see } from './messages'
@@ -674,8 +579,6 @@ describe('var declarations nested in top-level statements', () => {
     },
     { name: 'a for-of head', setup: "for (var value of ['a']) {}", value: 'a' },
     {
-      // The branch the page takes (the old server-only branch never runs
-      // in a browser): the value is the browser's
       name: 'an if block',
       setup: "if (typeof window !== 'undefined') { var value = 'browser' }",
       value: 'browser',
@@ -689,8 +592,6 @@ export const Route = createFileRoute('/')({
   component: () => <div>{value}</div>,
 })
 `)
-      // That the statement runs once is pinned in
-      // known-bugs-code-splitter.test.ts ("a binding declared by a var in …").
       await expectValidModules(route)
       expect(
         await route.run(`return [options.loader(), await render('component')]`),
@@ -716,8 +617,7 @@ export const Route = createFileRoute('/')({
     ).toEqual(['browser', '<div>browser</div>'])
   })
 
-  // Source: babel-dead-code-elimination dead-code-elimination.test.ts "variable"
-  // (var bindings declared inside nested statements)
+  // Source: babel-dead-code-elimination
   it('run once and give each option its value', async () => {
     const route = await loadRoute(
       `${head}import { compute, connect } from './lib'
@@ -761,7 +661,6 @@ export const connect = () => {
 
 describe('robustness', () => {
   it('compiles a route with a long method chain', async () => {
-    // Builder APIs (schemas, query builders) produce deep left-nested calls
     const chain = Array.from({ length: 200 }, (_, i) => `.add(${i})`).join('')
     const route = await loadRoute(
       `${head}import { builder } from './builder'
@@ -790,7 +689,6 @@ export const builder = () => {
       },
     )
     await expectValidModules(route)
-    // The chain runs once, whichever module holds it.
     expect(
       await route.run(`const lib = await app('builder.ts')
 return [
@@ -802,10 +700,6 @@ return [
   })
 })
 
-// Semicolon-free code ends a statement with a `;` on the next line when the
-// next statement starts with a token that would continue it
-// (`;(Page as any).title = …`). That statement keeps working when the one
-// before it goes, or when it moves into a chunk after another statement.
 describe('a statement starting with `;` in semicolon-free code', () => {
   it('runs after a declaration only a deleted option read', async () => {
     const route = await loadRoute(

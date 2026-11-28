@@ -1,14 +1,6 @@
 /**
- * Route HMR: the modules the compiler emits for development evaluate and
- * render with or without a hot API, keep no React code for Solid and Vue.
- * What the page shows after an edit is tested in a real dev server and a
- * real browser page (integration/route-hmr-browser*.test.ts); that a dev
- * server with `addHmr: false` applies no route HMR:
- * integration/route-hmr-dev-addhmr-off.test.ts; production bundles:
- * integration/build-production*.test.ts. Here: the route modules run where
- * a dev server runs them, with the real tools: a real page served by the
- * dev server (the real Vite client and its hot API, the framework's own
- * plugin), and the dev server's SSR module runner (`route-app.ts`).
+ * Route modules compiled with HMR evaluate and render where a dev server runs
+ * them, with or without a hot API, and keep no React code for Solid and Vue.
  */
 import { SourceMap } from 'node:module'
 import { parseSync } from 'vite'
@@ -22,7 +14,6 @@ import type {
 } from '../../route-app'
 import type { Plugin } from 'vite'
 
-/** A route file whose loader returns `data`, with its other options. */
 const fileRoute = (
   data: string,
   options: string,
@@ -35,7 +26,6 @@ export const Route = createFileRoute('/')({
   ${options}
 })`
 
-/** Components whose text names the version of the route file. */
 const posts = (version: string) => `function PostsComponent() {
   return <div>posts ${version}</div>
 }
@@ -43,21 +33,12 @@ function PostsErrorComponent() {
   return <div>Error loading posts ${version}</div>
 }`
 
-/**
- * Whether a request (a URL path a page fetched) loads a module of a React
- * package: React, React DOM or the React router, pre-bundled by the dev
- * server or served from its package directory.
- */
+/** A request path of React, React DOM or the React router (pre-bundled or not). */
 const reactPackage =
   /\/node_modules\/(?:\.vite\/deps\/(?:react|react-dom|@tanstack_react-router)[._-]|react\/|react-dom\/)|\/packages\/react-router\//
 
 describe('the modules of a Solid or Vue route compiled with HMR', () => {
-  // What the page shows after an edit, with the framework's own refresh:
-  // integration/route-hmr-browser-frameworks.test.ts. Here: loading the
-  // route and every option it splits in a page requests nothing of React
-  // (resolved request provenance), and the route works with the
-  // framework's router (source: add-hmr snapshot fixture
-  // solid/arrow-function).
+  // Loading the route and every option it splits requests nothing of React
   test.each(['solid', 'vue'] as const)(
     '%s: import the router package of the framework and no React code',
     async (framework) => {
@@ -94,10 +75,7 @@ return {
   )
 })
 
-/**
- * A route app's tools: whether its modules see a hot API (Vite's
- * `import.meta.hot`, webpack's `import.meta.webpackHot`) and a `window`.
- */
+/** Whether the app's modules see a hot API and a `window`. */
 const environmentProbe = {
   'environment.ts': `export const environment = {
   hot: typeof import.meta.hot,
@@ -112,7 +90,6 @@ export const render = (component: any) => renderToString(createElement(component
 `,
 }
 
-/** A user plugin of the app turning Vite's HMR off (`server.hmr: false`). */
 const withoutHmr: Plugin = {
   name: 'app:no-hmr',
   config: () => ({ server: { hmr: false } }),
@@ -124,15 +101,11 @@ interface Host {
   side: 'page' | 'ssr'
   /** The dev server runs without HMR (no hot API in its modules). */
   noHmr?: boolean
-  /** What the modules see there (checked: the row's precondition). */
+  /** What the modules see there (the row's precondition). */
   environment: { hot: string; webpackHot: string; window: string }
 }
 
-/**
- * Loads the route module where `host` runs it and returns the loader's
- * value, the component's HTML (after the router's `preload()` of a split
- * component), and what the modules see there.
- */
+/** The loader's value, the component's HTML and the environment where `host` runs the route. */
 async function runWhere(route: RouteApp, host: Host) {
   if (host.side === 'page') {
     return route.run(`return {
@@ -141,8 +114,6 @@ async function runWhere(route: RouteApp, host: Host) {
   environment: (await app('environment.ts')).environment,
 }`)
   }
-  // The dev server's SSR module runner: the route module, and React DOM's
-  // server renderer as the app's SSR code imports it
   const { Route } = await route.host.importServer(route.url)
   const { render } = await route.host.importServer('/ssr-render.ts')
   const { environment } = await route.host.importServer('/environment.ts')
@@ -156,17 +127,8 @@ async function runWhere(route: RouteApp, host: Host) {
 }
 
 describe('route modules compiled for the dev server', () => {
-  // Source: #7074 / J3.8. Initial evaluation where the dev server runs the
-  // route module: with the host's hot API or without one (a dev server
-  // without HMR), in a page or in the SSR module runner (no `window`), and
-  // no router on the page yet. Every emitted module is linked by the real
-  // tools: a missing lazy target must not pass as a property. A page of a
-  // Vite dev server always has Vite's hot API (also with `server.hmr:
-  // false`); a page without a hot API, and webpack's hot API
-  // (`import.meta.webpackHot`) present: Rsbuild's dev server,
-  // integration/route-hmr-rsbuild-hosts.test.ts; webpack's hot API without a
-  // `window`: a webpack or Rspack server build with hot module replacement,
-  // integration/route-hmr-webpack-server-hosts.test.ts.
+  // #7074 / J3.8: initial evaluation with or without a hot API, with or
+  // without `window`, and no router on the page yet.
   const vite: Array<Host> = [
     {
       name: 'a page (hot API present, window)',
@@ -242,7 +204,6 @@ export const Route = createFileRoute('/')({ loader: () => 'data', component: Pag
     },
   )
 
-  // Source: add-hmr snapshot fixture string-literal-keys.
   it('split options under quoted keys like the others', async () => {
     const route = await loadRoute(
       `${head}function Page() {
@@ -263,7 +224,6 @@ export const Route = createFileRoute('/')({ 'component': Page, 'errorComponent':
     ).toEqual(['<p>page</p>', '<p>error</p>'])
   })
 
-  // Source: add-hmr snapshot fixture explicit-undefined-component.
   it('keep an explicitly undefined component undefined', async () => {
     const route = await loadRoute(
       `${head}export const Route = createFileRoute('/')({
@@ -280,12 +240,6 @@ export const Route = createFileRoute('/')({ 'component': Page, 'errorComponent':
     ).toEqual([true, true])
   })
 })
-
-// Route modules compiled without HMR (the add-hmr `@false` snapshots):
-// a dev server with `addHmr: false` applies no route HMR:
-// integration/route-hmr-dev-addhmr-off.test.ts; production bundles carry no
-// dev-only code: integration/build-production.test.ts and
-// build-production-webpack.test.ts (decided on the bundle, SPEC G7).
 
 /** Where the string literal `value` starts in `code` (an independent parse). */
 function markerOffset(code: string, value: string) {
@@ -313,8 +267,6 @@ function markerOffset(code: string, value: string) {
   return found!
 }
 
-// The route HMR plugin that `tanstackRouter` adds in development when
-// automatic code splitting is off, in a Vite dev server.
 describe('route HMR in a Vite dev server without automatic code splitting', () => {
   // Vite's SSR transform serves `import.meta` as `__vite_ssr_import_meta__`;
   // the hot API read as a member, whatever its spelling
@@ -322,30 +274,20 @@ describe('route HMR in a Vite dev server without automatic code splitting', () =
     /(?:import\.meta|__vite_ssr_import_meta__)\s*(?:\.\s*hot\b|\[\s*(['"`])hot\1\s*\])/.test(
       code,
     )
-  const loaderRoute = (target: TargetFramework = 'react') =>
-    `import { createFileRoute } from '@tanstack/${target}-router'
-export const Route = createFileRoute('/')({ loader: () => 'x' })`
 
-  // An edit of a `.ts` route file, the environment name, plugin options
-  // given as a function and a `tsr.config.json`
-  // target, on a real page: integration/route-hmr-browser-plugin.test.ts
-  // (the environment the option names gets working route HMR). Here: the environment
-  // `plugin.vite.environmentName` excludes gets no route HMR code in any
-  // module the environment serves from its route module: the router's
-  // packages and any support module the compiler imports included. Left
-  // out: Vite's own client, and packages the environment externalizes
-  // (bare ids: Node loads the installed package itself).
+  // No module the excluded environment serves from the route module holds
+  // route HMR code, but Vite's client and externalized packages.
   test('serves no route HMR code to an environment plugin.vite.environmentName does not name', async () => {
     const server = await routerDevServer({
       pluginOptions: {
         autoCodeSplitting: false,
         plugin: { vite: { environmentName: 'client' } },
       },
-      files: { 'routes/index.tsx': loaderRoute() },
+      files: {
+        'routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
+export const Route = createFileRoute('/')({ loader: () => 'x' })`,
+      },
     })
-    // Positive delivery control: integration/route-hmr-browser-plugin.test.ts
-    // edits an environment-selected loader on a real page. The compiler
-    // may delegate HMR to an imported helper instead of inlining an API.
     const served = await server.load('/routes/index.tsx', {
       environment: 'ssr',
       skip: /^\/@(?:vite|react-refresh)\b|^[^./]/,
@@ -353,8 +295,7 @@ export const Route = createFileRoute('/')({ loader: () => 'x' })`
     for (const [url, code] of Object.entries(served)) {
       expect(hasRouteHmr(code), url).toBe(false)
     }
-    // The environment the option names gets route HMR code the check
-    // above recognises (otherwise that check would prove nothing)
+    // The named environment gets code the check recognises
     const client = await server.load('/routes/index.tsx', {
       environment: 'client',
       skip: /^\/@(?:vite|react-refresh)\b|^[^./]/,
@@ -389,9 +330,6 @@ export const Route = createFileRoute('/')({
           '/routes/index.tsx',
         )
       const code = result!.code
-      // Where the served module holds the user's marker (its own string
-      // literal: the code around it, a helper the compiler adds before it
-      // included, is free)
       const before = code.slice(0, markerOffset(code, 'MARK_THROW '))
       const line = before.split('\n').length - 1
       const column = before.length - before.lastIndexOf('\n') - 1
