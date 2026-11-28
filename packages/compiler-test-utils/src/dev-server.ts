@@ -59,7 +59,7 @@ import {
 import path from 'node:path'
 import { createServer, isRunnableDevEnvironment, mergeConfig } from 'vite'
 import { servedDirectories } from './app-directory'
-import { createApp, setNodeEnv, stripAnsi } from './build-harness'
+import { createApp, holdDevNodeEnv, stripAnsi } from './build-harness'
 import { SettleTimeout } from './outcome'
 import {
   captureServerPrinted,
@@ -287,21 +287,20 @@ interface ReportedEvent {
  * dev server on it with its file watcher, and resolves once the watcher
  * watches the app. `close()` closes the server and removes the directory.
  * The server runs under `NODE_ENV=development`, as `vite dev` does
- * (`setNodeEnv`), and its client code keeps that value.
+ * (`holdDevNodeEnv`), and its client code keeps that value.
  */
 export async function createDevServer(
   options: DevServerOptions,
 ): Promise<DevServer> {
   const channel = openDiagnosticChannel()
-  if (process.env.NODE_ENV !== 'development') {
-    setNodeEnv('development')
-  }
+  const releaseNodeEnv = holdDevNodeEnv()
   const stopPrinted = captureServerPrinted(channel)
   try {
-    return await startServer(options, channel, stopPrinted)
+    return await startServer(options, channel, stopPrinted, releaseNodeEnv)
   } catch (error) {
     stopPrinted()
     channel.close()
+    releaseNodeEnv()
     throw error
   }
 }
@@ -310,6 +309,7 @@ async function startServer(
   options: DevServerOptions,
   channel: DiagnosticChannel,
   stopPrinted: () => void,
+  releaseNodeEnv: () => void,
 ): Promise<DevServer> {
   const { plugins = [], config = {}, bundledDev, browser = false } = options
   const listen = options.listen ?? browser
@@ -811,6 +811,7 @@ async function startServer(
         } finally {
           stopPrinted()
           channel.close()
+          releaseNodeEnv()
         }
       }
     })()

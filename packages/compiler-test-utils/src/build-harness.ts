@@ -1906,22 +1906,55 @@ function swcOptions(development: boolean, lang: 'ts' | 'tsx' | 'jsx') {
   }
 }
 
+function writeNodeEnv(value: string | null | undefined) {
+  if (value === null || value === undefined) {
+    delete process.env.NODE_ENV
+  } else {
+    process.env.NODE_ENV = value
+  }
+}
+
+/** The dev servers running, and the `NODE_ENV` from before the first. */
+const devServers = { running: 0, before: undefined as string | undefined }
+
+/**
+ * `NODE_ENV=development` for a dev server (as `vite dev` sets it) for as long
+ * as it runs, whatever its lifetime (a file's host a test opens included):
+ * written directly; the last one's release puts back the value from before
+ * the first, unless something else changed it since.
+ */
+export function holdDevNodeEnv(): () => void {
+  if (devServers.running++ === 0) {
+    devServers.before = process.env.NODE_ENV
+    writeNodeEnv('development')
+  }
+  let held = true
+  return () => {
+    if (!held) {
+      return
+    }
+    held = false
+    if (--devServers.running === 0 && process.env.NODE_ENV === 'development') {
+      writeNodeEnv(devServers.before)
+    }
+  }
+}
+
 /**
  * Sets the process's `NODE_ENV` (`null` or `undefined`: unset), as the
  * command a test reproduces does, and returns what it was (TEST-TOOLS-DESIGN
  * R8). In a test through `vi.stubEnv`: Vitest puts the value back before the
- * next test (`unstubEnvs`), also after a timeout. In a file hook, for the
- * file: the setup file puts the environment back when the file ends. One
- * value per process: serial files only.
+ * next test (`unstubEnvs`), also after a timeout. In a file hook, or while a
+ * dev server runs (`holdDevNodeEnv`), directly: the caller puts it back, and
+ * the setup file puts the environment back when the file ends. One value per
+ * process: serial files only.
  */
 export function setNodeEnv(value: string | null | undefined) {
   const found = process.env.NODE_ENV
-  if (TestRunner.getCurrentTest()) {
+  if (TestRunner.getCurrentTest() && devServers.running === 0) {
     vi.stubEnv('NODE_ENV', value ?? undefined)
-  } else if (value === null || value === undefined) {
-    delete process.env.NODE_ENV
   } else {
-    process.env.NODE_ENV = value
+    writeNodeEnv(value)
   }
   return found
 }
@@ -1981,7 +2014,7 @@ export async function withBuildEnvironment<T>(
 
 /**
  * Runs `run` as a build command runs: under `NODE_ENV=nodeEnv` (`null`:
- * unset; put back when it ends), what the process prints meanwhile recorded
+ * unset; put back when it ends, if it still is), what the process prints meanwhile recorded
  * in `channel` (`capturePrinted`).
  */
 export async function asBuildCommand<T>(
@@ -1995,7 +2028,10 @@ export async function asBuildCommand<T>(
     return await run()
   } finally {
     stop()
-    setNodeEnv(found)
+    // (unless something else set it since: a build that outlived its test)
+    if (process.env.NODE_ENV === (nodeEnv ?? undefined)) {
+      setNodeEnv(found)
+    }
   }
 }
 

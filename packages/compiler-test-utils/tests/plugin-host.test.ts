@@ -11,9 +11,10 @@
  * The plugins here stand for any public plugin: nothing in the host knows
  * them (no hook placement, id or query).
  */
-import { expect } from 'vitest'
+import { afterAll, describe, expect } from 'vitest'
 import { expectNoProblems, problems } from '../src/diagnostic-channel'
 import { withBuildEnvironment } from '../src/build-harness'
+import { createDevServer } from '../src/dev-server'
 import { expectDiagnostic } from '../src/diagnostics'
 import { test } from '../src/test'
 import type { Plugin } from 'vite'
@@ -135,4 +136,20 @@ test('a dev server closed during a build leaves the build its NODE_ENV', async (
     during = process.env.NODE_ENV
   })
   expect([during, process.env.NODE_ENV]).toEqual(['production', 'development'])
+})
+
+// A dev server a test opens for the file (a host started on first use)
+// keeps NODE_ENV for the next tests, until it closes
+describe('a dev server the file shares', () => {
+  let server: Awaited<ReturnType<typeof createDevServer>> | undefined
+  afterAll(() => server?.close())
+  test('opened by the first test', async () => {
+    server = await createDevServer({
+      dir: import.meta.dirname,
+      files: { 'src/a.ts': 'export const a = 1\n' },
+    })
+  })
+  test('runs under development in the next', () => {
+    expect(process.env.NODE_ENV).toBe('development')
+  })
 })

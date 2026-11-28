@@ -16,7 +16,7 @@ import {
   problems,
 } from '../src/diagnostic-channel'
 import { expectDiagnostic, findDiagnostics } from '../src/diagnostics'
-import { setNodeEnv } from '../src/build-harness'
+import { asBuildCommand, setNodeEnv } from '../src/build-harness'
 import type { DiagnosticChannel } from '../src/diagnostic-channel'
 
 describe('diagnostic channel', () => {
@@ -340,5 +340,28 @@ describe('what a test leaves behind', () => {
   test('is undone before the next test', () => {
     expect(vi.isMockFunction(console.warn)).toBe(false)
     expect(process.env.NODE_ENV).toBe(nodeEnv)
+  })
+})
+
+// A build that outlives its test (it timed out) and ends during the next
+// leaves alone the NODE_ENV the next test set
+describe('a build that ends after its test', () => {
+  let finish!: () => void
+  let build: Promise<void> | undefined
+  test('starts a build and does not wait for it', () => {
+    build = asBuildCommand(
+      'production',
+      openDiagnosticChannel(),
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        }),
+    )
+  })
+  test('ends in the next test, which keeps its own NODE_ENV', async () => {
+    vi.stubEnv('NODE_ENV', 'next-test')
+    finish()
+    await build
+    expect(process.env.NODE_ENV).toBe('next-test')
   })
 })

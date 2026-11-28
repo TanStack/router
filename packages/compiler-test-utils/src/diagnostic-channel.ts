@@ -217,26 +217,30 @@ export function capturePrinted(channel: DiagnosticChannel): () => void {
   captures.add(channel)
   spyOnPrinting()
   const stop = () => {
-    if (!captures.delete(channel) || captures.size > 0) {
-      return
+    if (captures.delete(channel) && captures.size === 0) {
+      unspyPrinting()
     }
-    for (const [printer, { spy, previous, kept }] of spies) {
-      // (unless Vitest restored it before a test)
-      if (printer[0][printer[1]] === spy) {
-        if (kept) {
-          spy.mockImplementation(previous!)
-        } else {
-          spy.mockRestore()
-        }
-      }
-    }
-    spies.clear()
   }
   // (a test that times out never reaches its stop)
   if (TestRunner.getCurrentTest()) {
     onTestFinished(stop)
   }
   return stop
+}
+
+/** Puts the printers back (a spy a test made keeps being one). */
+function unspyPrinting() {
+  for (const [printer, { spy, previous, kept }] of spies) {
+    // (unless Vitest restored it before a test)
+    if (printer[0][printer[1]] === spy) {
+      if (kept) {
+        spy.mockImplementation(previous!)
+      } else {
+        spy.mockRestore()
+      }
+    }
+  }
+  spies.clear()
 }
 
 /**
@@ -258,6 +262,9 @@ export function captureFilePrinted(): () => Array<ChannelDiagnostic> {
   const stop = capturePrinted(channel)
   return () => {
     stop()
+    // (and a capture of a file hook whose work never ended)
+    captures.clear()
+    unspyPrinting()
     fileCapture = undefined
     channel.close()
     return channel.diagnostics

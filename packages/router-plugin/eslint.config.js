@@ -36,21 +36,41 @@ const processWide =
   'Process-wide: a concurrent test shares the process. Capture what is printed, set NODE_ENV or change directory in a serial file.'
 const processWidePaths = [
   {
+    // (its channel, matchers and types are not: what captures is)
     name: '@tanstack/compiler-test-utils/diagnostic-channel',
-    importNames: ['captureDiagnostics', 'capturePrinted'],
+    allowImportNames: [
+      'ChannelDiagnostic',
+      'DiagnosticChannel',
+      'expectNoProblems',
+      'problems',
+    ],
     message: processWide,
   },
   {
+    // (an app directory is not: builds and NODE_ENV are)
     name: '@tanstack/compiler-test-utils/build-harness',
-    importNames: ['setNodeEnv'],
+    allowImportNames: ['createApp'],
     message: processWide,
   },
 ]
-const processWideSyntax = {
-  selector:
-    "CallExpression[callee.object.name='process'][callee.property.name='chdir']",
-  message: processWide,
-}
+const processWideSyntax = [
+  {
+    selector:
+      "CallExpression[callee.object.name='process'][callee.property.name='chdir']",
+    message: processWide,
+  },
+  {
+    // (\x2f for the slash: a selector's regex ends at its first `/`)
+    selector:
+      'ImportExpression[source.value=/compiler-test-utils\\x2f(diagnostic-channel|build-harness)/]',
+    message: processWide,
+  },
+]
+const processWideProperties = [
+  'error',
+  { object: 'vi', property: 'spyOn', message: processWide },
+  { object: 'vi', property: 'stubEnv', message: processWide },
+]
 
 const message =
   "Serial only: registers its close with Vitest's global onTestFinished. Concurrent files open through the fixtures of tests/test.ts; helper modules take what they open as a value."
@@ -82,7 +102,7 @@ const noSerialImports = [
   },
 ]
 const serialImportExpressions = [
-  processWideSyntax,
+  ...processWideSyntax,
   {
     // (`\x2f` for the slash: a selector's regex ends at its first `/`)
     selector: `ImportExpression[source.value=/^(?:vitest|@tanstack\\x2fcompiler-test-utils\\x2ftest-end|(?:[^@].*\\x2f)?(?:${[...serialModules, ...Object.keys(serialExports)].join('|')})(?:\\.[cm]?[jt]sx?)?)$/]`,
@@ -110,6 +130,7 @@ export default [
     ignores: tests([...serialModules, ...Object.keys(serialExports)]),
     rules: {
       'no-restricted-imports': noSerialImports,
+      'no-restricted-properties': processWideProperties,
       'no-restricted-syntax': ['error', ...serialImportExpressions],
     },
   },
@@ -118,6 +139,7 @@ export default [
     files: concurrentTests.map((file) => `tests/${file}`),
     rules: {
       'no-restricted-imports': noSerialImports,
+      'no-restricted-properties': processWideProperties,
       'no-restricted-syntax': ['error', ...serialImportExpressions],
     },
   },

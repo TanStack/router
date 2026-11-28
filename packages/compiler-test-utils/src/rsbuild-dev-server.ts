@@ -31,7 +31,7 @@ import { mkdir, readFile, readdir, rename, rm, utimes } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import path from 'node:path'
 import { createLogger, createRsbuild, mergeRsbuildConfig } from '@rsbuild/core'
-import { createApp, setNodeEnv } from './build-harness'
+import { createApp, holdDevNodeEnv } from './build-harness'
 import {
   captureServerPrinted,
   openDiagnosticChannel,
@@ -233,7 +233,7 @@ export interface RsbuildDevServer {
  * an Rsbuild dev server on it, without listening on a port; resolves after the
  * first compile. `close()` stops the server and removes the directory. The
  * server runs under `NODE_ENV=development`, as `rsbuild dev` does
- * (`setNodeEnv`).
+ * (`holdDevNodeEnv`).
  */
 export function createRsbuildDevServer(
   options: RsbuildDevServerOptions,
@@ -247,15 +247,14 @@ async function openServer(
   app?: App,
 ): Promise<RsbuildDevServer> {
   const channel = openDiagnosticChannel()
-  if (process.env.NODE_ENV !== 'development') {
-    setNodeEnv('development')
-  }
+  const releaseNodeEnv = holdDevNodeEnv()
   const stopPrinted = captureServerPrinted(channel)
   try {
-    return await startServer(options, channel, stopPrinted, app)
+    return await startServer(options, channel, stopPrinted, releaseNodeEnv, app)
   } catch (error) {
     stopPrinted()
     channel.close()
+    releaseNodeEnv()
     throw error
   }
 }
@@ -264,6 +263,7 @@ async function startServer(
   options: RsbuildDevServerOptions,
   channel: DiagnosticChannel,
   stopPrinted: () => void,
+  releaseNodeEnv: () => void,
   reused?: App,
 ): Promise<RsbuildDevServer> {
   const {
@@ -574,6 +574,7 @@ async function startServer(
         } finally {
           stopPrinted()
           channel.close()
+          releaseNodeEnv()
         }
       }
     })()

@@ -58,21 +58,41 @@ const processWide =
   'Process-wide: a concurrent test shares the process. Capture what is printed, set NODE_ENV or change directory in a serial file, or in a build opener a beforeAll awaits.'
 const processWidePaths = [
   {
+    // (its channel, matchers and types are not: what captures is)
     name: '@tanstack/compiler-test-utils/diagnostic-channel',
-    importNames: ['captureDiagnostics', 'capturePrinted'],
+    allowImportNames: [
+      'ChannelDiagnostic',
+      'DiagnosticChannel',
+      'expectNoProblems',
+      'problems',
+    ],
     message: processWide,
   },
   {
+    // (an app directory is not: builds and NODE_ENV are)
     name: '@tanstack/compiler-test-utils/build-harness',
-    importNames: ['setNodeEnv'],
+    allowImportNames: ['createApp'],
     message: processWide,
   },
 ]
-const processWideSyntax = {
-  selector:
-    "CallExpression[callee.object.name='process'][callee.property.name='chdir']",
-  message: processWide,
-}
+const processWideSyntax = [
+  {
+    selector:
+      "CallExpression[callee.object.name='process'][callee.property.name='chdir']",
+    message: processWide,
+  },
+  {
+    // (\x2f for the slash: a selector's regex ends at its first `/`)
+    selector:
+      'ImportExpression[source.value=/compiler-test-utils\\x2f(diagnostic-channel|build-harness)/]',
+    message: processWide,
+  },
+]
+const processWideProperties = [
+  'error',
+  { object: 'vi', property: 'spyOn', message: processWide },
+  { object: 'vi', property: 'stubEnv', message: processWide },
+]
 
 /**
  * A call of `names` inside a test's body (`test(…)`, `it(…)`, `test.each(…)(…)`,
@@ -129,9 +149,10 @@ export default [
     ]),
     rules: {
       'no-restricted-imports': noSerialImports(processWidePaths),
+      'no-restricted-properties': processWideProperties,
       'no-restricted-syntax': [
         'error',
-        processWideSyntax,
+        ...processWideSyntax,
         inTestBody([
           'asBuildCommand',
           'buildHydrationApp',
