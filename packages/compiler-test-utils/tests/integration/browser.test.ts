@@ -221,6 +221,27 @@ return document.body.textContent`,
   expect(result).toBe('load 2')
 })
 
+test('a run whose page navigates elsewhere while it evaluates fails', async () => {
+  const server = createServer((_, response) => {
+    response.setHeader('Content-Type', 'text/html')
+    response.end('<p>page</p>')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  onTestFinished(
+    () => new Promise<void>((resolve) => server.close(() => resolve())),
+  )
+  await expect(
+    runInPage({
+      pageUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
+      script: `if (location.pathname === '/') {
+  setTimeout(() => location.assign('/elsewhere'), 50)
+  await new Promise(() => {})
+}
+return 'elsewhere'`,
+    }),
+  ).rejects.toThrow(/Execution context was destroyed/)
+})
+
 test('a run whose script never settles or whose page never loads carries a SettleTimeout', async () => {
   const unsettled = await runInPage({
     pageUrl: 'about:blank',

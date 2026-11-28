@@ -290,6 +290,7 @@ export async function runOnPage<T = unknown>(
   page.on('console', onConsole)
   try {
     await load(page, input.pageUrl, timeout)
+    const loaded = page.url()
     // An import or a script that never settles must not hold the page (and
     // every later run) forever: the run fails after `timeout`, and leaving
     // the document ends the script.
@@ -307,6 +308,14 @@ export async function runOnPage<T = unknown>(
     bound.catch(() => {})
     let result: T
     for (;;) {
+      // (the document the page goes to next, once it commits)
+      const navigated = page
+        .waitForEvent('framenavigated', {
+          predicate: (frame) => frame === page.mainFrame(),
+          timeout: 0,
+        })
+        .then((frame) => frame.url())
+      navigated.catch(() => {})
       // A string, run as the page's own code: a function would be
       // serialised from this module as the test runner transformed it
       // (its `import()` rewritten for Node)
@@ -332,7 +341,10 @@ export async function runOnPage<T = unknown>(
         // The dev server reloaded the page during the run (e.g. the full
         // reload of an edit made while no page was connected, which Vite
         // keeps for the next page that connects): the run is the reloaded
-        // document's
+        // document's, once it loaded. Any other navigation fails the run.
+        if ((await Promise.race([navigated, bound])) !== loaded) {
+          throw error
+        }
         await Promise.race([page.waitForLoadState('load'), bound])
       }
     }
