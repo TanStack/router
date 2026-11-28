@@ -286,9 +286,12 @@ export const Route = createRootRoute({})
     for (const [file, code] of Object.entries(files)) {
       await writeFile(path.join(root, file), code)
     }
+    // (twice in a row: a compile can follow a compile at once)
+    let quietChecks = 0
     await vi.waitFor(
       () => {
-        if (started === compiles || !webpackQuiet()) {
+        quietChecks = started > compiles && webpackQuiet() ? quietChecks + 1 : 0
+        if (quietChecks < 2) {
           throw new SettleTimeout(
             `webpack did not compile the edit of ${Object.keys(files).join(', ')}`,
           )
@@ -314,7 +317,7 @@ export const Route = createRootRoute({})
       const deadline = Date.now() + editTimeout
       await write(files, deadline)
       // The edit's outcome, an assertion (a pin's outcome): the page shows
-      // the edit with no compile error, then nothing is in flight
+      // the edit with no compile error, then it shows it with nothing in flight
       // (the test's own `expect`: a concurrent test's polls are its own)
       const { expect: testExpect = expect } = at
       await testExpect
@@ -325,11 +328,24 @@ export const Route = createRootRoute({})
           shows: expect.stringContaining(expected),
           compileErrors: [],
         })
-      await testExpect
-        .poll(() => webpackQuiet() && requests() === 0, {
-          timeout: Math.max(1, deadline - Date.now()),
-        })
-        .toBe(true)
+      // (twice in a row: a page that showed a hot update can still reload)
+      let quietChecks = 0
+      await vi.waitFor(
+        async () => {
+          quietChecks =
+            webpackQuiet() &&
+            requests() === 0 &&
+            (await text()).includes(expected)
+              ? quietChecks + 1
+              : 0
+          if (quietChecks < 2) {
+            throw new SettleTimeout(
+              `the page did not settle: ${requests()} request(s) in flight`,
+            )
+          }
+        },
+        { timeout: Math.max(1, deadline - Date.now()), interval: 25 },
+      )
       return {
         reloaded: opened.loads() > start.loads,
         errors: opened.errors.slice(start.errors),

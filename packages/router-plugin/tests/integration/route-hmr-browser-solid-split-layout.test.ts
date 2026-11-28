@@ -64,28 +64,20 @@ function Page() {
 
 const apart = `[['loader'], ['component'], ['errorComponent']]`
 
-/** Whether the page still runs the document it loaded first, once `check` holds in it. */
+/**
+ * Whether the page still runs the document it loaded first, once `check`
+ * holds in it (Playwright's wait, across a document loading again).
+ */
 async function sameDocumentOnce(
   page: BrowserPage,
   check: string,
 ): Promise<boolean> {
-  const deadline = Date.now() + 15_000
-  for (;;) {
-    try {
-      const state = await page.page.evaluate<{ ok: boolean; kept: boolean }>(
-        `({ ok: Boolean(${check}), kept: window.__keptDocument === true })`,
-      )
-      if (state.ok) {
-        return state.kept
-      }
-    } catch {
-      // a document loading again
-    }
-    if (Date.now() > deadline) {
-      throw new Error(`timed out waiting for ${check}`)
-    }
-    await new Promise((resolve) => setTimeout(resolve, 50))
-  }
+  const kept = await page.page.waitForFunction(
+    `(${check}) && String(window.__keptDocument === true)`,
+    undefined,
+    { timeout: 15_000 },
+  )
+  return (await kept.jsonValue()) === 'true'
 }
 
 describe.each(['vite', 'rsbuild', 'webpack'] as const)(

@@ -11,6 +11,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
+import { vi } from 'vitest'
 import { createAppDirectory } from '@tanstack/compiler-test-utils/app-directory'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 
@@ -26,39 +27,26 @@ export interface Build {
   exports?: Record<string, any>
 }
 
-/**
- * Waits until `check` holds, checking again at each change of what it reads
- * and at least every 25 ms; `timeout` only guards against what never comes.
- */
-export async function until(
+/** Waits until `check` holds (`vi.waitFor`); `what()` says what did not come. */
+export const until = (
   check: () => boolean | Promise<boolean>,
   what: () => string,
-  next: () => Promise<void>,
   timeout = 20_000,
-) {
-  const deadline = Date.now() + timeout
-  while (!(await check())) {
-    if (Date.now() > deadline) {
-      throw new Error(`${what()} within ${timeout} ms`)
-    }
-    let timer: ReturnType<typeof setTimeout> | undefined
-    await Promise.race([
-      next(),
-      new Promise((resolve) => {
-        timer = setTimeout(resolve, 25)
-      }),
-    ])
-    clearTimeout(timer)
-  }
-}
+) =>
+  vi.waitFor(
+    async () => {
+      if (!(await check())) {
+        throw new Error(`${what()} within ${timeout} ms`)
+      }
+    },
+    { timeout, interval: 25 },
+  )
 
 export interface WatchSession {
   /** Absolute path of an app file. */
   file: (relative: string) => string
   /** The completed builds so far. */
   builds: Array<Build>
-  /** Resolves at the next completed build. */
-  waitForBuild: () => Promise<void>
   /**
    * The routes of a router over the route tree of the last build, and the
    * page it renders at `pathname` once loaded (when it has that route).
@@ -235,10 +223,6 @@ export const Route = createRootRoute({ component: () => createElement('main', nu
 
   const compiler = await createCompiler()
   const builds: Array<Build> = []
-  let built = () => {}
-  let nextBuild = new Promise<void>((resolve) => {
-    built = resolve
-  })
   const onBuild = (error: Error | null, stats: any) => {
     const errors: Array<string> = stats?.hasErrors()
       ? stats
@@ -254,10 +238,6 @@ export const Route = createRootRoute({ component: () => createElement('main', nu
       }
     }
     builds.push({ error: error ? String(error) : undefined, errors, exports })
-    built()
-    nextBuild = new Promise<void>((resolve) => {
-      built = resolve
-    })
   }
   let watching = compiler.watch({ aggregateTimeout: 50 }, onBuild)
   let closed = false
@@ -268,7 +248,6 @@ export const Route = createRootRoute({ component: () => createElement('main', nu
           closed = true
           watching.close(resolve)
         })
-  const waitForBuild = () => nextBuild
   const reopen = async (whileClosed?: () => Promise<void>) => {
     await new Promise((resolve) => watching.close(resolve))
     await whileClosed?.()
@@ -277,7 +256,6 @@ export const Route = createRootRoute({ component: () => createElement('main', nu
     await until(
       () => builds.length > reopened,
       () => 'no first build of the reopened watching',
-      waitForBuild,
     )
   }
 
@@ -311,12 +289,10 @@ export const Route = createRootRoute({ component: () => createElement('main', nu
   await until(
     () => builds.length > 0,
     () => 'no first build',
-    waitForBuild,
   )
   return {
     file,
     builds,
-    waitForBuild,
     run,
     routesOf: (build) => routerOf(build.exports!).routes,
     reopen,

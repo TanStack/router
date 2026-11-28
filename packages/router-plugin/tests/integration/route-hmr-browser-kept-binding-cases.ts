@@ -25,7 +25,7 @@
  * Rsbuild, every row; `-webpack.test.ts` and `-webpack-maps.test.ts`, the
  * rows webpack's `devtool` decides).
  */
-import { describe, expect } from 'vitest'
+import { describe, expect, vi } from 'vitest'
 import { test } from '../test'
 import type { BrowserPage } from '@tanstack/compiler-test-utils/browser'
 import type { RouterFixtures } from '../test'
@@ -615,12 +615,16 @@ async function runRow(openers: Openers, bundler: Bundler, fw: Fw, row: Row) {
           : row.loaderRuns(bundler)
       // (the page may show the edit before the route refresh reruns the
       // loader: a chunk importing the shared module refreshes on its own)
-      for (
-        const until = Date.now() + 3000;
-        (await loaderRuns()) < before + runs && Date.now() < until;
-      ) {
-        await new Promise((resolve) => setTimeout(resolve, 50))
-      }
+      await vi
+        .waitFor(
+          async () => {
+            if ((await loaderRuns()) < before + runs) {
+              throw new Error('the loader has not run yet')
+            }
+          },
+          { timeout: 3000 },
+        )
+        .catch(() => {})
       expect(await loaderRuns(), `${v} loader runs`).toBe(before + runs)
       target = before + runs
     }

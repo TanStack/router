@@ -100,27 +100,34 @@ if (!location.search.includes('later')) {
   async function renderedBy(
     opened: BrowserPage,
   ): Promise<{ rendered: Array<string>; lazy: boolean }> {
-    const deadline = Date.now() + 15_000
-    for (;;) {
-      // (A page opened after an edit loads twice: Vite's server keeps the
-      // edit's full reload for the next page that connects. Both loads get
-      // the modules as the server compiled them.)
-      const result = (await opened.page
-        .evaluate(() => (window as any).__rendered)
-        .catch(() => undefined)) as
-        | { rendered: Array<string>; errors: Array<string>; lazy: boolean }
-        | undefined
-      const errors = [...opened.errors, ...(result?.errors ?? [])]
-      if (result && errors.length === 0) {
-        return { rendered: result.rendered, lazy: result.lazy }
-      }
-      if (errors.length > 0 || Date.now() > deadline) {
-        throw new Error(
-          `the page did not render the route:\n${errors.join('\n') || '(no error)'}\nconsole:\n${opened.console.join('\n')}`,
-        )
-      }
-      await new Promise((resolve) => setTimeout(resolve, 25))
+    // (A page opened after an edit loads twice: Vite's server keeps the
+    // edit's full reload for the next page that connects. Both loads get
+    // the modules as the server compiled them; Playwright's wait reads
+    // whichever document rendered.)
+    const result = await opened.page
+      .waitForFunction(
+        () =>
+          (window as any).__rendered &&
+          JSON.stringify((window as any).__rendered),
+        undefined,
+        { timeout: 15_000 },
+      )
+      .then(
+        async (handle) =>
+          JSON.parse((await handle.jsonValue()) as string) as {
+            rendered: Array<string>
+            errors: Array<string>
+            lazy: boolean
+          },
+        () => undefined,
+      )
+    const errors = [...opened.errors, ...(result?.errors ?? [])]
+    if (!result || errors.length > 0) {
+      throw new Error(
+        `the page did not render the route:\n${errors.join('\n') || '(no error)'}\nconsole:\n${opened.console.join('\n')}`,
+      )
     }
+    return { rendered: result.rendered, lazy: result.lazy }
   }
 
   /**

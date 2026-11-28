@@ -25,7 +25,7 @@ test.each(['webpack', 'rspack'] as const)(
   '%s: a created route file is scaffolded and joins the route tree the bundle runs, every compile succeeds, and closing the watch session stops the watching',
   async (bundler) => {
     const session = await startWatchSession(bundler)
-    const { builds, file, run, waitForBuild } = session
+    const { builds, file, run } = session
 
     await writeFile(file('routes/posts.js'), '')
     let ran: Awaited<ReturnType<typeof run>> | undefined
@@ -43,7 +43,6 @@ test.each(['webpack', 'rspack'] as const)(
       },
       () =>
         `no build ran /posts (builds: ${JSON.stringify(builds)}, last run: ${JSON.stringify(ran)})`,
-      waitForBuild,
     )
     expect(ran!.routes).toEqual(['/posts < __root__', '__root__ < '])
     expect(ran!.html).toContain('MARK_SCAFFOLD')
@@ -105,7 +104,7 @@ export { default as routeConfigSource } from './routes.ts?source'
       },
       pluginOptions: (file) => ({ virtualRouteConfig: file('routes.ts') }),
     })
-    const { builds, file, routesOf, waitForBuild } = session
+    const { builds, file, routesOf } = session
     expect(routesOf(builds.at(-1)!)).toContain('/first < __root__')
 
     const edited = builds.length
@@ -116,7 +115,6 @@ export { default as routeConfigSource } from './routes.ts?source'
         !!builds.at(-1)!.exports &&
         routesOf(builds.at(-1)!).includes('/second < __root__'),
       () => `no build served /second (builds: ${JSON.stringify(builds)})`,
-      waitForBuild,
     )
     expect(
       createFileRouteCall(await readFile(file('routes/page.js'), 'utf8')).path,
@@ -176,7 +174,7 @@ export { Route as contact } from './routes/contact.js'
         codeSplittingOptions: { deleteNodes: ['loader'] },
       }),
     })
-    const { builds, file, routesOf, waitForBuild } = session
+    const { builds, file, routesOf } = session
     const last = () => builds.at(-1)!
     /** Waits for a build whose route tree has `/contact` as `routed` says, and whose contact module has its loader unless it is a route. */
     const served = (from: number, routed: boolean) =>
@@ -196,7 +194,6 @@ export { Route as contact } from './routes/contact.js'
               loader: typeof last().exports?.contact.options.loader,
             },
           )})`,
-        waitForBuild,
       )
     expect(typeof last().exports!.contact.options.loader).toBe('function')
 

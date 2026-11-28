@@ -32,7 +32,7 @@ import react from '@vitejs/plugin-react'
 import vue from '@vitejs/plugin-vue'
 import vueJsx from '@vitejs/plugin-vue-jsx'
 import solid from 'vite-plugin-solid'
-import { expect } from 'vitest'
+import { expect, vi } from 'vitest'
 import { openPage } from '@tanstack/compiler-test-utils/browser'
 import { createDevServer } from '@tanstack/compiler-test-utils/dev-server'
 import {
@@ -41,6 +41,7 @@ import {
 } from '@tanstack/compiler-test-utils/diagnostics'
 import { trackRequests } from '@tanstack/compiler-test-utils/hmr-sync'
 import { createRsbuildDevServer } from '@tanstack/compiler-test-utils/rsbuild-dev-server'
+import { SettleTimeout } from '@tanstack/compiler-test-utils/run-node'
 import { tanstackRouter as tanstackRouterRspack } from '../src/rspack'
 import { createRouterPluginContext } from '../src/context'
 import {
@@ -383,26 +384,40 @@ export const Route = createRootRoute({})
       const deadline = Date.now() + defaultEditTimeout
       await server.write(edited)
       // The edit's outcome, an assertion (a pin's outcome): the page shows
-      // the edit, then neither the dev server nor the page has work of it
-      // in flight. How many hot updates, invalidations or reloads the edit
-      // takes is the compiler's business.
+      // the edit. Then the page shows it with neither the dev server nor
+      // the page having work in flight, twice in a row: a page that showed
+      // a hot update can still reload right after (plugin-react's
+      // `invalidate()`, route-hmr-after-split-change). How many hot updates,
+      // invalidations or reloads the edit takes is the compiler's business.
+      const files = Object.keys(edited).join(', ')
       // (the test's own `expect`: a concurrent test's polls are its own)
       const { expect: testExpect = expect } = at
+      const shows = async () => {
+        const shown = await text()
+        return typeof expected === 'string'
+          ? shown.includes(expected)
+          : expected.test(shown)
+      }
       await testExpect
         .poll(text, {
           timeout: Math.max(1, deadline - Date.now()),
-          message: `the page after the edit of ${Object.keys(edited).join(', ')}`,
+          message: `the page after the edit of ${files}`,
         })
         .toMatch(expected)
-      await testExpect
-        .poll(
-          async () => {
-            await server.idle()
-            return pageRequests()
-          },
-          { timeout: Math.max(1, deadline - Date.now()) },
-        )
-        .toBe(0)
+      let quietChecks = 0
+      await vi.waitFor(
+        async () => {
+          await server.idle()
+          quietChecks =
+            pageRequests() === 0 && (await shows()) ? quietChecks + 1 : 0
+          if (quietChecks < 2) {
+            throw new SettleTimeout(
+              `the page after the edit of ${files} did not settle: ${pageRequests()} request(s) in flight, it shows ${JSON.stringify(await text())}`,
+            )
+          }
+        },
+        { timeout: Math.max(1, deadline - Date.now()), interval: 25 },
+      )
       return {
         get reloaded() {
           return (

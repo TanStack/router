@@ -383,10 +383,13 @@ export async function generatorDevApp(
     if (!hmr) {
       return
     }
+    // (twice in a row: a page that took in an update can still reload)
+    let quietChecks = 0
     await vi.waitFor(
       async () => {
         await hmr.idle()
-        if (pending().length > 0) {
+        quietChecks = pending().length === 0 ? quietChecks + 1 : 0
+        if (quietChecks < 2) {
           throw new SettleTimeout(
             `the page still has ${pending().length} request(s) in flight: ${pending().join(', ')}`,
           )
@@ -865,21 +868,26 @@ async function webpackApp(
         await mkdir(path.dirname(path.join(root, to)), { recursive: true })
         await rename(path.join(root, from), path.join(root, to))
       },
-      settle: (settleOptions = {}) =>
-        vi.waitFor(
+      settle: (settleOptions = {}) => {
+        let quietChecks = 0
+        return vi.waitFor(
           () => {
-            if (
-              !(started > writtenAt || reportedByGenerator()) ||
-              compiling ||
-              invalidated
-            ) {
+            // (twice in a row: a compile can follow a compile at once)
+            quietChecks =
+              (started > writtenAt || reportedByGenerator()) &&
+              !compiling &&
+              !invalidated
+                ? quietChecks + 1
+                : 0
+            if (quietChecks < 2) {
               throw new SettleTimeout(
                 `webpack did not compile the app after the last write (${started} compiles started)`,
               )
             }
           },
           { timeout: settleOptions.timeout ?? 20_000, interval: 25 },
-        ),
+        )
+      },
       errors: () => [...errors],
       close: stop,
       stop,
