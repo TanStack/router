@@ -729,8 +729,7 @@ export const pageHtml = `<!doctype html>
 /**
  * Imports the client module `url` of `host` (an app with an `index.html`,
  * `pageHtml`) in a fresh document of `page` and runs `script`, as
- * `runOnPage` of compiler-test-utils/browser does; with `clearStorage`, the
- * origin's cookies and storage of every kind go first. The page leaves the
+ * `runOnPage` of compiler-test-utils/browser does. The page leaves the
  * document when the run ends (a page that cannot fails the run).
  */
 export async function runInPage<T = unknown>(
@@ -738,35 +737,13 @@ export async function runInPage<T = unknown>(
   host: PluginHost,
   url: string,
   script = '',
-  clearStorage = false,
 ): Promise<PageRun<T>> {
-  const session = clearStorage
-    ? await page.context().newCDPSession(page)
-    : undefined
-  let run: PageRun<T>
-  try {
-    if (session) {
-      await page.context().clearCookies()
-      await session.send('Storage.clearDataForOrigin', {
-        origin: new URL(host.dev.url!).origin,
-        storageTypes: 'all',
-      })
-      // (`sessionStorage` is the page's, not the origin's: cleared before
-      // the document's own scripts, for this run only)
-      await session.send('Page.enable')
-      await session.send('Page.addScriptToEvaluateOnNewDocument', {
-        source: 'sessionStorage.clear()',
-      })
-    }
-    run = await runOnPage<T>(page, {
-      pageUrl: host.dev.url!,
-      moduleUrl: new URL(url, host.dev.url).href,
-      script,
-      timeout: pageRunLimit,
-    })
-  } finally {
-    await session?.detach()
-  }
+  const run = await runOnPage<T>(page, {
+    pageUrl: host.dev.url!,
+    moduleUrl: new URL(url, host.dev.url).href,
+    script,
+    timeout: pageRunLimit,
+  })
   // Out of the app's document: it no longer follows the dev server (an edit
   // of the next route would reach it)
   await page.goto('about:blank')
@@ -1096,11 +1073,6 @@ export async function loadRoute(
   const mark = created ? 0 : state.host.diagnostics.length
   await writeRoute(state, owner, files)
 
-  /**
-   * A route's first run starts without the cookies and the origin's
-   * storage of an earlier test.
-   */
-  let fresh = true
   const runPage = async <T>(
     body: string,
     runOptions: { before?: string } = {},
@@ -1117,8 +1089,6 @@ export async function loadRoute(
     const opened = (filePage ??= openPage('about:blank'))
     try {
       await writeRoute(state, owner, files)
-      const clear = fresh
-      fresh = false
       const { page } = await opened
       const run = await runInPage<T>(
         page,
@@ -1133,7 +1103,6 @@ ${body}
   })(),
   new Promise((_, reject) => setTimeout(() => reject(new Error('the page run did not settle within ${pageRunBound} ms')), ${pageRunBound})),
 ])`,
-        clear,
       )
       return run
     } catch (error) {

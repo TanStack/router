@@ -11,11 +11,9 @@ import { startRscDevServer } from './rsc-serial'
  */
 import { expectReachHistory, reachFiles } from './rsc-reach-app'
 
-test('Vite dev with RSC: every server fn the client calls answers after a fresh start, a restart and an edit of every server fn', async ({
-  signal,
-}) => {
+test('Vite dev with RSC: every server fn the client calls answers after a fresh start, a restart and an edit of every server fn', async () => {
   const server = await startRscDevServer({ browser: true, files: reachFiles })
-  await expectReachHistory(signal, server, async () => {
+  await expectReachHistory(server, async () => {
     await server.vite.restart()
     return server
   })

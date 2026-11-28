@@ -19,13 +19,11 @@ import { expectReachHistory, reachFiles } from './rsc-reach-app'
 // server compilation's last settlement run builds the resolver again once
 // the client compiled, from what it calls; db260cf3a3 and 0a261a0259
 // answered "Server function info not found").
-test('Rsbuild dev with RSC: every server fn the client calls answers after a fresh start, a restart and an edit of every server fn', async ({
-  signal,
-}) => {
+test('Rsbuild dev with RSC: every server fn the client calls answers after a fresh start, a restart and an edit of every server fn', async () => {
   const server = await startRscRsbuildDevServer({
     browser: true,
     config: { performance: { buildCache: true } },
     files: reachFiles,
   })
-  await expectReachHistory(signal, server, () => server.restart())
+  await expectReachHistory(server, () => server.restart())
 })

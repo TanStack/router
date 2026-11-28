@@ -105,31 +105,22 @@ const buttons = [...clientOnlyPositions.map(({ name }) => name), 'counter']
 /**
  * What every button's click gives (`clickOutcome`), each clicked in a page
  * of its own (a browser context closed once clicked), by test id; a click
- * that failed is recorded as its error. Stops at the test's timeout
- * (`signal`).
+ * that failed is recorded as its error.
  */
-export async function everyOutcome(
-  signal: AbortSignal,
-  server: { url?: string },
-): Promise<Record<string, ClickOutcome | Error>> {
+export async function everyOutcome(server: {
+  url?: string
+}): Promise<Record<string, ClickOutcome | Error>> {
   const outcomes: Record<string, ClickOutcome | Error> = {}
   for (const name of buttons) {
-    signal.throwIfAborted()
     const opened = await openPage('about:blank')
-    // (a timeout mid-click closes the page: its waits end there)
-    const close = () => opened.close()
-    signal.addEventListener('abort', close)
     try {
-      signal.throwIfAborted()
       outcomes[name] = await clickOutcome(opened.page, server, name).catch(
         (error: Error) => error,
       )
     } finally {
-      signal.removeEventListener('abort', close)
-      await close()
+      await opened.close()
     }
   }
-  signal.throwIfAborted()
   return outcomes
 }
 
@@ -149,25 +140,17 @@ export const answer = (name: string, edited = false): ClickOutcome => ({
  * (`everyOutcome`).
  */
 export async function expectReachHistory(
-  signal: AbortSignal,
   server: { url?: string; edit: (files: Record<string, string>) => unknown },
   restart: () => Promise<typeof server>,
 ) {
   const answers = (edited?: boolean) =>
     Object.fromEntries(buttons.map((name) => [name, answer(name, edited)]))
-  expect
-    .soft(await everyOutcome(signal, server), 'a fresh start')
-    .toEqual(answers())
+  expect.soft(await everyOutcome(server), 'a fresh start').toEqual(answers())
   server = await restart()
-  expect
-    .soft(await everyOutcome(signal, server), 'after a restart')
-    .toEqual(answers())
+  expect.soft(await everyOutcome(server), 'after a restart').toEqual(answers())
   await server.edit(editedReach())
   expect
-    .soft(
-      await everyOutcome(signal, server),
-      'after an edit of every server fn',
-    )
+    .soft(await everyOutcome(server), 'after an edit of every server fn')
     .toEqual(answers(true))
 }
 

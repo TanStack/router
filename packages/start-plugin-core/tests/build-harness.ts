@@ -672,14 +672,6 @@ async function createBuildApp(options: StartBuildOptions) {
   const app = workspace
     ? { ...created, root: path.join(created.root, workspace.app) }
     : created
-  // (the app's option runs once the directory is owned: its error removes it)
-  let configuredRoot: string | undefined
-  try {
-    configuredRoot = options.root?.(app.root)
-  } catch (error) {
-    await created.dispose()
-    throw error
-  }
   const mode = options.mode ?? 'production'
   const violations: Array<ViolationInfo> = []
   const start = options.start ?? {}
@@ -711,22 +703,18 @@ async function createBuildApp(options: StartBuildOptions) {
     closes: [],
     viteConfigFile: options.viteConfigFile ?? false,
     cwd: options.cwd,
-    configuredRoot,
+    configuredRoot: options.root?.(app.root),
   }
   return {
     ...app,
     target,
-    // (newest first; a close that fails skips none of the others)
+    // (newest first)
     close: async () => {
-      const failures: Array<unknown> = []
       for (const close of [
         ...target.closes.splice(0).reverse(),
         created.dispose,
       ]) {
-        await close().catch((error: unknown) => failures.push(error))
-      }
-      if (failures.length > 0) {
-        throw failures[0]
+        await close()
       }
     },
   }
@@ -1786,14 +1774,8 @@ async function previewWithRsbuild(
       target.rsbuildConfig ?? {},
     ),
   })
-  const previewing = rsbuild.preview({ getPortSilently: true })
-  target.closes.push(() =>
-    previewing.then(
-      ({ server }) => server.close(),
-      () => {},
-    ),
-  )
-  const { urls } = await previewing
+  const { server, urls } = await rsbuild.preview({ getPortSilently: true })
+  target.closes.push(() => server.close())
   const url = urls[0]
   if (!url) {
     throw new Error('the preview server does not listen')

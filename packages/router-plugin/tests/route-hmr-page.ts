@@ -343,13 +343,9 @@ export const Route = createRootRoute({})
     serving = await (bundler === 'vite'
       ? viteServer(at, target, files, options)
       : rsbuildServer(at, target, files, options))
-    at.signal?.throwIfAborted()
     opened = await openPage(serving.url)
-    at.signal?.throwIfAborted()
     await opened.waitForText(options.ready, { selector: '#app' })
-    at.signal?.throwIfAborted()
     await serving.idle()
-    at.signal?.throwIfAborted()
   } catch (error) {
     await close()
     throw error

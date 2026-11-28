@@ -75,7 +75,6 @@ const nativeImport = createRequire(import.meta.url)(
 async function tanstackStartPlugin(
   parent: string | undefined,
   bundler: 'vite' | 'rsbuild',
-  signal: AbortSignal | undefined,
   native = false,
 ): Promise<(options?: Record<string, unknown>) => unknown> {
   const app = await createApp({
@@ -92,7 +91,6 @@ async function tanstackStartPlugin(
     const loaded = native
       ? await nativeImport(url)
       : await import(/* @vite-ignore */ url)
-    signal?.throwIfAborted()
     return loaded.tanstackStart
   } finally {
     await app.dispose()
@@ -152,11 +150,7 @@ export async function openRscDevServer(
   parent?: string,
 ): Promise<DevServer> {
   const { files, start, config, ...devServerOptions } = options
-  const tanstackStart = await tanstackStartPlugin(
-    parent,
-    'vite',
-    options.signal,
-  )
+  const tanstackStart = await tanstackStartPlugin(parent, 'vite')
   return createDevServer({
     dir: harnessDir,
     parent,
@@ -216,7 +210,6 @@ export interface RscBuildOptions {
   files: Record<string, string>
   start?: Record<string, unknown>
   config?: Record<string, unknown>
-  signal?: AbortSignal
 }
 
 /**
@@ -226,15 +219,10 @@ export interface RscBuildOptions {
  * failed (null: it built).
  */
 async function buildRscApp(options: RscBuildOptions, parent?: string) {
-  const tanstackStart = await tanstackStartPlugin(
-    parent,
-    'vite',
-    options.signal,
-  )
+  const tanstackStart = await tanstackStartPlugin(parent, 'vite')
   const app = await createApp({
     dir: harnessDir,
     parent,
-    signal: options.signal,
     prefix: '.rsc-preview-server-',
     files: { ...rscAppFiles, ...options.files },
     symlinks: workspacePackageLinks([
@@ -259,7 +247,6 @@ async function buildRscApp(options: RscBuildOptions, parent?: string) {
   const reported: Array<ChannelDiagnostic> = []
   const built = await withBuildEnvironment('production', reported, async () => {
     const builder = await createBuilder(config())
-    options.signal?.throwIfAborted()
     await builder.buildApp()
   }).then(
     () => null,
@@ -283,9 +270,8 @@ export async function openRscPreviewServer(
   parent?: string,
 ): Promise<RscPreviewServer> {
   const { app, config, messages, built } = await buildRscApp(options, parent)
-  if (built !== null || options.signal?.aborted) {
+  if (built !== null) {
     await app.dispose()
-    options.signal?.throwIfAborted()
     throw built
   }
   // (`vite preview` runs under it, for as long as the server serves)
@@ -399,18 +385,11 @@ export async function openRscRsbuildPreviewServer(
 ): Promise<RscPreviewServer & { errors: Array<string> }> {
   // Loaded by Node: Start's preview middleware imports the built server
   // bundle, which Node runs, not Vitest's module runner
-  const tanstackStart = await tanstackStartPlugin(
-    parent,
-    'rsbuild',
-    options.signal,
-    true,
-  )
+  const tanstackStart = await tanstackStartPlugin(parent, 'rsbuild', true)
   const { createRsbuild } = await rsbuildApi()
-  options.signal?.throwIfAborted()
   const app = await createApp({
     dir: harnessDir,
     parent,
-    signal: options.signal,
     prefix: '.rsc-rsbuild-preview-server-',
     files: { ...rscAppFiles, ...options.files },
     symlinks: workspacePackageLinks([
@@ -506,14 +485,12 @@ export async function openRscRsbuildPreviewServer(
       }
       const built = await instance.build()
       await built.close()
-      options.signal?.throwIfAborted()
       if (options.rebuildWith) {
         for (const [file, content] of Object.entries(options.rebuildWith)) {
           await writeFile(path.join(app.root, file), content)
         }
         const rebuilt = await instance.build()
         await rebuilt.close()
-        options.signal?.throwIfAborted()
       }
       if (options.buildAgainWith) {
         for (const [file, content] of Object.entries(options.buildAgainWith)) {
@@ -536,7 +513,6 @@ export async function openRscRsbuildPreviewServer(
         { cause: error },
       )
     })
-    options.signal?.throwIfAborted()
     const nodeEnv = setNodeEnv('production')
     const { server, urls } = await rsbuild()
       .then((built) => built.preview({ getPortSilently: true }))
@@ -580,7 +556,6 @@ export interface RscRsbuildBuildOptions {
   start?: Record<string, unknown>
   /** Rsbuild's `tools` (the harness's `htmlPlugin: false` stays). */
   tools?: Record<string, unknown>
-  signal?: AbortSignal
   /**
    * Files written after a first build, which a second `build()` of the
    * same Rsbuild instance (the same plugins) then builds: the build served
@@ -639,29 +614,18 @@ export async function openRscRsbuildDevServer(
     inAppDirectory = true,
     ...devServerOptions
   } = options
-  const tanstackStart = await tanstackStartPlugin(
-    parent,
-    'rsbuild',
-    options.signal,
-  )
+  const tanstackStart = await tanstackStartPlugin(parent, 'rsbuild')
   const cwd = process.cwd()
-  /** Closes the server the last `restart()` starts, once it started. */
+  /** Closes the server the last `restart()` started. */
   let closeLatest = () => Promise.resolve()
   /** In the test process's directory again once `open()` resolved. */
   const inTestDirectory = async (
     open: () => Promise<RsbuildDevServer>,
   ): Promise<RsbuildDevServer> => {
-    const opening = open()
-    // (its own close, taken before the first server's is replaced below)
-    const closing = opening.then(
-      (server) => server.close,
-      () => async () => {},
-    )
-    closeLatest = () => closing.then((close) => close())
     try {
-      const server = await opening
-      options.signal?.throwIfAborted()
+      const server = await open()
       const { restart } = server
+      closeLatest = server.close
       // `rsbuild dev` run again in the app: new plugin instances (`plugins`
       // is called again), the directory's caches kept
       return Object.assign(server, {

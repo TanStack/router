@@ -261,11 +261,8 @@ export const Route = createRootRoute({})
     await server.start()
     listening = true
     port = (server.server!.address() as AddressInfo).port
-    at.signal?.throwIfAborted()
     page = await openPage(`http://127.0.0.1:${port}/`)
-    at.signal?.throwIfAborted()
     await page.waitForText(options.ready, { selector: '#app' })
-    at.signal?.throwIfAborted()
   } catch (error) {
     await close()
     throw error

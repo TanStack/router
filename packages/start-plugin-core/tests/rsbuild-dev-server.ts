@@ -68,29 +68,21 @@ interface ClientEntry {
 const clientEntries = new WeakMap<object, ClientEntry>()
 
 /**
- * `first`, whose `close` also closes the servers its restarts start
- * (Rsbuild's `restart` starts a new server on the same app), newest first,
- * once a restart still starting has settled. A close that fails does not
- * skip the older ones.
+ * `first`, whose `close` also closes the servers its restarts started
+ * (Rsbuild's `restart` starts a new server on the same app), newest first.
  */
 function closingRestarts(first: RsbuildDevServer): RsbuildDevServer {
   const closes: Array<() => Promise<void>> = []
-  let restarting: Promise<unknown> | undefined
   const close = async () => {
-    await restarting?.catch(() => {})
-    const failures: Array<unknown> = []
     for (const closeOne of closes.splice(0).reverse()) {
-      await closeOne().catch((error: unknown) => failures.push(error))
-    }
-    if (failures.length > 0) {
-      throw failures[0]
+      await closeOne()
     }
   }
   const own = (server: RsbuildDevServer): RsbuildDevServer => {
     closes.push(server.close)
     const restart = server.restart
     return Object.assign(server, {
-      restart: () => (restarting = restart().then(own)),
+      restart: () => restart().then(own),
       close,
     })
   }
