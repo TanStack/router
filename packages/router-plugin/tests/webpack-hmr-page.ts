@@ -126,12 +126,6 @@ export interface WebpackHmrPage {
 const editTimeout = 20_000
 
 /**
- * How long webpack and the page stay quiet without the page showing a pin's
- * edit before that is the edit's final state (its assertion fails).
- */
-const editQuietFailure = 3_000
-
-/**
  * Starts a webpack dev server on an app of `files` (in a new directory of
  * `at.parent`, or the shared one), opens it in a browser page and waits
  * until it shows `ready`. `close()` closes the page and the server and
@@ -331,32 +325,32 @@ export const Route = createRootRoute({})
       // shows it with nothing in flight
       const observed = async () => ({ shows: await text(), compileErrors })
       if (outcome) {
-        // A compile error is no pinned outcome; until the page shows the
-        // edit, or webpack and the page stay quiet without it for
-        // `editQuietFailure` (its final state): no assertion. Then the
-        // assertion.
-        let quietSince: number | undefined
-        await vi.waitFor(
-          async () => {
-            if (compileErrors.length > 0) {
-              return
-            }
-            const quiet = webpackQuiet() && requests() === 0
-            if (quiet && (await text()).includes(expected)) {
-              return
-            }
-            quietSince = quiet ? (quietSince ?? Date.now()) : undefined
-            if (
-              quietSince === undefined ||
-              Date.now() - quietSince < editQuietFailure
-            ) {
+        // Until the page shows the edit with nothing in flight, within the
+        // edit's whole bound: no assertion while it waits. A compile error
+        // is no pinned outcome (a plain Error); at the bound, a page with
+        // nothing in flight reached its final state: the assertion.
+        let quiet = false
+        await vi
+          .waitFor(
+            async () => {
+              quiet = webpackQuiet() && requests() === 0
+              if (
+                compileErrors.length > 0 ||
+                (quiet && (await text()).includes(expected))
+              ) {
+                return
+              }
               throw new SettleTimeout(
                 `the page after the edit did not settle: ${requests()} request(s) in flight`,
               )
+            },
+            { timeout: Math.max(1, deadline - Date.now()), interval: 25 },
+          )
+          .catch((error: unknown) => {
+            if (!quiet) {
+              throw error
             }
-          },
-          { timeout: Math.max(1, deadline - Date.now()), interval: 25 },
-        )
+          })
         if (compileErrors.length > 0) {
           throw new Error(
             `the edit did not compile:\n${compileErrors.join('\n')}`,

@@ -120,12 +120,12 @@ export async function runViteClient(
   const url = new URL('/__ip-fixture.html', server.url)
   url.searchParams.set('entry', entry)
   return withRecordedPage('about:blank', {}, async ({ page }) => {
-    // One evaluation in the document (`runOnPage`: a reload of the page
-    // during it runs it again in the reloaded document, once): it waits for
-    // the document's entry, a turn of its event loop (what its load
-    // scheduled ran), and runs `script`. Load errors, the errors the page's
-    // code did not catch while it loaded and the script's own errors fail
-    // the run.
+    // One evaluation in the document (`runOnPage`, which waits for a reload
+    // Vite sent before it: the optimizer's, when it bundled a dependency
+    // again while the page loaded): it waits for the document's entry, a
+    // turn of its event loop (what its load scheduled ran), and runs
+    // `script`. Load errors, the errors the page's code did not catch while
+    // it loaded and the script's own errors fail the run at once.
     const { result: run } = await runOnPage<{
       uncaught: ClientRun['uncaught']
       calls?: ClientRun['calls']
@@ -134,11 +134,6 @@ export async function runViteClient(
       pageUrl: url.href,
       script: `if (window.__ipEntry === undefined && window.__ipLoadError === undefined) {
   await new Promise((resolve) => addEventListener('ip-entry', resolve, { once: true }))
-}
-// A dependency the optimizer bundled again while the page loaded: the
-// document imports the previous bundle, and Vite reloads it
-if (/\\/node_modules\\/\\.vite\\/deps\\//.test(window.__ipLoadError ?? '')) {
-  await new Promise(() => {})
 }
 await new Promise((resolve) => setTimeout(resolve))
 const { uncaught, calls } = globalThis.__clientRun

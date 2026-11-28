@@ -25,6 +25,7 @@ import type {
   Browser,
   BrowserContext,
   ConsoleMessage,
+  Frame,
   Page,
   WebSocket,
 } from '@playwright/test'
@@ -305,32 +306,53 @@ export async function runOnPage<T = unknown>(
   let connected!: () => void
   const connecting = new Promise<void>((resolve) => (connected = resolve))
   let keptReload: Promise<unknown> | undefined
+  /** What the run listens to, removed when it ends (a late frame arms nothing). */
+  const listening: Array<() => void> = []
   const onWebSocket = (socket: WebSocket) => {
     // (Vite's HMR socket: its URL carries the server's token)
     if (!new URL(socket.url()).searchParams.has('token')) {
       return
     }
     viteSocket = true
-    socket.on('framereceived', ({ payload }) => {
-      const type = (() => {
+    const onFrame = ({ payload }: { payload: string | Buffer }) => {
+      const { type, path } = (() => {
         try {
-          return (JSON.parse(String(payload)) as { type?: string }).type
+          return JSON.parse(String(payload)) as { type?: string; path?: string }
         } catch {
-          return undefined
+          return {}
         }
       })()
+      // (Vite's client reloads for every path but another HTML page's)
+      const pathname = new URL(page.url()).pathname
+      const reloads =
+        path === undefined ||
+        !path.endsWith('.html') ||
+        path === pathname ||
+        path === '/index.html' ||
+        (pathname.endsWith('/') && `${pathname}index.html` === path)
       if (type === 'connected') {
         connected()
-      } else if (type === 'full-reload' && keptReload === undefined) {
+      } else if (
+        type === 'full-reload' &&
+        reloads &&
+        keptReload === undefined
+      ) {
         // (the reloaded document, once it loaded)
-        keptReload = page
-          .waitForEvent('framenavigated', {
-            predicate: (frame) => frame === page.mainFrame(),
-          })
-          .then(() => page.waitForLoadState('load'))
+        keptReload = new Promise<void>((resolve) => {
+          const onNavigated = (frame: Frame) => {
+            if (frame === page.mainFrame()) {
+              page.off('framenavigated', onNavigated)
+              resolve()
+            }
+          }
+          page.on('framenavigated', onNavigated)
+          listening.push(() => page.off('framenavigated', onNavigated))
+        }).then(() => page.waitForLoadState('load'))
         keptReload.catch(() => {})
       }
-    })
+    }
+    socket.on('framereceived', onFrame)
+    listening.push(() => socket.off('framereceived', onFrame))
   }
   page.on('pageerror', onError)
   page.on('console', onConsole)
@@ -407,6 +429,9 @@ export async function runOnPage<T = unknown>(
     page.off('pageerror', onError)
     page.off('console', onConsole)
     page.off('websocket', onWebSocket)
+    for (const stop of listening) {
+      stop()
+    }
   }
 }
 

@@ -659,21 +659,33 @@ export function solidIdentitySuite(bundler: Bundler) {
           const result = await app.edit(edit.files, edit.shows, {
             outcome: index >= outcomeFrom,
           })
-          if (edit.failsThenReloads?.(cell)) {
-            expect(result.reloaded).toBe(true)
-          } else {
-            expect(result.errors).toEqual([])
-          }
-          if (!edit.reloads?.(cell) && !edit.failsThenReloads?.(cell)) {
-            expect(result.reloaded).toBe(false)
-          }
-          const expected = edit.mounts?.(cell)
-          if (!result.reloaded && expected !== undefined) {
-            expect((await mounted()) - before).toBe(expected)
-            if (expected === 0) {
-              expect(await countOf(app.page)).toBe(1)
+          // (in a pin, an edit before the pinned one is a prerequisite: its
+          // checks fail as no assertion, pins-setup.ts)
+          const prerequisite =
+            Number.isFinite(outcomeFrom) && index < outcomeFrom
+          await (async () => {
+            if (edit.failsThenReloads?.(cell)) {
+              expect(result.reloaded).toBe(true)
+            } else {
+              expect(result.errors).toEqual([])
             }
-          }
+            if (!edit.reloads?.(cell) && !edit.failsThenReloads?.(cell)) {
+              expect(result.reloaded).toBe(false)
+            }
+            const expected = edit.mounts?.(cell)
+            if (!result.reloaded && expected !== undefined) {
+              expect((await mounted()) - before).toBe(expected)
+              if (expected === 0) {
+                expect(await countOf(app.page)).toBe(1)
+              }
+            }
+          })().catch((error: unknown) => {
+            throw prerequisite
+              ? new Error(
+                  `edit ${index}, before the pinned one: ${String(error)}`,
+                )
+              : error
+          })
           if (row.counter) {
             await toCountOne()
           }

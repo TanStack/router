@@ -312,12 +312,6 @@ interface AppServer {
 const defaultEditTimeout = 15_000
 
 /**
- * How long the dev server and the page stay quiet without the page showing a
- * pin's edit before that is the edit's final state (its assertion fails).
- */
-const editQuietFailure = 3_000
-
-/**
  * Starts a dev server on an app of `files` (see `RouteHmrPageOptions`) in a
  * new directory of `at.parent` (or the shared one), opens it in a browser
  * page and waits until it shows `ready`. `close()` closes the page and the
@@ -376,6 +370,11 @@ export const Route = createRootRoute({})
    * document of a full reload.
    */
   const pageRequests = trackRequests(page)
+  const serverErrors = () =>
+    server
+      .diagnostics()
+      .filter((diagnostic) => diagnostic.severity === 'error')
+      .map((diagnostic) => diagnostic.text)
 
   return {
     page,
@@ -389,6 +388,7 @@ export const Route = createRootRoute({})
         loads: page.loads(),
         errors: page.errors.length,
         fullReloads: server.fullReloads(),
+        serverErrors: serverErrors().length,
       }
       const deadline = Date.now() + defaultEditTimeout
       await server.write(edited)
@@ -409,30 +409,37 @@ export const Route = createRootRoute({})
           : expected.test(shown)
       }
       if (outcome) {
-        // Until the page shows the edit, or neither the dev server nor the
-        // page has anything of it in flight for `editQuietFailure` (its final
-        // state): no assertion while something is in flight (a held
-        // request, a server that never goes idle). Then the assertion.
-        let quietSince: number | undefined
-        await vi.waitFor(
-          async () => {
-            await server.idle()
-            const quiet = pageRequests() === 0
-            if (quiet && (await shows())) {
-              return
-            }
-            quietSince = quiet ? (quietSince ?? Date.now()) : undefined
-            if (
-              quietSince === undefined ||
-              Date.now() - quietSince < editQuietFailure
-            ) {
+        // Until the page shows the edit with nothing in flight, within the
+        // edit's whole bound: no assertion while it waits. An error the dev
+        // server recorded for the edit is no pinned outcome (a plain Error);
+        // at the bound, a page with nothing in flight reached its final
+        // state: the assertion.
+        const recorded = () => serverErrors().slice(start.serverErrors)
+        let quiet = false
+        await vi
+          .waitFor(
+            async () => {
+              await server.idle()
+              quiet = pageRequests() === 0
+              if (recorded().length > 0 || (quiet && (await shows()))) {
+                return
+              }
               throw new SettleTimeout(
                 `the page after the edit of ${files} did not settle: ${pageRequests()} request(s) in flight`,
               )
+            },
+            { timeout: Math.max(1, deadline - Date.now()), interval: 25 },
+          )
+          .catch((error: unknown) => {
+            if (!quiet) {
+              throw error
             }
-          },
-          { timeout: Math.max(1, deadline - Date.now()), interval: 25 },
-        )
+          })
+        if (recorded().length > 0) {
+          throw new Error(
+            `the dev server reported errors for the edit of ${files}:\n${recorded().join('\n')}`,
+          )
+        }
         testExpect(await text(), `the page after the edit of ${files}`).toMatch(
           expected,
         )
@@ -481,11 +488,7 @@ export const Route = createRootRoute({})
       }
       return server.splitOutputs()
     },
-    serverErrors: () =>
-      server
-        .diagnostics()
-        .filter((diagnostic) => diagnostic.severity === 'error')
-        .map((diagnostic) => diagnostic.text),
+    serverErrors,
     warnings: () => [
       ...diagnosticsOf(appWarnings(server.diagnostics()), 'warning'),
       ...diagnosticsOf(
