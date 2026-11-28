@@ -18,7 +18,8 @@
  * `docs/router/installation/with-webpack.md` sets it up (no solid-refresh).
  *
  * An edit settles on its outcome: first webpack compiled the written file (a
- * compile that started after the write ended and nothing compiles), then the
+ * compile started after the write, and webpack-dev-middleware's own state is
+ * valid: nothing compiles or is pending), then the
  * page shows the expected text, then no request is in flight, within one
  * bound; never on how many compiles, hot updates or client messages it
  * takes.
@@ -151,10 +152,8 @@ export const Route = createRootRoute({})
     },
   })
   const root = app.root
-  /** Compiles started and ended, whether one is running, and its errors. */
+  /** Compiles started, and the last one's errors. */
   let started = 0
-  let compiling = false
-  let invalidated = false
   let compileErrors: Array<string> = []
   let server: WebpackDevServer | undefined
   let listening = false
@@ -225,16 +224,10 @@ export const Route = createRootRoute({})
       stats: 'none',
     })
 
-    compiler.hooks.invalid.tap('webpack-hmr-page', () => {
-      invalidated = true
-    })
     compiler.hooks.watchRun.tap('webpack-hmr-page', () => {
       started++
-      compiling = true
-      invalidated = false
     })
     compiler.hooks.done.tap('webpack-hmr-page', (stats) => {
-      compiling = false
       compileErrors = stats.hasErrors()
         ? stats
             .toJson({ all: false, errors: true })
@@ -242,7 +235,6 @@ export const Route = createRootRoute({})
         : []
     })
     compiler.hooks.failed.tap('webpack-hmr-page', (error) => {
-      compiling = false
       compileErrors = [error.stack ?? error.message]
     })
 
@@ -268,6 +260,7 @@ export const Route = createRootRoute({})
     throw error
   }
   const opened = page
+  const devServer = server
 
   /** The page's requests in flight (hot-update fetches, a reload). */
   const requests = trackRequests(opened)
@@ -279,7 +272,8 @@ export const Route = createRootRoute({})
       return ''
     }
   }
-  const webpackQuiet = () => !compiling && !invalidated
+  /** webpack-dev-middleware's own state: nothing compiles or is pending. */
+  const valid = () => devServer.middleware!.context.state
   /** Writes `files`, then waits until webpack compiled them: a compile started after the write and nothing compiles or is pending. */
   const write = async (files: Record<string, string>, deadline: number) => {
     const compiles = started
@@ -290,7 +284,7 @@ export const Route = createRootRoute({})
     let quietChecks = 0
     await vi.waitFor(
       () => {
-        quietChecks = started > compiles && webpackQuiet() ? quietChecks + 1 : 0
+        quietChecks = started > compiles && valid() ? quietChecks + 1 : 0
         if (quietChecks < 2) {
           throw new SettleTimeout(
             `webpack did not compile the edit of ${Object.keys(files).join(', ')}`,
@@ -330,7 +324,7 @@ export const Route = createRootRoute({})
         await vi
           .waitFor(
             async () => {
-              quiet = webpackQuiet() && requests() === 0
+              quiet = valid() && requests() === 0
               if (
                 compileErrors.length > 0 ||
                 (quiet && (await text()).includes(expected))
@@ -374,9 +368,7 @@ export const Route = createRootRoute({})
       await vi.waitFor(
         async () => {
           quietChecks =
-            webpackQuiet() &&
-            requests() === 0 &&
-            (await text()).includes(expected)
+            valid() && requests() === 0 && (await text()).includes(expected)
               ? quietChecks + 1
               : 0
           if (quietChecks < 2) {
