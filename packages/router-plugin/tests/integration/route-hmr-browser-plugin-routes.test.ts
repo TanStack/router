@@ -123,10 +123,12 @@ export const Route = createAppRoute('/')({ component: () => <p>helper ${version}
           ready: 'router v1',
         })
         expect(
+          // (the pin's outcome on Rsbuild: an assertion)
           (
             await app.edit(
               { 'routes/index.tsx': route('helper', 'v2') },
               'helper v2',
+              { outcome: true },
             )
           ).errors,
         ).toEqual([])
