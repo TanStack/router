@@ -130,28 +130,20 @@ export async function settlePage(
   const hot = server.vite.environments.client.hot
   /**
    * The token out now, where the server's messages stood when it went out,
-   * and per page document that answered it: whether the server sent the
-   * client nothing else from then until the answer came.
+   * and the page documents that answered it.
    */
-  let round: { token: string; from: number; answers: Map<string, boolean> }
+  let round: { token: string; from: number; answers: Set<string> }
   const nextRound = () => {
     round = {
       token: `sync-${++tokens}`,
       from: server.hmr.length,
-      answers: new Map(),
+      answers: new Set(),
     }
   }
   nextRound()
   const onSynced = (data: { token: string; page: string }) => {
     if (data.token === round.token) {
-      round.answers.set(
-        data.page,
-        !server.hmr
-          .slice(round.from)
-          .some(
-            (message) => message.environment === 'client' && !isSync(message),
-          ),
-      )
+      round.answers.add(data.page)
     }
   }
   hot.on('harness:synced', onSynced)
@@ -171,16 +163,25 @@ export async function settlePage(
   try {
     await vi.waitFor(
       async () => {
+        // (first: what the server sends while it works is read after it)
+        await server.idle()
         const current = await state()
         const [synced, page, reloading, readyState] = current
-        const answered =
-          synced === round.token && page !== undefined
-            ? round.answers.get(page)
-            : undefined
-        if (answered === false) {
-          // The server sent the page more meanwhile: sync after it
+        if (
+          server.hmr
+            .slice(round.from)
+            .some(
+              (message) => message.environment === 'client' && !isSync(message),
+            )
+        ) {
+          // The server sent the page more since the token went out: sync
+          // after it
           nextRound()
         }
+        const answered =
+          synced === round.token &&
+          page !== undefined &&
+          round.answers.has(page)
         if (synced !== round.token) {
           // (again: a page that reloaded meanwhile missed it)
           hot.send({
@@ -189,9 +190,8 @@ export async function settlePage(
             data: { token: round.token },
           })
         }
-        await server.idle()
         if (
-          answered !== true ||
+          !answered ||
           reloading ||
           readyState !== 'complete' ||
           inFlight() > 0
