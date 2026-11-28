@@ -1,12 +1,7 @@
 /**
- * The order of the router plugin and the framework's JSX plugin in an
- * app's Vite config. Route splitting reads the route file's source, so
- * with `autoCodeSplitting` the router plugin must come first: the dev
- * server refuses to start otherwise. Without splitting, the route HMR
- * block is appended to whatever the framework plugin emitted, so an app
- * listing `react()` (or `solid()`) before `tanstackRouter()` keeps route
- * HMR: an edit shows in place without a full reload, the component React
- * Refresh patches keeps its state, and no warning is reported.
+ * The order of the router plugin and the framework's JSX plugin in Vite's config: with `autoCodeSplitting` the
+ * router plugin must come first (the dev server refuses to start); without, `react()` (or `solid()`) first keeps
+ * route HMR: an edit shows in place with its state, and nothing is reported.
  */
 import { describe, test } from 'vitest'
 import { countMounts, mountsOf } from '../route-hmr-page'

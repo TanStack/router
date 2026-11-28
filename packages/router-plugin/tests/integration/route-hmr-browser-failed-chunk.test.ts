@@ -1,24 +1,12 @@
 /**
- * An edit that breaks a route's split chunk (the chunk throws when it
- * evaluates, the route module does not), then the edit that fixes it, as on
- * main (R153): a chunk holding only the component keeps the component the
- * page shows (the bundler's HMR client reports the failure) and the fix
- * patches it in place with its state; a chunk holding the loader too fails
- * the route's load, which shows the route's error component (or the root's
- * error, without a reload), and the fix shows the fixed component in place,
- * also when the refresh runtime keeps the component the page held (the
- * fixed chunk exports the same component family). The route module's hot
- * import of the chunk is what fails, then succeeds. A real dev server with
- * React Refresh, a real page (`route-hmr-page.ts`).
+ * An edit that breaks a route's split chunk, then its fix, as on main (R153): a chunk holding only the component
+ * keeps the shown component and the fix patches it in place; a chunk holding the loader too fails the route's
+ * load (its error component, or the root's) and the fix shows the fixed component in place.
  */
 import { describe, expect } from 'vitest'
 import { test } from '../test'
 
-/**
- * The index route: its component reads `settings`, a module value only the
- * component's chunk needs; `loader` puts a loader into that chunk,
- * `errorComponent` gives the route an error component.
- */
+/** The index route: its component reads `settings`, a module value only the component's chunk needs. */
 const route = (
   settings: string,
   { loader, errorComponent }: { loader: boolean; errorComponent: boolean },
@@ -95,12 +83,7 @@ describe.each(['vite', 'rsbuild'] as const)('%s', (bundler) => {
         // the route's error component, or the root's default one
         errorComponent ? 'failed SyntaxError' : /Something went wrong/,
       )
-      // The edit applies in place: the route module's hot import of the
-      // chunk fails, the path this test is about. (Vite's client reloads the
-      // page when an update fails to import within an import cycle; the
-      // route module and its chunk are none. Source: design 3 step 4
-      // review, finding 1: the chunk's `load` declared the route file with
-      // `addWatchFile`, which Vite's dev server records as an import.)
+      // the route module's hot import of the chunk fails, in place
       expect(failed.reloaded).toBe(false)
 
       const fixed = await app.edit(
@@ -111,9 +94,7 @@ describe.each(['vite', 'rsbuild'] as const)('%s', (bundler) => {
     },
   )
 
-  // Review of the route HMR implementation (11-23): the wrapper's own first
-  // load failed, so it holds no component; an edit that leaves the chunk
-  // broken fails its hot import too
+  // the wrapper's first load failed, so it holds no component
   test.for([false, true])(
     'a component chunk that failed on the first load and after an edit shows the fixing edit (error component: %s)',
     async (errorComponent, { openRouteHmrPage }) => {
@@ -132,10 +113,7 @@ describe.each(['vite', 'rsbuild'] as const)('%s', (bundler) => {
         },
         failure,
       )
-      // The fixed chunk arrives after the route loaded again, as a chunk
-      // with a few imports does (a local one is too fast to tell: review of
-      // the route HMR implementation, Fable 2): the route's load must wait
-      // for it, or the wrapper must import again at the route's next load
+      // the fixed chunk arrives after the route loaded again, as a chunk with a few imports does
       await app.page.page.route(
         (url) => url.pathname !== '/',
         async (request) => {

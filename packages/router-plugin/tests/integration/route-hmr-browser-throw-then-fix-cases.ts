@@ -1,9 +1,6 @@
 /**
- * Route HMR in a client-only app after an edit made the route component
- * throw (SPEC J3.3, G10): the edit that fixes it shows in place, with or
- * without a route error component, split or not. (Only a hydrated root's
- * global boundary loses the document it renders: the Start rows.) Shared rows of
- * route-hmr-browser-throw-then-fix.test.ts (Vite) and `-rsbuild.test.ts`.
+ * Route HMR in a client-only app after an edit made the route component throw (SPEC J3.3, G10): the fix shows in
+ * place, with or without a route error component, split or not.
  */
 import { describe } from 'vitest'
 import { it } from '../test'
@@ -65,7 +62,6 @@ export function throwThenFixSuite(bundler: 'vite' | 'rsbuild') {
             },
             ready: 'page v1',
           })
-          // (the broken version shows the router's or the route's error UI)
           await app.edit(
             {
               'routes/index.tsx': route(

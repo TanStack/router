@@ -1,17 +1,7 @@
 /**
- * Lazy route file edits that route HMR doesn't apply in place: the page
- * reloads, as on `main` (which reloads on every lazy file edit), and shows
- * the edit. A real dev server serves the app to a real browser page, and the
- * test edits the lazy file on disk (`route-hmr-page.ts`).
- *
- * - An edit removing an option the route file sets too: the route shows the
- *   route file's option again (Astra R4), also when the route module was
- *   edited after the route loaded its lazy file and before it was shown
- *   again (review of the route HMR implementation, 11-23).
- *
- * And one an edit applies in place now: another router on the page, created
- * after the app's (a widget with a route of the same id): the edit reaches
- * the app's route and leaves the widget alone (Astra R3).
+ * Lazy route file edits route HMR doesn't apply in place reload the page, as on main, and show: an edit removing
+ * an option the route file sets too shows the route file's option again. An edit with a widget router of the same
+ * route id on the page applies in place and leaves the widget alone.
  */
 import { describe } from 'vitest'
 import { it } from '../test'
@@ -23,7 +13,6 @@ const lazyPage = (text: string) =>
 export const Route = createLazyFileRoute('/')({ component: () => <p>${text}</p> })
 `
 
-/** The app's router in `#app`, then a widget's router of its own (route `/` too) in `#widget`. */
 const twoRouters = `import { createRoot } from 'react-dom/client'
 import {
   RouterProvider,
@@ -198,8 +187,6 @@ describe.each(['vite', 'rsbuild'] as const)(
       expect,
       openRouteHmrPage,
     }) => {
-      // (review of the implementation, Gemini F3: the route module sets no
-      // component, so only the lazy file's ever reached the route)
       const other = (loader: string) =>
         `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/other')({ loader: () => '${loader}' })

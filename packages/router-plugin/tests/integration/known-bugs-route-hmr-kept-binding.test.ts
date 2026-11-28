@@ -1,14 +1,7 @@
 /**
- * Bug: on the webpack-family hosts, an edit of a binding the route file
- * exports doesn't reach an ordinary module of the app that imports it from
- * the route file: the route module self-accepts, so the update stops there,
- * and nothing in the route file knows the importer.
- * Impact: the page shows the old value, with no error, until a reload (SPEC
- * J3.3).
- *
- * The Vite rows are the control: the edit shows, by a hot update or a reload.
- * The edits of a binding the route module keeps and a split chunk reads:
- * route-hmr-browser-kept-binding*.test.ts.
+ * Known bug (SPEC J3.3): on webpack-family hosts an edit of a binding the route file exports doesn't reach a
+ * module importing it (the route module self-accepts): the page shows the old value until a reload. Vite rows:
+ * the edit shows.
  */
 import { describe } from 'vitest'
 import { test } from '../test'
@@ -48,7 +41,6 @@ describe('an edit of a binding the route file exports and another module imports
       },
       ready: 'shows v1',
     })
-    // (the pins' outcome: an assertion)
     await app.edit(
       { 'routes/index.tsx': importedRoute(target, 'v2') },
       'shows v2',

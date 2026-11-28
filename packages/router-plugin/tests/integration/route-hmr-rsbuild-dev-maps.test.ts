@@ -1,11 +1,6 @@
 /**
- * The source maps an Rsbuild dev server serves after a route file edit:
- * every map a freshly loaded page's scripts point to that names the route
- * file holds the file as it is on disk (what a debugger shows after a
- * reload or in a new tab), also the map of a split chunk whose code the
- * edit left unchanged (an edit of the loader the route module keeps), and
- * of the route module after an edit of the split component only. The edits
- * stay hot updates in place.
+ * After a route file edit, every map an Rsbuild dev server serves that names the route file holds the file as on
+ * disk, also a split chunk's map whose code the edit left unchanged. The edits stay hot updates in place.
  */
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -15,7 +10,6 @@ import type { RouteHmrPage } from '../route-hmr-page'
 
 const inPlace = { reloaded: false, errors: [] }
 
-/** A split route: the loader stays in the route module, the component is split. */
 const route = (loader: string, page: string) =>
   `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/')({
@@ -38,11 +32,7 @@ function sourceFile(source: string, mapUrl: string, root: string): string {
   return file.split('?')[0]!
 }
 
-/**
- * Reloads the page until it shows `shows`, then, for every script it
- * loaded, the map the dev server serves for it now, and per source naming
- * `file` the text the map holds for it.
- */
+/** Reloads until the page shows `shows`; per served map source naming `file`, the text the map holds. */
 async function servedTexts(
   app: RouteHmrPage,
   file: string,

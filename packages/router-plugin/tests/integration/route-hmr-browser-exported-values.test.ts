@@ -1,9 +1,4 @@
-/**
- * A route file exports a non-component value another module renders (a
- * label object, like the query options a navbar prefetches with). An edit of
- * that value shows on the page (SPEC J3.3), in place or after a reload; with
- * React and `@vitejs/plugin-react` on Vite.
- */
+/** An edit of a non-component value a route file exports, which another module renders, shows (SPEC J3.3). */
 import { expect } from 'vitest'
 import { test } from '../test'
 
@@ -18,9 +13,6 @@ function Page() {
 }
 `
 
-// plugin-react validates the route file's own exports (only the route and
-// the compiler's glue are ignored): the edited value invalidates the route
-// module, so `nav.tsx` gets the new `navLabel`, as on main.
 test("an edit of a route file's exported value shows in the module that imports it", async ({
   openRouteHmrPage,
 }) => {
@@ -46,7 +38,6 @@ export function Nav() {
     },
     ready: 'label-v1',
   })
-  // (split: the route's component loads from its chunk)
   expect(app.splitOutputs()).toBeGreaterThan(0)
   const { errors } = await app.edit(
     { 'routes/index.tsx': route('label-v2') },
@@ -55,9 +46,7 @@ export function Nav() {
   expect(errors).toEqual([])
 })
 
-// The split component reads the value too, so its chunk imports it from the
-// route module, under the user's export name: that export is still the
-// user's, validated by plugin-react, and `nav.tsx` gets the edit.
+// The split component reads the value too.
 const aliasedRoute = (label: string) =>
   `import { createFileRoute } from '@tanstack/react-router'
 const makeLabel = (text: string) => ({ text })
@@ -103,9 +92,7 @@ export function Nav() {
   expect(errors).toEqual([])
 })
 
-// The route file is also a barrel (`export *`), and a private binding has the
-// name of a value the star re-exports: plugin-react still validates the
-// star's export, so `nav.tsx` gets the value of the newly re-exported module.
+// The route file is also a barrel; a private binding has the name of a value the star re-exports.
 const barrelRoute = (from: string, page: string) =>
   `import { createFileRoute } from '@tanstack/react-router'
 export * from '../${from}'

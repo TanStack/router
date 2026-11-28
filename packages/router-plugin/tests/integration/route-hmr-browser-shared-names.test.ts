@@ -1,9 +1,6 @@
 /**
- * A value the route module keeps and its split component reads, named like a
- * type the route file exports (`export type Config` next to `const Config`).
- * The value is no export of the user's: an edit of the component applies in
- * place, on every edit (SPEC J3.3), with React and `@vitejs/plugin-react` on
- * Vite.
+ * A value the route module keeps and its split component reads, named like a type the route file exports
+ * (`export type Config` next to `const Config`): every component edit applies in place (SPEC J3.3).
  */
 import { expect } from 'vitest'
 import { inPlace } from '../route-hmr-edit'

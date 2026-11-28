@@ -1,9 +1,6 @@
 /**
- * A `@refresh` comment on a statement of a split route file changes nothing
- * but what the framework's refresh reads (SPEC J2.16, R153): the statement
- * runs as often as without the comment, and a binding the loader and the
- * split component both read is one object. Where the comment applies:
- * code-splitter-refresh-placements.test.ts.
+ * A `@refresh` comment on a statement of a split route file changes nothing but what the framework's refresh reads
+ * (SPEC J2.16): the statement runs as often as without it, and a binding both options read is one object.
  */
 import { describe } from 'vitest'
 import { it } from '../test'
@@ -121,10 +118,7 @@ describe.each([
   },
 )
 
-// Review of the route HMR implementation (11-23): a type-only specifier
-// under `verbatimModuleSyntax` leaves the route module with its statement;
-// with a comment on the statement, the chunk must not import the module
-// either
+// the route module keeps the type-only import statement; the chunk must not import the module
 describe('vite react, verbatimModuleSyntax: an import of a type only, with a @refresh comment', () => {
   it('evaluates the imported module as often as without the comment', async ({
     expect,

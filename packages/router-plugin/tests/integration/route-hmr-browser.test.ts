@@ -1,28 +1,12 @@
 /**
- * Route HMR as the developer sees it: a real dev server (Vite with the
- * framework's Vite plugin, or Rsbuild with `@rsbuild/plugin-react`) serves a
- * file-based app with the real router package to a real browser page, and
- * the test edits its route files on disk (`route-hmr-page.ts`). An edit must
- * show its new code; where a hot update is feasible, without a full reload,
- * keeping the state of the components React Refresh patches in place, and
- * without errors in the page.
- *
- * Solid and Vue apps: route-hmr-browser-frameworks.test.ts. The router
- * plugin's configurations and the route shapes it recognises:
- * route-hmr-browser-plugin.test.ts.
- *
- * Several edits share one dev server and page.
+ * Route HMR of React apps on Vite and Rsbuild: an edit shows its new code, in place where a hot update is
+ * feasible, keeping the state React Refresh keeps, without page errors. Several edits share one dev server.
  */
 import { describe } from 'vitest'
 import { isAppError } from '../route-hmr-page'
 import { it } from '../test'
 import type { EditResult, RouteHmrPage } from '../route-hmr-page'
 
-/**
- * A React route file creating the route at `path` with `options`, after
- * `declarations` (it imports `createFileRoute` and `notFound` of the router
- * package, and React's `useState`).
- */
 const fileRoute = (
   path: string,
   declarations: string,
@@ -35,25 +19,12 @@ export const Route = createFileRoute('${path}')({
 })
 `
 
-/**
- * A component named `name` whose button counts its clicks and names the
- * version of the route file: `<name> <version> count <clicks>`.
- */
 const counter = (name: string, version: string) => `function ${name}() {
   const [count, setCount] = useState(0)
   return <button onClick={() => setCount(count + 1)}>${name} ${version} count {count}</button>
 }`
 
-/**
- * Route files at `/<path>` whose component keeps a click count: each is a
- * function of the version its component and loader show. Sources: add-hmr
- * snapshot fixtures arrow-function, function-declaration, multi-component
- * and string-literal-keys; the split loader rows replace
- * react-refresh-route-components "does not keep a split loader in the HMR
- * data"; "user bindings" is the former react-refresh-route-components
- * "route HMR code next to user bindings with common names" (the route HMR
- * code declares `hotData` and `handleRouteUpdate` of its own).
- */
+/** Route files at `/<path>` whose component keeps a click count, per version. */
 const statefulRoutes: Array<{
   name: string
   path: string
@@ -175,7 +146,6 @@ function Names() {
   },
 ]
 
-/** The index route: a component reading the live route, and its loader. */
 const indexRoute = (version: string, hooks = '') =>
   fileRoute(
     '/',
@@ -189,7 +159,6 @@ const indexRoute = (version: string, hooks = '') =>
   component: Page,`,
   )
 
-/** The index route with other component options and a loader. */
 const indexRouteWith = (version: string, options: string, loader: string) =>
   fileRoute(
     '/',
@@ -208,22 +177,16 @@ function Missing() {
   ${options}`,
   )
 
-/** Navigates the app's router (client side: the page does not reload). */
 async function navigate(app: RouteHmrPage, to: string) {
   await app.evaluate(`window.__APP_ROUTER__.navigate({ to: '${to}' })`)
 }
 
-/** Clicks the counter until the page shows `count <n>`. */
 async function click(app: RouteHmrPage, shows: string, count: number) {
   await app.click('button')
   await app.page.waitForText(`${shows} ${count}`, { selector: '#app' })
 }
 
-/**
- * A hot update with no error the app did not cause itself: the errors of
- * an edit without the ones mentioning `expected` (what the app's own code
- * threw on purpose, which React and the router report).
- */
+/** An edit's result without the errors the app threw on purpose (`expected`). */
 function hot(result: EditResult, ...expected: Array<string>) {
   return {
     reloaded: result.reloaded,
@@ -236,9 +199,6 @@ function hot(result: EditResult, ...expected: Array<string>) {
 const inPlace = { reloaded: false, errors: [] }
 
 describe.each(['vite', 'rsbuild'] as const)('%s: a React app', (bundler) => {
-  // Sources: the former route-hmr.test.ts hot updates of split and unsplit
-  // routes (add-hmr snapshot fixtures), the former regression-helpers.test.ts
-  // React Refresh controls (body edit keeps state, added hook remounts).
   describe.each([true, false])(
     'with autoCodeSplitting: %s',
     (autoCodeSplitting) => {
@@ -259,22 +219,17 @@ describe.each(['vite', 'rsbuild'] as const)('%s: a React app', (bundler) => {
           ready: 'page v1 data v1 / count 0',
         })
         await click(app, 'page v1 data v1 / count', 1)
-        // The loader of some versions throws on purpose; React and the
-        // router report it.
         const edit = async (
           files: Record<string, string>,
           expected: string | RegExp,
         ) => hot(await app.edit(files, expected), 'loader failed')
-        // The new body, the new loader's data and the live route (`Route`)
-        // show; the component keeps its state.
         expect(
           await edit(
             { 'routes/index.tsx': indexRoute('v2') },
             'page v2 data v2 / count 1',
           ),
         ).toEqual(inPlace)
-        // A component whose hooks changed loses its state (React remounts
-        // it), as in any React app.
+        // a component whose hooks changed remounts
         expect(
           await edit(
             {
@@ -287,8 +242,6 @@ describe.each(['vite', 'rsbuild'] as const)('%s: a React app', (bundler) => {
           ),
         ).toEqual(inPlace)
 
-        // Component options the edit adds or changes (removing one the
-        // page loaded: last).
         const failing = `() => {
     throw new Error('loader failed')
   }`
@@ -340,7 +293,6 @@ describe.each(['vite', 'rsbuild'] as const)('%s: a React app', (bundler) => {
           ).toEqual(inPlace)
         }
 
-        // Other shapes of route files.
         for (const { name, path, route, shows } of statefulRoutes) {
           await navigate(app, `/${path}`)
           await app.page.waitForText(`${shows('v1')} 0`, {
@@ -356,12 +308,8 @@ describe.each(['vite', 'rsbuild'] as const)('%s: a React app', (bundler) => {
           ).toEqual(inPlace)
         }
 
-        // An edit that removes the component options the page loaded: the
-        // route shows the router's default error component. Whether in
-        // place and without errors: pinned in known-bugs-route-hmr-removals.test.ts
-        // ("removes a split option the page loaded"), per bundler and
-        // split setting. Last, as the pinned failure may reload the page
-        // later.
+        // removing the options the page loaded shows the default error component (in place: pinned in
+        // known-bugs-route-hmr-removals.test.ts); last, as the pinned failure may reload the page
         await navigate(app, '/')
         await app.page.waitForText('missing v9', { selector: '#app' })
         await edit(
@@ -372,9 +320,7 @@ describe.each(['vite', 'rsbuild'] as const)('%s: a React app', (bundler) => {
     },
   )
 
-  // Source: SPEC J3.5 (shellComponent and HMR), the add-hmr snapshot
-  // fixture createRootRoute, and SPEC J3.3, G10 for routes whose options a
-  // factory call builds (a reload is fine, the edit must show).
+  // SPEC J3.5; J3.3, G10 for options a factory call builds (a reload is fine, the edit must show)
   it('shows an edited root route in place, and the shell component the edit adds, changes or removes; an edit of a route whose options a factory call builds shows', async ({
     expect,
     openRouteHmrPage,
@@ -430,8 +376,7 @@ export const Route = createFileRoute('/')(makeOptions('${version}'))
         'root v2 data v2 count 1',
       ),
     ).toEqual(inPlace)
-    // A shell changes the tree the route renders in: adding or removing it
-    // may remount the route's component; editing it patches both in place.
+    // adding or removing a shell may remount the route's component
     expect(
       await app.edit(
         { 'routes/__root.tsx': root('v3', 'v3') },
@@ -451,19 +396,11 @@ export const Route = createFileRoute('/')(makeOptions('${version}'))
         /^root v5 data v5 count \d+made v1$/,
       ),
     ).toEqual(inPlace)
-    // Route options a factory call builds: the edit shows, after a hot
-    // update or a reload (SPEC J3.3, G10).
     await app.edit({ 'routes/index.tsx': factoryRoute('v2') }, 'made v2')
   })
 })
 
-// A React route module stays an HMR boundary of React Refresh in Vite
-// (`@vitejs/plugin-react` reloads the page when a module it compiled
-// exports anything but components, beyond the exports the route HMR code
-// has it ignore), also without a component of its own or as the root route.
-// Sources: react-refresh-route-components "a React route module compiled
-// for Vite stays a Fast Refresh boundary" (it called the refresh runtime's
-// boundary check by hand; now real tools only, SPEC §8).
+// A React route module stays a React Refresh boundary on Vite, also without a component or as the root route.
 describe('vite: a React route module without a component, and a root route with an inline component', () => {
   it.for([true, false])(
     'apply their edits in place (autoCodeSplitting: %s)',
@@ -518,84 +455,50 @@ export const Route = createFileRoute('/')({
   )
 })
 
-// React Refresh patches route components that are not plain declarations
-// in place, without mounting them again. Sources:
-// react-refresh-route-components "React Refresh registers split route
-// components" (ReactFreshBabelPlugin-test "registers likely HOCs with
-// inline functions"; #8504 "written inline in a memo / forwardRef call"),
-// which read React Refresh's registrations and modelled how its runtime
-// resolves memo / forwardRef (now real tools only, SPEC §8); the former
-// known-bugs-route-hmr "an edit of a React route with only inline components
-// is a hot update" (the route HMR plugin runs before React
-// Refresh, so a route whose components are all inline still becomes a
-// boundary). The split bodies have no JSX: with JSX, the code splitter
-// cannot split the call (pinned in known-bugs-code-splitter.test.ts "a
-// component written as memo of an inline arrow is split and renders").
-// Each component counts its mounts in a state initializer (React runs it on
-// mount only; React Refresh keeps the state and re-runs effects): a body
-// edit React Refresh patches in place mounts nothing anew. Unsplit inline memo / forwardRef
-// components: route-hmr-browser-options.test.ts.
+// React Refresh patches route components that are not plain declarations in place without mounting them again
+// (each counts its mounts in a state initializer). The split bodies have no JSX: with JSX the call is not split
+// (pinned in known-bugs-code-splitter.test.ts).
 describe('vite: an edited React route component written', () => {
-  const mounted = `useState(() => (window.mounts = (window.mounts ?? 0) + 1))`
-  const rows = [
-    {
-      name: 'inline in a memo call, split',
-      autoCodeSplitting: true,
-      route: (version: string) =>
-        `import { createFileRoute } from '@tanstack/react-router'
-import { memo, useState } from 'react'
+  const route = (wrapper: string, call: string, version: string) =>
+    `import { createFileRoute } from '@tanstack/react-router'
+import { ${wrapper}, useState } from 'react'
 export const Route = createFileRoute('/')({
-  component: memo(() => {
-    ${mounted}
+  component: ${wrapper}(${call} {
+    useState(() => (window.mounts = (window.mounts ?? 0) + 1))
     return 'inline ${version}'
   }),
 })
-`,
-      shows: (version: string) => `inline ${version}`,
-    },
+`
+  it.for([
+    { name: 'inline in a memo call, split', wrapper: 'memo', call: '() =>' },
     {
       name: 'inline in a forwardRef call, split',
-      autoCodeSplitting: true,
-      route: (version: string) =>
-        `import { createFileRoute } from '@tanstack/react-router'
-import { forwardRef, useState } from 'react'
-export const Route = createFileRoute('/')({
-  component: forwardRef(function (props, ref) {
-    ${mounted}
-    return 'inline ${version}'
-  }),
-})
-`,
-      shows: (version: string) => `inline ${version}`,
+      wrapper: 'forwardRef',
+      call: 'function (props, ref)',
     },
-  ]
-  it.for(rows)(
+  ])(
     '$name shows in place without mounting again',
-    async (
-      { autoCodeSplitting, route, shows },
-      { expect, openRouteHmrPage },
-    ) => {
+    async ({ wrapper, call }, { expect, openRouteHmrPage }) => {
       const app = await openRouteHmrPage({
-        pluginOptions: { autoCodeSplitting },
-        files: { 'routes/index.tsx': route('v1') },
-        ready: shows('v1'),
+        pluginOptions: { autoCodeSplitting: true },
+        files: { 'routes/index.tsx': route(wrapper, call, 'v1') },
+        ready: 'inline v1',
       })
-      expect(app.splitOutputs() > 0, 'split').toBe(autoCodeSplitting)
+      expect(app.splitOutputs() > 0, 'split').toBe(true)
       const mounts = await app.evaluate<number>('window.mounts')
       expect(mounts).toBeGreaterThan(0)
       expect(
-        await app.edit({ 'routes/index.tsx': route('v2') }, shows('v2')),
+        await app.edit(
+          { 'routes/index.tsx': route(wrapper, call, 'v2') },
+          'inline v2',
+        ),
       ).toEqual(inPlace)
       expect(await app.evaluate<number>('window.mounts')).toBe(mounts)
     },
   )
 })
 
-// An edit of a split loader runs the edited loader once: the update of the
-// route module refreshes the route, and the chunk evaluating again (its
-// re-import by the refreshed loader) does not refresh it a second time. On
-// Rsbuild such an edit leaves the route module's code unchanged: the chunk's
-// own update refreshes the route.
+// An edit of a split loader runs the edited loader once.
 describe.each(['vite', 'rsbuild'] as const)(
   '%s: an edit of a split loader',
   (bundler) => {

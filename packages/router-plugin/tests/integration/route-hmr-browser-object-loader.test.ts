@@ -1,13 +1,10 @@
 /**
- * Route HMR of a split loader in object form (`loader: { handler,
- * staleReloadMode }`, #8753) on a real page (`route-hmr-page.ts`), in React
- * and Solid apps on Vite: an edit of the handler shows its new data in place,
- * without a full reload, and the loader keeps its other keys.
+ * Route HMR of a split loader in object form (`loader: { handler, staleReloadMode }`, #8753): an edit of the
+ * handler shows its new data in place, and the loader keeps its other keys.
  */
 import { describe } from 'vitest'
 import { it } from '../test'
 
-/** A route at `/` whose loader handler and the module it imports name the version. */
 const route = (target: 'react' | 'solid', version: string) =>
   `import { createFileRoute } from '@tanstack/${target}-router'
 import { tag } from '../tag'

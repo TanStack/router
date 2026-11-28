@@ -1,9 +1,4 @@
-/**
- * Apps with two routers on one page, for the route HMR rows of
- * `route-hmr-browser-two-routers*.test.ts` and
- * `route-hmr-browser-shared-tree.test.ts`: the app's router in `#app` and a
- * widget's router in `#widget`, each with a route `/`.
- */
+/** Apps with two routers on one page: the app's router in `#app` and a widget's in `#widget`, each with `/`. */
 import type { TargetFramework } from '../route-app'
 
 export const hosts = [
@@ -28,7 +23,6 @@ const frameworkImport: Record<TargetFramework, string> = {
   vue: `import { createApp } from 'vue'`,
 }
 
-/** Mounts `router` into `element` (two expressions). */
 export const mount: Record<
   TargetFramework,
   (element: string, router: string) => string
@@ -41,17 +35,11 @@ export const mount: Record<
     `createApp({ setup: () => () => <RouterProvider router={${router}} /> }).mount(${element})`,
 }
 
-/** Creates the `#widget` element after `#app`. */
 export const widgetElement = `const element = document.createElement('div')
 element.id = 'widget'
 document.body.append(element)`
 
-/**
- * The app's file-based router (`window.__APP_ROUTER__`) and a widget's code
- * router of its own (`window.__WIDGET_ROUTER__`, memory history), whose
- * route `/` is lazy (`widget.lazy.tsx`) or eager; `order`: which router the
- * entry creates first.
- */
+/** The app's file-based router and a widget's code router (memory history), its `/` lazy or eager. */
 export const twoRouters = (
   target: TargetFramework,
   widget: 'lazy' | 'eager',
@@ -86,7 +74,7 @@ ${mount[target]('element', 'widget')}
 `
 }
 
-/** Two file-based routers, of the route trees of `routes/` and `widget-routes/`, each compiled by a plugin instance of its own. */
+/** Two file-based routers of `routes/` and `widget-routes/`, each compiled by a plugin instance of its own. */
 export const twoTrees = (target: TargetFramework) => `${frameworkImport[target]}
 import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/${target}-router'
 import { routeTree } from './routeTree.gen'
@@ -103,17 +91,12 @@ ${mount[target]("document.getElementById('app')!", 'router')}
 ${mount[target]('element', 'widget')}
 `
 
-/** The second route tree of `twoTrees`, for `openRouteHmrPage`'s `moreRouteTrees`. */
 export const widgetTree = {
   routesDirectory: 'widget-routes',
   generatedRouteTree: 'widgetTree.gen.ts',
 }
 
-/**
- * A route file at `/` whose loader names `version` (`name`: its
- * component's); with `counter`, each loader run counts in
- * `globalThis[counter]`.
- */
+/** A route file at `/` whose loader names `version`; with `counter`, loader runs count in `globalThis[counter]`. */
 export const loaderRoute = (
   target: TargetFramework,
   version: string,
@@ -131,7 +114,6 @@ function ${name}() {
 }
 `
 
-/** A lazy route file at `/` whose component shows `text`. */
 export const lazyFile = (
   target: TargetFramework,
   text: string,
@@ -144,7 +126,6 @@ function ${name}() {
 }
 `
 
-/** A route file at `/` with no options (its lazy route file holds them). */
 export const emptyRoute = (target: TargetFramework) =>
   `import { createFileRoute } from '@tanstack/${target}-router'
 export const Route = createFileRoute('/')({})

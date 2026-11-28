@@ -1,9 +1,6 @@
 /**
- * Route HMR on a page with two routers (SPEC J3.3): the app's file-based
- * router and a widget's code router, both with a lazy route `/`. An edit of
- * the app's lazy route file shows in the app's route, in the document the
- * page loaded, and leaves the widget's route as it is, whichever router the
- * entry creates last. (Eager routes: route-hmr-browser-two-routers.test.ts.)
+ * Route HMR on a page with two routers (SPEC J3.3), both with a lazy `/`: an edit of the app's lazy route file
+ * shows in the app's route and leaves the widget's as it is, whichever router is created last.
  */
 import { describe } from 'vitest'
 import { it } from '../test'

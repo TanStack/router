@@ -1,9 +1,6 @@
 /**
- * Route HMR on a page with two routers (SPEC J3.3): the app's file-based
- * router and a widget's code router, both with an eager route `/`. An edit of
- * the app's route file shows in the app's route, in the document the page
- * loaded, whichever router the entry creates last, and leaves the widget's
- * route as it is. (Lazy routes: route-hmr-browser-two-routers-lazy.test.ts.)
+ * Route HMR on a page with two routers (SPEC J3.3), both with an eager `/`: an edit of the app's route file shows
+ * in the app's route, whichever router is created last, and leaves the widget's route as it is.
  */
 import { describe } from 'vitest'
 import { it } from '../test'
@@ -96,8 +93,7 @@ try {
 ${mount[target]("document.getElementById('app')!", 'router')}
 `
 
-// Review of the implementation (Fable re-check R1): a router registers for
-// route HMR in its first update, before it read its route tree
+// a router registers for route HMR in its first update, before it read its route tree
 describe.each(hosts)(
   '$bundler $target: a second router whose constructor threw',
   ({ bundler, target }) => {

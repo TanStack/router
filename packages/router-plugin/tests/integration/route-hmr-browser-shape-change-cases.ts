@@ -1,10 +1,6 @@
 /**
- * Route HMR of one save that changes a loader's data shape and the
- * component reading it (SPEC J3.3), in a client-only app: every save shows,
- * in the document the page loaded. Each version's loader data has another
- * shape, which only that version's component reads: a component of one
- * version rendering the other's data throws. Shared rows of
- * route-hmr-browser-shape-change.test.ts (Vite) and `-rsbuild.test.ts`.
+ * One save changing a loader's data shape and the component reading it (SPEC J3.3), client-only: every save shows
+ * in the document the page loaded (a component rendering the other version's data throws).
  */
 import { describe } from 'vitest'
 import { it } from '../test'
@@ -73,8 +69,7 @@ export function shapeChangeSuite(bundler: Bundler) {
             { 'routes/index.tsx': reactRoute(n, loader) },
             new RegExp(`^shape v${n} count \\d$`),
           )
-          // (the count is the state of a component that threw rendering
-          // the other version's data: it starts again)
+          // a component that threw rendering the other version's data starts its count again
           expect({
             text: await app.page.text('#app'),
             loads: app.loads(),

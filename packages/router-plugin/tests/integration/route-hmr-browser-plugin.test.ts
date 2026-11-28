@@ -1,18 +1,6 @@
 /**
- * Route HMR with the router plugin configured in its supported ways, and
- * for the route files it recognises, as the developer sees it: a real dev
- * server serves a file-based app to a real browser page, and the test edits
- * its route files on disk (`route-hmr-page.ts`). What matters is what the
- * page shows after the edit, not which code the plugin serves.
- *
- * Sources: the former route-hmr.test.ts "route HMR in a Vite dev server
- * without automatic code splitting" (which looked for the hot API in the
- * served code), code-splitter-route-options.test.ts "hot-update a root
- * route created with ..." and code-splitter-plugin-pipeline.test.ts "a route
- * created inside a function ... is hot-updated" (which ran the route HMR
- * code against a modelled hot API). Route files without a refresh
- * boundary, and one switching to the app's own helper:
- * route-hmr-browser-plugin-routes.test.ts.
+ * Route HMR with the router plugin configured in its supported ways, and for the route files it recognises: what
+ * the page shows after an edit.
  */
 import { describe, it } from 'vitest'
 import { expectEditShownOrReportedFallback } from '../route-hmr-page'
@@ -21,10 +9,6 @@ import type { RouteHmrPageOptions } from '../route-hmr-page'
 
 const inPlace = { reloaded: false, errors: [] }
 
-/**
- * A route file of `target` at `/` whose loader and component name the
- * version of the file.
- */
 const indexRoute = (target: 'react' | 'solid', version: string) =>
   `import { createFileRoute } from '@tanstack/${target}-router'
 export const Route = createFileRoute('/')({
@@ -37,7 +21,6 @@ function Page() {
 }
 `
 
-/** `tsr.config.json` of an app of `target`, as the plugin reads it. */
 const tsrConfig = (target: 'react' | 'solid') =>
   JSON.stringify({
     target,
@@ -46,8 +29,6 @@ const tsrConfig = (target: 'react' | 'solid') =>
     autoCodeSplitting: false,
   })
 
-// The router plugin, configured as the plugin's public API allows: each
-// configuration serves route HMR, so an edit shows in place.
 describe('the router plugin configured with', () => {
   const rows: Array<{
     name: string
@@ -55,9 +36,7 @@ describe('the router plugin configured with', () => {
     options: Partial<RouteHmrPageOptions>
   }> = [
     {
-      // Source: route-hmr.test.ts "is limited to the environment
-      // plugin.vite.environmentName names" (the excluded environment: the
-      // pages/route-hmr.test.ts).
+      // the excluded environment: pages/route-hmr.test.ts
       name: 'plugin.vite.environmentName naming the client (vite)',
       options: {
         pluginOptions: {
@@ -67,8 +46,6 @@ describe('the router plugin configured with', () => {
       },
     },
     {
-      // Source: route-hmr.test.ts "takes plugin options given as a
-      // function".
       name: 'its options given as a function (vite, solid)',
       target: 'solid',
       options: {
@@ -76,8 +53,6 @@ describe('the router plugin configured with', () => {
         pluginOptionsAsFunction: true,
       },
     },
-    // Source: route-hmr.test.ts "compiles for the target of a
-    // tsr.config.json in the Vite root".
     ...(['react', 'solid'] as const).map((target) => ({
       name: `no options, reading tsr.config.json (vite, ${target})`,
       target,
@@ -87,8 +62,6 @@ describe('the router plugin configured with', () => {
       },
     })),
     {
-      // The Rspack entry emits Rspack's hot API. Source:
-      // plugin-options.test.ts.
       name: 'the Rspack entry (rsbuild)',
       options: { bundler: 'rsbuild', pluginOptions: {} },
     },
@@ -116,9 +89,6 @@ describe('the router plugin configured with', () => {
   )
 })
 
-// Source: utils.test.ts routeFactoryCallCodeFilter (type arguments and
-// whitespace before the call); the former code-splitter-route-options
-// "hot-update a root route created with ...".
 describe('vite: an edited root route created with', () => {
   it.for([
     'createRootRoute({',
@@ -144,16 +114,8 @@ export const Route = ${call}
   })
 })
 
-// A route the route file creates inside a function of the same file (a
-// helper, an IIFE) is unsupported but user-fixable (SPEC J2.10,
-// J2.8): it is either split like a module-scope route and
-// hot-updated in place, or left unsplit with a warning naming the file
-// (code-splitter-plugin-pipeline.test.ts). Either way, an edit shows its
-// new loader data and component without errors: in place, or, when the
-// compiler warns naming the route file through a real channel (the dev
-// server's logger or console, or the page), possibly after a reload. A
-// warning never excuses an edit that does not show (SPEC G10;
-// `expectEditShownOrReportedFallback`).
+// A route created inside a function of the route file (SPEC J2.10, J2.8): an edit shows without errors, in place
+// or, with a warning naming the file, after a reload; a warning never excuses an edit that does not show (G10).
 describe.each(['vite', 'rsbuild'] as const)(
   '%s: an edit of a route created inside',
   (bundler) => {

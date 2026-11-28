@@ -1,10 +1,6 @@
 /**
- * React route HMR renames a lowercase component binding so React Refresh
- * registers it. A type annotation on the declaration (`const comp: FC`) stays
- * with the renamed name, whatever the declaration form and the option, with
- * splitting on and off: the route renders, an edit updates it in place, and
- * the other routes of the app keep working. Each app holds every form, so one
- * broken route fails the whole app as it would a user's.
+ * A type annotation on a lowercase component binding React route HMR renames (`const comp: FC`) stays with the
+ * renamed name: the route renders, an edit updates it in place, the app's other routes keep working.
  */
 import { describe, expect } from 'vitest'
 import { inPlace } from '../route-hmr-edit'
@@ -77,7 +73,6 @@ export const Route = createFileRoute('/')({ component: () => <p>home</p> })
         ready: 'home',
       })
       if (host.bundler === 'vite') {
-        // (the index route's component loads from its chunk when split)
         expect(app.splitOutputs() > 0, 'split').toBe(host.autoCodeSplitting)
       }
       for (const cell of cells) {
@@ -87,8 +82,7 @@ export const Route = createFileRoute('/')({ component: () => <p>home</p> })
         await app.page.waitForText(cell.shows('v1', 0), { selector: '#app' })
         await app.click('button')
         await app.page.waitForText(cell.shows('v1', 1), { selector: '#app' })
-        // an edit re-runs the route's loader: the error boundary remounts
-        // what it shows, annotated or not
+        // the loader runs again: the error boundary remounts what it shows
         const { reloaded, errors } = await app.edit(
           { [cell.file]: route(cell, 'v2') },
           cell.shows('v2', cell.option === 'errorComponent' ? 0 : 1),

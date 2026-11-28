@@ -1,18 +1,6 @@
 /**
- * Route modules compiled for the dev server evaluate and render where an
- * Rsbuild dev server runs them (SPEC J3.8): a page with webpack's hot API
- * (`import.meta.webpackHot`), a page of a dev server without HMR (no hot
- * API, a `window`), and Rsbuild's server environment (no `window`). The
- * Vite hosts of the same rows: route-hmr.test.ts "route modules compiled
- * for the dev server"; webpack's hot API without a `window` (Rsbuild's
- * server environment has no hot API): route-hmr-webpack-server-hosts.test.ts.
- *
- * The public Rsbuild plugin of React and the router plugin's Rspack entry,
- * added as an Rsbuild app adds it, through Rsbuild's JavaScript API
- * (`@tanstack/compiler-test-utils/rsbuild-plugin-host`); the router
- * plugin's own generator registers the route (a virtual route config). The
- * page runs in a run page of the test process; the server environment loads
- * through Rsbuild's own `loadBundle`.
+ * Route modules compiled for the dev server evaluate and render where an Rsbuild dev server runs them (SPEC J3.8):
+ * a page with webpack's hot API, a page without HMR, and Rsbuild's server environment (no `window`).
  */
 import path from 'node:path'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
@@ -50,7 +38,6 @@ export const Route = createRootRoute({
   },
 ]
 
-/** What the modules see: the hot APIs and `window`. */
 const environment = `export const environment = {
   hot: typeof import.meta.hot,
   webpackHot: typeof import.meta.webpackHot,
@@ -58,11 +45,6 @@ const environment = `export const environment = {
 }
 `
 
-/**
- * The client entry: loads the route's component (the router's `preload()`
- * of a split component), renders it with React's client renderer, and
- * reports it with the loader's value and what the modules see.
- */
 const clientEntry = `import { createElement } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
@@ -79,7 +61,6 @@ import { environment } from '../environment'
 }
 `
 
-/** The server entry: the same, with React's server renderer. */
 const serverEntry = `import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 import { Route } from '../route'
@@ -127,8 +108,7 @@ async function host(options: { route: string; root: boolean; hmr: boolean }) {
       web: { source: { entry: { index: './src/entry.tsx' } } },
       node: {
         source: { entry: { index: './src/server.tsx' } },
-        // CommonJS: Rsbuild's `loadBundle` runs an ES module bundle only
-        // with Node's `--experimental-vm-modules`
+        // Rsbuild's `loadBundle` runs ES modules only with `--experimental-vm-modules`
         output: { target: 'node', module: false },
       },
     },

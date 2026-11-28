@@ -75,9 +75,7 @@ export const Route = createFileRoute('/')({ component: () => <p>home</p> })`,
         const activeTerm = await app.evaluate<string>(
           `new URLSearchParams(location.search).get('term') ?? ''`,
         )
-        // A fresh app per replacement/removal keeps this to one edit per
-        // file (Rspack loses a removal during a compile: oracle/KNOWN-BUGS.md,
-        // "Upstream issues").
+        // one edit per file: Rspack loses a removal during a compile (oracle/KNOWN-BUGS.md)
         expect(
           await app.edit(
             { 'routes/items/$itemId.tsx': item('v2', removed) },
@@ -105,10 +103,7 @@ export const Route = createFileRoute('/')({ component: () => <p>home</p> })`,
       },
     )
 
-    // Bug: a replacement index export must keep the generated navigation
-    // target, which differs from its fullPath's trailing slash.
-    // Source: mutation testing (SPEC J3.1, G1, G9).
-    // Impact: user code importing Route builds a different link after HMR.
+    // the navigation target differs from the fullPath's trailing slash (SPEC J3.1, G1, G9)
     test('an edited index export keeps its public navigation target', async ({
       expect,
       openRouteHmrPage,
@@ -134,7 +129,6 @@ export const Route = createFileRoute('/')({ component: () => <p>home</p> })`,
         ready: 'home',
       })
       if (bundler === 'vite') {
-        // (split: the index route's component loads from its chunk)
         expect(app.splitOutputs()).toBeGreaterThan(0)
       }
       await app.evaluate(`window.__APP_ROUTER__.navigate({ to: '/posts' })`)

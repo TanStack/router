@@ -1,14 +1,6 @@
 /**
- * Route HMR of React route components under the names users give them, on
- * a real page (`route-hmr-page.ts`): lowercase components (React Refresh's
- * own transform registers PascalCase names only), components the route file
- * exports, reassigns or overloads, split or not. An edit of a component's
- * body shows its new code in place, without a full reload, without errors,
- * and without mounting the component anew (React Refresh keeps its state).
- * How the compiler gets there (renaming, hoisting, registration) is free.
- *
- * What modules importing the exports get:
- * react-refresh-route-components.test.ts.
+ * Route HMR of React route components under the names users give them (lowercase, exported, reassigned,
+ * overloaded; split or not): a body edit shows in place without errors and without mounting the component anew.
  */
 import { describe } from 'vitest'
 import { countMounts, isAppError, mountsOf } from '../route-hmr-page'
@@ -16,14 +8,10 @@ import { test } from '../test'
 
 const inPlace = { reloaded: false, errors: [] }
 
-/** Errors the page logged that the app causes on purpose. */
 const withoutLoaderErrors = (errors: Array<string>) =>
   errors.filter((error) => !isAppError(error, 'loader failed'))
 
-// A lowercase component a destructuring assigns from the property of its own
-// name, with a default: the property keeps its name, whatever the compiler
-// calls the binding. Not the declaration's own pattern alone: `var` nested in a
-// block, an assignment pattern.
+// A lowercase component a destructuring assigns from the property of its own name: the property keeps its name.
 describe.each(['vite', 'rsbuild'] as const)(
   '%s: a lowercase component destructured with a default',
   (bundler) => {
@@ -75,14 +63,7 @@ export const Route = createFileRoute('/')({ component: comp })
 )
 
 describe('vite: React route components', () => {
-  /**
-   * A route at `/` whose `mode` search parameter picks what the page shows:
-   * its component (no mode), its error component (`error`: the loader
-   * throws) or its pending component (`pending`: the loader never settles).
-   * The three options are lowercase function declarations that count their
-   * mounts and name the version of the file. `options` passes them (and
-   * the code split groupings).
-   */
+  /** A route whose `mode` search parameter picks its component, error (`error`) or pending (`pending`) component. */
   const lowercaseOptionsRoute =
     (options: string) =>
     (
@@ -118,11 +99,6 @@ function component() {
 }
 `
 
-  // Source: add-hmr snapshot fixture createFileRoute-lowercase-components
-  // (with the default groupings, `component` and `errorComponent` are split
-  // and `pendingComponent` stays in the route module), and the former
-  // known-bugs-route-hmr "registers a split %s declared as a lowercase
-  // function" (each option in its own group).
   test.for([
     {
       name: 'the default groupings',
@@ -146,7 +122,6 @@ function component() {
         files: { [file]: route('v1') },
         ready: 'component v1',
       })
-      // (split: the component loads from its chunk)
       expect(app.splitOutputs()).toBeGreaterThan(0)
       let version = 1
       for (const [option, mode] of [
@@ -173,9 +148,7 @@ function component() {
           { reloaded, errors: withoutLoaderErrors(errors) },
           option,
         ).toEqual(inPlace)
-        // The router runs the edited route's loader again, so the error and
-        // pending states it shows start anew: only the component's state
-        // is the framework's to keep.
+        // the edited loader runs again: only the component's state is the framework's to keep
         if (option === 'component') {
           expect((await mountsOf(app))[option], option).toBe(mounts[option])
         }
@@ -183,11 +156,6 @@ function component() {
     },
   )
 
-  /**
-   * A route at `/` whose component is `page`, declared by `declaration`
-   * (with `version`), counting its mounts; `options` are the other route
-   * options.
-   */
   const pageRoute =
     (declaration: (body: string) => string, imports = '', exports = '') =>
     (
@@ -203,15 +171,8 @@ ${exports}
 export const Route = createFileRoute('/')({ component: page })
 `
 
-  // Source: ReactFreshBabelPlugin-test "only registers pascal case
-  // functions", "uses original function declaration if it get reassigned"
-  // and "registers top-level exported function declarations" / "...
-  // exported named arrow functions"; the former react-refresh-route
-  // -components "declared lowercase as %s, by renaming it" and "renamed
-  // lowercase and exported (%s)". On main a split lowercase variable kept
-  // its name in the chunk (React Refresh registers PascalCase names only),
-  // and a split `export { page }` left the export list in the route module
-  // (SyntaxError).
+  // main: a split lowercase variable kept its name in the chunk (React Refresh registers PascalCase names only),
+  // and a split `export { page }` left the export list in the route module (SyntaxError)
   test.for([
     ...[false, true].flatMap((autoCodeSplitting) => [
       {
@@ -279,11 +240,7 @@ function page(props: any) ${body}`,
     },
   )
 
-  // A lowercase function declaration the route file reassigns to what a
-  // higher-order component returns (`page = connect(page)`; JavaScript
-  // only: TypeScript rejects assigning to a function declaration, TS2630).
-  // Source: ReactFreshBabelPlugin-test "uses original function declaration
-  // if it get reassigned"; the former react-refresh-route-components row.
+  // JavaScript only: TypeScript rejects assigning to a function declaration (TS2630)
   test('declared lowercase as a reassigned function declaration: an edit shows in place (autoCodeSplitting: false)', async ({
     expect,
     openRouteHmrPage,

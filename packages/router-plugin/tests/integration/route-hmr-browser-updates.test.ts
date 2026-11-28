@@ -1,21 +1,6 @@
 /**
- * What a route file edit does to the live router of a running app (SPEC
- * J3.1, J3.3, G10), through real tools only (SPEC §8): a real
- * dev server with the public router plugin and the framework's plugin, a
- * real page running the dev server's own HMR client, and edits of route
- * files on disk (`openRouteHmrPage`). The app keeps its own reference to the
- * router it creates (`window.__app.router`, assigned in its `main.tsx`);
- * the tests read the page and that router through public router APIs.
- *
- * These rows decide the concepts main's updater-entry controls
- * (handle-route-update.test.ts, deleted) checked with explicit inputs:
- * matching and resolving next to an edited parent or pathless
- * layout, params parsing, the generated route state of the hot `Route`
- * export, the lazy options the route tree gave a route,
- * removed loaders and callbacks, loader races with an older refresh or an
- * inactive preload, route context, and descendants of an edited parent;
- * and an edit while the page has a second router, created after the app's,
- * that has no such route (SPEC J3.11).
+ * What a route file edit does to the live router of a running app (SPEC J3.1, J3.3, G10, J3.11), read through
+ * public router APIs on the app's own router (`window.__app.router`).
  */
 import { describe } from 'vitest'
 import { test } from '../test'
@@ -23,7 +8,6 @@ import type { RouteHmrPage } from '../route-hmr-page'
 
 const inPlace = { reloaded: false, errors: [] }
 
-/** The app's entry: mounts the router and keeps the app's own reference. */
 const main = `import { createRoot } from 'react-dom/client'
 import { RouterProvider, createRouter } from '@tanstack/react-router'
 import { routeTree } from './routeTree.gen'
@@ -46,11 +30,7 @@ const markSearch = (key: string) =>
 
 const home = fileRoute('/', `component: () => <p>home</p>,`)
 
-/**
- * Navigates the app's router (to a path, or a route template with
- * `params`) and returns the route of the deepest match and the search keys
- * of the location, once the page shows `shows`.
- */
+/** Navigates; the deepest match's route and the location's search keys, once the page shows `shows`. */
 async function visit(
   app: RouteHmrPage,
   to: string,
@@ -71,7 +51,6 @@ async function visit(
   return result
 }
 
-/** Counters the app's routes keep on `window.__calls`. */
 const calls = (app: RouteHmrPage) =>
   app.evaluate<Record<string, number>>('window.__calls ?? {}')
 const count = (name: string) =>
@@ -156,17 +135,22 @@ describe('vite: an edit of a route the live router matches, refreshes or preload
       leaf: '/livestock/$farmId/medicine/_form/new',
       dest: ['new'],
     }
-    const medicine = async () => [
+    const medicine = async (form: string) => [
       await visit(app, '/livestock/1/medicine', 'medicine index'),
       await visit(app, '/livestock/$farmId/medicine', 'medicine index', {
         farmId: '1',
       }),
-      await visit(app, '/livestock/$farmId/medicine/new', 'medicine new', {
-        farmId: '1',
-      }),
-      await visit(app, '/livestock/1/medicine/new', 'form v1 medicine new'),
+      await visit(
+        app,
+        '/livestock/$farmId/medicine/new',
+        `${form} medicine new`,
+        {
+          farmId: '1',
+        },
+      ),
+      await visit(app, '/livestock/1/medicine/new', `${form} medicine new`),
     ]
-    expect(await medicine()).toEqual([index, index, added, added])
+    expect(await medicine('form v1')).toEqual([index, index, added, added])
     expect(
       await app.edit(
         { 'routes/livestock/$farmId/medicine/_form.tsx': form('v2') },
@@ -178,17 +162,7 @@ describe('vite: an edit of a route the live router matches, refreshes or preload
         `window.__app.router.state.matches.find((match) => match.routeId === '/livestock/$farmId/medicine/_form')?.staticData`,
       ),
     ).toEqual({ version: 'v2' })
-    const again = [
-      await visit(app, '/livestock/1/medicine', 'medicine index'),
-      await visit(app, '/livestock/$farmId/medicine', 'medicine index', {
-        farmId: '1',
-      }),
-      await visit(app, '/livestock/$farmId/medicine/new', 'form v2', {
-        farmId: '1',
-      }),
-      await visit(app, '/livestock/1/medicine/new', 'form v2 medicine new'),
-    ]
-    expect(again).toEqual([index, index, added, added])
+    expect(await medicine('form v2')).toEqual([index, index, added, added])
 
     // An index route under its edited parent
     const pathIndex = { leaf: '/path/', dest: ['index'] }
@@ -291,9 +265,7 @@ export const Route = createRootRoute({
   await window.__refresh
 })()`)
     expect(await app.page.text('#app')).toBe('root hot home')
-    // The old loader does not run again; the hot one runs at least once
-    // (how often an edit runs a changed loader is the router's business,
-    // SPEC J3.1)
+    // the old loader does not run again; the hot one at least once (SPEC J3.1)
     const { old, hot } = await calls(app)
     expect({ old, hot: hot! >= 1 }).toEqual({ old: 2, hot: true })
     expect(
@@ -372,8 +344,6 @@ export const Route = createRootRoute({
   await window.__preload
 })()`)
     await visit(app, '/pre', 'pre hot')
-    // The obsolete loader does not run again; the new one runs at least
-    // once (SPEC J3.1: not exactly once)
     const { preOld, preNew } = await calls(app)
     expect({ preOld, preNew: preNew! >= 1 }).toEqual({
       preOld: 1,
@@ -455,12 +425,10 @@ describe.each(['vite', 'rsbuild'] as const)(
         ready: 'home',
       })
       if (bundler === 'vite') {
-        // (split: the index route's component loads from its chunk)
         expect(app.splitOutputs()).toBeGreaterThan(0)
       }
 
-      // The edited route file has no lazy options; the route keeps the ones
-      // the route tree gave it (its `.lazy.tsx` component)
+      // the route keeps the lazy options the route tree gave it (its `.lazy.tsx` component)
       await visit(app, '/items/1', 'lazy data v1')
       expect(
         await app.edit({ 'routes/items.$id.tsx': items('v2') }, 'lazy data v2'),
@@ -503,9 +471,6 @@ describe.each(['vite', 'rsbuild'] as const)(
       expect(app.page.errors).toEqual([])
     })
 
-    // A component option set to `null` (no error boundary of the route's
-    // own: the router's types allow it) given a component by an edit, and
-    // set back to `null` (Astra R7: the edit threw and reloaded the page).
     test('edits setting a component option from null to a component and back update in place', async ({
       expect,
       openRouteHmrPage,
@@ -539,9 +504,6 @@ describe.each(['vite', 'rsbuild'] as const)(
       expect(await errorComponent()).toBe('object')
     })
 
-    // The route HMR code updates the routers that hold the edited file's
-    // route: a second router created after the app's has none. The app's
-    // router takes the edit and keeps working.
     test("an edit while the page has a second router created after the app's keeps the app working", async ({
       expect,
       openRouteHmrPage,
@@ -551,15 +513,8 @@ describe.each(['vite', 'rsbuild'] as const)(
       const app = await openRouteHmrPage({
         bundler,
         files: {
-          'main.tsx': `import { createRoot } from 'react-dom/client'
-import { RouterProvider, createRootRoute, createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-const router = createRouter({ routeTree })
-;(window as any).__app = { router }
-createRoot(document.getElementById('app')!).render(<RouterProvider router={router} />)
-// A second router of the page (e.g. an embedded widget's, code-based)
-createRouter({ routeTree: createRootRoute() })
-`,
+          // a second router of the page (e.g. an embedded widget's, code-based)
+          'main.tsx': `${main.replace('createRouter }', 'createRootRoute, createRouter }')}createRouter({ routeTree: createRootRoute() })\n`,
           'routes/index.tsx': page('v1'),
           'routes/other.tsx': fileRoute(
             '/other',

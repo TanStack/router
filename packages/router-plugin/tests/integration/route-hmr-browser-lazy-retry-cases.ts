@@ -1,15 +1,7 @@
 /**
- * A route whose component is the app's own `lazyRouteComponent`, whose
- * importer first fetches a configuration the service cannot answer yet
- * (the dev server's page comes back, which is no JSON), so the route shows
- * its error component. A save of the route file while the service is still
- * down hot-updates the route; once the service answers, the router's next
- * load of the route (a navigation back, or `router.invalidate()`, which an
- * error component's "Try Again" calls) imports again and shows the view, as
- * without the save (review of the route HMR implementation, 11-23: the
- * runtime had dropped the wrapper's `preload` after a failed hot import).
- * Shared rows of route-hmr-browser-lazy-retry.test.ts (Vite) and
- * `-rsbuild.test.ts`.
+ * A route whose component is the app's own `lazyRouteComponent`, whose importer first fetches a configuration the
+ * service cannot answer yet (the route shows its error component): a save while the service is down hot-updates
+ * the route, and once it answers, the router's next load imports again and shows the view.
  */
 import { describe } from 'vitest'
 import { it } from '../test'
@@ -19,7 +11,6 @@ const route = (target: TargetFramework, version: number) =>
   `import { createFileRoute, lazyRouteComponent } from '@tanstack/${target}-router'
 export const Route = createFileRoute('/')({
   component: lazyRouteComponent(async () => {
-    // (the dev server answers its page until the service does: no JSON)
     await (await fetch('/page-config.json?v=${version}')).json()
     return import('../view')
   }),
@@ -56,9 +47,7 @@ export function lazyRetrySuite(bundler: 'vite' | 'rsbuild') {
           const app = await openRouteHmrPage({
             bundler,
             target,
-            // (split, the app's wrapper renders inside the compiler's,
-            // which the router's load does not import again: oracle
-            // KNOWN-BUGS.md, "Accepted limits")
+            // split: an accepted limit (oracle/KNOWN-BUGS.md)
             pluginOptions: { autoCodeSplitting: false },
             files: {
               'routes/index.tsx': route(target, 1),
@@ -132,8 +121,7 @@ export function overlappingFailuresSuite(bundler: 'vite' | 'rsbuild') {
           },
           ready: 'home',
         })
-        // the service answers the first version; it is slow, then down, for
-        // the two saves': each answers when released
+        // the service answers the first version; the two saves' requests answer when released
         const releases = new Map<string, () => void>()
         const released = (version: string) =>
           new Promise<void>((resolve) => releases.set(version, resolve))
@@ -154,8 +142,6 @@ export function overlappingFailuresSuite(bundler: 'vite' | 'rsbuild') {
         await app.page.waitForText('the view', { selector: '#app' })
         await navigate('/')
         await app.page.waitForText('home', { selector: '#app' })
-        // two saves, each importing again while the service is slow (each
-        // edit's outcome waits for its request)
         const edits: Array<Promise<unknown>> = []
         for (const version of [2, 3]) {
           const requested = app.page.page.waitForRequest((request) =>

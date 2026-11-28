@@ -1,16 +1,9 @@
 import { test } from '../test'
 /**
- * A route file renamed on a Vite dev server while the page shows another
- * route: the route tree changes and the page reloads with it, without a
- * failed request or a failed update on the way (nothing is sent for the
- * removed file before the reload; Vite's own removal event is what main
- * sends too), and the renamed route works.
- * Source: coverage review D, D-1 (the update of the removed file reached the
- * page before the reload: `Failed to load resource: 404`, `[vite] Failed to
- * reload /src/routes/about.tsx`).
+ * A route file renamed on a Vite dev server while the page shows another route: the page reloads with the new
+ * route tree, without a failed request or update on the way, and the renamed route works.
  */
 
-/** The index route, listing the router's routes by path. */
 const index = `import { createFileRoute, useRouter } from '@tanstack/react-router'
 export const Route = createFileRoute('/')({ component: Home })
 function Home() {

@@ -1,16 +1,7 @@
 /**
- * Route HMR where two routers hold routes of the same id (SPEC J3.3):
- *
- * - two routers of one route tree (a second router created last, mounted
- *   or not; React StrictMode calling a state initializer that creates the
- *   router twice): every router shows a route file's edit;
- * - two route trees of one app, each compiled by a router plugin instance of
- *   its own (TanStack/router#7174; on Vite also a generator and code
- *   splitter pair per tree sharing a context of their own, #7313), both
- *   with a route `/`: an edit of one tree's file shows in its router and
- *   runs its loader once, and the other tree's route keeps its own code.
- *
- * Each in the document the page loaded.
+ * Route HMR where two routers hold routes of the same id (SPEC J3.3): two routers of one route tree each show an
+ * edit; two route trees each compiled by a plugin instance of its own (#7174, #7313): an edit shows in its own
+ * router, runs its loader once, and the other tree's route keeps its own code.
  */
 import { describe } from 'vitest'
 import { it } from '../test'
@@ -111,15 +102,11 @@ describe.each([
   { bundler: 'vite', target: 'solid', plugins: 'tanstackRouter()' },
   { bundler: 'vite', target: 'vue', plugins: 'tanstackRouter()' },
   { bundler: 'vite', target: 'react', plugins: 'generator and splitter' },
-  // (the split chunk and kept-reader reports of webpack-style hosts)
   { bundler: 'rsbuild', target: 'react', plugins: 'tanstackRouter()' },
   { bundler: 'rsbuild', target: 'solid', plugins: 'tanstackRouter()' },
 ] as const)(
   '$bundler $target: two route trees, each compiled by a router plugin of its own ($plugins)',
   ({ bundler, target, plugins }) => {
-    // (an instance compiling the other's routes would refresh them on its
-    // edits, or split them twice; `generator and splitter`: each tree's
-    // pair shares a context of its own, TanStack/router#7313)
     it("an edit of each tree's route `/` shows in its own router, whose loader runs once; the other tree's `/` keeps its code", async ({
       expect,
       openRouteHmrPage,
@@ -171,8 +158,7 @@ describe.each([
                 ? loaderRoute(target, shows, 'Page', '__appRuns')
                 : loaderRoute(target, shows, 'Widget', '__widgetRuns'),
           },
-          // (the edit's outcome is read in `#app`: the app's text, which a
-          // widget edit leaves as it is)
+          // the outcome is read in `#app`, which a widget edit leaves as it is
           ran === 'app' ? shows : last.app,
         )
         await app.page.waitForText(shows, { selector: `#${ran}` })
@@ -186,8 +172,6 @@ describe.each([
           errors: result.errors,
           loads: app.loads(),
         }).toEqual({ ...expected, errors: [], loads: 1 })
-        // the other tree's router loads its route again: it still renders
-        // its own code
         const other = ran === 'app' ? 'widget' : 'app'
         await app.evaluate(
           `window.${other === 'app' ? '__APP_ROUTER__' : '__WIDGET_ROUTER__'}.invalidate()`,

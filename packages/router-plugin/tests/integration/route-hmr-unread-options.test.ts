@@ -1,11 +1,8 @@
 import { describe, expect, test } from 'vitest'
 import { openRouteHmrPage } from '../serial'
 /**
- * Route options the compiler cannot read, shared across evaluations of the
- * route file (SPEC J2.8, J3.3): the route adopts the object it is given, so a
- * second evaluation would find it already holding the route's id and path. An
- * edit of the file reloads the page (the dev full-reload allowance) and leaves
- * no error, each time.
+ * Route options the compiler cannot read, shared across evaluations of the route file (SPEC J2.8, J3.3): each
+ * edit reloads the page and leaves no error.
  */
 
 const route = (top: string, options: string, edit: string) =>

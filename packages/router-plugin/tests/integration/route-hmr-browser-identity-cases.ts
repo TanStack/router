@@ -1,20 +1,6 @@
 /**
- * React route HMR: after an edit the route renders the new component, either
- * the new value itself or the held one React Refresh patched (SPEC J3.2,
- * J3.3); its state survives exactly when React Refresh refreshed it. Every
- * row opens a real dev server and page, edits twice and reads what the page
- * shows, whether it reloaded, its errors and, for a component with a
- * counter (clicked to `count 1` first), the count after each edit.
- *
- * The first rows are components whose family only React Refresh knows: a
- * conditional behind a `const`, a factory's result, an unexported class, a
- * layout through a barrel that switches module. The rest are the state
- * rows: a body edit keeps `count 1`; a hook-signature change and a rename
- * remount once (React Refresh's contract), and the next edit keeps the
- * state again.
- *
- * One test file per bundler (`route-hmr-browser-identity.test.ts` for Vite,
- * `-rsbuild.test.ts`), each with and without `autoCodeSplitting`.
+ * React route HMR: after an edit the route renders the new component (SPEC J3.2, J3.3); its state (`count 1`)
+ * survives exactly when React Refresh refreshed it. A hook-signature change and a rename remount once.
  */
 import { describe } from 'vitest'
 import { inPlace } from '../route-hmr-edit'
@@ -25,7 +11,6 @@ const head = `import { createFileRoute } from '@tanstack/react-router'
 import { useState, memo, forwardRef, Component } from 'react'
 `
 
-/** A component body showing `text`, with a counter. */
 const body = (text: string, hooks = '') => `{
   const [n, setN] = useState(0)${hooks}
   return (
@@ -37,7 +22,6 @@ const body = (text: string, hooks = '') => `{
   )
 }`
 
-/** The index route: `decls`, then the route with `options`. */
 const route = (decls: string, options: string) =>
   `${head}${decls}\nexport const Route = createFileRoute('/')({ ${options} })\n`
 
@@ -45,7 +29,6 @@ type Bundler = 'vite' | 'rsbuild'
 
 interface Row {
   name: string
-  /** The files before the first edit. */
   files: Record<string, string>
   ready: string
   /** Each edit, what it shows and, for a row with a counter, the count after it. */
@@ -56,7 +39,6 @@ interface Row {
   }>
 }
 
-/** A route file in versions 1-3; the edits are versions 2 and 3. */
 function versions(
   name: string,
   make: (v: number) => string,
@@ -78,11 +60,7 @@ function versions(
 const bodyText = (v: number) => `body v${v}`
 
 const rows: Array<Row> = [
-  // Bug: the runtime kept the component the router held whenever the
-  // compiler predicted the same refresh identity (a binding's name, a
-  // chunk's marker), though React Refresh had no family to patch it with.
-  // Impact: the page went on showing the old code, without a reload or an
-  // error (here: until the condition flipped back, or forever).
+  // main: the router kept a component React Refresh had no family for, showing the old code
   versions(
     'a conditional behind a const',
     (v) =>
@@ -151,8 +129,7 @@ export const Route = createFileRoute('/')({ component: Shell })
       },
     ],
   },
-  // State rows (controls, and the assumption test of the refresh signals
-  // the runtime waits for): React Refresh patches these in place.
+  // React Refresh patches these in place
   versions(
     'a function declaration',
     (v) => route(`function Page() ${body(bodyText(v))}`, 'component: Page'),
@@ -182,11 +159,7 @@ export const Route = createFileRoute('/')({ component: Shell })
     bodyText,
     1,
   ),
-  // Bug: a cast inside the higher-order call hid the component from the
-  // compiler's prediction of what React Refresh registers (split, Vite) and
-  // from the hoist that gives an inline value a family (unsplit).
-  // Impact: the component remounted on every save, where `memo(Page)` keeps
-  // its state.
+  // main: a cast inside the higher-order call remounted the component on every save
   versions(
     'memo(Page as any)',
     (v) =>
@@ -283,7 +256,6 @@ export const Route = createFileRoute('/')({ component: Page })
   },
 ]
 
-/** The count the page shows (`count <n>`), or `null`. */
 async function countOf(page: { text: (selector: string) => Promise<string> }) {
   const text = await page.text('#app')
   const m = /count (\d+)/.exec(text)

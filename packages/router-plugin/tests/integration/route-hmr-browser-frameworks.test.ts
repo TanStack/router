@@ -1,24 +1,10 @@
 /**
- * Route HMR in Solid and Vue apps, as the developer sees it: a real dev
- * server (Vite with `vite-plugin-solid` / `@vitejs/plugin-vue-jsx`, or
- * Rsbuild with `@rsbuild/plugin-solid` / `@rsbuild/plugin-vue` +
- * `@rsbuild/plugin-vue-jsx`) serves a file-based app with the framework's
- * router package to a real browser page, and the test edits its route files
- * on disk (`route-hmr-page.ts`). An edit of a route file shows its new
- * code in place: the new loader's data and the new component body, without
- * a full reload, and a split route keeps the component the page rendered
- * (SPEC J3.2).
- *
- * React apps: route-hmr-browser.test.ts.
+ * Route HMR in Solid and Vue apps on Vite and Rsbuild: an edit shows the new loader data and component body in
+ * place, and a split route keeps the component the page rendered (SPEC J3.2).
  */
 import { describe } from 'vitest'
 import { it } from '../test'
 
-/**
- * A route file of `target` at `/` whose loader and component name the
- * version of the file; the component declares its own `Page`, which Solid
- * Refresh and Vue's HMR runtime can patch.
- */
 const route = (target: 'solid' | 'vue', version: string) =>
   `import { createFileRoute } from '@tanstack/${target}-router'
 export const Route = createFileRoute('/')({
@@ -68,10 +54,6 @@ describe.each([
   )
 })
 
-/**
- * A Solid root route whose component names the version of the file and
- * renders the child route.
- */
 const solidRoot = (version: string) =>
   `import { Outlet, createRootRoute } from '@tanstack/solid-router'
 export const Route = createRootRoute({ component: Root })
@@ -80,10 +62,7 @@ function Root() {
 }
 `
 
-// SPEC J3.5: an edit of the root route (never split) hot-updates. On main,
-// Rsbuild kept showing the old Solid root component: the route HMR code set
-// `hot.data` before Solid Refresh read it as a previous run's data. React
-// apps: route-hmr-browser.test.ts.
+// SPEC J3.5. main on Rsbuild kept showing the old Solid root component.
 describe.each(['vite', 'rsbuild'] as const)('%s: a solid app', (bundler) => {
   it.for([true, false])(
     'shows the new code of an edited root route in place (autoCodeSplitting: %s)',

@@ -1,18 +1,7 @@
 /**
- * A React route update waits for React Refresh's next pass when its route
- * module still holds a component of the route (the router then takes the
- * new component as the same family, keeping its state), and applies at once
- * when it holds none (every component option split, the default): nothing
- * of the route module is React Refresh's to patch. Edits on a real dev
- * server and page (`route-hmr-page.ts`).
- *
- * The split row pauses the page's timers during the edit (Playwright's
- * clock): React Refresh's pass runs from a timer on both bundlers (Vite's
- * plugin debounces it, Rspack's waits 30 ms), so an update that waited for
- * it would not show until they run again. The overlapping-saves row pauses
- * them the same way to hold an update that waits while a newer one, which
- * holds no component, applies at once. The lazy-file row holds two updates
- * of a lazy route file that both wait.
+ * A React route update waits for React Refresh's next pass when its route module still holds a component of the
+ * route (the same family, state kept), and applies at once when it holds none. Rows pause the page's timers
+ * (Playwright's clock), from which React Refresh's pass runs, to hold an update that waits.
  */
 import { describe } from 'vitest'
 import { it } from '../test'
@@ -20,7 +9,6 @@ import type { RouteHmrPage } from '../route-hmr-page'
 
 const inPlace = { reloaded: false, errors: [] }
 
-/** The index route: a loader and a component that counts its clicks. */
 const route = (version: string, options = '') =>
   `import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
@@ -35,11 +23,7 @@ function Page() {
 }
 `
 
-/**
- * An unsplit `.ts` route module (plugin-react does not compile it, so its
- * update waits for the refresh bound) recording each evaluation, whose
- * component lives in its own file; `version` 3 holds no component.
- */
+/** An unsplit `.ts` route module recording each evaluation, its component in its own file; v3 holds none. */
 const tsRoute = (version: number) =>
   `import { createElement } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
@@ -50,7 +34,6 @@ export const Route = createFileRoute('/')({
 })
 `
 
-/** What the root renders: the index route's evaluations and its loader data. */
 const evaluationFiles = {
   'evaluations.ts': `import { useSyncExternalStore } from 'react'
 let seen = ''
@@ -88,7 +71,6 @@ function Root() {
 `,
 }
 
-/** The index route's lazy file: a `.ts` module (no React Refresh pass for it) recording each evaluation, rendering `Card<version>`. */
 const tsLazyFile = (version: number) =>
   `import { createLazyFileRoute } from '@tanstack/react-router'
 import { Card${version} } from '../cards'
@@ -216,9 +198,7 @@ describe.each(['vite', 'rsbuild'] as const)(
       })
     })
 
-    // Bug: the older update's commit loaded its own options, and the newer
-    // one, seeing the route not loaded, never applied. Impact: the page kept
-    // the previous save's component until the next save or a reload.
+    // main: the newer update never applied, showing the previous save's component
     it('of a lazy route file held for React Refresh leaves the newest of two held updates applied', async ({
       expect,
       openRouteHmrPage,

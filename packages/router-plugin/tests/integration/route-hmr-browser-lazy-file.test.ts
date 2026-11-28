@@ -1,10 +1,6 @@
 /**
- * Route HMR of a lazy route file (`routes/index.lazy.tsx`, the documented
- * file convention for options loaded with the route's chunk): a real dev
- * server serves the app to a real browser page, and the test edits the lazy
- * file on disk (`route-hmr-page.ts`). The edit shows its new code in place,
- * without a full reload (SPEC J3.1), and the route keeps the options of its
- * route file (`routes/index.tsx`, the loader).
+ * Route HMR of a lazy route file (`routes/index.lazy.tsx`): an edit shows in place (SPEC J3.1), and the route
+ * keeps its route file's options (the loader).
  */
 import { describe } from 'vitest'
 import { it } from '../test'
@@ -64,7 +60,6 @@ describe.each([
   )
 })
 
-/** A route whose lazy file names its version; the index route links to it. */
 const aboutApp = (target: Target, version: string) => ({
   'routes/index.tsx': `import { Link, createFileRoute } from '@tanstack/${target}-router'
 export const Route = createFileRoute('/')({
@@ -111,8 +106,6 @@ describe.each([
   })
 })
 
-// React: the component of a lazy route file keeps its state across an edit,
-// as a route module's component does (React Refresh patches it in place)
 describe.each(['vite', 'rsbuild'] as const)('%s: a react app', (bundler) => {
   const counter = (version: string) =>
     `import { useState } from 'react'

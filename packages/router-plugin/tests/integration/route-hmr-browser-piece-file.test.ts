@@ -1,13 +1,7 @@
 /**
- * Route HMR of a route whose component lives in a file of its own the route
- * tree attaches to the route the route file exports: a Vue single-file
- * component (`index.component.vue`) or a lazy route file (`index.lazy.tsx`).
- * An edit of the route file alone keeps showing that component (SPEC J3.1),
- * and an option the edit removes from the route file is gone (J3.3), both
- * one the first evaluation had and one only a later edit added. On main a
- * route file edit dropped the Vue piece: the page went blank until a reload
- * (Astra round 2, B2). A real dev server with the framework's plugins, a
- * real page and the real HMR client (`openRouteHmrPage`).
+ * Route HMR of a route whose component lives in a file of its own (a Vue SFC piece or a lazy route file): an edit
+ * of the route file keeps showing it (SPEC J3.1), and an option the edit removes is gone (J3.3). main: the page
+ * went blank until a reload (Vue).
  */
 import { describe } from 'vitest'
 import { it } from '../test'
@@ -48,10 +42,6 @@ function Piece() {
   ],
 }
 
-/**
- * The route file: no component of its own, a loader returning `data` when
- * given, and `staticData` when `staticData`.
- */
 const route = (target: TargetFramework, data?: string, staticData = false) =>
   `import { createFileRoute } from '@tanstack/${target}-router'
 export const Route = createFileRoute('/')({
@@ -81,8 +71,7 @@ describe.each([
       ready: 'Piece none',
     })
     expect(await app.evaluate(liveOptionKeys)).toEqual(['staticData'])
-    // A loader added and `staticData` (an option of the first evaluation)
-    // removed: the piece stays and shows the loader's data
+    // a loader added, `staticData` (of the first evaluation) removed
     expect(
       await app.edit({ 'routes/index.ts': route(target, 'two') }, 'Piece two'),
     ).toEqual(inPlace)
@@ -93,7 +82,7 @@ describe.each([
         'Piece three',
       ),
     ).toEqual(inPlace)
-    // The loader removed (an option only later evaluations had)
+    // the loader removed (only later evaluations had it)
     expect(
       await app.edit({ 'routes/index.ts': route(target) }, 'Piece none'),
     ).toEqual(inPlace)

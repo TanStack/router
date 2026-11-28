@@ -1,17 +1,7 @@
 /**
- * A route file's `codeSplitGroupings` edit that moves its component to
- * another split chunk, or out of the split and back, each save with a body
- * edit, then a body edit: every save shows (SPEC J3.2, J3.3).
- *
- * React and Vue update in place. Solid reloads the page on a move:
- * solid-refresh patches per module, from the first proxy a module registered
- * under a name, and stops patching a module that lost a component
- * (https://github.com/solidjs/solid-refresh/issues/88), so the router cannot
- * follow the component in place.
- * Bug: the router kept the proxy it held (the new chunk's has the same name
- * and file), which no module patched any more. Impact: on Solid, no save
- * showed from the move on, until a reload (main showed the moving save,
- * then went stale too).
+ * A `codeSplitGroupings` edit moving the component to another chunk, or out of the split and back, with body
+ * edits: every save shows (SPEC J3.2, J3.3). React and Vue in place; Solid reloads on a move (solid-refresh stops
+ * patching a module that lost a component, solid-refresh#88). main on Solid went stale from the move on.
  */
 import { describe } from 'vitest'
 import { it } from '../test'

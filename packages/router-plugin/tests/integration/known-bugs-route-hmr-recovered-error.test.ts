@@ -1,12 +1,8 @@
 import { test } from 'vitest'
 import { openRouteHmrPage } from '../serial'
 /**
- * Route HMR after a render error the page recovered from without a route
- * edit (a navigation resets the boundary): a later route edit updates in
- * place. Only the global boundary of a hydrated root, which loses the
- * document it renders, makes route edits reload the page (R70); a
- * client-only root's boundaries recover in place (oracle/KNOWN-BUGS.md,
- * "Fixed": R3-G9-2).
+ * Route HMR after a render error the page recovered from by a navigation: a later route edit updates in place
+ * (only a hydrated root's global boundary makes route edits reload).
  */
 
 const throwing = `import { createFileRoute } from '@tanstack/react-router'

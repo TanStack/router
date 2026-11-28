@@ -1,18 +1,7 @@
 /**
- * A Solid route file edit that adds or removes a split component (an
- * `errorComponent` of its own chunk) next to components that stay where
- * they are: every save shows in place (SPEC J3.2), on the open route and on
- * a route the page has not shown. A component that moves to another module
- * (`route-hmr-browser-regroup.test.ts`), or leaves a split chunk another
- * component stays in, reloads the page: solid-refresh stops patching a
- * module that lost a component
- * (https://github.com/solidjs/solid-refresh/issues/88), so that save would
- * not show.
- *
- * Bug: the router compared the whole split layout of the route module with
- * its first evaluation's, so an added or removed component read as a move.
- * Impact: each such save reloaded the page, on Vite, Rsbuild and webpack
- * (main updated in place).
+ * A Solid route file edit that adds or removes a split component next to components that stay: every save shows
+ * in place (SPEC J3.2), on the open route and on one the page has not shown. main reloaded the page (it compared
+ * the whole split layout, so an added or removed component read as a move).
  */
 import { describe } from 'vitest'
 import { it } from '../test'
@@ -49,7 +38,6 @@ async function open(
   })
 }
 
-/** The index route, with an error component when `error`. */
 const index = (groupings: string, version: number, error: boolean) =>
   `import { createFileRoute } from '@tanstack/solid-router'
 export const Route = createFileRoute('/')({
@@ -64,10 +52,7 @@ function Page() {
 
 const apart = `[['loader'], ['component'], ['errorComponent']]`
 
-/**
- * Whether the page still runs the document it loaded first, once `check`
- * holds in it (Playwright's wait, across a document loading again).
- */
+/** Whether the page still runs the document it loaded first, once `check` holds in it. */
 async function sameDocumentOnce(
   page: BrowserPage,
   check: string,

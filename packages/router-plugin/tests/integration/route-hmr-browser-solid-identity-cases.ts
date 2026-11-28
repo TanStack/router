@@ -1,27 +1,8 @@
 /**
- * Solid route HMR: after an edit the route renders the new code, either the
- * new value itself or the held one solid-refresh patched in place (SPEC
- * J3.2, J3.3), and a component remounts no more than solid-refresh's own
- * patch makes it. Every row opens a real dev server and page, edits and
- * reads what the page shows, whether it reloaded, its errors and, per
- * edit, how many times the route component mounted (`window.__mounts`); a
- * component with a counter is clicked to `count 1` first, and a cell that
- * keeps it ("kept": no mount) asserts the count survived.
- *
- * solid-refresh keeps a component's state only under the file pragma
- * `// @refresh granular`, and only when the component's code and the
- * bindings it reads are unchanged; otherwise it remounts every component of
- * the module it patches. So a mount count of 1 per edit is solid-refresh's
- * patch, and 0 is a component kept with its state.
- *
- * Cells not asserted, with their reason: a rename or removal with
- * `autoCodeSplitting` stops later edits from showing (solid-refresh,
- * upstream: pinned below); a reload (a rename or removal in an unsplit
- * route file: solid-refresh invalidates the module, J3.3; Vite's rule for
- * an import cycle) restarts the counters.
- *
- * One test file per bundler (`route-hmr-browser-solid-identity.test.ts`
- * for Vite, `-rsbuild.test.ts`), each with and without `autoCodeSplitting`.
+ * Solid route HMR: after an edit the route renders the new code (SPEC J3.2, J3.3) and a component remounts no
+ * more than solid-refresh's own patch makes it (`window.__mounts`: 1 per edit is the patch, 0 a component kept
+ * with its `count 1`). solid-refresh keeps state only under `// @refresh granular` with the component's code and
+ * reads unchanged. A cell that reloads is not asserted (the counters restart).
  */
 import { describe } from 'vitest'
 import { test } from '../test'
@@ -42,11 +23,7 @@ interface Edit {
   mounts?: (cell: Cell) => number | undefined
   /** The edit may reload the page (then the counters restart). */
   reloads?: (cell: Cell) => boolean
-  /**
-   * The edit reloads the page after an error the page logged: Vite
-   * evaluates an import cycle with a route module again, which throws, then
-   * reloads.
-   */
+  /** The edit reloads the page after an error the page logged (Vite, an import cycle with a route module). */
   failsThenReloads?: (cell: Cell) => boolean
 }
 
@@ -54,27 +31,19 @@ interface Row {
   name: string
   files: Record<string, string>
   ready: string
-  /** The route component has a counter (`count <n>`). */
   counter: boolean
-  /** Router plugin options besides `autoCodeSplitting`. */
   pluginOptions?: Partial<Config>
   edits: Array<Edit>
-  /**
-   * A known bug from the edit of this index on, in the cells it names: the
-   * row's earlier edits run as a test, every edit as a `.fails` pin
-   * (oracle/KNOWN-BUGS.md).
-   */
+  /** A known bug from the edit of this index on: earlier edits run as a test, every edit as a `.fails` pin. */
   pinnedFrom?: (cell: Cell) => number | undefined
 }
 
 const head = `import { createFileRoute } from '@tanstack/solid-router'\n`
 const signal = `import { createSignal } from 'solid-js'\n`
 
-/** Counts a mount of the component `name` (`window.__mounts[name]`). */
 const mount = (name: string) =>
   `;((window as any).__mounts ??= {})[${JSON.stringify(name)}] = ((window as any).__mounts[${JSON.stringify(name)}] ?? 0) + 1`
 
-/** A route component body showing `text`, counting its mounts, with a counter. */
 const body = (text: string) => `{
   ${mount('page')}
   const [n, setN] = createSignal(0)
@@ -87,7 +56,6 @@ const body = (text: string) => `{
   )
 }`
 
-/** The index route: an optional pragma, `decls`, then the route with `options`. */
 const route = (decls: string, options: string, pragma = '') =>
   `${pragma}${head}${signal}${decls}\nexport const Route = createFileRoute('/')({ ${options} })\n`
 
@@ -103,7 +71,6 @@ const mounts =
   ({ bundler, split }: Cell) =>
     !split ? unsplit : bundler === 'vite' ? viteSplit : rsbuildSplit
 
-/** A route file in versions 1-3; the edits are versions 2 and 3. */
 function versions(
   name: string,
   make: (v: number) => string,
@@ -127,7 +94,6 @@ function versions(
 const bodyText = (v: number) => `body v${v}`
 const dataText = (v: number) => `data v${v}`
 
-/** A component in another module reading the index route's loader data. */
 const dataModule = `import { getRouteApi } from '@tanstack/solid-router'
 const api = getRouteApi('/')
 export function Data() {
@@ -136,24 +102,20 @@ export function Data() {
 }
 `
 
-/** A route whose component reads nothing of the route file but `Data`; the loader returns `data v<v>`. */
 const pureRoute = (pragma: string) => (v: number) =>
   `${pragma}${head}${signal}import { Data } from '../layouts/data'
 function Page() ${body('<Data />')}
 export const Route = createFileRoute('/')({ component: Page, loader: () => ${JSON.stringify(dataText(v))} })
 `
 
-/** Rsbuild with `autoCodeSplitting`: solid-refresh stops later hot updates after a rename or removal (upstream). */
+// with `autoCodeSplitting`, solid-refresh stops later edits showing after a rename or removal (upstream)
 const afterRenameOnRsbuildSplit = ({ bundler, split }: Cell) =>
   bundler === 'rsbuild' && split ? 1 : undefined
 
-/** With `autoCodeSplitting`: later edits stop showing after a rename (upstream). */
 const afterRenameOnSplit = ({ split }: Cell) => (split ? 1 : undefined)
 
-/** With `autoCodeSplitting`: no edit shows from a removal on (upstream). */
 const fromTheRemovalOnSplit = ({ split }: Cell) => (split ? 0 : undefined)
 
-/** A page component module importing the route file, showing its loader data and `body v<v>`. */
 const cyclePage = (v: number) =>
   `${signal}import { Route } from '../routes/index'\nexport function Page() ${body(`{Route.useLoaderData()()} body v${v}`)}\n`
 const cycleRoute = (v: number) =>
@@ -164,7 +126,6 @@ export const Route = createFileRoute('/')({ component: Page, loader: () => ${JSO
 const shell = (text: string) =>
   `export function Shell() {\n  return <p>${text}</p>\n}\n`
 
-/** A route like `pureRoute`, with a pending component showing `pending v<v>`. */
 const pendingRoute = (v: number) =>
   `${granular}${head}${signal}import { Data } from '../layouts/data'
 function Page() ${body('<Data />')}
@@ -174,12 +135,8 @@ function Pending() {
 export const Route = createFileRoute('/')({ component: Page, pendingComponent: Pending, loader: () => ${JSON.stringify(dataText(v))} })
 `
 
-/**
- * One save edits the loader (its own chunk) and the pending component,
- * which shares the route component's chunk: that chunk evaluates again with
- * the route component unchanged, and solid-refresh keeps it only if the
- * chunk carries the file's `@refresh granular`.
- */
+// the route component's chunk evaluates again with the component unchanged: kept only if the chunk carries
+// the file's `@refresh granular`
 const granularChunkRow: Row = {
   name: '@refresh granular, an edit of the loader and of a component sharing the route component chunk',
   counter: true,
@@ -200,7 +157,6 @@ const granularChunkRow: Row = {
   })),
 }
 
-/** A route like `pureRoute` with a loader grouped with the component, `staleTime: <staleTime>`. */
 const groupedRoute = (
   loader: (text: string) => { decls: string; option: string },
   v: number,
@@ -214,7 +170,6 @@ export const Route = createFileRoute('/')({ component: Page, ${option}, staleTim
 `
 }
 
-/** `const Page = flag ? Wide : Narrow`, the route with `staleTime: <staleTime>`. */
 const conditionalRoute = (flag: boolean, staleTime: number) =>
   route(
     `const flag = ${flag}
@@ -232,13 +187,8 @@ const grouped: Partial<Config> = {
   codeSplittingOptions: { defaultBehavior: [['component', 'loader']] },
 }
 
-// Bug: solid-refresh makes a chunk holding components accept its own
-// updates, and Rspack's lazy-compilation proxy then answers every later
-// `import()` of the chunk with its first module: the route's refresh re-ran
-// the loader of that module (main showed the inline arrow only by accident:
-// solid-refresh wrapped its capitalised `SplitLoader` in a proxy).
-// Impact: an edit of a loader grouped with a component never showed on
-// Rsbuild (the component's own edits did: the chunk hands them over).
+// main on Rsbuild: Rspack's lazy-compilation proxy answers every later `import()` of a self-accepting chunk with
+// its first module, so an edit of a loader grouped with a component never showed
 const groupedLoaderRows: Array<Row> = (
   [
     ['', (text: string) => ({ decls: '', option: `loader: () => ${text}` })],
@@ -266,17 +216,12 @@ const groupedLoaderRows: Array<Row> = (
   })),
 }))
 
-/** An inline arrow loader, as in `groupedLoaderRows`. */
 const arrowLoader = (text: string) => ({
   decls: '',
   option: `loader: () => ${text}`,
 })
 
-/**
- * The route module evaluates again with its split chunk unchanged: the
- * route's lazy wrappers import the chunk again (Rspack's lazy-compilation
- * proxy answers its first module; see `groupedLoaderRows`).
- */
+// the route module evaluates again with its split chunk unchanged
 const keptOptionRows: Array<Row> = [
   {
     name: 'a conditional, then an option the route module keeps',
@@ -352,8 +297,6 @@ export const rows: Array<Row> = [
     { mounts: mounts(1, 1, 0) },
   ),
   {
-    // the component and the bindings it reads are unchanged: solid-refresh
-    // keeps it, and so does the router
     name: '@refresh granular, an edit of the loader alone, the component reading nothing of the file',
     counter: true,
     files: {
@@ -380,11 +323,7 @@ export const rows: Array<Row> = [
     bodyText,
     { mounts: mounts(1, 1, 1) },
   ),
-  // Bug: a split chunk evaluated again on its own (Rsbuild: solid-refresh
-  // makes it self-accepting) never told the route's lazy wrapper that its
-  // `component` export is now another component.
-  // Impact: the page went on showing the old branch of the condition
-  // (here: until the flag flipped back).
+  // main: a chunk evaluated again on its own kept showing the old branch of the condition
   versions(
     'a conditional behind a const',
     (v) =>
@@ -420,12 +359,7 @@ const Page = makePage({ title: 'title v${v}' })`,
     {},
     false,
   ),
-  // Bug: the router kept the component it held whenever the compiler saw
-  // the same import (`<specifier>#<export>`) and solid-refresh's proxy had
-  // the same name, though the barrel now re-exports another module's
-  // component, which solid-refresh never patches into the held one.
-  // Impact: the page went on showing the old module's component, without
-  // a reload or an error, until a reload.
+  // main: kept showing the old module's component (same import, same proxy name) until a reload
   {
     name: 'a layout through a barrel that switches module, then the new module edited',
     counter: false,
@@ -508,8 +442,6 @@ export const Route = createFileRoute('/')({ component: Page })
     })),
   },
   {
-    // Vite reloads the page for an edit of a module in an import cycle
-    // with a route module that is not split
     name: 'the same, then the component body twice, then the loader',
     counter: true,
     files: {
@@ -539,24 +471,9 @@ export const Route = createFileRoute('/')({ component: Page })
       },
     ],
   },
-  // Unsplit: solid-refresh invalidates a module that lost a component,
-  // which nothing above a route module accepts: the page reloads once (SPEC
-  // J3.3).
-  // Bug (split; this row and the next two): solid-refresh keeps a removed
-  // component's name in the registry it stores in `hot.data`, and patches a
-  // module's components in registration order, only up to the first name
-  // the new module lacks: every later evaluation of the module finds that
-  // name and calls `hot.invalidate()`. On Rspack, outside an update (the
-  // lazy wrapper's `import()`), that leaves the HMR status at `ready`,
-  // waiting for an `apply()` nobody calls. On Vite the route module
-  // evaluates again and the lazy wrapper keeps the proxy of the same name
-  // and file it holds, which solid-refresh patched only if it reached it
-  // before the removed name (in the first helper row below it does, in the
-  // second it does not). Upstream (oracle/KNOWN-BUGS.md).
-  // Impact: after a rename in a split route, later edits do not show until
-  // a reload (Rsbuild: no later hot update at all); after a removed
-  // component solid-refresh reaches first, not even the removal shows. main
-  // on Vite shows neither.
+  // Unsplit: a module that lost a component reloads the page once (J3.3). Split (this row and the next two,
+  // upstream, oracle/KNOWN-BUGS.md): solid-refresh keeps a removed component's name in `hot.data` and invalidates
+  // every later evaluation, so later edits do not show until a reload.
   {
     name: 'a rename, then two body edits',
     counter: true,
@@ -616,7 +533,6 @@ export const Route = createFileRoute('/')({ component: Page })
   }),
 ]
 
-/** The count the page shows (`count <n>`), or `null`. */
 async function countOf(page: { text: (selector: string) => Promise<string> }) {
   const m = /count (\d+)/.exec(await page.text('#app'))
   return m ? Number(m[1]) : null
@@ -659,8 +575,7 @@ export function solidIdentitySuite(bundler: Bundler) {
           const result = await app.edit(edit.files, edit.shows, {
             outcome: index >= outcomeFrom,
           })
-          // (in a pin, an edit before the pinned one is a prerequisite: its
-          // checks fail as no assertion, pins-setup.ts)
+          // in a pin, an edit before the pinned one is a prerequisite (pins-setup.ts)
           const prerequisite =
             Number.isFinite(outcomeFrom) && index < outcomeFrom
           await (async () => {
@@ -702,7 +617,6 @@ export function solidIdentitySuite(bundler: Bundler) {
       )
       const pinned = rows.filter((row) => pinnedFrom(row) !== undefined)
       if (pinned.length > 0) {
-        // (the bug: the row's comment)
         test.for(pinned)(
           '$name: every edit',
           { fails: true },

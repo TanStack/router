@@ -1,10 +1,6 @@
 /**
- * An exported component the route file augments (`Page.displayName = …`)
- * and gives as the route's component stays in the route module with its
- * augmentation (an exported option value is not split, as on main; R153):
- * an edit of the component applies in place through the route module, with
- * React Refresh registering the component where it is declared, and the
- * augmentation is kept across edits.
+ * An exported component the route file augments (`Page.displayName = …`) stays in the route module (as on main,
+ * R153): an edit applies in place and the augmentation is kept across edits.
  */
 import { expect } from 'vitest'
 import { inPlace } from '../route-hmr-edit'

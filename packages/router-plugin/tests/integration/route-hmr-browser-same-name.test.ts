@@ -1,19 +1,13 @@
 /**
- * Route HMR when an edit gives a component option another component under
- * the same name: the route imports a same-named component from another
- * module (a component file moved, a layout switched), or an expression
- * value picks another component. The page shows the new component (SPEC
- * J3.3). Whether it mounts anew is the framework's refresh contract, not the
- * name (J3.2): the two are different refresh families, so nothing patches
- * the held one in place. Keeping a component is tested in
- * route-hmr-browser-names.test.ts and route-hmr-browser.test.ts.
+ * Route HMR when an edit gives a component option another component under the same name (an import from another
+ * module, a conditional value): the page shows the new component (SPEC J3.3); whether it mounts anew is the
+ * framework's refresh contract (J3.2).
  */
 import { describe } from 'vitest'
 import { test } from '../test'
 
 const inPlace = { reloaded: false, errors: [] }
 
-/** Two layout modules exporting a component `Shell` that shows its module. */
 const layouts = Object.fromEntries(
   ['classic', 'modern'].map((name) => [
     `layouts/${name}.tsx`,
@@ -24,12 +18,7 @@ const layouts = Object.fromEntries(
   ]),
 )
 
-// Bug: the route HMR runtime kept the component the router held when the
-// new evaluation named its option with the same binding name, though the
-// import now names another module's `Shell`, which no refresh runtime
-// patches the held one with.
-// Impact: the page went on showing the old layout, without a reload or an
-// error, and later edits of the new layout never showed either.
+// main: kept showing the old layout (same binding name), and later edits of the new one never showed
 describe.each(['react', 'solid'] as const)(
   'vite, %s: a same-named component imported from another module',
   (target) => {
@@ -89,7 +78,7 @@ export const Route = createFileRoute('/')({})
           },
           ready: 'classic shell',
         })
-        // (a root route is not split, R60)
+        // a root route is not split
         expect(app.splitOutputs() > 0, 'split').toBe(
           autoCodeSplitting && file === 'routes/index.tsx',
         )
@@ -101,11 +90,7 @@ export const Route = createFileRoute('/')({})
   },
 )
 
-// Bug: the same through the name the compiler gives an expression value
-// (React: a hoisted `const` in the route module, or the split chunk's own
-// declaration), which React Refresh registers for a function or a call but
-// not for a conditional: the runtime kept the held component.
-// Impact: flipping the condition showed nothing.
+// main: flipping the condition showed nothing
 describe('vite, react: a conditional component value', () => {
   const route = (
     flag: boolean,
@@ -134,9 +119,7 @@ export const Route = createFileRoute('/')({ component: flag ? Wide : Narrow })
   )
 })
 
-// A frozen component object as a split React component: dev code writes
-// nothing onto a component value, so the chunk evaluates, and an edit
-// shows.
+// dev code writes nothing onto a component value
 describe('vite, react: a frozen split component', () => {
   const route = (
     version: string,
@@ -159,8 +142,6 @@ export const Route = createFileRoute('/')({ component: Object.freeze(memo(Page))
     expect(edited.errors).toEqual([])
   })
 
-  // A frozen component another module exports: the chunk that reads it
-  // marks nothing on it (a mark would throw as the chunk evaluates)
   test('given as a named import renders', async ({
     expect,
     openRouteHmrPage,
@@ -175,7 +156,6 @@ export const Route = createFileRoute('/')({ component: Page })
       },
       ready: 'frozen page',
     })
-    // (split: the chunk reads the frozen component)
     expect(app.splitOutputs()).toBeGreaterThan(0)
   })
 })

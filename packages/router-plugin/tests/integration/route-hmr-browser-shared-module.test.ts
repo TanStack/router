@@ -1,22 +1,7 @@
 /**
- * Route HMR of what two split options of one route read: a component or a
- * plain helper that `component` and `errorComponent` both use. In dev the
- * splitter puts it in a module of its own, which both chunks import (one
- * instance, ARCHITECTURE-CODE-SPLITTING.md); an edit of it, then of the
- * route's component, must show in place, keeping the state of the
- * components React Refresh patches (SPEC J3.3), as the same edits of an
- * unshared component or value do (route-hmr-browser.test.ts).
- *
- * Each test first checks that the page loaded that module, by provenance:
- * rendering the route component loaded two modules of the route file besides
- * the route module (the component's chunk and the module it shares). Module
- * layout is free (SPEC §5), so this is the row's precondition, not a
- * behaviour; a compiler that stops sharing the binding here fails it, and
- * the row then needs a shape that still shares one.
- *
- * Vite with `@vitejs/plugin-react` and Rsbuild with `@rsbuild/plugin-react`
- * (React Refresh on both). webpack: its harness app has no refresh runtime
- * (`webpack-hmr-page.ts`), so the state rows do not apply there.
+ * Route HMR of what `component` and `errorComponent` both read (a component or a helper the splitter shares in a
+ * module of its own): an edit of it, then of the route's component, shows in place with the state React Refresh
+ * keeps (SPEC J3.3). Each test first checks the page loaded the shared module (a precondition, not a behaviour).
  */
 import { describe } from 'vitest'
 import { inPlace } from '../route-hmr-edit'
@@ -25,11 +10,7 @@ import type { RouteHmrPage } from '../route-hmr-page'
 
 const FILE = 'routes/index.tsx'
 
-/**
- * The ids of the route file's modules the page loaded: on Vite, the URLs it
- * requested; on Rsbuild, the module ids of the chunks it loaded (the
- * chunk-loading global's entries; dev builds name modules by their request).
- */
+/** The ids of the route file's modules the page loaded (Vite: requested URLs; Rsbuild: loaded chunks' modules). */
 function loadedRouteModules(
   app: RouteHmrPage,
   bundler: 'vite' | 'rsbuild',
@@ -47,8 +28,6 @@ async function expectSharedModuleLoaded(
   bundler: 'vite' | 'rsbuild',
 ) {
   const loaded = await loadedRouteModules(app, bundler)
-  // (a derived module of the route file has an id of its own: the file's
-  // path with a query; the route module is the path alone)
   const derived = new Set(loaded.filter((id) => id.includes('?')))
   expect(
     derived.size,
@@ -134,9 +113,6 @@ export const Route = createFileRoute('/')({
       ).toEqual(inPlace)
     })
 
-    // The unshared equivalent (a value the component and the loader read):
-    // route-hmr-browser.test.ts "a value the loader and the component
-    // share", in place.
     test.for([
       {
         name: 'a function',
