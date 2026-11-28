@@ -4,7 +4,6 @@
  * the `ssr` environment), served as `rsbuild preview` serves it: each
  * layer's module serves its own role (SPEC J4.1, J4.2, J4.17), from a cold
  * build and from a build restored from the persistent cache.
- * Source: RSC investigation (rsc-investigation-model.md §4.1, 11-19).
  */
 import { test } from 'vitest'
 import { buildStart } from '../../build-start'

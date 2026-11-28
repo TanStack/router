@@ -1,8 +1,5 @@
 /**
- * Statements next to the declarations Start generates, in real builds through Start's
- * Vite and Rsbuild plugins (build-harness.ts; split from
- * start-build-options.test.ts to keep each file within the per-file time
- * limit).
+ * Statements next to the declarations Start generates keep their meaning.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -15,7 +12,7 @@ import { routeFiles } from './start-build-route-app'
 
 describe.each(startBundlers)('%s build', (bundler) => {
   // A generated declaration (here the server fn hoisted immediately above
-  // the statement holding it, R162), or the statement rendered before the
+  // the statement holding it), or the statement rendered before the
   // one the source wrote there, must not take the next statement for its
   // call.
   test.each([

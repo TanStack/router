@@ -25,7 +25,7 @@ beforeAll(async () => {
       start: {
         importProtection: {
           behavior: 'mock',
-          onViolation: (info) => {
+          onViolation: (info: (typeof violations)[number]) => {
             violations.push(info)
           },
         },

@@ -1,10 +1,7 @@
 /**
  * The scripts and stylesheets each route's server-rendered page links in a
  * production build of a React Start app, run for each bundler by its own
- * test file (`route-assets.test.ts`: Vite, `route-assets-rsbuild.test.ts`:
- * Rsbuild, with and without `"sideEffects": false`), the build served as the
- * bundler's preview serves it (Vite: `createStartHost({ serve: false })` +
- * `preview()`; Rsbuild: `buildStart` + `preview()`).
+ * test file, the build served as the bundler's preview serves it.
  *
  * Every component and stylesheet of the app carries its own marker (a
  * string in the code, `content: "…"` in the CSS). A route's page is read
@@ -379,8 +376,8 @@ const shellRoutes: RouteAssets = {
  * The markers of code only a route's split options or a lazy boundary
  * import (no other module imports it through a route file, which a bundler
  * may keep with the entry: SPEC J2.8): the app shell never links them. (Not
- * `Gem`: an export of `/hyd` stays in its route file, as on main, R153, and
- * every page imports the route files.)
+ * `Gem`: an export of `/hyd` stays in its route file, which every page
+ * imports.)
  */
 const shellRouteOnly = [
   'EXPORTED',

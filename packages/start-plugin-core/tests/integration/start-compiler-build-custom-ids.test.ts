@@ -26,28 +26,6 @@ import {
 } from '../regression-helpers'
 import type { StartCase, StartHost } from '../regression-helpers'
 
-/**
- * The host defaults these tests use: no import
- * protection (its dev mock would hide a leaked server import from the
- * client's loads) and an app tsconfig with `verbatimModuleSyntax` (without
- * it, Vite's TypeScript transform drops unreferenced imports after the
- * compiler and hides leaks).
- */
-const hostTsconfig = {
-  compilerOptions: {
-    target: 'ES2022',
-    module: 'ESNext',
-    moduleResolution: 'Bundler',
-    jsx: 'react-jsx',
-    strict: true,
-    verbatimModuleSyntax: true,
-  },
-}
-const hostDefaults = {
-  start: { importProtection: { enabled: false } },
-  files: { 'tsconfig.json': JSON.stringify(hostTsconfig) },
-}
-
 const serverFnModule = (name: string, value: string) =>
   `import { createServerFn } from '@tanstack/react-start'
 export const ${name} = createServerFn().handler(async () => '${value}')
@@ -75,9 +53,7 @@ describe('a custom generateFunctionId', () => {
     host = await openHost(() =>
       createStartHost({
         serve: false,
-        files: hostDefaults.files,
         start: {
-          ...hostDefaults.start,
           serverFns: {
             generateFunctionId: ({
               filename,
@@ -213,9 +189,7 @@ describe('relocation', () => {
     await expectRelocatable(
       ['first root', 'second root'],
       async () => {
-        const host = await closeAtEnd(() =>
-          createStartHost({ ...hostDefaults, serve: false }),
-        )
+        const host = await closeAtEnd(() => createStartHost({ serve: false }))
         const startCase = await host.case({
           'fns.ts': serverFnModule('fn', 'from the server'),
         })

@@ -1,10 +1,7 @@
-// Slow-tier half of this suite: the builds. Its in-process tests are in
-// ../start-compiler-reassigned-server-code.test.ts (fast tier).
 /**
  * Server code passed by a name the module assigns elsewhere fails the
- * build at the argument, on each bundler (SPEC J4.5; decision of
- * 2026-11-24): the client output can keep the assignments with what they
- * read (R154). On main the build accepts it. Here a server-only fn
+ * build at the argument, on each bundler (SPEC J4.5): the client output can
+ * keep the assignments with what they read. Here a server-only fn
  * (`createServerOnlyFn(impl)`) and a route's server handler
  * (`server: { handlers: { GET: get } }`); the handler rows are in
  * start-build-server-fn-cases.test.ts. Only the argument is reported: the

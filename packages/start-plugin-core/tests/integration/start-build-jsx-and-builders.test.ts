@@ -1,7 +1,5 @@
 /**
- * Two inputs a review found untested, in one real Vite production build through
- * Start's plugin (build-harness.ts), next to their compiler-level rows in
- * start-compiler-inputs.test.ts:
+ * Two inputs in one Vite production build:
  * - `.jsx` modules (SPEC §2.1, J4.1, J2.1): a `.jsx` server fn module with
  *   JSX, and a `.jsx` route file whose component is split;
  * - a server fn builder reused as middleware (J4.5, J4.8):
@@ -57,7 +55,6 @@ export { createElement, renderPath, renderToString } from '../harness/render'
 ${callByIdExports}`,
 }
 
-// One build for both rows.
 let build: StartBuild
 const openBuild = closeAfterAll()
 beforeAll(async () => {

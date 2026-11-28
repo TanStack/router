@@ -3,9 +3,6 @@
  * source edit emits a new client entry, and the server-rendered page links
  * the files that build emitted, not the ones of the build the cache came
  * from.
- * Source: final gates of #8817 (the server-functions e2e app, built warm
- * after another build of it, linked the previous client entry: a 404, and
- * no page hydrated).
  */
 import { expect, test } from 'vitest'
 import { documentRootFile } from '../../request-probe'

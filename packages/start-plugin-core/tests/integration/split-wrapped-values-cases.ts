@@ -91,7 +91,7 @@ export function splitWrappedValueTests() {
     // A server fn written in place as the loader, in a wrapper, or as the
     // handler of an object-form loader: the loader stays in the route module
     // (Start rewrites a server fn written in place there; `satisfies`, `!`
-    // and an object are values main's chunk compile cannot take, R153); the
+    // and an object are values the chunk compile does not take); the
     // client ships none of the server fn's body, and the server runs it.
     test.each([
       `createServerFn().handler(async () => '${SECRET}') as any`,

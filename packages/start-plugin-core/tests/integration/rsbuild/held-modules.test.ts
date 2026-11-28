@@ -2,17 +2,12 @@
  * An Rsbuild build holding two modules of one file in one environment: the
  * client compilation's and a worker's child compilation's (`./worker-plugin`,
  * run while the client compilation makes its modules or once it is done, so
- * either module's compile ends last; once done, its output is not written). Each module records what it served,
- * and a build on the persistent cache (`performance.buildCache`) is the
- * clean build: the server answers the client's call, the worker calls the
- * same function, and the module's warning and the worker's own module's
- * warning (the child compilation's, which the worker plugin hands to the
- * client's) are reported once more.
- *
- * Settlement design, step 0 (design-settlement.md §2, the instance-local
- * sink; §6 row (c)), a pin expected green on head: step 4 (the Rsbuild
- * loader on `session.transform`) keeps it green.
- * Source: Astra's review of the settlement design, change 3.
+ * either module's compile ends last; once done, its output is not written).
+ * Each module records what it served, and a build on the persistent cache
+ * (`performance.buildCache`) is the clean build: the server answers the
+ * client's call, the worker calls the same function, and the module's warning
+ * and the worker's own module's warning (the child compilation's, which the
+ * worker plugin hands to the client's) are reported once more.
  */
 import fs from 'node:fs'
 import path from 'node:path'

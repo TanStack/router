@@ -268,8 +268,8 @@ describe('vite build of a module another plugin hands over as TypeScript', () =>
     },
   } satisfies Pick<StartBuildOptions, 'viteConfig'>
 
-  // (the late pass read it as JSX and failed the client build at the type
-  // annotation; without the late pass, the handler ships to the client)
+  // (read as JSX, the type annotation fails the client build; without the
+  // late pass, the handler ships to the client)
   test('compiles its server fn: the client calls it by its id, without its handler', async () => {
     const build = await buildStart({
       bundler: 'vite',
@@ -501,10 +501,7 @@ export const value = label
 // (so it names no Start package) and nests code past the parser's depth
 // limit: the bundler parses it, the compiler cannot, so its handler cannot
 // be removed from the client. The late pass fails the client build at it,
-// as the main pass fails a script's (it read the `.mdx` name as no
-// language, and left the module to the bundler with its handler).
-// Source: Astra's review of the parser's depth limit (KNOWN-BUGS accepted
-// limit); settlement steps 3 (Vite) and 4 (Rsbuild).
+// as the main pass fails a script's.
 describe.each(startBundlers)(
   '%s build, an MDX module the compiler cannot parse',
   (bundler) => {
@@ -540,8 +537,7 @@ export const finished = base.handler(async () => 'MARK_DEEP_HANDLER')
 // An MDX module the app also imports as its text (`?raw` typed
 // `asset/source`, the MDX loader still compiling it to JavaScript): the
 // text is the loader's output, not Start's (whose client output removes the
-// handler), and the page's own import is compiled as before.
-// Source: whole-PR review S5-10; settlement step 4.
+// handler), and the page's own import is compiled.
 describe('rsbuild build, an MDX module imported as its text', () => {
   test('the text is not compiled; the module is', async () => {
     const build = await buildStart({
@@ -584,8 +580,6 @@ export { default as text } from './page.mdx?raw'
 // A `.mdx` the app types `json` (an Rspack rule): Rspack parses it as JSON,
 // and Start's late pass leaves it to Rspack (it reads the module's type, as
 // for `asset/source`).
-// Source: Astra's review of settlement step 4, finding 2
-// (`step4-rsbuild.mjs`, scenario `json`).
 describe('rsbuild build, a module the app types as JSON', () => {
   test('is Rspack’s to parse: the client gets the object', async () => {
     const build = await buildStart({
@@ -622,44 +616,24 @@ const fooRule = {
     },
   },
 }
-/** A loader exporting its file's text. */
-const textLoader = `module.exports = function (source) {
-  return 'export default ' + JSON.stringify(source)
-}
-`
-/** A loader replacing its file with a module that uses no Start. */
-const cleanLoader = `module.exports = function () {
-  return "export default 'MARK_CLEAN'"
-}
-`
 
 // A file type the late pass does not read (it reads the JavaScript of
 // `.vue`, `.svelte`, `.md`, `.mdx`, `.astro` and `.marko` files), which an
 // app's rule makes JavaScript (`javascript/auto`): its server fn's handler
 // would reach the client, so the build fails at the module. CSS (css-loader's
 // JavaScript) and an SVG (an asset) use no Start: no error.
-// Source: pile-of-cases audit 2b (Fable C1: the handler shipped in the
-// eager client bundle, no diagnostic); decision: fail closed (option B).
 describe('rsbuild build, a module of a file type the late pass does not read', () => {
   test('fails the build naming the file when it uses Start', async () => {
     const error = await buildStart({
       bundler: 'rsbuild',
       files: {
-        'src/page.foo': `import { createServerFn } from '@tanstack/react-start'
-export const fn = createServerFn().handler(async () => 'MARK_FOO_HANDLER')
-`,
+        'src/page.foo': fooPage,
         'src/entry.ts': `// @ts-expect-error (a module of an app rule)
 export { fn } from './page.foo'
 `,
       },
       entry: 'src/entry.ts',
-      rsbuildConfig: {
-        tools: {
-          rspack: {
-            module: { rules: [{ test: /\.foo$/, type: 'javascript/auto' }] },
-          },
-        },
-      },
+      ...fooRule,
     }).then(
       () => expect.fail('the build succeeded'),
       (e: unknown) => e,
@@ -703,7 +677,10 @@ export const parts = [typeof styles.a, typeof icon]
       bundler: 'rsbuild',
       files: {
         'src/sample.txt': `import { createServerFn } from '@tanstack/react-start'\n`,
-        'src/text-loader.cjs': textLoader,
+        'src/text-loader.cjs': `module.exports = function (source) {
+  return 'export default ' + JSON.stringify(source)
+}
+`,
         'src/entry.ts': `// @ts-expect-error (a text module)
 export { default as sample } from './sample.txt'
 `,
@@ -739,7 +716,10 @@ export { default as sample } from './sample.txt'
       bundler: 'rsbuild',
       files: {
         'src/page.foo': fooPage,
-        'src/clean-loader.cjs': cleanLoader,
+        'src/clean-loader.cjs': `module.exports = function () {
+  return "export default 'MARK_CLEAN'"
+}
+`,
         'src/entry.ts': `// @ts-expect-error (a module of an app rule)
 export { fn } from './page.foo'
 // @ts-expect-error (a loader's module)

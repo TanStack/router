@@ -1,14 +1,10 @@
 /**
  * How often the Start compiler asks the bundler to resolve an import for its
  * analysis: a barrel's re-exports are resolved once per environment, however
- * many modules import from the barrel. The value analysis of every module
- * that imports from a barrel follows the barrel's `export *` chain; an app
- * importing a workspace UI kit from a thousand modules would otherwise have
- * the kit's chain resolved a thousand times per environment (measured at
- * +10% build time and +15% peak memory on a monorepo). Counted through
- * Vite's own `resolveId` hook: a `pre` plugin sees every resolution, the
- * bundler's own for the module graph (once per edge and environment) and the
- * compiler's (`this.resolve`).
+ * many modules import from the barrel (the value analysis of each importer
+ * follows the barrel's `export *` chain). Counted through Vite's `resolveId`
+ * hook: a `pre` plugin sees every resolution, the bundler's own for the module
+ * graph (once per edge and environment) and the compiler's (`this.resolve`).
  */
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'

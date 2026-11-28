@@ -55,26 +55,15 @@ export const libFn = createServerFn().handler(async () => 'MARK_LIB_HANDLER')
   entry: 'src/entry.ts',
 }
 
-// Source: src/vite/plugin.ts (`crawlFrameworkPkgs({ root: viteConfig.root ||
-// process.cwd() })`).
-// On main, the library stays external in the SSR build: Node loads it
-// uncompiled, and its server fn returns undefined during SSR.
 describe('Vite build of an app whose Start library is hoisted above it', () => {
-  test("a relative root: the library's server fn runs during SSR", async () => {
-    const { ssr } = await buildStart({
-      ...hoistedLibrary,
-      viteConfig: { root: '.' },
-    })
-    expect((await ssr.run(`return await entry.libFn()`)).result).toBe(
-      'MARK_LIB_HANDLER',
-    )
-  })
-
-  test("a root through a symbolic link: the library's server fn runs during SSR", async () => {
-    const { ssr } = await buildStart({
-      ...hoistedLibrary,
-      root: (app) => path.join(app, '../../../link/web'),
-    })
+  test.each<{ name: string; options: Partial<StartBuildOptions> }>([
+    { name: 'a relative root', options: { viteConfig: { root: '.' } } },
+    {
+      name: 'a root through a symbolic link',
+      options: { root: (app) => path.join(app, '../../../link/web') },
+    },
+  ])("$name: the library's server fn runs during SSR", async ({ options }) => {
+    const { ssr } = await buildStart({ ...hoistedLibrary, ...options })
     expect((await ssr.run(`return await entry.libFn()`)).result).toBe(
       'MARK_LIB_HANDLER',
     )
@@ -104,44 +93,32 @@ ${callByIdExports}`,
   entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
 }
 
-/** Serves the build and returns what `/` renders and what the server fn's id answers. */
-async function servedApp(options: Partial<StartBuildOptions>) {
-  const build = await buildStart({
-    bundler: 'rsbuild',
-    ...pageApp,
-    ...options,
-  })
-  const served = await serveStartBuild(build)
-  const response = await served.fetch('/')
-  return {
-    status: response.status,
-    html: await response.text(),
-    byId: (
-      await build.ssr.run(
-        `${callByIdPrelude}return await callById(serverFnId(entry.fn))`,
-      )
-    ).result,
-  }
-}
-
-// Source: src/rsbuild/plugin.ts (`modifyRsbuildConfig`: `root =
-// rsbuildConfig.root`), src/rsbuild/planning.ts `virtualPath`.
-// On main, the build fails (Start's entries and virtual modules are not found).
 describe('Rsbuild build of an app with a configured root', () => {
-  // Control: the app's absolute directory.
-  test('an absolute root: renders its page and serves its server fn by id', async () => {
-    expect(await servedApp({})).toEqual({
-      status: 200,
-      html: expect.stringContaining('MARK_INDEX MARK_FN'),
-      byId: 'MARK_FN',
-    })
-  })
-
-  test('a relative root: renders its page and serves its server fn by id', async () => {
-    expect(await servedApp({ rsbuildConfig: { root: '.' } })).toEqual({
-      status: 200,
-      html: expect.stringContaining('MARK_INDEX MARK_FN'),
-      byId: 'MARK_FN',
-    })
-  })
+  test.each<{ name: string; options: Partial<StartBuildOptions> }>([
+    { name: 'an absolute root', options: {} },
+    { name: 'a relative root', options: { rsbuildConfig: { root: '.' } } },
+  ])(
+    '$name: renders its page and serves its server fn by id',
+    async ({ options }) => {
+      const build = await buildStart({
+        bundler: 'rsbuild',
+        ...pageApp,
+        ...options,
+      })
+      const response = await (await serveStartBuild(build)).fetch('/')
+      expect({
+        status: response.status,
+        html: await response.text(),
+        byId: (
+          await build.ssr.run(
+            `${callByIdPrelude}return await callById(serverFnId(entry.fn))`,
+          )
+        ).result,
+      }).toEqual({
+        status: 200,
+        html: expect.stringContaining('MARK_INDEX MARK_FN'),
+        byId: 'MARK_FN',
+      })
+    },
+  )
 })

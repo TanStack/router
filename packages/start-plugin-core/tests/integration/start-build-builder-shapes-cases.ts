@@ -331,7 +331,7 @@ export const fn = reg.base.handler(async () => 'MARK_SERVER_SECRET')
 )
 
 refused.push(
-  // (R84 amendment: the build is the guarantee; a dev server may serve the
+  // (the build is the guarantee; a dev server may serve the
   // consumer before the wrapper's module fails)
   {
     name: 'a wrapper of another module passing its parameter to `createServerOnlyFn`',
@@ -379,7 +379,7 @@ export const fn = createServerFn().middleware([m]).handler(async () => 'x')
 
 // A barrel diamond whose two stars reach one binding under two names, or
 // through an import a branch exports (ECMAScript ResolveExport: one
-// binding). Source: the Astra core review 1.
+// binding).
 compiled.push(
   ...[
     [
@@ -1148,11 +1148,8 @@ export function builderShapesSuite(bundler: StartBundler) {
 
     // The export's summary describes the value it starts with: a builder the
     // module then replaces by a builder of the same kind (accepted in its own
-    // module, R92) is followed in another module, whose handler is off the
+    // module) is followed in another module, whose handler is off the
     // client and answers on the server.
-    // Source: confirmation of the dependency summaries' review fixes
-    // (2026-11-27, Fable, Astra): a rule making a reassigned export unknown
-    // shipped this handler to the client without a message.
     test('a `let` builder export reassigned the same kind: the handler is off the client and runs on the server', async () => {
       const build = await buildStart({
         bundler,

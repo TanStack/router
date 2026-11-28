@@ -4,9 +4,7 @@
  * there (Rsbuild's SWC keeps the statement, and the bundler replaces the
  * name), and only Oxc erases it. Start leaves the statement as written;
  * what the declaration's types name is erased text, so a server module only
- * they name leaves the client (SPEC G16). Source: whole-PR review of the
- * declarations lane (Fable's re-check of eeaf6a62b3: the export was deleted,
- * and the Rsbuild build failed with "export 'default' was not found").
+ * they name leaves the client (SPEC G16).
  */
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../build-start'
@@ -47,7 +45,7 @@ export default __DEFINED__
 
 describe('vite build', () => {
   // (Oxc erases the export of an ambient name: an importer gets nothing
-  // from it, on main too)
+  // from it)
   test('an export specifier of a declare const builds, and what its type names leaves', async () => {
     const build = await buildStart({
       bundler: 'vite',

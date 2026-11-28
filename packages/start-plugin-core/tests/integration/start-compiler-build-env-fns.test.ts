@@ -2,13 +2,9 @@
  * Environment-specific functions in a production build (SPEC J4.9, J4.10,
  * J4.12): each environment keeps the implementation of its own environment
  * and only the modules that implementation reads, and the other one throws.
- * The production twin of the dev row of start-compiler-factories.test.ts
- * ("dev and build compile alike"), through the
- * public Start host in production mode (`createStartHost({ serve: false })`:
- * real `vite build`, Start's preview server, the hydrated production page).
- * Source: Waku vite-plugin-allow-server.test.ts "keeps only allowServer
- * dependencies and removes allowServer imports", "supports allowServer
- * aliasing and export specifiers".
+ * Through the public Start host in production mode
+ * (`createStartHost({ serve: false })`: real `vite build`, Start's preview
+ * server, the hydrated production page).
  */
 import { expect, test } from 'vitest'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
@@ -21,30 +17,8 @@ import {
 } from '../regression-helpers'
 import type { PageSettled } from '../regression-helpers'
 
-/**
- * The host defaults these tests use: no import
- * protection and an app tsconfig with `verbatimModuleSyntax`.
- */
-const hostDefaults = {
-  start: { importProtection: { enabled: false } },
-  files: {
-    'tsconfig.json': JSON.stringify({
-      compilerOptions: {
-        target: 'ES2022',
-        module: 'ESNext',
-        moduleResolution: 'Bundler',
-        jsx: 'react-jsx',
-        strict: true,
-        verbatimModuleSyntax: true,
-      },
-    }),
-  },
-}
-
 test('build: each environment keeps the implementation of its environment and only its dependencies', async () => {
-  const host = await closeAtEnd(() =>
-    createStartHost({ ...hostDefaults, serve: false }),
-  )
+  const host = await closeAtEnd(() => createStartHost({ serve: false }))
   const startCase = await host.case({
     'module.tsx': `import { createServerOnlyFn, createClientOnlyFn as clientOnly } from '@tanstack/react-start'
 import { draw } from './chart.client'

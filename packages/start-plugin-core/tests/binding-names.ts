@@ -1,8 +1,4 @@
-/**
- * The binding names of a module's code (an independent parse, Oxc through
- * Vite's `parseSync`): what an adaptive hygiene probe offers user code as
- * names, after reading them from what the compiler served (SPEC G15).
- */
+/** Binding names of served code, for hygiene probes (SPEC G15). */
 import { parseSync } from 'vite'
 
 type Node = { type: string; [key: string]: unknown }

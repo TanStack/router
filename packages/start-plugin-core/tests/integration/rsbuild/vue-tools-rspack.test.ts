@@ -6,7 +6,7 @@
  * (`vue-sfc.test.ts`). A plain `<script>`'s server fn keeps its handler on
  * the server and the client calls it by id, and a `<script setup>` block's
  * isomorphic fn runs its client implementation (a server fn there is a
- * compile error: R162), with vue-loader's inline match resource and without
+ * compile error), with vue-loader's inline match resource and without
  * it, and with the app's own subclass of `VueLoaderPlugin`.
  */
 import { createRequire } from 'node:module'

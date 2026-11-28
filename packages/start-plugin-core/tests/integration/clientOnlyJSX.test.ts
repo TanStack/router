@@ -106,10 +106,8 @@ export function Page() {
     </div>
   )
 }`,
-  // Source: real app tanstack.com (`MobileNavbarAuthControls({ onNavigate,
-  // tabIndex, }: Props)`): props only the children read leave the pattern
-  // on the server; a pattern losing every property, written with a trailing
-  // comma, became `({ , })` (a parse error of the server build).
+  // Props only the children read leave the pattern on the server; a pattern
+  // losing every property must not become `({ , })` (a parse error).
   destructuredProps: `import { ClientOnly } from '@tanstack/react-router'
 export function Page({
   label,
@@ -137,9 +135,8 @@ export function Page({ heading, label, title, }: { heading: string; label: strin
     </div>
   )
 }`,
-  // A hook that needs the browser whose value only the children read: the
-  // server drops its call with the declaration, as main, and renders the
-  // fallback. Source: coverage-review-C 2 (`co-browser-hook`).
+  // A browser-only hook whose value only the children read: the server drops
+  // its call with the declaration and renders the fallback.
   browserHook: `import { ClientOnly } from '@tanstack/react-router'
 import { useViewport } from '../browser-hook'
 export function Page() {
@@ -147,7 +144,6 @@ export function Page() {
   return <section><p>outside</p><ClientOnly fallback={<p>fallback</p>}><p>{vp}</p></ClientOnly></section>
 }`,
   // The same hook through `useMemo`, the children reading the memo.
-  // Source: design-hooks-clientonly-hydrate `co-chain`.
   browserHookChain: `import * as React from 'react'
 import { ClientOnly } from '@tanstack/react-router'
 import { useViewport } from '../browser-hook'
@@ -156,9 +152,8 @@ export function Page() {
   const label = React.useMemo(() => vp.toUpperCase(), [vp])
   return <section><p>outside</p><ClientOnly fallback={<p>fallback</p>}><p>{label}</p></ClientOnly></section>
 }`,
-  // The hook imported from a `*.client.*` file import protection denies on
-  // the server: the import goes with the call, and the build passes.
-  // Source: design-hooks-clientonly-hydrate `co-client`.
+  // The hook from a `*.client.*` file import protection denies on the
+  // server: the import goes with the call, and the build passes.
   browserHookClientFile: `import { ClientOnly } from '@tanstack/react-router'
 import { useClientViewport } from '../viewport.client'
 export function Page() {
@@ -205,7 +200,6 @@ export function useClientViewport() {
 }, 60_000)
 
 describe('<ClientOnly> in a hydrated page', () => {
-  // Source: snapshot fixtures clientOnlyBasic/Multiple/Nested/NoFallback/Renamed.tsx
   test.each([
     {
       name: 'basic',
@@ -282,8 +276,8 @@ describe('<ClientOnly> in a hydrated page', () => {
   )
 })
 
-// So is a neutral module (`src/WindowSize.tsx`, the `renamed` fixture):
-// the server build neither bundles nor runs it (SPEC J4.11, G16).
+// `src/WindowSize.tsx` (the `renamed` fixture): the server build neither
+// bundles nor runs it (SPEC J4.11, G16).
 test('a neutral module only ClientOnly children use is not in the server build', () => {
   expect(app.build.ssr.where('MARK_WINDOW_SIZE_LOADED')).toBe('nowhere')
   expect(app.build.client.where('MARK_WINDOW_SIZE_LOADED')).not.toBe('nowhere')

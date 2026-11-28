@@ -1,13 +1,11 @@
 /**
  * A production build releases each environment's compiler state once that
- * environment is built (issue #8794: a build of several environments kept
- * every finished environment's compiler state until the whole build ended,
- * so the heap grew with each environment). Start builds the client, then the
- * SSR environment (build-harness.ts): when the SSR build starts, the client's
- * plans and import-protection state are gone, and the SSR build has its own.
- * Measured through the documented stats knob (TSR_COMPILER_STATS=1, read in
- * the build's process by a plugin of the app); this file runs in a process
- * of its own (project `integration-alone`), so the counts are this build's.
+ * environment is built: Start builds the client, then SSR; when the SSR build
+ * starts, the client's plans and import-protection state are gone, and the
+ * SSR build has its own. Measured through the stats knob
+ * (TSR_COMPILER_STATS=1, read in the build's process by a plugin of the app);
+ * runs in a process of its own (project `integration-alone`), so the counts
+ * are this build's.
  */
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'

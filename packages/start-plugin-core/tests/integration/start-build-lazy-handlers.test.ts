@@ -1,14 +1,10 @@
 /**
  * What a production server build loads and evaluates, and when, for the
- * modules that define server fns (Vite and Rsbuild builds, Start's whole
- * plugin, the server bundle run by Start's own server entry inside a real
- * request): the modules only handlers import load on the first call, like
- * main, and nothing a server fn module evaluates runs twice, whether server
- * code calls the fn directly or a page calls it over HTTP.
- * Source: the real-app differential corpus (lbogerd/tictaak-start: a route
- * file whose handlers import the database module, which throws at load
- * without DATABASE_URL); issue #6451 (concurrent first calls of a server fn
- * whose handler's imports load slowly).
+ * modules that define server fns (the server bundle run by Start's own
+ * server entry inside a real request): the modules only handlers import
+ * load on the first call, and nothing a server fn module evaluates runs
+ * twice, whether server code calls the fn directly or a page calls it over
+ * HTTP, also for concurrent first calls (#6451).
  */
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -41,21 +37,19 @@ export const value = ${value}
 `
 
 /**
- * R159: the builder shapes of probe-r158-builder-shapes.md, each a route
- * whose split component alone names `save`: the chain's root (`root`, after
- * `preamble`), the modules it loads (`chain`, which main loads with the
- * chunk). `save`'s validator writes `seen`, which its handler reads; its
- * handler reads a pinned `snapshot` (R157 rule 4), a class and a container
- * the file's own export uses (#8656), a handler-only module (`lib/db`) and
- * the context of the middleware's server half, which reads what its client
- * half sent.
+ * Builder shapes, each a route whose split component alone names `save`: the
+ * chain's root (`root`, after `preamble`), the modules it loads (`chain`,
+ * loaded with the chunk). `save`'s validator writes `seen`, which its
+ * handler reads; its handler reads a pinned `snapshot`, a class and a
+ * container the file's own export uses (#8656), a handler-only module
+ * (`lib/db`) and the context of the middleware's server half, which reads
+ * what its client half sent.
  */
 const builderShapes: Record<
   string,
   { imports: string; preamble: string; root: string; chain: Array<string> }
 > = {
-  // a literal chain
-  s0: {
+  literal: {
     imports: `import { createServerFn } from '@tanstack/react-start'
 import { authMw } from '../../lib/auth'
 `,
@@ -63,15 +57,13 @@ import { authMw } from '../../lib/auth'
     root: `createServerFn({ method: 'POST' }).middleware([authMw])`,
     chain: ['auth'],
   },
-  // a builder imported from another module
-  s1: {
+  imported: {
     imports: `import { authedFn } from '../../lib/fns'\n`,
     preamble: '',
     root: 'authedFn',
     chain: ['fns', 'auth'],
   },
-  // a builder declared in the route file
-  s2: {
+  local: {
     imports: `import { createServerFn } from '@tanstack/react-start'
 import { authMw } from '../../lib/auth'
 `,
@@ -79,22 +71,19 @@ import { authMw } from '../../lib/auth'
     root: 'base',
     chain: ['auth'],
   },
-  // a builder through a barrel
-  s3: {
+  barrel: {
     imports: `import { authedFn } from '../../lib'\n`,
     preamble: '',
     root: 'authedFn',
     chain: ['index', 'fns', 'factory', 'auth'],
   },
-  // a factory
-  s4: {
+  factory: {
     imports: `import { makeFn } from '../../lib/factory'\n`,
     preamble: '',
     root: 'makeFn()',
     chain: ['factory', 'auth'],
   },
-  // options that are no literal
-  s5: {
+  computedOptions: {
     imports: `import { createServerFn } from '@tanstack/react-start'
 import { authMw } from '../../lib/auth'
 `,
@@ -214,7 +203,7 @@ export const addTen = createServerFn().handler(async () => (calls += 10))
   // state only handlers read, set by an effect in its declaration or in a
   // statement after it, and by a pure value (the control); `seed` is
   // imported (a method of `globalThis` would be a change of a global, which
-  // keeps a statement and not a declaration: R146 amendment)
+  // keeps a statement and not a declaration)
   'seed.ts': `;(globalThis as any).seeded = []
 export const seed = (name: string) => {
   ;(globalThis as any).seeded.push(name)
@@ -233,9 +222,8 @@ export const readPure = createServerFn().handler(async () => pure)
 `,
   // declarations only a handler reads whose evaluation reads `field`, which
   // a later statement assigns: a pattern on the left of a function literal
-  // reads its computed key at load (R157 rule 4: not exactly a function),
-  // and the control, a member read of a function's own declaration.
-  // Source: Astra review 3 (core B2)
+  // reads its computed key at load (not exactly a function), and the
+  // control, a member read of a function's own declaration
   'picked.ts': `${head}let field: 'length' | 'name' = 'length'
 const { [field]: picked } = function works(x: number) {
   return x
@@ -289,8 +277,7 @@ for await (const result of [tlaForFn()]) {
   // disposal before it finishes evaluating. (Not directly at the top level:
   // with the harness's targets Rolldown 1.2.13 drops that declaration, and
   // the SWC lowering of Rsbuild (2.3.1 to 2.3.3) moves the module's later
-  // declarations after the disposal.) Source: Astra review 4 (architecture
-  // B2, core B1)
+  // declarations after the disposal.)
   'tla-using-block.ts': `${head}import { value } from './tla-using-dep.server'
 export const prefix = ['tla-using-block', ''].join(':')
 export const tlaUsingFn = createServerFn().handler(async () => prefix + value)
@@ -337,11 +324,10 @@ function Page() {
 }
 `,
   // a route whose loader and split component both call a server fn whose
-  // handler alone reads a module-level declaration (jsedlacek/knihovna
-  // `$authorSlug.tsx`'s `log`; the route module reads `PAGE_SIZE`, which the
-  // chunk and the handler share): main shares only what the route module
-  // keeps once Start moved the handler out, so the declaration and its
-  // import load with the handler, on the first call
+  // handler alone reads a module-level declaration (the route module reads
+  // `PAGE_SIZE`, which the chunk and the handler share): only what the route
+  // module keeps once Start moved the handler out is shared, so the
+  // declaration and its import load with the handler, on the first call
   'route-log.ts': `globalThis.MARK_ROUTE_LOG = (globalThis.MARK_ROUTE_LOG ?? 0) + 1
 export const createLogger = (name: string) => ({
   info: (message: string) => name + ':' + message,
@@ -362,14 +348,13 @@ function Page() {
   return <p onClick={() => listLogged()}>MARK_SHARED_LOG_PAGE {PAGE_SIZE}</p>
 }
 `,
-  // R158, R159: server fns only a route's split component calls (the route
-  // file's code does not name them) live in the file's lazy module with
-  // their chain; the chunk holds a caller copy (the chain, its handler an
-  // RPC to the lazy module's one instance)
-  // the route probe (design 2.3): a middleware module, a validator schema
-  // built by a call (an effect in a chain argument) and a handler-only
-  // module, none of which load at server start; the chain's modules load
-  // with the chunk, as on main, the handler's at the first call
+  // server fns only a route's split component calls (the route file's code
+  // does not name them) live in the file's lazy module with their chain; the
+  // chunk holds a caller copy (the chain, its handler an RPC to the lazy
+  // module's one instance): a middleware module, a validator schema built by
+  // a call (an effect in a chain argument) and a handler-only module, none
+  // of which load at server start; the chain's modules load with the chunk,
+  // the handler's at the first call
   'probe-mw.ts': `${counted('MARK_PROBE_MW')}import { createMiddleware } from '@tanstack/react-start'
 export const probeMw = createMiddleware({ type: 'function' }).server(async ({ next }) => next())
 `,
@@ -395,7 +380,7 @@ function Page() {
 `,
   // what the chain, the handler and the module share: the validator's state
   // (chain state, validator state), a declaration whose evaluation reads
-  // kept state (`snapshot`, R157 rule 4), a class and a container the
+  // kept state (`snapshot`), a class and a container the
   // module's own code uses (#8656)
   'src/routes/shared-state.tsx': `import { createFileRoute } from '@tanstack/react-router'
 ${head}let seen = 0
@@ -429,10 +414,9 @@ function Page() {
   return 'MARK_SHARED_PAGE'
 }
 `,
-  // the step-4 stop (WebDevSimplified `routes/index.tsx`): the loader calls
-  // one server fn, whose lazy handler keeps Start's loader in the route
-  // module; another only the split component calls (and one with the
-  // default method) still lives in the lazy module (R158 amendment)
+  // the loader calls one server fn, whose lazy handler keeps Start's loader
+  // in the route module; another only the split component calls (and one
+  // with the default method) still lives in the lazy module
   'stop-schema.ts': `${counted('MARK_STOP_SCHEMA')}export const buildStopSchema = () => {
   ;(globalThis as any).MARK_STOP_BUILDS = ((globalThis as any).MARK_STOP_BUILDS ?? 0) + 1
   return (data: unknown) => data
@@ -456,8 +440,7 @@ function Page() {
   return 'MARK_STOP_PAGE'
 }
 `,
-  // a validator assigning an exported binding (challenge-serverfn-generic.md
-  // 5.5): the chunk's caller copy has no validator, so it assigns nothing
+  // a validator assigning an exported binding: the chunk's caller copy has no validator, so it assigns nothing
   // it imports and the component is split on the server
   'vw-ui.ts': counted('MARK_VW_UI', `'MARK_VW_PAGE'`),
   'src/routes/validator-writes.tsx': `import { createFileRoute } from '@tanstack/react-router'
@@ -472,8 +455,7 @@ function Page() {
   return value
 }
 `,
-  // nickysemenza/cubby `mutation-data.ts`: a server fn only an isomorphic
-  // fn's client side calls, so no server code names it
+  // a server fn only an isomorphic fn's client side calls, so no server code names it
   'cubby-contract.ts': `${counted('MARK_CUBBY_CONTRACT')}export const contract = (data: unknown) => data
 `,
   'cubby.ts': `import { createIsomorphicFn, createServerFn } from '@tanstack/react-start'
@@ -591,12 +573,11 @@ return { label, overHttp, count: entry.readCount() }`)
     expect(result).toEqual([1, 11, 21, 22])
   })
 
-  // each runs once (R157): the statement assigning the state stays in the
-  // module and runs at load (R154), and the handler module imports what it
-  // assigns; the declaration only handlers read, which evaluates nothing the
-  // module keeps (`seed` is an import), moves to the handler module and runs
-  // at the first call, as on main (R153 supersedes R29/R31's "both at the
-  // same time"; main's provider copy runs the statement a second time)
+  // each runs once: the statement assigning the state stays in the module
+  // and runs at load, and the handler module imports what it assigns; the
+  // declaration only handlers read, which evaluates nothing the module keeps
+  // (`seed` is an import), moves to the handler module and runs at the first
+  // call
   test('SSR: an effect setting state only handlers read runs once, in its declaration or after it', async () => {
     const { result } = await build.ssr
       .run(`${callByIdPrelude}const atLoad = [...globalThis.seeded]
@@ -670,7 +651,7 @@ return {
     })
   })
 
-  test("SSR: a server fn only a route's split component calls loads nothing at server start; its chain loads with the chunk, as on main, its handler's imports at the first call", async () => {
+  test("SSR: a server fn only a route's split component calls loads nothing at server start; its chain loads with the chunk, its handler's imports at the first call", async () => {
     const { result } = await build.ssr
       .run(`${callByIdPrelude}const marks = () => ({
   mw: globalThis.MARK_PROBE_MW ?? 0,
@@ -689,8 +670,7 @@ const overHttp = await callById(serverFnId(save), { id: 'y' }, 'POST')
 return { atStart, rendered, afterRender, called, afterCall, overHttp, end: marks() }`)
     // the chunk's caller copy builds the chain's root and middleware (its
     // validator is the server phase's, gone as in the client's copy), the
-    // lazy module the executing instance (main: its provider copy, after
-    // the chunk built the validator too)
+    // lazy module the executing instance
     const called_ = { mw: 1, schema: 1, builds: 1, db: 1 }
     expect(result).toEqual({
       atStart: { mw: 0, schema: 0, builds: 0, db: 0 },
@@ -763,7 +743,7 @@ return {
       atStart: { schema: 0, builds: 0, db: 0 },
       rendered: true,
       // the render runs the loader: the file's first server-fn call loads
-      // its lazy module, `save`'s chain with it (main: its provider copy)
+      // its lazy module, `save`'s chain with it
       afterRender: once,
       surface: [
         { url: true, method: 'POST' },
@@ -778,7 +758,7 @@ return {
   })
 
   test.each(Object.entries(builderShapes))(
-    "SSR %s: a server fn only a route's split component calls, on any chain shape, loads its chain (without its validator) with the chunk as on main and the handler's imports at the first call; one executing instance; the caller copy runs the middleware's client half and has the server fn's method and url; production lists its id",
+    "SSR %s: a server fn only a route's split component calls, on any chain shape, loads its chain (without its validator) with the chunk and the handler's imports at the first call; one executing instance; the caller copy runs the middleware's client half and has the server fn's method and url; production lists its id",
     async (k, shape) => {
       const { result } = await build.ssr
         .run(`${callByIdPrelude}const g = globalThis
@@ -834,8 +814,8 @@ return {
       expect(result).toEqual({
         atStart: loaded([], { schema: 0, builds: 0, db: 0 }),
         rendered: true,
-        // the caller copy has no validator (R159, as the client's copy): the
-        // schema is built once, by the instance (main: by the chunk too)
+        // the caller copy has no validator (as the client's copy): the
+        // schema is built once, by the instance
         afterRender: loaded(shape.chain, { schema: 0, builds: 0, db: 0 }),
         afterCall: loaded(shape.chain, { schema: 1, builds: 1, db: 1 }),
         end: loaded(shape.chain, { schema: 1, builds: 1, db: 1 }),
@@ -903,7 +883,7 @@ return {
     })
   })
 
-  test("SSR: an HTTP call loads its handler's imports before its middleware runs, as main's provider module does", async () => {
+  test("SSR: an HTTP call loads its handler's imports before its middleware runs", async () => {
     const { result } = await build.ssr
       .run(`${callByIdPrelude}const atLoad = globalThis.ORDER ?? []
 const overHttp = await callById(serverFnId(entry.ordered))
@@ -990,15 +970,13 @@ return { loaded, dep: globalThis.MARK_TLA_USING_DEP }`)
 
 /**
  * A production server reads and parses the handlers of the server fns a
- * request calls, and of no other (as main does): the evaluation counts above
+ * request calls, and of no other: the evaluation counts above
  * cannot see a handler that is loaded and never run. Each server fn is in a
  * file of its own (a handler module holds the handlers of its file), the
  * routes' loaders call them (so the client calls them too, and the server-fn
  * manifest lists them), and the route files import them: the defining
  * modules load with the router. `getSplit`'s handler imports a module that
  * otherwise only the split component of its route imports.
- * Source: audit of the Rsbuild server output (every handler module and its
- * imports in the router's chunk, and a second copy in a chunk of its own).
  */
 const firstRequestFiles = {
   'entry.ts': `export {}\n`,
@@ -1096,10 +1074,7 @@ describe.each(startBundlers)(
     const openBuild2 = closeAfterAll()
     beforeAll(async () => {
       build = await openBuild2(() =>
-        buildStartShared({
-          bundler,
-          files: firstRequestFiles,
-        }),
+        buildStartShared({ bundler, files: firstRequestFiles }),
       )
     }, timeout)
 

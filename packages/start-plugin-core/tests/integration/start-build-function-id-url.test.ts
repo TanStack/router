@@ -8,8 +8,8 @@
  * rejects) fails the build with an error naming the defining file,
  * instead of a client that calls another function or none. An id with
  * other ASCII characters outside the unreserved set and `$` (`%`, `:`,
- * `'`, `+`, `@`, `|`, `[`…) builds and reaches its handler, as it did, with
- * a deprecation warning naming the file. An id of unreserved characters
+ * `'`, `+`, `@`, `|`, `[`…) builds and reaches its handler, with a
+ * deprecation warning naming the file. An id of unreserved characters
  * and `$` builds without one. An id embedding `filename` (which holds `/`)
  * fails; hashed, as the error suggests, it builds and reaches its handler.
  */

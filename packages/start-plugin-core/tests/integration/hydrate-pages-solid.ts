@@ -400,7 +400,6 @@ export function Page() {
     'let el: HTMLElement | undefined',
     '<b ref={el}>ok</b>',
   ),
-  // A context declared in the page module itself.
 }
 
 /**
@@ -503,14 +502,10 @@ export function solidPageSuite(bundler: StartBundler) {
       },
     )
 
-    // On main, the click threw "… is not a function" and the second statement
-    // never ran.
     test('a handler of statements without semicolons runs each of them', async () => {
       await expectChildrenHydrate('statements', ['statements'])
     })
 
-    // Source: Astra review of the splicing design (Solid capture receiver:
-    // the client-only fn's call rendered `props.cb()`).
     test('a captured function called in the children, directly and through client-only and isomorphic fns, gets no receiver', async () => {
       const page = await app.hydrate('receivers', {
         script: `const button = () => root.querySelector('button[data-label="receivers"]')
@@ -526,7 +521,6 @@ return button().textContent`,
       })
     })
 
-    // Source: Astra review of #8817, round 3, hydrate B1 (main builds it).
     test('a write in the server implementation of an isomorphic fn in the children', async () => {
       const page = await app.hydrate('isomorphicServerWrite', {
         script: isomorphicServerWriteScript,
@@ -544,8 +538,6 @@ return button().textContent`,
       })
     })
 
-    // On main, the children throw "tip is not defined" when the boundary
-    // hydrates, and stay the server's HTML.
     test.each([
       { where: 'module', fixture: 'directiveModule' },
       { where: 'component', fixture: 'directiveComponent' },
@@ -565,10 +557,6 @@ return button().textContent`,
 
   // Locals the children use only through a Solid directive or `ref`: the
   // placeholder passes those the client's children use, and only those.
-  // Source: Astra review of #8817, round 4, hydrate B1 (head rendered
-  // "paint is not defined" / "el is not defined" in the error boundary for
-  // the server-half directive and the refs of a `let` nothing else reads,
-  // and refused the nested server-half ref; main renders and builds them).
   describe('locals the children use only through a directive or a ref', () => {
     test.each([
       {
@@ -637,23 +625,13 @@ return button().textContent`,
   })
 
   describe('which elements are boundaries, and when code loads', () => {
-    // Control of the pin below: a named import's children load when the
-    // boundary hydrates.
-    test('a boundary loads its children when it hydrates', async () => {
-      const page = await app.hydrate('gated', { script: loadedOnInteraction })
-      expect(page.result).toEqual({ beforeClick: 0, loadedByClick: true })
-      expect(page.consoleErrors).toEqual([])
-    })
-
-    // Goal (SPEC J5.1, J7.2): a
-    // namespace member `<Start.Hydrate>` of `@tanstack/solid-start` is a
-    // boundary like a named import. On main it is left unsplit (it hydrates:
-    // "namespace-imported Start.Hydrate boundaries" above), so the click
-    // loads nothing.
-    test('a namespace-imported Start.Hydrate loads its children when it hydrates', async () => {
-      const page = await app.hydrate('namespaceGated', {
-        script: loadedOnInteraction,
-      })
+    // SPEC J5.1, J7.2: a namespace member `<Start.Hydrate>` of
+    // `@tanstack/solid-start` is a boundary like a named import.
+    test.each([
+      { name: 'a boundary', fixture: 'gated' },
+      { name: 'a namespace-imported Start.Hydrate', fixture: 'namespaceGated' },
+    ])('$name loads its children when it hydrates', async ({ fixture }) => {
+      const page = await app.hydrate(fixture, { script: loadedOnInteraction })
       expect(page.result).toEqual({ beforeClick: 0, loadedByClick: true })
       expect(page.consoleErrors).toEqual([])
     })
@@ -760,49 +738,38 @@ return button().textContent`,
     // The split children read the newest signals, context and callbacks
     // (never a frozen first read), before their boundary hydrates, after
     // their code loaded and after a reorder, in the boundary clicked. The
-    // same page with `split={false}` is the reference (SPEC J5.8, J5.4).
-    test('split children follow their parent through updates and a reorder, like unsplit ones', async () => {
-      const [split, reference] = await Promise.all([
-        app.hydrate('updates', { script: updatesScript }),
-        app.hydrate('updatesReference', { script: updatesScript }),
-      ])
-      expect(reference.result).toEqual(updatesExpected)
-      for (const page of [split, reference]) {
-        expect({
-          result: page.result,
-          consoleErrors: page.consoleErrors,
-        }).toEqual({ result: updatesExpected, consoleErrors: [] })
-      }
-      expect(split.requested).not.toEqual([])
-    })
+    // same page with `split={false}` is the reference (SPEC J5.8, J5.4); the
+    // props row reads the reactive `props` of the component holding the
+    // boundary (a Solid read of `props.count` must stay live).
+    test.each([
+      { name: 'their parent', fixture: 'updates' },
+      { name: 'the props of their component', fixture: 'updatesProps' },
+    ])(
+      'split children follow $name through updates and a reorder, like unsplit ones',
+      async ({ fixture }) => {
+        const [split, reference] = await Promise.all([
+          app.hydrate(fixture, { script: updatesScript }),
+          app.hydrate(`${fixture}Reference`, { script: updatesScript }),
+        ])
+        for (const page of [split, reference]) {
+          expect({
+            result: page.result,
+            consoleErrors: page.consoleErrors,
+          }).toEqual({ result: updatesExpected, consoleErrors: [] })
+        }
+        expect(split.requested).not.toEqual([])
+      },
+    )
 
-    // The same through the reactive `props` of the component holding the
-    // boundary (a Solid read of `props.count` must stay live, SPEC J5.8).
-    test('split children follow the props of their component through updates and a reorder, like unsplit ones', async () => {
-      const [split, reference] = await Promise.all([
-        app.hydrate('updatesProps', { script: updatesScript }),
-        app.hydrate('updatesPropsReference', { script: updatesScript }),
-      ])
-      for (const page of [split, reference]) {
-        expect({
-          result: page.result,
-          consoleErrors: page.consoleErrors,
-        }).toEqual({ result: updatesExpected, consoleErrors: [] })
-      }
-      expect(split.requested).not.toEqual([])
-    })
-
-    // On main, silently, the parent never sees the element (`input` stays
-    // `undefined`): focusing or reading it does nothing.
-    test('a ref in split children binds the let of their component', async () => {
-      const script = `const counter = () => root.querySelector('button[data-label="child"]')
+    const readLetRef = `const counter = () => root.querySelector('button[data-label="child"]')
 await clickUntil(counter, () => counter().textContent === 'child:1')
 root.querySelector('button[data-read]').click()
 await settled()
 return root.querySelector('output').textContent`
+    test('a ref in split children binds the let of their component', async () => {
       const [split, reference] = await Promise.all([
-        app.hydrate('letRef', { script }),
-        app.hydrate('letRefReference', { script }),
+        app.hydrate('letRef', { script: readLetRef }),
+        app.hydrate('letRefReference', { script: readLetRef }),
       ])
       expect(
         [split, reference].map((page) => ({
@@ -815,41 +782,27 @@ return root.querySelector('output').textContent`
       ])
     })
 
-    // Control of the row below: unsplit, the handler reads the element.
-    test('an unsplit handler reads an element a later ref outside the boundary binds', async () => {
-      const page = await app.hydrate('lateRefReference', {
-        script: readLateRef,
-      })
-      expect({
-        read: page.result,
-        consoleErrors: page.consoleErrors,
-      }).toEqual({ read: 'draft', consoleErrors: [] })
-    })
-
     // A Solid `ref={field}` outside the boundary assigns `field` too: the
     // split children read it through a getter, and see the element once it
-    // mounts after the boundary rendered (`main` passes the value of then:
-    // the handler read `undefined`). Source: Astra review of #8817, round 3,
-    // hydrate B2.
-    test('a split handler reads an element a later ref outside the boundary binds', async () => {
-      const page = await app.hydrate('lateRef', { script: readLateRef })
-      expect({
-        read: page.result,
-        consoleErrors: page.consoleErrors,
-      }).toEqual({ read: 'draft', consoleErrors: [] })
-    })
+    // mounts after the boundary rendered.
+    test.each([
+      { name: 'an unsplit', fixture: 'lateRefReference' },
+      { name: 'a split', fixture: 'lateRef' },
+    ])(
+      '$name handler reads an element a later ref outside the boundary binds',
+      async ({ fixture }) => {
+        const page = await app.hydrate(fixture, { script: readLateRef })
+        expect({
+          read: page.result,
+          consoleErrors: page.consoleErrors,
+        }).toEqual({ read: 'draft', consoleErrors: [] })
+      },
+    )
 
-    // On main, silently, the parent's `let` stays `undefined`.
     test.each(['letRefNonNull', 'letRefCast', 'letRefParens'])(
       'a wrapped ref in split children binds the let of their component (%s)',
       async (fixture) => {
-        const page = await app.hydrate(fixture, {
-          script: `const counter = () => root.querySelector('button[data-label="child"]')
-await clickUntil(counter, () => counter().textContent === 'child:1')
-root.querySelector('button[data-read]').click()
-await settled()
-return root.querySelector('output').textContent`,
-        })
+        const page = await app.hydrate(fixture, { script: readLetRef })
         expect({
           read: page.result,
           consoleErrors: page.consoleErrors,

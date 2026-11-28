@@ -231,26 +231,22 @@ describe.each(startBundlers)('%s build, served', (bundler) => {
     expect(clientRoutes.filter((id) => id.startsWith('/api'))).toEqual([])
   })
 
-  // Vite: same bug as start-build-route-option-keys.test.ts "a route with server
-  // handlers and these options is in the client route tree: a spread" (the
-  // route generator misses the spread component, so Start takes the route
-  // for server-only and prunes it; Rsbuild prunes nothing).
-  test('the client route tree keeps the page whose component is spread in', () => {
-    expect(clientRoutes).toContain('/spread')
-  })
-
-  // A `.lazy` file's options are client-visible props of the route
-  // (overall #1: the lazy component was not counted).
-  test('the client route tree keeps the route whose component is in its lazy file', () => {
-    expect(clientRoutes).toContain('/pair')
-  })
-
-  test('client-side navigation reaches the page in a lazy file of a route with server handlers', async () => {
-    const page = await openAppPage(served, '/')
-    await page.waitForText('MARK_HOME', { selector: '#app' })
-    await page.follow('pair')
-    expect(await settledOutlet(page, /\/pair$/)).toContain('MARK_PAIR_PAGE')
-    expect(page.loads()).toBe(1)
+  test.for([
+    // Vite: same bug as start-build-route-option-keys.test.ts "a route with
+    // server handlers and these options is in the client route tree: a
+    // spread" (the route generator misses the spread component, so Start
+    // takes the route for server-only and prunes it; Rsbuild prunes nothing).
+    {
+      name: 'the client route tree keeps the page whose component is spread in',
+      id: '/spread',
+    },
+    // A `.lazy` file's options are client-visible props of the route.
+    {
+      name: 'the client route tree keeps the route whose component is in its lazy file',
+      id: '/pair',
+    },
+  ])('$name', ({ id }) => {
+    expect(clientRoutes).toContain(id)
   })
 
   test('client-side navigation reaches the page under the server-only ancestor', async () => {
@@ -266,24 +262,33 @@ describe.each(startBundlers)('%s build, served', (bundler) => {
     })
   })
 
-  // Rsbuild: the server-only route is in the client route tree (pinned
-  // above), so the navigation finds a route without a page.
-  test('client-side navigation to a server-only route finds nothing', async () => {
+  test.for([
+    {
+      name: 'client-side navigation reaches the page in a lazy file of a route with server handlers',
+      link: 'pair',
+      url: /\/pair$/,
+      text: 'MARK_PAIR_PAGE',
+    },
+    // Rsbuild: the server-only route is in the client route tree (pinned
+    // above), so the navigation finds a route without a page.
+    {
+      name: 'client-side navigation to a server-only route finds nothing',
+      link: 'apiusers',
+      url: /\/api\/users$/,
+      text: 'MARK_NOT_FOUND',
+    },
+    // Vite: the spread route is pruned (pinned above).
+    {
+      name: 'client-side navigation reaches the page whose component is spread in',
+      link: 'spread',
+      url: /\/spread$/,
+      text: 'MARK_SPREAD_PAGE',
+    },
+  ])('$name', async ({ link, url, text }) => {
     const page = await openAppPage(served, '/')
     await page.waitForText('MARK_HOME', { selector: '#app' })
-    await page.follow('apiusers')
-    expect(await settledOutlet(page, /\/api\/users$/)).toContain(
-      'MARK_NOT_FOUND',
-    )
-    expect(page.loads()).toBe(1)
-  })
-
-  // Vite: the spread route is pruned (pinned above).
-  test('client-side navigation reaches the page whose component is spread in', async () => {
-    const page = await openAppPage(served, '/')
-    await page.waitForText('MARK_HOME', { selector: '#app' })
-    await page.follow('spread')
-    expect(await settledOutlet(page, /\/spread$/)).toContain('MARK_SPREAD_PAGE')
+    await page.follow(link)
+    expect(await settledOutlet(page, url)).toContain(text)
     expect(page.loads()).toBe(1)
   })
 })

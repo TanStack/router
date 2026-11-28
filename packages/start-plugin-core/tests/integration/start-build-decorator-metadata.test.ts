@@ -1,15 +1,11 @@
 /**
- * Decorator metadata (`emitDecoratorMetadata`: DI containers, ORMs,
- * validation DTOs) reads the type of a decorated member by value when the
- * class is defined: a class only that annotation names stays, and the client
- * records it instead of throwing a ReferenceError. What else the emitter's
- * metadata reads (`String` for `string`, a class in a union on SWC) no rule
- * models: in a module with decorators types keep what they name, as on main
- * (a type never keeps a value elsewhere; user decision, 2026-11-26), while
- * what only server code reads still leaves. Vite's Oxc reads the setting from
- * the tsconfig; Rsbuild's SWC from its decorator options. Sources: the
- * reviews of the type rule (Astra, Fable, Gemini) and its comparison with
- * main (`type-only-main-cases`).
+ * Decorator metadata (`emitDecoratorMetadata`) reads the type of a decorated
+ * member by value when the class is defined: a class only that annotation
+ * names stays, and the client records it instead of throwing a
+ * ReferenceError. In a module with decorators, types keep what they name
+ * (`String` for `string`, a class in a union on SWC); what only server code
+ * reads still leaves. Vite's Oxc reads the setting from the tsconfig,
+ * Rsbuild's SWC from its decorator options.
  */
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../build-harness'
@@ -38,8 +34,7 @@ const tail = `export const fn = createServerFn().handler(async () => 1)
 export const recorded = () => (Entity as any).recorded
 `
 
-// (an effect at its top level: the bundler keeps the module where an import
-// of it stays)
+// (a top-level effect: the module stays wherever an import of it stays)
 const server = `;(globalThis as any).setupRan = 'MARK_SETUP_SERVER'
 export const setup = () => 1
 `
@@ -61,8 +56,7 @@ export class Entity {
     recorded: 'Model',
   },
   {
-    // (Astra's review of 5d77f89358: `string` serializes to the `String`
-    // where the class is)
+    // (`string` serializes to the `String` in the class's scope)
     name: 'a constructor of the module only a type names stays in a module with decorators',
     body: `const String = class Actual {}
 export class Entity {
@@ -73,8 +67,7 @@ export const check = (x?: typeof String) => 1
     recorded: 'Actual',
   },
   {
-    // (case 1b of the comparison with main: server code is the one reader)
-    name: 'a constructor of the module only server code reads leaves, as on main',
+    name: 'a constructor of the module only server code reads leaves',
     body: `const String = class Actual {}
 export const serverOnly = createServerOnlyFn(() => String)
 export class Entity {
@@ -95,8 +88,7 @@ export class Entity {
     only,
   })),
   {
-    // (Fable's re-check of 463e6587a6: SWC emits metadata for an abstract
-    // member, Oxc drops it; a decorator there closes the gate too)
+    // (SWC emits metadata for an abstract member, Oxc drops it)
     name: 'a class only a decorated abstract member names stays',
     body: `class Two {}
 export abstract class Entity {
@@ -107,7 +99,6 @@ export abstract class Entity {
     only: 'rsbuild',
   },
   {
-    // (Fable's review of 5d77f89358: a self-registering class)
     name: 'a decorated class only types name stays, with its registration',
     body: `const registry: Array<string> = []
 const register = (name: string) => (_target: unknown) => {
@@ -159,8 +150,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
     },
   )
 
-  // (case 1 of the comparison with main, Astra's round 3: a shadowing
-  // binding only server code reads leaves with its call)
   test("a metadata global's name of the module only server code reads leaves with its call", async () => {
     const build = await buildStart({
       ...options(bundler),

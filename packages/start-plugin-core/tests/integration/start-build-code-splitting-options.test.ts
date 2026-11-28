@@ -1,8 +1,7 @@
 /**
  * `router.codeSplittingOptions` given to Start reaches the code splitter of
- * each build (split from start-build-options.test.ts to keep each file within
- * the per-file time limit): what loads, and when, in real builds through
- * Start's Vite and Rsbuild plugins (build-harness.ts).
+ * each build: what loads, and when, in real builds through Start's Vite and
+ * Rsbuild plugins (build-harness.ts).
  */
 import { describe, expect, test } from 'vitest'
 import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
@@ -23,8 +22,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
   // build (only replacing the options it owns: the route options it deletes
   // from client builds, and HMR). By default the loader stays with the
   // route.
-  // Source: review (router.codeSplittingOptions through Start was never
-  // exercised).
   test.each([
     {
       name: 'by default',
@@ -124,8 +121,7 @@ return {
   // `codeSplittingOptions.deleteNodes` erases its options from the route
   // modules of the server build. The client build erases Start's own
   // server-only options (`ssr`, `server`, `headers`) instead and keeps the
-  // user's (as main did on both bundlers; Start on Rsbuild ignored the
-  // option on the server).
+  // user's.
   test('router.codeSplittingOptions.deleteNodes: the server build erases the options, the client build erases ssr instead', async () => {
     const { client, ssr } = await buildStart({
       bundler,
@@ -158,11 +154,9 @@ return { staticData: route.options.staticData ?? null, ssr: route.options.ssr ??
   })
 
   // A loader that is a server fn, in a chunk of its own: each build
-  // compiles it, and the client's loader calls the server's. Written in
-  // place as the loader, Start rewrites it in the route module, so the
-  // loader stays there, warned at, and runs on the server. An object-form
-  // loader stays in the route module (a value main's chunk compile cannot
-  // take, R153) and runs on the server.
+  // compiles it, and the client's loader calls the server's. An object-form
+  // loader stays in the route module (a value the chunk compile does not
+  // take) and runs on the server.
   const routeModule = (declarations: string, loader: string) =>
     `import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
@@ -215,10 +209,6 @@ return requestsOf((options) => (typeof loader === 'function' ? loader : loader.h
       id: decodeURIComponent(url.slice(url.lastIndexOf('/') + 1)),
     }
   }
-  const runServerFnLoader = async (
-    build: Awaited<ReturnType<typeof buildSplitLoader>>,
-  ) => (await callServerFnLoader(build)).result
-  // (the fixes the warning and the error below give)
   test.each([
     { name: 'a loader calling it', loader: '(ctx) => loaderFn(ctx)' },
     { name: 'a loader', loader: 'loaderFn' },
@@ -240,8 +230,7 @@ return requestsOf((options) => (typeof loader === 'function' ? loader : loader.h
   )
   // The client splits it (its call of the server fn, by id, loads on
   // demand); only the server's module keeps it, where Start hoists the
-  // handler: nothing to tell the user (Fable's review of the
-  // implementation, 8).
+  // handler: nothing to tell the user.
   test('router.codeSplittingOptions: a loader that is a server fn written in place is split on the client, runs on the server, and nothing is reported', async () => {
     const built = await buildSplitLoader(
       routeModule('', `createServerFn().handler(async () => 'MARK_LOADER_FN')`),
@@ -268,7 +257,7 @@ return requestsOf((options) => (typeof loader === 'function' ? loader : loader.h
     "router.codeSplittingOptions: an object-form loader's handler that is a server fn $name stays in the route module and runs on the server",
     async ({ declarations = '', loader }) => {
       const built = await buildSplitLoader(routeModule(declarations, loader))
-      expect(await runServerFnLoader(built)).toBe('MARK_LOADER_FN')
+      expect((await callServerFnLoader(built)).result).toBe('MARK_LOADER_FN')
     },
   )
 

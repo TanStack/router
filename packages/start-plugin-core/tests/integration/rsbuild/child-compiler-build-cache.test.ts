@@ -6,12 +6,6 @@
  * cache. The child compiler builds its own copy: the client's restored
  * module is still checked, and the hydrated page is the one a build without
  * the cache gives.
- * Source: Astra round 4 (Rsbuild host, B1 and B2): the worker's build of the
- * route tree made the client keep its restored tree, which lacked a route
- * that had become a page ("Not Found" after a client-side navigation); the
- * worker's compile of `fns.ts` made the client keep its restored module,
- * compiled when `base` was no server fn builder (`RESULT=undefined`). Main
- * serves both pages.
  */
 import { expect, test } from 'vitest'
 import { documentRootFile } from '../../request-probe'

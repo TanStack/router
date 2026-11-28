@@ -1,41 +1,15 @@
 /**
- * The public Start host of the fast tier: a Start app
- * on disk, served by a real Vite dev server running the plugins a user
- * configures, `tanstackStart()` of the built `@tanstack/<framework>-start`
- * package (its `plugin/vite` export, `start-plugins.ts`) and the framework's own Vite plugin
- * (`@vitejs/plugin-react`, `vite-plugin-solid`, `@vitejs/plugin-vue` and
- * `@vitejs/plugin-vue-jsx`), through the public plugin
- * host of `@tanstack/compiler-test-utils/plugin-host`. Nothing of the
- * compiler is named: no class, module id, query, virtual module, report or
- * emitted helper. Everything a test reads is what the app gives a user:
+ * The public Start host of the fast tier: a Start app served by a real Vite
+ * dev server with `tanstackStart()` of the built framework package and the
+ * framework's own Vite plugin. Tests read only what the app gives a user:
+ * client code in a real Chromium page (`client`), server code in the SSR
+ * runner and inside a real request (`ssr`, `inRequest`), served code
+ * (`served`), what a client import loads (`loads`) and diagnostics.
  *
- * - client code runs in a real Chromium page of the dev server (`client`):
- *   the page imports the case module as a browser imports any module of the
- *   app, and calling a server fn there sends Start's real request to the
- *   dev server, whose real server entry and resolver run the handler;
- * - server code: the case module evaluated by the SSR environment's own
- *   module runner (`ssr`), and server fns called the way server code calls
- *   them, inside a real request of the app (`inRequest`: a server route of
- *   the app runs the callback, so Start's request context is the real one);
- * - served code (`served`): what an environment serves for a case file, for
- *   checks of shipped text (a server-only marker string, a directive);
- * - loads (`loads`): the case files and packages a client import reaches, as
- *   the browser requested them and as Vite's own client module graph
- *   resolved them (static and dynamic imports);
- * - diagnostics: the dev server's merged channel (console, process streams,
- *   Vite's logger), and the error a failed transform throws.
- *
- * One host serves many cases. A case is a directory `src/cases/c<n>` of the
- * app with its own files (`module.tsx` and its relative imports): new URLs
- * for every case, so module instances never carry over from one case to
- * another. The watcher ignores the case directories (they are written once,
- * before anything requests them), so writing a case never reloads the page.
- * Cases that need dev edits write their files with `edit`, which goes
- * through the watcher and the dev server's bounded settle.
- *
- * A test file starts its host in `beforeAll` (`createStartHost`, closed
- * by the hook's returned function), and each test writes its cases
- * (`host.case(files)`); a test that edits the app has a host of its own.
+ * One host serves many cases; a case is a directory `src/cases/c<n>` with
+ * new URLs, so module instances never carry over. The watcher ignores case
+ * directories, so writing a case never reloads the page; `edit` goes through
+ * the watcher.
  */
 import { realpathSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -82,42 +56,23 @@ export interface StartHostOptions {
   framework?: StartFramework
   /** Options of `tanstackStart(options)`. */
   start?: StartPluginOptions
-  /**
-   * The app's other Vite plugins, after Start's and the framework's (e.g. a
-   * user plugin serving virtual modules).
-   */
+  /** The app's other Vite plugins, after Start's and the framework's. */
   plugins?: Array<PluginOption>
   /** Vite configuration merged over the host's (a `vite.config` of the app). */
   config?: InlineConfig
   /** Other app files by path relative to the app root. */
   files?: Record<string, string>
-  /**
-   * `false`: no dev server (a host for `build()` only). Default `true`.
-   */
+  /** `false`: no dev server (a host for `build()` only). */
   serve?: boolean
-  /**
-   * Other built workspace packages linked into the app's `node_modules`, as
-   * an installed app has them (e.g. `@tanstack/start-client-core`, which a
-   * third-party library of the app imports).
-   */
+  /** Other built workspace packages linked into the app's `node_modules`. */
   links?: Array<string>
-  /**
-   * Options of the React app's `@vitejs/plugin-react` (`react(options)`),
-   * e.g. `{ jsxRuntime: 'classic' }`.
-   */
+  /** `@vitejs/plugin-react` options. */
   react?: Parameters<typeof react>[0]
-  /**
-   * Lists Start's plugin after the framework's own and the app's other
-   * plugins, as an app whose `vite.config.ts` lists `tanstackStart()` last.
-   * Default: first.
-   */
+  /** Lists Start's plugin after the framework's and the app's others (default: first). */
   startLast?: boolean
   /**
-   * React only: an RSC app, as `@tanstack/react-start-rsc`'s guide
-   * configures it: Start's `rsc: { enabled: true }` and Vite's RSC plugin
-   * (`@vitejs/plugin-rsc`) after Start's, whose `rsc` environment renders
-   * server components and is Start's server-fn provider
-   * (`StartCase.rsc`, `served(file, 'rsc')`).
+   * React only: an RSC app as `@tanstack/react-start-rsc`'s guide configures
+   * it; its `rsc` environment is the server-fn provider (`StartCase.rsc`).
    */
   rsc?: boolean
 }
@@ -130,7 +85,6 @@ const routerPackages: Record<StartFramework, string> = {
   vue: '@tanstack/vue-router',
 }
 
-/** The framework's own Vite plugin, as a user configures it. */
 function frameworkPlugins(
   framework: StartFramework,
   options: StartHostOptions = {},
@@ -141,47 +95,31 @@ function frameworkPlugins(
   if (framework === 'solid') {
     return [solid({ ssr: true })]
   }
-  // Single-file components (`.vue`) and Vue's JSX, as a Vue Start app
-  // configures them. Babel's TypeScript transform of `.tsx` files keeps
-  // value imports nothing reads, as the app's `verbatimModuleSyntax` does
-  // for Vite's (`appTsconfig`), through the plugin's documented option.
+  // Keeps value imports nothing reads in `.tsx`, as `verbatimModuleSyntax`
+  // does for Vite's transform (`appTsconfig`).
   return [vue(), vueJsx({ tsPluginOptions: { onlyRemoveTypeImports: true } })]
 }
 
-/**
- * The app's output directory, absolute (`<root>/dist`, the default
- * layout): Start's preview server imports the server build from the
- * configured output directory, which it resolves against the process's
- * working directory, not the app root (the test process runs elsewhere).
- */
+/** An absolute output directory: Start's preview server resolves it against the working directory. */
 function absoluteOutDir(
   root: string,
   name: () => string = () => 'dist',
 ): Plugin {
   return {
     name: 'start-host:out-dir',
-    // Before Start's plugin (listed first, both `pre`), which derives its
-    // environments' output directories from it
+    // before Start's plugin, which derives its environments' outDirs from it
     enforce: 'pre',
     config: () => ({ build: { outDir: path.join(root, name()) } }),
   }
 }
 
 /**
- * The app's `tsconfig.json` (a test may give its own in `files`). It sets
- * `verbatimModuleSyntax`, a common project setting that Vite's TypeScript
- * transform honours: an import the compiler leaves in a module then stays
- * and loads, so a leak is observable; without it the TypeScript transform,
- * which runs after the compiler, would erase an import nothing reads and
- * hide what the compiler kept. Without a file of its
- * own the app would inherit this package's tsconfig.
+ * The app's `tsconfig.json`. `verbatimModuleSyntax` keeps an import the
+ * compiler leaves in a module, so a leak loads and is observable.
  *
- * The host also turns Start's import protection off unless the test
- * configures `importProtection` (a documented option): in dev it replaces a
- * denied `*.server.*` import the compiler left in the client with a mock,
- * so the page never requests the real module and a Start compiler leak
- * (J4.12) would pass unseen. Import protection is a compiler of its own
- * (J6), tested with it on in `importProtection/` and its integration suites.
+ * The host also turns import protection off unless the test configures it:
+ * its dev mock would hide a compiler leak (J4.12). It is tested on its own
+ * (J6).
  */
 const appTsconfig = (framework: StartFramework) =>
   `${JSON.stringify(
@@ -190,8 +128,6 @@ const appTsconfig = (framework: StartFramework) =>
         target: 'ES2022',
         module: 'ESNext',
         moduleResolution: 'Bundler',
-        // A Vue app's JSX is `@vitejs/plugin-vue-jsx`'s (the tsconfig of a
-        // Vue Start app)
         ...(framework === 'vue'
           ? { jsx: 'preserve', jsxImportSource: 'vue' }
           : { jsx: 'react-jsx' }),
@@ -209,10 +145,7 @@ const pageRunTimeout = 10_000
 /** Where a case lives: `src/cases/c<n>`. */
 export const casesDir = 'src/cases'
 
-/**
- * What the probe route (`request-probe.ts`) gives a callback of a
- * production build host.
- */
+/** What the probe route gives a callback of a production build host. */
 interface ProbeContext {
   /** A case module of the server build, by `c<n>/<file>`. */
   load: (file: string) => Promise<Record<string, any>>
@@ -222,12 +155,8 @@ interface ProbeContext {
 const pageRoutePath = '/harness-page'
 
 /**
- * The globals of development-only support a production page must never
- * touch (SPEC G7): React Refresh's registration hooks (what
- * `@vitejs/plugin-react`'s dev transform emits and Start's dev preamble
- * defines) and the router plugin's React Refresh bookkeeping. Not
- * `__TSR_ROUTER__`: the router's own runtime sets and reads it in
- * production.
+ * Development-only globals a production page must never touch (SPEC G7). Not
+ * `__TSR_ROUTER__`: the router's runtime uses it in production.
  */
 const devSupportGlobals = [
   '$RefreshReg$',
@@ -236,34 +165,22 @@ const devSupportGlobals = [
   '__vite_plugin_react_preamble_installed__',
 ]
 
-/**
- * Init script of the production page: every read, write, probe (`in`,
- * `hasOwnProperty`, ...) or definition of a `devSupportGlobals` name, from
- * the page's first statement on, is recorded with its stack
- * (`window.__harnessDevSupportTouches`; `globalTrapSource`).
- */
+/** Init script of the production page: records every touch of a `devSupportGlobals` name with its stack. */
 const devSupportTrap = `Object.defineProperty(window, '__harnessDevSupportTouches', {
   get: ${globalTrapSource({ names: JSON.stringify(devSupportGlobals), stacks: true })},
 })`
 
 /** The case modules a production build includes (`import.meta.glob`). */
 const caseGlob = `../cases/*/*.{ts,tsx,js,jsx}`
-/**
- * The case modules each environment's glob takes: not the ones import
- * protection denies there (`*.server.*` on the client, `*.client.*` on the
- * server), which only the cases' own modules import.
- */
+/** Each environment's glob leaves out what import protection denies there. */
 const clientCaseGlob = `['${caseGlob}', '!../cases/*/*.server.*']`
 const serverCaseGlob = `['${caseGlob}', '!../cases/*/*.client.*']`
 
 /**
- * The app files of a host: the router, its root route and the probe server
- * route, which runs a callback of the test (by token) inside a real Start
- * request. A host for production builds (`serve: false`, React or Solid) also gets
- * a document shell and a page route, which give the page every case module
- * through a lazy `import.meta.glob` (each one a chunk of the build, loaded
- * on demand like any lazy import), and its probe route gives the callback
- * the case modules of the server build the same way.
+ * The app files of a host: router, root route and probe route. A production
+ * host (`serve: false`) also gets a document shell and a page route giving
+ * the page every case module through a lazy `import.meta.glob`; its probe
+ * route gives callbacks the server build's case modules the same way.
  */
 function appFiles(
   framework: StartFramework,
@@ -281,9 +198,7 @@ function appFiles(
         }),
   }
   if (!serve && framework === 'vue') {
-    // A Vue host for production builds (`build()`, and `preview()` to open
-    // the app's own pages: its production page runs no cases): the client
-    // build takes every case module through a page route
+    // its production page runs no cases: the route only takes them into the build
     files['src/routes/harness-page.ts'] =
       `import { createFileRoute } from '${router}'
 const cases = import.meta.glob(${clientCaseGlob})
@@ -332,13 +247,10 @@ export const Route = createFileRoute('${pageRoutePath}')({
 }
 
 /**
- * The dependencies the dev server pre-bundles up front (`optimizeDeps`
- * `include`, with discovery off, as router-plugin's `route-app.ts` does):
- * the framework runtime and the router. With nothing left to discover,
- * Vite's optimizer never reruns and reloads the page while a case runs.
- * Start's own packages are not pre-bundled: the app serves them through
- * Start's plugin, which gives each environment its own entries (a
- * pre-bundle would take their server code into the client).
+ * The dependencies pre-bundled up front with discovery off, so Vite's
+ * optimizer never reruns and reloads the page while a case runs. Start's own
+ * packages are not pre-bundled (it would take their server code into the
+ * client).
  */
 function prebundledModules(framework: StartFramework): Array<string> {
   const router = routerPackages[framework]
@@ -358,11 +270,7 @@ function prebundledModules(framework: StartFramework): Array<string> {
   return ['vue', 'vue/jsx-runtime', 'vue/jsx-dev-runtime', router]
 }
 
-/**
- * The framework packages an app depends on itself, besides Start and the
- * router: Vue (its JSX runtime and renderers, which the app's own modules
- * import), linked as installed, the copy Start's Vue packages use.
- */
+/** Vue, which the app's own modules import: the copy Start's Vue packages use. */
 function frameworkLinks(framework: StartFramework): Record<string, string> {
   if (framework !== 'vue') {
     return {}
@@ -375,14 +283,8 @@ function frameworkLinks(framework: StartFramework): Record<string, string> {
 }
 
 /**
- * Helpers every client script of a case has in scope:
- * - `settle(run)`: `{ value }` (what `run` returns or resolves to; `run`
- *   itself when it is no function), or `{ thrown: { name, message } }`
- *   (what it throws or rejects with), JSON for the test (`fromPage` turns
- *   `thrown` back into a `Thrown`);
- * - `serverFnUrls(namespace)`: the distinct `url`s of the server fns (the
- *   functions with a string `url`, Start's public fetcher property) among
- *   the values of an object, e.g. a module namespace.
+ * Helpers every client script of a case has in scope: `settle(run)` (`{ value }`
+ * or `{ thrown }`, read by `fromPage`) and `serverFnUrls(namespace)`.
  */
 export const pagePrelude = `const settle = async (run) => {
   if (typeof run !== 'function') {
@@ -404,10 +306,7 @@ export interface ClientRun<T = unknown> {
   errors: Array<string>
   /** The page's console messages during the run, as `type: text`. */
   console: Array<string>
-  /**
-   * What the page requested during the run, as app paths (`/src/...`,
-   * query stripped) or the requested URL for anything else.
-   */
+  /** What the page requested during the run, as app paths (query stripped) or URLs. */
   requests: Array<string>
 }
 
@@ -418,37 +317,21 @@ export interface StartCase {
   url: (file?: string) => string
   /** Absolute path of a case file. */
   file: (file?: string) => string
-  /**
-   * The code an environment (default `client`) serves for a case file
-   * (default `module.tsx`). A failed transform rejects with its error.
-   */
+  /** The code an environment (default `client`) serves for a case file; a failed transform rejects. */
   served: (
     file?: string,
     environment?: 'client' | 'ssr' | 'rsc',
   ) => Promise<string>
-  /**
-   * The case file (default `module.tsx`) evaluated by the SSR environment's
-   * module runner: its namespace, in this process. Calling a server fn needs
-   * a request: `inRequest`.
-   */
+  /** The case file's namespace from the SSR module runner; calling a server fn needs `inRequest`. */
   ssr: (file?: string) => Promise<Record<string, any>>
-  /**
-   * An RSC host (`rsc: true`): the case file (default `module.tsx`)
-   * evaluated by the `rsc` environment's module runner, in this process.
-   */
+  /** An RSC host: the case file's namespace from the `rsc` module runner. */
   rsc: (file?: string) => Promise<Record<string, any>>
-  /**
-   * Runs `run` inside a real request of the app (a server route of the app
-   * calls it, so Start's request context is the one of that request), and
-   * gives what it returns or throws.
-   */
+  /** Runs `run` inside a real request of the app, giving what it returns or throws. */
   inRequest: <T>(run: () => T | Promise<T>) => Promise<T>
   /**
-   * Imports the case file (default `module.tsx`) in the host's Chromium
-   * page and runs `script`, the body of an async function with the module's
-   * namespace as `module` and `load(file)` (imports another case file) in
-   * scope; its JSON value is `result`. A failed import or a throw of the
-   * script rejects.
+   * Imports the case file in the host's page and runs `script`, an async
+   * function body with `module` and `load(file)` in scope; its JSON value is
+   * `result`. A failed import or a throw rejects.
    */
   client: <T = unknown>(
     script: string,
@@ -459,37 +342,17 @@ export interface StartCase {
     },
   ) => Promise<ClientRun<T>>
   /**
-   * What importing the case file (default `module.tsx`) in the page loads:
-   * case files as `./name` (with and without their extension), packages by
-   * name, and other modules by URL; a module whose top-level code throws
-   * still counts (`loads` resolves). Static imports are what the browser
-   * requested and what Vite's client module graph holds for the module;
-   * dynamic imports, which nothing calls here, count by the module graph
-   * (they load when the code runs). A module that does not parse, fails to
-   * compile or does not link fails.
+   * What importing the case file in the page loads: case files as `./name`
+   * (with and without extension), packages by name, other modules by URL;
+   * static imports as requested and in Vite's client graph, dynamic ones by
+   * the graph. A module that does not parse, compile or link fails.
    */
   loads: (file?: string) => Promise<Array<string>>
-  /**
-   * What a page run of the case (`client`, which imported `file`, default
-   * `module.tsx`) loaded, read as `loads` reads its own import: what the
-   * page requested during the run, and what Vite's client module graph
-   * holds for the module. A page check that runs the module's code once
-   * reads its loads here instead of importing it again (`loads`); what the
-   * run's own code requested counts too.
-   */
+  /** What a page run of the case loaded, read as `loads` reads its own import. */
   loadsOf: (run: ClientRun, file?: string) => Array<string>
-  /**
-   * The case files that the SSR environment's module graph reaches from a
-   * case file (default `module.tsx`) once evaluated (`./name`, with and
-   * without their extension, packages by name), static and dynamic. A
-   * module the SSR environment fails to compile rejects.
-   */
+  /** What the SSR module graph reaches from an evaluated case file, named as `loads` names them. */
   serverLoads: (file?: string) => Promise<Array<string>>
-  /**
-   * Everything the app's server reported so far, on every channel (the dev
-   * server's merged channel; on a production build, what the build
-   * reported). Mark a point with `.length`.
-   */
+  /** Everything the app's server (or production build) reported so far; mark a point with `.length`. */
   diagnostics: () => Array<ChannelDiagnostic>
 }
 
@@ -503,17 +366,9 @@ export interface StartHost {
   diagnostics: Array<ChannelDiagnostic>
   /** Writes a new case (files by path relative to the case directory). */
   case: (files: Record<string, string>) => Promise<StartCase>
-  /**
-   * Writes app files (relative to the app root) through the watcher and
-   * waits for the dev server's bounded settle (dev edits).
-   */
+  /** Writes app files through the watcher and waits for the dev server to settle. */
   edit: (files: Record<string, string | null>) => Promise<void>
-  /**
-   * Evaluates page code (an expression, e.g. an async function called at
-   * once) on a page of the host, as `StartCase.client` runs a case's: on a
-   * page the run holds alone, again on a fresh document if the page
-   * reloaded meanwhile. `fresh`: on a new page.
-   */
+  /** Evaluates a page expression on the host's page as `StartCase.client` does. `fresh`: on a new page. */
   run: <T = unknown>(
     source: string,
     options?: { fresh?: boolean },
@@ -521,32 +376,18 @@ export interface StartHost {
   /** `vite build` of the app (`PluginHost.build`). */
   build: PluginHost['build']
   /**
-   * Production mode of a host created with `serve: false`: builds
-   * the app as `vite build` does, with every case written so far, and serves
-   * the build as `vite preview` does (Start's own preview server: the built
-   * server entry handles requests). From then on the cases run against the
-   * build: `client` in a page of the production app (the case module is a
-   * lazy chunk of the client build, loaded on demand), `ssr` and
-   * `inRequest` in the server build, inside its real requests. `served`,
-   * `loads` and `serverLoads` are dev-server checks and throw. Write every
-   * case first: the build includes the cases that exist when it runs. A Vue
-   * host's page runs no cases: open the app's own pages at `url`.
+   * Production mode of a `serve: false` host: builds the app with every case
+   * written so far and serves it as `vite preview` does. Cases then run
+   * against the build (`served`, `loads`, `serverLoads` throw). A Vue host's
+   * page runs no cases: open the app's own pages at `url`.
    */
   preview: (options?: {
-    /**
-     * Build and serve again (the same app root), e.g. after rewriting case
-     * files: the previous preview server and page are closed first.
-     */
+    /** Build and serve again (closing the previous preview server and page). */
     rebuild?: boolean
   }) => Promise<StartPreview>
   /** The host's page (`StartCase.client` runs on it). */
   page: () => Promise<BrowserPage>
-  /**
-   * Production mode (`preview()`): every read or write of a development-only
-   * global (React Refresh's `$RefreshReg$`/`$RefreshSig$`, the router
-   * plugin's `__TSR_REACT_REFRESH__`, the dev preamble's flag) the
-   * production page made since it opened, with the stack that made it.
-   */
+  /** Production mode: every touch of a development-only global the page made, with its stack. */
   devSupportTouches: () => Promise<Array<string>>
   close: () => Promise<void>
 }
@@ -591,9 +432,7 @@ function bareSpecifierPackage(id: string): string | undefined {
   return undefined
 }
 
-/**
- * Starts a Start app on a dev server (see the module comment) and its page.
- */
+/** Starts a Start app on a dev server and its page. */
 export async function createStartHost(
   options: StartHostOptions = {},
 ): Promise<StartHost> {
@@ -603,17 +442,14 @@ export async function createStartHost(
   }
   const startFactory = await startPluginFactory(framework)
   const rscFactory = options.rsc ? await rscPluginFactory() : undefined
-  // Import protection off unless the test configures it (see `appTsconfig`)
   const startOptions = {
     importProtection: { enabled: false },
     ...options.start,
     ...(options.rsc ? { rsc: { enabled: true } } : {}),
   }
   const userPlugins = options.plugins ?? []
-  /** The plugins of the app's `vite.config.ts`: Start's, the framework's, the app's own. */
   const appPlugins = (): Array<PluginOption> => {
     const others = [...frameworkPlugins(framework, options), ...userPlugins]
-    // (Vite's RSC plugin right after Start's, as the guide lists them)
     const start = [
       startFactory(startOptions),
       ...(rscFactory ? [rscFactory()] : []),
@@ -621,10 +457,7 @@ export async function createStartHost(
     return options.startLast ? [...others, ...start] : [...start, ...others]
   }
   const serve = options.serve ?? true
-  /**
-   * The output directory of the next build: a rebuild writes elsewhere, as
-   * the process keeps the server build it imported from the previous one.
-   */
+  // a rebuild writes elsewhere: the process keeps the server build it imported
   let outDirName = 'dist'
   let builds = 0
   const host = await createPluginHost({
@@ -650,7 +483,6 @@ export async function createStartHost(
         ...options.config?.server,
         watch: {
           ...options.config?.server?.watch,
-          // Cases are written once, before anything requests them
           ignored: [`**/${casesDir}/**`],
         },
       },
@@ -678,16 +510,12 @@ export async function createStartHost(
   })
   const root = host.root
 
-  /** A page of the host and what it requested so far. */
   interface HostPage {
     opened: BrowserPage
     requests: Array<string>
     /**
-     * The page's requests that failed in transport (`url: net error`), not
-     * the ones a navigation or the page aborted: Chromium keeps a failed
-     * module fetch in the document's module map, so every later import of
-     * that module (any case that reaches it) fails on this page without a
-     * request (`ERR_NO_BUFFER_SPACE` on a Windows runner).
+     * Requests that failed in transport (not aborted): Chromium keeps a failed
+     * module fetch in the module map, so later imports fail without a request.
      */
     failed: Array<string>
   }
@@ -707,10 +535,7 @@ export async function createStartHost(
     return host.dev.url!
   }
   const origin = () => new URL(baseUrl()).origin
-  /**
-   * Opens a page of the host: the production page of the preview server
-   * (once it hydrated), or the plugin host's page of the dev server.
-   */
+  /** Opens the preview server's production page (once hydrated) or the dev server's page. */
   const openHostPage = async (): Promise<HostPage> => {
     const requests: Array<string> = []
     const failed: Array<string> = []
@@ -735,7 +560,6 @@ export async function createStartHost(
       previewState ? { initScript: devSupportTrap } : {},
     )
     track(opened)
-    // (a page that fails to load closes: the next use opens a new one)
     try {
       if (!previewState) {
         await opened.page.goto(
@@ -783,11 +607,7 @@ export async function createStartHost(
 
   /** Whether a run holds the page (runs of a host do not overlap). */
   let running = false
-  /**
-   * Runs page code on the host's page, again on a fresh document if the
-   * page reloaded. `fresh`: on a new page (a new document, no module
-   * instance kept). A run while another runs throws.
-   */
+  /** Runs page code on the host's page (again on a fresh document if it reloaded); runs never overlap. */
   const runInHostPage = async <T>(
     source: string,
     runOptions: { fresh?: boolean } = {},
@@ -809,92 +629,76 @@ export async function createStartHost(
     runOptions: { fresh?: boolean },
   ): Promise<ClientRun<T>> => {
     if (runOptions.fresh) {
-      // A new page, not a reload of this one: after an edit, the dev
-      // server may have sent this page a full reload, which Vite's HMR
-      // client applies a moment later (debounced). A reload of ours
-      // racing it was aborted, detached, or left a document whose import
-      // never settled (Alpine under load)
+      // A new page, not a reload: one racing the dev server's debounced
+      // full reload could abort or never settle
       await closePage()
     }
     let held = await page()
     /** Whether the run's page was closed (a script that never settled). */
     const run = { dropped: false }
-    {
-      let lastError: unknown
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const { opened, requests } = held
-        const loads = opened.loads()
-        const firstRequest = requests.length
-        const firstError = opened.errors.length
-        const firstConsole = opened.console.length
-        try {
-          let timer: ReturnType<typeof setTimeout> | undefined
-          const result = (await Promise.race([
-            opened.page.evaluate(source),
-            new Promise((_, reject) => {
-              timer = setTimeout(() => {
-                // A script that never settles keeps the page busy: the next
-                // run gets a new page
-                run.dropped = true
-                void closePage()
-                reject(
-                  new Error(
-                    `the page run did not settle within ${pageRunTimeout} ms (the page is replaced)`,
-                  ),
-                )
-              }, pageRunTimeout)
-            }),
-          ]).finally(() => clearTimeout(timer))) as T
-          return {
-            result,
-            errors: opened.errors.slice(firstError),
-            console: opened.console.slice(firstConsole),
-            requests: requests
-              .slice(firstRequest)
-              .map((url) => appPath(url, origin())),
-          }
-        } catch (error) {
-          lastError = error
-          // A request of this page failed in transport: its document keeps
-          // the failed module fetch (see `HostPage.failed`), so the run
-          // goes again on a new page
-          if (!run.dropped && held.failed.length > 0 && attempt < 2) {
-            await closePage()
-            held = await page()
-            continue
-          }
-          // A navigation destroys the run's context before the new document
-          // fires its load event
-          const navigated =
-            opened.loads() !== loads ||
-            /Execution context was destroyed/.test((error as Error).message)
-          if (run.dropped || !navigated || previewState) {
-            const errors = opened.errors.slice(firstError)
-            throw new Error(
-              [
-                `the page run failed: ${(error as Error).message}`,
-                `errors:\n${errors.join('\n') || '(none)'}`,
-                `console:\n${opened.console.slice(firstConsole).join('\n') || '(none)'}`,
-                `failed requests:\n${held.failed.join('\n') || '(none)'}`,
-              ].join('\n'),
-              { cause: error },
-            )
-          }
-          // A reload (Vite pre-bundled a dependency the run discovered, or
-          // the dev server reloaded its pages): the document is new, so run
-          // again
-          await opened.page.waitForLoadState()
-          await host.dev.idle()
+    let lastError: unknown
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { opened, requests } = held
+      const loads = opened.loads()
+      const firstRequest = requests.length
+      const firstError = opened.errors.length
+      const firstConsole = opened.console.length
+      try {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const result = (await Promise.race([
+          opened.page.evaluate(source),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => {
+              run.dropped = true
+              void closePage()
+              reject(
+                new Error(
+                  `the page run did not settle within ${pageRunTimeout} ms (the page is replaced)`,
+                ),
+              )
+            }, pageRunTimeout)
+          }),
+        ]).finally(() => clearTimeout(timer))) as T
+        return {
+          result,
+          errors: opened.errors.slice(firstError),
+          console: opened.console.slice(firstConsole),
+          requests: requests
+            .slice(firstRequest)
+            .map((url) => appPath(url, origin())),
         }
+      } catch (error) {
+        lastError = error
+        // a failed module fetch stays in the document (`HostPage.failed`)
+        if (!run.dropped && held.failed.length > 0 && attempt < 2) {
+          await closePage()
+          held = await page()
+          continue
+        }
+        const navigated =
+          opened.loads() !== loads ||
+          /Execution context was destroyed/.test((error as Error).message)
+        if (run.dropped || !navigated || previewState) {
+          const errors = opened.errors.slice(firstError)
+          throw new Error(
+            [
+              `the page run failed: ${(error as Error).message}`,
+              `errors:\n${errors.join('\n') || '(none)'}`,
+              `console:\n${opened.console.slice(firstConsole).join('\n') || '(none)'}`,
+              `failed requests:\n${held.failed.join('\n') || '(none)'}`,
+            ].join('\n'),
+            { cause: error },
+          )
+        }
+        // the page reloaded: run again on the new document
+        await opened.page.waitForLoadState()
+        await host.dev.idle()
       }
-      throw lastError
     }
+    throw lastError
   }
 
-  /**
-   * Runs `run` inside a real request of the app (the probe route,
-   * `request-probe.ts`), sent over HTTP to the dev or preview server.
-   */
+  /** Runs `run` inside a real probe request to the dev or preview server. */
   const inAppRequest = <T>(
     run: (context?: ProbeContext) => T | Promise<T>,
   ): Promise<T> => inProbeRequest((url) => fetch(new URL(url, baseUrl())), run)
@@ -931,7 +735,7 @@ export async function createStartHost(
     const graphLoads = (environment: 'client' | 'ssr', file: string) => {
       const devEnvironment = host.dev.vite.environments[environment]
       const graph = devEnvironment.moduleGraph
-      /** Packages by the file Vite's dependency optimizer bundled them to. */
+      /** Packages by their optimized file. */
       const optimized = new Map<string, string>()
       const metadata = devEnvironment.depsOptimizer?.metadata
       for (const deps of [metadata?.optimized, metadata?.discovered]) {
@@ -939,7 +743,6 @@ export async function createStartHost(
           optimized.set(path.resolve(info.file), name)
         }
       }
-      // Vite's module files are forward-slash paths (Windows too)
       const appRoot = normalizePath(root)
       const start = graph.getModulesByFile(normalizePath(caseFile(file)))
       const seen = new Set<unknown>()
@@ -1022,8 +825,7 @@ try {
   await import(${JSON.stringify(url(file))})
   return {}
 } catch (error) {
-  // A module that did not compile, parse or link never ran: no outcome.
-  // A throw of a module's own code is one of its loads.
+  // a throw of the module's own code still counts as loaded
   const fatal = error instanceof SyntaxError || /Failed to fetch dynamically imported module|error loading dynamically imported module/.test(String(error && error.message))
   return { error: String(error && (error.stack || error.message)), fatal }
 }
@@ -1055,9 +857,7 @@ try {
         previewState ? previewState.build.diagnostics : host.diagnostics,
       serverLoads: async (file = 'module.tsx') => {
         devOnly('serverLoads()')
-        // A module the SSR environment cannot compile has no outcome (its
-        // graph would be empty): that fails, as in `loads()`. A throw of the
-        // module's own code still counts.
+        // a module that does not compile fails; a throw of its code counts
         await host.transform(url(file), 'ssr')
         await host.importServer(url(file), 'ssr').catch(() => {})
         const names = graphLoads('ssr', file)
@@ -1080,9 +880,7 @@ try {
     run: (source, runOptions) => runInHostPage(source, runOptions),
     edit: async (files) => {
       if (cases > 0) {
-        // The dev server's settle owes an event to every app file the
-        // watcher has not reported, and it never reports the (ignored)
-        // case directories
+        // the settle waits for watcher events it never gets for case directories
         throw new Error(
           'edit() on a host that has cases: use a host of its own for dev edits (files on disk before it starts, edits outside src/cases)',
         )

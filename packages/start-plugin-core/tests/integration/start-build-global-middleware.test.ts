@@ -1,6 +1,5 @@
 /**
- * Global middleware of `createStart` in real production builds through
- * Start's Vite and Rsbuild plugins (build-harness.ts): `src/start.ts` lists
+ * Global middleware of `createStart` in production builds: `src/start.ts` lists
  * a function middleware with a `.client()` and a `.server()` that reads a
  * server-only module, and a request middleware reading another one. The
  * client bundle has no server code of either (SPEC J4.8, J4.12); a client
@@ -76,10 +75,7 @@ ${callByIdExports}`,
 
 describe.each(startBundlers)('%s build', (bundler) => {
   test('global function and request middleware: no server code in the client, .client() runs on a client call, .server() and the request middleware run on the server', async () => {
-    const build = await buildStart({
-      bundler,
-      files,
-    })
+    const build = await buildStart({ bundler, files })
     const { client, ssr } = build
     expect({
       audit: client.where('MARK_AUDIT_SERVER'),

@@ -72,8 +72,6 @@ return { ids, page: await entry.renderPath(entry.getRouter().routeTree, '/') }`,
       })
     })
 
-    // On main, the client bundle ships the server-only routes' entries and
-    // modules; a page can navigate to a route that has no page.
     test('the client route tree leaves out the server-only route', async () => {
       expect((await build.client.run(clientRouteIds)).result).toEqual(['/'])
     })
@@ -103,8 +101,6 @@ export { sibling } from './routeTree-gen'
       }
     }, timeout)
 
-    // On main, the build fails (the file's exports are gone) or the app reads
-    // the wrong module.
     test('the client gets the file, not the client route tree', async () => {
       if (!build) {
         throw failure
@@ -114,9 +110,7 @@ export { sibling } from './routeTree-gen'
       )
     })
   })
-})
 
-describe.each(startBundlers)('%s build', (bundler) => {
   describe('of an app whose path has a #', () => {
     let build: StartBuild
     const openBuild3 = closeAfterAll()

@@ -1,7 +1,6 @@
 /**
- * The app and the helpers of the settlement rows of `vite build --watch`
- * (`start-build-settlement*.test.ts`, settlement design step 0, rev 4's
- * step-7 list): a page app whose client calls a server fn of a fixed id, the
+ * The app and the helpers of the `vite build --watch` settlement rows
+ * (`start-build-settlement*.test.ts`): a page app whose client calls a server fn of a fixed id, the
  * builds of a watch run seen from outside (a plugin of the app placed after
  * Start's that can fail the client's `generateBundle` or `writeBundle`), and
  * what the server serves at a moment: the document's client files with their

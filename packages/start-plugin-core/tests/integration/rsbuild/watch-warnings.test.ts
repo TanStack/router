@@ -4,8 +4,6 @@
  * compiler, and each report has a warning that still applies once (rule 4 of
  * the Rsbuild host: one current compilation carries it), whichever compilers
  * the rebuild ran and in whatever order they started.
- * Sources: review-hotspot3-impl-astra.md finding 3,
- * review-hotspot3-impl-gemini.md finding 1.
  */
 import { describe, expect, test } from 'vitest'
 import { StartBuildError } from '../../build-harness'
@@ -55,8 +53,6 @@ describe('rsbuild build --watch: an invalid custom server function id, a rebuild
   // `generateFunctionId` refuses: every build of the server reports the
   // error (the session's own reports follow rule 4 too: one current
   // compilation carries each, nothing is reset at a compiler's `watchRun`).
-  // Sources: design-hotspot3-merged.md "Rule 4, revised", KNOWN-BUGS
-  // candidate 4.
   test('every report has the error, once', async () => {
     const errors: Array<Array<string>> = []
     const recordErrors: RsbuildPlugin = {
@@ -164,7 +160,7 @@ function Home() {
       watchEdits: edits.map((one) => ({ edits: one })),
     })
 
-  // Control: both compilers build after each edit.
+  // Both compilers build after each edit.
   test('edits of the page: every report has the package warning, once', async () => {
     const printed = printedWarnings()
     const build = await watch(

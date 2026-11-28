@@ -68,25 +68,22 @@ export const secret = () => 'MARK_SERVER_SECRET'
 describe.each(['virtual:app', 'virtual:app.ts'])('%s', (id) => {
   const other = id.replace('app', 'other')
 
-  test('a marked virtual module a client module imports fails the build', async () => {
-    const result = await build(
-      `import { secret } from '${id}'\nexport const value = () => secret()\n`,
-      { [id]: marked },
-    )
-    expect(result.outcome).toBe('failed')
-    if (result.outcome === 'failed') {
-      expectDiagnostic(result.error.diagnostics, { severity: 'error' })
-    }
-  })
-
-  test('virtual modules importing each other fail the build', async () => {
-    const result = await build(
-      `import { a } from '${id}'\nexport const value = () => a()\nconsole.log('MARK_ENTRY', value)\n`,
-      {
+  test.for([
+    {
+      name: 'a marked virtual module a client module imports fails the build',
+      entry: `import { secret } from '${id}'\nexport const value = () => secret()\n`,
+      modules: { [id]: marked },
+    },
+    {
+      name: 'virtual modules importing each other fail the build',
+      entry: `import { a } from '${id}'\nexport const value = () => a()\nconsole.log('MARK_ENTRY', value)\n`,
+      modules: {
         [id]: `import { b } from '${other}'\nexport const a = () => b\n`,
         [other]: `import { a } from '${id}'\nexport const b = () => ['MARK_OTHER', a]\n`,
       },
-    )
+    },
+  ])('$name', async ({ entry, modules }) => {
+    const result = await build(entry, modules)
     expect(result.outcome).toBe('failed')
     if (result.outcome === 'failed') {
       expectDiagnostic(result.error.diagnostics, { severity: 'error' })
@@ -110,11 +107,10 @@ describe.each(['virtual:app', 'virtual:app.ts'])('%s', (id) => {
 
 describe('a virtual module whose text differs per environment', () => {
   // Vite's `load` is per environment: each environment's compile reads the
-  // text its own environment loads (R36: the exact-id virtual load), whichever
-  // environment read the id first. Here one environment's text re-exports
-  // Start's `createIsomorphicFn` and the other's is an ordinary function of
-  // the same shape; the call is in a physical module. Source: Astra review
-  // H1 (the server compiled against the client's text).
+  // text its own environment loads, whichever environment read the id first.
+  // Here one environment's text re-exports Start's `createIsomorphicFn` and
+  // the other's is an ordinary function of the same shape; the call is in a
+  // physical module.
   const id = '\0virtual:choice'
   const api = `export { createIsomorphicFn as choose } from '@tanstack/react-start'\n`
   const plain = `export const choose = () => ({ server: () => ({ client: () => () => 'PLAIN' }) })\n`

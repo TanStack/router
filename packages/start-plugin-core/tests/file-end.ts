@@ -1,9 +1,7 @@
 /**
- * The close of a file's resource, which a hook (or the first test that needs
- * it) opens: `closeAfterAll()`, called in the file or `describe` body,
- * registers the `afterAll` that closes what the function it returns starts,
- * once that settles (Vitest drops an `afterAll` registered while a hook
- * runs). A failed start closes what it opened itself.
+ * `closeAfterAll()`, called in the file or `describe` body, registers the
+ * `afterAll` that closes what the returned function starts (Vitest drops an
+ * `afterAll` registered while a hook runs).
  */
 import { afterAll } from 'vitest'
 

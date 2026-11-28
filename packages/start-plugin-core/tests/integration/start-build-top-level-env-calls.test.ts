@@ -148,8 +148,7 @@ export { seen } from './src/seen'
   // the server keeps the implementation as the statement: an async
   // function expression, with a comment or a long run of spaces between
   // `async` and `function`, written as a statement in parentheses (it is no
-  // declaration); the control without trivia. Source: Astra review 3
-  // (core B4)
+  // declaration); the control without trivia
   test('a server-only fn written as a statement, its implementation an async function expression with trivia after `async`: both builds run', async () => {
     const { client, ssr } = await buildStart({
       bundler,
@@ -186,8 +185,7 @@ export { seen } from './src/seen'
 
   // a kept implementation at the left edge of an `export default`: a named
   // function expression stays an expression, so its name binds nothing in
-  // the module, which reads the global `fetch`. Source: Astra review 4
-  // (architecture B1)
+  // the module, which reads the global `fetch`
   test('a default-exported env fn whose implementation is a named function expression: the module reads the global of that name', async () => {
     const { client, ssr } = await buildStart({
       bundler,
@@ -226,8 +224,7 @@ export * as iso from './src/iso'
 
   // the same, its name also a binding of the module, or its text in a type
   // wrapper (`function f() {} as any`, a class expression): no declaration,
-  // so no redeclaration and no statement ending before `as`. Source: Astra
-  // review 4 (architecture B1)
+  // so no redeclaration and no statement ending before `as`
   test('a default-exported server-only fn whose implementation is named like a binding of the module, or wrapped: the build runs it and the module reads its own binding', async () => {
     const { ssr } = await buildStart({
       bundler,
@@ -265,7 +262,7 @@ export * as cls from './src/class'
   // a kept implementation at the left edge of a statement, an arrow's
   // expression body or an `export default` with a call or member after it:
   // the statement starts with the implementation's text (`function () {}`,
-  // `{ f }`), which stays an expression. Source: Astra review 4 (core B4)
+  // `{ f }`), which stays an expression
   test('a server-only fn whose implementation starts its statement and is called or read in place: the server runs it', async () => {
     const { ssr } = await buildStart({
       bundler,
@@ -311,8 +308,7 @@ export { default } from './src/default'
 
   // a kept `new Factory` (`new Factory<T>`), written without an argument
   // list, called or read in place: the call and the read apply to the
-  // constructed value, not to the constructor. Source: Astra review 4 (core
-  // B5), the generic spelling Astra review 5 (core B3)
+  // constructed value, not to the constructor
   test('a server-only fn whose implementation is a `new` without arguments, called or read in place: the server calls or reads the constructed value', async () => {
     const { ssr } = await buildStart({
       bundler,

@@ -1,16 +1,9 @@
 /**
- * The golden app of the server-fn output formats (`server-fns/format.ts`):
- * server fns of the shapes earlier Start versions compiled, the custom
- * `generateFunctionId` its builds use, and the extraction of what tooling
- * reads from the built output (the manifest entries, the
- * `createServerRpc` metadata, the ids the client calls), as the raw
- * literal text the bundle holds.
- *
- * `integration/fixtures/server-fn-format-main/record.mjs` builds these
- * files in an e2e app of a checkout of `main` and records the extraction
- * (`main-formats.json`); `integration/start-build-server-fn-format.test.ts`
- * builds them with this checkout and compares. Erasable TypeScript only:
- * the record script loads this module with Node's type stripping.
+ * The golden app of the server-fn output formats: server fns, a custom
+ * `generateFunctionId`, and the extraction of what tooling reads from the
+ * built output (manifest entries, `createServerRpc` metadata, client ids) as
+ * raw literals. `integration/fixtures/server-fn-format-main/record.mjs`
+ * records main's extraction; erasable TypeScript only (Node type stripping).
  */
 import { runInNewContext } from 'node:vm'
 
@@ -85,19 +78,14 @@ export const goldenClientImports: Record<string, Array<string>> = {
   './compat/default': ['default as viaDefault'],
 }
 
-/**
- * The provider export of the server fn only other handlers call: earlier
- * Rsbuild builds listed it in the manifest, so anyone could call it over
- * HTTP (J4.2 now keeps it out).
- */
+/** The provider export of the server fn only other handlers call: kept out of the manifest (J4.2). */
 export const serverOnlyFunctionNames = ['serverOnlyFn_createServerFn_handler']
 
 /**
- * The custom generator of the `custom` builds: collisions within a file
- * (`compat-dup`, `compat-order`) and across files (`compat-cross`), an id
- * with a character later versions deprecate (`:`), the default id for a
- * non-ASCII name, and ids embedding the file and `functionName`.
- * Self-contained: the record script prints its source into the app.
+ * The `generateFunctionId` of the `custom` builds: collisions within and
+ * across files, a deprecated `:`, the default id for a non-ASCII name, and
+ * ids embedding file and `functionName`. Self-contained: the record script
+ * prints its source into the app.
  */
 export function goldenGenerateFunctionId(opts: {
   filename: string

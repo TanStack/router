@@ -17,8 +17,7 @@ import type { Plugin } from 'vite'
 buildWatchSuite('vite')
 
 describe('vite build --watch: a virtual module', () => {
-  // Source: Astra review round 2 (B1: a rebuild loaded the virtual module's
-  // new text, and compiled its importer against the facts of the first).
+  // A rebuild compiles the importer against the virtual module's new text.
   test('an importer of a factory the virtual module stops exporting keeps its handler', async () => {
     const resolvedId = '\0virtual:kit'
     const kit: Plugin = {
@@ -67,8 +66,7 @@ describe('vite build --watch: a module another plugin compiles', () => {
   // server-only file: the client gets its mock, and its build imports no
   // `lib.ts`. An edit that stops marking `lib.ts` server-only rebuilds the
   // client with the file itself, as for a TypeScript importer (the row
-  // above). Source: Astra round 3 (hosts B1: the late transform declared
-  // no plan dependency to the watcher).
+  // above).
   test('an MDX module gets the file an edit stops marking server-only', async () => {
     const { client } = await buildStart({
       bundler: 'vite',

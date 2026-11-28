@@ -3,14 +3,12 @@
  * (`ssr.noExternal`) and leaves to Vite in development
  * (`optimizeDeps.exclude`): those that declare Start, found from the app's
  * manifest through Start packages, workspace packages and installed
- * optional dependencies, by the name the importer wrote (node_modules
- * policy, decision 5). Observed in real Vite builds: a package the server
+ * optional dependencies, by the name the importer wrote. Observed in real Vite builds: a package the server
  * bundles has its source, compiled, in the server output, and its server
  * fn answers; an external one is imported by Node at run time.
  *
  * A Start package behind an ordinary installed parent stays behind it
- * (the parent is external): the client build, which compiles it, warns
- * (decision 6, case ii).
+ * (the parent is external): the client build, which compiles it, warns.
  */
 import { describe, expect, test } from 'vitest'
 import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
@@ -66,9 +64,8 @@ for (const [name, fn] of Object.entries(entry.pings)) {
 return out`
 
 describe('vite build', () => {
-  // Before the policy, vitefu's crawl listed an alias by its package's
-  // manifest name, which Vite does not match: the package stayed external.
-  // Source: Astra's review of the policy, A-H4a (`alias`, two aliases).
+  // An alias is matched by the name the importer wrote, not its package's
+  // manifest name.
   test('two npm aliases of one package and a direct dependency are bundled for the server, and their server fns answer', async () => {
     const lib = installPackage('alias', startPackage('lib-a', 'A'))
     const second = {
@@ -96,8 +93,6 @@ describe('vite build', () => {
   // store: the module's directory is named after the package, the
   // dependency after the alias. The package Start found is that instance,
   // whatever its directory is called: no "not found" warning.
-  // Source: reviews of the node_modules policy implementation (Astra 4
-  // `head-vite-alias`, Gemini F3).
   test('a pnpm alias of a Start package is bundled for the server, its server fn answers, nothing is reported', async () => {
     const store = 'node_modules/.pnpm/lib-p@1.0.0/node_modules/lib-p'
     const lib = {
@@ -119,9 +114,6 @@ describe('vite build', () => {
     expect(problems(build.diagnostics).map(({ text }) => text)).toEqual([])
   })
 
-  // Source: Astra's and Gemini's reviews of the policy, A-M1 and G-M1
-  // (`optional-edge`), and Gemini's monorepo case (a Start package behind a
-  // workspace package, external in SSR before).
   test('an installed optional dependency and a Start package behind a workspace package are bundled for the server', async () => {
     const optional = installPackage('npm', startPackage('lib-opt', 'OPT'))
     const behind = installPackage('npm', startPackage('lib-behind', 'BEHIND'))
@@ -153,7 +145,6 @@ describe('vite build', () => {
   // external on the server, and a Start package behind it with it. The
   // client build, which bundles the parent and compiles the Start package,
   // warns at the Start package's module.
-  // Source: Astra's review of the policy, A-H4b; decision 6 (A, case ii).
   test('a Start package behind an ordinary installed parent: the client build warns at its module', async () => {
     const leaf = installPackage('npm', startPackage('lib-leaf', 'LEAF'))
     const parent = installPackage('npm', {

@@ -3,15 +3,12 @@
  * cache (`performance.buildCache`): a module the cache restores is not
  * compiled, and reports what its latest compile found; a warning a later
  * compile no longer finds is gone. The "does not declare Start" warning of
- * a package (node_modules policy, decision 6) is decided once per package
+ * a package (node_modules policy) is decided once per package
  * instance from the modules of the build, compiled or restored, against
  * the package's current manifest.
  *
  * Counted per compilation, from its own warnings (an Rsbuild plugin's
  * compiler hook): a build prints each warning on more than one channel.
- * Source: the round-2 re-checks of the node_modules policy implementation
- * (Fable R1, `probes/p8.test.ts`; Astra 1, `pinned/cache-owner`,
- * `cache-mixed`; Gemini 1 to 3).
  */
 import { describe, expect, test } from 'vitest'
 import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
@@ -126,6 +123,7 @@ const lib = installPackage('npm', {
   },
 })
 const manifestPath = `${lib.directory}/package.json`
+const libModules = [`${lib.directory}/a.js`, `${lib.directory}/b.js`]
 
 /** The app importing `uses` of `fwd-lib`'s modules. */
 const appFiles = (uses: ReadonlyArray<'a' | 'b'>) => ({
@@ -137,7 +135,7 @@ const appFiles = (uses: ReadonlyArray<'a' | 'b'>) => ({
 /** The package's "does not declare Start" warnings of the compilations since the last call. */
 const packageWarnings = (counter: ReturnType<typeof warningCounter>) => {
   const t = counter.take()
-  return (t[`${lib.directory}/a.js`] ?? 0) + (t[`${lib.directory}/b.js`] ?? 0)
+  return (t[libModules[0]!] ?? 0) + (t[libModules[1]!] ?? 0)
 }
 
 describe('rsbuild build on the persistent cache, a package that does not declare Start', () => {
@@ -157,10 +155,7 @@ describe('rsbuild build on the persistent cache, a package that does not declare
     })
 
   test('the app stops importing the module that warned, keeps the other: the warm build warns once', async () => {
-    const counter = warningCounter([
-      `${lib.directory}/a.js`,
-      `${lib.directory}/b.js`,
-    ])
+    const counter = warningCounter(libModules)
     const first = await build(counter, ['a', 'b'])
     const cold = counter.take()
     expect(
@@ -174,10 +169,7 @@ describe('rsbuild build on the persistent cache, a package that does not declare
   })
 
   test('the app adds an import of a second module of the package: the warm build warns once', async () => {
-    const counter = warningCounter([
-      `${lib.directory}/a.js`,
-      `${lib.directory}/b.js`,
-    ])
+    const counter = warningCounter(libModules)
     const first = await build(counter, ['a'])
     expect(packageWarnings(counter)).toBe(1)
     const second = await first.rebuild(appFiles(['a', 'b']))
@@ -191,8 +183,6 @@ describe('rsbuild build on the persistent cache, a package that does not declare
   // module's record, also for a module restored from the cache with that
   // record only. Rspack's watcher sees an edit of the installed package once
   // its directory is neither ignored nor managed.
-  // Source: round-3 re-checks of the node_modules policy implementation
-  // (Astra 2 `plain-memory`, `stable-restored`; Gemini 2b, 2c; Fable N5).
   const watchedPackages = {
     tools: {
       rspack: (config: { watchOptions?: object; snapshot?: object }) => {
@@ -261,10 +251,7 @@ describe('rsbuild build on the persistent cache, a package that does not declare
   })
 
   test('the package names Start in peerDependenciesMeta, same version: the warm build does not warn', async () => {
-    const counter = warningCounter([
-      `${lib.directory}/a.js`,
-      `${lib.directory}/b.js`,
-    ])
+    const counter = warningCounter(libModules)
     const first = await build(counter, ['a'])
     expect(packageWarnings(counter)).toBe(1)
     const manifest = JSON.parse(lib.files[manifestPath]!) as Record<
@@ -295,8 +282,6 @@ const exposedLib = installPackage('npm', {
 // `ContainerPlugin`: the container entry is a module of no file) is in the
 // build: a consumer loads it. Its warnings, and its package's, are reported
 // as for a module an entry imports, by a cold build and by a warm one.
-// Source: round-4 confirmation of the node_modules policy implementation
-// (Astra, `remote-esm`).
 describe('rsbuild build on the persistent cache, a module only a federation container exposes', () => {
   test("its package's warning and its own, cold and warm", async () => {
     const counter = warningCounter([

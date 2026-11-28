@@ -126,14 +126,10 @@ ${callByIdExports}`,
       }).toEqual({ client: 'nowhere', ssr: 'nowhere', plain: 'MARK_PLAIN' })
     })
 
-    test('a server fn a module of both environments stops importing is refused over HTTP by the rebuilt server', async () => {
-      const { ssr } = await buildStart({
-        bundler,
+    test.for([
+      {
+        name: 'a server fn a module of both environments stops importing is refused over HTTP by the rebuilt server',
         files: {
-          ...files,
-          'old.ts': `import { createServerFn } from '@tanstack/react-start'
-export const old = createServerFn().handler(async () => 'MARK_OLD')
-`,
           'shared.ts': `export { greet } from './fns'
 export { old } from './old'
 `,
@@ -143,45 +139,21 @@ export { old } from './old'
 export { old } from './old'
 ${callByIdExports}`,
         },
-        entry: { client: 'client-entry.ts', ssr: 'ssr-entry.ts' },
         watchEdits: {
           'shared.ts': `export { greet } from './fns'
 `,
         },
-      })
-      const { result } =
-        await ssr.run(`${callByIdPrelude}const settle = async (run) => {
-  try {
-    return await run()
-  } catch {
-    return 'rejected'
-  }
-}
-return {
-  overHttp: await settle(() => callById(serverFnId(entry.old))),
-  fromSsr: await settle(() => entry.old()),
-}`)
-      // (from SSR code it still works: the server fn is in the resolver)
-      expect(result).toEqual({ overHttp: 'rejected', fromSsr: 'MARK_OLD' })
-    })
-
-    test('a server fn the client stops importing is refused over HTTP by the rebuilt server', async () => {
-      const ssrEntry = `export { greet } from './fns'
-export { old } from './old'
-${callByIdExports}`
-      const { ssr } = await buildStart({
-        bundler,
+      },
+      {
+        name: 'a server fn the client stops importing is refused over HTTP by the rebuilt server',
         files: {
-          ...files,
-          'old.ts': `import { createServerFn } from '@tanstack/react-start'
-export const old = createServerFn().handler(async () => 'MARK_OLD')
-`,
           'client-entry.ts': `export { greet } from './fns'
 export { old } from './old'
 `,
-          'ssr-entry.ts': ssrEntry,
+          'ssr-entry.ts': `export { greet } from './fns'
+export { old } from './old'
+${callByIdExports}`,
         },
-        entry: { client: 'client-entry.ts', ssr: 'ssr-entry.ts' },
         // (the server is rebuilt by the client's build: Vite settles on it)
         watchEdits: [
           {
@@ -192,6 +164,19 @@ export { old } from './old'
             rebuilds: ['ssr'],
           },
         ],
+      },
+    ])('$name', async ({ files: edited, watchEdits }) => {
+      const { ssr } = await buildStart({
+        bundler,
+        files: {
+          ...files,
+          'old.ts': `import { createServerFn } from '@tanstack/react-start'
+export const old = createServerFn().handler(async () => 'MARK_OLD')
+`,
+          ...(edited as Record<string, string>),
+        },
+        entry: { client: 'client-entry.ts', ssr: 'ssr-entry.ts' },
+        watchEdits,
       })
       const { result } =
         await ssr.run(`${callByIdPrelude}const settle = async (run) => {
@@ -255,9 +240,6 @@ export const secret = () => 'MARK_SECRET'
       ).toContain('client')
     })
 
-    // Source: Fable 5.2 review (F6-4: the Vite hosts declared no plan
-    // dependency outside the module graph to the watcher, so the client kept
-    // the mock of a file that is no longer denied).
     test('a module an edit stops marking server-only replaces its mock in the unchanged client', async () => {
       const { client } = await buildStart({
         bundler,
@@ -310,9 +292,7 @@ export const read = () => secret()
       expect(result).toBe('MARK_AFTER')
     })
 
-    // Source: review round 3 (R3-G5-4: the Rsbuild host reported the
-    // allocator's error once per watch session). The refusal names the id
-    // (a valid one rebuilds: the next test).
+    // The refusal names the id (a valid one rebuilds: the next test).
     test('an invalid custom server fn id fails the rebuild too', async () => {
       const error = await buildStart({
         bundler,
@@ -360,9 +340,6 @@ export const read = () => secret()
       expect(result).toBe('MARK_AFTER')
     })
 
-    // Source: review round 3 (R3-G4-1): the server's rebuild embedded the
-    // manifest of the previous client build, so its documents named client
-    // files the rebuild no longer emits.
     test('the rebuilt server renders documents that load the rebuilt client files', async () => {
       const index = (
         marker: string,

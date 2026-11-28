@@ -8,8 +8,6 @@
  * provider, but that import is no caller (rule 2 of the Rsbuild host: a
  * function needs a real caller). The same for a server function whose last
  * client call an edit removed: its provider's own record is no caller.
- * Source: design-rsc-phase1-settlement.md §9 fact 14 (an accepted limit
- * until the registry was grounded, hotspot 3).
  */
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'

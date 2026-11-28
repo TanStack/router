@@ -4,10 +4,6 @@
  * imports: each is found by building the one before (J4.2 "in any module
  * processing order"), however long the chain, and the page renders the
  * last one's value through all of them.
- * Source: the RSC phase 1 re-check 3 (/var/tmp/rsc-p1-recheck3/report.md
- * "Resolver removal, watch and other limits", `closure.py pure`: chains of
- * 9 and 12 built and answered 500 "Server function info not found" on
- * db260cf3a3 and 2169b4165c), design-rsc-phase1-settlement.md S4.
  */
 import { describe, expect, test } from 'vitest'
 import { documentRootFile } from '../../request-probe'

@@ -1,12 +1,9 @@
 /**
  * The server fn a server built after a client build answers: a fixed custom
  * server fn id whose definition moves to another module in a
- * `vite build --watch` rebuild (a pin of whole-PR review S1-22: the id
- * allocator keeps the old definition's id, so the moved one gets another;
- * decision D-22 pending), and S4-02's hand-ordered builds (a client rebuild
- * fails before the server builds: the resolver reads the client-build
- * record's descriptors, step 7). Settlement design, step 0
- * (design-settlement.md rev 4, §6).
+ * `vite build --watch` rebuild (known bug: the id allocator keeps the old
+ * definition's id, so the moved one gets another), and hand-ordered builds
+ * where a client rebuild fails before the server builds.
  */
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -44,10 +41,8 @@ export { greet } from './moved'
 
   // `greet` keeps its custom id while its definition moves to another
   // module (the client imports it from there): the rebuilt server answers
-  // the call of that id with the moved function. Red for S1-22 (the
-  // allocator never releases `greet_fixed` in a watch build), not for the
-  // client-build record (Gemini's review of settlement step 0).
-  // Source: Astra's review of the settlement design, change 5.
+  // the call of that id with the moved function. Known bug: the allocator
+  // never releases `greet_fixed` in a watch build.
   test.fails(
     'the call of the id answers the function at its new place',
     async () => {
@@ -70,8 +65,7 @@ describe('hand-ordered builds: a client rebuild fails before the server builds',
   // build-order error tells it to ("build `builder.environments.client`
   // before `builder.environments.ssr`"). The previous client build is the
   // one on disk: the server answers its call.
-  // Source: whole-PR review S4-02 (V-41, Astra's `probe.mjs registry`).
-  test('S4-02: the server answers the call of the last written client build', async () => {
+  test('the server answers the call of the last written client build', async () => {
     const build = await buildStart({
       bundler: 'vite',
       files: app,

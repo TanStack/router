@@ -29,7 +29,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
   // caller), its annotation still reaches the bundler. The control module
   // has no Start API: whatever the bundler drops there it must drop next to
   // a server fn too. Each label is tracked when its call runs.
-  // Source: #8504 start-compiler-preserves-user-code.test.ts.
   test.each([
     {
       name: 'a function',
@@ -192,8 +191,6 @@ ${callByIdExports}`,
     ])
   })
 
-  // On main, the handler's class, and what its decorators and methods
-  // reference, ship to the client and run their decorators there.
   test('the decorated class only a server fn handler uses is not in the client bundle', async () => {
     const { client } = await decoratedApp()
     expect(client.where('MARK_FROM_REPOSITORY')).toBe('nowhere')
@@ -204,11 +201,8 @@ ${callByIdExports}`,
   // the route without running the component, the server fn answers the
   // client's HTTP call, and the client renders the component. (Production
   // answers the HTTP call only of a server fn the emitted client code calls,
-  // SPEC J4.2: here the component's click handler. That the route module's
-  // top-level code runs once per environment is the goal pinned in
-  // start-build-server-fn-cases.test.ts "SSR: a server fn module is
-  // initialised once ...". An unconditional top-level `window` read is no
-  // requirement, SPEC J4.14.)
+  // SPEC J4.2: here the component's click handler. An unconditional
+  // top-level `window` read is no requirement, SPEC J4.14.)
   test('an ssr: false route with browser-only code in its component and a server fn', async () => {
     const files = {
       'src/routes/canvas.tsx': `import { createFileRoute } from '@tanstack/react-router'

@@ -25,7 +25,7 @@ import {
 
 describe.each(startBundlers)('%s build', (bundler) => {
   test('a builder passed to unknown code fails the client build at the use', async () => {
-    const outcome = await buildStart({
+    const error = await buildStart({
       bundler,
       files: {
         'src/wrap.ts': `export function wrap(builder: any) {
@@ -39,31 +39,13 @@ export const reveal = wrap(createServerFn()).handler(async () => 'MARK_SERVER_SE
         'src/entry.ts': `export { reveal } from './fns'\n`,
       },
       entry: 'src/entry.ts',
-    }).then(
-      (build) => ({
-        built: true as const,
-        secret: build.client.where('MARK_SERVER_SECRET'),
-      }),
-      (error: unknown) => {
-        if (!(error instanceof StartBuildError)) {
-          throw error
-        }
-        return {
-          built: false as const,
-          diagnostics: error.diagnostics,
-          root: error.root,
-        }
-      },
-    )
-    if (outcome.built) {
-      expect.fail(
-        `the build succeeded; the handler's text is ${outcome.secret} in the client bundle`,
-      )
-    }
-    expectDiagnostic(outcome.diagnostics, {
+    }).catch((e: unknown) => e)
+    expect(error, 'the build fails').toBeInstanceOf(StartBuildError)
+    const { diagnostics, root } = error as StartBuildError
+    expectDiagnostic(diagnostics, {
       severity: 'error',
       file: 'src/fns.ts',
-      root: outcome.root,
+      root,
       position: { line: 3 },
     })
   })
@@ -118,9 +100,7 @@ export const Route = createFileRoute('/')({
 
   // SPEC J4.9, J4.11. The client build refuses such a read (the computed key
   // may attach server code), so only a module the client never builds shows
-  // the server's output. On main, a call through the member
-  // (`['call'](null)`) keeps the chain on the server and runs the client
-  // implementation there.
+  // the server's output.
   test('an isomorphic fn read through a computed member in a module only the server imports: the server neither holds nor runs the client implementation', async () => {
     const build = await buildStart({
       bundler,

@@ -1,10 +1,8 @@
 /**
- * Start's Rsbuild `build --watch`, a server-only marked module edited clean
- * (H3): what its marked compile left (import protection's record) goes with
- * the clean compile, in an app's own file and in a watched package module
+ * Start's Rsbuild `build --watch`, a server-only marked module edited clean:
+ * what its marked compile left (import protection's record) goes with the
+ * clean compile, in an app's own file and in a watched package module
  * the compiler no longer reads (rule 1 of the Rsbuild host).
- * Source: hotspot 3 cross-review rows (review-hotspot3-fable-on-gemini.md,
- * H3).
  */
 import { describe, expect, test } from 'vitest'
 import { documentRootFile } from '../../request-probe'
@@ -14,8 +12,6 @@ import { appManifest, installPackage } from '../../package-layouts'
 import { rsbuildEntries } from '../route-css-cases'
 
 describe('rsbuild build --watch: a marked app file edited clean', () => {
-  // H3 in an app's own file (Gemini's probe edits an installed package with
-  // `watchOptions.ignored: []` and `managedPaths: []`).
   test('the marker is removed in a watch rebuild: no import-protection report', async () => {
     const watched = await buildStart({
       bundler: 'rsbuild',
@@ -59,7 +55,7 @@ const markedLib = installPackage('npm', {
 })
 
 describe('rsbuild build --watch: a marked package module edited clean', () => {
-  // H3. The package's directory is watched and unmanaged (a linked or
+  // The package's directory is watched and unmanaged (a linked or
   // deliberately watched dependency). The clean module is no longer
   // compiled (its text names nothing of Start): what its marked compile left
   // must go with it.

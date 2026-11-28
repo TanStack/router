@@ -2,8 +2,7 @@
  * Env-only fns whose replacement lands in a grammar slot with rules of its
  * own, in real builds whose output runs: a namespace body's statement list,
  * a decorated class at statement start, a classic `for` initialiser. The
- * source's values are the expectation. Split from
- * start-build-top-level-env-calls.test.ts (per-file budget).
+ * source's values are the expectation.
  */
 import ts from 'typescript'
 import { parseSync } from 'vite'
@@ -87,7 +86,7 @@ function directivesOnceErased(code: string): Array<string> {
 describe.each(startBundlers)('%s build', (bundler) => {
   // a replacement starting with `(` at the start of a statement of a
   // namespace body, after a statement without `;`: it starts a statement of
-  // its own, as in a function's body. Source: Astra review 5 (core B1)
+  // its own, as in a function's body
   test('an env-only fn called or written as a statement of a namespace body: each statement runs on its own', async () => {
     const { client, ssr } = await buildStart({
       bundler,
@@ -137,8 +136,7 @@ export { Setup as server } from './src/server-calls'
   // a kept class expression with a decorator at the left edge of a
   // statement: `@dec class {}.f.bind(null)()` would open a declaration.
   // Vite (Oxc) leaves standard decorators to the runtime, which Node does
-  // not run yet: there the build is the outcome. Source: Astra review 5
-  // (core B4)
+  // not run yet: there the build is the outcome
   test('a server-only fn whose implementation is a decorated class expression starting its statement: the server runs it', async () => {
     const { ssr } = await buildStart({
       bundler,
@@ -169,7 +167,7 @@ export function named() {
 
   // a kept expression holding `in` in a classic `for` initialiser, where the
   // factory call's parentheses delimited it: `for (let cb = 'a' in cfg ? …;;)`
-  // would read as a `for…in`. Source: Astra review 5 (core B2)
+  // would read as a `for…in`
   test('a server-only fn whose implementation reads `in`, in a classic `for` initialiser: the server runs the loop', async () => {
     const { ssr } = await buildStart({
       bundler,
@@ -211,8 +209,7 @@ export function nestedArrow() {
 
   // a kept optional chain continued by what follows the call: unparenthesised,
   // `cfg?.impl.name` would read `undefined` where the source throws, and
-  // `box?.f.tag = 1` does not parse. Source: Astra review of the splicing
-  // design (class A1)
+  // `box?.f.tag = 1` does not parse
   test('a server-only fn kept as an optional chain the call site continues: a failed read throws, an assignment builds', async () => {
     const { ssr } = await buildStart({
       bundler,
@@ -240,8 +237,7 @@ export const tag = box.f.tag
   // a factory call kept as another's implementation renders as its own
   // rewrite, whose text may open a block or a declaration where the outer
   // call stood: `() => {}` returns nothing, `function () {}` at a
-  // statement's start is a declaration without a name. Source: Astra
-  // review of the splicing design (class A3)
+  // statement's start is a declaration without a name
   test('nested env-only and isomorphic fns kept in an arrow body and at a statement start: the server runs them', async () => {
     const { ssr } = await buildStart({
       bundler,
@@ -263,8 +259,7 @@ createServerOnlyFn(createServerOnlyFn(function () { log.push(2) }))()
   // a factory call under `as`, `satisfies` or `!` as another's
   // implementation (`nestedUnderWrappers`): the wrapper renders between the
   // two, around the inner implementation, also where that is the generated
-  // stub of the other environment. Source: Astra review of the splicing
-  // implementation (§1)
+  // stub of the other environment
   test('nested env-only and isomorphic fns under a TypeScript wrapper: each build runs what it keeps', async () => {
     const { client, ssr } = await buildStart({
       bundler,
@@ -306,8 +301,7 @@ createServerOnlyFn(createServerOnlyFn(function () { log.push(2) }))()
   // before it: as the module's first statement it would be the module's
   // directive, which Rolldown reports (and a directive-aware plugin reads:
   // `'use client'` marks a client module). React's plugin filters these
-  // reports: a Solid app shows them. Source: Astra review of the splicing
-  // implementation (G8)
+  // reports: a Solid app shows them
   test('a string kept as the first statement after the removed factory import: no directive in either build', async () => {
     const { client, ssr } = await buildStart({
       bundler,
@@ -344,9 +338,7 @@ export const value = 2
   // parenthesises such a string itself, so on Vite the compiler's own output
   // is checked too, as the next `pre` plugin receives it, and as TypeScript's
   // transpiler lowers it: it drops the parentheses around a wrapper it
-  // erases (`('use strict' as any)` is `'use strict'`). Source: Astra
-  // re-check of the splicing implementation (§2), Astra pile-of-cases
-  // audit (item 6)
+  // erases (`('use strict' as any)` is `'use strict'`)
   test('a string kept under TypeScript wrappers as a statement of a function or a module: no directive once they are erased, by the host or by TypeScript', async () => {
     const compiled: Array<string> = []
     const { ssr } = await buildStart({
@@ -439,9 +431,9 @@ export function groupedAsserted(x = 10) {
 
   // Source text the compiler copies after what it removed or rewrote keeps
   // its meaning and its place: a string after a hashbang and a removed
-  // import stays an expression (a hashbang is no statement of the prologue;
-  // Astra), and a trailing comment after a rewritten statement's end stays
-  // on that statement's line (Fable). Source: emit prototype review
+  // import stays an expression (a hashbang is no statement of the
+  // prologue), and a trailing comment after a rewritten statement's end
+  // stays on that statement's line
   test('source after a removed import or a rewritten statement end: no directive after a hashbang, a trailing comment on its line', async () => {
     const compiled = new Map<string, string>()
     const files = {
@@ -505,8 +497,7 @@ export const after = 2
   })
 
   // the kept text's last character beside the source's next token: `impl`
-  // then `in` would be one identifier. Source: Astra review of the
-  // splicing design (class A2)
+  // then `in` would be one identifier
   test('a server-only fn followed by an operator written without a space: the server evaluates the operator', async () => {
     const { ssr } = await buildStart({
       bundler,

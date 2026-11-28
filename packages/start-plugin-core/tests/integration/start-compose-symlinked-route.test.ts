@@ -3,8 +3,7 @@
  * `src/linked/alpha.tsx`) whose split component imports a stylesheet, built with Start's Vite and
  * Rsbuild plugins and served like a deployed app (start-compose-app.ts):
  * the server-rendered document links the route's stylesheet, as it does for
- * the same route in a plain file (Astra overall #2: the symlinked route's
- * CSS was emitted but not linked, so the first paint had no route styles).
+ * the same route in a plain file.
  */
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../build-harness'

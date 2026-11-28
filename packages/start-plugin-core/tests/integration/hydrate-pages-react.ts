@@ -1,9 +1,7 @@
 /**
- * `<Hydrate>` pages of a React Start app in a real browser, run for each
- * bundler by its own test file (`hydrate-pages.test.ts`: Vite,
- * `hydrate-pages-rsbuild.test.ts`: Rsbuild): the SSR build renders the
- * page, a page of headless Chromium hydrates that HTML with the client
- * build (`hydrate-pages.ts`), and each child is exercised (a click must
+ * `<Hydrate>` pages of a React Start app in a real browser, per bundler: the
+ * SSR build renders the page, headless Chromium hydrates that HTML with the
+ * client build (`hydrate-pages.ts`), and each child is exercised (a click must
  * update it). React's recoverable errors and hydration warnings
  * (development build) must stay empty. This is where the identities of the
  * boundaries are checked (SPEC J5.4): whatever ids the compiler assigns,
@@ -93,19 +91,14 @@ const fixtures: Record<string, string> = {
   // from the module's source alone, by its own loader run) and splits the
   // nested boundary in turn, with this framework's packages: the outer
   // children hydrate, the nested ones keep the server's markup and stay
-  // inert. (Solid: the "nested" row of hydrate-pages-solid.ts runs the same
-  // path on Rsbuild.)
-  // Source: hydrate-split-modules.test.ts "react chunks loaded from the
-  // source code alone ..." (its Rsbuild path, which that test no longer
-  // covers).
+  // inert.
   nestedGates: `import { Hydrate } from '@tanstack/react-start'
 import { load, never } from '@tanstack/react-start/hydration'
 import { Counter } from '../counter'
 export function Page() {
   return <Hydrate when={load()}><section><Counter label="outer" /><Hydrate when={never()}><Counter label="inner" /></Hydrate></section></Hydrate>
 }`,
-  // These are eleven literal boundaries in one
-  // source module, rather than eleven instances of one mapped boundary.
+  // Eleven literal boundaries in one module, not eleven instances of one.
   eleven: `${head}export function Page() {
     return <>${Array.from({ length: 11 }, (_, index) => `<Hydrate when={idle()}><Counter label="boundary-${index}" /></Hydrate>`).join('')}</>
   }`,
@@ -113,14 +106,13 @@ export function Page() {
   edgeSpaces: `${head}export function Page() {
     return <><span data-spacing>A<Hydrate when={load()}> B </Hydrate>C</span><Hydrate when={load()}><Counter label="ready" /></Hydrate></>
   }`,
-  // The options object is shared by a boundary
-  // and an ordinary server/client render consumer.
+  // The options object is shared by a boundary and an ordinary render.
   sharedFallback: `${head}const opts = { when: idle(), fallback: <b>wait</b> }
 export function Page() {
     return <><Hydrate {...opts}><Counter label="child" /></Hydrate><aside>{opts.fallback}</aside></>
   }`,
-  // A render-local hoisted function still
-  // captures this render's values when the child runs in another module.
+  // A render-local hoisted function still captures this render's values
+  // when the child runs in another module.
   hoistedRows: `${head}export function Page() {
     const rows = ['a', 'b']
     const suffix = '-row'
@@ -129,8 +121,6 @@ export function Page() {
       return <li key={row}><Counter label={row + suffix} /></li>
     }
   }`,
-  // Source: hydrate-boundary-forms.test.ts "a nested boundary and a later
-  // sibling hydrate with the ids the server renders"
   nested: `${head}export function Page() {
   return (
     <>
@@ -150,8 +140,6 @@ export function Page() {
   repeated: `${head}export function Page({ items }: { items: Array<string> }) {
   return <ul>{items.map((item) => <li key={item}><Hydrate when={idle()}><Counter label={item} /></Hydrate></li>)}</ul>
 }`,
-  // Source: hydrate-split-modules.test.ts "boundaries in conditionals and
-  // callbacks hydrate like the server renders them"
   conditionals: `${head}export function Page({ flag, items }: { flag: boolean; items: Array<string> }) {
   return <div>
     {flag ? <Hydrate when={idle()}><Counter label="yes" /></Hydrate> : <Hydrate when={idle()}><Counter label="no" /></Hydrate>}
@@ -175,8 +163,6 @@ export function Page() {
     <Hydrate when={idle()}><Counter label="last" /></Hydrate>
   </div>
 }`,
-  // Source: hydrate-boundary-forms.test.ts "a renamed import of Hydrate is a
-  // boundary"
   renamed: `import { Hydrate as HW } from '@tanstack/react-start'
 import { interaction } from '@tanstack/react-start/hydration'
 import { Counter } from '../counter'
@@ -187,27 +173,20 @@ export function Page() {
     </HW>
   )
 }`,
-  // Source: hydrate-boundary-forms.test.ts "a namespace-imported
-  // <Start.Hydrate> hydrates like the server renders it"
   namespace: `import * as Start from '@tanstack/react-start'
 import { idle } from '@tanstack/react-start/hydration'
 import { Counter } from '../counter'
 export function Page() {
   return <div><Start.Hydrate when={idle()}><Counter label="namespace" /></Start.Hydrate><Start.Hydrate when={idle()}><Counter label="second" /></Start.Hydrate></div>
 }`,
-  // Source: hydrate-split-modules.test.ts "a split={false} boundary nested in
-  // another does not shift the ids of later boundaries"
   splitFalse: `${head}export function Page() {
   return <div><Hydrate when={idle()}><section><Hydrate when={idle()} split={false}><Counter label="inline" /></Hydrate></section></Hydrate><Hydrate when={idle()}><Counter label="second" /></Hydrate></div>
 }`,
-  // Source: hydrate-boundary-forms.test.ts "a dynamic split={flag} (%s)
-  // still splits the children"
   dynamicSplit: `${head}export function Page({ flag }: { flag: boolean }) {
   return <div><Hydrate when={idle()} split={flag}><Counter label="dynamic" /></Hydrate><Hydrate when={idle()}><Counter label="after" /></Hydrate></div>
 }`,
   // Children a component receives, rendered in its boundary: the capture
-  // named `children` travels as the placeholder's `children` prop
-  // (coverage review C, finding 3)
+  // named `children` travels as the placeholder's `children` prop.
   capturedChildren: `${head}import type { ReactNode } from 'react'
 function Wrap({ children }: { children: ReactNode }) {
   return <Hydrate when={idle()}><div>{children}</div></Hydrate>
@@ -237,9 +216,7 @@ export function Page(props: any) {
 }
 ${app}`
 
-// Source: hydrate-split-modules.test.ts "a boundary with $name preloads its
-// own chunk" (hydrateWhen Basic fixture), with `interaction()` boundaries so
-// that only `prefetch` loads code before a click.
+// `interaction()` boundaries: only `prefetch` loads code before a click.
 const prefetchRows = {
   // Control: without prefetch, nothing loads before a click.
   prefetchNone: prefetchPage(
@@ -284,7 +261,6 @@ const prefetchRows = {
   }
   `,
   ),
-  // Source: hydrateWhen PrefetchState fixture
   prefetchState: `${head}import { useState } from 'react'
 export function Page({ split }: { split: boolean }) {
   const [status, setStatus] = useState('idle')
@@ -322,9 +298,6 @@ export function Inline() {
   )
 }`,
 }
-// Source: hydrate-boundary-forms.test.ts "client: $name reaches the
-// boundary" (hydrate-when-transform.test.ts fallback forms; hydrateWhen
-// ObjectFallback and SplitFalse fixtures)
 const fallbackForms = {
   fallback_direct: `${head}export function Page() {
   return <Hydrate when={visible()} fallback={<p>fallback-marker</p>}><Counter label="child" /></Hydrate>
@@ -374,18 +347,15 @@ export function Page() {
 }
 
 Object.assign(fixtures, fallbackForms, prefetchRows, {
-  // Source: hydrate-boundary-forms.test.ts "a direct fallback next to
-  // prefetch and onHydrated": both reach the client boundary.
+  // A direct fallback next to prefetch and onHydrated.
   callbacks: `${head}export function Page() {
   return <Hydrate when={idle()} prefetch={() => { (globalThis as any).__prefetched = true }} onHydrated={() => { (globalThis as any).__hydrated = true }} fallback={<p>fallback-marker</p>}><Counter label="child" /></Hydrate>
 }`,
-  // Source: hydrate-boundary-forms.test.ts \`when\` table (interaction
-  // with options): the boundary hydrates on the events written only.
+  // The boundary hydrates on the events written only.
   focusGate: `${head}export function Page() {
   return <Hydrate when={interaction({ events: 'focusin' })}><Counter label="child" /></Hydrate>
 }`,
-  // Source: hydrate-split-modules.test.ts "client: children may contain
-  // return statements" (#8504, click handler and IIFE)
+  // Children with return statements (click handler and IIFE).
   returns: `${head}const letters = ['a', 'b']
 export function Page() {
   return <Hydrate when={load()}><ul onClick={() => { (globalThis as any).__clicked = 'click'; return 'click' }}>{letters.map((letter) => { const upper = letter.toUpperCase(); return <li key={letter}>{upper}</li> })}{(function () { return 'iife' })()}</ul></Hydrate>
@@ -403,8 +373,6 @@ export function Page() {
     </Hydrate>
   )
 }`,
-  // Source: hydrate-split-modules.test.ts "$name is called from the split
-  // chunk by the id the server runs" (Qwik optimizer example_strip_exports_used)
   serverFnExported: `import { Hydrate, createServerFn } from '@tanstack/react-start'
 import { load } from '@tanstack/react-start/hydration'
 const call = () => {
@@ -441,9 +409,7 @@ export function Page() {
   updatesReference: updatesPage(' split={false}'),
   // The children assign a local of the component in the server
   // implementation of an isomorphic fn only: the client's children never
-  // assign it, so the boundary splits (the client implementation's local
-  // writes are refused, hydrate-boundary-forms.test.ts). Source: Astra
-  // review of #8817, round 3, hydrate B1 (main builds it).
+  // assign it, so the boundary splits.
   isomorphicServerWrite: isomorphicServerWritePage('react'),
 })
 
@@ -649,21 +615,9 @@ return [button('outer').textContent, button('inner').textContent]`,
     // prefetched one loads nothing more; both then work.
     describe('prefetch', () => {
       test.each([
-        {
-          name: 'prefetchDirect',
-          how: 'a direct prefetch prop',
-          render: undefined,
-        },
-        {
-          name: 'prefetchSpreadLiteral',
-          how: 'a spread object literal',
-          render: undefined,
-        },
-        {
-          name: 'prefetchSpreadConst',
-          how: 'a spread single-use object',
-          render: undefined,
-        },
+        { name: 'prefetchDirect', how: 'a direct prefetch prop' },
+        { name: 'prefetchSpreadLiteral', how: 'a spread object literal' },
+        { name: 'prefetchSpreadConst', how: 'a spread single-use object' },
         {
           name: 'prefetchComputedKey',
           how: 'a spread with a computed key',
@@ -719,8 +673,8 @@ return [button('outer').textContent, button('inner').textContent]`,
         },
       )
 
-      // Known bug (runtime, main too; KNOWN-BUGS): the other rows click
-      // until the counter counts (`clickUntil`)
+      // Known bug (runtime; KNOWN-BUGS): the other tests click until the
+      // counter counts (`clickUntil`).
       test.fails(
         'the first click on a boundary that hydrates on interaction counts',
         async () => {
@@ -735,10 +689,9 @@ return [button('outer').textContent, button('inner').textContent]`,
 
       test('control: without prefetch, the children load on interaction only', async () => {
         const page = await app.hydrate('prefetchNone', {
-          script: `const prefetched = requested().length
-  const before = requested().length
+          script: `const before = requested().length
   await clickUntil(() => root.querySelector('button[data-label="child"]'), () => root.querySelector('button[data-label="child"]').textContent === 'child:1')
-  return { prefetched, child: requested().length - before }`,
+  return { prefetched: before, child: requested().length - before }`,
         })
         expect(page.result).toEqual({
           prefetched: 0,
@@ -750,14 +703,10 @@ return [button('outer').textContent, button('inner').textContent]`,
 
       // A prefetch function's `preload()` loads the boundary's children; the
       // state it sets shows before any interaction.
-      // Source: hydrateWhen PrefetchState fixture
       test('a prefetch function preloads the children and updates the parent state', async () => {
         const page = await app.hydrate('prefetchState', {
           script: `await waitFor(() => root.querySelector('[data-status]').textContent === 'prefetched')
-  // What the prefetch requested before any interaction (a prefetch still
-  // loading is not in the resource timeline yet)
   const prefetched = await waitFor(() => requested().length > 0 && requested()).catch(() => [])
-  const button = root.querySelector('button[data-label="child"]')
   await clickUntil(() => root.querySelector('button[data-label="child"]'), () => root.querySelector('button[data-label="child"]').textContent === 'child:1')
   return { prefetched: prefetched.length > 0, afterClick: requested().length - prefetched.length }`,
         })
@@ -782,7 +731,6 @@ return [button('outer').textContent, button('inner').textContent]`,
 
     // The function form of `when` is evaluated on the client only (J5.8): the
     // server renders the boundary without calling it.
-    // Source: hydrate-boundary-forms.test.ts `when` table
     test('a function when is called on the client only, and its strategy hydrates the children', async () => {
       const page = await app.hydrate('whenFunction', {
         serverScript: 'globalThis.__whenCalls ?? []',
@@ -837,8 +785,7 @@ return [button('outer').textContent, button('inner').textContent]`,
     // A boundary that first mounts after the app started (no server HTML, e.g.
     // after a client-side navigation) shows its fallback until its children
     // load, then the children (J5.3: the client keeps the fallback, however it
-    // is passed; the server strips it, hydrate-boundary-forms.test.ts). The
-    // boundary (`visible()`) mounts below the fold, and the page scrolls to
+    // is passed). The boundary (`visible()`) mounts below the fold, and the page scrolls to
     // it once the page is idle (`requestIdleCallback`: React has no work
     // left).
     describe('the fallback of a boundary mounted on the client', () => {
@@ -919,13 +866,7 @@ return [button('outer').textContent, button('inner').textContent]`,
 
       test('an interaction strategy with options hydrates on its events only', async () => {
         const page = await app.hydrate('focusGate', {
-          script: `const button = () => root.querySelector('button')
-  button().click()
-  await settled()
-  const beforeFocus = button().textContent
-  button().focus()
-  await clickUntil(() => button(), () => button().textContent === 'child:1')
-  return beforeFocus`,
+          script: deferredUntilFocus,
         })
         expect(page.result).toBe('child:0')
         expect(page.html).toContain('child:1')
@@ -946,40 +887,28 @@ return [button('outer').textContent, button('inner').textContent]`,
     })
 
     describe('which elements are boundaries', () => {
-      // Goal (SPEC J5.1, J7.2): a
-      // namespace member `<Start.Hydrate>` is a boundary like a named import,
-      // so its children's code loads when it hydrates, not with the page. On
-      // main the compiler leaves it unsplit (it still hydrates the server's
-      // HTML: "namespace-imported Start.Hydrate boundaries" above), so the
-      // click loads nothing.
-      // Replaces the in-process goal of hydrate-ids-and-captures.test.ts.
-      test('a namespace-imported Start.Hydrate loads its children when it hydrates', async () => {
-        const page = await app.hydrate('namespaceGated', {
-          script: loadedOnInteraction,
+      // SPEC J5.1, J7.2: a namespace member `<Start.Hydrate>` and the app's
+      // re-exports of the Start `Hydrate` (`hydrateBarrelFiles`) are
+      // boundaries like a named import: the children's code loads when the
+      // boundary hydrates, not with the page.
+      test.each([
+        ['a namespace-imported Start.Hydrate', 'namespaceGated'],
+        ...barrelRows.map((name) => [
+          `a Hydrate the app re-exports (${name})`,
+          name,
+        ]),
+      ])('%s loads its children when it hydrates', async (_, name) => {
+        const page = await app.hydrate(name, { script: loadedOnInteraction })
+        expect({
+          result: page.result,
+          recoverableErrors: page.recoverableErrors,
+          consoleErrors: page.consoleErrors,
+        }).toEqual({
+          result: { beforeClick: 0, loadedByClick: true },
+          recoverableErrors: [],
+          consoleErrors: [],
         })
-        expect(page.result).toEqual({ beforeClick: 0, loadedByClick: true })
-        expect(page.recoverableErrors).toEqual([])
-        expect(page.consoleErrors).toEqual([])
       })
-
-      // SPEC J5.1: recognition by binding follows the app's re-exports of the
-      // Start `Hydrate` (`hydrateBarrelFiles`): its children load when it
-      // hydrates, as with a direct import.
-      test.each(barrelRows)(
-        'a Hydrate the app re-exports (%s) loads its children when it hydrates',
-        async (name) => {
-          const page = await app.hydrate(name, { script: loadedOnInteraction })
-          expect({
-            result: page.result,
-            recoverableErrors: page.recoverableErrors,
-            consoleErrors: page.consoleErrors,
-          }).toEqual({
-            result: { beforeClick: 0, loadedByClick: true },
-            recoverableErrors: [],
-            consoleErrors: [],
-          })
-        },
-      )
 
       // The `#ui` barrel is another module in each environment: the
       // boundaries the server renders and the client hydrates are the same.
@@ -987,33 +916,14 @@ return [button('outer').textContent, button('inner').textContent]`,
         await expectChildrenHydrate('barrelPerEnv', ['child', 'after'])
       })
 
-      // A re-export under another name is not followed (docs:
-      // deferred-hydration): split or not, the boundary keeps the server's
-      // HTML until its strategy fires (a focus, not a click). A package's:
-      // pages/hydrate-boundary-forms.test.ts.
-      test('a Hydrate re-exported under another name still defers hydration', async () => {
-        const page = await app.hydrate('reexportRenamed', {
-          script: deferredUntilFocus,
-        })
-        expect(page.serverHtml).toContain('child:0')
-        expect(page.result).toBe('child:0')
-        expect(page.recoverableErrors).toEqual([])
-        expect(page.consoleErrors).toEqual([])
-      })
-
-      // `const { Hydrate } = Start` is not analysed (SPEC 2.2): split or not,
-      // the boundary keeps the server's HTML until its strategy fires (here:
-      // a focus, not a click), then hydrates.
-      test('a Hydrate destructured from the namespace still defers hydration', async () => {
-        const page = await app.hydrate('destructured', {
-          script: `const button = () => root.querySelector('button')
-button().click()
-await settled()
-const beforeFocus = button().textContent
-button().focus()
-await clickUntil(() => button(), () => button().textContent === 'child:1')
-return beforeFocus`,
-        })
+      // A re-export under another name and `const { Hydrate } = Start` are
+      // not analysed (SPEC 2.2): split or not, the boundary keeps the
+      // server's HTML until its strategy fires (a focus, not a click).
+      test.each([
+        ['re-exported under another name', 'reexportRenamed'],
+        ['destructured from the namespace', 'destructured'],
+      ])('a Hydrate %s still defers hydration', async (_, name) => {
+        const page = await app.hydrate(name, { script: deferredUntilFocus })
         expect(page.serverHtml).toContain('child:0')
         expect(page.result).toBe('child:0')
         expect(page.recoverableErrors).toEqual([])

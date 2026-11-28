@@ -3,7 +3,6 @@
  * rebuild: it is built again from the client build of the same rebuild, so
  * the page links the files that rebuild emitted (rule 3 of the Rsbuild host:
  * a generated module is as current as the content it was built from).
- * Source: review-hotspot3-merged-gemini.md, finding 3B.
  */
 import { describe, expect, test } from 'vitest'
 import { documentRootFile } from '../../request-probe'
@@ -11,9 +10,6 @@ import { buildStart } from '../../build-start'
 import { rsbuildEntries } from '../route-css-cases'
 
 describe('rsbuild build --watch: the manifest after a rebuild', () => {
-  // Gemini 3B: the server's manifest module is built again from the client
-  // build of the same rebuild (the page links the files that rebuild
-  // emitted), in a watch build as in a dev server.
   const routes = {
     ...rsbuildEntries,
     'src/routes/__root.tsx': documentRootFile,

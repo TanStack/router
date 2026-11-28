@@ -1,11 +1,6 @@
 /**
- * What the Start compiler reports, checked through the shared diagnostic
- * oracle (`@tanstack/compiler-test-utils/diagnostics`; SPEC G5, §5.7: file
- * and position only): a compile error is reported, at the line (and column)
- * of the user's module it is about; never its wording, code frame or
- * channel. And the check that a misplaced server fn is supported, or
- * rejected that way, and kept off the client, through the public Start
- * host (`./start-host`). Re-exported by `regression-helpers.ts`.
+ * Compile errors checked by file and position only (SPEC G5, §5.7), and the
+ * misplaced-server-fn check. Re-exported by `regression-helpers.ts`.
  */
 import { expect } from 'vitest'
 import {
@@ -25,13 +20,9 @@ import {
 import type { StartCase, StartHost } from './start-host'
 
 /**
- * Asserts that `error` is a compile error about the user's module `source`
- * (SPEC G5) that names the module's file (a `CompileFailure` of
- * `compileError` knows it) and, unless `at` is `undefined`, reports the
- * line of `at` (the first occurrence of that text in `source`, or a
- * 1-based line), and its column with `column`, after naming the file: the
- * error the environment threw or one the app reported meanwhile on any
- * channel (a `CompileFailure` carries both).
+ * Asserts that `error` is a compile error naming the module's file and,
+ * unless `at` is `undefined`, the line of `at` (first occurrence in `source`,
+ * or a 1-based line), plus its column with `column` (SPEC G5).
  */
 export function expectCompileError(
   error: unknown,
@@ -62,11 +53,9 @@ export function expectCompileError(
 }
 
 /**
- * The client keeps the `<Hydrate>` children of the case's module `source`
- * in place (SPEC J5.5, decision 12): it serves the module with one warning,
- * at the line and column of `at` (the first occurrence of that text), and
- * imports the chunks of `chunks` boundaries (default none: a nested one may
- * still split).
+ * The client keeps the `<Hydrate>` children of `source` in place (SPEC J5.5):
+ * one warning at `at`, and `chunks` split boundaries (a nested one may still
+ * split).
  */
 export async function expectNotSplit(
   startCase: StartCase,
@@ -89,35 +78,23 @@ export async function expectNotSplit(
 /** Server-only module the server fns of the misplacement tests read. */
 export const serverOnlyModule = './db.server'
 
-/** The real server-only module of the misplacement fixtures. */
 const serverOnlyFile = `export const db = { inner: () => 'inner', top: () => 'top' }\n`
 
-/** The handler body the misplacement fixtures give their server fn. */
 const misplacedHandlerBody = 'db.inner()'
 
 export interface MisplacementOptions {
-  /**
-   * The misplaced server fn: a JavaScript expression with the module as
-   * `module` (e.g. `module.make()`), read in the page and on the server.
-   */
+  /** The misplaced server fn, an expression of `module` (e.g. `module.make()`). */
   read?: string
   /** Other case files, by path relative to the case directory. */
   files?: Record<string, string>
 }
 
 /**
- * A misplaced `createServerFn` (one not assigned to a top-level variable;
- * its handler reads `db.inner()` of `serverOnlyModule`, a real module of
- * the case) is supported or rejected, never shipped to the client (SPEC
- * J4.6, J4.12). Each environment, on its own, either rejects the module
- * with a compile error pointing at the misplaced call's line
- * (`expectCompileError`), or serves a working module: the client page imports it without loading
- * the server-only module or receiving the handler body, and the SSR
- * environment evaluates it; with `read` (where the module holds the server
- * fn), calling it from the client reaches the handler through the server
- * (`callFromClient`) and calling it from server code runs it
- * (`callOnServer`), both giving what the misplaced handler returns. One
- * environment rejecting the code does not excuse another.
+ * A misplaced `createServerFn` (handler reads `db.inner()` of
+ * `serverOnlyModule`) is supported or rejected, never shipped to the client
+ * (SPEC J4.6, J4.12). Each environment on its own either reports a compile
+ * error at the handler's line, or serves a working module; with `read`, calls
+ * from the client and from server code both reach the handler.
  */
 export async function expectNoClientHandler(
   host: StartHost,
@@ -148,8 +125,6 @@ export async function expectNoClientHandler(
     await startCase.ssr()
   }
   if (options.read !== undefined) {
-    // (a client call reaches a server that compiled the module: one that
-    // rejects it fails the build, a valid outcome)
     if (served.client !== undefined && served.ssr !== undefined) {
       expect(
         await callFromClient(startCase, options.read),
@@ -166,11 +141,9 @@ export async function expectNoClientHandler(
 }
 
 /**
- * What `settle` gives for a `createServerOnlyFn` called outside the server,
- * or a `createClientOnlyFn` called outside the client (J4.10): it is a
- * function (`settle` gives back what is no function), and calling it threw
- * (SPEC G5, §5.7: the error's wording is not checked). An asymmetric
- * matcher: compare with `toEqual`.
+ * What `settle` gives for a server-only fn called off the server or a
+ * client-only fn called off the client (J4.10): a call that throws, wording
+ * not checked (SPEC §5.7). An asymmetric matcher.
  */
 export const throwsError = expect.toSatisfy(
   (value: unknown) => value instanceof Thrown,

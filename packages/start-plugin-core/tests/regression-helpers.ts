@@ -1,32 +1,14 @@
 /**
- * The Start compiler test kit of the fast tier, on the public Start host
- * (`./start-host`: `tanstackStart()` of the built framework package in a
- * real Vite dev server, a real Chromium page for client code, Start's real
- * server entry and request context for server code). Tests write the
- * modules a user writes (a case of the app: `module.tsx` and the files it
- * imports, all real files) and observe what a user observes:
- *
- * - what a page that imports the module gets and loads (`StartCase.client`,
- *   `StartCase.loads`), and what calling a server fn there does: Start's
- *   client RPC sends its request to the dev server, whose server entry runs
- *   the handler (`callFromClient`);
- * - what server code gets: the module evaluated by the SSR environment
- *   (`StartCase.ssr`), and server fns called inside a real request
- *   (`callOnServer`);
- * - what an environment serves (`StartCase.served`, for shipped-text checks
- *   such as a server-only marker string) and the compile error it throws
- *   (`compileError`, judged with `./diagnostics`).
- *
- * Nothing here names a compiler internal: no compiler class, module id or
- * query, provider module, server-fn report, emitted helper specifier or
- * runtime-internal property. A server fn is found the way an app finds it
- * (an export, or what the app's code returns) and identified by its public
- * `url`.
+ * The fast-tier Start compiler test kit on the public Start host
+ * (`./start-host`). Tests write the modules a user writes and observe what a
+ * user observes: what a page gets and loads, what server code gets, what an
+ * environment serves and the compile error it throws. Nothing here names a
+ * compiler internal; a server fn is identified by its public `url`.
  */
 import { parseSync } from 'vite'
 import { expect } from 'vitest'
 import type { ChannelDiagnostic } from '@tanstack/compiler-test-utils/diagnostic-channel'
-import type { ClientRun, StartCase, StartHost } from './start-host'
+import type { StartCase, StartHost } from './start-host'
 
 export { createStartHost } from './start-host'
 export type {
@@ -46,20 +28,12 @@ export {
 /** The case file a test's module is written to, by default. */
 export const moduleFile = 'module.tsx'
 
-/**
- * What `settle` gives for a call that throws: the thrown value itself, so
- * oracles (`throwsError`) read the real error, and a
- * value the call returns is never mistaken for a throw.
- */
+/** What `settle` gives for a call that throws, so a returned value is never mistaken for a throw. */
 export class Thrown {
   constructor(readonly error: unknown) {}
 }
 
-/**
- * What calling `run` gives: its value, or `Thrown` with the error it
- * throws. A `run` that is no function is given back as it is, never a
- * `Thrown`: "calling it throws" needs a function (J4.10).
- */
+/** What calling `run` gives: its value or `Thrown`; a non-function is given back as is (J4.10). */
 export function settle(run: unknown) {
   if (typeof run !== 'function') {
     return run
@@ -71,10 +45,7 @@ export function settle(run: unknown) {
   }
 }
 
-/**
- * The value `run` resolves to, or `Thrown` with the error it throws or
- * rejects with.
- */
+/** The value `run` resolves to, or `Thrown` with what it throws or rejects with. */
 export async function settleAsync(run: () => unknown) {
   try {
     return await run()
@@ -88,10 +59,7 @@ export type PageSettled =
   | { value: unknown }
   | { thrown: { name?: string; message: string } }
 
-/**
- * A page `settle` result as the test reads it: the value, or a `Thrown`
- * with an `Error` of the page error's name and message.
- */
+/** A page `settle` result: the value, or a `Thrown` `Error` of the page error's name and message. */
 export function fromPage(settled: PageSettled): unknown {
   if ('thrown' in settled) {
     const error = new Error(settled.thrown.message)
@@ -104,11 +72,8 @@ export function fromPage(settled: PageSettled): unknown {
 }
 
 /**
- * An environment's refusal to serve a module (`file`, its absolute path):
- * the error it threw, and what the app reported on every channel meanwhile
- * (a compiler may give its explanation on the console or the dev server's
- * logger and hand the bundler a short error, SPEC §5.7).
- * `expectCompileError` reads both.
+ * An environment's refusal to serve `file`: the error it threw and what the
+ * app reported on every channel meanwhile (SPEC §5.7).
  */
 export class CompileFailure extends Error {
   constructor(
@@ -123,12 +88,7 @@ export class CompileFailure extends Error {
   }
 }
 
-/**
- * The failure of an environment (default `client`; `rsc` on an RSC host) to serve a case file
- * (default `module.tsx`): a `CompileFailure` (the error it threw and the
- * warnings and errors the app reported on any channel while it tried), or
- * `undefined` when it serves the file.
- */
+/** The `CompileFailure` of an environment serving a case file, or `undefined` when it serves it. */
 export async function compileError(
   startCase: StartCase,
   environment: 'client' | 'ssr' | 'rsc' = 'client',
@@ -157,11 +117,8 @@ export interface ServedCase extends StartCase {
 }
 
 /**
- * Writes a case of the app (`files`, by path relative to the case
- * directory; the module under test is `module.tsx` unless `file` says
- * otherwise) and checks that it is a working module everywhere: the client
- * and SSR environments serve it, the SSR environment evaluates it, and a
- * page imports it without an error. Returns the case with the served code.
+ * Writes a case and checks it works everywhere: client and SSR serve it, SSR
+ * evaluates it, a page imports it without an error. Returns the served code.
  */
 export async function serveCase(
   host: StartHost,
@@ -178,18 +135,10 @@ export async function serveCase(
   return { ...startCase, code: { client, ssr } }
 }
 
-/** `data` as a JavaScript expression of a page script. */
-function dataExpression(data: unknown) {
-  return data === undefined ? 'undefined' : JSON.stringify(data)
-}
-
 /**
- * Calls a server fn from the client the way an app does: in the host's page,
- * `fn` (a JavaScript expression with the case module as `module`, e.g.
- * `module.getUser` or `module.api.read`) is called with `{ data }`; Start's
- * client runtime sends its request to the dev server, whose server entry
- * runs the handler. Gives what the call resolves to (JSON), or throws an
- * `Error` with the page error's name and message.
+ * Calls a server fn from the host's page: `fn` (an expression of `module`,
+ * e.g. `module.api.read`) with `{ data }`. Gives the JSON result, or throws
+ * the page error.
  */
 export async function callFromClient(
   startCase: StartCase,
@@ -202,7 +151,7 @@ export async function callFromClient(
 if (typeof fn !== 'function') {
   throw new Error(${JSON.stringify(`${fn} is not a function on the client`)} + ': ' + typeof fn)
 }
-return settle(() => fn({ data: ${dataExpression(data)} }))`,
+return settle(() => fn({ data: ${data === undefined ? 'undefined' : JSON.stringify(data)} }))`,
     options,
   )
   const result = fromPage(run.result)
@@ -212,20 +161,7 @@ return settle(() => fn({ data: ${dataExpression(data)} }))`,
   return result
 }
 
-/** `read` (a JavaScript expression with the module as `module`) in Node. */
-function readExpression(expression: string) {
-  return new Function('module', `return (${expression})`) as (
-    module: Record<string, any>,
-  ) => unknown
-}
-
-/**
- * Calls a server fn from server code the way an app does: inside a real
- * request of the app (`StartCase.inRequest`), `fn` (the same expression as
- * for `callFromClient`, read from the module the SSR environment evaluated)
- * is called with `{ data }`. Gives what it resolves to, or throws what it
- * throws.
- */
+/** Calls `fn` (as for `callFromClient`) of the SSR module with `{ data }` inside a real request. */
 export async function callOnServer(
   startCase: StartCase,
   fn: string,
@@ -233,19 +169,14 @@ export async function callOnServer(
   options: { file?: string } = {},
 ): Promise<unknown> {
   const module = await startCase.ssr(options.file)
-  const server = readExpression(fn)(module)
+  const server: unknown = new Function('module', `return (${fn})`)(module)
   expect(server, `${fn} on the server`).toBeTypeOf('function')
   return startCase.inRequest(() =>
     (server as (options: { data?: unknown }) => unknown)({ data }),
   )
 }
 
-/**
- * Calls a server fn the way the app does, from both sides: from the client
- * (`callFromClient`: the request reaches the handler through the server
- * entry) and from server code (`callOnServer`), and checks that both give
- * the same result, which it returns.
- */
+/** `callFromClient` and `callOnServer`, checked to give the same result. */
 export async function callServerFnThroughCallers(
   startCase: StartCase,
   fn: string,
@@ -258,12 +189,7 @@ export async function callServerFnThroughCallers(
   return client
 }
 
-/**
- * The distinct `url`s of the server fns among the values of `namespace` (a
- * JavaScript expression of the page, default the case module's namespace):
- * how many server fns a module gives its importers, by their public
- * identity.
- */
+/** The distinct `url`s of the server fns among the values of `namespace` (a page expression). */
 export async function serverFnUrls(
   startCase: StartCase,
   namespace = 'module',
@@ -282,8 +208,7 @@ export async function inPage<T = unknown>(
   script: string,
   options: { file?: string } = {},
 ): Promise<T> {
-  const run: ClientRun<T> = await startCase.client<T>(script, options)
-  return run.result
+  return (await startCase.client<T>(script, options)).result
 }
 
 /** The directives of a module's directive prologue, in order. */

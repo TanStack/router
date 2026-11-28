@@ -4,10 +4,6 @@
  * dispatches none of its build hooks (`onBeforeBuild`,
  * `onAfterEnvironmentCompile`, `onAfterBuild`). Each run builds what a
  * fresh production build of the same files builds, and serves.
- * Source: Astra, re-check 5 of #8817 (a build through the compiler served
- * 500 `Cannot read properties of undefined (reading '__root__')`; a second
- * run, after the edit removing the only import `allowImport` allowed, failed
- * with a conflict naming that import; main builds and serves both).
  */
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'

@@ -1,13 +1,12 @@
 /**
  * Every output Start compiles from one route file names that file once in
- * the emitted source maps (DECISIONS D3: a map's `sources` is the file's
- * path without the compiler's query): the split loader and component, the
+ * the emitted source maps (a map's `sources` is the file's path without the
+ * compiler's query): the split loader and component, the
  * module they share, the route module, the server fn's RPC stub and its
  * handler on the server each name `src/routes/index.tsx`, hold its text as
  * written, and map a position of their code to its line in the route file.
- * A debugger then shows one file and error trackers group by it. Real
- * production builds, client and SSR, Vite and Rsbuild; maps read from the
- * emitted `.map` files with a standard consumer.
+ * A debugger then shows one file and error trackers group by it. Maps are
+ * read from the emitted `.map` files with a standard consumer.
  */
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'

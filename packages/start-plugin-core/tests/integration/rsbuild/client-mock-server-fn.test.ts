@@ -1,21 +1,16 @@
 /**
  * Start's Rsbuild build, a server function in a module the client gets as
- * its import-protection mock (H4): its handler is in no client code, its id
+ * its import-protection mock: its handler is in no client code, its id
  * does not answer a client-origin call, the server still calls it. A mock
  * declares no server function (rule 1 of the Rsbuild host).
- * Source: hotspot 3 cross-review rows (review-hotspot3-fable-on-gemini.md,
- * H4).
  */
 import { describe, expect, test } from 'vitest'
 import { callByIdExports, callByIdPrelude } from '../../build-harness'
 import { buildStart } from '../../build-start'
 
 describe('rsbuild build: a server function in a module the client gets as its mock', () => {
-  // H4. Is it a leak? The client reaches `secret.server.ts` by a pattern
-  // import and gets its mock; the server imports the file. Neither the
-  // handler's text is in the client's code, nor does a client-origin call
-  // by the function's id answer (the client's emitted code calls nothing:
-  // R182).
+  // The client reaches `secret.server.ts` by a pattern import and gets its
+  // mock; the server imports the file.
   test('its handler is not in the client code and its id does not answer over HTTP', async () => {
     const { client, ssr } = await buildStart({
       bundler: 'rsbuild',

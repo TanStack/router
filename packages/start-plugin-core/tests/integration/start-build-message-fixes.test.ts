@@ -2,7 +2,7 @@
  * Refusals of the Start compiler and the fixes their messages give (SPEC
  * §5.7, G5: the user's file and position; no wording is required), in
  * production builds of Vite and Rsbuild: a server fn created in a function
- * (R162: built on a local builder; anything else) and a builder the
+ * (built on a local builder; anything else) and a builder the
  * compiler cannot follow (assigned after its
  * declaration; kept in an object; a middleware kept in an object that gets
  * its server code later). Each fix builds, the client calls the
@@ -224,7 +224,7 @@ describe.each(['vite', 'rsbuild'] as const)('%s build', (bundler) => {
         root: error.root,
         position,
       })
-      // the column the user reads is 1-based (R101): the matcher above also
+      // the column the user reads is 1-based: the matcher above also
       // takes a 0-based one, which a bundler's own location field may print
       expect(error.diagnostics.map((d) => d.text).join('\n')).toContain(
         `src/fns.ts:${position.line}:${position.column}`,

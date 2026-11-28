@@ -1,7 +1,6 @@
 /**
- * Start's environment separation in real builds, through Start's Vite and
- * Rsbuild plugins (build-harness.ts): server code never reaches the client
- * bundle, and the server build still runs it. "Server code" is each
+ * Start's environment separation in real builds: server code never reaches
+ * the client bundle, and the server build still runs it. "Server code" is each
  * construct whose server side the client must not get; each one imports a
  * module whose code carries a marker (and whose top-level code sets it), so
  * the marker is in the client bundle as soon as the module is.
@@ -99,8 +98,6 @@ export const where = createIsomorphicFn()
     [`node_modules/${name}/index.js`]: code,
   })
 
-  // Source: review (no test built a server fn defined in node_modules
-  // through Start's plugin).
   test("a library's server fn: the client gets an RPC without the handler, and the SSR build runs it by that id", async () => {
     const { client, ssr } = await buildStart({
       bundler,
@@ -283,8 +280,7 @@ export const isomorphic = createIsomorphicFn()
   .client(() => 'MARK_ISOMORPHIC_CLIENT')
 export const serverOnly = createServerOnlyFn(() => serverOnlyDep())
 `,
-      // A namespace's own helpers only server-only fns read (hikma-health's
-      // models: `const sha256 = … createHash(…)` in a model namespace).
+      // A namespace's own helpers only server-only fns read.
       'src/namespace-model.ts': `import { createServerOnlyFn } from '@tanstack/react-start'
 import { namespaceConst } from './deps/namespaceConst'
 import { namespaceFunction } from './deps/namespaceFunction'
@@ -392,7 +388,6 @@ export const Route = createFileRoute('/destructured-array-env')({
       // erases its implementation, in the component's chunk), beside one the
       // loader reads: the declaration stays in the route module without the
       // binding, and neither client module holds its default value.
-      // Source: router-utils placement row (R169 gate), moved here.
       'src/routes/destructured-split-fn.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { createServerOnlyFn } from '@tanstack/react-start'
 import { splitFnDefault } from '../deps/splitFnDefault'
@@ -483,57 +478,52 @@ const get = async (path) =>
       expect(build.client.where('MARK_SPLIT_FN_DEFAULT')).toBe('nowhere')
     })
 
-    // Source: review (Rsbuild, Start's plugin wiring and each construct were
-    // not covered).
-    test.each([
+    test.each<{
+      construct: string
+      marker: string | RegExp
+      run: string
+      expected?: unknown
+    }>([
       {
         construct: 'a server fn handler',
         marker: 'MARK_HANDLER_DEP',
         run: `return await entry.fn()`,
-        expected: 'MARK_HANDLER_DEP',
       },
       {
         construct:
           'a server fn handler of a builder imported from another module',
         marker: 'MARK_BASE_HANDLER_DEP',
         run: `return await entry.fromBase()`,
-        expected: 'MARK_BASE_HANDLER_DEP',
       },
       {
         construct: 'a function middleware .server()',
         marker: 'MARK_MIDDLEWARE_SERVER',
         run: `return (await callById(serverFnId(entry.viaFnMiddleware))).marker`,
-        expected: 'MARK_MIDDLEWARE_SERVER',
       },
       {
         construct: 'a function middleware validator',
         marker: 'MARK_MIDDLEWARE_VALIDATOR',
         run: `return (await callById(serverFnId(entry.viaFnMiddleware))).data`,
-        expected: 'MARK_MIDDLEWARE_VALIDATOR',
       },
       {
         construct: 'an isomorphic fn .server()',
         marker: 'MARK_ISOMORPHIC_SERVER',
         run: `return entry.isomorphic()`,
-        expected: 'MARK_ISOMORPHIC_SERVER',
       },
       {
         construct: 'a server-only fn',
         marker: 'MARK_SERVER_ONLY',
         run: `return entry.serverOnly()`,
-        expected: 'MARK_SERVER_ONLY',
       },
       {
         construct: 'route server.handlers',
         marker: 'MARK_ROUTE_HANDLER',
         run: `return await get('/')`,
-        expected: 'MARK_ROUTE_HANDLER',
       },
       {
         construct: 'route headers',
         marker: 'MARK_ROUTE_HEADERS',
         run: `return route('/').options.headers()['x-marker']`,
-        expected: 'MARK_ROUTE_HEADERS',
       },
       {
         construct: 'route ssr',
@@ -546,42 +536,34 @@ const get = async (path) =>
           'route server.handlers reading a default value in a declaration the component reads',
         marker: 'MARK_DESTRUCTURED_DEFAULT',
         run: `return await get('/destructured')`,
-        expected: 'MARK_DESTRUCTURED_DEFAULT',
       },
       {
         construct:
           'route server.handlers reading a default value next to a rest element the component reads',
         marker: 'MARK_REST_DEFAULT',
         run: `return await get('/destructured-rest')`,
-        expected: 'MARK_REST_DEFAULT',
       },
       {
         construct:
           'route server.handlers calling a server-only fn of an array literal a declaration the component reads destructures',
         marker: 'MARK_ARRAY_SERVER_ONLY',
         run: `return await get('/destructured-array-env')`,
-        expected: 'MARK_ARRAY_SERVER_ONLY',
       },
       {
         construct: 'a server fn of a route file the loader calls',
         marker: 'MARK_ROUTE_SERVER_FN',
         run: `return await route('/').options.loader()`,
-        expected: 'MARK_ROUTE_SERVER_FN',
       },
       {
         construct: 'a server route',
         marker: 'MARK_SERVER_ROUTE',
         run: `return await get('/api')`,
-        expected: 'MARK_SERVER_ROUTE',
       },
       {
         construct: 'a request middleware of src/start.ts',
         marker: 'MARK_START_MIDDLEWARE',
         run: `return await callById(serverFnId(entry.viaStartMiddleware))`,
-        expected: 'MARK_START_MIDDLEWARE',
       },
-      // Source: review round 3 (R3-G2-1): the factory's declaration stayed
-      // as a call of the helper, with the helper and the package's import.
       {
         construct:
           'a function middleware .server() of a factory reading a call of a same-module helper',
@@ -593,9 +575,7 @@ const get = async (path) =>
         construct: 'a function middleware .server() on a builder variable',
         marker: 'MARK_BUILDER_MIDDLEWARE_SERVER',
         run: `return await callById(serverFnId(entry.viaBuilderMiddleware))`,
-        expected: 'MARK_BUILDER_MIDDLEWARE_SERVER',
       },
-      // Source: review round 4 fact-check (N1).
       ...(
         [
           ['const', 'Const'],
@@ -606,44 +586,25 @@ const get = async (path) =>
         construct: `a namespace-local ${kind} only a createServerOnlyFn reads`,
         marker: `MARK_NAMESPACE_${kind.toUpperCase()}`,
         run: `return entry.Model.read${name}()`,
-        expected: `MARK_NAMESPACE_${kind.toUpperCase()}`,
       })),
-    ])(
-      '$construct: its server code is not in the client bundle, and runs in the SSR build',
-      async ({ marker, run, expected }) => {
-        expect(build.client.where(marker)).toBe('nowhere')
-        expect((await build.ssr.run(`${routes}${run}`)).result).toEqual(
-          expected,
-        )
-      },
-    )
-
-    // Source: main's start-compiler/compiler.ts:1296-1330; fuzzing.
-    // Source: router-utils/src/ast.ts:190; fuzzing.
-    // On main, the validators and what they import load eagerly in the client,
-    // which never runs them.
-    test.each([
       {
         construct: 'a server fn validator on a builder variable',
         marker: 'MARK_BUILDER_VALIDATOR',
         run: `return await entry.validatedFn({ data: 'input' })`,
-        expected: 'MARK_BUILDER_VALIDATOR',
       },
       {
         construct: 'a function middleware validator on a builder variable',
         marker: 'MARK_BUILDER_MIDDLEWARE_VALIDATOR',
         run: `return await callById(serverFnId(entry.viaBuilderValidator))`,
-        expected: 'MARK_BUILDER_MIDDLEWARE_VALIDATOR',
       },
       {
         construct: 'a server fn validator schema that a type alias reads',
         marker: 'MARK_TYPED_VALIDATOR',
         run: `return await entry.setTheme({ data: 'light' })`,
-        expected: 'MARK_TYPED_VALIDATOR',
       },
     ])(
       '$construct: its server code is not in the client bundle, and runs in the SSR build',
-      async ({ marker, run, expected }) => {
+      async ({ marker, run, expected = marker }) => {
         expect(build.client.where(marker)).toBe('nowhere')
         expect((await build.ssr.run(`${routes}${run}`)).result).toEqual(
           expected,
@@ -661,9 +622,6 @@ const get = async (path) =>
       return { client: client.result, ssr: ssr.result }
     }
 
-    // Source: main's start-compiler/handleCreateIsomorphicFn.ts:17-25,
-    // start-compiler/compiler.ts:1296-1330; fuzzing.
-    // On main, the server (or client) call silently returns undefined.
     test.each([
       { name: '.server() link', run: `return entry.isoServerVar()` },
       { name: '.client() link', run: `return entry.isoClientVar()` },
@@ -681,8 +639,6 @@ const get = async (path) =>
     // build of the server fns: Start's server entry, which handles the
     // call, renders with the real `@tanstack/react-router`, not the shared
     // build's stand-in.
-    // Source: mutation testing (no Rsbuild build made the
-    // compiler load another module, here the builder's).
     test('each server fn of the client runs by its id in the SSR build', async () => {
       const fnFiles = [
         'src/deps/handlerDep.ts',
@@ -728,7 +684,6 @@ describe("Vite build with Vite's default client target", () => {
   // The harness builds for `esnext`; Vite's default client target
   // (`baseline-widely-available`) lowers newer syntax after Start compiled
   // the module.
-  // Source: review.
   test('a server function handler is only in the SSR build, and the client calls the server', async () => {
     const { client, ssr } = await buildStart({
       files: {
@@ -764,7 +719,6 @@ describe('Vite: an environment built twice by one builder', () => {
   // another module. Here an app plugin builds the SSR environment once more
   // after Start's builds (Vite's public `buildApp` hook), and the SSR
   // output of that last build serves the client's calls.
-  // Source: mutation testing.
   test('the second build compiles the server fns of its modules', async () => {
     let ssrBuilds = 0
     const { client, ssr } = await buildStart({
@@ -827,8 +781,6 @@ describe('Rsbuild: a build restored from the persistent cache', () => {
   // With `performance.buildCache`, Rspack restores unchanged modules from
   // its cache without running Start's compiler on them again; Start must
   // still know their server fns.
-  // Source: mutation testing (e2e apps custom-server-rsbuild and
-  // server-functions build with buildCache).
   test('each server fn of the client runs by its id in the SSR build', async () => {
     const { client, ssr } = await buildStart({
       bundler: 'rsbuild',
@@ -864,8 +816,6 @@ return results`)
   // An unchanged module the cache restores is compiled again when what it
   // imports changed meanwhile: `base` became a server fn builder, so the
   // handler built on it leaves the client.
-  // Source: review of the Rsbuild host's dependencies (what restores the
-  // importer is the loader's dependency on the files whose facts it read).
   test('a module whose import became a server fn builder meanwhile is compiled again', async () => {
     const cold = await buildStart({
       bundler: 'rsbuild',

@@ -4,9 +4,6 @@
  * (without a persistent cache, and in the build that fills one), not at all
  * in a build that restores the unchanged module from the cache, and once,
  * on the new tree, in a build on the cache after a route was added.
- * Source: astra round 3 fact-check of #8817 (B1: a fresh build ran the
- * client route tree's loader chain twice on the identical input); hotspot 3
- * (a restored tree module built from the current tree is not built again).
  */
 import { expect, test } from 'vitest'
 import { buildStart } from '../../build-start'

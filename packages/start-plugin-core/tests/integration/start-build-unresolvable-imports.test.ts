@@ -6,12 +6,11 @@
  * only a `createServerOnlyFn` body and an isomorphic `.server()` call) that
  * only removed server code uses (SPEC J4.12, G16). No polyfill or alias
  * plugin: the client build must not try to resolve them, and reports
- * nothing about them (no browser stub, no warning). The server build marks the platform module external, as
- * a Cloudflare app does, and Node's builtin is external anyway; the SSR run
- * provides the platform module the way the worker runtime would (a module
- * resolve hook of Node, registered by the SSR entry before any module of
- * the app links: the one stand-in, as the test process is no worker).
- * Source: #6185, #7460, #3990.
+ * nothing about them (no browser stub, no warning). The server build marks
+ * the platform module external, as a Cloudflare app does, and Node's builtin
+ * is external anyway; the SSR run provides the platform module the way the
+ * worker runtime would (a Node resolve hook the SSR entry registers before
+ * any module of the app links).
  */
 import { describe, expect, test } from 'vitest'
 import { expectNoDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'

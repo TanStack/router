@@ -1,10 +1,5 @@
 /**
- * How Start reads route options from route files, where main is wrong. Each test
- * asserts the correct behaviour for a bug main had, which today's compiler
- * fixes (a regression test, oracle/KNOWN-BUGS.md). Each has a control test
- * that runs the same harness on a case that works.
- *
- * Start decides from the route generator's view of a route file which routes
+ * How Start reads route options from route files. Start decides from the route generator's view of a route file which routes
  * are server-only (pruned from the client route tree), and strips the server
  * options (`server`, `headers`, `ssr`) of route modules from the client.
  * Resolving every option key is best effort, but a missed key must never
@@ -99,11 +94,7 @@ export const Route = createFileRoute('/cast-${slug(name)}')(${wrap(
   const opening = closeAfterAll()
   beforeAll(async () => {
     build = await opening(() =>
-      buildStartShared({
-        bundler,
-        files,
-        entry: 'src/entry.ts',
-      }),
+      buildStartShared({ bundler, files, entry: 'src/entry.ts' }),
     )
     clientRoutes = (
       await build.client.run(
@@ -131,20 +122,13 @@ export const Route = createFileRoute('/cast-${slug(name)}')(${wrap(
     })
   })
 
-  // On main, the route is pruned from the client route tree: navigating to it
-  // in the browser finds no route.
-  // Source: #8504 router-generator transform.test.ts ("records method, async
-  // method and accessor option keys"), where the method and accessor rows pass.
   describe.each(pageOptions)('$name', ({ name }) => {
-    // Rsbuild does not prune the client route tree yet (pinned above), so
-    // the route stays.
+    // (Rsbuild does not prune the client route tree yet)
     test('a route with server handlers and these options is in the client route tree', () => {
       expect(clientRoutes).toContain(`/${slug(name)}`)
     })
   })
 
-  // On main, the route's server handlers and their server-only imports ship to
-  // the client bundle.
   // Real apps wrap route options in `as never` / `as any`.
   describe.each(casts)('options wrapped in $name', ({ name }) => {
     test('a route with server handlers and a component is in the client route tree', () => {

@@ -7,8 +7,7 @@
  * prints once per build, also when Start's plugins are passed inline to
  * Vite (the same objects for every config resolution); the warning about
  * the id of a constructor the generator repairs prints once, at the id's
- * position in the file as the generator wrote it. Source: review rounds 1
- * and 2 (F5-1 to F5-4).
+ * position in the file as the generator wrote it.
  */
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -52,7 +51,7 @@ export const Route = createFileRoute('/x')(${options})
 describe.each(startBundlers)('a %s build', (bundler) => {
   test.each([
     {
-      name: 'round 1 F5-1: a code-based `createRoute`',
+      name: 'a code-based `createRoute`',
       route: `import { createRoute } from '${RP}'
 import { Route as rootRoute } from './__root'
 export const Route = createRoute({
@@ -63,13 +62,13 @@ export const Route = createRoute({
 `,
     },
     {
-      name: 'round 1 F5-2: a `Route` destructured from an object',
+      name: 'a `Route` destructured from an object',
       route: `import { createFileRoute } from '${RP}'
 export const { Route } = { Route: createFileRoute('/x')(${options}) }
 `,
     },
     {
-      name: 'round 1 F5-2: a `Route` destructured from an array',
+      name: 'a `Route` destructured from an array',
       route: `import { createFileRoute } from '${RP}'
 export const [Route] = [createFileRoute('/x')(${options})]
 `,
@@ -102,7 +101,7 @@ export const [Route] = [createFileRoute('/x')(${options})]
   // The client's compile reports it (Start's server environments compile the
   // same options): one text, saying what applies to a root in a build (it
   // is not split, a build has no hot updates; its server options are not
-  // removed). Source: diagnostics spike (2026-11-24), Fable 1d, decision 4.
+  // removed).
   test('a wrapped root route is reported once, with what applies to it', async () => {
     const result = await buildStart({
       bundler,

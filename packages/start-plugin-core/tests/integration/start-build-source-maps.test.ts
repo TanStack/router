@@ -178,16 +178,14 @@ test.each(builds)(
 
 // The harness builds for `esnext`; Vite's default client target lowers
 // newer syntax, which moves code around once more.
-// Source: review.
 test("vite build with Vite's default client target: client: a throw in a split route component maps to its line in the route file (minified)", () =>
   expectRouteThrowMapsToRouteFile('vite', {
     minify: true,
     viteConfig: viteDefaultClientTarget,
   }))
 
-// The router compiler's Rspack loader passes its source map on, so Rsbuild
-// maps the chunk to the route file (unplugin's transform loader dropped it
-// when no earlier loader passed one in).
+// The router compiler's Rspack loader passes its source map on, also when no
+// earlier loader passed one in.
 test.each(builds)(
   'rsbuild build: client: a throw in a split route component maps to its line in the route file ($name)',
   (options) => expectRouteThrowMapsToRouteFile('rsbuild', options),

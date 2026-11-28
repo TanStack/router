@@ -1,13 +1,12 @@
 /**
- * Start values in installed packages, in real Start builds (Vite and
- * Rsbuild), node_modules policy decisions 2, 4, 6, 9 and 11:
+ * Start values in installed packages:
  * - a package that declares Start (`peerDependencies`, `dependencies`,
  *   `optionalDependencies`, on `@tanstack/<fw>-start` or one of the packages
  *   a Start value comes from) is read on demand: a builder one of its
  *   modules hands to another under a new name, with no builder call there,
  *   is followed, and the app's handler built on it leaves the client;
  * - a package that does not declare Start: every module of it an import
- *   resolution reaches has a summary too (pile-of-cases item 2a), and the
+ *   resolution reaches has a summary too, and the
  *   build warns once that the package must declare Start; a package naming
  *   Start in `peerDependenciesMeta` only gets no warning;
  * - a route file the router generator registered from a package is
@@ -59,11 +58,6 @@ function app(layout: PackageLayout, declaration: StartDeclaration) {
 }
 
 describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
-  // On main, the handler leaves the client (main compiled every module of a
-  // package it discovered); before the policy, the PR's compiler read a
-  // package's module only when its text named a Start API.
-  // Source: node_modules policy, decisions 2 (A) and 9 (A); the reviews'
-  // `optional-declaration`.
   test.each<[PackageLayout, StartDeclaration]>([
     ['npm', 'peer'],
     ['pnpm', 'optional-peer'],
@@ -83,8 +77,6 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
 
   // Under an app directory whose name has a `#` (which Rspack escapes in a
   // module's resource), the package's manifest is the one the warning reads.
-  // Source: round-3 re-checks of the node_modules policy implementation
-  // (Fable N1 `probes/p14.test.ts`, Astra 3 `hash#project`, Gemini 2a).
   test('a Start package under a project path with a `#`: the handler leaves the client, no warning', async () => {
     const { options } = app('npm', 'peer')
     const build = await buildStart({
@@ -105,7 +97,6 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
   // The compile of a module of a package that does not declare Start and
   // uses Start warns that it must declare Start: once for the package,
   // whichever of its two modules using Start compiles first.
-  // Source: node_modules policy, decisions 6 (A, case i) and 11 (A).
   test('a package that does not declare Start: one warning, naming one of its modules', async () => {
     const { lib, options } = app('npm', 'none')
     const build = await buildStart({
@@ -128,12 +119,10 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
     expect(named).toHaveLength(1)
   })
 
-  // `@tanstack/react-form` 1.33.5's shape: Start named in
-  // `peerDependenciesMeta` only, an integration the package left optional,
-  // by any name that declares Start (decision 9's set); a name outside it
-  // declares nothing and is no exception.
-  // Source: node_modules policy, decision 6 (A, case iii); reviews of the
-  // implementation (Astra 5 `head-vite-meta-rsc`, Gemini F6.3).
+  // `@tanstack/react-form`'s shape: Start named in `peerDependenciesMeta`
+  // only, an integration the package left optional, by any name that
+  // declares Start; a name outside that set declares nothing and is no
+  // exception.
   test.each<[string, boolean]>([
     ['@tanstack/react-start', false],
     ['@tanstack/react-start-rsc', false],
@@ -160,11 +149,6 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
     },
   )
 
-  // On main, Vite's build compiled a route file the generator registered
-  // from a package (Rsbuild did not); before the policy, the PR compiled it
-  // only when its text named a Start API, so its `server` handlers shipped
-  // and it was not split.
-  // Source: node_modules policy, decision 4 (A).
   test('a route file registered from a package is split, its server handler off the client and answering on the server', async () => {
     const routes = 'node_modules/@acme/routes'
     const build = await buildStart({
@@ -200,10 +184,8 @@ export const Route = createFileRoute('/api')({
 
   // A warning whose fix is an edit of the module it points at is for the
   // module's author: an installed package's module does not get it (Clerk's
-  // `clerkMiddleware(options)` in a corpus app), a workspace package's
-  // (which the user writes) does, at the parameter.
-  // Source: diagnostics spike (2026-11-24), inventory flag 3, agreed
-  // change A2.
+  // `clerkMiddleware(options)`), a workspace package's (which the user
+  // writes) does, at the parameter.
   test.each<[PackageLayout, boolean]>([
     ['npm', false],
     ['pnpm', false],
@@ -247,21 +229,35 @@ export const guard = (options) => createMiddleware({ type: 'function' }).server(
   )
 
   // An error stays, whoever wrote the module, and names the package: the
-  // app updates it or reports it to the package's maintainers.
-  // Source: diagnostics spike (2026-11-24), agreed change A2.
-  test("a refusal in a Start package's module fails the build naming the package", async () => {
+  // app updates it or reports it to the package's maintainers. Server code
+  // passed by a name the module assigns elsewhere is an error too, so it is
+  // not dropped as advice for the module's author.
+  test.each([
+    {
+      name: "a refusal in a Start package's module fails the build naming the package",
+      pkg: 'old-lib',
+      exported: 'fn',
+      index: `import { createServerFn } from '@tanstack/react-start'\nexport const fn = createServerFn().inputValidator((d) => d).handler(async () => 'MARK_HANDLER_BODY')\n`,
+      line: 2,
+    },
+    {
+      name: "a server-only fn on a reassigned name in a Start package's module fails the build naming the package",
+      pkg: 'reassign-lib',
+      exported: 'read',
+      index: `import { createServerOnlyFn } from '@tanstack/react-start'\nlet impl = () => 'MARK_SERVER_FIRST'\nimpl = () => 'MARK_SERVER_SECOND'\nexport const read = createServerOnlyFn(impl)\n`,
+      line: 4,
+    },
+  ])('$name', async ({ pkg, exported, index, line }) => {
     const lib = installPackage('npm', {
-      name: 'old-lib',
+      name: pkg,
       declaration: 'peer',
-      files: {
-        'index.js': `import { createServerFn } from '@tanstack/react-start'\nexport const fn = createServerFn().inputValidator((d) => d).handler(async () => 'MARK_HANDLER_BODY')\n`,
-      },
+      files: { 'index.js': index },
     })
     const error = await buildStart({
       bundler,
       files: {
         ...lib.files,
-        'src/entry.ts': `export { fn } from 'old-lib'\n`,
+        'src/entry.ts': `export { ${exported} } from '${pkg}'\n`,
       },
       symlinks: lib.symlinks,
       packageJson: appManifest([lib]),
@@ -275,53 +271,16 @@ export const guard = (options) => createMiddleware({ type: 'function' }).server(
       severity: 'error',
       file: `${lib.directory}/index.js`,
       root: error!.root,
-      position: { line: 2 },
+      position: { line },
     })
-    expect(refusal.text).toContain('installed package `old-lib`')
-  })
-
-  // The same for server code passed by a name the package's module assigns
-  // elsewhere (`start-server-code-reassigned`): an error, so it is not
-  // dropped as advice for the module's author, and it names the package.
-  // Source: reassigned binding at every server-code position (2026-11-24).
-  test("a server-only fn on a reassigned name in a Start package's module fails the build naming the package", async () => {
-    const lib = installPackage('npm', {
-      name: 'reassign-lib',
-      declaration: 'peer',
-      files: {
-        'index.js': `import { createServerOnlyFn } from '@tanstack/react-start'\nlet impl = () => 'MARK_SERVER_FIRST'\nimpl = () => 'MARK_SERVER_SECOND'\nexport const read = createServerOnlyFn(impl)\n`,
-      },
-    })
-    const error = await buildStart({
-      bundler,
-      files: {
-        ...lib.files,
-        'src/entry.ts': `export { read } from 'reassign-lib'\n`,
-      },
-      symlinks: lib.symlinks,
-      packageJson: appManifest([lib]),
-      entry: 'src/entry.ts',
-    }).then(
-      () => null,
-      (e: unknown) => e as { diagnostics?: Array<unknown>; root?: string },
-    )
-    expect(error).not.toBeNull()
-    const refusal = expectDiagnostic(error!.diagnostics, {
-      severity: 'error',
-      file: `${lib.directory}/index.js`,
-      root: error!.root,
-      position: { line: 4 },
-    })
-    expect(refusal.text).toContain('installed package `reassign-lib`')
+    expect(refusal.text).toContain(`installed package \`${pkg}\``)
   })
 
   // A package's module that calls `.handler()` on a builder another of its
   // modules makes, through a barrel that renames the factory: no Start name
   // in the builder's module. Every dependency module an import resolution
-  // reaches has a summary, whatever its text (main reads them on demand),
-  // so the handler is compiled off the client in a package that does not
-  // declare Start too. Main leaked the optional call, the PR both.
-  // Source: pile-of-cases item 2a (2026-11-26), compile-scope study.
+  // reaches has a summary, whatever its text, so the handler is compiled off
+  // the client in a package that does not declare Start too.
   test.each([
     ['base.handler(fn)', 'base.handler'],
     ['base?.handler(fn)', 'base?.handler'],
@@ -354,9 +313,8 @@ export const guard = (options) => createMiddleware({ type: 'function' }).server(
 
   // A Start package's module is read like the app's: its namespace handed
   // to code the compiler cannot follow carries its builder there, which is
-  // refused as for an app module (an ordinary package's namespace is not checked: the class decides
-  // that check, not the summaries).
-  // Source: node_modules policy, decision 7 (A, S4).
+  // refused as for an app module (an ordinary package's namespace is not
+  // checked: the class decides that check, not the summaries).
   test("a Start package's namespace passed to unknown code fails the build at the use", async () => {
     const lib = installPackage('npm', forwardingLib('peer'))
     const error = await buildStart({
@@ -385,8 +343,6 @@ export const guard = (options) => createMiddleware({ type: 'function' }).server(
 // built (a very long chain overflows the value analysis' stack) is no
 // summary, as for a module that does not parse, and its importer builds.
 // Vite only: Rspack's own pipeline fails on a 5,000-term expression.
-// Source: review of the dependency summaries (2026-11-27, Fable finding 1,
-// Gemini).
 describe('vite build, a package whose module has an export Start cannot read', () => {
   test('a 5,000-term chain in an export the app does not use: the app builds and keeps the export it uses', async () => {
     const chain = Array.from({ length: 5000 }, (_, i) => `c === ${i}`).join(
@@ -414,10 +370,7 @@ describe('vite build, a package whose module has an export Start cannot read', (
 
 // Rsbuild's persistent cache restores a module without compiling it: the
 // warning its compile recorded is reported again, so a warm build of a
-// package that does not declare Start still warns (decision 11 A rests on
-// the warning).
-// Source: Fable's review of the node_modules policy implementation,
-// finding 2 (`probes/p3.test.ts`, W1).
+// package that does not declare Start still warns.
 describe('rsbuild build on the persistent cache, a package that does not declare Start', () => {
   test('the warm build warns as the cold one', async () => {
     const { lib, options } = app('npm', 'none')

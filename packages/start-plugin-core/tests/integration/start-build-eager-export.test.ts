@@ -1,7 +1,6 @@
 /**
- * The router's pure APIs are no effect: tamery's `const { useSearch } =
- * getRouteApi(…)` before the route loads with the chunk and is not
- * reported.
+ * The router's pure APIs are no effect: `const { useSearch } =
+ * getRouteApi(…)` before the route loads with the chunk and is not reported.
  */
 import { describe, expect, test } from 'vitest'
 import { expectNoDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
@@ -28,22 +27,18 @@ function Page() {
 export const Route = createFileRoute('/tag')({ component: Page })
 `
 
-/** The app's own router module (the client entry loads it), importing `Card` and `Tag` through their route files or not. */
-const router = (importsCard: boolean) =>
-  `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-${importsCard ? "import { Card } from './routes/card'\nimport { Tag } from './routes/tag'\n;(globalThis as any).Card = Card\n;(globalThis as any).Tag = Tag\n" : ''}export const getRouter = () => createRouter({ routeTree })
-`
-
 const files = {
   'src/routes/card.tsx': route,
   'src/routes/tag.tsx': classRoute,
-  'src/router.tsx': router(false),
+  'src/router.tsx': `import { createRouter } from '@tanstack/react-router'
+import { routeTree } from './routeTree.gen'
+export const getRouter = () => createRouter({ routeTree })
+`,
   'entry.ts': 'export const ok = true\n',
 }
 
 // (no order rule: a `validateSearch` call after the declaration pins
-// nothing, and two split options reading it share a lazy module, R151; a
+// nothing, and two split options reading it share a lazy module; a
 // statement changing it that uses what the route module keeps keeps it,
 // `written`)
 const pinned = `import { createFileRoute } from '@tanstack/react-router'
@@ -72,7 +67,7 @@ const pinnedFiles = {
   'src/schema.ts': 'export function makeSchema<T>(shape: T) { return shape }\n',
 }
 
-/** tamery's account route: the route's API between the pinned effect and the route. */
+/** The route's API between a pinned effect and the route. */
 const withRouteApi = (path: string, imports: string, api: string) =>
   `import { createFileRoute } from '@tanstack/react-router'
 import { Marker } from '../marker'
@@ -115,14 +110,12 @@ describe.each(startBundlers)(
       const build = await buildStart({ bundler, files: routeApiFiles })
       const reported = [...build.client.warnings, ...build.ssr.warnings]
       // (no order rule: the effect before the API moves with it)
-      for (const path of ['direct']) {
-        expect(build.client.where(`MARK_API_${path}`), path).toBe('lazy')
-        expect(build.client.where(`MARK_CONFETTI_${path}`), path).toBe('lazy')
-        expectNoDiagnostic(reported, {
-          file: `src/routes/${path}.tsx`,
-          root: build.root,
-        })
-      }
+      expect(build.client.where('MARK_API_direct')).toBe('lazy')
+      expect(build.client.where('MARK_CONFETTI_direct')).toBe('lazy')
+      expectNoDiagnostic(reported, {
+        file: 'src/routes/direct.tsx',
+        root: build.root,
+      })
       expect(build.client.where('MARK_MEMO')).toBe('lazy')
       expectNoDiagnostic(reported, {
         file: 'src/routes/memo.tsx',

@@ -1,9 +1,6 @@
 /**
  * Documented Start plugin options that reach the compilers (server fn ids,
- * the route tree) have their effect in real builds, through Start's Vite and
- * Rsbuild plugins (build-harness.ts). `router.codeSplittingOptions`:
- * start-build-code-splitting-options.test.ts (split from this file to keep
- * each within the per-file time limit).
+ * the route tree) have their effect in real builds.
  */
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -81,10 +78,8 @@ export const config: Register['config'] = { brand: 'OTHER' }`
 `
 
 describe.each(startBundlers)('%s build', (bundler) => {
-  // Source: review (serverFns.generateFunctionId returning undefined was
-  // never exercised). The default id is a SHA256 hash (documented), printed
-  // as earlier versions printed it: 64 hex digits. An empty id falls back to
-  // it too, as it always did.
+  // The default id is a SHA256 hash (documented): 64 hex digits. An empty id
+  // falls back to it too.
   test.each([undefined, ''])(
     'serverFns.generateFunctionId returning %j: the default id, which the SSR build resolves',
     async (returned) => {
@@ -110,8 +105,6 @@ return { id, value: await callById(id) }`,
     },
   )
 
-  // Source: mutation testing (a generator returning an id was
-  // never built).
   test('serverFns.generateFunctionId returning an id: the client calls that id, which the SSR build resolves', async () => {
     const { client, ssr } = await buildStart({
       bundler,
@@ -198,8 +191,6 @@ return called`,
     ])
   })
 
-  // Source: mutation testing (the footer Start adds to the
-  // route tree was never type-checked).
   // The footer augments the Start package of the app's framework.
   test.each([
     { name: 'with', withStart: true, framework: 'react' },
@@ -250,9 +241,8 @@ export const getRouter = async () =>
     },
   )
 
-  // Source: src/start-router-plugin/route-tree-footer.ts (hardcoded quotes).
-  // On main, a project formatting with double quotes and semicolons gets a
-  // route tree its formatter or linter rewrites (#8437's footer churn).
+  // (else a project formatting with double quotes and semicolons gets a
+  // route tree its formatter rewrites, #8437)
   test('the route tree, Start footer included, follows router.quoteStyle and router.semicolons', async () => {
     const { ssr } = await buildStart({
       bundler,
@@ -299,10 +289,7 @@ export const getRouter = async () => createRouter({ routeTree })
     expect(statements.filter((text) => !text.endsWith(';'))).toEqual([])
   })
 
-  // Source: src/vite/start-router-plugin/plugin.ts, src/rsbuild/
-  // router-generator.ts (`plugins` set after the user's router options).
-  // On main, #7768: a generator plugin works with the router plugin but is
-  // silently ignored in a Start app.
+  // (#7768: not silently ignored in a Start app)
   test('generator plugins of router.plugins see the route tree', async () => {
     const seen = new Set<string>()
     const { ssr } = await buildStart({

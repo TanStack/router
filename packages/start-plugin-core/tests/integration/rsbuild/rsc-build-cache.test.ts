@@ -5,10 +5,6 @@
  * after an edit compiles one layer's module of a file again, and the other
  * layer's restored module of that file is still checked against the files
  * its compile read.
- * Source: research (the RSC layer's compile of `fns.ts` made the SSR layer's
- * restored module count as compiled, so it kept the previous build's
- * uncompiled `base.handler(…)` after `base` became a server fn builder: the
- * page failed with a 500; main serves it).
  */
 import { expect, test } from 'vitest'
 import { documentRootFile } from '../../request-probe'

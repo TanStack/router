@@ -1,10 +1,9 @@
 /**
- * A `declare` of a name before its definition (SPEC G16; v4.1 group E of the
- * merged DCE design, review round 1 F1): the definition runs, so live code
+ * A `declare` of a name before its definition (SPEC G16): the definition
+ * runs, so live code
  * that reads it keeps it, and the `declare`'s own type is a name only when
  * removed code reads the value. Vite 8's Oxc rejects these spellings; Rsbuild
- * (SWC) builds them, so they reach users there. The v4 build removed the
- * live function (a `ReferenceError` at load).
+ * (SWC) builds them, so they reach users there.
  */
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../build-start'

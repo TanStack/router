@@ -33,9 +33,6 @@ test('rsbuild build --watch: a route file created while the build watches joins 
   expect(build.ssr.where('MARK_LATER')).not.toBe('nowhere')
 })
 
-// Source: review round 2 F3-1 (Vite's watcher reports the files of the
-// bundle only: the created route file never joined the tree, not even at a
-// later rebuild)
 test.each([
   { plugins: 'the config file', viteConfigFile: true },
   { plugins: 'inline plugins', viteConfigFile: false },
@@ -63,10 +60,8 @@ test.each([
 
 // The client route tree leaves out a server-only route (SPEC J2.15), so no
 // client module imports its file: an edit that gives the route a component
-// makes it a page, and the client's rebuild has it.
-// Source: research on review round 4 (the client did not compile again: the
-// route file was no dependency of the client build, and the route tree file
-// did not change).
+// makes it a page, and the client's rebuild has it (the route tree file does
+// not change).
 const review = (options: string) =>
   `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/review')({ ${options} })

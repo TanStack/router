@@ -1,4 +1,4 @@
-/** Observable Start runtime contracts that mutation testing found unchecked. */
+/** Start runtime contracts observed in a browser page of the built app. */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from '../file-end'
 import { buildStartShared, startBundlers } from '../build-harness'
@@ -17,8 +17,8 @@ const files = {
   ...pageEntries,
   'src/router.ts': routerFile,
   'src/routes/__root.tsx': rootDocument(),
-  // SPEC J4.2/J4.14. Importing the RPC
-  // provider must preserve a default-export expression's observable effect.
+  // SPEC J4.2/J4.14: importing the RPC provider preserves a default-export
+  // expression's observable effect
   'src/fns.ts': `import { createServerFn } from '@tanstack/react-start'
 let ready = false
 let released = false
@@ -40,8 +40,8 @@ export const release = createServerFn().handler(() => {
   'src/client-entry.ts': `export { readReady, slow, release } from './fns'
 export { getRouter } from './router'
 `,
-  // SPEC J4.1/G8. The same real Zod schema
-  // validates server input and is consumed by a live browser component.
+  // SPEC J4.1/G8: the same real Zod schema validates server input and is
+  // consumed by a live browser component
   'src/routes/index.tsx': `import { useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
@@ -68,12 +68,7 @@ describe.each(startBundlers)('%s build runtime outcomes', (bundler) => {
   const building = closeAfterAll()
   const serving = closeAfterAll()
   beforeAll(async () => {
-    const build = await building(() =>
-      buildStartShared({
-        bundler,
-        files,
-      }),
-    )
+    const build = await building(() => buildStartShared({ bundler, files }))
     served = await serving(() => serveStartBuildShared(build))
   }, 60_000)
 
@@ -97,8 +92,8 @@ describe.each(startBundlers)('%s build runtime outcomes', (bundler) => {
 
   test('aborting a browser RPC cancels the in-flight HTTP request', async () => {
     const page = await openAppPage(served, '/')
-    // SPEC J4.1. Abort an actual in-flight
-    // browser HTTP call, after the request has left the page. No fake fetch.
+    // SPEC J4.1: abort an in-flight browser HTTP call, after the request has
+    // left the page
     const request = page.page.waitForRequest((req) =>
       req.url().includes('/_serverFn/'),
     )

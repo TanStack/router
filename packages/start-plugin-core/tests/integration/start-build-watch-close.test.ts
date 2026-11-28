@@ -2,10 +2,7 @@
  * `vite build --watch` of a Start app whose client watcher is closed while
  * its first build runs (a program that drives the builder closes it, as
  * Vite's CLI does on a signal): Start's `buildApp` ends, and builds no other
- * environment. It waited for the client's first build to end, which a closed
- * watcher never reports, and stayed pending for ever.
- * Source: external review of #8817 (design-routeset-v5.md §2.4,
- * `close-orchestration.mjs`).
+ * environment (a closed watcher never reports the end of its first build).
  */
 import { expect, test } from 'vitest'
 import { buildStart } from '../build-start'

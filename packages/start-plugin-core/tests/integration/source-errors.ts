@@ -1,8 +1,7 @@
 /**
  * Judges a failed build's diagnostic (SPEC G5, §5.7: file and position
  * only): it names one of the user's sources and, where the test gives
- * one, a line of the call. Pure: only the shared diagnostics reader, no module of the
- * implementation.
+ * one, a line of the call. Reads no module of the implementation.
  *
  * Every channel is read: pass the `StartBuildError` of `buildStart` (its
  * `diagnostics` hold the bundler's errors and what the build printed, so a

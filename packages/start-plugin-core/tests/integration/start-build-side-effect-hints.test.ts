@@ -364,7 +364,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
     expect(result).toBe('MARK_VAULT_SECRET')
   })
 
-  // Source: docs server-functions.md ("avoid dynamic imports").
   test('a server fn module consumed statically, dynamically and through a barrel: one id, no canary in the client, top-level code once per env', async () => {
     expect(urls.viaDynamic).toBe(urls.viaStatic)
     expect(urls.viaBarrel).toBe(urls.viaStatic)
@@ -424,7 +423,6 @@ return {
     })
   })
 
-  // Source: #5525 (regression guard).
   test('non-JS modules whose text contains createServerFn( are imported byte for byte', async () => {
     const expected = {
       ...(bundler === 'vite' && { notes: files['src/notes.md'] }),

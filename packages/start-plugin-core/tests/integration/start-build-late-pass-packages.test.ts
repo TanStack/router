@@ -1,15 +1,9 @@
 /**
  * An installed package's module another plugin compiles to JavaScript
  * (`.mdx`), on both hosts: the late pass admits it by the main pass's rule
- * (decision D-30: the package's text names a Start API, or import
- * protection's scope reaches it), whatever the package's class. Its server
- * fn's handler stays on the server; a module naming no Start API is left as
- * it is. Vite's late pass skipped every module of a package that does not
- * declare Start (by class), so such a package's handler shipped to the
- * client there (whole-PR review S5-09; Gemini: Vite skips opted-in
- * `.vue`/`.mdx`).
- *
- * Settlement design, step 3 (the late pass on `session.transform`).
+ * (the package's text names a Start API, or import protection's scope
+ * reaches it), whatever the package's class. Its server fn's handler stays
+ * on the server; a module naming no Start API is left as it is.
  */
 import { createRequire } from 'node:module'
 import mdx from '@mdx-js/rollup'
@@ -92,10 +86,7 @@ export const fn = createServerFn().handler(async () => 'MARK_PKG_HANDLER')
   )
 
   // A package that declares Start hands Start values on under any name:
-  // the late pass takes its modules as before decision D-30, whatever their
-  // text names.
-  // Source: the reviews of settlement step 3 (Fable `d30.mjs`, Gemini;
-  // Astra `step3-optional.mjs`).
+  // the late pass takes its modules whatever their text names.
   test("a Start-declaring package's MDX module calling a renamed createServerOnlyFn: its body stays off the client", async () => {
     const build = await buildStart({
       bundler,
@@ -150,7 +141,6 @@ export const fn = base.handler?.(async () => 'MARK_PKG_OPTIONAL')
 
 // The same for a Vue SFC of a package that declares Start: Vue's output of
 // its `<script setup>` block reaches the late pass.
-// Source: Gemini's review of settlement step 3, check 3.
 describe('vite build, a Vue SFC of a package that declares Start', () => {
   test('calling a renamed createServerOnlyFn: its body stays off the client', async () => {
     const kit = installPackage('npm', {

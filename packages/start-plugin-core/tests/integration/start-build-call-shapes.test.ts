@@ -27,8 +27,7 @@
  * The shapes share one build per bundler. When that build (or a run of it)
  * fails, each shape is built on its own, so the rejection of one shape never
  * decides the outcome of another. A server fn whose handler is an env
- * function call (#8446) is built on its own: today its SSR build does not
- * load.
+ * function call (#8446) is built on its own: its SSR build does not load.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -250,7 +249,7 @@ export const read = createServerOnlyFn(() => db.x()).bind(null)
   },
   {
     // the types allow one argument; with a cast the client stub replaces the
-    // whole list (coverage review B, F1, its c18)
+    // whole list
     name: 'a server fn handler called with a second argument',
     slug: 'secondArgument',
     source: (db) => `import { createServerFn } from '@tanstack/react-start'
@@ -389,12 +388,10 @@ const recognisedForms = [
   'namespaceFactoryNextToServerFn',
   'namespaceFactory',
 ]
-/** Recognised forms main leaves untransformed (pinned below). */
-const pinnedForms = ['namespaceFactory']
 
 /**
  * Server fns whose handler is an env function call: they work, or the
- * build fails naming the file (pinned below).
+ * build fails naming the file.
  */
 const envFnHandlers = ['serverOnlyHandler', 'isomorphicHandler']
 
@@ -511,9 +508,7 @@ describe.each(startBundlers)('%s build', (bundler) => {
     expectWorks(shape, outcome.observed)
   }
 
-  // Source: #8630 pins; SPEC J4.5, J4.6, J4.12.
-  // On main, the server implementation and its server-only module ship in the
-  // client bundle and run in the browser.
+  // SPEC J4.5, J4.6, J4.12.
   test.each(
     shapes.filter(
       (shape) =>
@@ -527,47 +522,20 @@ describe.each(startBundlers)('%s build', (bundler) => {
     },
   )
 
-  /** A recognised form: the shape must work (no rejection). */
-  async function expectRecognised(shape: Shape) {
-    const outcome = await outcomeOf(shape)
-    if ('error' in outcome) {
-      throw outcome.error
-    }
-    expectWorks(shape, outcome.observed)
-  }
-
-  test.each(
-    shapes.filter(
-      (shape) =>
-        recognisedForms.includes(shape.slug) &&
-        !pinnedForms.includes(shape.slug),
-    ),
-  )(
+  // SPEC J4.5, J4.10, J4.12.
+  test.each(shapes.filter((shape) => recognisedForms.includes(shape.slug)))(
     '$name are recognised: the client bundle holds no server code and the shape works',
     async (shape) => {
-      await expectRecognised(shape)
+      const outcome = await outcomeOf(shape)
+      if ('error' in outcome) {
+        throw outcome.error
+      }
+      expectWorks(shape, outcome.observed)
     },
   )
 
-  // Source: main's start-compiler/compiler.ts `KindDetectionPatterns` and
-  // `detectKindsInCode` (used by main's vite/start-compiler-plugin/plugin.ts and
-  // rsbuild/start-compiler-host.ts); SPEC J4.5, J4.10, J4.12.
-  // On main, the server-only implementation and its server-only module ship in
-  // the client bundle and run in the browser; the client-only one runs during
-  // SSR.
-  test.each(shapes.filter((shape) => pinnedForms.includes(shape.slug)))(
-    '$name are recognised: the client bundle holds no server code and the shape works',
-    async (shape) => {
-      await expectRecognised(shape)
-    },
-  )
-
-  // On main, the server fn cannot be called, and the SSR build's server entry
-  // throws while it loads ("Cannot create property 'method' on string"), so the
-  // production server does not start.
-  // Source: TanStack/router#8446. The outcome (SPEC J4.1, J4.2, G5): the server
-  // fn works, or the build fails with an error naming the file (a warning alone
-  // does not count in a build).
+  // SPEC J4.1, J4.2, G5: the server fn works, or the build fails with an
+  // error naming the file (a warning alone does not count in a build).
   test.each(shapes.filter((shape) => envFnHandlers.includes(shape.slug)))(
     '$name: the server fn works, or the build fails naming the file',
     async (shape) => {

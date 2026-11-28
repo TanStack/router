@@ -8,8 +8,6 @@ import { StartBuildError, startBundlers } from '../build-harness'
 import { buildStart } from '../build-start'
 
 describe.each(startBundlers)('%s build', (bundler) => {
-  // Source: mutation testing (on Rsbuild, the build hung forever
-  // when the compiler's module resolution failed).
   test('a server fn whose builder comes from a missing module fails the build, naming the module', async () => {
     let timer: ReturnType<typeof setTimeout> | undefined
     // A hanging build fails the test well before its timeout.

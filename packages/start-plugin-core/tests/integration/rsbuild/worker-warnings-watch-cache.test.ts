@@ -4,7 +4,6 @@
  * child restores its modules without compiling them, and their records give
  * the warnings (rule 4 of the Rsbuild host: a child's restored modules are
  * indexed as the compiler's own, in every compilation).
- * Source: review-hotspot3-impl-2-astra.md, finding 1 (delayed-worker-cache).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -24,7 +23,6 @@ describe('rsbuild build --watch on the persistent cache: a worker first requeste
   // module requests it. In the second session the child compilation
   // restores the worker's modules from the cache and compiles none of them:
   // their records still give the warnings.
-  // Source: review-hotspot3-impl-2-astra.md, finding 1 (delayed-worker-cache).
   test('every report with the worker has each warning once, in both sessions', async () => {
     const reports: Array<{ worker: boolean; role: number; uiKit: number }> = []
     const flagged = {

@@ -4,9 +4,7 @@
  * the same ids and results whatever order the build discovers its modules
  * in; within each build the client's ids reach the same handlers in the
  * SSR build. The same app at another root builds correctly too, but its
- * opaque ids and bytes need not equal the first root's (relocation is
- * correctness, not equality). Builds go through Start's Vite and Rsbuild
- * plugins (build-harness.ts).
+ * opaque ids and bytes need not equal the first root's.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import {
@@ -141,7 +139,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
     )
   })
 
-  // Relocation (SPEC G4) requires correctness at each root, not equal ids.
   test('the same app at another root builds correctly: within each build the client ids run their handlers', async () => {
     const builds: Record<string, StartBuild> = {}
     await expectRelocatable(
@@ -163,8 +160,8 @@ describe.each(startBundlers)('%s build', (bundler) => {
   })
 
   // A `generateFunctionId` giving two server fns the same id: the build
-  // de-duplicates them with a suffix (`same-id`, `same-id_1`; docs
-  // server-functions.md:417-430, SPEC J4.4), each client id reaches its own
+  // de-duplicates them with a suffix (`same-id`, `same-id_1`; SPEC J4.4),
+  // each client id reaches its own
   // handler, and the SSR build, which compiles the two modules in the
   // opposite order, agrees (the suffix can depend on compile order). Built
   // again with the other discovery order, the pairing still holds.
@@ -204,9 +201,8 @@ describe.each(startBundlers)('%s build', (bundler) => {
       }
     })
 
-    // On main, reordering the imports of an entry file, with no server function
-    // changed, swaps which function each id calls: a client of the previous
-    // build (an open tab during a deploy) runs the other function.
+    // (else a client of the previous build, an open tab during a deploy,
+    // runs the other function)
     test('fresh builds keep the function-to-id mapping when discovery order reverses', () => {
       expect(reordered.ids).toEqual(first.ids)
     })

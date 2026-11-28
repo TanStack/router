@@ -4,9 +4,6 @@
  * runs there as in the client: the SSR build loads the route's loader with
  * the app and its component when it renders (`start-build-route-app.ts`:
  * load markers, not chunk names), and renders the page.
- * Source: RSC model v2 §2.5 (the role test of §1.1: with RSC off the provider
- * keeps the router planner; only the environment rendering server
- * components drops it).
  */
 import { expect, test } from 'vitest'
 import { loadedModulesExpression } from '@tanstack/compiler-test-utils/importers'

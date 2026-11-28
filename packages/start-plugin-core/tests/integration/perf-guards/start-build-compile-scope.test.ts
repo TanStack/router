@@ -2,14 +2,10 @@
  * What Start compiles in a build: the app's modules, and of its dependencies
  * (`node_modules`) only those that use Start; an asset imported by URL is
  * never read as code; a module the compiler leaves as it is reaches the
- * bundler as written. A real app has tens of thousands of dependency modules
- * and assets of megabytes (`esbuild.wasm?url`): compiling or reading them all
- * cost a large app a third of its build time. Measured through the
- * documented stats knob (TSR_COMPILER_STATS=1, read in the build's process
- * by a plugin of the app: the plans the client build made, and the files the
- * compiler read), and the code each module of the client build has after
- * every transform (`recordViteModules`, `recordParsedModules`). This file
- * runs in a process of its own (project `integration-alone`).
+ * bundler as written. Measured through the stats knob (TSR_COMPILER_STATS=1,
+ * read in the build's process by a plugin of the app) and the code each client
+ * module has after every transform. Runs in a process of its own (project
+ * `integration-alone`).
  */
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { compilerStats } from '@tanstack/router-utils/compiler'

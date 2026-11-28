@@ -109,8 +109,7 @@ self.onmessage = () => {
 
   // A worker's module gets no mock (Start cannot serve one to a child
   // compiler) and no `allowImport` answer: the build fails at the import,
-  // which is reported as a violation of the worker, whatever the behavior
-  // (ruling of review round 3, F1).
+  // which is reported as a violation of the worker, whatever the behavior.
   test.each(['mock', 'error'] as const)(
     'a worker importing a .server file fails the build at the import, reported as its violation (%s)',
     async (behavior) => {

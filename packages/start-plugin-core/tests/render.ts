@@ -1,33 +1,11 @@
 /**
- * `<Hydrate>` modules rendered and hydrated through the public Start
- * plugin: the case module of a Start app on a real dev server
- * (`./start-host`: `tanstackStart()` and the framework's Vite plugin) is
- *
- * - rendered on the server by the SSR environment (its module runner
- *   evaluates the module as the dev server compiles it for SSR) with React's
- *   own server renderer (`react-dom/static`'s `prerenderToNodeStream`, which
- *   waits for lazy components and Suspense like a streaming render), reached
- *   through an app module so React is the app's own instance;
- * - hydrated on the client in a real Chromium page of the same dev server:
- *   the page imports the module as a browser does, puts the server's HTML in
- *   a fresh container and hydrates it with `hydrateRoot` (React's
- *   development build, which reports mismatches through
- *   `onRecoverableError` and `console.error`), then opens every boundary's
- *   gate (a boundary becomes visible, an interaction event reaches it, idle
- *   and load gates open themselves) and waits until the page is quiet;
- * - compared with the uncompiled source (`renderSource`): the same files on
- *   a plain Vite dev server with only `@vitejs/plugin-react` (no Start
- *   plugin), rendered by its SSR environment with the same renderer, where
- *   the real `Hydrate` renders its children in place.
- *
- * Markup is compared semantically: the page parses each HTML
- * string and serializes its DOM again with sorted attributes, merged text
- * and no comments (`html`), hydration ids blanked where the uncompiled
- * source is the reference. What loads when is read from the page's own
- * resource timing: `loaded` (the case files the import of the module
- * requested) and `lazy` (everything the page requested once hydration
- * started: the split code, wherever the compiler put it). Nothing here names
- * a compiler internal: no plugin, virtual module id, query or chunk count.
+ * `<Hydrate>` modules through the public Start plugin: a case module is
+ * rendered by the SSR environment with React's `prerenderToNodeStream`,
+ * hydrated in a real Chromium page (every gate opened, until quiet), and
+ * compared with the uncompiled source on a plain Vite dev server
+ * (`renderSource`). Markup is compared semantically (`html`); what loads is
+ * read from the page's resource timing (`loaded`, `lazy`). Nothing here
+ * names a compiler internal.
  */
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -76,19 +54,9 @@ export { createRoot, hydrateRoot } from 'react-dom/client'
 `,
 }
 
-/** The reference host's files: the renderer and the cases' runtime. */
-const referenceFiles = {
-  'src/harness/render.server.tsx': renderFiles['src/harness/render.server.tsx'],
-}
-
 const casesDir = 'src/cases'
 
-/**
- * The app's `tsconfig.json`: with `verbatimModuleSyntax`, as a Start app
- * configures it (otherwise the app inherits this package's tsconfig, and
- * Vite's TypeScript transform erases unreferenced imports after the
- * compilers ran, hiding what they left behind).
- */
+/** The app's `tsconfig.json`: `verbatimModuleSyntax` keeps the imports the compilers leave. */
 const appTsconfig = (jsx: Record<string, string>) =>
   JSON.stringify({
     compilerOptions: {
@@ -102,11 +70,7 @@ const appTsconfig = (jsx: Record<string, string>) =>
   })
 const reactTsconfig = appTsconfig({ jsx: 'react-jsx' })
 
-/**
- * The Start plugin options of the hosts: import protection off (its dev
- * mocks of denied `*.server.*` imports on the client would hide what the
- * compiler ships), as the other Start compiler suites run it.
- */
+/** Import protection off: its dev mocks would hide what the compiler ships. */
 const startOptions = { importProtection: { enabled: false } }
 
 /** A plain Vite dev server rendering uncompiled modules (no Start plugin). */
@@ -124,7 +88,11 @@ async function createReferenceHost(): Promise<ReferenceHost> {
     plugins: [react()],
     config: { server: { watch: { ignored: [`**/${casesDir}/**`] } } },
     symlinks: workspacePackageLinks(['@tanstack/react-start']),
-    files: { ...referenceFiles, 'tsconfig.json': reactTsconfig },
+    files: {
+      'src/harness/render.server.tsx':
+        renderFiles['src/harness/render.server.tsx'],
+      'tsconfig.json': reactTsconfig,
+    },
   })
   let cases = 0
   return {
@@ -154,27 +122,17 @@ async function writeCase(
 export interface HydrateHost {
   start: StartHost
   reference: () => Promise<ReferenceHost>
-  /**
-   * Whether the Start host writes cases (`StartHost.case`). An edit host
-   * (`startEditHost`) writes only watched files, through the dev server's
-   * watcher, and runs page code in its page directly.
-   */
+  /** Whether the Start host writes cases; an edit host (`startEditHost`) does not. */
   cases: boolean
   close: () => Promise<void>
 }
 
-/** The result of page code (`runPage`). */
 interface PageResult<T> {
   result: T
   errors: Array<string>
 }
 
-/**
- * Runs page code (the body of an async function) in the Start host's page:
- * through a case of the host (`StartCase.client`, which reruns it on a
- * fresh document when the page reloaded), or, on an edit host, in the page
- * itself.
- */
+/** Runs page code (an async function body) in the Start host's page, through a case unless an edit host. */
 async function runPage<T>(
   hosts: HydrateHost,
   script: string,
@@ -191,9 +149,7 @@ async function runPage<T>(
         })
         return { result: run.result, errors: run.errors }
       } catch (error) {
-        // A reload an earlier case caused (the dev server reloads its pages
-        // when a module it served fails) can still be under way when this
-        // run starts: run again on the new document.
+        // a reload an earlier failing case caused may still be under way
         if (
           attempt >= 2 ||
           !/Execution context was destroyed/.test(String(error))
@@ -209,17 +165,12 @@ async function runPage<T>(
   return { result: run.result, errors: run.errors }
 }
 
-/** The options of the hosts of `createHydrateHost`. */
 const hydrateHostOptions = {
   start: startOptions,
   files: { ...renderFiles, 'tsconfig.json': reactTsconfig },
 }
 
-/**
- * The Start host (React) of a test file, its page and renderers loaded,
- * and on first use its reference host; `close()` closes both (the file's
- * `beforeAll` returns it).
- */
+/** The Start host (React) of a test file, warmed, and its reference host on first use. */
 export async function createHydrateHost(): Promise<HydrateHost> {
   const start = await createStartHost(hydrateHostOptions)
   let reference: Promise<ReferenceHost> | undefined
@@ -236,7 +187,6 @@ export async function createHydrateHost(): Promise<HydrateHost> {
     },
   }
   try {
-    // The page and the renderers, before the first test
     await warm(hosts)
   } catch (error) {
     await hosts.close()
@@ -255,21 +205,13 @@ async function warm(hosts: HydrateHost) {
 }
 
 /**
- * A Start host for dev edits (React) of the current test, closed when it
- * finishes (its own dev server and page: an edit's hot updates and reloads
- * reach no other test): it writes no case, so its dev server's settle
- * after an edit (`StartHost.edit`) sees only watched files. Use
- * `editableFiles` and watched route files with it; `renderClient` with a
+ * A Start host of its own for the current test's dev edits, closed when it
+ * finishes. It writes no case; use `editableFiles` and `renderClient` with a
  * `target`.
  */
 export async function startEditHost(): Promise<HydrateHost> {
-  const start = await closeAtEnd(() =>
-    createStartHost({
-      start: startOptions,
-      files: { ...renderFiles, 'tsconfig.json': reactTsconfig },
-    }),
-  )
-  // The page loads its runtime before an edit reloads it
+  const start = await closeAtEnd(() => createStartHost(hydrateHostOptions))
+  // the page loads its runtime before an edit reloads it
   await start.run('1')
   return {
     start,
@@ -282,52 +224,31 @@ export async function startEditHost(): Promise<HydrateHost> {
 }
 
 export interface RenderOptions {
-  /**
-   * What to render: a JavaScript expression with the module as `m`, React's
-   * `createElement` as `h` and `props` in scope, evaluated on the server and
-   * in the page (default `h(m.Page, props)`). It runs inside a component, so
-   * hooks it calls run there.
-   */
+  /** What to render, an expression of `m`, `h` and `props` run inside a component (default `h(m.Page, props)`). */
   render?: string
   /** JSON props of the render. */
   props?: Record<string, unknown>
-  /**
-   * Project modules the module imports, by relative specifier
-   * (`'./widgets'`, a `.tsx` module unless it has an extension) or path
-   * relative to the case directory, written as real files.
-   */
+  /** Project modules by relative specifier (`.tsx` unless it has an extension) or case path. */
   files?: Record<string, string>
   /**
-   * Source of a module (`setup.ts` of the case) each realm (the server, the
-   * reference, the page) evaluates before the module: globals the fixture
-   * reads, counters it resets. The page is shared by the cases of a file:
-   * the module exports `cleanup`, the names of the globals it defines, which
-   * the page deletes after the run.
+   * `setup.ts`, evaluated by each realm before the module; it exports
+   * `cleanup`, the names of the globals it defines, which the shared page
+   * deletes after the run.
    */
   setup?: string
-  /**
-   * App code each realm runs once the module evaluated, before it renders
-   * (statements with the module as `m` in scope), e.g. what the route tree
-   * of an app does to a route module.
-   */
+  /** Statements (with `m`) each realm runs before it renders, e.g. what a route tree does to a route module. */
   beforeRender?: string
   /** The module's file in the case (default `module.tsx`). */
   file?: string
 }
 
 export interface ClientOptions extends RenderOptions {
-  /**
-   * Body of an async function run in the page once the page hydrated and
-   * every gate opened, with `root` (the container), `m`, `settled()` and
-   * `openGates()` in scope; its JSON value is `result`.
-   */
+  /** An async function body run once hydrated and gates opened, with `root`, `m`, `settled()`, `openGates()`. */
   script?: string
   /**
-   * Which gates the run opens: `'all'` (default), `'none'` (only idle and
-   * load gates open themselves), or a page expression of a function that
-   * gets a boundary still waiting for its gate (the element carrying the
-   * runtime's gate marker) and says whether to open it, e.g.
-   * `(boundary) => boundary.textContent.includes('chart')`.
+   * Which gates the run opens: `'all'` (default), `'none'` (idle and load
+   * gates still open themselves), or a page function of a waiting boundary
+   * saying whether to open it.
    */
   gates?: 'all' | 'none' | string
 }
@@ -381,10 +302,9 @@ async function renderWith(
 }
 
 /**
- * Page code: `normalize(html, { ids })`, the DOM of `html` serialized again
- * with sorted attributes, merged text nodes and no comments; hydration ids
- * kept (`ids: true`), blanked (`false`), or kept for the boundaries no other
- * boundary contains (`'outer'`).
+ * Page code: `normalize(html, { ids })`, `html` reserialized with sorted
+ * attributes, merged text and no comments; hydration ids kept, blanked
+ * (`false`) or kept on outermost boundaries (`'outer'`).
  */
 const normalizeSource = `const normalize = (html, { ids = true } = {}) => {
   const template = document.createElement('template')
@@ -407,15 +327,12 @@ const normalizeSource = `const normalize = (html, { ids = true } = {}) => {
       if (child.nodeType !== 1) {
         continue
       }
-      // A wrapper the runtime renders around a boundary's content while it
-      // waits (display: contents: no box of its own) is not markup.
+      // the runtime's display: contents wrapper of a waiting boundary
       if (child.localName === 'div' && child.attributes.length === 1 && child.getAttribute('style')?.replace(/\\s/g, '') === 'display:contents;') {
         out += walk(child)
         continue
       }
       const tag = child.localName
-      // The gate-state marker is the runtime's (it drops it once a boundary
-      // hydrated): not markup the compiler renders.
       const attributes = [...child.attributes]
         .filter((attr) => attr.name !== 'data-ts-hydrate-when')
         .map((attr) => [
@@ -482,11 +399,7 @@ export interface ServerRender {
   module?: Record<string, any>
 }
 
-/**
- * Renders the uncompiled `code` (the reference: `<Hydrate>` renders its
- * children in place) on the reference host's server. `html` is normalized
- * (in the Start host's page) with hydration ids blanked.
- */
+/** Renders the uncompiled `code` on the reference host's server; `html` has hydration ids blanked. */
 export async function renderSource(
   hosts: HydrateHost,
   code: string,
@@ -506,7 +419,6 @@ export async function renderSource(
   return { html: html!, raw }
 }
 
-/** Renders the case module on the Start host's server (SSR environment). */
 async function serverRender(
   hosts: HydrateHost,
   target: RenderTarget,
@@ -524,10 +436,7 @@ async function serverRender(
   return { raw: await renderWith(renderer, module, options), code, module }
 }
 
-/**
- * Compiles `code` with the Start plugin for the server (the SSR environment
- * serves and evaluates it) and renders it.
- */
+/** Compiles `code` with the Start plugin for SSR and renders it. */
 export async function renderServer(
   hosts: HydrateHost,
   code: string,
@@ -553,51 +462,24 @@ export interface ClientRender {
   html: string
   /** The container's `innerHTML` after hydration and the script. */
   raw: string
-  /**
-   * `html` with the hydration ids of nested boundaries blanked: a boundary
-   * inside split children renders with them when their code loads, so its
-   * id is the client's own (`serverOuter`: the server's markup the same way).
-   */
+  /** `html` with nested boundaries' hydration ids blanked (the client's own); `serverOuter` likewise. */
   outer: string
   serverOuter: string
   /** What React reported through `onRecoverableError` (mismatches). */
   recoverableErrors: Array<string>
-  /**
-   * Uncaught errors of the page during the run, and what React logged about
-   * hydration (`console.error` messages about hydration or a mismatch).
-   * React's other development warnings (a missing `key`, an unknown DOM
-   * property) are about the fixture's own code, not its compilation: they
-   * are in `warnings`.
-   */
+  /** Uncaught page errors and React's `console.error` messages about hydration. */
   errors: Array<string>
   /** Every other `console.error` message of the page during the run. */
   warnings: Array<string>
-  /**
-   * Case files (`./name`, with and without extension) the import of the
-   * module requested, before hydration.
-   */
+  /** Case files (`./name`, with and without extension) the module's import requested. */
   loaded: Array<string>
-  /**
-   * What the page requested once hydration started: case files as
-   * `./name` (with and without extension), other modules by path.
-   */
+  /** What the page requested once hydration started: case files as `./name`, others by path. */
   lazy: Array<string>
   /** `lazy` as the page requested it (paths with their query). */
   lazyUrls: Array<string>
-  /**
-   * What the import of the module requested, before hydration, as the page
-   * requested it (paths with their query; modules of any kind).
-   */
+  /** What the module's import requested (paths with their query). */
   importedUrls: Array<string>
-  /**
-   * The case's own code among `lazyUrls`: the modules the page requested
-   * once hydration started whose served code's source map names a file of
-   * the case directory (or, served with an empty map, that the case
-   * module's own graph imports: through the case's own modules only),
-   * wherever the compiler put them and under any id. Code of a package, of
-   * the harness or of Vite, and a module the dev server fails to serve, is
-   * not the case's split code.
-   */
+  /** The case's own code among `lazyUrls`, wherever the compiler put it (`caseCode`). */
   chunks: Array<string>
   /** What the script returned. */
   result: unknown
@@ -610,20 +492,14 @@ const hydrationMessage =
 /** Page code: `settled(quiet)` (`settled-source.ts`), `openGates()`. */
 const settleSource = `${settledSource}
 const nonActivating = (events) => events.filter((name) => !/click|pointerdown|mousedown|mouseup|pointerup|keydown|keyup|contextmenu/.test(name))
-// Boundaries still waiting for their gate (the runtime drops the marker once
-// one hydrated); a never() gate never opens.
 const pending = (which = () => true) => [...root.querySelectorAll('[data-ts-hydrate-when]')].filter((marker) => marker.getAttribute('data-ts-hydrate-when') !== 'never').filter(which)
-// Gates that open on their own or on an event this opens: wait for them
-// (an idle gate waits for the page to be idle, which a busy machine
-// delays); a media or condition gate may never open.
+// gates that open on their own or on an event: a media or condition gate may never open
 const awaited = (which) => pending(which).filter((marker) => ['idle', 'interaction', 'dynamic', 'visible', 'load'].includes(marker.getAttribute('data-ts-hydrate-when')))
 const openGates = async (timeout = 8000, stuck = 1500, which = () => true) => {
   const deadline = performance.now() + timeout
   let unchanged = 0
   let changedAt = performance.now()
-  // An awaited gate gets time to open (an idle callback waits for an idle
-  // page); one that stays shut with nothing changing for \`stuck\` ms
-  // (its split code failed) does not hold the run up to the deadline.
+  // a gate shut with nothing changing for \`stuck\` ms does not hold the run to the deadline
   for (let round = 0; pending(which).length > 0 && (awaited(which).length > 0 ? performance.now() < deadline && performance.now() - changedAt < stuck : unchanged < 4); round++) {
     const before = root.innerHTML + ':' + performance.getEntriesByType('resource').length
     for (const marker of pending(which)) {
@@ -633,7 +509,7 @@ const openGates = async (timeout = 8000, stuck = 1500, which = () => true) => {
         const listed = marker.getAttribute('data-ts-hydrate-interaction-events')
         const events = listed === null ? ['pointerenter', 'focusin', 'pointerdown', 'click'] : listed.split(/\\s+/).filter(Boolean)
         const quiet = nonActivating(events)
-        // Not bubbling: the gate opens, and no handler replays the event.
+        // not bubbling: no handler replays the event
         for (const name of when === 'dynamic' ? ['click'] : quiet.length > 0 ? quiet : events) {
           marker.dispatchEvent(new Event(name, { bubbles: false }))
         }
@@ -647,10 +523,7 @@ const openGates = async (timeout = 8000, stuck = 1500, which = () => true) => {
   }
 }`
 
-/**
- * Where a module to render lives: a case of the Start host (`StartCase`), or
- * a directory of watched app files (`editableFiles`, for dev edits).
- */
+/** Where a module to render lives: a case, or a directory of watched files (`editableFiles`). */
 export interface RenderTarget {
   /** Directory relative to the app root. */
   dir: string
@@ -670,11 +543,7 @@ function caseTarget(startCase: StartCase): RenderTarget {
   }
 }
 
-/**
- * A directory of watched app files of the Start host (`src/edits/e<n>`),
- * written and edited through the dev server's watcher (`StartHost.edit`):
- * for dev-edit scenarios, where the dev server compiles a module again.
- */
+/** A directory of watched app files (`src/edits/e<n>`), written and edited through the watcher. */
 export async function editableFiles(
   hosts: HydrateHost,
   code: string,
@@ -707,10 +576,9 @@ export async function editableFiles(
 let edits = 0
 
 /**
- * Compiles `code` with the Start plugin, renders it on the server and
- * hydrates the HTML in the host's page (see the module comment), opening
- * the gates `options.gates` names (default every gate), then runs `script`. With `target`, the
- * module is not written: it is the one of that case or directory.
+ * Compiles `code`, renders it on the server, hydrates it in the host's page,
+ * opens `options.gates` and runs `script`. With `target`, the module is that
+ * case's or directory's.
  */
 export async function renderClient(
   hosts: HydrateHost,
@@ -722,8 +590,6 @@ export async function renderClient(
   } = {},
 ): Promise<ClientRender> {
   const given = options.target
-  // The case of the module (a new one, or the given case); a directory of
-  // other files renders through the runner case's page.
   const startCase: StartCase | undefined =
     given === undefined
       ? await hosts.start.case(caseFiles(code, options))
@@ -880,18 +746,10 @@ ${options.script ?? 'return null'}
 }
 
 /**
- * The URLs among `urls` (what the page requested) whose served code is the
- * case's own, wherever the compiler put it and under any id: its source map
- * names a file of the case directory `dir` (relative to the app root), or,
- * for code whose map names no file (a split text-only child is served with
- * an empty map), the case module `file`'s own graph imports it: a module
- * of the case directory or one whose map names a file of it imports it
- * (an import edge, static or dynamic), reached from the case module through
- * such modules only (never through a module of the harness
- * or another directory, a package or a virtual module of its own). A
- * module the dev server fails to serve is not the case's code, nor is a
- * package, the runtime or Vite's client. Observation only: the dev
- * server's served maps and module graph.
+ * The URLs among `urls` whose served code is the case's own, under any id:
+ * its source map names a file of `dir`, or (served with an empty map, e.g. a
+ * text-only split child) the case module's graph reaches it through case
+ * modules only. A module the dev server fails to serve is not case code.
  */
 export async function caseCode(
   hosts: HydrateHost,
@@ -899,7 +757,6 @@ export async function caseCode(
   file: string,
   urls: Array<string>,
 ): Promise<Array<string>> {
-  // Vite's module ids, files and map sources are forward-slash paths (Windows too)
   const caseDir = `${normalizePath(path.join(hosts.start.root, dir))}/`
   const servedUrls = new Map<
     string,
@@ -947,15 +804,8 @@ function comparableUrl(url: string) {
 }
 
 /**
- * The URLs of the modules the case module at `url` imports through the
- * case's own modules (static and dynamic imports, in the client module
- * graph): every module a case module imports, where a case module is the
- * module at `url`, a module of the case directory `caseDir` (any query) or
- * one of `mapped` (served code whose map names a file of it); of them,
- * the modules of the app and the virtual ones (a package is never case
- * code). The walk goes on only from case modules, so a module of the
- * harness or of another directory, a package or a virtual module adds
- * nothing it imports.
+ * The app and virtual modules the client graph reaches from `url` through
+ * case modules only (of `caseDir`, or in `mapped`).
  */
 function caseGraph(
   hosts: HydrateHost,
@@ -982,9 +832,6 @@ function caseGraph(
       continue
     }
     seen.add(node)
-    // Modules of the app (not packages: workspace packages resolve outside
-    // the app root, `node_modules` holds Vite's pre-bundled dependencies)
-    // or virtual ones
     const appFile =
       node.file !== null &&
       node.file.startsWith(root) &&
@@ -1000,10 +847,7 @@ function caseGraph(
   return reached
 }
 
-/**
- * The code and source map the client environment serves for a URL the page
- * requested (Vite's `transformRequest`, the dev server's own pipeline).
- */
+/** The code and source map (sources absolute) the client environment serves for a URL. */
 export async function servedWithMap(hosts: HydrateHost, url: string) {
   const result =
     await hosts.start.host.dev.vite.environments.client.transformRequest(url)
@@ -1012,8 +856,6 @@ export async function servedWithMap(hosts: HydrateHost, url: string) {
   }
   const map = result.map as { sources?: Array<string | null> } | null
   if (map?.sources) {
-    // Sources are relative to the module's own location (the standard
-    // reading of a source map); absolute paths are left as they are
     const file = hosts.start.host.file(url.split('?')[0]!.slice(1))
     map.sources = map.sources.map((source) =>
       source === null ? source : path.resolve(path.dirname(file), source),
@@ -1022,10 +864,7 @@ export async function servedWithMap(hosts: HydrateHost, url: string) {
   return { code: result.code, map }
 }
 
-/**
- * What the client environment serves for each module the page requested
- * once hydration started (the split code, wherever it lives), by URL.
- */
+/** What the client serves for each module the page requested once hydration started, by URL. */
 export async function lazyCode(hosts: HydrateHost, client: ClientRender) {
   const code: Record<string, string> = {}
   for (const url of client.lazyUrls) {
@@ -1042,10 +881,7 @@ export function expectHydratedCleanly(client: ClientRender) {
   expect(client.errors, 'page errors while hydrating').toEqual([])
 }
 
-/**
- * The page loaded the case's own code on demand once hydration started
- * (`ClientRender.chunks`): not just any module (a package, Vite's client).
- */
+/** The page loaded the case's own code on demand once hydration started. */
 export function expectRenderedThroughChunks(
   client: Pick<ClientRender, 'chunks'>,
 ) {
@@ -1056,11 +892,8 @@ export function expectRenderedThroughChunks(
 }
 
 /**
- * The client hydrates the server's HTML without an error or mismatch and,
- * once every gate opened, shows the markup the server rendered (the
- * hydration ids of the boundaries no other boundary contains included:
- * `ClientRender.outer`), and loaded code on demand (unless `split: false`: then
- * nothing is required of what loads). Returns the renders.
+ * The client hydrates cleanly, shows the server's markup once every gate
+ * opened (`outer`), and loaded code on demand unless `split: false`.
  */
 export async function expectClientRendersLikeServer(
   hosts: HydrateHost,
@@ -1076,10 +909,7 @@ export async function expectClientRendersLikeServer(
   return { server: client.server, client }
 }
 
-/**
- * `expectClientRendersLikeServer`, and the server's markup is the markup
- * the uncompiled source renders (hydration ids blanked).
- */
+/** `expectClientRendersLikeServer`, and the server's markup is the uncompiled source's. */
 export async function expectRendersLikeSource(
   hosts: HydrateHost,
   code: string,
@@ -1112,12 +942,7 @@ export interface SolidMount {
 export interface SolidHost {
   start: StartHost
   close: () => Promise<void>
-  /**
-   * Writes `code` (and `files`) as a case of the Solid app, checks that the
-   * client and SSR environments serve it and the SSR environment evaluates
-   * it, then mounts `<Page />` in the page (Solid's `render`: the boundary
-   * appears after startup), opens every gate and waits until it is quiet.
-   */
+  /** Writes a case, checks client and SSR serve it, mounts `<Page />`, opens every gate and settles. */
   mount: (code: string, files?: Record<string, string>) => Promise<SolidMount>
 }
 

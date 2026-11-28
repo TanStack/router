@@ -1,7 +1,7 @@
 /**
  * A server function's lazy handler module (`?tss-serverfn-handler`) runs
  * after its route file: the memoised loader lives in the module defining
- * the function (D6, R66), so a request the HTTP resolver answers first, on a
+ * the function (D6), so a request the HTTP resolver answers first, on a
  * fresh server that rendered no page, evaluates the route file before the
  * handler module. Route splitting relies on it: an import nothing in the
  * route file references (`import './polyfill'`, CSS) runs with the route

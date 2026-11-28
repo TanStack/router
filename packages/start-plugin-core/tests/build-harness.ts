@@ -1,51 +1,16 @@
 /**
- * Real-build harness for Start goal tests whose outcome the bundler decides
- * (e.g. "server code never reaches the client bundle"). Builds an app the
- * way `vite build` or `rsbuild build` builds a Start app: with the plugins
- * its `vite.config.ts` or `rsbuild.config.ts` lists, `tanstackStart()` of
- * the built framework package (`@tanstack/react-start/plugin/vite` or
- * `/plugin/rsbuild`, `@tanstack/solid-start` for a Solid app; see
- * `start-plugins.ts`) and the framework's own plugin (`@vitejs/plugin-react`,
- * `@rsbuild/plugin-react`; a Solid app's comes from the test). The
- * `test:integration` target builds the packages first. So the framework
- * package's configuration, Start's environments (client, then SSR, which is
- * the server fn provider), the Start compiler, import protection, the
- * router generator and code splitter, and the generated server fn resolver
- * are Start's, and Rspack loads Start's loaders from the package as in an
- * installed app. The output of each environment is described and run with
- * the shared build harness (`@tanstack/compiler-test-utils/build-harness`).
- * The temporary apps stand in for apps in this directory
- * (`@tanstack/compiler-test-utils/app-directory`).
+ * Real-build harness for Start tests whose outcome the bundler decides: builds
+ * an app as `vite build` / `rsbuild build` does, with `tanstackStart()` of the
+ * built framework package and the framework's own plugin (a Solid app's comes
+ * from the test), over the real `@tanstack/react-start` and router. The
+ * server bundle's entry is Start's own, over a real router with the probe
+ * route, so an SSR script runs inside a real request (`inAppRequest`). The
+ * harness's client entry imports the app's router, its `src/start.ts` and the
+ * test's entry module (`entry` in a script); the app's own entries win.
  *
- * `@tanstack/react-start` is the real package (`startRuntimeLinks`), and
- * `@tanstack/react-router` the real one too (a dependency of this package,
- * which the apps resolve like any dependency): both builds bundle and run
- * Start's runtime and the router. The server bundle's entry is Start's own
- * server entry, over a real router whose route tree has a probe server route
- * (`request-probe.ts`): an SSR script runs inside a real request of the app,
- * which that server entry serves (`inAppRequest`). What the test process
- * cannot do is stood in for: a client script
- * observes the requests a server fn call sends (`requestsOfPrelude`). An SSR
- * script calls a server fn by id through Start's own server entry and client
- * RPC (`callByIdPrelude`). The app's entries are the harness's unless the app
- * has its own (`src/client.*`, `src/server.*`), given to Start through its
- * documented options (`client.entry`, `server.entry`): the client entry
- * imports the app's documented router entry (`src/router.ts`, the harness's
- * real router unless the app has one), as Start's own client entry does, so
- * the client build sees the app's routes and the server fns they reach,
- * its start entry (`src/start.ts` when the app has one; otherwise Start uses
- * the framework package's default) and the test's entry module, whose
- * exports `run()` gives the script as `entry`; the server entry is Start's
- * own (`@tanstack/<framework>-start/server-entry`). Vite builds run in the
- * app's directory, as `vite build` does.
- *
- * Everything a build reports, on every channel (the bundler's warnings and
- * errors, Vite's logger, `console.*` and the process streams; SPEC §5.7),
- * is in `StartBuild.diagnostics`, and a failed build rejects with a
- * `StartBuildError` carrying the same (`diagnostics`).
- *
- * Import protection is on, with Start's defaults unless the test configures
- * it; it checks the modules of the source directory (`src`) only.
+ * Everything a build reports on every channel (SPEC §5.7) is in
+ * `StartBuild.diagnostics`; a failed build rejects with a `StartBuildError`.
+ * Import protection is on (Start's defaults unless configured), for `src`.
  */
 import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
@@ -110,15 +75,7 @@ import type {
 } from '@rsbuild/core'
 import type { InlineConfig, Plugin, Rolldown, ViteBuilder } from 'vite'
 
-/**
- * Links (`AppOptions.symlinks`) that give an app Start's real runtime:
- * `node_modules/@tanstack/react-start` is the workspace package
- * (`workspacePackageLinks`), so the app bundles and runs the built package
- * with its own export conditions. Its dependencies
- * (`@tanstack/start-client-core`, `@tanstack/start-server-core`, ...)
- * resolve from its real path, as in an installed app. A Solid app also
- * gets the built `@tanstack/solid-start` and `@tanstack/solid-router`.
- */
+/** Links (`AppOptions.symlinks`) that give an app the built Start runtime and framework packages. */
 export function startRuntimeLinks(
   framework: StartFramework = 'react',
 ): Record<string, string> {
@@ -132,8 +89,7 @@ export function startRuntimeLinks(
         ? ['@tanstack/vue-start', '@tanstack/vue-router']
         : []),
     ]),
-    // A Vue app depends on `vue` itself (its JSX runtime and renderers):
-    // linked as installed, the copy Start's Vue packages use
+    // the `vue` copy Start's Vue packages use
     ...(framework === 'vue'
       ? {
           'node_modules/vue': realpathSync(
@@ -153,14 +109,8 @@ export function linkStartRuntime(root: string) {
 }
 
 /**
- * Wraps a script of the SSR build's `run()` so that it runs inside a real
- * request of the app (`request-probe.ts`): the child process imports the
- * server bundle's entry the way a host does (its default export, Start's
- * server entry: `fetch`, or the module of a CommonJS bundle carrying it)
- * and sends it a request for the app's probe route, whose handler runs the
- * script while Start serves the request. Start's request context is then
- * the one its server entry opens for that request: the app's start options
- * and request middleware, its router.
+ * Wraps a script of the SSR build's `run()` so it runs inside a real probe
+ * request the child process sends to the server bundle's entry.
  */
 export const inAppRequest = (serverEntryFile: string, script: string) =>
   `const inProbeRequest = ${inProbeRequest.toString()}
@@ -176,29 +126,17 @@ ${runNodeStep('running the script in the request')}${script}
   },
 )`
 
-/**
- * Exports of an SSR entry whose script calls server fns by id
- * (`callByIdPrelude`): Start's default server entry (the HTTP handler of a
- * Start app) and Start's client RPC.
- */
+/** Exports of an SSR entry whose script calls server fns by id (`callByIdPrelude`). */
 export const callByIdExports = `export { default as startServerEntry } from '@tanstack/react-start/server-entry'
 export { createClientRpc } from '@tanstack/react-start/client-rpc'
 `
 
 /**
  * Prelude of an SSR script whose entry has `callByIdExports`:
- * `callById(id, data, method)` sends the request (`method`, default GET) of
- * a client call of the server fn `id` (Start's client RPC) to Start's
- * server entry, as a page of the
- * same origin does (the browser adds `Sec-Fetch-Site`, which Start's CSRF
- * middleware checks), and gives the decoded result or throws the decoded
- * error, like the client's server fn.
- *
- * `serverFnId(fn)` is the id of a server fn (or of its URL) as its public
- * `url` carries it: the server fn base (`createClientRpc(id).url` is the
- * base, then the id), then the id. It throws for a value without such a URL,
- * outside any `try` of the script: a server fn object is identified by
- * `url` alone (SPEC J4.1), never by Start's own metadata fields (§5.19).
+ * `callById(id, data, method)` calls server fn `id` through the server entry
+ * as a same-origin page does, giving the decoded result or throwing the
+ * decoded error. `serverFnId(fn)` is the id its public `url` carries (SPEC
+ * J4.1, never metadata fields, §5.19).
  */
 export const callByIdPrelude = `const serverFnBase = entry.createClientRpc('').url
 const serverFnId = (fnOrUrl) => {
@@ -229,10 +167,8 @@ const callById = async (id, data, method = 'GET') => {
 `
 
 /**
- * Calls the client's server fn `fn` (with `options`, e.g. its `data`) and
- * gives the requests it sends. A test's client has no server: the call's
- * `fetch` option (Start's public API) records each request and fails it.
- * Self-contained: client scripts run its source (`requestsOfPrelude`).
+ * Calls the client's server fn `fn` with a `fetch` that records and fails
+ * each request, and gives the requests. Self-contained (`requestsOfPrelude`).
  */
 export async function requestsOf(
   fn: (options: Record<string, unknown>) => Promise<unknown>,
@@ -247,7 +183,7 @@ export async function requestsOf(
   return requests
 }
 
-/** Prelude of a client script: `requestsOf(fn, options)` (see above). */
+/** Prelude of a client script: `requestsOf(fn, options)`. */
 export const requestsOfPrelude = `const requestsOf = ${requestsOf.toString()}
 `
 
@@ -259,135 +195,77 @@ export const startBundlers: ReadonlyArray<StartBundler> = ['vite', 'rsbuild']
 export interface StartBuildOptions {
   /** Default `vite`. */
   bundler?: StartBundler
-  /**
-   * The Start framework package of the app (default `react`): Start's
-   * plugin is that package's `tanstackStart()`, and `solid` links the
-   * built `@tanstack/solid-start` and `@tanstack/solid-router` too (the
-   * dependencies of a Solid Start app; `vue`: `@tanstack/vue-start`,
-   * `@tanstack/vue-router` and `vue`). The app's own plugins (e.g.
-   * `vite-plugin-solid`, `@rsbuild/plugin-vue`) come from `viteConfig` or
-   * `rsbuildConfig`.
-   */
+  /** Default `react`; a Solid or Vue app's own plugins come from `viteConfig` / `rsbuildConfig`. */
   framework?: StartFramework
   /** App files by path relative to the app root. */
   files: Record<string, string | Uint8Array>
-  /**
-   * The test's entry module of both environments, or of each, relative to
-   * the app root (default `entry.ts`).
-   */
+  /** The test's entry module of both environments, or of each (default `entry.ts`). */
   entry?: string | { client: string; ssr: string }
   /** The app's `package.json` (see `AppOptions.packageJson`). */
   packageJson?: Record<string, unknown> | null
   /** Shorthand for `packageJson.sideEffects`. */
   sideEffects?: boolean | Array<string>
-  /**
-   * Symbolic links of the app besides Start's runtime (`startRuntimeLinks`),
-   * by path relative to the app root (see `AppOptions.symlinks`), e.g. a
-   * workspace package a library of the app depends on, or a package
-   * directory of the app linked into its `node_modules`.
-   */
+  /** Symbolic links of the app besides Start's runtime (see `AppOptions.symlinks`). */
   symlinks?: Record<string, string>
   mode?: BuildMode
   /** Default `mode === 'production'`. */
   minify?: boolean
-  /**
-   * Emits a source map for each chunk (`Chunk.map` of both results). Default
-   * `false`.
-   */
+  /** Emits a source map for each chunk (`Chunk.map`). */
   sourcemap?: boolean
   /** Start's plugin options (`tanstackStart(options)`). */
   start?: TanStackStartInputConfig
   /**
-   * Builds the app this many times in a row, in the same directory and with
-   * a new plugin instance each time (default 1). The results (or the
-   * rejection) describe the last build, e.g. one Rsbuild restores from its
-   * persistent cache (`rsbuildConfig: { performance: { buildCache: true } }`);
-   * an earlier build may fail.
+   * Builds the app this many times in a row in the same directory, each with
+   * new plugins (default 1); the results describe the last build, and an
+   * earlier one may fail.
    */
   builds?: number
   /**
-   * Every build of the app (`builds`, `rebuild`) reuses the first one's
-   * plugins: Vite builds are given the same Start plugin objects, as a
-   * program that calls `createBuilder` again with the same inline config
-   * does; Rsbuild builds call `build()` again on the same Rsbuild instance
-   * (`rsbuildCompiler`: `run()` again on the same compiler).
-   * Default: each build has plugins of its own, as a config file gives them.
+   * Every build (`builds`, `rebuild`) reuses the first one's plugins (Vite:
+   * the same plugin objects; Rsbuild: the same instance or compiler).
+   * Default: each build has plugins of its own.
    */
   samePlugins?: boolean
   /**
-   * Rsbuild builds: through the instance's compiler (`createCompiler()`,
-   * then its `run()`), as a program that drives the compiler itself does:
-   * Rsbuild dispatches none of its build hooks (`onBeforeBuild`,
-   * `onAfterEnvironmentCompile`, `onAfterBuild`). With `samePlugins`, every
-   * build runs the first one's compiler again, closed when the app is
-   * removed. Not with `watchEdits`.
+   * Rsbuild builds through `createCompiler()` then `run()`, so Rsbuild
+   * dispatches none of its build hooks. Not with `watchEdits`.
    */
   rsbuildCompiler?: boolean
   /**
-   * Vite builds: Start's plugins come from the app's config file
-   * (`vite.config.mjs`), as `vite build` loads them: each config resolution
-   * of the build (the top level's and each environment's) evaluates the file
-   * and gets plugin objects of its own. Default: the harness passes them
-   * inline (`configFile: false`), the same objects to every resolution.
-   * Not with `samePlugins`.
+   * Vite builds: plugins come from `vite.config.mjs`, so each config
+   * resolution gets its own plugin objects (default: inline, shared). Not
+   * with `samePlugins`.
    */
   viteConfigFile?: boolean
   /** Rsbuild configuration merged over the harness's (Rsbuild builds). */
   rsbuildConfig?: RsbuildConfig
-  /**
-   * Vite configuration merged over the harness's (Vite builds), e.g. an
-   * app's `experimental.bundledDev`, which stays set for `vite build`.
-   */
+  /** Vite configuration merged over the harness's (Vite builds). */
   viteConfig?: InlineConfig
-  /**
-   * Vite builds: builds the environments of the builder instead of
-   * `builder.buildApp()`, as a program that calls `builder.build(env)`
-   * itself does.
-   */
+  /** Vite builds: builds the builder's environments instead of `builder.buildApp()`. */
   viteBuild?: (builder: ViteBuilder) => Promise<void>
   /**
-   * Builds in watch mode (`vite build --watch`, `rsbuild build --watch`),
-   * applies these app file edits (`null` deletes a file) once the first
-   * build is done, and describes the rebuild they cause (its errors
-   * reject; what the first build reported is `StartBuild.firstBuild`).
-   * Vite: each edit is a file the builds' watchers report, or one a build
-   * that began after the edit bundles (a file no build held, e.g. a route
-   * file created: the route tree imports it). A list of steps
-   * applies each in turn and describes the rebuilds of the last one: an
-   * earlier step's builds may fail (what they reported is
-   * `StartBuild.steps`), and one that does not settle rejects.
+   * Builds in watch mode, applies these edits (`null` deletes) after the
+   * first build and describes the rebuild they cause (its errors reject). A
+   * list of steps applies each in turn and describes the last one's rebuilds;
+   * earlier steps may fail (`StartBuild.steps`), one that does not settle
+   * rejects.
    */
   watchEdits?: Record<string, string | null> | ReadonlyArray<WatchStep>
-  /**
-   * Vite builds: the working directory of the build (default: the app's, as
-   * `vite build` run in the app directory).
-   */
+  /** Vite builds: the working directory of the build (default: the app's). */
   cwd?: string
-  /**
-   * The bundler's `root` as the app configures it (`vite build <root>`,
-   * Rsbuild's `root`), from the app's directory (default: that directory),
-   * e.g. a path through a symbolic link of `workspace` or with a trailing
-   * separator. A relative root (`root: '.'`) is set through `viteConfig`
-   * or `rsbuildConfig`: the build runs in the app's directory.
-   */
+  /** The bundler's `root`, from the app's directory (default: that directory). */
   root?: (appDirectory: string) => string
   /**
-   * An app of a monorepo: `files`, `packageJson`, `symlinks` and the
-   * entries are the app's, in the directory `app` of a temporary workspace
-   * whose own files and symbolic links (by path relative to the workspace)
-   * are these, e.g. a library hoisted to the workspace's `node_modules`.
-   * Start's runtime is linked in the workspace's `node_modules`.
+   * An app of a monorepo: the app lives in directory `app` of a temporary
+   * workspace with these files and links; Start's runtime is linked in the
+   * workspace's `node_modules`.
    */
   workspace?: {
     app: string
     files: Record<string, string>
     symlinks?: Record<string, string>
   }
-  /**
-   * Directory name prefix of the temporary app (default
-   * `.start-build-harness-<bundler>-`), e.g. one with characters a project
-   * path may carry.
-   */
+  /** Directory name prefix of the temporary app (default `.start-build-harness-<bundler>-`). */
   prefix?: string
 }
 
@@ -395,28 +273,17 @@ export interface StartBuildOptions {
 export interface WatchStep {
   /** App file edits (`null` deletes a file). */
   edits: Record<string, string | null>
-  /**
-   * Vite builds: writes the edits once this resolves, without waiting for
-   * the builds of the previous step to end (e.g. while a plugin of the
-   * test holds one of them). Default: once they ended.
-   */
+  /** Vite builds: writes the edits once this resolves, not once the previous step's builds ended. */
   when?: () => Promise<void>
   /**
-   * Vite builds (Rsbuild's settle follows its compilations already): the
-   * environments the step rebuilds by cause, after the
-   * others' builds of it (e.g. the server's, after a save only the client
-   * bundles): the step settles once each of them began a build after every
-   * other environment's last build that emitted something new began, and
-   * all of them ended. Its outcome, not a moment of quiet: such a rebuild
-   * starts when a file another build wrote reaches its watcher, which takes
-   * longer under load. A build that emits what the one before emitted
-   * moves nothing a rebuild by cause embeds (e.g. a second build of one
-   * save, which Rolldown's watcher reports twice under load).
+   * Vite builds: the environments the step rebuilds by cause after the
+   * others' builds (e.g. the server's after a client-only save). The step
+   * settles once each began a build after every other environment's last
+   * build that emitted something new began, and all ended.
    */
   rebuilds?: ReadonlyArray<string>
 }
 
-/** The steps of a watch mode build's edits. */
 function watchSteps(
   edits: Record<string, string | null> | ReadonlyArray<WatchStep>,
 ): ReadonlyArray<WatchStep> {
@@ -430,50 +297,26 @@ export interface StartBuild {
   ssr: BuildResult
   /** App root on disk (paths in reports are relative to it or absolute). */
   root: string
-  /**
-   * A watch mode build (`watchEdits`): everything its first build
-   * reported, on every channel, its errors included (`diagnostics` is the
-   * rebuild's). Empty for other builds.
-   */
+  /** A watch mode build: everything its first build reported (`diagnostics` is the rebuild's). */
   firstBuild: Array<ChannelDiagnostic>
-  /**
-   * A watch mode build of several steps (`watchEdits`): what the rebuilds
-   * of each step but the last reported, on every channel, their errors
-   * included (the last step's is `diagnostics`). Empty for other builds.
-   */
+  /** A watch mode build of several steps: what each step but the last reported. */
   steps: Array<Array<ChannelDiagnostic>>
   /**
-   * Everything the build reported, on every channel, in order (SPEC §5.7):
-   * the bundler's warnings of both environments, Vite's logger, `console.*`
-   * and the process streams. A report names its environment (J6.5), which
-   * tells the environments apart; `client.warnings`/`ssr.warnings` hold only
-   * what each environment's bundler reported.
+   * Everything the build reported, on every channel, in order (SPEC §5.7); a
+   * report names its environment (J6.5). `client.warnings` / `ssr.warnings`
+   * hold only each bundler's.
    */
   diagnostics: Array<ChannelDiagnostic>
-  /**
-   * Every import-protection violation the build reported through Start's
-   * public `onViolation` callback, in order (the app's own `onViolation`,
-   * when it has one, still decides: one it allows is not listed).
-   */
+  /** Every import-protection violation reported through `onViolation` (one the app's own allows is not listed). */
   violations: Array<ViolationInfo>
   /**
-   * Builds the same app again, in the same directory with the same options
-   * and a new plugin instance, after writing `edits` (app files by path;
-   * `null` deletes one). The output directories are reused: read what this
-   * build's results need before rebuilding.
+   * Builds the app again with new plugins after writing `edits` (`null`
+   * deletes). Output directories are reused: read this build's first.
    */
   rebuild: (edits?: Record<string, string | null>) => Promise<StartBuild>
-  /**
-   * Rsbuild builds: serves the build as `rsbuild preview` does in the app's
-   * directory (the same plugins; Start's own middleware runs the built
-   * server entry), until the build closes. Vite builds:
-   * `createStartHost({ serve: false })` and its `preview()`.
-   */
+  /** Rsbuild builds: serves the build as `rsbuild preview` does (Vite: `createStartHost({ serve: false })`). */
   preview: () => Promise<{ url: string }>
-  /**
-   * Closes what the build keeps open (its previews, the compiler of
-   * `rsbuildCompiler` with `samePlugins`) and removes the app.
-   */
+  /** Closes what the build keeps open and removes the app. */
   close: () => Promise<void>
 }
 
@@ -482,7 +325,6 @@ const harnessDir = path.dirname(fileURLToPath(import.meta.url))
 /** Global the harness entries assign the test entry's exports to. */
 const entryGlobal = '__tssBuildHarnessEntry'
 
-/** The router package of each framework a build can use. */
 const routerPackages = {
   react: '@tanstack/react-router',
   solid: '@tanstack/solid-router',
@@ -490,15 +332,10 @@ const routerPackages = {
 } as const
 
 /**
- * The client entry of the app: imports the app's documented entries that
- * Start's default client entry imports (the router entry `src/router.ts`,
- * the app's or the harness's, and the start entry `src/start.ts` when the
- * app has one; Start's defaults, as no test moves them), and the test's
- * entry module. As in an app, the client build reaches the routes through
- * the router: a server fn only a route calls is client-referenced. Like
- * Start's client runtime, it reads the start instance's options (handing
- * the start module's namespace to page code would hand it a builder
- * factory, which fails a client build).
+ * The client entry: imports `src/router.ts`, `src/start.ts` (when present)
+ * and the test's entry module, so the client build reaches the routes
+ * through the router. It reads the start instance's options as Start's
+ * client runtime does.
  */
 const clientEntry = (testEntry: string, start: boolean) =>
   `${start ? `import { startInstance } from '../src/start'\n` : ''}import * as router from '../src/router'
@@ -507,12 +344,7 @@ globalThis.__tssBuildHarnessApp = { ${start ? 'startOptions: startInstance?.getO
 globalThis.${entryGlobal} = entry
 `
 
-/**
- * The server entry of the app: Start's own server entry
- * (`@tanstack/<framework>-start/server-entry`, its default export, which
- * loads the app's router and start entries itself and serves the app's
- * requests: `inAppRequest`), and the test's entry module.
- */
+/** The server entry: Start's own (`inAppRequest`) and the test's entry module. */
 const serverEntry = (testEntry: string, framework: StartFramework) =>
   `import * as entry from ${JSON.stringify(`../${testEntry}`)}
 globalThis.${entryGlobal} = entry
@@ -520,14 +352,9 @@ export { default } from '@tanstack/${framework}-start/server-entry'
 `
 
 /**
- * `harness/render.ts` of every app: `renderPath(routeTree, pathname)`
- * renders the app's route tree at `pathname` through the real router and
- * React (`createRouter` over the tree, `router.load()`, which runs the
- * loaders and loads the split route options, then `<RouterProvider>` to
- * HTML), and React's `createElement` and `renderToString` render a
- * component on its own (e.g. a loaded split component, whose render error
- * `renderToString` throws). A test's entry re-exports what its scripts use
- * (`export { renderPath } from '../harness/render'`: `entry.renderPath(...)`).
+ * `harness/render.ts` of every app: `renderPath(routeTree, pathname)` renders
+ * the route tree through the real router and React, plus `createElement` and
+ * `renderToString`. A test's entry re-exports what its scripts use.
  */
 const renderFile = `import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
@@ -553,13 +380,7 @@ export async function renderPath(
 }
 `
 
-/**
- * The files the harness adds to every app, unless the app has them: the
- * entries, the render helper, and what a request of the app needs
- * (`requestFiles`: a real router over the generated route tree, its root
- * route and the probe route; the router only when the app has no router
- * entry of its own).
- */
+/** The files the harness adds to every app: entries, render helper and `requestFiles` (router unless the app has one). */
 const harnessFiles = (
   entries: { client: string; ssr: string },
   files: Record<string, string | Uint8Array>,
@@ -583,17 +404,12 @@ const harnessFiles = (
   }
 }
 
-/** The harness's entries of an app (used where the app has none). */
 const harnessEntries = (root: string) => ({
   client: path.join(root, 'harness/client-entry.ts'),
   server: path.join(root, 'harness/server-entry.ts'),
 })
 
-/**
- * `buildStart` (`build-start.ts`) for a build several tests share: the caller closes it
- * (`StartBuild.close`: `afterAll`, or the close a `beforeAll` returns). A
- * build that fails is closed before the call rejects.
- */
+/** `buildStart` for a build several tests share: the caller closes it (a failed one is closed already). */
 export async function buildStartShared(
   options: StartBuildOptions,
 ): Promise<StartBuild> {
@@ -611,7 +427,6 @@ export async function buildStartShared(
   }
 }
 
-/** The app of a build, and how to close what its builds open. */
 async function createBuildApp(options: StartBuildOptions) {
   const { bundler = 'vite', entry = 'entry.ts', files } = options
   const entries =
@@ -634,7 +449,6 @@ async function createBuildApp(options: StartBuildOptions) {
   const created = await createApp({
     dir: harnessDir,
     prefix: options.prefix ?? `.start-build-harness-${bundler}-`,
-    // (a workspace's package.json is one of its files)
     packageJson: workspace ? null : options.packageJson,
     sideEffects: options.sideEffects,
     files: workspace
@@ -682,7 +496,6 @@ async function createBuildApp(options: StartBuildOptions) {
     mode,
     minify: options.minify ?? mode === 'production',
     sourcemap: options.sourcemap ?? false,
-    // Records what Start's public `onViolation` receives
     start: {
       ...start,
       importProtection: {
@@ -708,7 +521,6 @@ async function createBuildApp(options: StartBuildOptions) {
   return {
     ...app,
     target,
-    // (newest first)
     close: async () => {
       for (const close of [
         ...target.closes.splice(0).reverse(),
@@ -722,11 +534,7 @@ async function createBuildApp(options: StartBuildOptions) {
 
 type BuildApp = Awaited<ReturnType<typeof createBuildApp>>
 
-/**
- * Builds the app at `app.root` `builds` times in a row (a new plugin
- * instance each time) and describes the last build. Its `rebuild` writes
- * edits into the same directory and builds again.
- */
+/** Builds the app `builds` times in a row and describes the last build. */
 async function buildAt(
   app: BuildApp,
   bundler: StartBundler,
@@ -748,7 +556,6 @@ async function buildAt(
     warnings.ssr.length = 0
     consoleMessages.length = 0
     target.violations.length = 0
-    // The build's own channel (`withBuildEnvironment`)
     let channel: Channel | undefined
     /** What the build described reported (a watch build: the rebuild's). */
     const described = () =>
@@ -761,8 +568,7 @@ async function buildAt(
     } catch (error) {
       if (error instanceof BuildError) {
         const reported = described()
-        // The failure itself, unless the compilation reported its errors
-        // (Rsbuild: recorded from the compilation, once)
+        // the failure itself, unless the compilation reported its errors
         const thrown: Array<ChannelDiagnostic> = reported.some(
           ({ severity, source }) =>
             severity === 'error' && source === 'bundler',
@@ -799,8 +605,7 @@ async function buildAt(
     try {
       outputs = await build()
     } catch (error) {
-      // an earlier build may fail (a build failing on an import-protection
-      // error, built again from its persistent cache): the last one decides
+      // the last build decides
       if (index === builds - 1 || !(error instanceof StartBuildError)) {
         throw error
       }
@@ -863,12 +668,7 @@ async function buildAt(
   }
 }
 
-/**
- * A failed Start build: the bundler's errors (`BuildError`), and everything
- * the build reported on every channel, the error included (`diagnostics`;
- * SPEC §5.7: a compiler may print the details of a failure to the console
- * and fail the build with a short error).
- */
+/** A failed Start build, with everything it reported on every channel (`diagnostics`, SPEC §5.7). */
 export class StartBuildError extends BuildError {
   constructor(
     error: BuildError,
@@ -883,12 +683,7 @@ export class StartBuildError extends BuildError {
   }
 }
 
-/**
- * The failure of a build several rows share, the files of each row under
- * a path of its own (`path`, relative to the app, e.g. its directory with
- * a trailing `/`): an error naming the rows whose path the failure names,
- * the failure its cause.
- */
+/** The failure of a build several rows share: an error naming the rows whose `path` the failure names. */
 export function sharedBuildFailure(
   error: unknown,
   rows: ReadonlyArray<{ path: string; name: string }>,
@@ -916,16 +711,10 @@ type Env = 'client' | 'ssr'
 
 type Channel = DiagnosticChannel
 
-/**
- * Where in its channel the build a result describes starts: a watch mode
- * build describes the rebuild its edits cause, not the first build.
- */
+/** Where in its channel the described build starts (a watch build: the rebuild). */
 const describedFrom = new WeakMap<Channel, number>()
 
-/**
- * Where in its channel each step of a watch mode build's edits starts
- * (`StartBuild.steps`; the first build is what comes before).
- */
+/** Where in its channel each step of a watch build starts (`StartBuild.steps`). */
 const stepMarks = new WeakMap<Channel, Array<number>>()
 
 interface BuildTarget {
@@ -948,11 +737,7 @@ interface BuildTarget {
   viteConfigFile: boolean
   /** Start's Vite plugins of every build (`samePlugins`), once created. */
   startPlugins?: ReturnType<typeof startPlugins>
-  /**
-   * The Rsbuild instance of every build (`samePlugins`), once created, and
-   * the records of its current build; `compiler`: the compiler every build
-   * runs (`rsbuildCompiler`), once created.
-   */
+  /** The Rsbuild instance (and compiler) every build reuses (`samePlugins`), with its current records. */
   rsbuild?: {
     instance: RsbuildInstance
     records: RsbuildRecords
@@ -987,10 +772,7 @@ const builders: Record<
   rsbuild: buildWithRsbuild,
 }
 
-/**
- * Each evaluation of an app's config file (`viteConfigFile`), by app root:
- * Start's plugins, new objects each time.
- */
+/** What each evaluation of an app's config file gives (`viteConfigFile`), by app root. */
 const configFileConfigs = ((globalThis as Record<symbol, unknown>)[
   Symbol.for('tanstack.start-harness.config-files')
 ] ??= new Map()) as Map<string, () => InlineConfig>
@@ -1038,11 +820,7 @@ function viteStartPlugins(
   return plugins
 }
 
-/**
- * Builds with Vite. Bundler and logger warnings go to `warnings` (per
- * environment) and to `channel`; errors reach the channel through the
- * rejection (`buildAt`), which carries them.
- */
+/** Builds with Vite: warnings go to `warnings` and `channel`, errors through the rejection. */
 async function buildWithVite(
   target: BuildTarget,
   warnings: Record<Env, Array<ChannelDiagnostic>>,
@@ -1051,7 +829,6 @@ async function buildWithVite(
   const { createBuilder, mergeConfig } = await import('vite')
   const outputs: Partial<Outputs> = {}
   const errors: Array<string> = []
-  /** The builds of a watch mode build. */
   const watch = target.watchEdits ? trackViteWatch() : undefined
   /** The evidence of the client's dangling-name check (`describeBuild`). */
   const clientParsedModules = parsedModules()
@@ -1068,19 +845,15 @@ async function buildWithVite(
     },
   }
   /**
-   * The app's own handler of bundler warnings: `build.rolldownOptions.onwarn`
-   * as the app's config and plugins resolve it (e.g. `@vitejs/plugin-react`
-   * drops the warnings about React's `"use client"` directives). Each
-   * environment's warnings go through it, and what it passes on to Vite is
-   * what the build reports, as `vite build` prints it.
+   * The app's resolved `build.rolldownOptions.onwarn` (e.g. plugin-react's,
+   * which drops `"use client"` warnings): what it passes on is what the build
+   * reports.
    */
   let appOnwarn: Onwarn | undefined
   const appOnwarnPlugin: Plugin = {
     name: 'start-build-harness:app-onwarn',
     configResolved(config) {
       const resolved = config.build.rolldownOptions.onwarn as Onwarn | undefined
-      // (also called with each environment's config, whose handler is the
-      // harness's own)
       if (resolved && !recorders.has(resolved)) {
         appOnwarn = resolved
       }
@@ -1113,9 +886,7 @@ async function buildWithVite(
     warnings.ssr.push(...bundlerReports([message], 'warning', 'vite'))
     channel.report(stripAnsi(message), 'warning', 'vite')
   }
-  // `vite build` runs in the app's directory: Start's plugin reads the
-  // dependencies of the working directory's package.json (Start libraries
-  // it bundles in SSR, `crawlFrameworkPkgs`).
+  // Start's plugin reads the working directory's package.json
   const configFile = target.viteConfigFile && (await viteConfigFile(target))
   const cwd = process.cwd()
   process.chdir(target.cwd ?? target.root)
@@ -1148,8 +919,6 @@ async function buildWithVite(
           },
           plugins: [
             ...(configFile ? [] : [viteStartPlugins(target)]),
-            // A React app's own Vite plugin, as in every React Start app,
-            // unless the test configures it
             ...(target.framework === 'react' &&
             !pluginNames(target.viteConfig?.plugins).some((name) =>
               name.startsWith('vite:react'),
@@ -1174,7 +943,6 @@ async function buildWithVite(
     try {
       await (target.viteBuild ? target.viteBuild(builder) : builder.buildApp())
     } catch (error) {
-      // (a watch build's watchers that started before the failure close too)
       await watch?.close()
       throw error
     }
@@ -1205,8 +973,6 @@ async function buildWithVite(
               throw error
             }
           } else if (!next.when) {
-            // (an earlier step's builds may fail: what they report is the
-            // step's, `StartBuild.steps`)
             const error = await watch.settle(watchTimeout, step.rebuilds)
             if (error) {
               channel.report(stripAnsi(error.message), 'error', 'bundler')
@@ -1218,7 +984,6 @@ async function buildWithVite(
       }
     }
   } catch (error) {
-    // (a watch build that did not settle is no failed build)
     throw (
       settleTimeoutIn(error) ??
       new BuildError(
@@ -1239,19 +1004,11 @@ async function buildWithVite(
 }
 
 /**
- * The builds of `vite build --watch`, per environment: its watcher (what
- * `builder.build` returns in watch mode) ends each build with `BUNDLE_END`
- * or `ERROR`. A build reads an edit when it began (`buildStart`) after the
- * environment's watcher reported a file (`watchChange`: an edited file, or
- * any other file it watches, e.g. one a plugin wrote meanwhile). The edits
- * written since the last settle are settled once every edited file was
- * reported or bundled by a build that began after it was written (a file
- * no build held, which no watcher reports), every environment that reported a file ended such a build, the
- * environments the step rebuilds by cause did (`WatchStep.rebuilds`: what
- * each environment's builds emit tells which builds moved its output), and
- * no watcher reported anything, began or ended a build for `quietMs` (a
- * file a build writes, e.g. Start's in `generateBundle`, reaches another
- * environment's watcher a moment after the build ended).
+ * The builds of `vite build --watch`, per environment. Edits are settled once
+ * every edited file was reported or bundled by a build begun after the write,
+ * every environment that reported a file ended such a build, the
+ * `WatchStep.rebuilds` environments did, and nothing happened for `quietMs`
+ * (a file one build writes reaches another's watcher a moment later).
  */
 function trackViteWatch() {
   interface EnvironmentBuilds {
@@ -1423,12 +1180,7 @@ function trackViteWatch() {
       }
       writtenAt = performance.now()
     },
-    /**
-     * Waits until the edits written since the last settle are settled, and
-     * the environments `rebuilds` names were rebuilt after the others'
-     * builds (`WatchStep.rebuilds`): the error of a build that read one, if
-     * any (rejects when they do not settle within `timeout`).
-     */
+    /** Waits until the edits since the last settle are settled: the error of a build that read one, if any. */
     settle: async (
       timeout: number,
       rebuilds: ReadonlyArray<string> = [],
@@ -1498,11 +1250,7 @@ interface RsbuildRecords {
   environments?: Record<string, EnvironmentContext>
 }
 
-/**
- * Builds with Rsbuild. Compilation warnings go to `warnings` (per
- * environment) and to `channel`; errors reach the channel through the
- * rejection (`buildAt`), which carries them.
- */
+/** Builds with Rsbuild: warnings go to `warnings` and `channel`, errors through the rejection. */
 async function buildWithRsbuild(
   target: BuildTarget,
   warnings: Record<Env, Array<ChannelDiagnostic>>,
@@ -1511,7 +1259,6 @@ async function buildWithRsbuild(
   const { createRsbuild, mergeRsbuildConfig } = await import('@rsbuild/core')
   const outputs: Partial<Outputs> = {}
   const errors: Array<string> = []
-  /** The compiles of a watch mode build. */
   const compiles = trackCompiles()
   /** The evidence of the client's dangling-name check (`describeBuild`). */
   const clientParsedModules = parsedModules()
@@ -1524,7 +1271,6 @@ async function buildWithRsbuild(
     clientParsedModules,
   }
   if (target.rsbuild) {
-    // (a compiler run again: `rsbuildCompiler`)
     own.environments = target.rsbuild.records.environments
     target.rsbuild.records = own
   }
@@ -1536,7 +1282,6 @@ async function buildWithRsbuild(
     setup(api) {
       api.modifyRspackConfig((config, { environment }) => {
         if (environment.name === 'client' && target.mode === 'production') {
-          // (into the records of the build that runs the compiler: `rsbuildCompiler` runs it again)
           config.plugins.push(
             recordParsedModules({
               get modules() {
@@ -1556,13 +1301,10 @@ async function buildWithRsbuild(
         for (const child of 'compilers' in compiler
           ? compiler.compilers
           : [compiler]) {
-          // Each compile's report, once, before Rsbuild's logger prints its
-          // summary of it (`reportLogged`)
+          // before Rsbuild's logger prints its summary
           child.hooks.done.tap(
             { name: 'start-build-harness:report', stage: -100 },
             (stats) => {
-              // (each message with the module it is about, as Rspack's
-              // stats name it)
               const json = stats.toJson(statsOptions) as StatsJson
               channel.reportCompilation({
                 errors: statsMessages(json.errors),
@@ -1617,7 +1359,6 @@ async function buildWithRsbuild(
           {
             root: target.configuredRoot ?? target.root,
             mode: target.mode,
-            // Rsbuild prints nothing; its logger feeds the channel
             logLevel: 'silent',
             customLogger: rsbuildLogger({
               reportLogged: (...args) =>
@@ -1656,8 +1397,6 @@ async function buildWithRsbuild(
             describedFrom.set(channel, channel.mark())
             target.violations.length = 0
           }
-          // (an earlier step's compiles may fail: their errors are on the
-          // channel, the step's in `StartBuild.steps`)
           await compiles.edit(target.root, step.edits, watchTimeout)
         }
       } finally {
@@ -1690,7 +1429,6 @@ async function buildWithRsbuild(
       const stats = await (target.rsbuild
         ? run
         : run.finally(() => close(running)))
-      // (each environment's compiler is named after it)
       for (const one of 'stats' in stats ? stats.stats : [stats]) {
         recordCompile(own.environments![one.compilation.name ?? '']!, one)
       }
@@ -1698,7 +1436,6 @@ async function buildWithRsbuild(
       await rsbuild.build()
     }
   } catch (error) {
-    // (a watch build that did not settle is no failed build)
     throw (
       settleTimeoutIn(error) ??
       new BuildError(
@@ -1719,8 +1456,6 @@ async function buildWithRsbuild(
 /** The plugins of the app's `rsbuild.config.ts`. */
 function rsbuildAppPlugins(target: BuildTarget) {
   return [
-    // A React app's own Rsbuild plugin, as in every React Start app,
-    // unless the test configures it
     ...(target.framework === 'react' &&
     !pluginNames(target.rsbuildConfig?.plugins).includes('rsbuild:react')
       ? [pluginReact()]
@@ -1734,10 +1469,7 @@ function rsbuildAppPlugins(target: BuildTarget) {
   ]
 }
 
-/**
- * Serves the last Rsbuild build of the app as `rsbuild preview` does in the
- * app's directory, with the app's configuration of the build.
- */
+/** Serves the last Rsbuild build as `rsbuild preview` does. */
 async function previewWithRsbuild(
   target: BuildTarget,
 ): Promise<{ url: string }> {
@@ -1751,9 +1483,7 @@ async function previewWithRsbuild(
         mode: target.mode,
         logLevel: 'silent',
         server: { host: '127.0.0.1' },
-        // Absolute: Start's preview middleware imports the server build
-        // from the output directory, which it resolves against the
-        // process's working directory when the first request comes
+        // absolute: Start's preview middleware resolves it against the cwd
         output: { distPath: { root: path.join(target.root, 'dist') } },
         plugins: rsbuildAppPlugins(target),
       },
@@ -1769,11 +1499,7 @@ async function previewWithRsbuild(
   return { url }
 }
 
-/**
- * The name of the one entry Start configured for an environment (Rsbuild's
- * `environment.entry`, the configured inputs), whose chunks the page or the
- * server loads first.
- */
+/** The name of the one entry Start configured for an environment. */
 function configuredEntry(entry: Record<string, unknown>, env: Env): string {
   const names = Object.keys(entry)
   if (names.length !== 1) {
@@ -1784,10 +1510,7 @@ function configuredEntry(entry: Record<string, unknown>, env: Env): string {
   return names[0]!
 }
 
-/**
- * How long a watch mode build waits for a compile: only a guard against a
- * compile that never comes (see `trackCompiles`).
- */
+/** A guard against a watch-mode compile that never comes. */
 const watchTimeout = 20_000
 
 function checkOutputs(outputs: Partial<Outputs>): Outputs {

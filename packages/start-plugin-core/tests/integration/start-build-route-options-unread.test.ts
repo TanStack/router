@@ -20,9 +20,6 @@ const shared = `export const shared = {
 
 const clean = `export const shared = { staleTime: 1 }\n`
 
-/** The app's root route: the route file is one the generator lists. */
-const root = {}
-
 async function build(
   bundler: (typeof startBundlers)[number],
   route: string,
@@ -33,7 +30,6 @@ async function build(
     files: {
       'src/x.shared.ts': sharedModule,
       'src/admin-helper.ts': `export const readSecret = () => 'MARK_WRITTEN_SERVER'\n`,
-      ...root,
       'src/routes/x.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { shared } from '../x.shared'
 import { readSecret } from '../admin-helper'
@@ -52,8 +48,7 @@ const component = `component: () => <p>MARK_PAGE</p>`
 describe.each(startBundlers)('%s build', (bundler) => {
   test.each([
     // (a spread's warning is conditional: the compiler cannot tell whether
-    // it holds a server option. Source: diagnostics spike, 2026-11-24,
-    // Astra on c15t and Fog)
+    // it holds a server option)
     {
       name: 'a spread',
       route: `{ ...shared, ${component} }`,
@@ -103,7 +98,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
     const result = await buildStart({
       bundler,
       files: {
-        ...root,
         'src/routes/x.tsx': `import { createFileRoute } from '@tanstack/react-router'
 const options: any = { ${component} }
 options.server = { handlers: { GET: () => new Response('MARK_SPREAD_SERVER') } }
@@ -119,14 +113,10 @@ export const Route = createFileRoute('/x')(options)
     })
   })
 
-  // Source: KNOWN-BUGS "A write to the route options through another name
-  // of the object is not seen" (the literal's `server` was removed, the
-  // write's stayed in the client, nothing reported)
   test('options written through another name of their object warn', async () => {
     const result = await buildStart({
       bundler,
       files: {
-        ...root,
         'src/admin-helper.ts': `export const readSecret = () => 'MARK_WRITTEN_SERVER'\n`,
         'src/routes/x.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { readSecret } from '../admin-helper'
@@ -150,7 +140,6 @@ export const Route = createFileRoute('/x')(a)
     const result = await buildStart({
       bundler,
       files: {
-        ...root,
         'src/admin-helper.ts': `export const readSecret = () => 'MARK_WRITTEN_SERVER'\n`,
         'src/routes/x.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { readSecret } from '../admin-helper'
@@ -182,40 +171,29 @@ export const Route = createFileRoute('/x')(options)
     }).toEqual({ page: 'lazy', ssr: 'nowhere', headers: 'nowhere' })
   })
 
-  test('`server` written after the spread is removed and still wins over the spread’s', async () => {
-    const result = await build(
-      bundler,
-      `{ ...shared, ${serverOption}, ${component} }`,
-    )
+  test.each([
+    {
+      name: '`server` written after the spread is removed and still wins over the spread’s',
+      route: `{ ...shared, ${serverOption}, ${component} }`,
+      read: 'String(entry.Route.options.server)',
+      expected: 'undefined',
+    },
+    {
+      name: '`server` written before the spread is removed, and the spread’s wins as written',
+      route: `{ ${serverOption}, ...shared, ${component} }`,
+      read: 'typeof entry.Route.options.server?.handlers?.GET',
+      expected: 'function',
+    },
+    {
+      name: '`server` written after a computed key is removed and still wins over it',
+      route: `{ [key]: shared.staleTime, ${serverOption}, ${component} }`,
+      sharedModule: clean,
+      read: 'String(entry.Route.options.server)',
+      expected: 'undefined',
+    },
+  ])('$name', async ({ route, sharedModule, read, expected }) => {
+    const result = await build(bundler, route, sharedModule)
     expect(result.client.where('MARK_WRITTEN_SERVER')).toBe('nowhere')
-    const { result: server } = await result.client.run(
-      `return String(entry.Route.options.server)`,
-    )
-    expect(server).toBe('undefined')
-  })
-
-  test('`server` written before the spread is removed, and the spread’s wins as written', async () => {
-    const result = await build(
-      bundler,
-      `{ ${serverOption}, ...shared, ${component} }`,
-    )
-    expect(result.client.where('MARK_WRITTEN_SERVER')).toBe('nowhere')
-    const { result: server } = await result.client.run(
-      `return typeof entry.Route.options.server?.handlers?.GET`,
-    )
-    expect(server).toBe('function')
-  })
-
-  test('`server` written after a computed key is removed and still wins over it', async () => {
-    const result = await build(
-      bundler,
-      `{ [key]: shared.staleTime, ${serverOption}, ${component} }`,
-      clean,
-    )
-    expect(result.client.where('MARK_WRITTEN_SERVER')).toBe('nowhere')
-    const { result: server } = await result.client.run(
-      `return String(entry.Route.options.server)`,
-    )
-    expect(server).toBe('undefined')
+    expect((await result.client.run(`return ${read}`)).result).toBe(expected)
   })
 })

@@ -4,9 +4,8 @@
  * `createIsomorphicFn()…`, a chain on a `const` holding a builder, one with
  * a call in its argument) load with the split chunk that reads them, in the
  * client and the server builds, although an inline `validateSearch` call
- * after them stays in the route module; nothing is reported. Learned from
- * real apps: 94 of 188 kept-declaration warnings over 10,653 route files
- * (47 apps) were such chains. A builder exists once: one read by two split
+ * after them stays in the route module; nothing is reported. A builder
+ * exists once: one read by two split
  * options lives in one module both import, and a middleware a server fn and
  * split code read runs once per call. A server fn written in an object
  * entry may take a builder chain in its options (it is created where its
@@ -16,9 +15,7 @@
  * module keeps or not: each module holding a client stub imports the stub's
  * runtime itself, as it would an import the source wrote (a module of the
  * file the route module imports evaluates before the route module's body,
- * so it reads nothing of the route module then). Learned from the
- * server-functions e2e app (its `method-not-allowed/$method` route), whose
- * client build failed the compiler's self-checks.
+ * so it reads nothing of the route module then).
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -100,7 +97,7 @@ export const Route = createFileRoute('/shared')({
 `,
   // a link on a `const` builder writes that builder's options: a write of
   // pure values, so the builder, its link and the server fn using it load
-  // with the chunk (R139; the row asserted that they stayed, an effect)
+  // with the chunk
   'src/routes/const-receiver.tsx': route(
     'const-receiver',
     `const base = createMiddleware({ type: 'function' })
@@ -108,8 +105,8 @@ const linked = base.client(({ next }) => next({ sendContext: { tag: 'MARK_const-
 const run = createServerFn().middleware([linked]).handler(async () => 1)`,
     '<button onClick={() => run()}>go</button>',
   ),
-  // an impure argument keeps the chain an effect (target facts); two split
-  // options reading it share one lazy module with it, R151
+  // an impure argument keeps the chain an effect; two split options reading
+  // it share one lazy module with it
   'src/routes/impure.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { makeMiddleware } from '../middleware'

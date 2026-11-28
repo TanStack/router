@@ -4,28 +4,33 @@
  * `tanstackStart()` of `@tanstack/vue-start/plugin/vite` and Vue's own Vite
  * plugin (`@vitejs/plugin-vue`, which serves an SFC's `<script lang="ts">`
  * block in builds as its own module, `Page.vue?vue&type=script&lang.ts`),
- * built with `vite build` (`build()`). Formerly a pin on the internal
- * compiler in ../start-compiler-cases.test.ts, moved here once
- * `@vitejs/plugin-vue` became a test-only devDependency.
+ * built with `vite build` (`build()`): the build succeeds, the SFC is in the
+ * client build, and the server-only module the handler reads is not.
  */
 import { expect, test } from 'vitest'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 import { createStartHost } from '../regression-helpers'
 
-/**
- * Builds a Vue Start app whose case has an SFC `Page.vue` with `script` as
- * its `<script lang="ts">` block (a server fn `fn` whose handler reads the
- * server-only `./db.server`), re-exported by the case module, and checks
- * that the build succeeds with the SFC in the client build and the
- * server-only module not shipped there.
- */
-async function expectSfcServerFnBuilds(script: string) {
+test.for([
+  // the control: the block without TypeScript-only syntax
+  {
+    name: 'build: a server fn in a <script lang="ts"> block',
+    input: '(globalThis as any).input as string',
+  },
+  {
+    name: 'build: a server fn in a <script lang="ts"> block may use angle-bracket type assertions',
+    input: '<string>(globalThis as any).input',
+  },
+])('$name', async ({ input }) => {
   const host = await closeAtEnd(() =>
     createStartHost({ framework: 'vue', serve: false }),
   )
   const startCase = await host.case({
     'Page.vue': `<script lang="ts">
-${script}
+import { createServerFn } from '@tanstack/vue-start'
+import { db } from './db.server'
+const input = ${input}
+export const fn = createServerFn().handler(async () => db.x(input))
 export default {}
 </script>
 
@@ -47,23 +52,4 @@ export default {}
   for (const chunk of client) {
     expect(chunk.code, chunk.fileName).not.toContain('MARK_DB_SERVER')
   }
-}
-
-const head = `import { createServerFn } from '@tanstack/vue-start'
-import { db } from './db.server'
-`
-
-// Control (same harness): the block without TypeScript-only syntax.
-test('build: a server fn in a <script lang="ts"> block', async () => {
-  await expectSfcServerFnBuilds(`${head}const input = (globalThis as any).input as string
-export const fn = createServerFn().handler(async () => db.x(input))`)
-})
-
-// On main, typeScript-only syntax such as a `<string>value` assertion fails the
-// build.
-// Fix-agnostic: the build succeeds, the SFC is in the client build, and the
-// server-only module the handler reads is not.
-test('build: a server fn in a <script lang="ts"> block may use angle-bracket type assertions', async () => {
-  await expectSfcServerFnBuilds(`${head}const input = <string>(globalThis as any).input
-export const fn = createServerFn().handler(async () => db.x(input))`)
 })

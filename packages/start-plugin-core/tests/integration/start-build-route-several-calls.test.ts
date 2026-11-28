@@ -1,6 +1,6 @@
 /**
  * Two calls of the router's `createFileRoute` in one Start route file (SPEC
- * J2.11, R172): not supported, so the client build fails at the call not
+ * J2.11): not supported, so the client build fails at the call not
  * bound to `Route`, whatever its options hold (only the route's own call has
  * `server`, `ssr` and `headers` removed).
  */
@@ -9,14 +9,10 @@ import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { StartBuildError, startBundlers } from '../build-harness'
 import { buildStart } from '../build-start'
 
-/** The app's root route: the route file is one the generator lists. */
-const root = {}
-
 function build(bundler: (typeof startBundlers)[number], route: string) {
   return buildStart({
     bundler,
     files: {
-      ...root,
       'src/routes/x.tsx': `import { createFileRoute } from '@tanstack/react-router'
 ${route}`,
       'src/entry.ts': `export { Route } from './routes/x'\n`,

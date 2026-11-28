@@ -1,6 +1,6 @@
-// Slow-tier: real builds. Which server fns answer an HTTP call by id in a
-// production build (SPEC J4.2, R182), beside the rows of
-// start-build-server-fn-cases.test.ts.
+// Which server fns answer an HTTP call by id in a production build (SPEC
+// J4.2): only those whose client call survives in the client bundle; server
+// code still calls the others.
 import { describe, expect, test } from 'vitest'
 import {
   callByIdExports,
@@ -10,12 +10,7 @@ import {
 import { buildStart } from '../build-start'
 
 describe.each(startBundlers)('%s build', (bundler) => {
-  // On main, a server fn private to a module whose other server fn the
-  // client calls (a helper only that server fn's handler calls) is callable
-  // over HTTP by its id: the client's compile of the module registers it,
-  // although the client code it emits does not call it.
-  // SPEC J4.2 (R182): only server fns whose client call survives in the
-  // client bundle are HTTP-callable; server code still calls the others.
+  // The private server fn is a helper only the public one's handler calls.
   test('SSR: a server fn private to a module the client imports is not callable over HTTP, and its own module calls it', async () => {
     const { client, ssr } = await buildStart({
       bundler,
@@ -53,7 +48,7 @@ return {
     })
   })
 
-  // SPEC J4.2 (R182) with default and custom ids in one build: a custom id
+  // Default and custom ids in one build: a custom id
   // a public one extends (`fn`, `fnx`), one with a quote (`it's`, escaped in
   // a literal of that quote) and default ids. Each public fn answers over
   // HTTP, each private one is refused.
@@ -113,7 +108,7 @@ return results`)
     })
   })
 
-  // SPEC J4.2 (R182) with a custom generator: a server fn is callable over
+  // With a custom generator, a server fn is callable over
   // HTTP when its stub survives in the client's emitted code, not when its
   // id's text does. Each case: the server fns the client calls answer, the
   // others are refused.
@@ -126,8 +121,6 @@ return results`)
 }
 `
 
-  // c9701e2fc1: a quoted string equal to a custom id made its server fn
-  // callable (the client build was scanned for the id's text)
   test('SSR: an unused server fn whose custom id is also a label of the client is refused over HTTP, and the label renders', async () => {
     const ids: Record<string, string> = {
       unusedFn_createServerFn_handler: 'display',
@@ -166,12 +159,21 @@ ${callByIdExports}`,
     })
   })
 
-  test('SSR: the only server fn of an app, with a custom id the client calls, answers over HTTP', async () => {
+  test.for([
+    {
+      name: 'SSR: the only server fn of an app, with a custom id the client calls, answers over HTTP',
+      start: { serverFns: { generateFunctionId: () => 'only-fn' } },
+      url: /\/only-fn$/,
+    },
+    {
+      name: 'SSR: the only server fn of an app, with a default id the client calls, answers over HTTP',
+      start: undefined,
+      url: /./,
+    },
+  ])('$name', async ({ start, url: expectedUrl }) => {
     const { client, ssr } = await buildStart({
       bundler,
-      start: {
-        serverFns: { generateFunctionId: () => 'only-fn' },
-      },
+      start,
       files: {
         'fns.ts': `import { createServerFn } from '@tanstack/react-start'
 export const onlyFn = createServerFn().handler(async () => 'only fn')
@@ -189,31 +191,9 @@ export const url = () => onlyFn.url
       `${overHttpPrelude}return await overHttp(serverFnId(${JSON.stringify(url)}))`,
     )
     expect({ url, result }).toEqual({
-      url: expect.stringMatching(/\/only-fn$/),
+      url: expect.stringMatching(expectedUrl),
       result: 'only fn',
     })
-  })
-
-  test('SSR: the only server fn of an app, with a default id the client calls, answers over HTTP', async () => {
-    const { client, ssr } = await buildStart({
-      bundler,
-      files: {
-        'fns.ts': `import { createServerFn } from '@tanstack/react-start'
-export const onlyFn = createServerFn().handler(async () => 'only fn')
-`,
-        'client-entry.ts': `import { onlyFn } from './fns'
-export const call = () => onlyFn()
-export const url = () => onlyFn.url
-`,
-        'ssr-entry.ts': callByIdExports,
-      },
-      entry: { client: 'client-entry.ts', ssr: 'ssr-entry.ts' },
-    })
-    const { result: url } = await client.run(`return entry.url()`)
-    const { result } = await ssr.run(
-      `${overHttpPrelude}return await overHttp(serverFnId(${JSON.stringify(url)}))`,
-    )
-    expect(result).toBe('only fn')
   })
 
   test('SSR: a server fn with a custom id that only a lazily loaded client chunk calls answers over HTTP', async () => {
@@ -380,12 +360,8 @@ return results`)
     })
   })
 
-  // On main, an exported server fn the client never calls, in a module the
-  // client imports, stays in the client bundle: its stub
-  // (`createServerFn()….handler(createClientRpc(id))`) is a call bundlers
-  // keep, so its id stays in the bundle and HTTP-callable (R182). The stub
-  // is now a call the bundler may drop when its value is unused, while the
-  // user's chain it wraps still runs: here `track()` in a link's argument
+  // The stub of a server fn is a call the bundler may drop when its value is
+  // unused, while the user's chain it wraps still runs: here `track()` in a link's argument
   // (a callee position of `.handler()`, which a pure annotation on the
   // user's own call would drop) and in the options of a stored builder.
   test('client: an exported server fn the client never calls leaves the client bundle and is refused over HTTP, and the user code of its chain still runs', async () => {
@@ -531,68 +507,41 @@ ${callByIdExports}`,
     })
   })
 
-  // SPEC J4.2 (R182), each build deciding: an edit of the client's importer
-  // alone (the server fn's module unchanged, Rsbuild restoring it from its
-  // persistent cache) that stops using an export refuses it, and one that
-  // uses it again answers it.
-  test('SSR: a rebuild follows the importer edits that stop and resume using an exported server fn', async () => {
-    const clientEntry = (exports: string) =>
-      `export { ${exports} } from './fns'\n`
-    const overHttp = (build: Awaited<ReturnType<typeof buildStart>>) =>
-      build.ssr.run(`${callByIdPrelude}try {
-  return await callById(serverFnId(entry.otherFn.url))
-} catch {
-  return 'rejected'
-}`)
-    const cold = await buildStart({
-      bundler,
-      rsbuildConfig: { performance: { buildCache: true } },
-      files: {
-        'fns.ts': `import { createServerFn } from '@tanstack/react-start'
-export const usedFn = createServerFn().handler(async () => 'used fn')
-export const otherFn = createServerFn().handler(async () => 'other fn')
-`,
-        'client-entry.ts': clientEntry('usedFn, otherFn'),
-        'ssr-entry.ts': `export { usedFn, otherFn } from './fns'
-${callByIdExports}`,
-      },
-      entry: { client: 'client-entry.ts', ssr: 'ssr-entry.ts' },
-    })
-    const coldCall = (await overHttp(cold)).result
-    const unused = await cold.rebuild({
-      'client-entry.ts': clientEntry('usedFn'),
-    })
-    const unusedCall = (await overHttp(unused)).result
-    const used = await unused.rebuild({
-      'client-entry.ts': clientEntry('usedFn, otherFn'),
-    })
-    expect({
-      cold: coldCall,
-      unused: unusedCall,
-      used: (await overHttp(used)).result,
-    }).toEqual({ cold: 'other fn', unused: 'rejected', used: 'other fn' })
-  })
-
-  // The same with a custom generator: the stub of the unchanged module
-  // Rsbuild restores from its persistent cache keeps its gate token.
-  test('SSR: with custom ids, a rebuild follows the importer edits that stop and resume using an exported server fn', async () => {
-    const clientEntry = (exports: string) =>
-      `export { ${exports} } from './fns'\n`
-    const overHttp = (build: Awaited<ReturnType<typeof buildStart>>) =>
-      build.ssr.run(`${callByIdPrelude}try {
-  return await callById('other-fn')
-} catch {
-  return 'rejected'
-}`)
-    const cold = await buildStart({
-      bundler,
-      rsbuildConfig: { performance: { buildCache: true } },
+  test.for([
+    // SPEC J4.2, each build deciding: an edit of the client's importer alone
+    // (the server fn's module unchanged, Rsbuild restoring it from its
+    // persistent cache) that stops using an export refuses it, and one that
+    // uses it again answers it.
+    {
+      name: 'SSR: a rebuild follows the importer edits that stop and resume using an exported server fn',
+      start: undefined,
+      id: 'serverFnId(entry.otherFn.url)',
+    },
+    // The same with a custom generator: the stub of the unchanged module
+    // Rsbuild restores from its persistent cache keeps its gate token.
+    {
+      name: 'SSR: with custom ids, a rebuild follows the importer edits that stop and resume using an exported server fn',
       start: {
         serverFns: {
           generateFunctionId: ({ functionName }: { functionName: string }) =>
             functionName.startsWith('otherFn_') ? 'other-fn' : undefined,
         },
       },
+      id: `'other-fn'`,
+    },
+  ])('$name', async ({ start, id }) => {
+    const clientEntry = (exports: string) =>
+      `export { ${exports} } from './fns'\n`
+    const overHttp = (build: Awaited<ReturnType<typeof buildStart>>) =>
+      build.ssr.run(`${callByIdPrelude}try {
+  return await callById(${id})
+} catch {
+  return 'rejected'
+}`)
+    const cold = await buildStart({
+      bundler,
+      rsbuildConfig: { performance: { buildCache: true } },
+      start,
       files: {
         'fns.ts': `import { createServerFn } from '@tanstack/react-start'
 export const usedFn = createServerFn().handler(async () => 'used fn')
@@ -619,7 +568,7 @@ ${callByIdExports}`,
     }).toEqual({ cold: 'other fn', unused: 'rejected', used: 'other fn' })
   })
 
-  // SPEC J4.2 (R182), each build deciding: a rebuild after an edit that
+  // SPEC J4.2, each build deciding: a rebuild after an edit that
   // removes the last client call of a server fn refuses it over HTTP, and
   // one that calls it again answers it (Rsbuild from its persistent cache).
   test('SSR: a rebuild follows the edits that remove and restore the last client call of a server fn', async () => {
@@ -664,9 +613,8 @@ ${callByIdExports}`,
   })
 })
 
-// The gate token with the minifiers Vite also supports (design-rsc-phase2.md
-// §4, test 7: terser drops an argument the runtime ignores; Start's Vite
-// plugin requires Vite 8, whose own minifier is Oxc). The server fn the
+// The gate token with the other minifiers Vite supports (terser drops an
+// argument the runtime ignores; Vite 8's own minifier is Oxc). The server fn the
 // client calls answers; its unused sibling, whose custom id is also text of
 // the client, is refused.
 describe.for(['terser', 'esbuild'] as const)(

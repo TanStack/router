@@ -1,12 +1,11 @@
 /**
- * Libraries written with Start APIs (uncompiled source) in real production
- * builds through Start's Vite and Rsbuild plugins (build-harness.ts), SPEC
- * J4.16, G11, J4.3: (a) a package whose only Start peer is
+ * Libraries written with Start APIs (uncompiled source) in production
+ * builds, SPEC J4.16, G11, J4.3: (a) a package whose only Start peer is
  * `@tanstack/start-client-core`, importing its APIs from there; (b) a
  * package without a Start peer, which the user bundles explicitly (Vite
  * `noExternal`, Rsbuild `source.include`); (c) the package of (a) linked
  * into `node_modules` by a real symlink from a directory outside it
- * (pnpm-style, #8139 as quoted); (d) a package listing Start under
+ * (pnpm-style, #8139); (d) a package listing Start under
  * `dependencies` instead of `peerDependencies`, installed as a directory of
  * `node_modules` (npm) and (e) in pnpm's store, linked into `node_modules`.
  * Each exports an isomorphic fn and a server
@@ -14,8 +13,7 @@
  * per environment: the implementation of that environment runs, the ids of
  * one build agree between client and server, the client has no server
  * marker, the shared module initialises once and is one instance, and no
- * module throws while evaluating (TDZ). No pin unless a compiler cause is
- * shown (SPEC §9).
+ * module throws while evaluating (TDZ).
  */
 import { describe, expect, test } from 'vitest'
 import { workspacePackageLinks } from '@tanstack/compiler-test-utils/workspace-packages'

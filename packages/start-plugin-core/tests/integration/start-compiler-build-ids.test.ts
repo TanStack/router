@@ -7,14 +7,9 @@
  * from that page (Start's client RPC, by id, through the built server
  * entry) and from server code of the build (inside its real requests).
  *
- * No row for a server fn under a directory whose name contains `#`
- * (formerly createServerFn/declaration-sites.test.ts, "a .ts module in a
- * directory whose name contains # compiles as TypeScript"): Vite's resolver
- * cuts a file path at its first `#` outside `node_modules`, so a plain Vite
- * app without Start cannot serve a module under such a directory in dev,
- * nor build any query import of one (`./c#proj/src/module.ts?raw`:
- * UNRESOLVED_IMPORT), which is how the Start build fails there too (an
- * upstream Vite limitation).
+ * No row for a server fn under a directory whose name contains `#`: Vite's
+ * resolver cuts a file path at its first `#` outside `node_modules` (an
+ * upstream Vite limitation, without Start too).
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from '../file-end'
@@ -125,8 +120,6 @@ describe('production builds', () => {
   // module (here: adding a server fn above the others) changes the
   // effective input, so ids need not survive the edit; the two versions
   // are two modules of one build.
-  // Source: SolidStart compile.spec.ts "keeps ids of existing functions when a
-  // function is added above them", "keeps production ids stable ..."
   test('build: each version of a module runs its own handlers by id, and the client and server agree on its ids', async () => {
     for (const { startCase, names } of defaults.versions) {
       const read = `Object.fromEntries(${JSON.stringify(names)}.map((name) => [name, module[name].url]))`
@@ -144,7 +137,6 @@ describe('production builds', () => {
     }
   })
 
-  // Source: SolidStart compile.spec.ts "does not ship source names in production ids"
   test('build ids do not ship source names', async () => {
     const [url] = await serverFnUrls(defaults.sourceNames)
     const id = url!.split('/').filter(Boolean).at(-1)!
@@ -157,8 +149,6 @@ describe('production builds', () => {
   })
 
   // The compiler may append code after the module's last statement.
-  // Source: Waku vite-plugin-allow-server.test.ts "transforms with trailing
-  // comment without new lines"
   test.each([0, 1])(
     'build: a provider for a module ending in a line comment without a newline (%#)',
     async (index) => {

@@ -1,12 +1,12 @@
 /**
- * Server-only text of each kind Start removes from the client (R132: a
+ * Server-only text of each kind Start removes from the client (a
  * server fn's handler, a validator, a middleware's server implementation, an
  * isomorphic function's server implementation, a `createServerOnlyFn`
  * body), written in a split loader, so the client's text of it is a split
  * chunk's, and each route option Start erases from the client (`server`,
  * `headers`, `ssr`): the client build holds none of it, and the build
- * reports no error. With the compiler's self-checks off, as in users' builds, where a
- * planner that kept such text would fail the build at it (the server-code
+ * reports no error. With the compiler's self-checks off, as in users'
+ * builds, where a planner that kept such text would fail the build at it (the server-code
  * check) instead of shipping it. The switch is read once, when the compiler
  * loads: this file runs in a process of its own (project
  * `integration-alone`) and turns it off before anything loads.
@@ -35,7 +35,7 @@ const clientMiddleware = `createMiddleware({ type: 'function' }).client(({ next 
 
 /**
  * The route's loader, split into its own chunk: `loader` is its value (a
- * server fn, which is created once, when the module loads: R162), or
+ * server fn, which is created once, when the module loads), or
  * `body` its function's body. Either holds `LOADER` in the client build.
  */
 const routeModule = ({ body, loader }: { body?: string; loader?: string }) =>
@@ -60,8 +60,7 @@ const KINDS: Array<{ kind: string; body?: string; loader?: string }> = [
     .handler(async () => '${SECRET}')`,
   },
   {
-    // (untyped: a call with TypeScript syntax stays in the route module, as
-    // on main, which reprints the value without the TypeScript plugin)
+    // (untyped: a call with TypeScript syntax stays in the route module)
     kind: "a server function's validator",
     loader: `createServerFn()
     .middleware([${clientMiddleware}])

@@ -1,22 +1,9 @@
 /**
- * The probe route of the harness apps: how a test runs server code inside a
- * real request of a Start app, so that Start's request context (the
- * request, the start options, the router, the global middleware's context)
- * is the one Start's own server entry opens, never one the harness builds.
- *
- * Every harness app that runs server code has a real router over the
- * generated route tree (`routerFile`) and a server route, the probe
- * (`probeRouteFile`, at `probeRoutePath`). A test registers a callback
- * under a token on a process-wide global, then sends a request for the
- * probe to the app's server entry (Start's `fetch`, the default export of
- * the server bundle a host imports, or the dev server's server entry): the
- * route's `GET` handler runs the callback while Start serves the request,
- * and the test gets what the callback returned or threw
+ * The probe route of the harness apps: runs a test's server code inside a
+ * real request, so Start's request context is the one its own server entry
+ * opens. A test registers a callback under a token on a process-wide global
+ * and requests the probe; the route's `GET` handler runs it
  * (`inProbeRequest`).
- *
- * Used by the build harness (`build-harness.ts`, in the child process that
- * runs the server bundle), the dev-server harness (`dev-server.ts`) and the
- * public Start host (`start-host.ts`).
  */
 
 /** The path of the probe route of a harness app. */
@@ -25,19 +12,13 @@ export const probeRoutePath = '/harness-probe'
 /** The probe route's file (the router generator's routes directory). */
 export const probeRouteFile = 'src/routes/harness-probe.ts'
 
-/**
- * The global (`Symbol.for`) the probe route reads the callbacks from: a
- * `Map` from token to callback, shared by every copy of the harness in a
- * process.
- */
+/** `Symbol.for` key of the process-wide `Map` from token to callback. */
 const probesKey = 'tanstack.start-harness.probes'
 
 /**
- * Source of the probe route for an app of the router package `router`
- * (e.g. `@tanstack/react-router`). The route's `GET` handler runs the
- * callback the request's `run` parameter names, with `context` (an
- * expression of the route module, e.g. what a production host gives its
- * callbacks), after `prelude` (statements at the top of the module).
+ * Source of the probe route for router package `router`: `GET` runs the
+ * callback `run` names with `context` (an expression of the module), after
+ * `prelude` statements.
  */
 export function probeRoute(
   router: string,
@@ -66,10 +47,7 @@ export const Route = createFileRoute('${probeRoutePath}')({
 `
 }
 
-/**
- * `src/router.ts` of a harness app of the router package `router`: the real
- * router over the route tree the router generator writes.
- */
+/** `src/router.ts` of a harness app: the real router over the generated route tree. */
 export const routerFile = (router: string) =>
   `import { createRouter } from '${router}'
 import { routeTree } from './routeTree.gen'
@@ -100,11 +78,7 @@ function Root() {
 }
 `
 
-/**
- * The app files a harness app needs to run server code in a request: the
- * router, a root route and the probe route (an app's own files of the same
- * paths win).
- */
+/** The router, root route and probe route a harness app needs to run server code in a request. */
 export const requestFiles = (router: string): Record<string, string> => ({
   'src/router.ts': routerFile(router),
   'src/routes/__root.tsx': rootRouteFile(router),
@@ -112,12 +86,10 @@ export const requestFiles = (router: string): Record<string, string> => ({
 })
 
 /**
- * Runs `run` inside a request for the probe route that `send` sends to the
- * app's server entry (`send(path)`, `path` relative to the app's origin),
- * and gives what `run` returned, or throws what it threw. Fails when the
- * request did not run it (the app has no probe route, or the request failed
- * before the route), with the response. Self-contained: the build harness
- * runs its source in the child process of a server bundle.
+ * Runs `run` inside a probe request `send` sends to the app's server entry,
+ * giving what it returned or throwing what it threw; fails when the request
+ * did not run it. Self-contained: the build harness runs its source in a
+ * child process.
  */
 export async function inProbeRequest<T>(
   send: (path: string) => Promise<Response>,

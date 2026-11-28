@@ -5,9 +5,6 @@
  * layer, not in their importer's. A live denied import must still fail the
  * build with `behavior: 'error'`: an edge module belongs to the compile
  * environment its importer's compile made it for, whatever layer holds it.
- * Source: the RSC phase 1 review (/var/tmp/rsc-p1-review/astra/report.md
- * Part A §1: 55c11d81b8 built it with no report; 88dded8da0 and main
- * failed it).
  */
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'

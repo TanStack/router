@@ -1,6 +1,5 @@
 /**
- * Assumption test (no tripwire: R136 superseded, "Assumption tests",
- * 2026-11-13). The assumption, of the Rspack that Rsbuild runs:
+ * Assumption test, of the Rspack that Rsbuild runs:
  * `compilation.rebuildModule` calls of one tick are one native pass, and the
  * entry module's callback (the first call) comes once every module of the tick
  * that stayed was built. The code relying on it: the batched rebuild in

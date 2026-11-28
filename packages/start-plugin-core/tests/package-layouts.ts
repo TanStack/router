@@ -1,26 +1,9 @@
 /**
- * A package of a test app, written in one of the layouts package managers
- * give an installed dependency (step 0 of the node_modules policy):
- *
- * - `npm`: a directory of the app's `node_modules` (npm, Yarn, Bun hoisted);
- * - `pnpm`: a directory of pnpm's store (`node_modules/.pnpm/<name>@1.0.0/
- *   node_modules/<name>`), linked into `node_modules`;
- * - `workspace`: a workspace package outside `node_modules`
- *   (`packages/<name>`), linked into it;
- * - `alias`: an npm alias (`"<alias>": "npm:<name>@1.0.0"`): the directory
- *   is named after the key the app depends on, its manifest after the
- *   package.
- *
- * And the manifests a package declares Start in (or not).
+ * A test app's package in one of the layouts package managers install:
+ * hoisted `node_modules` (`npm`), pnpm's store linked into it (`pnpm`), a
+ * linked workspace package (`workspace`), or an npm alias (`alias`).
  */
-
 export type PackageLayout = 'npm' | 'pnpm' | 'workspace' | 'alias'
-export const packageLayouts: ReadonlyArray<PackageLayout> = [
-  'npm',
-  'pnpm',
-  'workspace',
-  'alias',
-]
 
 /** How a package's manifest names Start (`declaration`). */
 export type StartDeclaration =
@@ -60,7 +43,6 @@ export function declarationFields(
 }
 
 export interface TestPackage {
-  /** The package's name (its manifest's). */
   name: string
   /** Its modules, by path relative to the package directory. */
   files: Record<string, string>

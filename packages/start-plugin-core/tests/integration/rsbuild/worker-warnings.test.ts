@@ -5,9 +5,6 @@
  * printed once, at its file, whatever the worker plugin does with the
  * child's own warnings, whoever else imports the module, whenever the child
  * runs, and when the persistent cache restored the worker's modules.
- * Sources: review-hotspot3-merged-astra.md finding 2,
- * review-hotspot3-merged-2-astra.md, review-hotspot3-impl-astra.md findings
- * 1 and 4, review-hotspot3-impl-fable.md findings 1 and 3.
  */
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'

@@ -4,7 +4,6 @@
  * 50), which gains a server function without changing the module count: the
  * registry is derived again from what the compilation holds (rule 2 of the
  * Rsbuild host: a derivation runs when a loader ran since the last one).
- * Source: review-hotspot3-merged-astra.md, finding 1.
  */
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -13,11 +12,10 @@ import { buildStart } from '../../build-start'
 import type { RsbuildPlugin, Rspack } from '@rsbuild/core'
 
 describe('rsbuild build: a module an app plugin builds again late', () => {
-  // Finding 1. An app loader serves `late.ts` without its server function
-  // until the app's own plugin is ready, at `finishMake` stage 50, and
-  // builds the module again there (Rspack's public `rebuildModule`). The
-  // compilation has as many modules as before; the module's record changed.
-  // The client calls the function: the server must provide it.
+  // An app loader serves `late.ts` without its server function until the
+  // app's own plugin is ready, at `finishMake` stage 50, and builds the module
+  // again there. The compilation has as many modules as before; the module's
+  // record changed.
   test('the client module gains a server function at a late stage: its call answers', async () => {
     const state = globalThis as { __START_TEST_LATE_READY__?: boolean }
     state.__START_TEST_LATE_READY__ = false

@@ -1,11 +1,6 @@
 /**
- * The route modules `main` shares names in are the text Start leaves: on
- * the client a server fn's handler is erased, so what only a handler and
- * the split component read is the component's, in its lazy chunk (Vite and
- * Rsbuild builds, Start's whole plugin).
- * Source: coverage review E, finding 1 (`consistent.tsx` of the
- * server-functions e2e apps: the shared module and the entry held the inner
- * server fn, +65 B and +84 B eager against main).
+ * On the client a server fn's handler is erased, so what only a handler and
+ * the split component read is the component's, in its lazy chunk.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from '../file-end'

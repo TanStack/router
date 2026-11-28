@@ -1,25 +1,16 @@
-/**
- * `<Hydrate>` test helpers that are not part of the render kit
- * (`render.ts`).
- */
 import { bindingNames } from './binding-names'
 import { lazyCode, renderClient } from './render'
 import type { HydrateHost } from './render'
 
 /**
  * The binding names the compiler introduces when it splits the `<Hydrate>`
- * children of `code`: names in what the dev server serves for the module
- * (client and SSR) and for the split code a page loads when it hydrates it
- * (whatever modules that is), that `code` does not have. A fixture
- * declaring them as user bindings or globals checks that generated names
- * never collide with the user's, whatever names the compiler picks.
+ * children of `code` (served client and SSR module, and the split code a
+ * hydrating page loads), for fixtures that declare them as user bindings.
  */
 export async function generatedNames(hosts: HydrateHost, code: string) {
   const source = bindingNames(code)
-  // What the dev server and the framework plugin add to every JSX module
-  // they serve (HMR and refresh setup, interop bindings), whatever the
-  // compiler does: the names of a module without a boundary, digits
-  // ignored (their counters vary with the imports).
+  // What the dev server and framework plugin add to every JSX module (digits
+  // vary with the imports).
   const control = await hosts.start.case({
     'module.tsx': `import { useState } from 'react'\nexport const Control = () => <p>{String(useState)}</p>\n`,
   })

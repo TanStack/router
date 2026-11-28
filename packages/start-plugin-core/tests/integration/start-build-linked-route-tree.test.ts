@@ -3,9 +3,6 @@
  * bundlers resolve the tree module to its real path): the client still gets
  * the route tree without its server-only routes (SPEC J2.15), so a
  * server-only route's file is not in the client.
- * Source: review G of design-routeset-v4 (follow-up F11: the client tree's
- * test compared the configured path only, and the client got the whole
- * tree).
  */
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../build-harness'
@@ -18,8 +15,6 @@ describe.each(startBundlers)('a %s build', (bundler) => {
   // writes the tree (a clean checkout), or there before. Vite builds from the
   // app's config file, as `vite build` does (its client environment's config
   // is resolved before the first generation).
-  // Source: review of the route-set work (Astra, Gemini: the tree's real
-  // path was read from its parent directory only).
   test.each([
     { name: 'the linked directory', tree: 'alias' },
     {

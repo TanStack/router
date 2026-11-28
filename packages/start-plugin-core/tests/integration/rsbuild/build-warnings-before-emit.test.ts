@@ -3,7 +3,6 @@
  * as each compilation seals, before it emits (rule 4 of the Rsbuild host),
  * so an app's plugin that reads a compilation's warnings after the seal (a
  * "no warnings" policy) sees Start's.
- * Source: review-hotspot3-impl-astra.md, finding 2.
  */
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'

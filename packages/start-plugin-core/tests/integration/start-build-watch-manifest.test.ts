@@ -87,50 +87,38 @@ export { label } from './client-only'
     expect(js.filter((file) => !emitted.has(file))).toEqual([])
   }
 
-  // A save of a module only the client bundles: the client's build moves
-  // its files, and the server's rebuild embeds them.
-  // Source: design 3 step 7 (the server follows the client's build through
-  // a file it watches: Rolldown reports a file a `load` added).
-  test('a client-only save rebuilds the server, whose document names the files of the last client build', async () => {
+  test.for([
+    // A save of a module only the client bundles: the client's build moves
+    // its files, and the server's rebuild embeds them.
+    {
+      name: 'a client-only save rebuilds the server, whose document names the files of the last client build',
+      filter: undefined,
+    },
+    // The app limits what its watchers watch (`exclude` is the example of
+    // Rollup's watch documentation; `include` names the app's sources).
+    {
+      name: 'an app whose build.watch has an exclude: a client-only save rebuilds the server',
+      filter: { exclude: ['**/node_modules/**'] },
+    },
+    {
+      name: 'an app whose build.watch has an include: a client-only save rebuilds the server',
+      filter: { include: ['src/**'] },
+    },
+  ])('$name', async ({ filter }) => {
+    const watch: UserConfig = { build: { watch: filter } }
     const build = await buildStart({
       bundler: 'vite',
       files: pageApp,
       entry: pageEntry,
+      viteConfig: filter && { environments: { client: watch, ssr: watch } },
       watchEdits: clientOnlySave,
     })
     expect(build.client.where('MARK_EDIT')).not.toBe('nowhere')
     await expectLastClientBuild(build)
   })
 
-  // The app limits what its watchers watch (`exclude` is the example of
-  // Rollup's watch documentation; `include` names the app's sources).
-  // Source: design 3 step 5 review, finding 1 (the server followed the
-  // client through a file under `node_modules/.vite`, which the filter
-  // hid: the document named files the client had deleted).
-  test.for<[string, { include?: Array<string>; exclude?: Array<string> }]>([
-    ['exclude', { exclude: ['**/node_modules/**'] }],
-    ['include', { include: ['src/**'] }],
-  ])(
-    'an app whose build.watch has an %s: a client-only save rebuilds the server',
-    async ([, filter]) => {
-      const watch: UserConfig = { build: { watch: filter } }
-      const build = await buildStart({
-        bundler: 'vite',
-        files: pageApp,
-        entry: pageEntry,
-        viteConfig: { environments: { client: watch, ssr: watch } },
-        watchEdits: clientOnlySave,
-      })
-      expect(build.client.where('MARK_EDIT')).not.toBe('nowhere')
-      await expectLastClientBuild(build)
-    },
-  )
-
   // File names without hashes: a client-only save that adds a stylesheet
   // to the entry leaves every file name as it was.
-  // Source: design 3 step 5 review, finding 2 (the digest of the client
-  // build serialised the manifest's maps as `{}`: the server was not
-  // rebuilt and the document linked no stylesheet).
   test('unhashed file names: a client-only save that adds a stylesheet rebuilds the server, whose document links it', async () => {
     const names = {
       entryFileNames: 'assets/[name].js',
@@ -167,9 +155,6 @@ export { label } from './client-only'
   // A client-only save while the server's first build runs (held at its
   // end until the client rebuilt with the save): the client's build is
   // the second one when the server's first build ends.
-  // Source: design 3 step 5 review, finding 3 (Rolldown watches a build's
-  // files once it ended: the sentinel written before was never reported;
-  // also before step 5).
   test("a client-only save during the server's first build: the server is rebuilt with the last client build", async () => {
     let serverEnds = 0
     let clientWrites = 0
@@ -237,12 +222,8 @@ export { label } from './client-only'
   // A client-only save, saved again unchanged once the server's rebuild
   // began (held at its end until the client began the build of it): the
   // client's last build emits what the one before it emitted, so the
-  // server's rebuild already embeds it.
-  // Source: CI flake of 2026-11-13 (2a70e00673, c152d92c05): under load
-  // Rolldown reported one save of `client-only.ts` to the client's watcher
-  // twice, the second report queued during the client's rebuild; the
-  // client built again after the server's rebuild began, with the same
-  // output, and the harness waited for a server build begun after it.
+  // server's rebuild already embeds it (under load, Rolldown reports one
+  // save twice).
   test("a client-only save the client builds again, unchanged, after the server's rebuild began: the server's rebuild settles the save", async () => {
     let serverStarts = 0
     let clientStarts = 0
@@ -295,8 +276,6 @@ export { label } from './client-only'
 
   // The app's cache directory (`node_modules/.vite`) is removed while the
   // watch runs, then a module only the client bundles is saved.
-  // Source: design 3 step 5 review, finding 4 (the client's build wrote a
-  // file in that directory and failed with ENOENT, every build after).
   test('the cache directory removed during the watch: a client-only save still rebuilds both', async () => {
     let cacheDir = ''
     const grab: Plugin = {
@@ -345,11 +324,8 @@ export { label } from './client-only'
   }
 
   // What a watch build keeps in the system's temporary directory, which
-  // other users of the machine share (Linux's `/tmp`).
-  // Source: design 3 final review, finding 1 (a directory at a name derived
-  // from the app's path, made with the default mode: another user could
-  // create it first and plant a link that the build wrote through; it was
-  // never removed).
+  // other users of the machine share (Linux's `/tmp`): another user must not
+  // be able to plant a link the build writes through.
   test('a watch build keeps its temporary files in a directory only the user can open, removed when its watchers close', async () => {
     const temporary = mkdtempSync(path.join(runDirectory(), 'tmpdir-'))
     /** The entries the build made in the temporary directory, with their modes, while it watches. */
@@ -387,15 +363,10 @@ export { label } from './client-only'
 
   // A sandbox whose temporary directory does not exist (or isn't usable):
   // the build goes on, as without a watch, with a warning naming the
-  // directory. A client plugin
-  // whose `watchChange` takes its time: the client's build of a save both
-  // environments bundle starts after the server's build embedded the
-  // client build, and only the client-build file rebuilds the server.
-  // Source: design 3 final review, finding 1 (resolving the missing
-  // directory threw in a server module's `load`: the server's build
-  // failed); CI flake of 2026-11-13 (the warning offered a save of a file
-  // the server bundles as the fix: when the client's build of that save
-  // started after the server's, the document kept the client's older files).
+  // directory. A client plugin whose `watchChange` takes its time: the
+  // client's build of a save both environments bundle starts after the
+  // server's build embedded the client build, and only the client-build file
+  // rebuilds the server.
   test('a temporary directory that does not exist: the watch build succeeds and warns, a save rebuilds both environments; with the directory made, the server follows the client', async () => {
     const saved = path.join('src', 'routes', 'index.tsx')
     /**
@@ -470,8 +441,6 @@ export { label } from './client-only'
   // the first edit: the server's watcher, idle after its failure, reports
   // it at once, the client's after its build. The server's rebuild must not
   // keep a client build older than the client's last one.
-  // Source: Fable 5.2 review (F6-2: the server waited for "the client build
-  // that is running", not the one the event causes).
   test('a fix saved while the client builds the edit that broke the server: the document names the files of the last client build', async () => {
     let reachedHold!: () => void
     const holding = new Promise<void>((resolve) => (reachedHold = resolve))
@@ -559,9 +528,6 @@ export { label } from './client-only'
   // not parse); the server builds meanwhile, with no client build to embed.
   // The fix reaches only the client's watcher; the client's first build
   // rebuilds the server, which then answers the client's calls.
-  // Source: design 3 step 4 review, step 5 item 6 (the server built after
-  // a failed client build raised the build-order error, J4.2, and was not
-  // built again).
   test('a client whose first build fails: its first build rebuilds the server, which answers its calls', async () => {
     const clientOnly = (text: string) => `export const label = ${text}\n`
     const { client, ssr, firstBuild } = await buildStart({
@@ -599,9 +565,8 @@ export { label } from './client-only'
 
   // A client build that fails in `generateBundle` (an import-protection
   // error fails it there) ends with its watcher's ERROR: the server's
-  // modules that embed the client build wait for the client's build running
-  // now (`Session.clientBuilding`, its watcher's BUNDLE_START to BUNDLE_END
-  // or ERROR), so a failure that ended no build would hang the server's.
+  // modules that embed the client build wait for the client's running build,
+  // so a failure that ended no build would hang the server's.
   test('a client build that fails in generateBundle ends its wait: the next save rebuilds both', async () => {
     let failed = false
     let serverEnds = 0

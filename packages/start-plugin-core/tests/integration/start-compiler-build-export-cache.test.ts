@@ -1,10 +1,8 @@
 /**
  * Start compiler behaviour that only a production build exercises
- * (build-mode export caches), moved from start-build-server-fn-cases.test.ts
- * onto the production mode of the public Start host
- * (`createStartHost({ serve: false })` + `preview()`: `vite build` with
- * Start's plugin of the built `@tanstack/react-start`, Start's preview
- * server, a hydrated production page).
+ * (build-mode export caches), on the production mode of the public Start
+ * host (`createStartHost({ serve: false })` + `preview()`: `vite build`,
+ * Start's preview server, a hydrated production page).
  *
  * What is observed: the build succeeds, the client build bundles no
  * server-only module (the modules of the client chunks, by resolved id;
@@ -18,9 +16,8 @@
  * imports the builder through the head of the chain, and statically
  * imports the importers through the other modules of the chain
  * (`later/via-<module>.tsx`, reached only through it), so the bundler
- * compiles them after it. (With every importer reached at once, the build
- * compiles them in parallel and the outcome below depended on their timing:
- * the "export * diamonds" row failed in about 1 of 10 runs.)
+ * compiles them after it (importers reached at once compile in parallel, and
+ * the outcome would depend on their timing).
  */
 import { describe, expect, test } from 'vitest'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
@@ -91,19 +88,8 @@ describe('server code in the client bundle', () => {
     })
   })
 
-  // On main, that importer's handler and the server-only module it reads ship
-  // to the client, and its server fn never reaches the server (the client call
-  // resolves to `undefined`).
-  // Fix-agnostic: no server-only module in the client build, and every
-  // importer's server fn reaches its handler.
-  // Source: start-build-server-fn-cases.test.ts "export * $name do not poison
-  // the build-mode export cache" (formerly a pin on the internal compiler; kept
-  // as a passing regression test, not reproduced through a real build). The
-  // intermittent failure of the diamond row (about 1 in 10 runs, when every
-  // importer compiled in parallel) was this bug, reached when the build
-  // happened to compile an importer after the lookup that poisoned the cache.
-  // Reproduced in every run with the compile order fixed (control above:
-  // green).
+  // An importer compiled after a lookup through a diamond or a cycle must not
+  // ship its handler and the server-only module to the client.
   test.each<{ name: string; reExports: Record<string, string> }>([
     {
       name: 'diamonds',

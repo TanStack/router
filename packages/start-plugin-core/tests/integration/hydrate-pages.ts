@@ -13,10 +13,6 @@
  * page requested after it loaded.
  *
  * Solid apps get Solid's JSX transform of each bundler (`solidAppConfig`).
- *
- * Thin glue only: the compiler, bundler, React or Solid, router and Start
- * runtime are the real ones; the harness writes the entries, moves the
- * server's HTML into the page and waits until the page is quiet.
  */
 import solid from 'vite-plugin-solid'
 import { pluginBabel } from '@rsbuild/plugin-babel'
@@ -53,8 +49,8 @@ const waitForSource = `async (condition, timeout = 5000) => {
  * JavaScript of a page script: clicks `element()` until `done()` returns a
  * truthy value (which it resolves to), at most `timeout` ms (default
  * 10 000). After a click a deferred boundary took in (the page cancels it:
- * the boundary's code loads, then it hydrates and redispatches the click,
- * deferred-hydration.md), it waits for the page to change (the code loaded,
+ * the boundary's code loads, then it hydrates and redispatches the click),
+ * it waits for the page to change (the code loaded,
  * the boundary hydrated) and settle before it clicks again: a click repeated
  * while the code loads would be replayed with the first. Any other click
  * that does not get `done()` (its boundary is not interactive yet) is
@@ -238,7 +234,7 @@ return beforeFocus`
  * server implementation of an inline isomorphic fn only (the server renders
  * `++n`, `1`; the client implementation returns `1`), next to a counter
  * `<button data-label="child">`. With `isomorphicServerWriteScript`.
- * (`idle()`: Solid's `load()` with split children mismatches, FOLLOW-UPS.)
+ * (`idle()`: Solid's `load()` with split children mismatches.)
  */
 export function isomorphicServerWritePage(framework: PageFramework): string {
   return `import { Hydrate, createIsomorphicFn } from '@tanstack/${framework}-start'

@@ -6,8 +6,6 @@
  * on every later one (the server fn's provider module): the resolver goes
  * back to the functions it listed before. The function that differs is
  * `fn1` of `fn1.ts`.
- * Source: the RSC phase 1 re-check 4 (/var/tmp/rsc-p1-recheck4/report.md §3,
- * `resolver-duplicate.py`).
  */
 import path from 'node:path'
 
