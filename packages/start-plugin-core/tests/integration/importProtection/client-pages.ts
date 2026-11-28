@@ -8,6 +8,7 @@
  * (`runInClient`, `runRsbuildClient`), so the real host loads its runtime,
  * dependencies and initial/async chunks.
  */
+import { runOnPage } from '@tanstack/compiler-test-utils/browser'
 import { diagnosticsOf } from '@tanstack/compiler-test-utils/diagnostics'
 import { startDevServer, startDevServerShared } from '../../dev-server'
 import { startProtectedDevServer } from '../../importProtection/start-apps'
@@ -52,32 +53,12 @@ export const clientFixturePlugin: Plugin = {
           req.originalUrl!,
           `<!doctype html><link rel="icon" href="data:,"><div id="root"></div>
 <script type="module">
-const search = new URLSearchParams(location.search)
-import(/* @vite-ignore */ search.get('entry'))
+import(/* @vite-ignore */ new URLSearchParams(location.search).get('entry'))
   .then(
     (entry) => { window.__ipEntry = entry },
     (error) => { window.__ipLoadError = error.stack ?? String(error) },
   )
   .then(() => dispatchEvent(new Event('ip-entry')))
-  .then(async () => {
-    // (in the URL's fragment, which a reload keeps and the server never sees)
-    if (!location.hash) return
-    const script = decodeURIComponent(location.hash.slice(1))
-    // (a turn of the event loop: what the load scheduled ran)
-    await new Promise((resolve) => setTimeout(resolve))
-    const { uncaught, calls } = globalThis.__clientRun
-    const outcome = async () => {
-      if (uncaught.length > 0) return { uncaught: [...uncaught] }
-      if (window.__ipLoadError) return { error: window.__ipLoadError }
-      const run = new (async () => {}).constructor('entry', script)
-      try {
-        return { uncaught: [], calls, result: await run(window.__ipEntry) }
-      } catch (error) {
-        return { error: error.stack ?? String(error) }
-      }
-    }
-    window.__ipOutcome = JSON.stringify(await outcome())
-  })
 </script>`,
         )
         res.setHeader('Content-Type', 'text/html')
@@ -133,46 +114,54 @@ export async function runViteClient(
   if (!server.url) {
     throw new Error('The client policy fixture needs browser: true')
   }
+  if (!script.trim()) {
+    throw new Error('runViteClient needs a script that returns what it reads')
+  }
   const url = new URL('/__ip-fixture.html', server.url)
   url.searchParams.set('entry', entry)
-  url.hash = encodeURIComponent(script)
-  return withRecordedPage(url.href, {}, async ({ page }) => {
-    // The page may reload at any time while it loads (Vite sends a
-    // `full-reload` for an edit or the dependency optimizer): each document
-    // runs the script once its entry loaded, and Playwright's wait reads the
-    // outcome of the first that has one, whichever document that is. A
-    // dependency the optimizer bundled again while the page loaded leaves
-    // the document importing the previous bundle: the page loads again, as
-    // a user's browser does.
-    for (let reloaded = false; ; reloaded = true) {
-      const run = JSON.parse(
-        (await (
-          await page.waitForFunction(() => (window as any).__ipOutcome)
-        ).jsonValue()) as string,
-      ) as {
-        uncaught: ClientRun['uncaught']
-        calls?: ClientRun['calls']
-        result?: unknown
-        error?: string
-      }
-      if (!reloaded && /\/node_modules\/\.vite\/deps\//.test(run.error ?? '')) {
-        await page.reload()
-        continue
-      }
-      if (run.error !== undefined) {
-        throw new Error(run.error)
-      }
-      throwUncaught(run)
-      const { result, calls = [] } = run
-      const messages = calls.map(({ level, text }) => `${level}: ${text}`)
-      const diagnostics = calls.flatMap(({ level, text }) =>
-        diagnosticsOf(
-          text,
-          level === 'error' ? 'error' : level === 'warn' ? 'warning' : 'info',
-        ),
-      )
-      return { result, diagnostics, messages }
-    }
+  return withRecordedPage('about:blank', {}, async ({ page }) => {
+    // One evaluation in the document (`runOnPage`: a reload of the page
+    // during it runs it again in the reloaded document, once): it waits for
+    // the document's entry, a turn of its event loop (what its load
+    // scheduled ran), and runs `script`. Load errors, the errors the page's
+    // code did not catch while it loaded and the script's own errors fail
+    // the run.
+    const { result: run } = await runOnPage<{
+      uncaught: ClientRun['uncaught']
+      calls?: ClientRun['calls']
+      result?: unknown
+    }>(page, {
+      pageUrl: url.href,
+      script: `if (window.__ipEntry === undefined && window.__ipLoadError === undefined) {
+  await new Promise((resolve) => addEventListener('ip-entry', resolve, { once: true }))
+}
+// A dependency the optimizer bundled again while the page loaded: the
+// document imports the previous bundle, and Vite reloads it
+if (/\\/node_modules\\/\\.vite\\/deps\\//.test(window.__ipLoadError ?? '')) {
+  await new Promise(() => {})
+}
+await new Promise((resolve) => setTimeout(resolve))
+const { uncaught, calls } = globalThis.__clientRun
+if (uncaught.length > 0) {
+  return { uncaught: [...uncaught] }
+}
+if (window.__ipLoadError) { throw new Error(window.__ipLoadError) }
+const entry = window.__ipEntry
+const result = await (async () => {
+${script}
+})()
+return { uncaught: [], calls, result }`,
+    })
+    throwUncaught(run)
+    const { result, calls = [] } = run
+    const messages = calls.map(({ level, text }) => `${level}: ${text}`)
+    const diagnostics = calls.flatMap(({ level, text }) =>
+      diagnosticsOf(
+        text,
+        level === 'error' ? 'error' : level === 'warn' ? 'warning' : 'info',
+      ),
+    )
+    return { result, diagnostics, messages }
   })
 }
 

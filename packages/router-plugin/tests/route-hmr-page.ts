@@ -226,16 +226,19 @@ export interface RouteHmrPage {
   /**
    * Writes app files (`null` deletes one) for the dev server's watcher to
    * pick up, waits until the dev server handled them (`settle()`), then for
-   * the edit's outcome: the app shows `expected` (a failed assertion
-   * otherwise), then neither the dev server (transforms) nor the page
-   * (requests, a reload) has work in flight; returns whether the page
-   * reloaded meanwhile and what it logged. One overall bound (15 s): how
-   * many updates or client events the edit takes is the compiler's business
-   * (a full reload shows `expected` once the page loaded again).
+   * the edit's outcome: the app shows `expected`, then neither the dev
+   * server (transforms) nor the page (requests, a reload) has work in
+   * flight; returns whether the page reloaded meanwhile and what it logged.
+   * One overall bound (15 s): how many updates or client events the edit
+   * takes is the compiler's business (a full reload shows `expected` once
+   * the page loaded again). An edit that does not show fails with a
+   * `SettleTimeout`, not an assertion, unless it is the test's `outcome` (a
+   * pin's pinned edit: a failed assertion there).
    */
   edit: (
     files: Record<string, string | null>,
     expected: string | RegExp,
+    options?: { outcome?: boolean },
   ) => Promise<EditResult>
   /**
    * Runs `script` in the page (e.g. reads the app's live router,
@@ -375,7 +378,7 @@ export const Route = createRootRoute({})
     click: async (selector) => {
       await page.page.locator(selector).first().click()
     },
-    edit: async (edited, expected) => {
+    edit: async (edited, expected, { outcome = false } = {}) => {
       const start = {
         loads: page.loads(),
         errors: page.errors.length,
@@ -383,8 +386,9 @@ export const Route = createRootRoute({})
       }
       const deadline = Date.now() + defaultEditTimeout
       await server.write(edited)
-      // The edit's outcome, an assertion (a pin's outcome): the page shows
-      // the edit. Then the page shows it with neither the dev server nor
+      // The edit's outcome: the page shows the edit (an assertion only for
+      // the test's `outcome`: in a pin, every step before the pinned one
+      // fails as no assertion, pins-setup.ts). Then the page shows it with neither the dev server nor
       // the page having work in flight, twice in a row: a page that showed
       // a hot update can still reload right after (plugin-react's
       // `invalidate()`, route-hmr-after-split-change). How many hot updates,
@@ -398,12 +402,25 @@ export const Route = createRootRoute({})
           ? shown.includes(expected)
           : expected.test(shown)
       }
-      await testExpect
-        .poll(text, {
-          timeout: Math.max(1, deadline - Date.now()),
-          message: `the page after the edit of ${files}`,
-        })
-        .toMatch(expected)
+      if (outcome) {
+        await testExpect
+          .poll(text, {
+            timeout: Math.max(1, deadline - Date.now()),
+            message: `the page after the edit of ${files}`,
+          })
+          .toMatch(expected)
+      } else {
+        await vi.waitFor(
+          async () => {
+            if (!(await shows())) {
+              throw new SettleTimeout(
+                `the page after the edit of ${files} shows ${JSON.stringify(await text())}, not ${String(expected)}`,
+              )
+            }
+          },
+          { timeout: Math.max(1, deadline - Date.now()), interval: 25 },
+        )
+      }
       let quietChecks = 0
       await vi.waitFor(
         async () => {

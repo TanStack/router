@@ -627,9 +627,11 @@ export function solidIdentitySuite(bundler: Bundler) {
     `${bundler}, solid, autoCodeSplitting: %s`,
     (split) => {
       const cell: Cell = { bundler, split }
+      /** Runs the row's `edits`; from index `outcomeFrom` on, each edit is the pin's outcome (an assertion). */
       const run = async (
         row: Row,
         edits: Array<Edit>,
+        outcomeFrom: number,
         {
           expect,
           openRouteHmrPage,
@@ -652,9 +654,11 @@ export function solidIdentitySuite(bundler: Bundler) {
         if (row.counter) {
           await toCountOne()
         }
-        for (const edit of edits) {
+        for (const [index, edit] of edits.entries()) {
           const before = await mounted()
-          const result = await app.edit(edit.files, edit.shows)
+          const result = await app.edit(edit.files, edit.shows, {
+            outcome: index >= outcomeFrom,
+          })
           if (edit.failsThenReloads?.(cell)) {
             expect(result.reloaded).toBe(true)
           } else {
@@ -679,7 +683,7 @@ export function solidIdentitySuite(bundler: Bundler) {
       test.for(rows.filter((row) => pinnedFrom(row) !== 0))(
         '$name',
         (row, { expect, openRouteHmrPage }) =>
-          run(row, row.edits.slice(0, pinnedFrom(row)), {
+          run(row, row.edits.slice(0, pinnedFrom(row)), Infinity, {
             expect,
             openRouteHmrPage,
           }),
@@ -691,7 +695,7 @@ export function solidIdentitySuite(bundler: Bundler) {
           '$name: every edit',
           { fails: true },
           (row, { expect, openRouteHmrPage }) =>
-            run(row, row.edits, { expect, openRouteHmrPage }),
+            run(row, row.edits, pinnedFrom(row)!, { expect, openRouteHmrPage }),
         )
       }
     },

@@ -307,7 +307,7 @@ export async function runOnPage<T = unknown>(
     })
     bound.catch(() => {})
     let result: T
-    for (;;) {
+    for (let reloaded = false; ; reloaded = true) {
       // (the document the page goes to next, once it commits)
       const navigated = page
         .waitForEvent('framenavigated', {
@@ -341,9 +341,14 @@ export async function runOnPage<T = unknown>(
         // The dev server reloaded the page during the run (e.g. the full
         // reload of an edit made while no page was connected, which Vite
         // keeps for the next page that connects): the run is the reloaded
-        // document's, once it loaded. Any other navigation fails the run.
+        // document's, once it loaded, and the first document's errors stay
+        // the run's. Any other navigation, and a second reload (a page that
+        // keeps reloading itself), fail the run.
         if ((await Promise.race([navigated, bound])) !== loaded) {
           throw error
+        }
+        if (reloaded) {
+          throw new Error('the page reloaded again', { cause: error })
         }
         await Promise.race([page.waitForLoadState('load'), bound])
       }

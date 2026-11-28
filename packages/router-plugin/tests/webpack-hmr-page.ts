@@ -110,11 +110,14 @@ export interface WebpackHmrPage {
   write: (files: Record<string, string>) => Promise<Array<string>>
   /**
    * Writes app files, waits until webpack compiled them, then until the page
-   * shows `expected` with no request in flight (one overall bound, 20 s).
+   * shows `expected` with no request in flight (one overall bound, 20 s). An
+   * edit that does not show fails with a `SettleTimeout`, not an assertion,
+   * unless it is the test's `outcome` (a pin's pinned edit).
    */
   edit: (
     files: Record<string, string>,
     expected: string,
+    options?: { outcome?: boolean },
   ) => Promise<WebpackEditResult>
   /** Closes the page, then the dev server. */
   close: () => Promise<void>
@@ -309,25 +312,40 @@ export const Route = createRootRoute({})
       await write(files, Date.now() + editTimeout)
       return compileErrors
     },
-    edit: async (files, expected) => {
+    edit: async (files, expected, { outcome = false } = {}) => {
       const start = {
         loads: opened.loads(),
         errors: opened.errors.length,
       }
       const deadline = Date.now() + editTimeout
       await write(files, deadline)
-      // The edit's outcome, an assertion (a pin's outcome): the page shows
-      // the edit with no compile error, then it shows it with nothing in flight
-      // (the test's own `expect`: a concurrent test's polls are its own)
-      const { expect: testExpect = expect } = at
-      await testExpect
-        .poll(async () => ({ shows: await text(), compileErrors }), {
-          timeout: Math.max(1, deadline - Date.now()),
-        })
-        .toEqual({
-          shows: expect.stringContaining(expected),
-          compileErrors: [],
-        })
+      // The edit's outcome: the page shows the edit with no compile error
+      // (an assertion only for the test's `outcome`: in a pin, every step
+      // before the pinned one fails as no assertion, pins-setup.ts), then it
+      // shows it with nothing in flight
+      const observed = async () => ({ shows: await text(), compileErrors })
+      if (outcome) {
+        // (the test's own `expect`: a concurrent test's polls are its own)
+        const { expect: testExpect = expect } = at
+        await testExpect
+          .poll(observed, { timeout: Math.max(1, deadline - Date.now()) })
+          .toEqual({
+            shows: expect.stringContaining(expected),
+            compileErrors: [],
+          })
+      } else {
+        await vi.waitFor(
+          async () => {
+            const seen = await observed()
+            if (!seen.shows.includes(expected) || seen.compileErrors.length) {
+              throw new SettleTimeout(
+                `the page after the edit does not show ${expected}: ${JSON.stringify(seen)}`,
+              )
+            }
+          },
+          { timeout: Math.max(1, deadline - Date.now()), interval: 25 },
+        )
+      }
       // (twice in a row: a page that showed a hot update can still reload)
       let quietChecks = 0
       await vi.waitFor(

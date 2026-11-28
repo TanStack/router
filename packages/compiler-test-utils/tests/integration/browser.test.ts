@@ -221,6 +221,25 @@ return document.body.textContent`,
   expect(result).toBe('load 2')
 })
 
+test("a run whose page reloads again while it evaluates fails, with the first load's errors", async () => {
+  const server = createServer((_, response) => {
+    response.setHeader('Content-Type', 'text/html')
+    response.end('<p>page</p>')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  onTestFinished(
+    () => new Promise<void>((resolve) => server.close(() => resolve())),
+  )
+  const failure = await runInPage({
+    pageUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
+    script: `console.error('loaded')
+setTimeout(() => location.reload(), 50)
+await new Promise(() => {})`,
+  }).catch((error: unknown) => String(error))
+  expect(failure).toMatch(/the page reloaded again/)
+  expect(failure).toMatch(/errors:\nloaded\nloaded\n/)
+})
+
 test('a run whose page navigates elsewhere while it evaluates fails', async () => {
   const server = createServer((_, response) => {
     response.setHeader('Content-Type', 'text/html')
