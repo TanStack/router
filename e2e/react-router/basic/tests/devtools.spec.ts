@@ -71,3 +71,62 @@ for (const mode of modes) {
     await expect(router).toHaveCSS('gap', '4px')
   })
 }
+
+test('embedded devtools panel fits a fixed-height container', async ({
+  page,
+}) => {
+  await page.goto('/long-deps?devtools=embedded')
+  // Tailwind's preflight makes buttons transparent; restore a browser-like default.
+  await page.addStyleTag({
+    content: 'button { background-color: rgb(239, 239, 239) }',
+  })
+  await page.getByTestId('long-deps-next').click()
+  await expect(page.getByText('Long deps page 2')).toBeVisible()
+
+  const embed = page.getByTestId('devtools-embed')
+  const panel = embed.locator('.TanStackRouterDevtoolsPanel')
+  await expect(panel).toHaveCSS('height', '400px')
+  await expect(panel.locator('.tsrd-panel-close-btn')).toHaveCount(0)
+  await expect(
+    panel.getByRole('button', { name: 'Copy value to clipboard' }),
+  ).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+
+  const row = panel
+    .locator('.tsrd-cached-matches-container')
+    .getByRole('button', { name: /long-deps.*"page":1/ })
+  const id = row.locator('.tsrd-match-id')
+  const ticker = row.locator('.tsrd-age-ticker')
+  await expect(ticker).toBeVisible()
+  const idBox = (await id.boundingBox())!
+  const tickerBox = (await ticker.boundingBox())!
+  const rowBox = (await row.boundingBox())!
+  expect(idBox.x + idBox.width).toBeLessThanOrEqual(tickerBox.x)
+  expect(tickerBox.x + tickerBox.width).toBeLessThanOrEqual(
+    rowBox.x + rowBox.width,
+  )
+  expect(await ticker.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  )
+
+  await row.click()
+  const details = panel.locator('.tsrd-third-container')
+  await expect(details.getByText(/"page":1/)).toBeVisible()
+
+  for (const column of [
+    panel.locator('.tsrd-second-container'),
+    panel.locator('.tsrd-cached-matches-container'),
+    details,
+  ]) {
+    expect(
+      await column.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true)
+  }
+})
+
+test('floating devtools keep their height and close button', async ({
+  page,
+}) => {
+  const panel = await openDevtools(page, 'floating')
+  await expect(panel).toHaveCSS('height', '500px')
+  await expect(panel.locator('.tsrd-panel-close-btn')).toBeVisible()
+})

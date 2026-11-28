@@ -87,6 +87,12 @@
   color: #d0d5dd;
 }
 
+/* Fills a sized container. Zero specificity, so a className or the floating
+   devtools' inline height still wins. */
+:where(.tsrd-devtools-panel) {
+  height: 100%;
+}
+
 @media (max-width: 700px) {
   .tsrd-devtools-panel {
     flex-direction: column;
@@ -282,6 +288,13 @@
   background: #292e3d;
 }
 
+.tsrd-navigate-link {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 .tsrd-routes-row {
   flex: 1 0 auto;
   display: flex;
@@ -348,7 +361,9 @@
 }
 
 .tsrd-match-id {
-  flex: 1;
+  display: block;
+  /* Cached IDs differ only in their trailing loaderDeps JSON, so wrap them. */
+  overflow-wrap: anywhere;
   line-height: calc(var(--tsrd-font-size, 1rem) * 1);
 }
 
@@ -393,6 +408,9 @@
 
 .tsrd-age-ticker {
   display: flex;
+  flex-shrink: 0;
+  white-space: nowrap;
+  margin-left: calc(var(--tsrd-font-size, 1rem) * 0.5);
   gap: calc(var(--tsrd-font-size, 1rem) * 0.25);
   font-size: calc(var(--tsrd-font-size, 1rem) * 0.75);
   color: #98a2b3;
@@ -460,6 +478,9 @@
   display: flex;
   justify-content: flex-end;
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
 }
 
 .tsrd-match-details-info-label {
@@ -610,6 +631,16 @@
   color: #98a2b3;
   width: calc(var(--tsrd-font-size, 1rem) * 0.5);
   height: calc(var(--tsrd-font-size, 1rem) * 0.5);
+}
+
+.tsrd-copy-button {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
 }
 
 .tsrd-navigate-button {

@@ -23,7 +23,7 @@ import type { ErrorComponentProps } from '@tanstack/react-router'
 const rootRoute = createRootRoute({
   validateSearch: z.object({
     devtools: z
-      .enum(['panel', 'shadow', 'shadow-auto'])
+      .enum(['panel', 'shadow', 'shadow-auto', 'embedded'])
       .optional()
       .catch(undefined),
   }),
@@ -102,28 +102,35 @@ function RootComponent() {
         </div>
         <div className="ml-auto flex gap-2 text-sm items-center">
           Devtools:
-          {(['floating', 'panel', 'shadow', 'shadow-auto'] as const).map(
-            (mode) => (
-              <Link
-                key={mode}
-                to="."
-                search={(prev) => ({
-                  ...prev,
-                  devtools: mode === 'floating' ? undefined : mode,
-                })}
-                className={
-                  (devtools ?? 'floating') === mode ? 'font-bold' : undefined
-                }
-              >
-                {mode}
-              </Link>
-            ),
-          )}
+          {(
+            ['floating', 'panel', 'shadow', 'shadow-auto', 'embedded'] as const
+          ).map((mode) => (
+            <Link
+              key={mode}
+              to="."
+              search={(prev) => ({
+                ...prev,
+                devtools: mode === 'floating' ? undefined : mode,
+              })}
+              className={
+                (devtools ?? 'floating') === mode ? 'font-bold' : undefined
+              }
+            >
+              {mode}
+            </Link>
+          ))}
         </div>
       </div>
       <Outlet />
       {devtools === 'panel' ? (
         <TanStackRouterDevtoolsPanel />
+      ) : devtools === 'embedded' ? (
+        <div
+          data-testid="devtools-embed"
+          style={{ position: 'relative', height: 400 }}
+        >
+          <TanStackRouterDevtoolsPanel />
+        </div>
       ) : devtools === 'shadow' || devtools === 'shadow-auto' ? (
         <ShadowDevtoolsPanel passShadowDOMTarget={devtools === 'shadow'} />
       ) : (
@@ -476,7 +483,38 @@ const paramsPsWildcardSplatSuffixRoute = createRoute({
   },
 })
 
+const longDepsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'long-deps',
+  validateSearch: z.object({ page: z.number().catch(1) }),
+  loaderDeps: ({ search }) => ({
+    page: search.page,
+    filters: {
+      status: ['open', 'in-progress', 'blocked'],
+      assignee: 'someone-with-a-rather-long-user-name',
+      labels: ['bug', 'regression', 'needs-triage', 'good-first-issue'],
+    },
+  }),
+  loader: ({ deps }) => deps.page,
+  component: function LongDeps() {
+    const page = longDepsRoute.useLoaderData()
+    return (
+      <div className="p-2">
+        <h3>Long deps page {page}</h3>
+        <Link
+          to="/long-deps"
+          search={(prev) => ({ ...prev, page: page + 1 })}
+          data-testid="long-deps-next"
+        >
+          Next page
+        </Link>
+      </div>
+    )
+  },
+})
+
 const routeTree = rootRoute.addChildren([
+  longDepsRoute,
   postsRoute.addChildren([postRoute, postsIndexRoute]),
   layoutRoute.addChildren([
     layout2Route.addChildren([layoutARoute, layoutBRoute]),
