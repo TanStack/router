@@ -15,11 +15,8 @@ import type { StartHost } from '../start-host'
 // code only the handler read, so server-only imports never reach it. Code the
 // client still reads must survive with its values. Server code may do the
 // same or keep the handler in place: calling the server fn from it runs the
-// handler either way. "Drops" is observed as loading: the modules a page
-// importing the module loads (`loads`: what the browser requests and Vite's
-// client module graph holds), never as an inventory of its import
-// declarations. Every module the fixtures import is a real
-// file of the case.
+// handler either way. "Drops" is observed as what a page importing the
+// module loads.
 
 let host: StartHost
 const openHost = closeAfterAll()
@@ -30,22 +27,8 @@ beforeAll(async () => {
 const head = `import { createServerFn } from '@tanstack/react-start'\n`
 const dbServer = `export const db = { x: () => 'x' }\n`
 
-/** A page check: a script and what it must return. */
-interface PageCheck {
-  script: string
-  expected: unknown
-}
-
 describe('callers drop a server import only the handler reads', () => {
-  // Source: Next.js server-actions fixtures server-graph/6 (shadowed bindings)
-  test.each<{
-    name: string
-    code: string
-    files: Record<string, string>
-    forbidden: Array<string>
-    check: PageCheck
-    expected: unknown
-  }>([
+  test.each([
     {
       name: 'a handler local shadows an import the client uses',
       code: `import { db } from './db.server'
@@ -69,7 +52,6 @@ export const fn = createServerFn().handler(async () => {
       code: `import { db } from './db.server'
 export const fn = createServerFn().handler(async ({ data: db }: { data: string }) => db)
 export const clientDb = db`,
-      files: {},
       forbidden: [],
       check: {
         script: `return module.clientDb === (await load('db.server.ts')).db`,
@@ -77,7 +59,7 @@ export const clientDb = db`,
       },
       expected: 'param',
     },
-  ])('when $name', async ({ code, files, forbidden, check, expected }) => {
+  ])('when $name', async ({ code, files = {}, forbidden, check, expected }) => {
     const served = await serveCase(host, {
       'module.tsx': `${head}${code}`,
       'db.server.ts': dbServer,
@@ -90,14 +72,8 @@ export const clientDb = db`,
 
   // Each snippet uses the name `db` in a position that is not a reference to
   // the import the handler reads.
-  test.each<{
-    name: string
-    code: string
-    files?: Record<string, string>
-    check?: PageCheck
-  }>([
+  test.each([
     {
-      // Source: @vitejs/plugin-rsc scope/label.js
       name: 'a label',
       code: `export function loop() {
   db: for (const item of [1, 2]) {
@@ -110,7 +86,6 @@ export const clientDb = db`,
       check: { script: 'return module.loop()', expected: 'loop' },
     },
     {
-      // Source: @vitejs/plugin-rsc scope/object-expr-vs-pattern.js
       name: 'an object key and a pattern key',
       code: `export const options = { db: 'key' }
 export const pick = ({ db: local }) => local`,
@@ -120,7 +95,6 @@ export const pick = ({ db: local }) => local`,
       },
     },
     {
-      // Source: @vitejs/plugin-rsc scope/member-expr.js
       name: 'a member property',
       code: `export const read = (object) => object.db`,
       check: {
@@ -129,8 +103,6 @@ export const pick = ({ db: local }) => local`,
       },
     },
     {
-      // Source: @vitejs/plugin-rsc scope/method-definition.js,
-      // scope/property-definition.js; typescript-eslint private-identifier.js
       name: 'method, field and private names',
       code: `export const api = { db() { return 'method' } }
 export class Store {
@@ -149,14 +121,12 @@ export class Store {
       },
     },
     {
-      // Source: @vitejs/plugin-rsc scope/export-specifier.js
       name: 'an export alias',
       code: `const local = 'alias'
 export { local as db }`,
       check: { script: 'return module.db', expected: 'alias' },
     },
     {
-      // Source: @vitejs/plugin-rsc scope/destructuring-assignment.js
       name: 'a destructuring assignment key',
       code: `let bound
 ;({ db: bound } = { db: 'assigned' })
@@ -164,7 +134,6 @@ export { bound }`,
       check: { script: 'return module.bound', expected: 'assigned' },
     },
     {
-      // Source: @vitejs/plugin-rsc scope/catch-param.js
       name: 'a catch parameter',
       code: `export function safe() {
   try {
@@ -176,7 +145,6 @@ export { bound }`,
       check: { script: 'return module.safe()', expected: 'caught' },
     },
     {
-      // Source: @vitejs/plugin-rsc scope/fn-expr-name.js, scope/class-expr-self.js
       name: 'function and class expression names',
       code: `export const self = function db() {
   return db
@@ -192,7 +160,6 @@ export const Self = class db {
       },
     },
     {
-      // Source: @vitejs/plugin-rsc scope/var-hoisting.js, scope/fn-decl-hoisting.js
       name: 'hoisted var and function declarations',
       code: `export function hoistedVar() {
   {
@@ -212,8 +179,6 @@ export function hoistedFunction() {
       },
     },
     {
-      // Source: @vitejs/plugin-rsc scope/let-const-block.js,
-      // scope/shadowing-block.js; typescript-eslint block/scope.js
       name: 'loop, switch and static block declarations',
       code: `export function loops() {
   const out = []
@@ -244,8 +209,6 @@ export class Block {
       },
     },
     {
-      // Source: @vitejs/plugin-rsc scope/destructured-params.js,
-      // scope/param-defaults.js; typescript-eslint readable-ref-param-shadow.js
       name: 'parameters, accessor parameters and defaults reading them',
       code: `export const params = (db, other = db) => other
 export const accessors = {
@@ -264,20 +227,17 @@ return [module.params('param'), module.accessors.stored, module.rest(1, 2)]`,
       },
     },
     {
-      // Source: @vitejs/plugin-rsc scope/import-meta.js
       name: 'an import.meta property',
       code: `export const meta = typeof import.meta.db`,
       check: { script: 'return module.meta', expected: 'undefined' },
     },
     {
-      // Source: @vitejs/plugin-rsc hoist/reexport-import-not-bound.js
       name: 'a re-export',
       code: `export { db } from './other'`,
       files: { 'other.ts': `export const db = 'other'\n` },
       check: { script: 'return module.db', expected: 'other' },
     },
     {
-      // Source: typescript-eslint ts-module/namespace.js, ts-module/scope.js
       name: 'a namespace member',
       code: `export namespace Repo {
   export const db = 'namespace'
@@ -286,8 +246,6 @@ return [module.params('param'), module.accessors.stored, module.rest(1, 2)]`,
       check: { script: 'return module.Repo.read()', expected: 'namespace' },
     },
     {
-      // Source: typescript-eslint type-declaration/interface1.js, type1.js,
-      // function-declaration/type-parameters
       name: 'type positions',
       code: `export interface Row {
   db: string
@@ -299,8 +257,6 @@ export function identity<db>(value: db): db {
       check: { script: `return module.identity('id')`, expected: 'id' },
     },
     {
-      // Source: typescript-eslint jsx/attribute.js, jsx/namespaced-attribute.js,
-      // jsx/component-intrinsic-name.js, jsx/this-jsxidentifier.js
       name: 'JSX attribute names, intrinsic tags and this members',
       code: `export const element = <svg db="attribute" xlink:db="namespaced" />
 export const intrinsic = <db />
@@ -311,6 +267,35 @@ export class View {
     return <this.db />
   }
 }`,
+    },
+    {
+      name: 'an enum member',
+      code: `export enum Flags {
+  db = 1,
+  other = db + 1,
+}`,
+      check: { script: 'return module.Flags.other', expected: 2 },
+    },
+    {
+      name: 'an overload signature parameter',
+      code: `export function call(db: string): string
+export function call(value: string) {
+  return value
+}`,
+      check: { script: `return module.call('call')`, expected: 'call' },
+    },
+    {
+      name: 'a parameter property',
+      code: `export class Service {
+  constructor(private db: string) {}
+  read() {
+    return this.db
+  }
+}`,
+      check: {
+        script: `return new module.Service('param').read()`,
+        expected: 'param',
+      },
     },
   ])(
     'when client code uses its name in $name',
@@ -329,64 +314,6 @@ ${code}`,
     },
   )
 
-  // On main, the client loads the server-only module (its top-level code runs
-  // in the browser).
-  // Source: #8504 caller-dead-code.test.ts (typescript-eslint scope fixtures;
-  // red on main)
-  test.each<{
-    name: string
-    code: string
-    check: PageCheck
-  }>([
-    {
-      // Source: typescript-eslint ts-enum/member-ref.js; #8504
-      // caller-dead-code.test.ts
-      name: 'an enum member',
-      code: `export enum Flags {
-  db = 1,
-  other = db + 1,
-}`,
-      check: { script: 'return module.Flags.other', expected: 2 },
-    },
-    {
-      // Source: typescript-eslint functions/function-declaration/overload.js;
-      // #8504 caller-dead-code.test.ts
-      name: 'an overload signature parameter',
-      code: `export function call(db: string): string
-export function call(value: string) {
-  return value
-}`,
-      check: { script: `return module.call('call')`, expected: 'call' },
-    },
-    {
-      // Source: typescript-eslint class/declaration/parameter-properties.js;
-      // #8504 caller-dead-code.test.ts
-      name: 'a parameter property',
-      code: `export class Service {
-  constructor(private db: string) {}
-  read() {
-    return this.db
-  }
-}`,
-      check: {
-        script: `return new module.Service('param').read()`,
-        expected: 'param',
-      },
-    },
-  ])('when client code uses its name in $name', async ({ code, check }) => {
-    const served = await serveCase(host, {
-      'module.tsx': `${head}import { db } from './db.server'
-export const fn = createServerFn().handler(async () => db.x())
-${code}`,
-      'db.server.ts': dbServer,
-    })
-    expectNotLoaded(await served.loads(), ['./db.server'])
-    expect(await inPage(served, check.script)).toEqual(check.expected)
-  })
-
-  // Source: SolidStart compile.spec.ts "removes an import when only type
-  // specifiers remain", "preserves live value specifiers from a mixed
-  // import"; babel-dead-code-elimination "import" > "mixed default and named"
   test.each([
     {
       name: 'only type specifiers remain',
@@ -423,9 +350,8 @@ export default ${code.startsWith('import verify') ? verify : `'default'`}
 `,
       })
       // The server module loads only for a value the client reads.
-      const loads = await served.loads()
       if (client.length === 0) {
-        expectNotLoaded(loads, ['./server-module'])
+        expectNotLoaded(await served.loads(), ['./server-module'])
       }
       expect(await inPage(served, 'return module.value')).toBe(value)
       expect(await callServerFnThroughCallers(served, 'module.fn')).toBe(
@@ -437,7 +363,6 @@ export default ${code.startsWith('import verify') ? verify : `'default'`}
   // The client keeps the middleware's `.client()` (its send context reaches
   // the server) and drops the imports only its `.server()` and the server
   // fn's validator read; the server runs both before the handler.
-  // Source: Next.js server-actions fixtures server-graph/47, /58
   test('when the handler only reads it through a validator or a middleware', async () => {
     // The server modules record their calls in this process (the dev
     // server's SSR environment runs here).
@@ -474,9 +399,6 @@ export const fn = createServerFn({ method: 'POST' })
 
   // The validator only runs on the server, so the client drops it and the
   // imports only it reads, also when a cast wraps the chain link.
-  // On main, the validator and its imports ship to the client, code the client
-  // never runs.
-  // Source: #8504 caller-dead-code.test.ts (differential fuzzing; red on main)
   test.each([
     { name: 'satisfies', wrap: (link: string) => `(${link} satisfies any)` },
     { name: 'cast', wrap: (link: string) => `(${link} as any)` },
@@ -493,10 +415,6 @@ export const fn = ${wrap(`createServerFn().validator(schema)`)}.handler(async ({
     },
   )
 
-  // Source: main's start-compiler/compiler.ts:1296-1330 (the chain walk stops at an
-  // identifier), start-compiler/handleCreateServerFn.ts:277-290; fuzzing.
-  // On main, the validator and its imports (schemas, server-only modules) ship
-  // to the client, which never runs them.
   test.each([
     {
       name: 'one handler',
@@ -522,9 +440,6 @@ ${handlers}`,
   )
 })
 
-// Source: @vitejs/plugin-rsc hoist/function-hoist-block.js,
-// scope/param-default-var-hoisting.js, hoist/shadow-partial-if-block-over-global.js,
-// hoist/catch-binding-shadow.js
 test.each([
   {
     name: 'past a function declared in a nested block',
@@ -576,7 +491,6 @@ ${code}`,
 })
 
 describe('destructurings shared by the handler and client code', () => {
-  // Source: Next.js server-actions fixtures server-graph/6, client-graph/3
   test.each<{
     name: string
     code: string
@@ -624,7 +538,6 @@ export const fn = createServerFn().handler(async () => secretKey)`,
   // When one binding of a destructuring stays live, the elements of the
   // handler-only bindings are pruned, including what their default values or
   // computed keys read.
-  // Source: Next.js server-actions fixtures server-graph/6, /43
   test.each([
     {
       name: 'an object pattern default',
@@ -693,9 +606,6 @@ export namespace Config {
 })
 
 describe('declarations only the handler needs', () => {
-  // On main, the client loads the server-only module.
-  // Source: React Compiler fixture context-variable-as-jsx-element-tag.js;
-  // #8504 caller-dead-code.test.ts (red on main)
   test('callers drop a handler-only function that declares a local of its own name', async () => {
     const served = await serveCase(host, {
       'module.tsx': `${head}import { readSecret } from './server-only'
@@ -714,8 +624,6 @@ export const getReport = createServerFn().handler(async () => session())`,
 
   // Whether the client keeps code that reads no server code (`loop`,
   // `unusedA`, `unusedB`) is left open.
-  // Source: babel-dead-code-elimination "SCC dead code elimination" (mutual
-  // recursion, self-recursive functions, unexported circular references)
   test('the client drops handler-only cycles and default parameters', async () => {
     const served = await serveCase(host, {
       'module.tsx': `${head}import { secret, defaultId } from './secret.server'
@@ -736,7 +644,6 @@ export const fn = createServerFn().handler(async () => [walk(3), loop(2), load()
     ])
   })
 
-  // Source: babel-dead-code-elimination "assignment"
   test('callers keep handler-read bindings that top-level statements assign', async () => {
     // An assignment left without its declaration throws in a module:
     // `serveCase` evaluates the module on the client and the server.
@@ -753,7 +660,6 @@ export const fn = createServerFn().handler(async () => [x, y])`,
     ])
   })
 
-  // Source: babel-dead-code-elimination "repeated elimination"
   test('a binding only the handler writes and a declarator a kept sibling reads keep working', async () => {
     const served = await serveCase(host, {
       'module.tsx': `${head}import { serverValue } from './db.server'
@@ -787,8 +693,7 @@ export const clientB = clientCopy`,
     expect([1, 3]).toContain(fromServer[1])
   })
 
-  // Source: babel-dead-code-elimination "variable" > "within for...in",
-  // "within for...of" (var bindings declared inside nested statements)
+  // var bindings declared inside nested statements
   test('the client drops handler-only vars declared inside top-level statements', async () => {
     const calls = ['openFlag', 'connect', 'readMode']
     // The page has no `process`: the module reads the server's environment

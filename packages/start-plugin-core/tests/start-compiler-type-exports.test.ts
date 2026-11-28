@@ -1,16 +1,11 @@
 /**
  * Type-only exports (`export type { X }`, `export { type X }`,
  * `export type { X } from '…'`) have no runtime meaning: Start's compiler
- * removes them from what it emits, client and server, as `main` does
- * (`stripTypeExports`). A Babel plugin that runs after Start's (React
- * Compiler through `@rolldown/plugin-babel`, which parses TypeScript and
- * JSX) then parses every module the app serves; an export of a type import
- * the compiler removed with the server-only code would be one Babel's parser
- * rejects ("Export 'X' is not defined"), failing the app where `main` serves
- * it. Corpus shape of #8817: brain-dump `src/api/claude-tasks.ts`
- * (`import { claudeTasks, type ClaudeTask } from '../lib/schema'` and
- * `export type { ClaudeTask }` next to server fns). Route files: router-plugin
- * tests/code-splitter-type-exports.test.ts.
+ * removes them from what it emits, client and server. A Babel plugin that
+ * runs after Start's (React Compiler through `@rolldown/plugin-babel`) parses
+ * every module the app serves, and rejects an export of a type import the
+ * compiler removed with the server-only code ("Export 'X' is not defined").
+ * Route files: router-plugin tests/code-splitter-type-exports.test.ts.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import babel from '@rolldown/plugin-babel'
@@ -69,7 +64,6 @@ const cases = [
     label: null,
   },
   {
-    // whole-PR review of the declarations lane
     name: '`export default X` of an inline type import',
     code: module(
       `import { readRows, type Row } from './rows'`,

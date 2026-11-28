@@ -1,12 +1,9 @@
 /**
- * Inputs a review of real apps' code found untested at the compiler level:
- * each is ordinary user code the docs or the public types
- * allow, served by the public Start host (`./start-host`) and checked
- * through what each environment loads and does (SPEC J4.1, J4.5, J4.8,
- * J4.12, §2.1): the client in a real page, server fns called from the
- * client through the dev server and from server code in a real request.
- * The real builds of the same inputs are in
- * `integration/start-build-jsx-and-builders.test.ts` and its neighbours.
+ * Ordinary user code of real apps that the docs or the public types allow,
+ * checked through what each environment loads and does (SPEC J4.1, J4.5,
+ * J4.8, J4.12, §2.1): the client in a real page, server fns called from the
+ * client and from server code in a real request. The real builds of the same
+ * inputs: `integration/start-build-jsx-and-builders.test.ts` and neighbours.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { expectNotLoaded } from '@tanstack/compiler-test-utils/importers'
@@ -51,7 +48,6 @@ describe('server-only imports the client cannot resolve', () => {
   // server only; the compiler removes them with the server code that reads
   // them, before any bundler tries to resolve them for the client (SPEC
   // J4.12). The server keeps them.
-  // Source: #6185, #7460, #3990.
   const platform = `import { env } from 'cloudflare:workers'
 import { readFileSync } from 'node:fs'
 export const withEnv = createMiddleware({ type: 'function' }).server(
@@ -65,17 +61,14 @@ export const readConfig = createServerFn()
   ])
 export const label = () => 'MARK_CLIENT_LABEL'
 `
-  const unresolvable = ['cloudflare:workers', 'node:fs']
 
   test('the client compiles and loads neither specifier; the server still reads them', async () => {
     const served = await serveCase(host, {
       'module.tsx': `${head}${platform}`,
       'config.txt': 'MARK_FILE',
     })
-    const loads = await served.loads()
-    expectNotLoaded(loads, unresolvable)
     expect(
-      loads.filter((loaded) =>
+      (await served.loads()).filter((loaded) =>
         /cloudflare|node:fs|__vite-browser-external/.test(loaded),
       ),
     ).toEqual([])
@@ -242,7 +235,6 @@ describe('a server fn builder reused as middleware', () => {
   // `.middleware([...])` contributes `auth` (SPEC J4.5): the client runs
   // `auth.client()` and ships no `auth.server()` code; the server runs
   // `auth.server()` before the handler (J4.8).
-  // Source: runtime createServerFn.ts TSS_SERVER_FUNCTION_FACTORY.
   const code = `${head}import { audit } from './audit.server'
 export const auth = createMiddleware({ type: 'function' })
   .client(({ next }) => next({ sendContext: { from: 'client' } }))

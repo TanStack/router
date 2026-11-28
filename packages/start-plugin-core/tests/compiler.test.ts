@@ -1,11 +1,6 @@
 /**
  * Start compiler behaviour across the modules of one app, re-export chains
- * (project modules and packages), dev edits and call-expression forms,
- * through the public Start host (`./start-host`).
- *
- * Main's tests that drove the internal compiler (one compiler instance,
- * `invalidateModule`, throwing host hooks, a synthetic `compilerTransforms`
- * hook) are not kept: the outcomes they stood for are decided here.
+ * (project modules and packages) and call-expression forms.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from './file-end'
@@ -60,93 +55,66 @@ async function settledInPage(
 
 describe('several modules of one app, of different kinds, compile correctly', () => {
   test('modules with different kinds in one app', async () => {
-    const started = host
-    // File 1: ServerFn only
-    const file1 = await serveCase(
-      started,
-      {
-        'file1.ts': `import { createServerFn } from '@tanstack/react-start'
+    for (const [file, code, expression, expected] of [
+      [
+        'file1.ts',
+        `import { createServerFn } from '@tanstack/react-start'
 export const fn = createServerFn().handler(() => 'hello')`,
-      },
-      { file: 'file1.ts' },
-    )
-    expect(
-      await inPage(file1, 'return typeof module.fn.url', { file: 'file1.ts' }),
-    ).toBe('string')
-
-    // File 2: Middleware only. The client middleware keeps no `.server()`.
-    const file2 = await serveCase(
-      started,
-      {
-        'file2.ts': `import { createMiddleware } from '@tanstack/react-start'
+        'typeof module.fn.url',
+        'string',
+      ],
+      // The client middleware keeps no `.server()`.
+      [
+        'file2.ts',
+        `import { createMiddleware } from '@tanstack/react-start'
 export const mw = createMiddleware().server(({ next }) => {
   console.log('server only')
   return next()
 })`,
-      },
-      { file: 'file2.ts' },
-    )
-    expect(
-      await inPage(file2, 'return module.mw.options.server === undefined', {
-        file: 'file2.ts',
-      }),
-    ).toBe(true)
-
-    // File 3: IsomorphicFn only
-    const file3 = await serveCase(
-      started,
-      {
-        'file3.ts': `import { createIsomorphicFn } from '@tanstack/react-start'
+        'module.mw.options.server === undefined',
+        true,
+      ],
+      [
+        'file3.ts',
+        `import { createIsomorphicFn } from '@tanstack/react-start'
 export const fn = createIsomorphicFn()
   .client(() => 'client-value')
   .server(() => 'server-value')`,
-      },
-      { file: 'file3.ts' },
-    )
-    expect(
-      await inPage(file3, 'return module.fn()', { file: 'file3.ts' }),
-    ).toBe('client-value')
-
-    // File 4: ServerOnlyFn only
-    const file4 = await serveCase(
-      started,
-      {
-        'file4.ts': `import { createServerOnlyFn } from '@tanstack/react-start'
+        'module.fn()',
+        'client-value',
+      ],
+      [
+        'file4.ts',
+        `import { createServerOnlyFn } from '@tanstack/react-start'
 export const fn = createServerOnlyFn(() => 'server only value')`,
-      },
-      { file: 'file4.ts' },
-    )
-    expect(
-      fromPage(
-        await inPage<PageSettled>(file4, 'return settle(module.fn)', {
-          file: 'file4.ts',
-        }),
-      ),
-    ).toEqual(throwsError)
-
-    // File 5: Mix of ServerFn and IsomorphicFn
-    const file5 = await serveCase(
-      started,
-      {
-        'file5.ts': `import { createServerFn, createIsomorphicFn } from '@tanstack/react-start'
+        'module.fn()',
+        throwsError,
+      ],
+      [
+        'file5.ts',
+        `import { createServerFn, createIsomorphicFn } from '@tanstack/react-start'
 export const serverFn = createServerFn().handler(() => 'hello')
 export const isoFn = createIsomorphicFn().client(() => 'client-iso')`,
-      },
-      { file: 'file5.ts' },
-    )
-    expect(
-      await inPage(
-        file5,
-        'return [typeof module.serverFn.url, module.isoFn()]',
-        { file: 'file5.ts' },
-      ),
-    ).toEqual(['string', 'client-iso'])
+        '[typeof module.serverFn.url, module.isoFn()]',
+        ['string', 'client-iso'],
+      ],
+    ] as const) {
+      const served = await serveCase(host, { [file]: code }, { file })
+      expect(
+        fromPage(
+          await inPage<PageSettled>(
+            served,
+            `return settle(() => ${expression})`,
+            { file },
+          ),
+        ),
+      ).toEqual(expected)
+    }
   })
 
   test('two modules of the same kind in one app', async () => {
-    const started = host
     const first = await serveCase(
-      started,
+      host,
       {
         'first.ts': `import { createIsomorphicFn } from '@tanstack/react-start'
 export const fn1 = createIsomorphicFn().client(() => 'first')`,
@@ -154,7 +122,7 @@ export const fn1 = createIsomorphicFn().client(() => 'first')`,
       { file: 'first.ts' },
     )
     const second = await serveCase(
-      started,
+      host,
       {
         'second.ts': `import { createIsomorphicFn } from '@tanstack/react-start'
 export const fn2 = createIsomorphicFn().client(() => 'second')`,
@@ -190,15 +158,11 @@ export const fn = createServerFn().handler(async () => 'server-secret')`,
 })
 
 describe('calling result of createServerOnlyFn/createClientOnlyFn', () => {
-  // This tests the fix for https://github.com/TanStack/router/issues/6643
-  // When a file has both createServerFn and createServerOnlyFn, and the result
-  // of createServerOnlyFn is invoked (e.g., `const result = myServerOnlyFn()`),
-  // the compiler should NOT treat that invocation as a ServerOnlyFn candidate.
-  // The var binding holds the RESULT of the factory, not the factory itself.
+  // `const result = myServerOnlyFn()` next to a server fn: the binding holds
+  // the factory's result, not a ServerOnlyFn.
 
   test('invocation of createServerOnlyFn result is not treated as a candidate', async () => {
-    // Compiling must not throw "createServerOnlyFn() must be called with a
-    // function!", and the handler reads the value the call returned.
+    // The handler reads the value the call returned.
     const served = await serveCase(host, {
       'module.tsx': `import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
 
@@ -240,8 +204,7 @@ export const personServerFn = createServerFn({ method: 'GET' })
   })
 
   test('re-exported createServerOnlyFn still resolves correctly', async () => {
-    // Ensure the fix doesn't break re-export chain resolution (issue #6583):
-    // the factory imported from `@tanstack/start-client-core`.
+    // The factory imported from `@tanstack/start-client-core`.
     const served = await serveCase(host, {
       'module.tsx': `import { createServerOnlyFn } from '@tanstack/start-client-core'
 export const myFn = createServerOnlyFn(() => 'server-only-value')`,
@@ -252,7 +215,6 @@ export const myFn = createServerOnlyFn(() => 'server-only-value')`,
 
   test('aliased factory is still detected as a candidate', async () => {
     // `const createSO = createServerOnlyFn` is an alias, not an invocation.
-    // `createSO(() => ...)` should still be treated as ServerOnlyFn.
     const served = await serveCase(host, {
       'module.tsx': `import { createServerOnlyFn } from '@tanstack/react-start'
 
@@ -265,23 +227,19 @@ export const myFn = createSO(() => 'aliased-server-only')`,
 })
 
 describe('re-export chain resolution', () => {
-  // This tests the fix for https://github.com/TanStack/router/issues/6583
-  // Third-party packages may import from @tanstack/start-client-core rather
-  // than directly from @tanstack/react-start (`packages` above:
-  // @third-party/lib -> @tanstack/start-client-core). The compiler should
-  // correctly resolve these imports.
+  // A third-party package importing Start's factories from
+  // `@tanstack/start-client-core` (`@third-party/lib` of `libraryPackages`).
 
   test.each(libraryChainRows)(
     'resolves $fn via re-export chain on $env',
     async ({ env, fn, value, absent }) => {
-      const started = host
-      const served = await serveCase(started, {
+      const served = await serveCase(host, {
         'module.tsx': `export { getThemeData, initClientFeature } from '@third-party/lib'\n`,
       })
       const exported =
         fn === 'createIsomorphicFn' ? 'getThemeData' : 'initClientFeature'
       if (absent) {
-        const library = await started.host.transform(
+        const library = await host.host.transform(
           '/node_modules/@third-party/lib/index.js',
           env === 'client' ? 'client' : 'ssr',
         )
@@ -342,18 +300,16 @@ describe('re-export chain resolution', () => {
     },
   )
 
-  // The dev-edit concepts of this suite (an edited module a re-export
-  // chain ends in recompiles its importers) are pinned through real dev
-  // edits in integration/start-compiler-dev-edits.test.ts.
+  // Dev edits of re-export chains: integration/start-compiler-dev-edits.test.ts.
 
   // A binding whose initializer reads itself (code saved mid-edit): serving
   // the module settles, with a result or an error, instead of looping.
-  test.each([
-    `import { createServerFn } from '@tanstack/react-start'
+  test('compiling a self-referencing binding settles', async () => {
+    const startCase = await host.case({
+      'module.tsx': `import { createServerFn } from '@tanstack/react-start'
 export const fn: any = fn.handler(async () => 'x')
 export const real = createServerFn().handler(async () => 'y')`,
-  ])('compiling a self-referencing binding settles: %#', async (code) => {
-    const startCase = await host.case({ 'module.tsx': code })
+    })
     expect(await settlesWithin(startCase.served())).toBe('settled')
   })
 })
@@ -422,8 +378,6 @@ test('compiles a server function through a parenthesized namespace receiver', as
   ).toBe('private-server-body')
 })
 
-// Source: #8504 compiler.test.ts "preserves a shadowed parenthesized
-// namespace receiver"
 test('leaves a server fn of a parameter shadowing the namespace receiver alone', async () => {
   const served = await serveCase(host, {
     'module.tsx': `import * as Start from '@tanstack/react-start'

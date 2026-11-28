@@ -11,8 +11,6 @@
  * wraps React's and marks every element it creates (`data-pragma`), so the
  * effective runtime is visible on the elements a module's code creates, on
  * the client (in the page), on the server and in a server fn's handler.
- * (The former tests named `@emotion/react`; any JSX runtime package is the
- * same input for the compiler.)
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from './file-end'
@@ -23,7 +21,7 @@ import {
   serveCase,
 } from './regression-helpers'
 import { untilInDom } from './page-values'
-import type { StartHost } from './start-host'
+import type { StartCase, StartHost } from './regression-helpers'
 
 /** A JSX runtime package: React's, marking the elements it creates. */
 const runtime = (
@@ -74,10 +72,7 @@ beforeAll(async () => {
 }, 60_000)
 
 /** The runtime marker of the element an export returns, in the page. */
-async function clientPragma(
-  served: Awaited<ReturnType<typeof serveCase>>,
-  component: string,
-) {
+async function clientPragma(served: StartCase, component: string) {
   return inPage(
     served,
     `return module.${component}({})?.props?.['data-pragma'] ?? null`,
@@ -85,10 +80,7 @@ async function clientPragma(
 }
 
 /** The runtime marker of the element an export returns, on the server. */
-async function serverPragma(
-  served: Awaited<ReturnType<typeof serveCase>>,
-  component: string,
-) {
+async function serverPragma(served: StartCase, component: string) {
   return (await served.ssr())[component]({})?.props?.['data-pragma'] ?? null
 }
 
@@ -175,11 +167,6 @@ export function h(type: unknown, props: unknown, ...children: Array<unknown>) {
 
 // Oxc (Vite 8's JSX transform) only reads JSX pragmas from the comments that
 // lead the file, so the imports the compiler inserts must stay below them.
-// On main, with Vite 8, a module with a server fn compiles its JSX with the
-// default runtime: `css` props (Emotion) are ignored.
-// Source: #8504 start-compiler-jsx-pragma.test.ts (red on main); same root
-// cause as the code splitter's pragma pin
-// (router-plugin/tests/code-splitter-pragmas.test.ts).
 describe('inserted server function imports stay below the @jsxImportSource pragma', () => {
   const code = `/** @jsxImportSource pragma-jsx */
 import { createServerFn } from '@tanstack/react-start'
@@ -207,38 +194,48 @@ export function Card() {
   })
 })
 
-// SPEC J2.16: a pragma written below the first import is ineffective for a
-// transform reading leading comments only (Oxc), and stays so once the
-// compiler removes that import: the module keeps the project's runtime.
-// Source: whole-PR review C5-03 (Astra C5 #2)
-test('client: a @jsxImportSource below a removed import stays as ineffective as in the untouched file', async () => {
-  const served = await serveCase(host, {
-    'module.tsx': `import { createClientOnlyFn } from '@tanstack/react-start'
+test.each([
+  [
+    // SPEC J2.16: a pragma below the first import is ineffective for a
+    // transform reading leading comments only (Oxc), and stays so once the
+    // compiler removes that import.
+    'a @jsxImportSource below a removed import stays as ineffective as in the untouched file',
+    `import { createClientOnlyFn } from '@tanstack/react-start'
 /** @jsxImportSource pragma-jsx */
 export const Card = createClientOnlyFn(() => <div css={{ color: 'hotpink' }} />)`,
-  })
-  expect(await clientPragma(served, 'Card')).toBe(null)
-})
-
-test('client: a pragma after a directive stays ahead of inserted server function imports', async () => {
-  const served = await serveCase(host, {
-    'module.tsx': `'use client'
+    null,
+  ],
+  [
+    'a pragma after a directive stays ahead of inserted server function imports',
+    `'use client'
 /** @jsxImportSource pragma-jsx */
 import { createServerFn } from '@tanstack/react-start'
 export const getGreeting = createServerFn().handler(async () => 'hi')
 export function Card() {
   return <div css={{ color: 'hotpink' }}>card</div>
 }`,
-  })
-  expect(await clientPragma(served, 'Card')).toBe('pragma-jsx')
+    'pragma-jsx',
+  ],
+])('client: %s', async (_, code, pragma) => {
+  const served = await serveCase(host, { 'module.tsx': code })
+  expect(await clientPragma(served, 'Card')).toBe(pragma)
 })
 
-/**
- * Mounts `Card` of the case module in the page (React's `createRoot`) and
- * waits until the `<Hydrate>` children rendered (`text` shows); gives the
- * runtime marker of the element that shows it, read from the DOM.
- */
-const mountFile = `import { createElement } from 'react'
+test('client: a Hydrate chunk keeps the file-level @jsxImportSource pragma', async () => {
+  const served = await serveCase(host, {
+    'module.tsx': `/** @jsxImportSource pragma-jsx */
+import { Hydrate } from '@tanstack/react-start'
+import { load } from '@tanstack/react-start/hydration'
+export function Card() {
+  return (
+    <Hydrate when={load()}>
+      <div css={{ color: 'hotpink' }}>card</div>
+    </Hydrate>
+  )
+}`,
+    // Mounts `Card` and waits until the `<Hydrate>` children rendered
+    // (`text` shows); gives the runtime marker of the element showing it.
+    'mount.tsx': `import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Card } from './module'
 ${untilInDom}
@@ -259,43 +256,17 @@ export async function mount(text: string) {
     container.remove()
   }
 }
-`
-
-test('client: a Hydrate chunk keeps the file-level @jsxImportSource pragma', async () => {
-  const served = await serveCase(host, {
-    'module.tsx': `/** @jsxImportSource pragma-jsx */
-import { Hydrate } from '@tanstack/react-start'
-import { load } from '@tanstack/react-start/hydration'
-export function Card() {
-  return (
-    <Hydrate when={load()}>
-      <div css={{ color: 'hotpink' }}>card</div>
-    </Hydrate>
-  )
-}`,
-    'mount.tsx': mountFile,
+`,
   })
   expect(
     await inPage(served, `return module.mount('card')`, { file: 'mount.tsx' }),
   ).toBe('pragma-jsx')
 })
 
-const hydrateParent = (imports: string) => `/** @jsxImportSource pragma-jsx */
-${imports}
-import { load } from '@tanstack/react-start/hydration'
-export function Card() {
-  return (
-    <div css={{ color: 'hotpink' }}>
-      <Hydrate when={load()}>
-        <Widget />
-      </Hydrate>
-    </div>
-  )
-}`
-// The effective runtime decision is what counts (SPEC J2.16), read
-// through Oxc, Vite 8's JSX transform; whether the comment text survives is
-// free.
-const hydrateParentImports = [
+// The parent's Hydrate chunk loaders are inserted below the pragma comment
+// that leads the file. The effective runtime decision is what counts (SPEC
+// J2.16), read through Oxc; whether the comment text survives is free.
+test.each([
   {
     name: 'moves into a Hydrate chunk',
     imports: `import { Widget } from './widget'
@@ -306,16 +277,22 @@ import { Hydrate } from '@tanstack/react-start'`,
     imports: `import { Hydrate } from '@tanstack/react-start'
 import { Widget } from './widget'`,
   },
-]
-
-// The parent's Hydrate chunk loaders are inserted below the pragma comment
-// that leads the file (with Vite 8, Oxc only reads pragmas that lead the
-// file). Source: #8504 start-compiler-jsx-pragma.test.ts.
-test.each(hydrateParentImports)(
+])(
   'client: the parent keeps selecting the pragma JSX runtime when the import it sits on $name',
   async ({ imports }) => {
     const served = await serveCase(host, {
-      'module.tsx': hydrateParent(imports),
+      'module.tsx': `/** @jsxImportSource pragma-jsx */
+${imports}
+import { load } from '@tanstack/react-start/hydration'
+export function Card() {
+  return (
+    <div css={{ color: 'hotpink' }}>
+      <Hydrate when={load()}>
+        <Widget />
+      </Hydrate>
+    </div>
+  )
+}`,
       'widget.tsx': `export const Widget = () => <span>widget</span>\n`,
     })
     expect(await clientPragma(served, 'Card')).toBe('pragma-jsx')

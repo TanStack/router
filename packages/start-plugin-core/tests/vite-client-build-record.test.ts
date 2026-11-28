@@ -1,6 +1,5 @@
 /**
- * When the Vite host sets its client-build record (settlement design rev 4
- * step 7, the decided trigger): none when a build that writes or empties
+ * When the Vite host sets its client-build record: none when a build that writes or empties
  * its output directory starts rendering, the written output at
  * `writeBundle`, the output of a build that leaves the directory unchanged
  * (`write: false` without watch, or with `watch.skipWrite`) at
@@ -41,91 +40,92 @@ const bundle = {
   },
 }
 
-/** The record setter's calls (`none`, `output`), and the plugin's record hooks. */
-function recordOf() {
-  const calls: Array<'none' | 'output'> = []
-  const clientBuilds = {
-    setClientBuild: (_environment: unknown, output: ClientOutput | null) => {
-      calls.push(output ? 'output' : 'none')
-    },
-    embedClientBuild: () => Promise.resolve(null),
-  } as unknown as ClientBuilds
-  const plugins = startManifestPlugin({
-    getConfig: () =>
-      ({
-        startConfig: { server: { build: { inlineCss: { enabled: false } } } },
-      }) as any,
-    clientBuilds,
-  }) as Array<any>
-  const plugin = plugins.find(
-    (item) => item.name === 'tanstack-start:start-manifest-client-build',
-  )!
-  return { calls, plugin }
-}
-
-/** A client build's hook context. */
-function context(
-  mode: 'build' | 'dev',
-  write: boolean,
-  watch: null | { skipWrite?: boolean } = null,
-) {
-  return {
-    environment: {
-      name: START_ENVIRONMENT_NAMES.client,
-      mode,
-      config: { build: { write, watch } },
-    },
-    meta: { watchMode: watch !== null },
-  }
-}
-
-/** One client build's output hooks, in Vite's order (`writes`: `writeBundle` runs). */
-function build(plugin: any, ctx: ReturnType<typeof context>, writes: boolean) {
-  plugin.renderStart.handler.call(ctx)
-  plugin.generateBundle.handler.call(ctx, {}, bundle, writes)
-  if (writes) {
-    plugin.writeBundle.handler.call(ctx, {}, bundle)
-  }
-}
-
 describe('the Vite client-build record', () => {
-  test('a written build: none at renderStart, the output at writeBundle', () => {
-    const { calls, plugin } = recordOf()
-    build(plugin, context('build', true), true)
-    expect(calls).toEqual(['none', 'output'])
-  })
-
-  test('an in-memory build: the output at generateBundle, nothing withdrawn', () => {
-    const { calls, plugin } = recordOf()
-    build(plugin, context('build', false), false)
-    expect(calls).toEqual(['output'])
-  })
-
-  test('write: false in watch mode writes: as a written build', () => {
-    const { calls, plugin } = recordOf()
-    build(plugin, context('build', false, {}), true)
-    expect(calls).toEqual(['none', 'output'])
-  })
-
-  // `skipWrite` with `build.write` on: Vite empties the directory at
-  // `renderStart` and nothing is written, so no client build is on disk.
-  // Source: Astra's re-check of settlement step 7 (`skip-write-seeded.mjs`).
-  test('watch.skipWrite with build.write on empties the directory: withdrawn, none committed', () => {
-    const { calls, plugin } = recordOf()
-    build(plugin, context('build', true, { skipWrite: true }), false)
-    expect(calls).toEqual(['none'])
-  })
-
-  test('watch.skipWrite with build.write: false leaves the directory unchanged: the output at generateBundle', () => {
-    const { calls, plugin } = recordOf()
-    build(plugin, context('build', false, { skipWrite: true }), false)
-    expect(calls).toEqual(['output'])
-  })
-
-  test("a dev server's bundled client: no record", () => {
-    const { calls, plugin } = recordOf()
-    build(plugin, context('dev', true), true)
-    expect(calls).toEqual([])
+  test.for([
+    {
+      name: 'a written build: none at renderStart, the output at writeBundle',
+      mode: 'build',
+      write: true,
+      watch: null,
+      writes: true,
+      calls: ['none', 'output'],
+    },
+    {
+      name: 'an in-memory build: the output at generateBundle, nothing withdrawn',
+      mode: 'build',
+      write: false,
+      watch: null,
+      writes: false,
+      calls: ['output'],
+    },
+    {
+      name: 'write: false in watch mode writes: as a written build',
+      mode: 'build',
+      write: false,
+      watch: {},
+      writes: true,
+      calls: ['none', 'output'],
+    },
+    // Vite empties the directory at `renderStart` and writes nothing, so no
+    // client build is on disk.
+    {
+      name: 'watch.skipWrite with build.write on empties the directory: withdrawn, none committed',
+      mode: 'build',
+      write: true,
+      watch: { skipWrite: true },
+      writes: false,
+      calls: ['none'],
+    },
+    {
+      name: 'watch.skipWrite with build.write: false leaves the directory unchanged: the output at generateBundle',
+      mode: 'build',
+      write: false,
+      watch: { skipWrite: true },
+      writes: false,
+      calls: ['output'],
+    },
+    {
+      name: "a dev server's bundled client: no record",
+      mode: 'dev',
+      write: true,
+      watch: null,
+      writes: true,
+      calls: [],
+    },
+  ])('$name', ({ mode, write, watch, writes, calls: expected }) => {
+    const calls: Array<string> = []
+    const clientBuilds = {
+      setClientBuild: (_environment: unknown, output: ClientOutput | null) => {
+        calls.push(output ? 'output' : 'none')
+      },
+      embedClientBuild: () => Promise.resolve(null),
+    } as unknown as ClientBuilds
+    const plugin = (
+      startManifestPlugin({
+        getConfig: () =>
+          ({
+            startConfig: {
+              server: { build: { inlineCss: { enabled: false } } },
+            },
+          }) as any,
+        clientBuilds,
+      }) as Array<any>
+    ).find((item) => item.name === 'tanstack-start:start-manifest-client-build')
+    const ctx = {
+      environment: {
+        name: START_ENVIRONMENT_NAMES.client,
+        mode,
+        config: { build: { write, watch } },
+      },
+      meta: { watchMode: watch !== null },
+    }
+    // One client build's output hooks, in Vite's order.
+    plugin.renderStart.handler.call(ctx)
+    plugin.generateBundle.handler.call(ctx, {}, bundle, writes)
+    if (writes) {
+      plugin.writeBundle.handler.call(ctx, {}, bundle)
+    }
+    expect(calls).toEqual(expected)
   })
 })
 
@@ -164,8 +164,6 @@ describe("a separate provider's list (RSC)", () => {
 
   // `write: false` in watch mode writes: the written build's list is the
   // provider's, so the caller's check of what the client calls stays on.
-  // Source: Gemini's review of settlement step 7 (the resolver's `load`
-  // read `build.write`).
   test('write: false in watch mode: the written build commits its list', () => {
     const { plugin, ctx, listed, load } = listOf()
     const c = ctx(true, false)
@@ -178,7 +176,6 @@ describe("a separate provider's list (RSC)", () => {
 
   // A failed build's resolver listed ids; the next written build bundles no
   // resolver module: the list is none, not the failed build's.
-  // Source: Gemini's review of settlement step 7 (`probe-review2.mjs`, 5b).
   test("a written build without the resolver module lists none, not a failed build's ids", () => {
     const { plugin, ctx, listed, load } = listOf()
     const c = ctx(true, true)

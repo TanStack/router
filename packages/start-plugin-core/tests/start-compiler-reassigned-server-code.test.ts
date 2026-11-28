@@ -1,17 +1,15 @@
 /**
  * Server code passed by name whose binding the module assigns elsewhere is
- * a compile error in every compile (SPEC J4.5; decisions of 2026-11-24):
- * the assignments are statements, which the client output can keep with
- * what they read (R154), so the server code the binding holds can ship to
- * the client, and run there. Every position that takes server code by name
+ * a compile error in every compile (SPEC J4.5): the assignments are
+ * statements, which the client output can keep with what they read, so the
+ * server code the binding holds could ship to the client. Every position that takes server code by name
  * is one: a server fn's `.handler()` and `.validator()`, a middleware's
  * `.server()` and `.validator()`, an isomorphic fn's `.server()`,
  * `createServerOnlyFn()`, and a route's `server` and `headers` options. The
  * client, SSR, and with RSC the separate provider each refuse it at the
  * argument. So is a route's `ssr` name.
  *
- * No read, guard or export of the binding withdraws it (user decision,
- * 2026-11-26). Not refused: a binding only server code assigns (the
+ * No read, guard or export of the binding withdraws it. Not refused: a binding only server code assigns (the
  * assignments leave the client with it), a `let` nothing assigns again (a
  * Solid callback ref is no assignment), and the rewrite the error suggests
  * (one `const`). A server fn its module does not create once
@@ -178,52 +176,72 @@ export const api = { fn: createServerFn().handler(h) }
 ]
 
 /**
- * No read, guard or export of the binding withdraws the refusal (user
- * decision, 2026-11-26; cases 2, 3, 4 and 8 of the comparison with main,
- * which ships the server code in each): a guard that is not a presence check
- * of the binding, a guard through a helper, a guard through `Boolean`, and a
- * binding the client reads itself. The fix is one `const`.
+ * Refused all the same: a guard that is not a presence check of the binding,
+ * a guard through a helper or `Boolean`, a binding the client reads itself,
+ * a module awaiting at its top level (the provider keeps its handlers in
+ * place), and a reassigned local of a function the client keeps, also one
+ * reading itself in its declarator.
  */
-const exemptionsGone: Array<{ name: string; source: string; at: string }> = [
+const alsoRefused = [
   {
-    name: 'a handler a write guarded by `instanceof` assigns',
-    source: `let h: any
+    name: 'a handler a write guarded by `instanceof` assigns is refused',
+    refused: `let h: any
 if (!(h instanceof Function)) h = async () => db.x()
 export const fn = createServerFn().handler(h)
 `,
-    at: '.handler(',
   },
   {
-    name: 'a handler a write guarded through a helper assigns',
-    source: `const isFn = (v: unknown) => typeof v === 'function'
+    name: 'a handler a write guarded through a helper assigns is refused',
+    refused: `const isFn = (v: unknown) => typeof v === 'function'
 let h: any
 if (!isFn(h)) h = async () => db.x()
 export const fn = createServerFn().handler(h)
 `,
-    at: '.handler(',
   },
   {
-    name: 'a handler a write guarded by `Boolean` assigns',
-    source: `let h: any
+    name: 'a handler a write guarded by `Boolean` assigns is refused',
+    refused: `let h: any
 if (!Boolean(h)) h = async () => db.x()
 export const fn = createServerFn().handler(h)
 `,
-    at: '.handler(',
   },
   {
-    name: 'a handler the client reads too',
-    source: `async function a() { return 'a' }
+    name: 'a handler the client reads too is refused',
+    refused: `async function a() { return 'a' }
 async function b() { return db.x() }
 let h = a
 if ((globalThis as any).flip) h = b
 export const name = () => h.name
 export const fn = createServerFn().handler(h)
 `,
-    at: '.handler(',
   },
   {
-    name: 'createServerOnlyFn(…) on a binding a write guarded through a helper assigns',
-    source: `const isFn = (v: unknown) => typeof v === 'function'
+    name: 'a module awaiting at its top level',
+    refused: `${writes[0]![1]}export const ready = await Promise.resolve(true)\n`,
+  },
+  {
+    name: 'createServerOnlyFn(…) in a function, on a reassigned local',
+    refused: `export function make(replica: boolean) {
+  let impl = () => db.y()
+  if (replica) { impl = () => db.x() }
+  return createServerOnlyFn(impl)
+}
+`,
+    at: 'createServerOnlyFn(impl)',
+  },
+  {
+    name: 'createServerOnlyFn(…) on a local that reads itself in its declarator',
+    refused: `export function make(replica: boolean) {
+  let impl = (): unknown => impl
+  if (replica) { impl = () => db.x() }
+  return createServerOnlyFn(impl)
+}
+`,
+    at: 'createServerOnlyFn(impl)',
+  },
+  {
+    name: 'createServerOnlyFn(…) on a binding a write guarded through a helper assigns is refused',
+    refused: `const isFn = (v: unknown) => typeof v === 'function'
 let impl: any
 if (!isFn(impl)) impl = () => db.x()
 export const so = createServerOnlyFn(impl)
@@ -237,12 +255,7 @@ export const so = createServerOnlyFn(impl)
  * again (`refused`), the same chosen by one `const` (`rewritten`), and the
  * argument's text (`at`).
  */
-const positions: Array<{
-  name: string
-  refused: string
-  rewritten: string
-  at: string
-}> = [
+const positions = [
   {
     name: 'createServerOnlyFn(…)',
     refused: `let impl = () => db.y()
@@ -343,19 +356,6 @@ async function expectRefused(
   }
 }
 
-/** Each environment compiles the module. */
-async function expectCompiles(
-  startCase: StartCase,
-  environments: ReadonlyArray<'client' | 'ssr' | 'rsc'>,
-) {
-  for (const environment of environments) {
-    expect(
-      await compileError(startCase, environment),
-      `the ${environment} compile`,
-    ).toBeUndefined()
-  }
-}
-
 describe('Vite: every compile refuses server code passed by a name the module assigns', () => {
   let host: StartHost
   const openHost = closeAfterAll()
@@ -369,27 +369,14 @@ describe('Vite: every compile refuses server code passed by a name the module as
     await expectRefused(startCase, source, ['client', 'ssr'])
   })
 
-  test.each(positions)('$name', async ({ refused, at }) => {
-    const source = head + refused
-    const startCase = await host.case({ ...dbFile, 'module.tsx': source })
-    await expectRefused(startCase, source, ['client', 'ssr'], at)
-  })
-
-  test.each(exemptionsGone)(
-    '$name is refused',
-    async ({ source: body, at }) => {
-      const source = head + body
+  test.each([...positions, ...alsoRefused])(
+    '$name',
+    async ({ refused, at }) => {
+      const source = head + refused
       const startCase = await host.case({ ...dbFile, 'module.tsx': source })
       await expectRefused(startCase, source, ['client', 'ssr'], at)
     },
   )
-
-  // the provider keeps handlers in place in a module awaiting at its top level
-  test('a module awaiting at its top level', async () => {
-    const source = `${head}${writes[0]![1]}export const ready = await Promise.resolve(true)\n`
-    const startCase = await host.case({ ...dbFile, 'module.tsx': source })
-    await expectRefused(startCase, source, ['client', 'ssr'])
-  })
 
   // what the user reads: the binding, the position's API, and the two rewrites
   test.each([
@@ -432,7 +419,7 @@ describe('Vite: every compile refuses server code passed by a name the module as
   )
 
   // a local of the function or block around the site: the server fn is not
-  // created once (R162), which every compile reports as such
+  // created once, which every compile reports as such
   test.each([
     [
       'in a function',
@@ -470,40 +457,6 @@ describe('Vite: every compile refuses server code passed by a name the module as
     },
   )
 
-  // a local of a function the client keeps: its assignments stay with it
-  test('createServerOnlyFn(…) in a function, on a reassigned local', async () => {
-    const source = `${head}export function make(replica: boolean) {
-  let impl = () => db.y()
-  if (replica) { impl = () => db.x() }
-  return createServerOnlyFn(impl)
-}
-`
-    const startCase = await host.case({ ...dbFile, 'module.tsx': source })
-    await expectRefused(
-      startCase,
-      source,
-      ['client', 'ssr'],
-      'createServerOnlyFn(impl)',
-    )
-  })
-
-  // the local reads itself in its own declarator only
-  test('createServerOnlyFn(…) on a local that reads itself in its declarator', async () => {
-    const source = `${head}export function make(replica: boolean) {
-  let impl = (): unknown => impl
-  if (replica) { impl = () => db.x() }
-  return createServerOnlyFn(impl)
-}
-`
-    const startCase = await host.case({ ...dbFile, 'module.tsx': source })
-    await expectRefused(
-      startCase,
-      source,
-      ['client', 'ssr'],
-      'createServerOnlyFn(impl)',
-    )
-  })
-
   // the client erases the outer handler, and the server fn with it
   test('a server fn inside another handler, on a reassigned local, compiles on the client', async () => {
     const source = `${head}export const outer = createServerFn().handler(async () => {
@@ -538,24 +491,19 @@ export const fn = createServerFn().handler(h)
     expectNotLoaded(await served.loads(), ['./db'])
   })
 
-  test('a `let` nothing assigns again compiles and stays off the client', async () => {
+  test.each([
+    {
+      name: 'a `let` nothing assigns again',
+      code: `let h = async () => db.x()`,
+    },
+    {
+      name: 'one `const` choosing the handler',
+      code: `const h = import.meta.env.DEV ? async () => db.x() : async () => db.y()`,
+    },
+  ])('$name compiles and stays off the client', async ({ code }) => {
     const served = await serveCase(host, {
       ...dbFile,
-      'module.tsx': `${head}let h = async () => db.x()
-export const fn = createServerFn().handler(h)
-`,
-    })
-    expectNotLoaded(await served.loads(), ['./db'])
-    expect(await callServerFnThroughCallers(served, 'module.fn')).toBe(
-      'MARK_DB_X',
-    )
-  })
-
-  // the rewrite the error suggests
-  test('one `const` choosing the handler compiles and stays off the client', async () => {
-    const served = await serveCase(host, {
-      ...dbFile,
-      'module.tsx': `${head}const h = import.meta.env.DEV ? async () => db.x() : async () => db.y()
+      'module.tsx': `${head}${code}
 export const fn = createServerFn().handler(h)
 `,
     })
@@ -621,8 +569,7 @@ export const Route = createFileRoute('/reassigned-get')({
 `,
     at: 'GET: get',
   },
-  // (no guard or client read withdraws the refusal: cases 4, 8 and 2 of the
-  // comparison with main)
+  // no guard or client read withdraws the refusal
   'src/routes/reassigned-headers-boolean-guard.tsx': {
     source: `${routeHead}let pickHeaders: any
 if (!Boolean(pickHeaders)) pickHeaders = () => ({ 'x-db': db.x() })
@@ -794,8 +741,7 @@ describe("Vite: a route's server options by a name the module assigns", () => {
   // what the user reads in a `createHandlers(…)` object: the argument, with
   // the callback and its middleware kept
   test('the error in a createHandlers object keeps the factory', async () => {
-    const { host: dev } = host
-    const error = await dev
+    const error = await host.host
       .transform('/src/routes/reassigned-create-handlers.tsx', 'client')
       .then(
         () => undefined,
@@ -821,8 +767,7 @@ describe("Vite: a route's server options by a name the module assigns", () => {
   ])(
     'the error at %s, an argument without a key, names no key',
     async (file) => {
-      const { host: dev } = host
-      const error = await dev.transform(`/${file}`, 'client').then(
+      const error = await host.host.transform(`/${file}`, 'client').then(
         () => undefined,
         (e: unknown) => e,
       )
@@ -839,9 +784,8 @@ describe("Vite: a route's server options by a name the module assigns", () => {
     '%s is refused in every compile',
     async (file) => {
       const { source, at } = refusedRoutes[file]!
-      const { host: dev } = host
       for (const environment of ['client', 'ssr'] as const) {
-        const error = await dev.transform(`/${file}`, environment).then(
+        const error = await host.host.transform(`/${file}`, environment).then(
           () => undefined,
           (e: unknown) => e,
         )
@@ -908,9 +852,8 @@ export const Route = createFileRoute('/const-create-handlers')({
     'src/routes/written-by-handler.tsx',
     'src/routes/const-create-handlers.tsx',
   ])('%s compiles in every environment', async (file) => {
-    const { host: dev } = host
     for (const environment of ['client', 'ssr'] as const) {
-      await dev.transform(`/${file}`, environment)
+      await host.host.transform(`/${file}`, environment)
     }
   })
 
@@ -972,7 +915,12 @@ let apply = import.meta.env.DEV ? a : b
         'module.tsx': `${solidHead}${decl}export const fn = createServerFn().handler(apply)
 ${page}`,
       })
-      await expectCompiles(startCase, ['client', 'ssr'])
+      for (const environment of ['client', 'ssr'] as const) {
+        expect(
+          await compileError(startCase, environment),
+          `the ${environment} compile`,
+        ).toBeUndefined()
+      }
     },
   )
 

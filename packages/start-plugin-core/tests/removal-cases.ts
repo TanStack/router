@@ -2,21 +2,19 @@ import { expect } from 'vitest'
 import { expectNotLoaded } from '@tanstack/compiler-test-utils/importers'
 import type { PageSettled, StartHost } from './regression-helpers'
 
-// The dead-code removal rule's rows (SPEC G16, R153 amendment, R170): a
-// definition the source used from removed code (a server fn handler, a
-// `createServerOnlyFn` body, a type the client's TypeScript erases) leaves
-// the client when nothing that stays reads it by value, and nothing else
-// changes. Each row is a module of the case with `run()`: the client page's
-// `run()` must give what the source gives (its value or the name of what it
-// throws, and what it records), so a removed registration or a
-// `ReferenceError` the removal causes fails the row; `gone` rows also say
-// that the client does not load the server module. Sources: the merged DCE
-// design and its reviews (design-dce-merged-v3.md, design-dce-v4-table.md),
-// each row naming its case.
+// The dead-code removal rule's rows (SPEC G16): a definition the source used
+// from removed code (a server fn handler, a `createServerOnlyFn` body, a type
+// the client's TypeScript erases) leaves the client when nothing that stays
+// reads it by value, and nothing else changes. The client page's `run()` must
+// give what the source gives (its value or the name of what it throws, and
+// what it records); `gone` rows also say that the client does not load the
+// server module.
 
 /** The `createServerOnlyFn` and `createServerFn` imports of a row. */
 export const SO = `import { createServerOnlyFn } from '@tanstack/react-start'\n`
 export const SF = `import { createServerFn } from '@tanstack/react-start'\n`
+/** `SO` and the server module's `getServerDb`. */
+export const DB = `${SO}import { getServerDb } from './db.server'\n`
 
 /** The files every row may import: a server module, a recorder, a client module, a module that registers when it runs. */
 const support = {

@@ -6,7 +6,6 @@
  * middleware and the handler) and from server code in a real request; and
  * a failing handler, whose error reaches both callers. The same module in a
  * Solid app.
- * Source: review.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from './file-end'
@@ -54,6 +53,13 @@ export const env = () => where()`
   const files = {
     'db.server.ts': `export const db = { user: (from: string) => \`user-from-\${from}\` }\n`,
   }
+  const expected = (from: string) => ({
+    n: 2,
+    user: `user-from-${from}`,
+    method: 'POST',
+    name: 'getUser',
+    where: 'server',
+  })
 
   test('runs on Start’s runtime from the client and from server code', async () => {
     const served = await serveCase(host, {
@@ -61,13 +67,6 @@ export const env = () => where()`
       ...files,
     })
     expect(served.code.client).not.toContain('MARK_MIDDLEWARE_SERVER')
-    const expected = (from: string) => ({
-      n: 2,
-      user: `user-from-${from}`,
-      method: 'POST',
-      name: 'getUser',
-      where: 'server',
-    })
     // The client: its middleware's `.client()` runs in the browser.
     expect(
       await inPage(
@@ -96,27 +95,17 @@ export const env = () => where()`
     })
     expect(served.code.client).not.toContain('MARK_MIDDLEWARE_SERVER')
     expect(await inPage(served, `return module.env()`)).toBe('client')
-    expect(await callFromClient(served, 'module.getUser', { n: 1 })).toEqual({
-      n: 2,
-      user: 'user-from-client',
-      method: 'POST',
-      name: 'getUser',
-      where: 'server',
-    })
+    expect(await callFromClient(served, 'module.getUser', { n: 1 })).toEqual(
+      expected('client'),
+    )
     expect((await served.ssr()).env()).toBe('server')
   })
 
-  // An HTTP call by id without client context: a request that is not Start's
-  // client RPC, here the progressive-enhancement form post Start documents
-  // (`FormData` sent to the server fn's public `url`, as an HTML form without
-  // JavaScript does), so no client middleware runs and no client context is
-  // sent. Start's server entry finds the handler by the id in the URL and
-  // runs the server middleware and the handler with the request's data,
-  // method and an empty client context. The handler answers with a
-  // `Response` (documented "Raw Responses"), which reaches the caller as is.
-  // Source: the former leg "an HTTP call by id" of "runs on Start’s runtime
-  // from the client, the SSR caller and an HTTP call by id" (that leg called
-  // the provider's export directly, so it was dropped).
+  // The progressive-enhancement form post Start documents (`FormData` sent
+  // to the server fn's `url`, as an HTML form without JavaScript does): no
+  // client middleware runs; the server middleware and the handler run with
+  // the request's data and an empty client context, and the handler's
+  // `Response` ("Raw Responses") reaches the caller as is.
   test('an HTTP call by id without client context runs the server middleware and the handler', async () => {
     const served = await serveCase(host, {
       'module.tsx': `import { createIsomorphicFn, createMiddleware, createServerFn } from '@tanstack/react-start'
@@ -160,9 +149,6 @@ return { status: response.status, body: await response.json() }`,
     })
   })
 
-  // Source: the former test "a failing handler answers { error }, which
-  // Start’s handler rethrows" (the error reaching the callers is the
-  // concept; the `{ error }` answer of a provider export is internal).
   test('a failing handler’s error reaches the client and the server caller', async () => {
     const served = await serveCase(host, {
       'module.tsx': `import { createServerFn } from '@tanstack/react-start'

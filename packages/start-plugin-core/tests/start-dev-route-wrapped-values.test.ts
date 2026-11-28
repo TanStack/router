@@ -1,9 +1,8 @@
 /**
- * In development, a route component kept in the route module (not split)
- * whose value is in a type wrapper and is a value Start compiles per
- * environment: each environment serves its own compile of it (route HMR
- * gives the component a binding React Refresh registers; that binding holds
- * the compiled value, not the source text).
+ * In development, a route component kept in the route module (not split),
+ * in a type wrapper, whose value Start compiles per environment: each
+ * environment serves its own compile of it (the binding route HMR registers
+ * holds the compiled value, not the source text).
  */
 import { beforeAll, expect, test } from 'vitest'
 import { closeAfterAll } from './file-end'
@@ -52,8 +51,9 @@ export const Route = createFileRoute('${path}')({
 test.each(rows)(
   'in development, a component kept in the route module, `$component`, serves the client nothing of its server implementation',
   async ({ file }) => {
-    const { host: dev } = host
-    expect(await dev.transform(`/${file}`, 'client')).not.toContain(SECRET)
-    expect(await dev.transform(`/${file}`, 'ssr')).toContain(SECRET)
+    expect(await host.host.transform(`/${file}`, 'client')).not.toContain(
+      SECRET,
+    )
+    expect(await host.host.transform(`/${file}`, 'ssr')).toContain(SECRET)
   },
 )

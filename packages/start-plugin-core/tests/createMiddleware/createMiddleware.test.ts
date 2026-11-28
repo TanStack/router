@@ -38,9 +38,10 @@ describe('createMiddleware compiles correctly', () => {
 const myMiddleware = createMiddleware({ type: 'function' })
   .validator()
   .server(async ({ next }) => next())`
-    const startCase = await host.case({ 'module.tsx': source })
-    const error = await compileError(startCase)
-    expectCompileError(error, { source, at: undefined })
+    expectCompileError(
+      await compileError(await host.case({ 'module.tsx': source })),
+      { source, at: undefined },
+    )
   })
 
   test('keeps a middleware without a server function on the client', async () => {
@@ -59,20 +60,10 @@ export const logger = createMiddleware({ type: 'function' }).client(
 // chain itself) and drops its server part: `.server()`, `.validator()` (the
 // validator only runs on the server) and the code and imports only they
 // read.
-// Replaces the former snapshot fixtures of this directory.
 describe('the client keeps the browser part of a middleware', () => {
-  /** A case of `code` (and `files`), which every environment serves. */
-  async function evaluateClient(
-    code: string,
-    files: Record<string, string> = {},
-  ) {
-    return serveCase(host, { 'module.tsx': code, ...files })
-  }
-
-  // Source: snapshot fixture create-function-middleware.ts
   test('a function middleware keeps .client() and drops .server() and its imports', async () => {
-    const served = await evaluateClient(
-      `import { createMiddleware } from '@tanstack/react-start'
+    const served = await serveCase(host, {
+      'module.tsx': `import { createMiddleware } from '@tanstack/react-start'
 import { foo } from '@some/lib'
 export const fnMw = createMiddleware({ type: 'function' })
   .client(() => 'client')
@@ -80,8 +71,8 @@ export const fnMw = createMiddleware({ type: 'function' })
     foo()
     return next()
   })`,
-      someLib,
-    )
+      ...someLib,
+    })
     expectNotLoaded(await served.loads(), ['@some/lib'])
     expect(
       await inPage(
@@ -91,11 +82,9 @@ export const fnMw = createMiddleware({ type: 'function' })
     ).toEqual(['function', 'client', true])
   })
 
-  // Source: snapshot fixtures createMiddlewareDestructured.tsx,
-  // createMiddlewareDestructuredRename.tsx, createMiddlewareStarImport.tsx
   test('.server() given a function expression, an arrow, an identifier or a wrapper call leaves no server code or import in the client', async () => {
-    const served =
-      await evaluateClient(`import { createMiddleware } from '@tanstack/react-start'
+    const served = await serveCase(host, {
+      'module.tsx': `import { createMiddleware } from '@tanstack/react-start'
 import { z } from 'zod'
 export const withFunction = createMiddleware({ type: 'function' })
   .client(() => 'function')
@@ -116,7 +105,8 @@ function zodValidator(schema: unknown, fn: (input: unknown) => unknown) {
 }
 export const withWrapper = createMiddleware({ type: 'function' })
   .client(() => 'wrapper')
-  .server(zodValidator(z.number(), (input) => ({ 'you gave': input })))`)
+  .server(zodValidator(z.number(), (input) => ({ 'you gave': input })))`,
+    })
     // What the dead helpers are called is free (SPEC §5.9): the client
     // loading no server-only module is the check.
     expectNotLoaded(await served.loads(), ['zod'])
@@ -136,16 +126,15 @@ export const withWrapper = createMiddleware({ type: 'function' })
     ])
   })
 
-  // Source: snapshot fixture createMiddlewareValidator.tsx, inline snapshot
-  // "should compile validator method"
   test('the validator and its module leave the client', async () => {
-    const served =
-      await evaluateClient(`import { createMiddleware } from '@tanstack/react-start'
+    const served = await serveCase(host, {
+      'module.tsx': `import { createMiddleware } from '@tanstack/react-start'
 import { z } from 'zod'
 export const withValidator = createMiddleware({ type: 'function' })
   .validator(z.number())
   .client(() => 'client')
-  .server(({ data, next }) => next({ context: { value: data + 1 } }))`)
+  .server(({ data, next }) => next({ context: { value: data + 1 } }))`,
+    })
     expectNotLoaded(await served.loads(), ['zod'])
     expect(
       await inPage(
@@ -156,10 +145,9 @@ return [options.validator === undefined, options.server === undefined, options.c
     ).toEqual([true, true, 'client'])
   })
 
-  // Source: snapshot fixture middleware-factory.ts
   test('a middleware built inside a function drops .server() and what it reads', async () => {
-    const served = await evaluateClient(
-      `import { createMiddleware } from '@tanstack/react-start'
+    const served = await serveCase(host, {
+      'module.tsx': `import { createMiddleware } from '@tanstack/react-start'
 import { rateLimit, getUser } from './auth.server'
 export function createPublicRateLimitMiddleware(keySuffix) {
   return createMiddleware({ type: 'function' }).server(async ({ next }) => {
@@ -179,12 +167,10 @@ export const createAuthMiddleware = (requiredRole) => {
 export const topLevelMiddleware = createMiddleware({ type: 'function' })
   .client(() => 'topLevel')
   .server(async ({ next }) => next())`,
-      {
-        'auth.server.ts': `export const rateLimit = async (options: unknown) => options
+      'auth.server.ts': `export const rateLimit = async (options: unknown) => options
 export const getUser = async () => ({ role: 'admin' })
 `,
-      },
-    )
+    })
     expectNotLoaded(await served.loads(), ['./auth.server'])
     expect(
       await inPage(
@@ -204,10 +190,9 @@ export const getUser = async () => ({ role: 'admin' })
     ])
   })
 
-  // Source: snapshot fixture createStart.tsx
   test('middleware of a createStart instance keeps .client() and drops .server()', async () => {
-    const served = await evaluateClient(
-      `import { createStart } from '@tanstack/react-start'
+    const served = await serveCase(host, {
+      'module.tsx': `import { createStart } from '@tanstack/react-start'
 import { audit } from './audit.server'
 export const startInstance = createStart(() => ({}))
 export const serverFnMw = startInstance
@@ -223,8 +208,8 @@ export const requestMw = startInstance
     audit('request')
     return next({ context: { requestMw: 'yes' } })
   })`,
-      { 'audit.server.ts': `export const audit = (kind: string) => kind\n` },
-    )
+      'audit.server.ts': `export const audit = (kind: string) => kind\n`,
+    })
     expectNotLoaded(await served.loads(), ['./audit.server'])
     expect(
       await inPage(

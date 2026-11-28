@@ -1,11 +1,8 @@
 /**
- * Where a `createServerFn` can be written (SPEC J4.6, R162):
+ * Where a `createServerFn` can be written (SPEC J4.6):
  * top-level server fns work everywhere; any other position works or is
  * rejected with a clear error at the call, and never ships its handler to
- * the client (the positions themselves: load-positions.test.ts). Observed through the public Start
- * host: what each environment serves or rejects, what a page loads, and
- * calls of the server fns from the client (by id, through Start's server
- * entry) and from server code.
+ * the client (the positions themselves: load-positions.test.ts).
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { expectNotLoaded } from '@tanstack/compiler-test-utils/importers'
@@ -50,37 +47,28 @@ const dbFiles = {
   'db.server.ts': `export const db = { inner: () => 'inner', top: () => 'top' }\n`,
 }
 
-const literalPlacements = [
+// An environment either rejects the module clearly or serves a working
+// module, and an adjacent top-level server function still executes.
+test.each([
   {
     name: 'a function',
     code: inFunction,
-    hasTop: false,
-    read: 'module.make()',
   },
   {
     name: 'a switch case inside a function',
     code: inSwitchCase,
-    hasTop: false,
-    read: "module.pick('a')",
   },
   {
     name: 'a function next to a top-level one',
     code: `${top}${inFunction}`,
     hasTop: true,
-    read: 'module.make()',
   },
   {
     name: 'a switch case next to a top-level one',
     code: `${top}${inSwitchCase}`,
     hasTop: true,
-    read: "module.pick('a')",
   },
-]
-
-// Regression control: an environment either rejects the module clearly or
-// serves a working module, and an adjacent top-level server function still
-// executes. The paired goal below checks nested RPCs.
-test.each(literalPlacements)(
+])(
   'a server fn declared in $name compiles to valid modules or is rejected',
   async ({ code, hasTop }) => {
     const source = `${head}${code}`
@@ -110,21 +98,15 @@ test.each(literalPlacements)(
   },
 )
 
-/**
- * A top-level server fn wrapped in two calls of a user helper. Its handler
- * holds the marker `MARK_INNER_HANDLER` (a fallback it never returns).
- */
-const wrappedTwice = `const wrap = <T,>(fn: T) => fn
-export const fn = wrap(wrap(createServerFn().handler(async () => db.inner() ?? 'MARK_INNER_HANDLER')))`
-
-// On main, the build fails for a module whose server fn the user can only write
-// unwrapped.
-// Source: declaration-sites "wrapped in two calls".
 test.each<PlacementHead>(['createServerFn alone', 'another Start factory'])(
   'with %s imported, a server fn wrapped in two calls works like an unwrapped one',
   async (importHead) => {
     const served = await serveCase(host, {
-      'module.tsx': placementModule(importHead, wrappedTwice),
+      'module.tsx': placementModule(
+        importHead,
+        `const wrap = <T,>(fn: T) => fn
+export const fn = wrap(wrap(createServerFn().handler(async () => db.inner() ?? 'MARK_INNER_HANDLER')))`,
+      ),
       ...dbFiles,
     })
     expectNotLoaded(await served.loads(), ['./db.server'])
@@ -140,7 +122,7 @@ test.each<PlacementHead>(['createServerFn alone', 'another Start factory'])(
 // names it, in every environment: never a silent leak or a handler running
 // with another closure.
 describe('a nested server fn capturing a binding of its function', () => {
-  const captures = [
+  test.each([
     {
       name: 'a parameter in the handler',
       code: `export function make(id: string) {
@@ -175,9 +157,7 @@ describe('a nested server fn capturing a binding of its function', () => {
 }`,
       at: 'method }',
     },
-  ]
-
-  test.each(captures)(
+  ])(
     'is a compile error at the capture in every environment: $name',
     async ({ code, at }) => {
       const source = `${head}import { useState } from 'react'\nimport { db } from './db.server'\n${code}`
@@ -207,8 +187,6 @@ export const fn = createServerFn().validator().handler(async () => 1)`
   }
 })
 
-// Sources: TanStack/router#5496 and #5892, where `.handler<T>(...)` was not
-// recognized as a server fn and its body reached the client.
 test.each([
   {
     name: 'a type argument',
@@ -230,20 +208,14 @@ export const fn = createServerFn({ method: 'GET' })${handler}`,
   )
 })
 
-// On main, the handler and its imports ship to the client, which calls it in
-// the browser instead of through an RPC.
-// Fix-agnostic: compiling it like a plain chain (an RPC on the client, the
-// handler on the server) or rejecting it with a clear error at the call, naming
-// createServerFn, both pass.
-// Source: #8504 declaration-sites.test.ts (red on main)
+// Compiling it like a plain chain (an RPC on the client, the handler on the
+// server) or rejecting it with a clear error at the call both pass.
 test('a server fn created through an optional call chain compiles like a plain chain or is rejected', async () => {
   const code = `${head}import { db } from './db.server'
 export const fn = createServerFn()?.handler(async () => db.inner() ?? 'MARK_INNER_HANDLER')`
-  const startCase = await host.case({
-    'module.tsx': code,
-    ...dbFiles,
-  })
-  const failure = await compileError(startCase)
+  const failure = await compileError(
+    await host.case({ 'module.tsx': code, ...dbFiles }),
+  )
   if (failure !== undefined) {
     expectCompileError(failure, {
       source: code,
@@ -260,11 +232,6 @@ export const fn = createServerFn()?.handler(async () => db.inner() ?? 'MARK_INNE
   expect(await callServerFnThroughCallers(served, 'module.fn')).toBe('inner')
 })
 
-// Moved: "a .ts module in a directory whose name contains # compiles as
-// TypeScript" is in integration/start-compiler-build-ids.test.ts: Vite's dev
-// server serves no module under a `#` directory (a plain Vite app fails the
-// same way), so a production build is where the input is reachable.
-
 // SPEC J4.6: a server fn nested in a function whose chain needs what only
 // the enclosing function's call provides (its `this`, `arguments`,
 // `new.target`, an `await` of it), or that sits in a top-level block above
@@ -273,7 +240,7 @@ export const fn = createServerFn()?.handler(async () => db.inner() ?? 'MARK_INNE
 // or is a compile error at that code, in every environment. Never a handler
 // that ships to the client or runs with other values.
 describe('a nested server fn whose chain cannot move out of its function', () => {
-  const cases = [
+  test.each([
     {
       name: '`this` of the function',
       code: `export function make(this: { label: string }) {
@@ -331,9 +298,7 @@ function check(value: unknown) {
       read: 'module.registry[0]',
       result: 'checked undefined',
     },
-  ]
-
-  test.each(cases)(
+  ])(
     'works or is a compile error at it in every environment: $name',
     async ({ code, at, read, result }) => {
       const source = `${head}${code}`
@@ -425,14 +390,14 @@ export const two = {
 }
 `,
   })
-  const reads = ['module.one.x', 'module.two.x', "module.two['x#1']"]
-  const results: Record<string, unknown> = {}
-  for (const read of reads) {
-    results[read] = await callServerFnThroughCallers(served, read)
-  }
-  expect(results).toEqual({
+  const reads = {
     'module.one.x': 'one.x',
     'module.two.x': 'two.x',
     "module.two['x#1']": "two['x#1']",
-  })
+  }
+  const results: Record<string, unknown> = {}
+  for (const read of Object.keys(reads)) {
+    results[read] = await callServerFnThroughCallers(served, read)
+  }
+  expect(results).toEqual(reads)
 })

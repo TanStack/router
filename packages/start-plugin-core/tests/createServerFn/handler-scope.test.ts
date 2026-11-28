@@ -33,7 +33,6 @@ beforeAll(async () => {
 
 const head = `import { createServerFn } from '@tanstack/react-start'\n`
 
-// Source: Next.js server-actions fixtures server-graph/5, /6, /16
 test('the provider keeps every kind of module binding the handler reads', async () => {
   const served = await serveCase(host, {
     'module.tsx': `${head}import * as ns from './ns'
@@ -61,59 +60,44 @@ export const fn = createServerFn().handler(async () => [ns.x, counter, Repo.get(
 /** The server-only module most handlers below read. */
 const dbServer = handlerFiles['db.server.ts']
 
-/**
- * Serves a module with the server fn `fn`: the client loads none of the
- * server modules the handler reads, and calling the server fn from the
- * client (through its RPC) and from server code both run the handler.
- * Returns what the handler returns; with `iterate`, the handler returns an
- * async iterable, read on each side.
- */
-async function callHandler(code: string, iterate = false) {
-  const served = await serveCase(host, {
-    'module.tsx': handlerModule(code),
-    ...handlerFiles,
-  })
-  expectNotLoaded(await served.loads(), handlerModules)
-  if (!iterate) {
-    return callServerFnThroughCallers(served, 'module.fn')
-  }
-  const client = await inPage(
-    served,
-    `const values = []
+// With `iterate`, the handler returns an async iterable, read on each side.
+test.each(handlerRows)(
+  'the handler can be $name',
+  async ({ code, expected, iterate }) => {
+    const served = await serveCase(host, {
+      'module.tsx': handlerModule(code),
+      ...handlerFiles,
+    })
+    expectNotLoaded(await served.loads(), handlerModules)
+    if (!iterate) {
+      expect(await callServerFnThroughCallers(served, 'module.fn')).toEqual(
+        expected,
+      )
+      return
+    }
+    const client = await inPage(
+      served,
+      `const values = []
 for await (const value of await module.fn()) {
   values.push(value)
 }
 return values`,
-  )
-  const ssr = await served.ssr()
-  const server = await served.inRequest(async () => {
-    const values: Array<unknown> = []
-    for await (const value of (await ssr.fn()) as AsyncIterable<unknown>) {
-      values.push(value)
-    }
-    return values
-  })
-  expect(server, 'read by server code').toEqual(client)
-  return client
-}
-
-test.each(handlerRows)(
-  'the handler can be $name',
-  async ({ code, expected, iterate }) => {
-    expect(await callHandler(code, iterate)).toEqual(expected)
+    )
+    const ssr = await served.ssr()
+    const server = await served.inRequest(async () => {
+      const values: Array<unknown> = []
+      for await (const value of (await ssr.fn()) as AsyncIterable<unknown>) {
+        values.push(value)
+      }
+      return values
+    })
+    expect(server, 'read by server code').toEqual(client)
+    expect(client).toEqual(expected)
   },
 )
 
-// On main, the server fn cannot be called through an RPC (the client's `fn` has
-// no `url`) and its server implementation never runs: a call from the client
-// and one from server code both resolve to `undefined` (the client module keeps
-// `createServerFn().handler(() => 'client')`, the isomorphic fn's client
-// implementation passed as the handler; the call does not give its 'client'
-// either).
-// Source: TanStack/router#8446; #8504 handler-scope.test.ts
-// (imaimai17468/tanstack-start-handler-call-expression-repro; red on main)
-// The outcome (SPEC J4.1, J4.2, G5): the handler runs, or the module is
-// reported: a compile error, or in dev a warning, naming the file.
+// SPEC J4.1, J4.2, G5: the handler runs, or the module is reported: a
+// compile error, or in dev a warning, naming the file.
 test('the handler can be a createIsomorphicFn call, or the module is reported', async () => {
   const code = `${head}import { createIsomorphicFn } from '@tanstack/react-start'
 import { db } from './db.server'
@@ -141,7 +125,7 @@ export const fn = createServerFn().handler(
   }
 })
 
-// Source: TanStack/router#7341. In a `.ts` module, `<T>value` is a type
+// In a `.ts` module, `<T>value` is a type
 // assertion and `<T>(value: T) => value` a generic arrow function, not JSX.
 test('a handler in a .ts module can use angle-bracket type assertions', async () => {
   const file = 'module.ts'
@@ -165,8 +149,7 @@ export const fn = createServerFn().handler(async () => <string>identity(<unknown
 // that also declares, or seems to declare, the same name.
 test.each<{ name: string; code: string; data?: unknown; expected: unknown }>([
   {
-    // Source: @vitejs/plugin-rsc hoist/function-hoist-block.js (block-level
-    // functions are block scoped in modules)
+    // Block-level functions are block scoped in modules.
     name: 'past a function declared in a nested block',
     code: `const value = 'outer'
 export const fn = createServerFn().handler(async () => {
@@ -179,7 +162,6 @@ export const fn = createServerFn().handler(async () => {
     expected: 'outer',
   },
   {
-    // Source: @vitejs/plugin-rsc hoist/catch-binding-shadow.js
     name: 'past a catch parameter of the same name',
     code: `const value = { message: 'outer' }
 export const fn = createServerFn().handler(async () => {
@@ -193,7 +175,6 @@ export const fn = createServerFn().handler(async () => {
     expected: ['inner', 'outer'],
   },
   {
-    // Source: @vitejs/plugin-rsc hoist/class-declaration-in-body.js
     name: 'from a class declared in the handler',
     code: `const value = 'outer'
 export const fn = createServerFn().handler(async () => {
@@ -207,7 +188,6 @@ export const fn = createServerFn().handler(async () => {
     expected: 'outer',
   },
   {
-    // Source: @vitejs/plugin-rsc hoist/computed-destructuring-key-captures-outer-binding.js
     name: 'through a computed destructuring key',
     code: `const key = 'value'
 export const fn = createServerFn().handler(async ({ data }) => {
@@ -218,15 +198,13 @@ export const fn = createServerFn().handler(async ({ data }) => {
     expected: 'picked',
   },
   {
-    // Source: @vitejs/plugin-rsc hoist/destructured-param-default-bound.js
     name: 'from a destructured parameter default',
     code: `const value = 'outer'
 export const fn = createServerFn().handler(async ({ data: { x = value } = {} }) => x)`,
     expected: 'outer',
   },
   {
-    // Source: @vitejs/plugin-rsc scope/param-default-var-hoisting.js
-    // (parameter defaults do not see var declarations of the body)
+    // Parameter defaults do not see var declarations of the body.
     name: 'from a parameter default next to a var of the same name',
     code: `const value = 'outer'
 export const fn = createServerFn().handler(async ({ data = value }) => {
@@ -236,7 +214,6 @@ export const fn = createServerFn().handler(async ({ data = value }) => {
     expected: ['outer', 'inner'],
   },
   {
-    // Source: @vitejs/plugin-rsc hoist/shadow-partial-if-block-over-outer-local.js
     name: 'past a block that shadows it in one branch',
     code: `const value = 'outer'
 export const fn = createServerFn().handler(async () => {
@@ -252,8 +229,6 @@ export const fn = createServerFn().handler(async () => {
     expected: ['inner', 'outer'],
   },
   {
-    // Source: @vitejs/plugin-rsc scope/let-const-block.js;
-    // typescript-eslint class/declaration/static-block.js
     name: 'next to loop, switch and static block locals of the same name',
     code: `const value = 'outer'
 export const fn = createServerFn().handler(async ({ data }) => {
@@ -280,7 +255,6 @@ export const fn = createServerFn().handler(async ({ data }) => {
     expected: [0, 'case', 'outer', 'outer'],
   },
   {
-    // Source: @vitejs/plugin-rsc hoist/self-ref-inner-shadow.js
     name: 'next to an inner function expression named like the server fn',
     code: `const value = 1
 export const fn = createServerFn().handler(async ({ data }) => {
@@ -293,7 +267,6 @@ export const fn = createServerFn().handler(async ({ data }) => {
     expected: 1,
   },
   {
-    // Source: @vitejs/plugin-rsc hoist/methods.js
     name: 'as computed method names',
     code: `const key = 'computed'
 export const fn = createServerFn().handler(async () => {
@@ -308,7 +281,7 @@ export const fn = createServerFn().handler(async () => {
     expected: [['computed'], 'static'],
   },
   {
-    // Source: @vitejs/plugin-rsc scope/label.js (labels are not references)
+    // Labels are not references.
     name: 'next to a label of the same name',
     code: `const value = 'outer'
 export const fn = createServerFn().handler(async () => {
@@ -322,14 +295,12 @@ export const fn = createServerFn().handler(async () => {
     expected: 'outer',
   },
   {
-    // Source: React Compiler fixtures (tagged templates)
     name: 'as a template tag',
     code: `const value = (strings: TemplateStringsArray, n: number) => strings[0] + n
 export const fn = createServerFn().handler(async () => value\`id-\${1}\`)`,
     expected: 'id-1',
   },
   {
-    // Source: React Compiler fixtures (shorthand properties)
     name: 'as a shorthand property',
     code: `const value = 'outer'
 export const fn = createServerFn().handler(async () => ({ value }))`,
@@ -347,8 +318,6 @@ export const fn = createServerFn().handler(async () => ({ value }))`,
   },
 )
 
-// Source: @vitejs/plugin-rsc hoist/self-ref-nested-function.js,
-// hoist/direct-recursion-self-binding.js
 test('a handler can call its own server fn', async () => {
   const served = await serveCase(host, {
     'module.tsx': `${head}export const fn = createServerFn().handler(async ({ data }) =>
@@ -357,8 +326,6 @@ test('a handler can call its own server fn', async () => {
   expect(await callServerFnThroughCallers(served, 'module.fn', 2)).toBe('done')
 })
 
-// Source: @vitejs/plugin-rsc hoist/captured-local-assignment.js,
-// wrap-export.test.ts "preserve reference"
 test('a handler and client code can both update an exported let', async () => {
   const served = await serveCase(host, {
     'module.tsx': `${head}export let count = 0
@@ -378,7 +345,6 @@ export const bump = createServerFn().handler(async () => ++count)`,
   ]).toEqual([1, 2])
 })
 
-// Source: Next.js server-actions fixtures server-graph/27
 test('exported helpers the handler uses are callable from the handler', async () => {
   const served = await serveCase(host, {
     'module.tsx': `${head}import { db } from './db.server'

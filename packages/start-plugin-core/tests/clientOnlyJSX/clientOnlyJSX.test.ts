@@ -9,19 +9,12 @@ beforeAll(async () => {
   hosts = await openHosts(() => createHydrateHost())
 }, 60_000)
 
-// On the server, `<ClientOnly>` (of a TanStack router package) renders its
+// On the server, `<ClientOnly>` of a TanStack router package renders its
 // fallback: the server output drops its children and the imports only they
-// use, whatever the imported module is (packages and neutral project
-// modules here), so the server never loads them (SPEC J4.11, G16): in the
-// Start app, the libraries the children use throw when they load.
-// Rendered by the SSR environment of the public Start plugin with React's
-// server renderer and the real `ClientOnly` of `@tanstack/react-router`
-// (which renders its fallback whenever it renders on a server), the server
-// output renders what the uncompiled source renders there (a plain Vite
-// host, `render.ts`). The client keeps the children: it renders them once
-// the page hydrated (integration/clientOnlyJSX.test.ts). Other components
-// named ClientOnly are left alone.
-// Replaces the former snapshot fixtures of this directory.
+// use, so the server never loads them (SPEC J4.11, G16). The server output
+// renders what the uncompiled source renders there; the client keeps the
+// children (integration/clientOnlyJSX.test.ts). Other components named
+// ClientOnly are left alone.
 describe('<ClientOnly> children', () => {
   /**
    * The libraries the fixtures import (plain text components): the source
@@ -71,10 +64,29 @@ describe('<ClientOnly> children', () => {
       }),
     )
   const render = 'h(m.MyComponent)'
+  const rendersAsSource = async ({
+    code,
+    childModules,
+    ssr,
+  }: {
+    code: string
+    childModules?: Array<string>
+    ssr: string
+  }) => {
+    const source = await renderSource(hosts, code, {
+      render,
+      files: libraryFiles(),
+    })
+    const server = await renderServer(hosts, code, {
+      render,
+      files: libraryFiles(childModules),
+    })
+    expect(server.html).toBe(source.html)
+    expect(server.html).toBe(ssr)
+  }
 
   test.each([
     {
-      // Source: snapshot fixture clientOnlyBasic.tsx
       name: 'a fallback',
       code: `import { ClientOnly } from '@tanstack/react-router'
 import { Chart } from 'heavy-chart-library'
@@ -92,7 +104,6 @@ export function MyComponent() {
       ssr: '<div><div>Loading...</div></div>',
     },
     {
-      // Source: snapshot fixture clientOnlyMultiple.tsx
       name: 'two boundaries',
       code: `import { ClientOnly } from '@tanstack/react-router'
 import { VideoPlayer } from 'video-player-lib'
@@ -114,7 +125,6 @@ export function MyComponent() {
       ssr: '<div><span>Loading video...</span><p>Some server content</p><span>Loading audio...</span></div>',
     },
     {
-      // Source: snapshot fixture clientOnlyNested.tsx
       name: 'a nested boundary',
       code: `import { ClientOnly } from '@tanstack/react-router'
 import { OuterWidget } from 'outer-lib'
@@ -138,7 +148,6 @@ export function MyComponent() {
       ssr: '<div><div>Outer loading</div></div>',
     },
     {
-      // Source: snapshot fixture clientOnlyNoFallback.tsx
       name: 'no fallback',
       code: `import { ClientOnly } from '@tanstack/react-router'
 import { HeavyAnimation } from 'animation-library'
@@ -155,8 +164,6 @@ export function MyComponent() {
       ssr: '<div></div>',
     },
     {
-      // Source: the react-start/basic e2e app (its root route: two
-      // destructured locals only the children read)
       name: 'locals of one pattern only its children read',
       code: `import { ClientOnly } from '@tanstack/react-router'
 import { readState } from './state'
@@ -171,11 +178,9 @@ export function MyComponent() {
     </div>
   )
 }`,
-      childModules: [],
       ssr: '<div><div>Loading...</div></div>',
     },
     {
-      // Source: snapshot fixture clientOnlyRenamed.tsx
       name: 'a renamed import',
       code: `import { ClientOnly as CO } from '@tanstack/react-router'
 import { WindowSize } from './WindowSize'
@@ -193,24 +198,11 @@ export function MyComponent() {
     },
   ])(
     'a boundary with $name renders its fallback on the server without loading its children',
-    async ({ code, childModules, ssr }) => {
-      const started = hosts
-      const source = await renderSource(started, code, {
-        render,
-        files: libraryFiles(),
-      })
-      const server = await renderServer(started, code, {
-        render,
-        files: libraryFiles(childModules),
-      })
-      expect(server.html).toBe(source.html)
-      expect(server.html).toBe(ssr)
-    },
+    rendersAsSource,
   )
 
   test.each([
     {
-      // Source: snapshot fixture clientOnlyNotFromTanstack.tsx
       name: 'a ClientOnly of another package',
       code: `import { ClientOnly } from 'some-other-package'
 export function MyComponent() {
@@ -222,12 +214,9 @@ export function MyComponent() {
     </div>
   )
 }`,
-      html: '<div><div>This should remain as-is</div></div>',
+      ssr: '<div><div>This should remain as-is</div></div>',
     },
     {
-      // Source: snapshot fixture clientOnlyWrongImportName.tsx, with
-      // `CatchBoundary` instead of `Link`: the real `Link` needs a router
-      // around it, `CatchBoundary` renders its children anywhere.
       name: 'another router component imported as ClientOnly',
       code: `import { CatchBoundary as ClientOnly } from '@tanstack/react-router'
 export function MyComponent() {
@@ -237,19 +226,7 @@ export function MyComponent() {
     </div>
   )
 }`,
-      html: '<div>Go to About</div>',
+      ssr: '<div>Go to About</div>',
     },
-  ])('the server renders the children of $name', async ({ code, html }) => {
-    const started = hosts
-    const source = await renderSource(started, code, {
-      render,
-      files: libraryFiles(),
-    })
-    const server = await renderServer(started, code, {
-      render,
-      files: libraryFiles(),
-    })
-    expect(server.html).toBe(source.html)
-    expect(server.html).toBe(html)
-  })
+  ])('the server renders the children of $name', rendersAsSource)
 })

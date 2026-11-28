@@ -447,7 +447,7 @@ const supported: Array<Shape> = [
   // A barrel diamond: two stars reaching one binding under two names, or
   // through an import the module exports, are one binding (ECMAScript
   // ResolveExport compares module and binding; a namespace object is its
-  // module's). Source: the Astra core review 1.
+  // module's).
   ...[
     {
       name: 'one local exported under two names',
@@ -489,8 +489,6 @@ export { createServerOnlyFn as pa, createServerOnlyFn as pb } from '@tanstack/re
     },
     code: `import { ${define.split('.')[0]} } from './barrel'\nimport { db } from './db.server'\nexport const f = ${define}(() => db.x())`,
   })),
-  // Source: the Astra core review 7 (a module of 2,500 aliases overflowed
-  // the compiler's stack).
   {
     name: 'createServerOnlyFn through 2,500 aliases in another module',
     files: {
@@ -913,7 +911,7 @@ interface Warned extends Shape {
   at: string
   /** Text of the call's argument the client still holds. */
   ships?: string
-  /** Where the warning says to read a secret instead (diagnostics spike D1: the API the server code is written in). */
+  /** Where the warning says to read a secret instead (the API the server code is written in). */
   inside: string
 }
 
@@ -1007,44 +1005,18 @@ describe('builder shapes the client compiles', () => {
  * the cycle reaches.
  */
 const starCycle = {
-  'm0.ts': `export const v0 = 0\nexport * from './m1'\nexport * from './m2'\n`,
-  'm1.ts': `export const v1 = 1\nexport * from './m2'\nexport * from './m3'\n`,
-  'm2.ts': `export const v2 = 2\nexport * from './m3'\nexport * from './m4'\n`,
-  'm3.ts': `export const v3 = 3\nexport * from './m4'\nexport * from './m5'\n`,
-  'm4.ts': `export const v4 = 4\nexport * from './m5'\nexport * from './m6'\n`,
-  'm5.ts': `export const v5 = 5\nexport * from './m6'\nexport * from './m7'\n`,
-  'm6.ts': `export const v6 = 6\nexport * from './m7'\nexport * from './m8'\n`,
-  'm7.ts': `export const v7 = 7\nexport * from './m8'\nexport * from './m9'\n`,
-  'm8.ts': `export const v8 = 8\nexport * from './m9'\nexport * from './m10'\n`,
-  'm9.ts': `export const v9 = 9\nexport * from './m10'\nexport * from './m11'\n`,
-  'm10.ts': `export const v10 = 10\nexport * from './m11'\nexport * from './m12'\n`,
-  'm11.ts': `export const v11 = 11\nexport * from './m12'\nexport * from './m13'\n`,
-  'm12.ts': `export const v12 = 12\nexport * from './m13'\nexport * from './m14'\n`,
-  'm13.ts': `export const v13 = 13\nexport * from './m14'\nexport * from './m15'\n`,
-  'm14.ts': `export const v14 = 14\nexport * from './m15'\nexport * from './m16'\n`,
-  'm15.ts': `export const v15 = 15\nexport * from './m16'\nexport * from './m17'\n`,
-  'm16.ts': `export const v16 = 16\nexport * from './m17'\nexport * from './m18'\n`,
-  'm17.ts': `export const v17 = 17\nexport * from './m18'\nexport * from './m19'\n`,
-  'm18.ts': `export const v18 = 18\nexport * from './m19'\nexport * from './m20'\n`,
-  'm19.ts': `export const v19 = 19\nexport * from './m20'\nexport * from './m21'\n`,
-  'm20.ts': `export const v20 = 20\nexport * from './m21'\nexport * from './m22'\n`,
-  'm21.ts': `export const v21 = 21\nexport * from './m22'\nexport * from './m23'\n`,
-  'm22.ts': `export const v22 = 22\nexport * from './m23'\nexport * from './m24'\n`,
-  'm23.ts': `export const v23 = 23\nexport * from './m24'\nexport * from './m25'\n`,
-  'm24.ts': `export const v24 = 24\nexport * from './m25'\nexport * from './m26'\n`,
-  'm25.ts': `export const v25 = 25\nexport * from './m26'\nexport * from './m27'\n`,
-  'm26.ts': `export const v26 = 26\nexport * from './m27'\nexport * from './m28'\n`,
-  'm27.ts': `export const v27 = 27\nexport * from './m28'\nexport * from './m29'\n`,
-  'm28.ts': `export const v28 = 28\nexport * from './m29'\nexport * from './m30'\n`,
-  'm29.ts': `export const v29 = 29\nexport * from './m30'\nexport * from './m31'\n`,
-  'm30.ts': `export const v30 = 30\nexport * from './m31'\n`,
+  ...Object.fromEntries(
+    Array.from({ length: 31 }, (_, i) => [
+      `m${i}.ts`,
+      `export const v${i} = ${i}\nexport * from './m${i + 1}'\n${i < 30 ? `export * from './m${i + 2}'\n` : ''}`,
+    ]),
+  ),
   'm31.ts': `export const v31 = 31\nexport * from './m0'\nexport * from './factory'\n`,
   'factory.ts': `export { createServerFn } from '@tanstack/react-start'\n`,
 }
 
-// A lookup through a dense `export *` graph with a cycle took every path
-// through it: exponential in the modules (seconds at 32, half a minute at
-// 36). A lookup visits each module once.
+// A lookup visits each module once: every path through a dense `export *`
+// graph with a cycle is exponential in the modules.
 test('createServerFn through a cyclic `export *` graph of 32 modules compiles in well under a second', async () => {
   const startCase = await host.case(
     caseFiles({
@@ -1066,20 +1038,16 @@ describe('builder shapes the client refuses at the use', () => {
     const file = shape.file ?? 'module.tsx'
     const source = file === 'module.tsx' ? shape.code : shape.files![file]!
     expect(source).toContain(shape.at)
-    expectCompileError(await compileError(startCase, 'client', file), {
-      source,
-      at: shape.at,
-      column: true,
-    })
-    if (shape.everyEnv) {
-      expectCompileError(await compileError(startCase, 'ssr', file), {
+    for (const env of shape.everyEnv
+      ? (['client', 'ssr'] as const)
+      : (['client'] as const)) {
+      expectCompileError(await compileError(startCase, env, file), {
         source,
         at: shape.at,
         column: true,
       })
-      return
     }
-    for (const f of Object.keys(caseFiles(shape))) {
+    for (const f of shape.everyEnv ? [] : Object.keys(caseFiles(shape))) {
       expect(
         await compileError(startCase, 'ssr', f),
         `ssr: ${f}`,
@@ -1113,7 +1081,6 @@ describe('a parameter that reaches server code by being read', () => {
       severity: 'warning',
       file: startCase.file(),
       position: diagnosticPosition(shape.code, shape.at),
-      times: 1,
     })
     expect(found).toHaveLength(1)
     expect(found[0]!.text).toContain(`Read secrets inside ${shape.inside}`)

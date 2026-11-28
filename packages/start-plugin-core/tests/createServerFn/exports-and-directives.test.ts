@@ -19,12 +19,6 @@ import type { StartHost } from '../start-host'
 // reaches the handler by id through Start's server entry, wherever the
 // handler lives on the server (SPEC J4.2, §5.4). Module directives, ids and
 // module formats must survive these rewrites.
-//
-// Moved to integration/start-compiler-build-ids.test.ts (production builds):
-// "build providers have no dev HMR code", the build row of "ids are
-// repeatable for unchanged input ...", "build ids do not ship source names"
-// and the two build rows of "a provider for a module ending in a line
-// comment without a newline".
 
 let host: StartHost
 const openHost = closeAfterAll()
@@ -35,8 +29,6 @@ beforeAll(async () => {
 const head = `import { createServerFn } from '@tanstack/react-start'\n`
 
 describe('export forms', () => {
-  // Source: Next.js server-actions fixtures server-graph/9, /12, /13, /29,
-  // /66, /69, client-graph/4, /15
   test('callers keep every export form, each server fn running its own handler', async () => {
     const served = await serveCase(host, {
       'module.tsx': `${head}const a = createServerFn().handler(async () => 'a')
@@ -68,7 +60,6 @@ export { a as default, b as named, c as as }`,
     }
   })
 
-  // Source: Next.js server-actions fixtures client-graph/1, server-graph/10, /11, /15
   test.each([
     `export default async function () {\n  return fn()\n}`,
     `export default class {\n  call() {\n    return fn()\n  }\n}`,
@@ -97,7 +88,6 @@ export { a as default, b as named, c as as }`,
     },
   )
 
-  // Source: @vitejs/plugin-rsc source-map/wrap-export/local-export-before-declaration.js
   test('an export list before the server fn declaration', async () => {
     const served = await serveCase(host, {
       'module.tsx': `${head}export { fn, fn as alias }
@@ -112,7 +102,6 @@ const fn = createServerFn().handler(async () => 'fn')`,
     expect(await callFromClient(served, 'module.fn')).toBe('fn')
   })
 
-  // Source: @vitejs/plugin-rsc source-map/wrap-export/dependent-declarators.js
   test('a server fn built from a sibling declarator', async () => {
     const served = await serveCase(host, {
       'module.tsx': `${head}import { db } from './db.server'
@@ -123,8 +112,6 @@ export const base = createServerFn(), fn = base.handler(async () => db.x())`,
     expect(await callFromClient(served, 'module.fn')).toBe('x')
   })
 
-  // Source: @vitejs/plugin-rsc wrap-export.test.ts "re-export simple",
-  // "re-export rename", "re-export all simple", "re-export all rename"
   test('re-exports stay in the callers', async () => {
     const served = await serveCase(host, {
       'module.tsx': `${head}export { x } from './dep'
@@ -144,8 +131,6 @@ export const fn = createServerFn().handler(async () => 'fn')`,
   })
 
   // JSON modules only load with their `type: 'json'` attribute.
-  // Source: @vitejs/plugin-rsc source-map/wrap-export/reexport-attributes.js;
-  // Turbopack tree-shaker analyzer/import-with-clause
   test('import attributes are kept on the imports and re-exports each output keeps', async () => {
     const served = await serveCase(host, {
       'module.tsx': `${head}import config from './config.json' with { type: 'json' }
@@ -167,7 +152,6 @@ export const fn = createServerFn().handler(async () => secrets.key)`,
     expect(await callServerFnThroughCallers(served, 'module.fn')).toBe('s3cret')
   })
 
-  // Source: Next.js server-actions fixtures server-graph/60, /62, /68, /72
   test('TypeScript-only exports and an enum next to a server fn', async () => {
     const served = await serveCase(host, {
       'module.tsx': `${head}import type { Stuff } from './stuff'
@@ -192,10 +176,6 @@ export const fn = createServerFn().handler(async (): Promise<Stuff | string> => 
     expect(await callFromClient(served, 'module.fn')).toBe('a')
   })
 
-  // Source: TanStack/router#6480 (an exported type that reads a schema built
-  // from an imported enum kept the enum's server module in the client);
-  // replaces router-utils stripTypeExports "handles the issue #6480
-  // scenario", which never checked the symptom. The real `zod`.
   test('an exported type reading a schema the handler uses keeps its imports out of the client', async () => {
     const served = await serveCase(host, {
       'module.tsx': `${head}import { z } from 'zod'
@@ -214,10 +194,8 @@ export const createPost = createServerFn().handler(async () =>
   })
 
   // The server may repeat the module's top-level code or run the handler in
-  // the module itself; it runs once is the goal pinned in
-  // integration/start-build-server-fn-cases.test.ts ("SSR: a server fn module is
-  // initialised once ...").
-  // Source: Next.js server-actions fixtures client-graph/2
+  // the module itself (that it runs once:
+  // integration/start-build-server-fn-cases.test.ts).
   test('side-effect imports and top-level statements stay in the callers, and the handler runs next to them', async () => {
     const startCase = await host.case({
       'module.tsx': `${head}import './polyfill'
@@ -250,11 +228,7 @@ export const fn = createServerFn().handler(async () => 'fn')`,
 
 describe('directives', () => {
   // A handler with a directive prologue is a working server fn. Where its
-  // directives end up on the server (they have no effect in a module, which
-  // is always strict, and outside RSC) is not observable, so the former
-  // check of the provider's printed function prologues is dropped (SPEC
-  // §5.4, §5.5).
-  // Source: Next.js server-actions fixtures server-graph/8
+  // directives end up on the server is not observable (SPEC §5.4, §5.5).
   test('handler directives stay in the provider', async () => {
     const served = await serveCase(host, {
       'module.tsx': `${head}export const fn = createServerFn().handler(async function () {
@@ -266,8 +240,6 @@ describe('directives', () => {
     expect(await callServerFnThroughCallers(served, 'module.fn')).toBe(1)
   })
 
-  // Source: Next.js server-actions fixtures server-graph/3, /4;
-  // @vitejs/plugin-rsc utils.test.ts "recognizes directive prologues"
   test.each([
     { prologue: `'use client'\n`, directives: ['use client'] },
     { prologue: `// app/send.ts\n'use server'\n`, directives: ['use server'] },
@@ -311,9 +283,6 @@ describe('server function ids', () => {
   // the module (here: adding a server fn above the others) changes the
   // effective input, so ids need not survive the edit. Ids are observed as
   // the public `url` of the server fns the client and server code get.
-  // Source: SolidStart compile.spec.ts "keeps ids of existing functions when a
-  // function is added above them", "keeps production ids stable ..."
-  // (their edit-stability is not required).
   test('dev: ids are repeatable for unchanged input, and each version of a module runs its own handlers by id', async () => {
     const existing = `export const load = createServerFn().handler(async () => 'load')
 export const save = createServerFn().handler(async () => 'save')`
@@ -345,8 +314,6 @@ export const save = createServerFn().handler(async () => 'save')`
     }
   })
 
-  // Source: SolidStart compile.spec.ts "tells apart two functions that share a
-  // name", "keeps client and server ids aligned"
   test('server fns that share a name in different files get distinct ids the provider uses', async () => {
     const code = `${head}export const load = createServerFn().handler(async () => 1)`
     const served = await serveCase(host, {
@@ -363,7 +330,6 @@ export { load as second } from './b/a'
     ]).toEqual([1, 1])
   })
 
-  // Source: Next.js server-actions fixtures server-graph/66, client-graph/15
   test('non-ASCII and symbol-like server fn names', async () => {
     const names = ['ñandú', '𝑓', 'ᾩ', '$', '_', '$fn']
     const served = await serveCase(host, {
@@ -390,8 +356,6 @@ export { load as second } from './b/a'
 
 describe('module formats', () => {
   // The compiler may append code after the module's last statement.
-  // Source: Waku vite-plugin-allow-server.test.ts "transforms with trailing
-  // comment without new lines"
   test('dev: a provider for a module ending in a line comment without a newline: \n// trailing', async () => {
     const served = await serveCase(host, {
       'module.tsx': `${head}export const fn = createServerFn().handler(async () => 'handler')\n// trailing`,
@@ -401,33 +365,25 @@ describe('module formats', () => {
     )
   })
 
-  // .mts sources are TypeScript without JSX.
-  // No `.cts` row: Vite's TypeScript transform skips `.cts` by default
-  // (`vite:oxc` includes `.ts`, `.mts`, `.tsx`, `.jsx`), so a plain Vite app
-  // without Start cannot run a `.cts` module with TypeScript syntax in dev
-  // either (SSR: "Parse failure: Unexpected JSX expression"; the client gets
-  // the TypeScript as is), and its build fails the same way for any query
-  // import of a `.cts` module (`./fn.cts?x`). Not a compiler outcome
-  // (Vite's own default).
-  // Source: @vitejs/plugin-rsc cjs.test.ts (fixtures/cjs)
-  for (const file of ['fn.mts']) {
-    test(`${file} may use angle-bracket type assertions`, async () => {
-      const served = await serveCase(
-        host,
-        {
-          [file]: `${head}import { db } from './db.server'
+  // .mts sources are TypeScript without JSX. No `.cts` case: Vite's
+  // TypeScript transform skips `.cts` by default, a plain Vite app too.
+  test('fn.mts may use angle-bracket type assertions', async () => {
+    const file = 'fn.mts'
+    const served = await serveCase(
+      host,
+      {
+        [file]: `${head}import { db } from './db.server'
 const n = <number>(1 as unknown)
 export const fn = createServerFn().handler(async () => [n, db.x()])`,
-          'db.server.ts': `export const db = { x: () => 'x' }\n`,
-        },
-        { file },
-      )
-      expectNotLoaded(await served.loads(file), ['./db.server'])
-      expect(
-        await callServerFnThroughCallers(served, 'module.fn', undefined, {
-          file,
-        }),
-      ).toEqual([1, 'x'])
-    })
-  }
+        'db.server.ts': `export const db = { x: () => 'x' }\n`,
+      },
+      { file },
+    )
+    expectNotLoaded(await served.loads(file), ['./db.server'])
+    expect(
+      await callServerFnThroughCallers(served, 'module.fn', undefined, {
+        file,
+      }),
+    ).toEqual([1, 'x'])
+  })
 })

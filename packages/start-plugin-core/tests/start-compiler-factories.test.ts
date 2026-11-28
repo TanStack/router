@@ -1,3 +1,11 @@
+// Each environment keeps the implementation of its own environment (and only
+// the imports that implementation reads) and replaces the other one with a
+// stub that throws. The compiler only rewrites calls it can resolve to a
+// Start factory, through any chain of project modules. "Only its imports"
+// is observed as loading: the client never loads a server-only module, the
+// SSR environment never a client-only one. Everything runs through the
+// public Start host (`./start-host`): the client in a real page, the server
+// in the SSR environment and in real requests, on Start's real runtime.
 import { beforeAll, describe, expect, test } from 'vitest'
 import { expectNotLoaded } from '@tanstack/compiler-test-utils/importers'
 import { closeAfterAll } from './file-end'
@@ -24,15 +32,6 @@ import {
 } from './compiler-inputs'
 import type { StartHost } from './start-host'
 import type { PageSettled, StartCase } from './regression-helpers'
-
-// Each environment keeps the implementation of its own environment (and only
-// the imports that implementation reads) and replaces the other one with a
-// stub that throws. The compiler only rewrites calls it can resolve to a
-// Start factory, through any chain of project modules. "Only its imports"
-// is observed as loading: the client never loads a server-only module, the
-// SSR environment never a client-only one. Everything runs through the
-// public Start host (`./start-host`): the client in a real page, the server
-// in the SSR environment and in real requests, on Start's real runtime.
 
 let host: StartHost
 const openHost = closeAfterAll()
@@ -99,10 +98,7 @@ const head = `import { createClientOnlyFn, createIsomorphicFn, createServerOnlyF
 type Wrap = (expression: string) => string
 
 describe('environment-specific functions', () => {
-  // Source: Waku vite-plugin-allow-server.test.ts "keeps only allowServer
-  // dependencies and removes allowServer imports", "supports allowServer
-  // aliasing and export specifiers". Dev and build compile alike: the
-  // production build of the same module is in
+  // The production build of the same module:
   // integration/start-compiler-build-env-fns.test.ts.
   test('dev: each environment keeps the implementation of its environment and only its dependencies', async () => {
     const served = await serve(
@@ -166,8 +162,6 @@ export const measure = () => 'measure:' + typeof width
     expect([settle(ssr.size), ssr.resize()]).toEqual([throwsError, 'server'])
   })
 
-  // Source: Waku vite-plugin-allow-server.test.ts "handles default allowServer
-  // export", "stubs default exports while preserving allowServer dependencies"
   test.each([
     {
       code: `import { db } from './db.server'
@@ -200,8 +194,6 @@ export default createIsomorphicFn().server(() => db.x()).client(() => chart())`,
     expect(settle(ssr.default)).toEqual(server)
   })
 
-  // Source: Waku vite-plugin-allow-server.test.ts "handles default allowServer
-  // export" (middleware variant)
   test('the client strips the server implementation of a default-exported middleware', async () => {
     const served = await serve(
       `import { createMiddleware } from '@tanstack/react-start'
@@ -295,8 +287,6 @@ return links`
     const serverResult = { context: 'db:SERVER_SECRET' }
     const clientResult = { sendContext: 'client' }
 
-    // Source: #8504 start-compiler-factories.test.ts (a regression of the
-    // Yuku migration found by differential fuzzing; main builds these).
     test.each(
       [
         {
@@ -317,7 +307,7 @@ return links`
         },
         {
           // Only parentheses: a validator link wrapped in a TypeScript
-          // wrapper is pinned below.
+          // wrapper is covered below.
           end: '.middleware().validator()',
           wrappers: [wrappers[0]!],
           chain: (wrap: Wrap) =>
@@ -332,8 +322,6 @@ return links`
         },
         {
           // The wrapped part ends in `.client()`; `.server()` follows it.
-          // Source: fuzzing (a crash of the Yuku migration, #8504; main
-          // builds it).
           end: '.middleware().validator().client(), before .server()',
           chain: (wrap: Wrap) =>
             `${wrap(`createMiddleware({ type: 'function' }).middleware([])${validatorLink}${clientLink}`)}${serverLink}`,
@@ -362,9 +350,6 @@ return links`
     )
 
     // The validator only runs on the server.
-    // On main, the validator and its server-only imports ship to the client.
-    // Source: #8504 start-compiler-factories.test.ts "the client strips a
-    // validator link wrapped in $name" (Vite and Rsbuild builds; red on main).
     test.each(
       ['', '.middleware([])'].flatMap((middleware) =>
         wrappers.slice(1).map((wrapper) => ({ ...wrapper, middleware })),
@@ -402,101 +387,68 @@ return links`
         .filter(Boolean)
         .join('\n')
 
-    // Control for the pin below (same harness): the `.server()` link of a
-    // builder stored in a variable is stripped on the client.
-    test('the client strips a .server() link of a builder stored in a variable', async () => {
+    test.each([
+      [
+        'the client strips a .server() link of a builder stored in a variable',
+        clientLink,
+        /SERVER_SECRET/,
+        { client: clientResult },
+        { client: clientResult, server: serverResult },
+      ],
+      [
+        'the client strips a validator link of a builder stored in a variable',
+        validatorLink,
+        /SERVER_SECRET|VALIDATOR_SECRET/,
+        {},
+        { validator: 'data:VALIDATOR_SECRET', server: serverResult },
+      ],
+    ] as const)('%s', async (_, base, secret, clientLinks, ssrLinks) => {
       const { served, client, ssr } = await runLinks(
-        builderVariableModule(clientLink, serverLink),
+        builderVariableModule(base, serverLink),
       )
       await expectClientFree(served, serverModules, file)
-      expect(served.code.client).not.toMatch(/SERVER_SECRET/)
-      expect(client).toEqual({ client: clientResult })
-      expect(ssr).toEqual({ client: clientResult, server: serverResult })
-    })
-
-    // Source: main's start-compiler/compiler.ts:1296-1330 (the chain walk stops at an
-    // identifier), start-compiler/handleCreateMiddleware.ts:21-32; fuzzing.
-    // On main, the validator and its server-only imports ship to the client.
-    test('the client strips a validator link of a builder stored in a variable', async () => {
-      const { served, client, ssr } = await runLinks(
-        builderVariableModule(validatorLink, serverLink),
-      )
-      await expectClientFree(served, serverModules, file)
-      expect(served.code.client).not.toMatch(/SERVER_SECRET|VALIDATOR_SECRET/)
-      expect(client).toEqual({})
-      expect(ssr).toEqual({
-        validator: 'data:VALIDATOR_SECRET',
-        server: serverResult,
-      })
+      expect(served.code.client).not.toMatch(secret)
+      expect(client).toEqual(clientLinks)
+      expect(ssr).toEqual(ssrLinks)
     })
   })
 
-  /**
-   * Serves `code` (which exports `getEnv`) and calls `getEnv` in each
-   * environment, on the Start runtime of that environment.
-   */
-  async function callIsomorphicFn(code: string, name = 'getEnv') {
-    const served = await serve(code)
-    const ssr = await served.ssr()
-    return {
-      client: await settleInPage(served, `module.${name}`),
-      ssr: settle(ssr[name]),
-    }
-  }
-
-  // Source: main's start-compiler/handleCreateIsomorphicFn.ts:17-25,
-  // start-compiler/compiler.ts:1296-1330; fuzzing (Vite and Rsbuild builds
-  // return undefined too).
-  // On main, the server (or client) call silently returns undefined instead of
-  // running its implementation.
   test.each([
-    {
-      name: '.server() link',
-      code: `const base = createIsomorphicFn().server(() => 'server')
+    [
+      'whose .server() link is stored in a variable',
+      `const base = createIsomorphicFn().server(() => 'server')
 export const getEnv = base.client(() => 'client')`,
-    },
-    {
-      name: '.client() link',
-      code: `const base = createIsomorphicFn().client(() => 'client')
+      'getEnv',
+    ],
+    [
+      'whose .client() link is stored in a variable',
+      `const base = createIsomorphicFn().client(() => 'client')
 export const getEnv = base.server(() => 'server')`,
-    },
+      'getEnv',
+    ],
+    ...[
+      `(createIsomorphicFn().server(() => 'server') satisfies any).client(() => 'client')`,
+      `(createIsomorphicFn().server(() => 'server') as any).client(() => 'client')`,
+      `(createIsomorphicFn().client(() => 'client') as any).server(() => 'server')`,
+    ].map((chain) => [
+      `with a wrapped chain link: ${chain}`,
+      `export const fn = ${chain}`,
+      'fn',
+    ]),
   ])(
-    'each output keeps its implementation of an isomorphic fn whose $name is stored in a variable',
-    async ({ code }) => {
-      expect(
-        await callIsomorphicFn(
-          `import { createIsomorphicFn } from '@tanstack/react-start'\n${code}`,
-        ),
-      ).toEqual({ client: 'client', ssr: 'server' })
+    'each output keeps its implementation of an isomorphic fn %s',
+    async (_, code, name) => {
+      const served = await serve(
+        `import { createIsomorphicFn } from '@tanstack/react-start'\n${code}`,
+      )
+      const ssr = await served.ssr()
+      expect({
+        client: await settleInPage(served, `module.${name}`),
+        ssr: settle(ssr[name]),
+      }).toEqual({ client: 'client', ssr: 'server' })
     },
   )
 
-  // On main, the output that needs it gets a no-op isomorphic fn (the server or
-  // the client call returns undefined).
-  // Source: #8504 start-compiler-factories.test.ts (differential fuzzing, Vite
-  // and Rsbuild builds; red on main)
-  test.each([
-    `(createIsomorphicFn().server(() => 'server') satisfies any).client(() => 'client')`,
-    `(createIsomorphicFn().server(() => 'server') as any).client(() => 'client')`,
-    `(createIsomorphicFn().client(() => 'client') as any).server(() => 'server')`,
-  ])(
-    'each output keeps its implementation of an isomorphic fn with a wrapped chain link: %s',
-    async (chain) => {
-      expect(
-        await callIsomorphicFn(
-          `import { createIsomorphicFn } from '@tanstack/react-start'
-export const fn = ${chain}`,
-          'fn',
-        ),
-      ).toEqual({ client: 'client', ssr: 'server' })
-    },
-  )
-
-  // On main, the client bundle ships the server implementation and its imports
-  // and runs it in the browser (the uncompiled factories return the
-  // implementation); a client-only fn runs during SSR.
-  // Source: #8504 start-compiler-factories.test.ts (Vite and Rsbuild builds;
-  // red on main)
   test.each(
     [
       {
@@ -556,10 +508,7 @@ export const fn = ${chain}`,
     },
   )
 
-  // SolidStart rejects these captures because it hoists `"use server"`
-  // functions; env-only functions stay where they are written.
-  // Source: SolidStart directives validate.ts (assertHoistable), compile.spec.ts
-  // "unsupported server functions"
+  // Env-only functions stay where they are written (they are not hoisted).
   test('an env-only function in a class body keeps this, private members, super and arguments', async () => {
     const served = await serve(`${head}class Base {
   name() {
@@ -582,14 +531,14 @@ export class Api extends Base {
   // The function a factory returns calls its implementation with no
   // receiver: one read from an object and called at once stays detached
   // where the compiler keeps it in the call's place, and `eval` stays an
-  // indirect eval. Source: the Astra overall review 3 and start review 6.
-  test('an implementation read from an object and called at once gets no receiver', async () => {
-    const served = await serve(`${head}const obj = {
-  method(this: unknown) {
-    return this === undefined ? 'bare' : this === obj ? 'bound' : 'other'
-  },
-}
-const select = createClientOnlyFn
+  // indirect eval. A factory call passed straight to another factory is
+  // itself rewritten (to its implementation or a stub): the result is
+  // called, tagged, read and extended as written. A class may extend what a
+  // factory selects.
+  test.each<[string, string, unknown, unknown]>([
+    [
+      'an implementation read from an object and called at once gets no receiver',
+      `const select = createClientOnlyFn
 export const onClient = () => [
   createClientOnlyFn(obj.method)(),
   select(obj.method)(),
@@ -601,30 +550,13 @@ export const onClient = () => [
 export const onServer = () => [
   createServerOnlyFn(obj.method)(),
   createIsomorphicFn().server(obj.method).client(obj.method)(),
-]`)
-    expect(await inPage(served, 'return module.onClient()')).toEqual([
-      'bare',
-      'bare',
-      'bare',
-      'bare',
-      'bare',
-      'undefined',
-    ])
-    expect((await served.ssr()).onServer()).toEqual(['bare', 'bare'])
-  })
-
-  // A factory call passed straight to another factory is itself rewritten
-  // (to its implementation or a stub), so the outer call's kept text is
-  // whatever that rewrite leaves: the result is called, tagged, read and
-  // extended as written, as on main. A class may extend what a factory
-  // selects. Source: the Astra round 2 architecture review (B1, B3).
-  test('a factory call passed to another factory and used at once gives its implementation', async () => {
-    const served = await serve(`${head}const obj = {
-  method(this: unknown) {
-    return this === undefined ? 'bare' : this === obj ? 'bound' : 'other'
-  },
-}
-const pick = () => Date.now() > 0
+]`,
+      ['bare', 'bare', 'bare', 'bare', 'bare', 'undefined'],
+      ['bare', 'bare'],
+    ],
+    [
+      'a factory call passed to another factory and used at once gives its implementation',
+      `const pick = () => Date.now() > 0
 export const onClient = () => {
   class Picked extends createClientOnlyFn(pick() ? TypeError : Error) {}
   class Nested extends createClientOnlyFn(createClientOnlyFn(RangeError)) {}
@@ -652,22 +584,21 @@ export const onServer = () => {
     new Picked('bad').name,
     new Nested('bad').name,
   ]
-}`)
-    const expected = [
-      42,
-      'number',
-      42,
-      'bare',
-      'tag',
-      2,
-      'TypeError',
-      'RangeError',
-    ]
-    expect(await inPage(served, 'return module.onClient()')).toEqual(expected)
-    expect((await served.ssr()).onServer()).toEqual(expected)
+}`,
+      [42, 'number', 42, 'bare', 'tag', 2, 'TypeError', 'RangeError'],
+      [42, 'number', 42, 'bare', 'tag', 2, 'TypeError', 'RangeError'],
+    ],
+  ])('%s', async (_, code, client, server) => {
+    const served = await serve(`${head}const obj = {
+  method(this: unknown) {
+    return this === undefined ? 'bare' : this === obj ? 'bound' : 'other'
+  },
+}
+${code}`)
+    expect(await inPage(served, 'return module.onClient()')).toEqual(client)
+    expect((await served.ssr()).onServer()).toEqual(server)
   })
 
-  // Source: snapshot fixture envOnlyFactory (createClientOnlyFn half).
   test.each([
     {
       name: 'a function',
@@ -750,8 +681,6 @@ export const value = createServerFn()
     ]).toEqual(['x', 'x', 'x'])
   })
 
-  // Source: babel-dead-code-elimination "variable" > "within for...in";
-  // #8504 start-compiler-factories.test.ts (top-level block row)
   test('the client drops vars nested in blocks that only the server implementation reads', async () => {
     const served = await serve(
       `${head}import { connect, serverCall } from './db.server'
@@ -773,8 +702,17 @@ export function getValue(flag: boolean) {
     expect(await inPage(served, 'return module.getValue(true)')).toBe('client')
   })
 
-  /** A server fn whose handler declares an env-specific fn of each kind. */
-  const envFnsInHandler = `import { createServerFn, createClientOnlyFn, createIsomorphicFn, createServerOnlyFn } from '@tanstack/react-start'
+  // On the server, a client-only fn called by a handler throws, and the
+  // server does not load the client-only module (browser-only top-level
+  // code would run on the server).
+  test('the server compiles env-specific functions inside a server fn handler', async () => {
+    const loadedKey = '__startHostChartClientLoaded'
+    const global = globalThis as Record<string, unknown>
+    delete global[loadedKey]
+    try {
+      // A server fn whose handler declares an env-specific fn of each kind.
+      const served = await serve(
+        `import { createServerFn, createClientOnlyFn, createIsomorphicFn, createServerOnlyFn } from '@tanstack/react-start'
 import { chart } from './chart.client'
 import { db } from './db.server'
 export const fn = createServerFn().handler(async () => {
@@ -790,30 +728,16 @@ function settle(run: () => unknown) {
     const { name, message } = error as Error
     return { thrown: { name, message } }
   }
-}`
-
-  // On main, on the server, a client-only fn called by a handler runs its
-  // client implementation (the uncompiled factory returns it) instead of
-  // throwing, and the server bundle loads the client-only module (browser-only
-  // top-level code runs on the server; import protection rejects the `.client`
-  // import in the server build).
-  // Source: SolidStart directives plugin.ts transformFunction (directive
-  // functions nested in a server function are compiled too); #8504
-  // start-compiler-factories.test.ts "the provider compiles env-specific
-  // functions inside a server fn handler" (red on main).
-  test('the server compiles env-specific functions inside a server fn handler', async () => {
-    const loadedKey = '__startHostChartClientLoaded'
-    const global = globalThis as Record<string, unknown>
-    delete global[loadedKey]
-    try {
-      const served = await serve(envFnsInHandler, {
-        'db.server.ts': `export const db = { now: () => 'now', read: () => 'read' }\n`,
-        // Records being loaded in the realm that loads it (the server's
-        // is this process).
-        'chart.client.ts': `;(globalThis as any).${loadedKey} = true
+}`,
+        {
+          'db.server.ts': `export const db = { now: () => 'now', read: () => 'read' }\n`,
+          // Records being loaded in the realm that loads it (the server's
+          // is this process).
+          'chart.client.ts': `;(globalThis as any).${loadedKey} = true
 export const chart = () => 'chart'
 `,
-      })
+        },
+      )
       expect(await callFromClient(served, 'module.fn')).toEqual([
         { thrown: expect.anything() },
         'now',
@@ -827,9 +751,6 @@ export const chart = () => 'chart'
     }
   })
 
-  // Source: Waku vite-plugin-allow-server.test.ts "skips files without a use
-  // client directive even if the string exists", "does not require
-  // allowServer to come from waku/client" (inverted)
   test.each<{
     name: string
     code: string
@@ -891,30 +812,23 @@ export const value = createServerOnlyFn(() => 'mine')`,
   // without its implementation is a type error (tsc against the real
   // declarations: TS2554 "Expected 1 arguments, but got 0" for each row).
   // Where the missing implementation would run (the server: SSR; the
-  // client), compiling fails. Nothing is required
-  // of the other environment for such input.
-  // Source: Waku vite-plugin-allow-server.test.ts "throws when allowServer
-  // receives zero arguments"; replaces envOnly.test.ts and
-  // createIsomorphicFn.test.ts "should error if implementation not provided"
-  test.each<{ code: string; api: string; runsOn: 'client' | 'ssr' }>([
+  // client), compiling fails. Nothing is required of the other environment
+  // for such input.
+  test.each<{ code: string; runsOn: 'client' | 'ssr' }>([
     {
       code: `export const none = createServerOnlyFn()`,
-      api: 'createServerOnlyFn',
       runsOn: 'ssr',
     },
     {
       code: `export const none = createIsomorphicFn().server().client(() => 1)`,
-      api: 'createIsomorphicFn',
       runsOn: 'ssr',
     },
     {
       code: `export const none = createClientOnlyFn()`,
-      api: 'createClientOnlyFn',
       runsOn: 'client',
     },
     {
       code: `export const none = createIsomorphicFn().client()`,
-      api: 'createIsomorphicFn',
       runsOn: 'client',
     },
   ])(
@@ -984,11 +898,8 @@ describe('factories resolved through project modules', () => {
     },
   )
 
-  // Source: @vitejs/plugin-rsc expand-export-all/string-export-name. A
-  // string export name is a re-export form, which SPEC J4.5 lists among the
-  // recognised ones (supported, no rejection branch). Valid TypeScript:
-  // arbitrary module namespace names (tsc 7.0.2 accepts both modules
-  // against the real declarations).
+  // A string export name is a re-export form, which SPEC J4.5 lists among
+  // the recognised ones. Valid TypeScript: arbitrary module namespace names.
   test('builders re-exported under string export names are recognised', async () => {
     const served = await serve(
       `import { 'create server fn' as createServerFn, 'server only' as createServerOnlyFn } from './start'
@@ -1009,8 +920,7 @@ export const serverOnly = createServerOnlyFn(() => 'server-only-marker')`,
 
   // A named import spelled `'*'` is that export, not the module's
   // namespace: an ordinary function there builds beside a module exporting
-  // a factory, and a factory there is recognised. Source: the Astra core
-  // review 8.
+  // a factory, and a factory there is recognised.
   test("a named import spelled '*' is the export of that name", async () => {
     const served = await serve(
       `import { '*' as twice } from './ordinary'

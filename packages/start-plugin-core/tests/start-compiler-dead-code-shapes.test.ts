@@ -183,9 +183,8 @@ ${removal.code(shape.root)}${kept}`,
 
 // Function-local declarations only the removed code read go with it too
 // (SPEC J4.12), whatever their statement shape: several declarators of one
-// statement (two neighbours orphaned by one erasure once made the compile
-// fail), declarators without initialisers, a block of the module level. The
-// module keeps working: the client stub throws, the server runs the body.
+// statement, declarators without initialisers. The module keeps working: the
+// client stub throws, the server runs the body.
 describe('function-local declarations only the removed code read', () => {
   test.each<{ name: string; body: string; expected: unknown }>([
     {

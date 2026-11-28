@@ -24,9 +24,6 @@ import { untilInDom } from '../page-values'
 import type { StartHost } from '../start-host'
 import type { Plugin } from 'vite'
 
-// Moved: the custom-id build test (formerly :223) is in
-// integration/start-compiler-build-ids.test.ts.
-
 /**
  * A user plugin serving one virtual module by its exact id, as Vite's
  * documentation writes one (`if (id === resolvedVirtualModuleId)`): it
@@ -74,11 +71,10 @@ describe('createServerFn compiles correctly', () => {
         `import { createServerFn } from '@tanstack/react-start'`,
         `export const fn = createServerFn().handler()`,
       ].join(eol)
-      const startCase = await host.case({ 'module.tsx': source })
-      expectCompileError(await compileError(startCase), {
-        source,
-        at: 'createServerFn()',
-      })
+      expectCompileError(
+        await compileError(await host.case({ 'module.tsx': source })),
+        { source, at: 'createServerFn()' },
+      )
     },
   )
 
@@ -88,11 +84,10 @@ describe('createServerFn compiles correctly', () => {
       ...Array.from({ length: 10 }, (_, i) => `export const v${i} = ${i}`),
       `export const fn = createServerFn().handler()`,
     ].join('\n')
-    const startCase = await host.case({ 'module.tsx': source })
-    expectCompileError(await compileError(startCase), {
-      source,
-      at: 'createServerFn()',
-    })
+    expectCompileError(
+      await compileError(await host.case({ 'module.tsx': source })),
+      { source, at: 'createServerFn()' },
+    )
   })
 
   // Malformed-input diagnostic control (SPEC §8, G5): destructuring a server
@@ -102,11 +97,10 @@ describe('createServerFn compiles correctly', () => {
   test('rejects a destructured server fn', async () => {
     const source = `import { createServerFn } from '@tanstack/react-start'
 export const { fn } = createServerFn().handler(async () => 1)`
-    const startCase = await host.case({ 'module.tsx': source })
-    expectCompileError(await compileError(startCase), {
-      source,
-      at: '{ fn }',
-    })
+    expectCompileError(
+      await compileError(await host.case({ 'module.tsx': source })),
+      { source, at: '{ fn }' },
+    )
   })
 
   test('should not remove handler identifier bindings that are still referenced', async () => {
@@ -131,7 +125,7 @@ export const ref = getUsers`,
 
   // The types allow one argument; with a cast, a second one is code the
   // client must not load either: the stub replaces the argument list, and
-  // the server fn runs its first argument (coverage review B, F1)
+  // the server fn runs its first argument.
   test('a handler called with a second argument leaves the client with it', async () => {
     const served = await serveCase(host, {
       'module.tsx': `import { createServerFn } from '@tanstack/react-start'
@@ -169,12 +163,8 @@ export const fn = (createServerFn() as any).handler(async () => 'first', async (
   })
 })
 
-// On main, `vite dev` cannot serve a server fn whose factory a virtual module
-// of the app (or of a plugin) provides.
-// Fix-agnostic: however the compiler learns the factory's provenance, the
-// module compiles and its server fn works.
-// Source: the former test "keeps query-bearing virtual module identities
-// distinct", rerouted through the public plugin.
+// A server fn whose factory a virtual module of the app (or of a plugin)
+// provides compiles, and its server fn works.
 test('a server fn whose factory a virtual module serves by its exact id compiles in dev', async () => {
   const served = await serveCase(host, {
     'module.tsx': `import { createAppServerFn } from 'virtual:exact-server-fn-factory'
@@ -203,11 +193,7 @@ export const greet = createServerFn().handler()`
   })
 })
 
-// Builders, route files and formatting: replaces the factory and
-// isomorphic-fns snapshot fixtures and the `.handler(` formatting
-// detection unit tests.
 describe('server fns of builders, route files and reformatted code', () => {
-  // Source: snapshot fixture factory.tsx
   test('a server fn builder with middleware is callable as a factory', async () => {
     const served = await serveCase(host, {
       'module.tsx': factoryBuilderModule,
@@ -218,26 +204,20 @@ describe('server fns of builders, route files and reformatted code', () => {
     expect(await inPage(served, 'return module.x')).toBe('fakeFn')
     // Each server fn runs the middleware of its factory chain, called from
     // the client and from server code.
-    const auth = { auth: 'auth' }
-    const admin = { auth: 'auth', admin: 'admin' }
+    const expected = [
+      ['myAuthedFn', { auth: 'auth' }],
+      ['deleteUserFn', { auth: 'auth', admin: 'admin' }],
+    ]
     expect([
       await callFromClient(served, 'module.myAuthedFn'),
       await callFromClient(served, 'module.deleteUserFn'),
-    ]).toEqual([
-      ['myAuthedFn', auth],
-      ['deleteUserFn', admin],
-    ])
+    ]).toEqual(expected)
     expect([
       await callOnServer(served, 'module.myAuthedFn'),
       await callOnServer(served, 'module.deleteUserFn'),
-    ]).toEqual([
-      ['myAuthedFn', auth],
-      ['deleteUserFn', admin],
-    ])
+    ]).toEqual(expected)
   })
 
-  // Source: snapshot fixture isomorphic-fns.tsx (#8504
-  // start-compiler-factories.test.ts "provider compiles env fns")
   test('a route file: the provider runs the server fns, each output runs its isomorphic branch', async () => {
     const code = `import { createFileRoute } from '@tanstack/react-router'
 import { createIsomorphicFn, createServerFn } from '@tanstack/react-start'
@@ -317,9 +297,7 @@ return results`,
   })
 
   // Reformatted code (Vite/Babel may move the dot to its own line) and a
-  // builder from another module (TanStack/router#7280 class).
-  // Replaces compiler.test.ts "handles .handler with whitespace variations"
-  // and "handles whitespace between . and handler".
+  // builder from another module (TanStack/router#7280).
   describe.each<{
     where: string
     files: Record<string, string>
@@ -340,27 +318,24 @@ export const base = createServerFn()`,
       head: `import { base } from './builder'`,
     },
   ])('with the builder of $where', ({ files, head }) => {
-    const calls = [
+    test.each([
       { name: 'spaces before the call', call: '.handler  (' },
       { name: 'a newline before the call', call: '.handler\n(' },
       { name: 'a newline after the dot', call: '.\n  handler(' },
       { name: 'a tab before the call', call: '.handler\t(' },
       { name: 'a comment after the dot', call: './* c */handler(' },
-    ]
-    for (const { name, call } of calls) {
-      test(`a handler called with ${name} is extracted`, async () => {
-        const served = await serveCase(host, {
-          'module.tsx': `${head}
+    ])('a handler called with $name is extracted', async ({ call }) => {
+      const served = await serveCase(host, {
+        'module.tsx': `${head}
 import { db } from './db.server'
 export const fn = base${call}async () => db.x())`,
-          'db.server.ts': `export const db = { x: () => 'x' }\n`,
-          ...files,
-        })
-        expectNotLoaded(await served.loads(), ['./db.server'])
-        expect(await serverFnUrls(served)).toHaveLength(1)
-        expect(await callServerFnThroughCallers(served, 'module.fn')).toBe('x')
+        'db.server.ts': `export const db = { x: () => 'x' }\n`,
+        ...files,
       })
-    }
+      expectNotLoaded(await served.loads(), ['./db.server'])
+      expect(await serverFnUrls(served)).toHaveLength(1)
+      expect(await callServerFnThroughCallers(served, 'module.fn')).toBe('x')
+    })
   })
 })
 
@@ -370,13 +345,9 @@ describe('server fns outside the app root', () => {
   // `/@fs/`): the client calls it by id through Start's server entry,
   // server code calls it directly, and the client loads none of the
   // server-only modules its handler reads.
-  // Source: main's tests/vite/start-compiler-utils.test.ts "preserves
-  // POSIX absolute /@fs paths outside the app root" (the dev
-  // server fn id encoding, an internal helper), rerouted to its outcome.
   test('dev: a server fn in a module outside the app root runs by id', async () => {
-    const started = host
     const shared = await mkdtemp(
-      path.join(path.dirname(started.root), '.start-shared-'),
+      path.join(path.dirname(host.root), '.start-shared-'),
     )
     try {
       // The shared package resolves Start from its own node_modules, as a
@@ -395,13 +366,10 @@ export const sharedFn = createServerFn().handler(async () => db.x())
       )
       // Every case directory is `src/cases/c<n>`, one level deep
       const specifier = path
-        .relative(
-          path.join(started.root, 'src/cases/c'),
-          path.join(shared, 'fn'),
-        )
+        .relative(path.join(host.root, 'src/cases/c'), path.join(shared, 'fn'))
         .split(path.sep)
         .join('/')
-      const served = await serveCase(started, {
+      const served = await serveCase(host, {
         'module.tsx': `export { sharedFn as fn } from '${specifier}'\n`,
       })
       expect(await serverFnUrls(served)).toHaveLength(1)
@@ -464,7 +432,7 @@ export const authedPost = base.middleware([])`,
   // side. Each cuts the cycle on its own path; one waiting on the other's
   // unfinished lookup would never settle (the test times out).
   test('two imports entering one import cycle at once: compiling settles and both handlers leave the client', async () => {
-    const files = {
+    const served = await serveCase(host, {
       'module.tsx': `import { authedA, f } from './a'
 import { authedB, g } from './b'
 import { db } from './db.server'
@@ -485,8 +453,7 @@ export function g(): unknown {
 }`,
       'base.ts': baseFile,
       'db.server.ts': dbFile,
-    }
-    const served = await serveCase(host, files)
+    })
     expectNotLoaded(await served.loads(), ['./db.server'])
     expect(await serverFnUrls(served)).toHaveLength(2)
     expect(await callServerFnThroughCallers(served, 'module.fnB')).toBe(

@@ -1,13 +1,7 @@
 /**
  * Places a `createServerFn` can be written other than a top-level `const`
- * declarator, shared by the placement tests of start-compiler-cases.test.ts
- * and the wrapped server fn of declaration-sites.test.ts. Each handler reads the server-only
- * module (`serverOnlyModule`, `db.inner()`; where a test checks that the
- * client holds no handler code, the handler also holds the marker
- * `MARK_INNER_HANDLER`, a fallback it never returns); `read` is where the server fn
- * the placement creates is, as a JavaScript expression with the module
- * namespace as `module` (read in a page and on the server, e.g. by
- * `expectNoClientHandler` and `callServerFnThroughCallers`).
+ * declarator. Each handler reads the server-only module (`db.inner()`; some
+ * also hold the marker `MARK_INNER_HANDLER`, a fallback they never return).
  */
 export interface Placement {
   name: string
@@ -123,9 +117,6 @@ fn = createServerFn().handler(async () => db.inner())`,
     read: 'module.fn',
   },
   {
-    // Source: SolidStart compile.spec.ts "keeps client and server ids
-    // aligned around nested server functions"; #8504
-    // declaration-sites.test.ts
     name: 'the handler of another server fn',
     code: `export const outer = createServerFn().handler(async () => {
   const inner = createServerFn().handler(async () => db.inner() ?? 'MARK_INNER_HANDLER')
@@ -136,7 +127,6 @@ fn = createServerFn().handler(async () => db.inner())`,
     declarator: true,
   },
   {
-    // Source: #8504 declaration-sites.test.ts
     name: 'a call argument',
     code: `export const registered: Array<unknown> = []
 function register(fn: unknown) {
@@ -146,8 +136,6 @@ register(createServerFn().handler(async () => db.inner()))`,
     read: 'module.registered[0]',
   },
   {
-    // Source: Next.js server-actions fixtures server-graph/18, /19; #8504
-    // declaration-sites.test.ts
     name: 'a JSX attribute',
     code: `export function Page() {
   return <form action={createServerFn().handler(async () => db.inner()) as any} />
@@ -156,21 +144,16 @@ register(createServerFn().handler(async () => db.inner()))`,
     read: 'module.Page().props.action',
   },
   {
-    // Source: #8504 declaration-sites.test.ts
     name: 'a conditional initializer',
     code: `export const fn = Math.random() < 2 ? createServerFn().handler(async () => db.inner()) : null`,
     read: 'module.fn',
   },
   {
-    // Source: Next.js server-actions fixtures server-graph/56; #8504
-    // declaration-sites.test.ts
     name: 'an object destructuring declarator',
     code: `export const { fn } = { fn: createServerFn().handler(async () => db.inner()) }`,
     read: 'module.fn',
   },
   {
-    // Source: Next.js server-actions fixtures server-graph/20; #8504
-    // declaration-sites.test.ts
     name: 'an array destructuring declarator',
     code: `export const [fn] = [createServerFn().handler(async () => db.inner())]`,
     read: 'module.fn',

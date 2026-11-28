@@ -1,3 +1,7 @@
+// The compiler removes code that only served a transformed call. Everything
+// else is user code that must survive, even when nothing seems to read it.
+// Observed through the public Start host (`./start-host`): the client in a
+// real page, the server in the SSR environment and in real requests.
 import { pathToFileURL } from 'node:url'
 import { beforeAll, describe, expect, test } from 'vitest'
 import {
@@ -29,11 +33,6 @@ const hostTsconfig = {
     verbatimModuleSyntax: true,
   },
 }
-
-// The compiler removes code that only served a transformed call. Everything
-// else is user code that must survive, even when nothing seems to read it.
-// Observed through the public Start host (`./start-host`): the client in a
-// real page, the server in the SSR environment and in real requests.
 
 let host: StartHost
 const openHost = closeAfterAll()
@@ -106,8 +105,8 @@ async function recordClientSideEffects(startCase: StartCase, run = '') {
 }
 
 /** A case of `code` with the recording modules. */
-async function effectCase(started: StartHost, code: string) {
-  return started.case({ 'module.tsx': code, ...effectFiles })
+async function effectCase(code: string) {
+  return host.case({ 'module.tsx': code, ...effectFiles })
 }
 
 // A declaration that only references itself, or a sibling that references
@@ -140,10 +139,6 @@ export const fn = createServerFn().handler(async () => 1)`,
     calls: ['createPersister'],
   },
   {
-    // Source: #8504 start-compiler-preserves-user-code.test.ts (inputs
-    // adapted from @babel/plugin-proposal-decorators
-    // 2023-11-misc/destructuring-transform-integration and TypeScript's
-    // conformance test classes/propertyMemberDeclarations/autoAccessor10.ts)
     name: 'declarations only an unused local inside them reads',
     code: `import { createServerFn } from '@tanstack/react-start'
 import { register } from './registry'
@@ -167,8 +162,7 @@ export const fn = createServerFn().handler(async () => 1)`,
     calls: ['register:plugin', 'register:widget'],
   },
   {
-    // Source: #8504 start-compiler-preserves-user-code.test.ts (the
-    // destructuring runs the getter)
+    // (the destructuring runs the getter)
     name: 'a destructuring only an unused local inside it reads',
     code: `import { createServerFn } from '@tanstack/react-start'
 import { register } from './registry'
@@ -187,8 +181,7 @@ export const fn = createServerFn().handler(async () => 1)`,
     calls: ['register:getter'],
   },
   {
-    // Source: #8504 start-compiler-preserves-user-code.test.ts (the
-    // statement runs on every call of Page)
+    // (the statement runs on every call of Page)
     name: 'a statement in a function body that only an uncalled nested function reads',
     code: `import { createServerFn } from '@tanstack/react-start'
 import { register } from './registry'
@@ -216,55 +209,38 @@ export const fn = createServerFn().handler(async () => label)`,
     calls: ['side', 'side-too'],
   },
 ])('keeps $name', async ({ code, run, calls }) => {
-  const startCase = await effectCase(host, code)
+  const startCase = await effectCase(code)
   // The client serves a module that imports and runs
   await startCase.served()
   expect(await recordClientSideEffects(startCase, run)).toEqual(calls)
 })
 
-// Effectful declarations only a server fn's handler reads: the server
-// evaluates them once, in source order, wherever the handler lives there;
-// the client, where the handler is erased, runs none of them.
-test('effectful declarations only a handler reads run once on the server, in source order', async () => {
-  const startCase = await effectCase(
-    host,
+// Effectful declarations a server fn's handler reads: the server evaluates
+// them once, in source order, when the module loads (an augmentation is a
+// statement, kept with what it names); the client, where the handler is
+// erased, runs only those the module still reads.
+const augmented = [
+  'register:kept',
+  'register:tools',
+  'register:first',
+  'register:middle',
+  'register:second',
+]
+test.each([
+  [
+    'effectful declarations only a handler reads run once on the server, in source order',
     `import { createServerFn } from '@tanstack/react-start'
 import { register } from './registry'
 const first = register('first')
 const second = register('second')
 const third = register('third')
 export const fn = createServerFn().handler(async () => [first, second, third])`,
-  )
-  // before a call loads the module in the page
-  expect(await recordClientSideEffects(startCase)).toEqual([])
-  const global = globalThis as Record<string, unknown>
-  global[effectsKey] = []
-  try {
-    expect(await callFromClient(startCase, 'module.fn')).toEqual([
-      'registered',
-      'registered',
-      'registered',
-    ])
-    await callFromClient(startCase, 'module.fn')
-    expect(global[effectsKey]).toEqual([
-      'register:first',
-      'register:second',
-      'register:third',
-    ])
-  } finally {
-    delete global[effectsKey]
-  }
-})
-
-// The same with a declaration the module keeps calling the same import, and
-// an effect between two augmentations of an object only the handler reads:
-// the server runs every one once, in source order, when the module loads:
-// the writes are statements, which stay with what they name (R154), and the
-// handler module imports the object. The client, which keeps the augmented
-// object, runs them in source order too.
-test('effectful declarations and augmentations a handler reads run once each, the object with its writes in order', async () => {
-  const startCase = await effectCase(
-    host,
+    [],
+    ['register:first', 'register:second', 'register:third'],
+    3,
+  ],
+  [
+    'effectful declarations and augmentations a handler reads run once each, the object with its writes in order',
     `import { createServerFn } from '@tanstack/react-start'
 import { register } from './registry'
 export const kept = register('kept')
@@ -278,25 +254,20 @@ export const fn = createServerFn().handler(async () => [
   (tools as any).first,
   (tools as any).second,
 ])`,
-  )
-  const calls = [
-    'register:kept',
-    'register:tools',
-    'register:first',
-    'register:middle',
-    'register:second',
-  ]
-  expect(await recordClientSideEffects(startCase)).toEqual(calls)
-  const serverCalls = calls
+    augmented,
+    augmented,
+    4,
+  ],
+])('%s', async (_, code, clientCalls, serverCalls, returns) => {
+  const startCase = await effectCase(code)
+  // before a call loads the module in the page
+  expect(await recordClientSideEffects(startCase)).toEqual(clientCalls)
   const global = globalThis as Record<string, unknown>
   global[effectsKey] = []
   try {
-    expect(await callFromClient(startCase, 'module.fn')).toEqual([
-      'registered',
-      'registered',
-      'registered',
-      'registered',
-    ])
+    expect(await callFromClient(startCase, 'module.fn')).toEqual(
+      Array(returns).fill('registered'),
+    )
     await callFromClient(startCase, 'module.fn')
     expect(global[effectsKey]).toEqual(serverCalls)
   } finally {
@@ -309,8 +280,7 @@ export const fn = createServerFn().handler(async () => [
 // binding it writes: whether writing that binding changes anything else
 // (another module's object, the document, a setter, a user method named
 // like a built-in one, a call in the written value) has no syntactic
-// answer. Source: review-erasure-deletion-bounded.md rows 15 to 23, each
-// a statement main keeps and runs, and the client used to delete.
+// answer.
 describe('keeps a top-level statement on a binding only an erased handler reads', () => {
   /** A module recording its calls in `globalThis.caseCalls`. */
   const calls = `const record = (name: string) => {
@@ -508,7 +478,6 @@ export const fn = createServerFn().handler(async () => [a, b])`,
   })
 
   // The same on the server, where a createClientOnlyFn's body is erased
-  // (row 35)
   test('server: a push into a global array only a client-only function reads', async () => {
     const startCase = await host.case({
       'queue.ts': `;(globalThis as any).caseQueue = []`,
@@ -532,22 +501,19 @@ export const read = createClientOnlyFn(() => queue)`,
 // appears in a type is still live JavaScript: its initializer runs once at
 // import time.
 describe('keeps a declaration only referenced from types', () => {
-  const typeQuery = {
-    name: 'a typeof type query',
-    call: 'registerAnalytics:analytics-marker',
-    code: `import { createServerFn } from '@tanstack/react-start'
+  const typeQuery = `import { createServerFn } from '@tanstack/react-start'
 import { registerAnalytics } from './analytics'
 const analytics = registerAnalytics('analytics-marker')
 type Analytics = typeof analytics
 export function describeClient(client?: Analytics) {
   return client ? 'custom' : 'default'
 }
-export const getPosts = createServerFn().handler(async () => [])`,
-  }
-  const globalAugmentation = {
-    name: 'a global augmentation',
-    call: 'createStore:store-marker',
-    code: `import { createIsomorphicFn } from '@tanstack/react-start'
+export const getPosts = createServerFn().handler(async () => [])`
+
+  test.each([
+    {
+      name: 'a global augmentation',
+      code: `import { createIsomorphicFn } from '@tanstack/react-start'
 import { createStore } from './store'
 const store = createStore('store-marker')
 declare global {
@@ -558,29 +524,26 @@ declare global {
 export const getKind = createIsomorphicFn()
   .server(() => 'server')
   .client(() => 'client')`,
-  }
-
-  // (an ambient declaration nobody names is read when it is named: T7)
-  test('client: a global augmentation', async () => {
-    const startCase = await effectCase(host, globalAugmentation.code)
-    expect(await recordClientSideEffects(startCase)).toEqual([
-      globalAugmentation.call,
-    ])
-  })
-
-  // a type never keeps a value (user decision, 2026-11-25): an annotation of
-  // code that runs names what it names, here through a local alias; the
-  // declaration leaves with its evaluation, client and server (it stayed)
-  test(`client: ${typeQuery.name} names what it names`, async () => {
-    const startCase = await effectCase(host, typeQuery.code)
-    expect(await recordClientSideEffects(startCase)).toEqual([])
+      calls: ['createStore:store-marker'],
+    },
+    // A type never keeps a value: an annotation of code that runs names what
+    // it names, here through a local alias; the declaration leaves with its
+    // evaluation, client and server.
+    {
+      name: 'a typeof type query names what it names',
+      code: typeQuery,
+      calls: [],
+    },
+  ])('client: $name', async ({ code, calls }) => {
+    const startCase = await effectCase(code)
+    expect(await recordClientSideEffects(startCase)).toEqual(calls)
   })
 
   // Handling a server fn call runs the module's initializer, once: what the
   // server records while it handles a client's call (the module is first
   // evaluated by that request).
-  test(`server: ${typeQuery.name} names what it names`, async () => {
-    const startCase = await effectCase(host, typeQuery.code)
+  test('server: a typeof type query names what it names', async () => {
+    const startCase = await effectCase(typeQuery)
     const global = globalThis as Record<string, unknown>
     global[effectsKey] = []
     try {
@@ -592,9 +555,10 @@ export const getKind = createIsomorphicFn()
   })
 })
 
-test('accepts type-only namespace imports and exports, and a type and a value exported under the same name', async () => {
-  const served = await serveCase(host, {
-    'module.tsx': `import { createServerFn } from '@tanstack/react-start'
+test.each<[string, string, string, unknown]>([
+  [
+    'accepts type-only namespace imports and exports, and a type and a value exported under the same name',
+    `import { createServerFn } from '@tanstack/react-start'
 import type * as Start from '@tanstack/react-start'
 export type * as start from '@tanstack/react-start'
 export type User = { name: string; register?: Start.Register }
@@ -603,10 +567,113 @@ function User(name: string): User {
 }
 export { User }
 export const getUser = createServerFn().handler(async () => User('Ada'))`,
-  })
-  expect(await inPage(served, `return module.User('Ada')`)).toEqual({
-    name: 'Ada',
-  })
+    `return module.User('Ada')`,
+    { name: 'Ada' },
+  ],
+  [
+    // `import red = Labels.red` compiles to `var red = Labels.red`.
+    'keeps a namespace only read through a TypeScript import alias',
+    `import { createServerFn } from '@tanstack/react-start'
+namespace Labels {
+  export const red = 'red'
+}
+import red = Labels.red
+export const label = red
+export const fn = createServerFn().handler(async () => red)`,
+    'return module.label',
+    'red',
+  ],
+  [
+    'keeps the parentheses of asserted update operands',
+    `import { createServerFn } from '@tanstack/react-start'
+export const fn = createServerFn().handler(async () => 1)
+let count = 0
+export function bump() {
+  ;(count as number)++
+  ;(count satisfies number)++
+  count!++
+  ;(count as any) += 1
+  return count
+}`,
+    'return module.bump()',
+    4,
+  ],
+  [
+    'keeps the parentheses of an asserted conditional test',
+    `import { createServerFn } from '@tanstack/react-start'
+export const fn = createServerFn().handler(async () => 1)
+export function pick(flag: unknown, x: number, y: number) {
+  return ((flag) as any) ? -x : y
+}`,
+    'return module.pick(true, 1, 2)',
+    -1,
+  ],
+  [
+    // A string statement after a declaration is no directive (SPEC J4.17,
+    // G12): the client erases the declaration only the server-only function
+    // reads (as a directive, `'use strict'` is a syntax error in a function
+    // with a rest parameter).
+    'client: a string statement after an erased declaration stays an expression',
+    `import { createServerOnlyFn } from '@tanstack/react-start'
+export function choose(...args: Array<string>) {
+  const label = args.join('-')
+  'use strict'
+  return createServerOnlyFn(() => label)
+}`,
+    'return typeof module.choose',
+    'function',
+  ],
+  [
+    // A kept client-only fn nested in another, under TypeScript wrappers:
+    // the call's value, not a reference to the member it read (`(obj.m as
+    // any)()` calls with `this`, `delete (obj.m as any)` deletes the
+    // property, a direct `eval` sees local bindings, `typeof` of an
+    // undeclared name does not throw).
+    'client: a member kept through nested client-only fns is a value where it is called, deleted, evaluated or under typeof',
+    `import { createClientOnlyFn } from '@tanstack/react-start'
+const obj = {
+  m(this: unknown) {
+    return this === obj
+  },
+}
+export function called() {
+  return createClientOnlyFn(createClientOnlyFn(obj.m as any) as any)()
+}
+export function deleted() {
+  delete createClientOnlyFn(createClientOnlyFn(obj.m as any) as any)
+  return 'm' in obj
+}
+export function evaluated() {
+  const local = 'local'
+  return createClientOnlyFn(createClientOnlyFn(eval as any) as any)(
+    'typeof local',
+  )
+}
+export function typed() {
+  try {
+    return typeof createClientOnlyFn(createClientOnlyFn(undeclaredName as any) as any)
+  } catch (error) {
+    return (error as Error).name
+  }
+}`,
+    'return [module.called(), module.deleted(), module.evaluated(), module.typed()]',
+    [false, true, 'undefined', 'ReferenceError'],
+  ],
+  [
+    // The same after a removed import, with the server fn's RPC import the
+    // compiler writes before it: it is no directive prologue.
+    'client: a string statement after a removed import and a generated import stays an expression',
+    `import { createServerOnlyFn } from '@tanstack/react-start'
+'str'
+import { createServerFn } from '@tanstack/react-start'
+const secret = createServerOnlyFn(() => 1)
+export const sf = createServerFn().handler(async () => secret())`,
+    'return typeof module.sf',
+    'function',
+  ],
+])('%s', async (_, code, read, expected) => {
+  const served = await serveCase(host, { 'module.tsx': code })
+  expect(await inPage(served, read)).toEqual(expected)
 })
 
 // TypeScript allows a type-only import and a value of the same name. The
@@ -669,20 +736,6 @@ return { type: element.type, children: element.props.children }`,
   })
 })
 
-test('keeps a namespace only read through a TypeScript import alias', async () => {
-  // `import red = Labels.red` compiles to `var red = Labels.red`.
-  const served = await serveCase(host, {
-    'module.tsx': `import { createServerFn } from '@tanstack/react-start'
-namespace Labels {
-  export const red = 'red'
-}
-import red = Labels.red
-export const label = red
-export const fn = createServerFn().handler(async () => red)`,
-  })
-  expect(await inPage(served, 'return module.label')).toBe('red')
-})
-
 // A JSON import written with the deprecated `assert` keyword (Node 22+ and
 // the bundlers only read `with`) keeps working in every output (SPEC J2.17:
 // `assert` stays supported; dropping it once nobody writes it is fine).
@@ -737,7 +790,7 @@ export const fn = createServerFn().handler(async () => new Repository().read())`
 // TypeScript's decorator metadata (`emitDecoratorMetadata`: DI containers,
 // ORMs, validation DTOs) reads the class a decorated member names in its type
 // when the class is defined: the import stays a value the class reads,
-// wherever the class runs (`main` keeps it; astra-r3 fact-check B3).
+// wherever the class runs.
 test.each([
   { name: 'only the handler reads the class', exported: '' },
   { name: 'the module exports the class too', exported: 'export { Entity }' },
@@ -773,115 +826,6 @@ export const fn = createServerFn().handler(async () => (Entity as any).recorded)
   },
 )
 
-// On main, the module fails to parse, so the build fails.
-// Source: typescript-eslint type-assertion/increment/as-increment.js,
-// type-assertion/increment/non-null-increment.js, type-assertion/satisfies.js;
-// #8504 start-compiler-preserves-user-code.test.ts (red on main)
-test('keeps the parentheses of asserted update operands', async () => {
-  const served = await serveCase(host, {
-    'module.tsx': `import { createServerFn } from '@tanstack/react-start'
-export const fn = createServerFn().handler(async () => 1)
-let count = 0
-export function bump() {
-  ;(count as number)++
-  ;(count satisfies number)++
-  count!++
-  ;(count as any) += 1
-  return count
-}`,
-  })
-  expect(await inPage(served, 'return module.bump()')).toBe(4)
-})
-
-// On main, the module fails to parse, so the build fails.
-// Source: fuzzing.
-test('keeps the parentheses of an asserted conditional test', async () => {
-  const served = await serveCase(host, {
-    'module.tsx': `import { createServerFn } from '@tanstack/react-start'
-export const fn = createServerFn().handler(async () => 1)
-export function pick(flag: unknown, x: number, y: number) {
-  return ((flag) as any) ? -x : y
-}`,
-  })
-  expect(await inPage(served, 'return module.pick(true, 1, 2)')).toBe(-1)
-})
-
-// A string statement after a declaration is no directive (SPEC J4.17, G12):
-// the client erases the declaration only the server-only function reads,
-// and the string stays an expression (as a directive, `'use strict'` is a
-// syntax error in a function with a rest parameter).
-// Source: whole-PR review C5-02 (Astra C5 #1)
-test('client: a string statement after an erased declaration stays an expression', async () => {
-  const served = await serveCase(host, {
-    'module.tsx': `import { createServerOnlyFn } from '@tanstack/react-start'
-export function choose(...args: Array<string>) {
-  const label = args.join('-')
-  'use strict'
-  return createServerOnlyFn(() => label)
-}`,
-  })
-  expect(await inPage(served, 'return typeof module.choose')).toBe('function')
-})
-
-// A kept client-only fn nested in another, under TypeScript wrappers: the
-// call's value, not a reference to the member it read (`(obj.m as any)()`
-// calls with `this`, `delete (obj.m as any)` deletes the property, a direct
-// `eval` sees local bindings, `typeof` of an undeclared name does not
-// throw). Source: emit prototype review (Gemini 1)
-test('client: a member kept through nested client-only fns is a value where it is called, deleted, evaluated or under typeof', async () => {
-  const served = await serveCase(host, {
-    'module.tsx': `import { createClientOnlyFn } from '@tanstack/react-start'
-const obj = {
-  m(this: unknown) {
-    return this === obj
-  },
-}
-export function called() {
-  return createClientOnlyFn(createClientOnlyFn(obj.m as any) as any)()
-}
-export function deleted() {
-  delete createClientOnlyFn(createClientOnlyFn(obj.m as any) as any)
-  return 'm' in obj
-}
-export function evaluated() {
-  const local = 'local'
-  return createClientOnlyFn(createClientOnlyFn(eval as any) as any)(
-    'typeof local',
-  )
-}
-export function typed() {
-  try {
-    return typeof createClientOnlyFn(createClientOnlyFn(undeclaredName as any) as any)
-  } catch (error) {
-    return (error as Error).name
-  }
-}`,
-  })
-  expect(
-    await inPage(
-      served,
-      'return [module.called(), module.deleted(), module.evaluated(), module.typed()]',
-    ),
-  ).toEqual([false, true, 'undefined', 'ReferenceError'])
-})
-
-// The same string statement after a removed import, with the server fn's
-// RPC import the compiler writes before it: a specifier literal ends that
-// glue, and it is no directive prologue (under the self-checks our test runs
-// enable, `TSR_COMPILER_VERIFY=1`, the compile must not fail on it).
-// Source: emit review re-check (Fable R2, Gemini 2)
-test('client: a string statement after a removed import and a generated import stays an expression', async () => {
-  const served = await serveCase(host, {
-    'module.tsx': `import { createServerOnlyFn } from '@tanstack/react-start'
-'str'
-import { createServerFn } from '@tanstack/react-start'
-const secret = createServerOnlyFn(() => 1)
-export const sf = createServerFn().handler(async () => secret())`,
-  })
-  expect(await inPage(served, 'return typeof module.sf')).toBe('function')
-})
-
-// Parenthesized JSX keeps working.
 test('client: keeps parenthesized JSX working', async () => {
   const served = await serveCase(host, {
     'module.tsx': `import { createServerFn } from '@tanstack/react-start'
@@ -917,58 +861,44 @@ export function html() {
 
 // Source maps point to the user's code (SPEC R6): the map each environment
 // serves with the module (Vite's composed map of every plugin's transform).
-// Source: #8504 start-compiler-preserves-user-code.test.ts
-// A lone CR ending a kept statement, then a removed import and its LF:
+// After a lone CR ending a kept statement, then a removed import and its LF,
 // the output's CR and LF are one line terminator, and the map counts the
-// lines the output has. Source: emit prototype review (Astra 3)
+// lines the output has.
 test.each([
-  ['a lone CR', '\r'],
-  ['an LF (control)', '\n'],
-])(
-  'client: maps code after a removed import that followed %s to its source line',
-  async (_, end) => {
-    const code = `export const a = 1${end}import { createClientOnlyFn } from '@tanstack/react-start'\n\nexport const marker = createClientOnlyFn(() => 23)\n`
-    const started = host
-    const startCase = await started.case({ 'module.tsx': code })
-    const result =
-      await started.host.dev.vite.environments.client.transformRequest(
-        startCase.url(),
-      )
-    expect(result, 'the served module').toBeTruthy()
-    const [generated] = tokenOffsets(result!.code, { identifier: 'marker' })
-    expect(generated, 'the declaration in the output').toBeDefined()
-    const [original] = tokenOffsets(code, { identifier: 'marker' })
-    expectMapsTo(result!.map as never, positionAt(result!.code, generated!), {
-      file: startCase.file(),
-      root: started.root,
-      mapUrl: pathToFileURL(startCase.file()).href,
-      ...positionAt(code, original!),
-    })
-  },
-)
-
-test.each(['client', 'ssr'] as const)(
-  '%s: maps the string value of a JSX attribute to its own source column',
-  async (environment) => {
-    const code = `import { createServerFn } from '@tanstack/react-start'
+  ...[
+    ['a lone CR', '\r'],
+    ['an LF (control)', '\n'],
+  ].map(([name, end]) => [
+    `client: maps code after a removed import that followed ${name} to its source line`,
+    'client',
+    `export const a = 1${end}import { createClientOnlyFn } from '@tanstack/react-start'\n\nexport const marker = createClientOnlyFn(() => 23)\n`,
+    { identifier: 'marker' },
+  ]),
+  ...['client', 'ssr'].map((environment) => [
+    `${environment}: maps the string value of a JSX attribute to its own source column`,
+    environment,
+    `import { createServerFn } from '@tanstack/react-start'
 export const fn = createServerFn().handler(async () => 1)
 export const Box = () => <div className="box" />
-`
-    const started = host
-    const startCase = await started.case({ 'module.tsx': code })
-    const result = await started.host.dev.vite.environments[
-      environment
-    ].transformRequest(startCase.url())
-    expect(result, 'the served module').toBeTruthy()
-    const [generated] = tokenOffsets(result!.code, { string: 'box' })
-    expect(generated, 'the attribute value in the output').toBeDefined()
-    const [original] = tokenOffsets(code, { string: 'box' })
-    expectMapsTo(result!.map as never, positionAt(result!.code, generated!), {
-      file: startCase.file(),
-      root: started.root,
-      // Vite's map names its sources relative to the served module
-      mapUrl: pathToFileURL(startCase.file()).href,
-      ...positionAt(code, original!),
-    })
-  },
-)
+`,
+    { string: 'box' },
+  ]),
+] as Array<
+  [string, 'client' | 'ssr', string, Parameters<typeof tokenOffsets>[1]]
+>)('%s', async (_, environment, code, token) => {
+  const startCase = await host.case({ 'module.tsx': code })
+  const result = await host.host.dev.vite.environments[
+    environment
+  ].transformRequest(startCase.url())
+  expect(result, 'the served module').toBeTruthy()
+  const [generated] = tokenOffsets(result!.code, token)
+  expect(generated, 'the token in the output').toBeDefined()
+  const [original] = tokenOffsets(code, token)
+  expectMapsTo(result!.map as never, positionAt(result!.code, generated!), {
+    file: startCase.file(),
+    root: host.root,
+    // Vite's map names its sources relative to the served module
+    mapUrl: pathToFileURL(startCase.file()).href,
+    ...positionAt(code, original!),
+  })
+})

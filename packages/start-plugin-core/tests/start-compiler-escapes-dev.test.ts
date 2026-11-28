@@ -1,8 +1,6 @@
 /**
- * A Start builder the compiler cannot follow fails the module in
- * development too (SPEC J4.12, G5), through the public Start plugin on a
- * real Vite dev server: a use the client analysis cannot follow fails the
- * module at the use.
+ * A Start builder the compiler cannot follow fails the client module in
+ * development too, at the use (SPEC J4.12, G5).
  */
 import { beforeAll, expect, test } from 'vitest'
 import {
@@ -59,9 +57,8 @@ export const requireRole = (role: string) =>
   ).toHaveLength(1)
 })
 
-// The join of the two isomorphic fns lost
-// what the first one's call returns, so the handler of the server fn it
-// returns shipped.
+// The join keeps what the first isomorphic fn's call returns: a server fn
+// builder, whose handler must not ship.
 test('a join of isomorphic fns of which one returns a builder fails the client module at the join', async () => {
   const source = `import { createIsomorphicFn, createServerFn } from '@tanstack/react-start'
 const flag = Math.random() > 0.5
@@ -77,20 +74,10 @@ export const leak = pick().handler(async () => 'secret')`
   })
 })
 
-// A `var` redeclaring a function or a
-// parameter (JavaScript allows it; TypeScript's checker does not) was valued
-// as the function, so the handler of its builder shipped. The first
-// declaration with a value is the name's value (SPEC J4.5): after a function
-// declaration the declarator is a reassignment; a parameter has no value, so
-// the builder is a local of the function, as `const fn = createServerFn()`.
-const redeclared = (
-  head: string,
-) => `import { createServerFn } from '@tanstack/react-start'
-${head} = createServerFn()
-  return fn.handler(async () => 'MARK_SECRET')
-}
-`
-
+// A `var` redeclaring a function or a parameter (JavaScript allows it): the
+// first declaration with a value is the name's value (SPEC J4.5). After a
+// function declaration the declarator is a reassignment; a parameter has no
+// value, so the builder is a local, as `const fn = createServerFn()`.
 test.each([
   {
     redeclares: 'a function',
@@ -105,7 +92,11 @@ test.each([
 ])(
   'a builder in a var redeclaring $redeclares fails the client module',
   async ({ head, at }) => {
-    const source = redeclared(head)
+    const source = `import { createServerFn } from '@tanstack/react-start'
+${head} = createServerFn()
+  return fn.handler(async () => 'MARK_SECRET')
+}
+`
     const startCase = await host.case({ 'module.js': source })
     expectCompileError(await compileError(startCase, 'client', 'module.js'), {
       source,

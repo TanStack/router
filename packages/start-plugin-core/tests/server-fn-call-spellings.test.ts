@@ -1,11 +1,10 @@
 /**
  * The scan that tells which server fns a production client build calls
- * (SPEC J4.2, R182): the literals it looks for in the emitted code, and the
- * build error of two server fns of one spelling. Not an oracle test: it
- * calls the session's own scan (`callSpellings`, `calledIds`), as its
- * quote styles are a minifier's choice and a token collision (64 bits) has
- * no input a build could be given (design-rsc-phase2.md §4, test 8). The
- * builds' rows are in integration/start-build-server-fn-callable.test.ts.
+ * (SPEC J4.2): the literals it looks for in the emitted code, and the build
+ * error of two server fns of one spelling. It calls the scan directly: quote
+ * styles are a minifier's choice and a 64-bit token collision has no input
+ * a build could be given. The builds' rows:
+ * integration/start-build-server-fn-callable.test.ts.
  */
 import { describe, expect, test } from 'vitest'
 import { callSpellings, calledIds, gateToken } from '../src/server-fns/ids'

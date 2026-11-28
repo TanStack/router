@@ -1,9 +1,8 @@
 /**
- * R145: under Start, a file the route generator does not list that exports a
- * router-made `Route` (here a widget module a route imports, outside the
- * routes directory) is served as written, as on main and with the router
- * plugin alone: not code-split, its `server` option kept, nothing reported.
- * The generator decides what a route is; the compilers read its registry.
+ * Under Start, a file the route generator does not list that exports a
+ * router-made `Route` (a widget module a route imports, outside the routes
+ * directory) is served as written, as with the router plugin alone: not
+ * code-split, its `server` option kept, nothing reported.
  */
 import { beforeAll, expect, test } from 'vitest'
 import { expectNoDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
@@ -35,15 +34,12 @@ export const Route = createFileRoute('/widget')({
 }, 60_000)
 
 test('a route file the generator does not list is served as written, with nothing reported', async () => {
-  const { host: dev, diagnostics, root } = host
-  const served = await dev.transform('/src/widgets/w.tsx', 'client')
-
-  // the component stays in the module, `server` stays too
+  const served = await host.host.transform('/src/widgets/w.tsx', 'client')
   expect(served).toContain('MARK_W_PAGE')
   expect(served).toContain('MARK_W_SERVER')
-  expectNoDiagnostic(diagnostics, {
+  expectNoDiagnostic(host.diagnostics, {
     severity: ['warning', 'error'],
     file: 'src/widgets/w.tsx',
-    root,
+    root: host.root,
   })
 })
