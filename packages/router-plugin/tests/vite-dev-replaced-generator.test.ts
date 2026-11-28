@@ -4,8 +4,6 @@
  * new generator writes the route tree of the new config on its next run; the
  * old run, once it ends, writes nothing: the tree on disk stays the new
  * generator's.
- * Source: review A of design-routeset-v4 (follow-up F6: a retired generator's
- * late write replaced its successor's tree).
  */
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'

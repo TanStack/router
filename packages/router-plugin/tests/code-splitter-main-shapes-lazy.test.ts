@@ -2,10 +2,6 @@
  * Route splitting does what main's splitter does wherever main's output works
  * (R153): what main leaves lazy, and what it shares between the route module
  * and its chunks.
- * Loaded the way an app loads it (`route-app.ts`), and asserted on what the
- * page shows: rendered output, which options load lazily, init counts and
- * identity. The cases follow main's code-splitter fixtures; the file is one
- * of four (code-splitter-main-shapes*.test.ts).
  */
 import { describe, expect, it } from 'vitest'
 import { expectValidModules, head, loadRoute } from './route-app'
@@ -145,7 +141,6 @@ export const Route = createFileRoute('/')({ component: Page })
     },
   )
 
-  // R155: an enum or a namespace the route module reads too stays there;
   // the chunk copies it, as main does
   it.each([
     {
@@ -212,8 +207,7 @@ export const Route = createFileRoute('/')({ component: ${value} })
     ).toEqual([])
   })
 
-  // A `let` the component assigns that only other route-file code also names:
-  // the chunk holds its own copy, as on `main`, with the statements naming it
+  // the chunk holds its own copy with the statements naming it, as on `main`
   it.each([
     {
       name: 'a statement disposing of it in development',
@@ -261,10 +255,7 @@ export const Route = createFileRoute('/')({ ${options} component: Page })
     },
   )
 
-  // `export default <expression>` is a top-level statement: a chunk copying
-  // what it reads or writes runs it too, as `main`'s chunk keeps it (its
-  // copy of `ready` is `true`, its `registry` is registered to again). The
-  // route module's default export is unchanged.
+  // a chunk copying what the statement reads or writes runs it too, as on `main`
   it.each([
     {
       name: 'assigning it',
@@ -304,9 +295,6 @@ export const Route = createFileRoute('/')({ component: Page })
     },
   )
 
-  // An anonymous default class is named `default` while it evaluates: the
-  // chunk's copy of the statement keeps the name its static initialiser
-  // reads. Source: the Astra core review 9.
   it('splits a component reading what an anonymous default class writes while it is named', async () => {
     const route = await loadRoute(
       `${head}const names: Array<string> = []
@@ -327,9 +315,8 @@ export const Route = createFileRoute('/')({ component: Page })
   })
 })
 
-// `main`'s shared module holds the names two option groups read (a staying
-// option counting as one group) and nothing else; what else two split
-// options read, each chunk copies (spec-main-splitting 1.3, 1.8 #1).
+// `main` shares the names two option groups read (a staying option counts as
+// one) and nothing else; the chunks copy the rest (spec-main-splitting 1.3).
 describe('what main shares, and only that', () => {
   it('keeps a component two split options give lazy when a staying option shares a constant with it', async () => {
     const route = await loadRoute(

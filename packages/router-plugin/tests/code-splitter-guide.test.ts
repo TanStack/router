@@ -1,15 +1,8 @@
 /**
- * The examples of the user guide's "Top-level code" part
- * (docs/router/guide/automatic-code-splitting.md), as the guide writes them,
- * through the public router plugin: where each piece of code loads and each
- * warning in the production client build of a route app
- * (`route.production()`: what ships), what the page shows on the Vite dev
- * server (`route.run()`), and that each fix the guide's table gives works.
- * The guide copies the code and the warnings from here; the modules the
- * examples import are the app's files (some record what ran in
- * `globalThis.seeded`). The warnings are checked by wording, an exception to
- * compiler-test-utils/AGENTS.md: this test's subject is the text the guide
- * quotes verbatim.
+ * The examples of the guide's "Top-level code" part
+ * (docs/router/guide/automatic-code-splitting.md): where each piece of code
+ * ships, what the dev page shows, and that each fix works. The warnings are
+ * checked by wording: the guide quotes them verbatim.
  */
 import { describe, expect, it } from 'vitest'
 import {

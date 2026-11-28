@@ -1,12 +1,6 @@
-// Fast-tier half of this suite. The real-project rows (a JSX transform that
-// reads pragmas anywhere, React Refresh and solid-refresh pragmas in a page)
-// are in integration/code-splitter-pragmas.test.ts.
-//
-// Each route runs in a real browser page (`./route-app`): the real
-// `@vitejs/plugin-react` transform (Oxc, which reads leading pragmas only),
-// the real React and the real `@emotion/react`. The untouched route file is
-// the same source as another module of the app that no route registers:
-// the project's transform without the router's compilers.
+// A split route renders as its untouched copy (a module no route registers)
+// renders through `@vitejs/plugin-react` (Oxc: leading pragmas only) and
+// `@emotion/react` (SPEC J2.16).
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import {
   expectMapsTo,
@@ -17,17 +11,14 @@ import { describe, expect, it } from 'vitest'
 import { head, loadRoute } from './route-app'
 import type { RouteApp, RouteAppOptions } from './route-app'
 
-/** The untouched copy of the route file (see the header). */
 const untouchedFile = 'untouched.tsx'
 
-/** Dependencies the page needs pre-bundled: Emotion and its JSX runtimes. */
 const prebundle = [
   '@emotion/react',
   '@emotion/react/jsx-runtime',
   '@emotion/react/jsx-dev-runtime',
 ]
 
-/** Loads a route next to its untouched copy (see the header). */
 function loadWithUntouched(code: string, options: RouteAppOptions = {}) {
   return loadRoute(code, {
     ...options,
@@ -36,10 +27,7 @@ function loadWithUntouched(code: string, options: RouteAppOptions = {}) {
   })
 }
 
-/**
- * In-page expression of the untouched file's route options; the run fails
- * when the router's compilers changed that copy (it must be the control).
- */
+/** The untouched file's route options; fails if the router compiled it. */
 const untouched = `(await (async () => {
   const options = (await app(${JSON.stringify(untouchedFile)})).Route.options
   if (options.component && 'preload' in options.component) {
@@ -48,21 +36,10 @@ const untouched = `(await (async () => {
   return options
 })())`
 
-/**
- * Whether Emotion styled the markup: rendered by the client, Emotion gives
- * the element a class it generated from the styles; the project's default
- * JSX runtime leaves a `css` prop as a plain attribute instead.
- */
+/** Emotion gave the element a generated class (vs a plain `css` attribute). */
 const emotionStyled = (html: string) => /class="css-/.test(html)
 
-/**
- * Loads the route (splitting it) and asserts that its component renders
- * what the untouched file renders, through the same real transform and
- * renderer: the JSX runtime decision of the file (its pragmas, leading or
- * not, as the project's transform reads them) holds in every module holding
- * its JSX (SPEC J2.16). A component left unsplit is accepted with a warning
- * naming the file and the option (SPEC J2.16, J2.8). Returns the rendering.
- */
+/** The component renders as the untouched file's; unsplit only with a warning (J2.8). */
 async function expectRendersLikeUntouched(
   code: string,
   options: RouteAppOptions = {},
@@ -82,10 +59,6 @@ async function expectRendersLikeUntouched(
   return expected
 }
 
-// JSX pragmas apply per module: the code splitter runs before the bundler's
-// JSX transform, which then runs on each split module separately, so a module
-// without the pragma compiles its JSX with the project default runtime (e.g.
-// `css` props are no longer handled by Emotion).
 describe('split modules keep file-level JSX pragmas', () => {
   const styledRoute = (
     header: string,
@@ -101,16 +74,11 @@ describe('split modules keep file-level JSX pragmas', () => {
       'inside a file header',
       `/**\n * Header\n * @jsxImportSource @emotion/react\n */\n${head}`,
     ],
-    // a license notice and the pragma in one comment: the notice stays in
-    // the route module (SPEC G12), the pragma takes effect in the chunk too.
-    // Source: whole-PR review C5-01 (Astra C5 #3)
+    // the notice stays in the route module (SPEC G12)
     [
       'inside a license comment',
       `/**\n * @license MIT\n * @jsxImportSource @emotion/react\n */\n${head}`,
     ],
-    // the pragma's value touching the comment's end (`react*/`): the pragma
-    // is the comment's value, without its delimiters.
-    // Source: emit prototype review (Fable 1, Astra 1, Gemini 2)
     [
       'in a license comment ending on its value',
       `/*! @jsxImportSource @emotion/react*/\n${head}`,
@@ -120,23 +88,6 @@ describe('split modules keep file-level JSX pragmas', () => {
     expect(emotionStyled(rendered)).toBe(true)
   })
 
-  // SPEC J2.16: what a pragma written after the imports means is the
-  // project's JSX transform's decision. Vite's (Oxc) reads leading pragmas
-  // only, so the untouched file renders with React's runtime, and so must
-  // the split component: the pragma must not become effective in a chunk.
-  // A project whose transform reads pragmas anywhere:
-  // integration/code-splitter-pragmas.test.ts.
-  // Bug: the chunk of the split component starts with the pragma comment
-  // (the imports above it in the route file are gone from the chunk), so
-  // Oxc reads it there: the split component renders with Emotion's runtime
-  // where the untouched file renders with React's.
-  // Impact: with Vite 8, a `css` prop that the untouched route ignored is
-  // styled once the component is split (or the reverse once the user
-  // relies on the unsplit behaviour): the route renders differently split.
-  // A pragma name whose value is on the next line is no pragma to the
-  // project's transform: the untouched file uses the default runtime, and
-  // so does the split component (the license notice stays in the route
-  // module). Source: emit review re-check (Astra 1, Gemini 1)
   it.each([
     [
       'its value on the next line',
@@ -154,10 +105,6 @@ describe('split modules keep file-level JSX pragmas', () => {
     },
   )
 
-  // A separator the project's transform does not take for one (Oxc: a
-  // non-breaking space, a vertical tab, a form feed): the untouched file
-  // uses the default runtime, and so does the split component, which gets
-  // the comment as written. Source: emit review re-check (Astra, cbe1503a9e)
   it.each([
     ['a non-breaking space', '\u00a0'],
     ['a vertical tab', '\v'],
@@ -174,11 +121,7 @@ describe('split modules keep file-level JSX pragmas', () => {
     },
   )
 
-  // A pragma comment is copied as written, whatever the project's transform
-  // makes of it: a value on the next line is no pragma to Oxc (the
-  // untouched file and the chunk use the default runtime) but is one to
-  // TypeScript, which reads the chunk's copy as it reads the source.
-  // Source: emit review re-check (Fable N1, cbe1503a9e)
+  // No pragma to Oxc, one to TypeScript, which reads the chunk's copy.
   it('copies a pragma comment with its value on the next line into the split component as written', async () => {
     const comment = '/* @jsxImportSource\n@emotion/react */'
     const route = await loadWithUntouched(styledRoute(`${comment}\n${head}`))
@@ -193,15 +136,14 @@ describe('split modules keep file-level JSX pragmas', () => {
     expect(rendered).toBe(expected)
   })
 
+  // main: the chunk starts with the pragma comment, so Oxc reads it there.
   it('keeps a @jsxImportSource written after the imports as ineffective as in the untouched file (leading-pragma project)', async () => {
     const rendered = await expectRendersLikeUntouched(
       styledRoute(`${head}/** @jsxImportSource @emotion/react */\n`),
     )
     expect(emotionStyled(rendered)).toBe(false)
   })
-  // A split chunk with HMR carries the file's `@refresh` pragmas (SPEC
-  // J2.16), the pragma alone: a comment holding it and a JSX pragma written
-  // after the imports keeps that JSX pragma ineffective in the chunk.
+  // The chunk carries the `@refresh` pragma alone (SPEC J2.16).
   it('keeps a @jsxImportSource written after the imports in a @refresh comment as ineffective, with HMR', async () => {
     const rendered = await expectRendersLikeUntouched(
       styledRoute(
@@ -212,10 +154,7 @@ describe('split modules keep file-level JSX pragmas', () => {
     expect(emotionStyled(rendered)).toBe(false)
   })
 
-  // The chunk's copy of a `@refresh` comment holding a lone CR (a line
-  // terminator, SPEC G6) keeps the chunk's map on the user's lines: the
-  // component's text maps to where the route file has it.
-  // Source: whole-PR review C5-05 (Astra C5 #5)
+  // A lone CR is a line terminator (SPEC G6).
   it('maps the split component to its source line after a copied @refresh comment holding a lone CR, with HMR', async () => {
     const code = `${head}/* @refresh reset\r leave this comment */
 export const Route = createFileRoute('/')({
@@ -238,10 +177,8 @@ export const Route = createFileRoute('/')({
     })
   })
 
-  // The component calls the factory itself too, so the chunk keeps its
-  // import whatever dead-code elimination counts as a use (a chunk whose
-  // only use of the factory is its JSX: pinned in
-  // known-bugs-code-splitter.test.ts, "classic JSX pragmas").
+  // The component calls the factory itself too (JSX as its only use: a
+  // known-bugs-code-splitter pin).
   it('keeps @jsxRuntime classic and @jsx pragmas in effect', async () => {
     const rendered =
       await expectRendersLikeUntouched(`/** @jsxRuntime classic */
@@ -264,7 +201,6 @@ export const Route = createFileRoute('/')({
 
   it('keeps the pragma in effect for JSX the loader and the component share', async () => {
     const route = await loadWithUntouched(sharedJsxRoute)
-    // Whichever module holds the shared JSX compiles it with the pragma.
     const [expected, rendered] = await route.run<[string, string]>(
       `const control = ${untouched}
 return [
@@ -276,13 +212,7 @@ return [
     expect(rendered).toBe(expected)
   })
 
-  // Bug: a split chunk that imports a binding it shares with the route
-  // module gets that import inserted above the file's leading pragma
-  // comment, and Oxc (Vite 8's JSX transform) only reads pragmas that lead
-  // the file.
-  // Impact: with Vite 8, the split component compiles with the default JSX
-  // runtime as soon as it shares a binding with the loader: `css` props
-  // are ignored and the component renders unstyled.
+  // main: the chunk's shared import goes above the leading pragma.
   it('keeps the pragma in effect in every module that contains JSX', async () => {
     const rendered = await expectRendersLikeUntouched(sharedJsxRoute)
     expect(emotionStyled(rendered)).toBe(true)
@@ -295,12 +225,7 @@ async function referenceModule(route: RouteApp) {
   return modules.reference!
 }
 
-// License comments stay in the route module when the splitter moves or
-// removes the code below them (SPEC G12): minifiers keep legal
-// comments in the modules that carry them, so the route module keeps the
-// notice of the code it no longer holds. Copies in other modules and other
-// orphaned comments are free. Source: #8504. The comment is the explicit
-// text contract SPEC G12 names: read in the route module the page loads.
+// SPEC G12 (#8504): copies in other modules are free.
 describe('the route module keeps the license comments of the route file', () => {
   it('leading the file', async () => {
     const legal = '/*! Example Corp. | MIT License */'
@@ -309,7 +234,6 @@ describe('the route module keeps the license comments of the route file', () => 
   component: () => <p>page</p>,
 })`,
     )
-    // The splitter moved code away: the component loads lazily.
     expect(await route.isLazy('component')).toBe(true)
     expect(await referenceModule(route)).toContain(legal)
   })
@@ -337,7 +261,6 @@ export const Route = createFileRoute('/')({
 `,
       deleteNodes: ['ssr' as const],
     },
-    // C2-05 (whole-PR review)
     ...[
       '/*! Example Corp. | MIT License */',
       '// @license Example Corp. | MIT License',
@@ -352,7 +275,6 @@ export const Route = createFileRoute('/')({ component: Page })
       deleteNodes: undefined,
     })),
     {
-      // the whole list moves (whole-PR review of the declarations lane)
       name: 'between the declarators of a list the splitter moves whole',
       legal: '/*! Example Corp. | MIT License */',
       route: (legal: string) => `${head}const label = 'page', ${legal}

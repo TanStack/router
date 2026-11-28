@@ -1,14 +1,7 @@
 /**
- * Route HMR keeps the previous `component` (and the other component options)
- * so that React Refresh can patch it in place. Whether an edit shows in
- * place with the component's state is tested on a real page
- * (integration/route-hmr-browser-names.test.ts,
- * integration/route-hmr-browser-options.test.ts). Here: the route modules
- * the HMR transforms emit keep the route's components working, and modules
- * importing the route module's exports get the components the route uses:
- * the real plugin in a Vite dev server with the real React plugin, the
- * route module and a real importer module run in a real page
- * (`route-app.ts`), with the real router and React Refresh.
+ * The route modules React route HMR emits keep the route's components working,
+ * and importers of the route module's exports get the components the route
+ * uses. Edits: integration/route-hmr-browser-names and -options.
  */
 import { describe, expect, it } from 'vitest'
 import {
@@ -20,18 +13,11 @@ import {
 import { expectValidModules, head, loadRoute } from './route-app'
 import type { ExportedRouteOptionsCase } from './dev-server'
 
-/**
- * The route HMR plugin `tanstackRouter` adds in development when automatic
- * code splitting is off, with React Refresh.
- */
 const unsplit = { hmr: true, pluginOptions: { autoCodeSplitting: false } }
 
 describe('route HMR keeps route components working under their names', () => {
   // Source: ReactFreshBabelPlugin-test "registers top-level exported function
-  // declarations" and "registers top-level exported named arrow functions";
-  // the former "renamed lowercase and exported (%s), keeping what importers
-  // get". That an edit shows in place: integration/route-hmr-browser
-  // -names.test.ts.
+  // declarations" and "registers top-level exported named arrow functions"
   it.each([
     [
       'export function page',
@@ -180,22 +166,7 @@ export const Route = createFileRoute('/')({ component: page })`,
   })
 })
 
-// Inline, root route, lowercase and exported route components, options
-// added beside a component and custom hooks, as React Refresh patches them
-// on a real page: integration/route-hmr-browser-names.test.ts and
-// integration/route-hmr-browser-options.test.ts (they replace the checks of
-// which names React Refresh's transform registered and of the hook
-// signatures it computed). Split route components written inline
-// in a memo / forwardRef call: route-hmr-browser.test.ts. A route file
-// creates one route (SPEC §2.2, J2.1, J2.11): no test of components of other
-// routes a function of the file creates.
-
-// A route module stays a React Refresh boundary in Vite:
-// route-hmr-browser.test.ts (a real page).
-
 describe('route HMR leaves options React Refresh does not handle as they are', () => {
-  // The method keeps working; that an edit shows in place:
-  // integration/route-hmr-browser-options.test.ts "written as a method".
   it('keeps a method-shorthand component option working', async () => {
     const route = await loadRoute(
       `${head}export const Route = createFileRoute('/')({
@@ -247,15 +218,8 @@ export const Helper = Page,
 )
 
 /**
- * React HMR renames and hoists route components, and may split them out of
- * the route module. Modules that import the route module's exports still need
- * them, as the same values the route options use. These tests load the
- * route file and a module importing its exports in a real page
- * (`expectExportedRouteOptions`).
- *
- * Source: #8504 react-refresh-route-components "route module exports with
- * React HMR and autoCodeSplitting". The class, aliased and overload-alias
- * cases fail with automatic code splitting; they are pinned in
+ * Importers of the route module's exports get the values the route options
+ * use (#8504). Split class, aliased and overload-alias cases:
  * known-bugs-dev-server.test.ts.
  */
 describe.each([true, false])(
@@ -331,11 +295,7 @@ export class component extends Component { render() { see(component); return <p>
       },
     ]
 
-    // An option whose value the route file exports by its declaration stays
-    // in the route file (a class too), as on main: the option renders the
-    // instance importers get. A split one renders the chunk's binding, which
-    // imports the route file's when the route file keeps it: the rendering
-    // is asserted in both modes, the identity where nothing is split
+    // An exported option value stays, as on main: identity asserted unsplit
     it.each(cases)(
       'keep a $name component exported as the route option value',
       async ({ declaration, options, exported, split }) => {

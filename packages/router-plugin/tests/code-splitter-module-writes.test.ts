@@ -2,7 +2,6 @@
  * A split option that assigns a module `let` other code of the route file
  * also uses: a chunk cannot assign a binding it imports, so that option stays
  * in the route module (one binding, every assignment seen by every reader).
- * The route is loaded the way an app loads it (`route-app.ts`).
  */
 import { describe, expect, it } from 'vitest'
 import { expectValidModules, head, loadRoute } from './route-app'

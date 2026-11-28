@@ -1,9 +1,8 @@
 /**
  * What the code splitter splits: the route a route file creates with its
  * router package's constructor (`createFileRoute`, however imported and
- * exported), and only that one. Each row is a spelling of a route file,
- * loaded on a real dev server with the router plugin (`./route-app`): the
- * route renders, and its component is lazy exactly when it is such a route.
+ * exported), and only that one. The route renders, and its component is lazy
+ * exactly when it is such a route.
  */
 import { describe, expect, it } from 'vitest'
 import { expectValidModules, loadRoute } from './route-app'
@@ -79,7 +78,7 @@ const rows: Array<Row> = [
   {
     name: 'a root constructor in a route file',
     code: `import { createRootRoute } from '${RP}'\nexport const Route = createRootRoute(${options})\n`,
-    // (R144: the generator repairs it to createFileRoute('/x'))
+    // (the generator repairs it to createFileRoute('/x'))
     route: true,
     root: false,
   },

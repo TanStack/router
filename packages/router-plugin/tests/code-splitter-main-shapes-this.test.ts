@@ -2,10 +2,6 @@
  * Route splitting does what main's splitter does wherever main's output works
  * (R153), and better (#8623, #8688): methods, and functions reading their
  * own `this` or `super`.
- * Loaded the way an app loads it (`route-app.ts`), and asserted on what the
- * page shows: rendered output, which options load lazily, init counts and
- * identity. The cases follow main's code-splitter fixtures; the file is one
- * of four (code-splitter-main-shapes*.test.ts).
  */
 import { describe, expect, it } from 'vitest'
 import {
@@ -15,11 +11,8 @@ import {
 import { expectNoProblems } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { expectValidModules, head, loadRoute } from './route-app'
 
-// Better than `main` (#8623, #8688): a method is split as a function
-// expression with the same body is; a function value whose own `this` or
-// `super` its body uses stays in the route module as written (splitting can
-// change what they refer to), and the build warns at the option (its
-// wording: code-splitter-guide.test.ts). "Own" is the language's scoping.
+// A method splits as a function expression would; a function using its own
+// `this` or `super` stays, with a warning at the option.
 describe('method shorthand and `this` (#8623, #8688)', () => {
   it('splits a component written as a method and renders it', async () => {
     const route = await loadRoute(
@@ -111,9 +104,7 @@ return out`,
     },
   )
 
-  // The router calls the loader as a plain function (`this` is
-  // `undefined`); a split one would get the chunk's own `this`. Rendered
-  // through the router: what the loader returned.
+  // The router calls the loader as a plain function (`this` is `undefined`).
   it.each([
     {
       name: 'a method reading `this`',
@@ -186,10 +177,7 @@ return out`,
     },
   )
 
-  // A parameter's decorator (TypeScript `experimentalDecorators`) runs when
-  // its class is defined, with the `this` of the code around the class: the
-  // loader's, though the decorator is written inside a method. Source: Astra
-  // review of the hotspot 5 design (split, the loader returned `V bound`).
+  // A parameter decorator runs with the `this` around the class: the loader's.
   it("keeps a loader whose nested class has a parameter decorator reading the loader's `this` in the route module, and warns once at it", async () => {
     const loader = `loader: function () {
     let label = 'unset'
@@ -283,13 +271,8 @@ return out`,
   })
 })
 
-// Solid lowers `ref={box}` on a reassignable binding holding no callback to
-// "call it if it holds a function, else assign it": an assignment of `box`.
-// A split component would assign its chunk's copy, or a binding it imports,
-// while `beforeLoad` reads the route module's: the component stays in the
-// route module, as with an explicit `box = el`, and `beforeLoad` sees the
-// element (on `main`, `undefined`). Source: Astra review of the hotspot 5
-// design.
+// Solid lowers `ref={box}` to an assignment of `box`: the component stays and
+// `beforeLoad` sees the element (on `main`, `undefined`).
 describe('a Solid ref naming a module let', () => {
   it("keeps beforeLoad reading the element the component's ref binds", async () => {
     const route = await loadRoute(

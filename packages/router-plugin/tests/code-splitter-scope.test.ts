@@ -1,10 +1,7 @@
 /**
- * Scope of the code a route option moves into its chunk, loaded the way an
- * app loads it (`route-app.ts`: the public router plugin in a real Vite dev
- * server, the route run in a page of the test process's browser): the split code reads
- * the bindings it read before splitting, and a dependency only another
- * option reads is not imported by the chunk (SPEC J2.5: that dependency, found by
- * its request in the chunk as the dev server serves it).
+ * Scope of the code a route option moves into its chunk: the split code reads
+ * the bindings it read before splitting, and a dependency only another option
+ * reads is not imported by the chunk (SPEC J2.5).
  */
 import { parseSync, transformWithOxc } from 'vite'
 import { describe, expect, it } from 'vitest'
@@ -15,10 +12,7 @@ const pageRoute = (body: string) => `${head}${body}
 export const Route = createFileRoute('/')({ component: Page })
 `
 
-/**
- * The app files a served module imports statically, as the dev server
- * rewrote their requests (`/load.ts`; Vite's query left out).
- */
+/** The app files a served module imports statically (`/load.ts`). */
 function staticImports(code: string) {
   return parseSync('module.js', code, {
     sourceType: 'module',
@@ -146,7 +140,6 @@ function Page() {
       expected: '<p>4</p>',
     },
     {
-      // Shape of the deleted code-splitter snapshot fixture circular-reference-function
       name: 'when it reads itself through an object shorthand',
       body: `function getComponentName(obj: Record<string, unknown>) {
   return Object.keys(obj)[0]
@@ -157,7 +150,6 @@ function Page() {
       expected: '<p>Page</p>',
     },
     {
-      // Shape of the deleted code-splitter snapshot fixture circular-reference-arrow-function
       name: 'when an arrow component reads itself through an object shorthand',
       body: `function getComponentName(obj: Record<string, unknown>) {
   return Object.keys(obj)[0]
@@ -237,9 +229,6 @@ export const Route = createFileRoute('/')({
       await route.run(`options.loader({})
 return [await render('component'), (await app('load.ts')).loads()]`),
     ).toEqual([rendered, 1])
-    // The option's own names do not make the split component's modules load
-    // the module-level `label`, which only the loader reads. (When only the
-    // split component reads it, when its initializer runs is free.)
     if (unread) {
       expect(
         (await route.loadedBy(unread)).flatMap(staticImports),
@@ -275,7 +264,6 @@ export const B = { Deep: { C: ({ icon }: { icon: unknown }) => icon } }
         },
       },
     )
-    // Nothing the route module loads requests what only the component reads.
     expect(await route.requested()).not.toContain('/ui.tsx')
     await expectValidModules(route)
     expect(
@@ -319,27 +307,8 @@ export const Route = createFileRoute('/')({
     ).toEqual([['loaded', 'kind'], '<div>12</div>'])
   })
 
-  // A computed key reads its binding like any other expression: when that
-  // read is the only one the split component makes of a binding the loader
-  // reassigns, the component still sees the loader's reassignment (one
-  // binding, not a copy or a dropped declaration).
-  // Source: mutation testing (a free-reference walk that skips object keys,
-  // computed ones included).
-  async function expectKeySeesReassignment(code: string) {
-    const route = await loadRoute(code)
-    await expectValidModules(route)
-    expect(await route.isLazy('component')).toBe(true)
-    expect(
-      await route.run(`return [
-  await render('component'),
-  options.loader(),
-  await render('component'),
-]`),
-    ).toEqual(['<button>initial</button>', 'loaded', '<button>loaded</button>'])
-  }
-
   it('a computed key that is the only read of a binding the loader reassigns sees the reassignment', async () => {
-    await expectKeySeesReassignment(`${head}let kind = 'initial'
+    const route = await loadRoute(`${head}let kind = 'initial'
 const setKind = (next: string) => { kind = next }
 export const Route = createFileRoute('/')({
   loader: () => {
@@ -352,20 +321,17 @@ export const Route = createFileRoute('/')({
   },
 })
 `)
+    await expectValidModules(route)
+    expect(await route.isLazy('component')).toBe(true)
+    expect(
+      await route.run(`return [
+  await render('component'),
+  options.loader(),
+  await render('component'),
+]`),
+    ).toEqual(['<button>initial</button>', 'loaded', '<button>loaded</button>'])
   })
 
-  // (A `let` the loader itself assigns, read by the split component, moves
-  // to the shared module, and the route module assigns an import: a main
-  // bug, pinned once in integration/known-bugs-code-splitter-ssr-builds.test.ts
-  // "a let the loader reassigns stays writable…". A writer the component
-  // references too moves with the binding and works, above.)
-
-  // A computed key that is the only read of a binding the loader shares:
-  // the split component sees the one binding, and its initializer runs
-  // once. Source: mutation testing (a reference walker that skips
-  // every object key escaped the test above, where a member read also names
-  // the binding). (A `let` the route module reassigns while a chunk reads
-  // it: pinned in integration/known-bugs-code-splitter-ssr-builds.test.ts.)
   it('do read a binding the loader shares when a computed key is the only read', async () => {
     const route = await loadRoute(
       `${head}import { makeToken } from './token'
@@ -428,7 +394,6 @@ export const Route = createFileRoute('/')({
       },
     )
     await expectValidModules(route)
-    // (split: the helpers move into the component's chunk)
     expect(await route.isLazy('component')).toBe(true)
     expect(
       await route.run(`return [options.loader(), await render('component')]`),
@@ -493,7 +458,6 @@ export const Route = createFileRoute('/')({
 `,
       { files: { 'x.ts': `export const x = 'x'\n` } },
     )
-    // Nothing the route module loads requests what only the component reads.
     expect(await route.requested()).not.toContain('/x.ts')
     await expectValidModules(route)
     expect(await route.run(`return render('component')`)).toBe(
@@ -549,12 +513,8 @@ export const Route = createFileRoute('/')({ loader: ${loader}, component: Page }
 })
 
 describe('plain JavaScript route files', () => {
-  // A JavaScript route file (any JavaScript extension) may contain JSX.
-  // Source: #8504 router-utils source-language.test.ts (the other JavaScript
-  // extensions). Vite and its React plugin compile JSX in `.jsx`/`.tsx`
-  // files only: an app with JSX in `.js`/`.mjs` files adds a JSX transform
-  // for them, here Vite's own Oxc transform, after the router plugin and
-  // before the React plugin (both run before Vite's own plugins).
+  // Vite's React plugin compiles JSX in `.jsx`/`.tsx` only: an app with JSX in
+  // `.js`/`.mjs` adds a transform after the router plugin (here Vite's Oxc).
   const jsxInJs: Plugin = {
     name: 'app:jsx-in-js',
     enforce: 'pre',
@@ -612,8 +572,7 @@ function Page() {
 })
 
 describe('plain TypeScript route files', () => {
-  // Source: TanStack/router#7341. In a `.ts` file, `<T>value` is a type
-  // assertion and `<T>(value: T) => value` a generic arrow function, not JSX.
+  // #7341: in a `.ts` file, `<T>value` is a type assertion, not JSX.
   it('keeps angle-bracket type assertions in every module', async () => {
     const route = await loadRoute(
       `${head}const identity = <T>(value: T) => value
@@ -624,17 +583,13 @@ export const Route = createFileRoute('/')({
 `,
       { filename: 'route.ts' },
     )
-    // Every module as the browser receives it is valid (read as
-    // TypeScript, as the source's angle brackets are not JSX)
     await expectValidModules(route)
     expect(
       await route.run(`return [options.loader(), await render('component')]`),
     ).toEqual([1, 'page'])
   })
 
-  // Source: TanStack/router#8818. A loader typed by the component's props
-  // (`(): Page.Props`) reads no value: the component stays in its chunk,
-  // out of what loads with the route.
+  // #8818
   it('a type annotation naming the split component does not share it', async () => {
     const route =
       await loadRoute(`${head}export const Route = createFileRoute('/')({

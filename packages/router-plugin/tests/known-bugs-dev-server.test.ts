@@ -1,9 +1,6 @@
 /**
- * Known router plugin bugs that only show on a running dev server, after
- * edits. Each test asserts the correct behaviour for a bug main had, which
- * today's compiler fixes (a regression test, oracle/KNOWN-BUGS.md). Each has
- * a control test that runs the same harness on a case that works. The ones
- * observed in a real browser page: integration/known-bugs-dev-server.test.ts.
+ * Known router plugin bugs of main that show on a running dev server after
+ * edits, each pinned fixed beside a control (oracle/KNOWN-BUGS.md).
  */
 import { describe, expect, test } from 'vitest'
 import { rootRoute, routerDevServer } from './dev-server'

@@ -2,10 +2,7 @@
  * A split option whose value is a binding the route file exports stays in
  * the route module (main's rule), and the warning points at what to edit:
  * the export declaration of the first name it lists, which can be far from
- * the route call (1,843 lines apart in a corpus app), and names every such
- * option's binding. Routes load on a real dev server (`./route-app`).
- * Source: diagnostics spike (2026-11-24), inventory flag 4, agreed change
- * A3 (Kontor2's `AntragForm`).
+ * the route call, and names every such option's binding.
  */
 import { describe, expect, it } from 'vitest'
 import {
@@ -59,7 +56,6 @@ export const Route = createFileRoute('/')({ component: Page })
     expect(reports[0]!.text).toContain('remove its export')
   })
 
-  // Source: Astra's review of the implementation (6: "`C` and `C` stay").
   it('one exported binding two options name: listed once', async () => {
     const code = `${head}export function Page${page}
 export const Route = createFileRoute('/')({

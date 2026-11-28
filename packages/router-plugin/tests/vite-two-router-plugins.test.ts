@@ -3,9 +3,7 @@
  * directory and generated route tree (TanStack/router#7174, #7313): a split
  * id of a file of an instance's routes directory that is no route gets that
  * instance's empty module (SPEC J2.13), and each instance splits its own
- * tree in dev. Each tree edited in dev:
- * integration/route-hmr-browser-shared-tree.test.ts; production builds:
- * integration/build-two-router-plugins.test.ts.
+ * tree in dev.
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -76,8 +74,7 @@ async function devServer(root: string, plugins: Array<PluginOption>) {
 }
 
 // main's "keeps multiple code-splitter instances isolated by explicit
-// context" (#7313) too. (Edits of each tree: the HMR rows of
-// integration/route-hmr-browser-shared-tree.test.ts.)
+// context" (#7313) too.
 test.each([
   {
     plugins: 'tanstackRouter() twice',
@@ -128,9 +125,7 @@ test('one instance: a split id of a file of its routes directory that is no rout
 
 // The same empty module whatever else holds: with splitting off, in the
 // SSR environment; for a file that does not parse; and its map maps nothing
-// when a plugin before the router mapped the file's code (an upstream map
-// does not reach the empty module). Source: Astra's review of settlement
-// step 1, finding 3 (`step1-vite.mjs`).
+// when a plugin before the router mapped the file's code.
 test('one instance: the empty module of a split id of a file that is no route holds with splitting off, unparseable text and an upstream map', async () => {
   const { root, options } = await twoTreeApp({
     'src/routes/-plain.ts': `export const ORIGINAL = 'MARK_ORIGINAL'\n`,

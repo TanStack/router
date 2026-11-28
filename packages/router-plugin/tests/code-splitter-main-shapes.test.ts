@@ -2,10 +2,6 @@
  * Route splitting does what main's splitter does wherever main's output works
  * (R153): the option values it splits, what an exported option value does,
  * and one instance of module state however many options read it.
- * Loaded the way an app loads it (`route-app.ts`), and asserted on what the
- * page shows: rendered output, which options load lazily, init counts and
- * identity. The cases follow main's code-splitter fixtures; the file is one
- * of four (code-splitter-main-shapes*.test.ts).
  */
 import { describe, expect, it } from 'vitest'
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
@@ -120,9 +116,7 @@ export const Route = createFileRoute('/')({
     expect(await route.run(`return options.loader()`)).toEqual(['a', 'b'])
   })
 
-  // Values main's chunk compile cannot take (it throws, or the chunk exports
-  // a name it does not declare): the route keeps working with them, split
-  // or not.
+  // Values main's chunk compile cannot take: the route works, split or not.
   it.each([
     {
       name: 'a member of a local object',
@@ -265,8 +259,6 @@ return [html, seen(), loaded.name]`),
     ).toEqual(['<p>store</p>', ['store'], 'store'])
   })
 
-  // `main` keeps what a staying option and a split one share in a module
-  // both import: the helper and the state it reads are created once
   it('creates a helper a staying loader and the split component share, and the state it reads, once', async () => {
     const route = await loadRoute(
       `${head}import { track } from './track'
@@ -310,10 +302,8 @@ return [before, html, seen()]`),
     ).toEqual([[], '<p>label</p>', ['label']])
   })
 
-  // code already unused in the source stays (the R153 amendment): only what
-  // the split made unused leaves an output. Better than `main`, whose chunks
-  // each hold a copy that runs again when it loads (spec-main-splitting 1.8
-  // #5): it stays in the route module only, which always loads first
+  // code already unused stays in the route module only (main's chunks each
+  // run a copy again)
   it('keeps a declaration nothing reads in the route module only (better than `main`: runs once)', async () => {
     const route = await loadRoute(
       `${head}import { track } from './track'
@@ -394,9 +384,7 @@ return seen()`),
     ).toEqual(['polyfill'])
   })
 
-  // a bare import is an import nothing references: the shared module has it
-  // too, in source order, so a module the shared module imports still runs
-  // after it (the route module imports the shared module first)
+  // the shared module has the bare import too, in source order
   it('runs a bare import before the module a shared declaration reads, as written', async () => {
     const route = await loadRoute(
       `${head}import './polyfill'
@@ -428,9 +416,7 @@ export function make() {
     ).toEqual(['poly', '<p>poly</p>'])
   })
 
-  // the same when the route module only re-exports a shared name: its import
-  // of the shared module is then printed last, so the bare import stays in
-  // the route module, before the import written after it
+  // the same when the route module only re-exports a shared name
   it('runs a bare import before an import the route module keeps, when it only re-exports a shared name', async () => {
     const route = await loadRoute(
       `${head}import './polyfill'

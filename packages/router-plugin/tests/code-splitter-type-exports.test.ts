@@ -1,16 +1,7 @@
 /**
- * Type-only exports of a route file (`export type { X }`, `export { type X }`,
- * `export type { X } from '…'`) have no runtime meaning: the code splitter
- * removes them from what it emits, as `main` does (`stripTypeExports`). A
- * Babel plugin that runs after the router plugin (React Compiler through
- * `@rolldown/plugin-babel`, which parses TypeScript and JSX) then parses
- * every module the route serves; an export of a type import the splitter
- * removed would be one Babel's parser rejects ("Export 'X' is not
- * defined"), failing the app where `main` serves it. Found by the corpus
- * identity runs of #8817 (brain-dump `claude-tasks.ts`: `import { table,
- * type Row }` with `export type { Row }`). The route runs in a real browser
- * page (`./route-app`); the Start twin (server fns, client and server):
- * start-plugin-core tests/start-compiler-type-exports.test.ts.
+ * Type-only exports of a route file are removed from what the splitter emits,
+ * as `main` does: a Babel plugin after the router plugin (React Compiler)
+ * parses every served module and rejects an export of a removed type import.
  */
 import { expect, test } from 'vitest'
 import babel from '@rolldown/plugin-babel'
@@ -52,7 +43,6 @@ test.each([
     ),
     label: 'MARK_LABEL',
   },
-  // Source: the Astra core review 5.
   {
     name: '`export { type X, y }` with a `}` in a comment before its `;` (y stays)',
     code: route(
@@ -104,10 +94,8 @@ export function track(name: string) {
 export const seen = () => calls
 `
 
-// An overload signature is TypeScript's text: what only it names in a type
-// leaves the route module, parameters or not, in a route nothing is split
-// from (Astra's re-check of the declarations lane: these regressed when the
-// compile looked for erased text only where other text was removed).
+// What only an overload signature names in a type leaves the route module,
+// in a route nothing is split from.
 test.each([
   {
     name: 'a parameterless overload exported by a specifier',
@@ -145,9 +133,8 @@ return seen()`),
   ).toEqual(seen)
 })
 
-// A dotted namespace with values is a value: a split component reading
-// it gets it (Fable's re-check of 7278f28ef1: the chunk read `N` without
-// declaring it).
+// A dotted namespace with values is a value: a split component reading it
+// gets it.
 test('a split component reads a member of a dotted namespace', async () => {
   const loaded = await loadRoute(
     `${head}namespace N.M { export const a = 'MARK_DOTTED' }

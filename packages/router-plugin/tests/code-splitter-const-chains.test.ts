@@ -1,6 +1,5 @@
 /**
- * Route option values named through module-level `const`s (design 5 I4):
- * naming a value through one or several unwritten `const`s, or wrapping it
+ * Route option values named through module-level `const`s: naming a value through one or several unwritten `const`s, or wrapping it
  * in `as`, changes neither the split nor what is reported. The options
  * object, a spread in it and an object-form loader read the same through a
  * chain of consts as written inline; a chain whose object is written to, or
@@ -75,11 +74,9 @@ export const Route = createFileRoute('/x')(options)
     })
   })
 
-  // Source: KNOWN-BUGS "A write to the route options through another name of
-  // the object is not seen" (the literal's `server` was removed, the write
-  // stayed in the client, nothing reported). The ruling: options whose
-  // object, or a const of its chain, is named anywhere besides the route call
-  // and the chain are not read: not split, nothing removed, reported.
+  // Options whose object, or a const of its chain, is named anywhere else are
+  // not read: not split, nothing removed, reported (main: a write through
+  // another name stayed on the client, unreported).
   it.for([
     {
       name: 'written through another name',

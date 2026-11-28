@@ -1,15 +1,7 @@
 /**
- * Vite dev: a generator run that replaced files (the route tree, a route
- * file it kept up) is served from the disk on the next request once it is
- * published, whether or not Vite's watcher reports the write (SPEC J1.10):
- * `tanstackRouterGenerator()` alone and `tanstackRouter()`, a tree behind a
- * linked directory (its module is the real path), and an older tree event
- * another plugin holds in its `hotUpdate`. The dev servers' watchers report
- * nothing of the app on their own: each test reports the route file's event
- * on Vite's watcher, and the tree's never comes (a lost event, D5). A plugin
- * object that served a dev server builds afterwards.
- * Source: design-routeset-v5.1.md §6 step 4 (the reviews' `viteGeneratorOnly`,
- * `symlink-tree`, `confirm` and `pluginReuseAcrossServers` drivers).
+ * Vite dev: files a generator run replaced are served from the disk on the
+ * next request once published, whether or not Vite's watcher reports the
+ * write (SPEC J1.10). The watchers report only the route file's event.
  */
 import { readFile, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -158,11 +150,8 @@ test('an older tree event another plugin holds in its hotUpdate: the newer tree 
   release()
 })
 
-// A tree on disk that is no longer the one published (a git checkout, an
-// editor): the next update of a known route file prints it again, as the
-// routes are (SPEC J1.10). The tree is written back once the route added is
-// served (its publication), and this file's watcher reports nothing on its
-// own: the update comes after the outside write, in that order.
+// A tree on disk that is no longer the one published (a git checkout): the
+// next update of a known route file prints it again (SPEC J1.10).
 test('the published tree replaced on disk by an earlier one is printed again at the next route update', async () => {
   const root = await routeApp()
   const url = '/src/routeTree.gen.ts'
@@ -208,11 +197,8 @@ test('one plugin object: a dev server, closed, then a build with it', async () =
   expect(JSON.stringify(output)).toContain('/other')
 })
 
-// The plugin object outlives the dev server it served (a program that keeps
-// its config, Vite 8 keeping finished servers' plugins): the closed server
-// must not stay reachable through it.
-// Source: review of the route-set work (Astra 4, Gemini M1: the callback
-// that watches routes outside the root kept the server).
+// The plugin object outlives the dev server it served: the closed server must
+// not stay reachable through it.
 test('a closed dev server is not kept alive by the plugin object', async () => {
   const root = await routeApp()
   const plugin = tanstackRouterGenerator(options(root))
@@ -229,9 +215,7 @@ test('a closed dev server is not kept alive by the plugin object', async () => {
     await server.close()
     return new WeakRef(server)
   })()
-  // (within a time bound, not a count of collections: a closed watcher's
-  // handles are released by callbacks of later event loop turns, and
-  // Windows' file watching handles close asynchronously)
+  // (a time bound: a closed watcher's handles are released asynchronously)
   setFlagsFromString('--expose-gc')
   const gc = runInNewContext('gc') as () => void
   const deadline = Date.now() + 10_000

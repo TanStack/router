@@ -2,26 +2,13 @@
  * Route splitting does what main's splitter does wherever main's output works
  * (R153): the load-time code a chunk copies with the state it copies, and
  * where classes, enums and namespaces run.
- * Loaded the way an app loads it (`route-app.ts`), and asserted on what the
- * page shows: rendered output, which options load lazily, init counts and
- * identity. The cases follow main's code-splitter fixtures; the file is one
- * of four (code-splitter-main-shapes*.test.ts).
  */
 import { describe, expect, it } from 'vitest'
 import { expectValidModules, head, loadRoute } from './route-app'
 
-// What `main`'s chunk copies (or takes alone) leaves the route file's
-// production output with it: the option is split, and what only split code
-// reads loads with the chunk, however the route file also names it (an
-// export other than `export const|let|var`, a statement, an overload).
-// Inputs of review-main-shape-guarantee.md (causes A to E), each with a
-// marker in the route file's own code that only the component reads.
-// R1 (review-phase1 3.1): a chunk copying state the route module keeps
-// also copies the top-level code reaching it through other names, as
-// main's chunk keeps it (main's chunk drops no statement reading a name it
-// still declares, no class, no never-read declaration): the component reads
-// the value the route module computed at load. Kind A: each failed at
-// cb9d1331b2 (the chunk held the state without the code changing it).
+// A chunk copying state also copies the top-level code reaching it through
+// other names, as main's chunk does: the component reads the value computed
+// at load.
 describe('a chunk copies the load-time code reaching what it copies', () => {
   it.each([
     {
@@ -62,8 +49,6 @@ const _boot = registry.set('a', 1)`,
       read: "registry.get('a')",
       html: '<p>1</p>',
     },
-    // (review-a1-classes-stay-round2 q1, q3: only its own text or a type names
-    // it, so nothing else of the source reads it: `main`'s chunk keeps it)
     {
       name: 'a declaration only it names itself',
       decls: `const routes: Array<string> = []
@@ -72,9 +57,7 @@ const reg: any = (routes.push('x'), { again: () => reg })`,
       html: '<p>1</p>',
     },
     {
-      // a type never keeps a value (user decision, 2026-11-25; main runs
-      // it): an annotation of code that stays names what it names, and the
-      // declaration leaves with its evaluation
+      // a type never keeps a value (by decision; main runs it)
       name: 'a declaration only a type names leaves',
       decls: `const routes: Array<string> = []
 const defaults = (routes.push('home'), { a: 1 })
@@ -83,7 +66,7 @@ export function format(d: Defaults) { return JSON.stringify(d) }`,
       read: 'routes.length',
       html: '<p>0</p>',
     },
-    // (review-phase1 r5; R163: a class stays and is copied as a statement is)
+    // (a class stays and is copied as a statement is)
     {
       name: 'a class static block whose class only an export reads',
       decls: `const routes: Array<string> = []
@@ -105,10 +88,7 @@ export const Route = createFileRoute('/')({ component: () => <p>{String(${read})
     })
   })
 
-  // O1 (review-phase1-final 3.1): code reaching a copied binding only
-  // through a binding the chunk imports (an `export const`) is not copied:
-  // the imported binding is the route module's one instance, already set
-  // up there. Kind A: at bd4b7c6d23 the chunk ran `state.n++` again (2).
+  // The imported `export const` is the route module's one instance.
   it('does not copy code reaching what it copies only through a binding it imports', async () => {
     const route = await loadRoute(
       `${head}const defaults = { n: 0 }
@@ -126,10 +106,8 @@ export const Route = createFileRoute('/')({ component: Comp })
   })
 })
 
-// R163 (coverage-review-A 1): `main` never removes a class, an enum or a
-// namespace from the route module, so its body runs when the route module
-// loads, also when only a split option reads it; the chunk copies it. A
-// loader reading what the body did reads it before the chunk loads.
+// `main` never removes a class, an enum or a namespace from the route
+// module; the chunk copies it.
 describe('a class, enum or namespace only split code reads runs with the route module', () => {
   it.each([
     {
@@ -203,8 +181,6 @@ return [loaded, await render('component')]`),
     ).toEqual(values)
   })
 
-  // `main` shares a class two option groups read: one instance, its
-  // body run once, in the module both chunks import
   it('creates a class two split options read once', async () => {
     const route = await loadRoute(
       `${head}const registry: Array<string> = []
@@ -226,10 +202,6 @@ export const Route = createFileRoute('/')({
   })
 })
 
-// R163 clarification (review-a1-classes-stay 1): route splitting never
-// removes a class, enum or namespace, whatever names it, by value or in a
-// type, in split or kept text: its body runs when the route module loads, as
-// on `main`, and so does an import only it reads.
 describe('a class, enum or namespace named only in a type runs with the route module', () => {
   const G = '(globalThis as any)'
   it.each([
@@ -279,8 +251,6 @@ function Page() { const el: XEl | null = null; return <p>{String(el)}</p> }`,
       loader: `${G}.caseDefined ?? 'not-defined'`,
       values: ['x-el', '<p>null</p>'],
     },
-    // (the component reads the route, whose options name the class in a
-    // type: the split leaves the class's readers unchanged)
     {
       name: 'a class in a type annotation of the loader that stays',
       decls: `class M { static made = (${G}.caseM = 'made'); v = 1 }
@@ -314,11 +284,7 @@ return [loaded, await render('component')]`),
   })
 })
 
-// TypeScript's decorator metadata (`emitDecoratorMetadata` with
-// `experimentalDecorators`: DI containers, ORMs, validation DTOs) reads the
-// classes a decorated member names in its types when the class is defined:
-// the import a type names is a value the class reads, in the route module as
-// in a chunk (`main` keeps it; astra-r3 fact-check B3).
+// `emitDecoratorMetadata`: the import a type names is a value the class reads.
 describe('decorator metadata records the classes a decorated class names in its types', () => {
   const declaration = `import { Dep, Model } from './model'
 import * as shapes from './model'
@@ -357,7 +323,7 @@ export class Model {}
 export class Other {}
 `,
         },
-        // (what `reflect-metadata` does, recorded on the class)
+        // `reflect-metadata`, recorded on the class
         pageScript: `Reflect.metadata = (key, value) => (target, member) => {
   const owner = typeof target === 'function' ? target : target.constructor
   const show = (v) => Array.isArray(v) ? '[' + v.map(show) + ']' : v.name
@@ -379,11 +345,8 @@ return [loaded, await render('component')]`),
   })
 })
 
-// Only erasure removes one:a class, enum or namespace that an erased option
-// (`deleteNodes`, Start's client `server`) names, by value or in a type, and
-// that nothing staying reads by value leaves the client with its imports,
-// against `main`, which ships it (leaks block whatever `main` does;
-// review-a1-classes-stay 3, round 2 (b)).
+// Only erasure removes one, with its imports, when nothing staying reads it by
+// value (`main` ships it).
 describe('a class, enum or namespace only a deleted option names stays off the client', () => {
   const G = '(globalThis as any)'
   const handlers = (value: string) =>
@@ -408,7 +371,7 @@ function Page() { return <p>{String(${G}.caseDb)}</p> }`,
 function Page() { return <p>{String(${G}.caseDb)}</p> }`,
       server: handlers('Srv.key()'),
     },
-    // (R163 round 2 (b): erased text naming it in a type is enough)
+    // (erased text naming it in a type is enough)
     {
       name: 'a class reading an import, which the deleted option names in a type',
       decls: `import { secret } from './secret'

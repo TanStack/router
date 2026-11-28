@@ -1,22 +1,8 @@
 /**
- * Route options the code splitter cannot read statically: an options
- * object imported from another module, `createFileRoute('/x')(options)`
- * with `import { options } from './x.options'` (SPEC J2.8,
- * J2.14). The route keeps working through the real router; the compiler
- * either splits the options correctly or tells the developer once, naming
- * the file, or refuses the route with an error naming it;
- * with `deleteNodes` (Start's client list) it either removes the server
- * options (and what only they import) or tells the developer: never a
- * silent non-split, never silently kept server options. A local options
- * object is the control.
- *
- * The imported options are real source files of a real Vite dev server
- * app (`routes/-x.options.tsx`, which no route registers, and the
- * `admin-helper.ts` it imports), so a compiler that analyses imported
- * modules can. The route runs in a real browser page (`./route-app`): what
- * the client gets is what the page requests and evaluates. Whether the
- * client build ships the server code: the real Start build twin,
- * start-plugin-core tests/integration/start-compose-imported-options.test.ts.
+ * Route options imported from another module (SPEC J2.8, J2.14): the route
+ * works and the compiler splits them (removes `deleteNodes` with what only
+ * they import) or tells the developer once naming the file, or refuses the
+ * route. A local options object is the control.
  */
 import { describe, expect, it } from 'vitest'
 import {
@@ -62,14 +48,11 @@ describe('route options held in a local object', () => {
     )
     expect(html).toContain('MARK_X_PAGE')
     expect(loaded).toBe('MARK_X_DATA')
-    // No warning or error on any channel of the dev server (info is free).
     expectNoProblems(await route.diagnostics())
   })
 
   it('removes the options of deleteNodes, and what only they import', async () => {
     const route = await loadLocal({ deleteNodes })
-    // Nothing that loads with the route module requests the helper only
-    // the removed `server` option read.
     expect(await route.requested()).not.toContain('/admin-helper.ts')
     const [server, html] = await route.run<[boolean, string]>(
       `return ['server' in options, await renderRoute()]`,
@@ -80,8 +63,7 @@ describe('route options held in a local object', () => {
 })
 
 describe('a route factory called without options', () => {
-  // Source: every Start app's `createRootRoute()` (Start's client build
-  // configures deleteNodes): there is nothing to remove or split.
+  // every Start app's `createRootRoute()`
   it('compiles with deleteNodes, nothing reported', async () => {
     const route = await loadRoute(
       `${head}export const Route = createFileRoute('/x')()\n`,
@@ -152,13 +134,7 @@ export const options = {
     'admin-helper.ts': `export const readSecret = () => 'MARK_HELPER_SECRET'\n`,
   }
 
-  /**
-   * Serves the app in a real Vite dev server with the router plugin (with
-   * route HMR, as a dev server has it; `deleteNodes` given to the code
-   * splitter) and loads the route in the page. Returns what the page saw of
-   * the route (or the error compiling or loading it threw), the route file,
-   * and what the dev server reported on every channel.
-   */
+  /** What the page saw of the route (or the error), and the diagnostics. */
   async function serve(nodes?: Array<DeletableNodes>) {
     const route = await loadRoute(importedOptions, {
       filename: 'routes/x.tsx',
@@ -166,9 +142,7 @@ export const options = {
       hmr: true,
       deleteNodes: nodes,
       files,
-      // A dev server of its own: the compiler reports an unsplit route once
-      // per dev server, so a shared host that compiled this route for an
-      // earlier test would say nothing more (the Alpine runner reuses it)
+      // its own dev server: an unsplit route is reported once per server
       fresh: true,
     })
     const file = route.host.file('routes/x.tsx')
@@ -196,11 +170,7 @@ export const options = {
     }
   }
 
-  /**
-   * A refusal is an error naming the route file (on any channel); otherwise
-   * the route works through the real router in the page. Returns whether it
-   * works.
-   */
+  /** Whether the route works; otherwise an error names the route file. */
   function expectWorkingOrRefused(served: Awaited<ReturnType<typeof serve>>) {
     const { route, seen, error, file, diagnostics } = served
     if (error !== undefined || !seen) {
@@ -220,19 +190,12 @@ export const options = {
     expectWorkingOrRefused(await serve())
   })
 
-  // Bug: the code splitter resolves the route options only from an object
-  // literal of the route file (`resolveIdentifier`, compilers.ts): for an
-  // imported binding it finds nothing, leaves the route untouched and says
-  // nothing.
-  // Impact: the route's component is never split, with no word to the
-  // developer (SPEC J2.8: split correctly or report once naming the file).
+  // main: the route is left unsplit, silently.
   it('are split, or reported once naming the route file', async () => {
     const served = await serve()
     if (!expectWorkingOrRefused(served)) {
       return
     }
-    // Split: the route's component is the router's lazy component (its
-    // public `preload()`).
     if (!served.seen!.split) {
       expectDiagnostic(served.diagnostics, {
         severity: 'warning',
@@ -243,17 +206,12 @@ export const options = {
     }
   })
 
-  // Bug: same cause; with Start's client `deleteNodes` the `server` option
-  // (and `ssr`, `headers`) stays in the route module with the helper it
-  // imports, silently.
-  // Impact: server handlers and what they read ship to the client (SPEC
-  // J2.8 "never ships their ssr/server/headers silently", J2.14, J4.12).
+  // main: the `server` option ships to the client, silently (J4.12).
   it('lose the options of deleteNodes and what only they import, or are reported once naming the route file', async () => {
     const served = await serve(deleteNodes)
     if (!expectWorkingOrRefused(served)) {
       return
     }
-    // What the page requests with the route module.
     const kept =
       served.seen!.server ||
       (await served.route.requested()).includes('/admin-helper.ts')
@@ -269,7 +227,6 @@ export const options = {
 })
 
 // A warning naming one option of deleteNodes says it in the singular
-// (audit-diagnostics P5; router-only apps configure their own list)
 describe('a warning naming one option of deleteNodes', () => {
   it.each([
     {
@@ -317,10 +274,7 @@ export const Route = createFileRoute('/x')({ ...options })
 })
 
 describe('a component option naming an import', () => {
-  // The split chunk re-exports the imported component as it is; nothing of
-  // this route's is written onto the foreign module's export (a frozen
-  // component object threw "object is not extensible" in development when
-  // the chunk marked it for route HMR). SPEC J2.1, J3.
+  // Nothing is written onto the foreign module's export (SPEC J2.1, J3).
   it('renders a frozen component imported from another module, nothing reported', async () => {
     const route = await loadRoute(
       `${head}import { page } from './page-component'

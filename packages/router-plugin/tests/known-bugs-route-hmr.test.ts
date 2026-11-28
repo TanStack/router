@@ -1,16 +1,6 @@
 /**
- * Known route HMR bugs of the modules the compiler emits for development.
- * Each test asserts the correct behaviour for a bug main had, which today's
- * compiler fixes (a regression test, oracle/KNOWN-BUGS.md).
- *
- * The route file, the modules the test gives and a module importing the
- * route module run in a real page served by a Vite dev server with the
- * router plugin and React's plugin (`route-app.ts`): the real hot context,
- * React Refresh, the real router.
- *
- * What the page shows after an edit (React Refresh keeping state,
- * lowercase, inline and exported components) runs a real dev server and a
- * real browser page (`route-hmr-page.ts`): integration/route-hmr-browser*.test.ts.
+ * Known route HMR bugs of main in the modules compiled for development, each
+ * pinned fixed (oracle/KNOWN-BUGS.md). Edits: integration/route-hmr-browser*.
  */
 import { parseSync } from 'vite'
 import { describe, expect, test } from 'vitest'
@@ -81,10 +71,8 @@ function topLevelNames(code: string) {
 }
 
 describe('generated code', () => {
-  // Bug: when the route options are passed through a variable, the HMR
-  // transforms replace `component` in the options object with a generated
-  // binding declared after the object that reads it.
-  // Impact: the route module throws a TDZ ReferenceError in development.
+  // main: the HMR binding replacing `component` is declared after the
+  // options object (TDZ ReferenceError).
   test.each([
     {
       name: 'an unsplittable root route',
@@ -112,13 +100,8 @@ export const Route = createFileRoute('/')(options)`,
   )
 
   /**
-   * Names a user binding may take: `hot` (the binding of the bug report),
-   * and every top-level name the route module the page receives declares
-   * with HMR and not without it (adaptive: whatever names the compiler
-   * introduces for HMR, not one spelling of today's), except the names the
-   * tools introduce in any module of the app (Vite's hot context, React
-   * Refresh): those of a module that is not a route, with components, served
-   * by the same dev server.
+   * `hot` and every top-level name the route module declares with HMR and not
+   * without it, except those the tools add to any module (Vite, React Refresh).
    */
   async function candidateNames(autoCodeSplitting: boolean) {
     const code = `${head}const marker = 'marker'
@@ -136,9 +119,7 @@ export const Route = createFileRoute('/')({
       },
     })
     const withHmr = await hmr.transform()
-    // (Vite numbers its CommonJS interop bindings by import position:
-    // `__vite__cjsImport2_react_jsxDevRuntime` is a tool's name whatever
-    // its number)
+    // Vite numbers its CommonJS interop bindings by import position
     const tool = (name: string) =>
       name.replace(/^__vite__cjsImport\d+_/, '__vite__cjsImport_')
     const tools = new Set(
@@ -157,12 +138,8 @@ export const Route = createFileRoute('/')({
     ]
   }
 
-  // Bug: our `react-refresh-ignored-route-exports` compiler plugin injects a
-  // top-level `const hot = import.meta.hot` that collides with a user's
-  // top-level `hot` binding (compile error `Duplicate declaration "hot"`).
-  // Impact: the route cannot be served in development.
-  // (Split, a constant only the component reads moves to the component's
-  // chunk: unsplit, it stays in the route module with the HMR code.)
+  // main: an injected `const hot = import.meta.hot` collides with the user's
+  // (Duplicate declaration "hot").
   test.each([
     { name: 'a constant', keyword: 'const', exported: false, split: true },
     {
@@ -205,7 +182,6 @@ export const Route = createFileRoute('/')({
           results[name] = String(error).split('\n')[0]
         }
       }
-      // Each module importing it gets the user's value.
       expect(results).toEqual(
         Object.fromEntries(
           Object.keys(results).map((name) => [name, ['<p>hot</p>', 'hot']]),
@@ -225,16 +201,8 @@ export const init = (value: number) => {
   }
 
   /**
-   * Loads, with HMR, a route whose `page` component (declared by
-   * `declaration`) the code splitter shares: by default it is both the
-   * `component` and the `notFoundComponent`, which the default groupings
-   * split into two chunks; with `sharedWith: 'loader'` it is the split
-   * `component` and the loader, which stays in the route module, reads it.
-   * Renders the component, then the not-found component (or the component
-   * again). `page` counts its renders in a module-level `let` initialized by
-   * `init` from `./state`. Returns both renders, how many times `init`
-   * ran, and whether each split option it is (`component`, and
-   * `notFoundComponent` when shared with it) loads on demand.
+   * Two renders of a `page` shared by `component` and `sharedWith`, `init`'s
+   * call count, and whether each split option it is loads on demand.
    */
   async function renderSharedComponent(
     declaration: string,
@@ -248,16 +216,10 @@ export const Route = createFileRoute('/')({
   component: page,
   ${sharedWith === 'loader' ? 'loader: () => page.name' : 'notFoundComponent: page'},
 })`,
-      // Its own dev server, started with the route on disk: no save before
-      // the page loads. A save of a route file whose split modules a page
-      // loaded starts their transforms during Vite's `hotUpdate` hooks (the
-      // router plugin transforms the route module and Vite pre-transforms
-      // its imports); one still running when Vite applies the update is
-      // cached with the old `?t=`, so the shared module's self-import (React
-      // Refresh) loads a second instance: vitejs/vite#24142.
+      // Its own dev server: a save racing a pre-transform loads a second
+      // instance of the shared module (vitejs/vite#24142).
       { hmr: true, files: state, fresh: true },
     )
-    // (before the renders: an option whose chunk loaded is not observed lazy)
     const lazy = [await route.isLazy('component')]
     if (sharedWith === 'notFoundComponent') {
       lazy.push(await route.isLazy('notFoundComponent'))
@@ -270,11 +232,7 @@ export const Route = createFileRoute('/')({
     return [...rendered, ...lazy]
   }
 
-  // Bug: React HMR renames a lowercase `function` component in its split
-  // chunk even when the code splitter moved the component to the shared
-  // module, so the chunk exports `SplitComponent`, which nothing declares.
-  // Impact: in development, the route's component chunk fails to load
-  // (SyntaxError: Export 'SplitComponent' is not defined).
+  // main: the chunk exports `SplitComponent`, which nothing declares.
   test('a lowercase function component split into two chunks renders with the module state they share', async () => {
     expect(
       await renderSharedComponent(`function page() {
@@ -284,42 +242,35 @@ export const Route = createFileRoute('/')({
     ).toEqual(['<p>1</p>', '<p>2</p>', 1, true, true])
   })
 
-  // SPEC J2.4, G1: the same, for a lowercase component that the split
-  // `component` and the loader (kept in the route module) share.
-  test('a lowercase arrow component shared with the loader renders with the module state it shares', async () => {
-    expect(
-      await renderSharedComponent(
-        `const page = () => {
+  // SPEC J2.4, G1; main: the function's chunk fails as above
+  test.each([
+    {
+      kind: 'arrow',
+      declaration: `const page = () => {
   renders++
   return <p>{renders}</p>
 }`,
-        'loader',
-      ),
-    ).toEqual(['<p>1</p>', '<p>2</p>', 1, true])
-  })
-
-  // Bug: same root cause as the pin above, for a lowercase component that
-  // the split `component` and the loader share.
-  // Impact: in development, the route's component chunk fails to load.
-  test('a lowercase function component shared with the loader renders with the module state it shares', async () => {
-    expect(
-      await renderSharedComponent(
-        `function page() {
+    },
+    {
+      kind: 'function',
+      declaration: `function page() {
   renders++
   return <p>{renders}</p>
 }`,
-        'loader',
-      ),
-    ).toEqual(['<p>1</p>', '<p>2</p>', 1, true])
-  })
+    },
+  ])(
+    'a lowercase $kind component shared with the loader renders with the module state it shares',
+    async ({ declaration }) => {
+      expect(await renderSharedComponent(declaration, 'loader')).toEqual([
+        '<p>1</p>',
+        '<p>2</p>',
+        1,
+        true,
+      ])
+    },
+  )
 
-  // Bug: same root cause as the pin above, for a lowercase component that
-  // the split `component` and the unsplit `pendingComponent` share.
-  // Impact: in development, the route's component chunk fails to load
-  // (SyntaxError: Export 'SplitComponent' is not defined).
-  // Source: #8504 react-refresh-route-components ("that is also the unsplit
-  // pendingComponent"). That edits of both show in place:
-  // integration/route-hmr-browser-options.test.ts.
+  // main: the same failure (#8504)
   test('a lowercase function component that is also the unsplit pendingComponent renders as both', async () => {
     const route = await loadRoute(
       `${head}function page() {
@@ -336,10 +287,7 @@ export const Route = createFileRoute('/')({ component: page, pendingComponent: p
     ).toEqual(['<p>hi</p>', '<p>hi</p>'])
   })
 
-  /**
-   * `./helpers`: `makeHelpers` returns a loader helper and a component,
-   * `make` returns a component; both count their calls.
-   */
+  /** `makeHelpers` and `make` count their calls. */
   const helpers = {
     'helpers.tsx': `export let calls = 0
 export const makeHelpers = () => {
@@ -353,15 +301,8 @@ export const make = () => {
 `,
   }
 
-  // SPEC G1, J2.4: with React HMR, an unsplit component option
-  // (`pendingComponent` under the default groupings) given as a lowercase
-  // binding that a split option also reads: the modules parse, the route
-  // works, and the binding's initializer runs once.
-  // Bug: here the binding comes from a destructuring. React HMR renames the unsplit option's binding after the code
-  // splitter chose what the route module and its chunks share, so the route
-  // module keeps the renamed declaration and also imports the shared names:
-  // a destructuring then declares `read` twice ("Duplicate declaration").
-  // Impact: in development, the route module does not compile (#8455).
+  // SPEC G1, J2.4. main: React HMR renames the unsplit option's binding after
+  // the split, so the destructuring declares `read` twice (#8455).
   test('a destructured binding that the loader, the split component and the unsplit pendingComponent share works and is created once', async () => {
     const route = await loadRoute(
       `${head}import { makeHelpers } from './helpers'
@@ -384,8 +325,7 @@ export const Route = createFileRoute('/')({
     ).toEqual(['MARK_READ', '<p>rendered</p>', '<p>rendered</p>', 1])
   })
 
-  // SPEC G1, J2.4: the same with a plain `const` that holds the component
-  // the split `component` and the unsplit `pendingComponent` share.
+  // SPEC G1, J2.4
   test('a lowercase component created by a call that the split component and the unsplit pendingComponent share is created once', async () => {
     const route = await loadRoute(
       `${head}import { make } from './helpers'
@@ -403,13 +343,7 @@ export const Route = createFileRoute('/')({ component: page, pendingComponent: p
     ).toEqual(['<p>made</p>', '<p>made</p>', 1])
   })
 
-  // Bug: same root cause as the destructuring pin above, for a plain `const`
-  // that the loader (kept in the route module) and the split component also
-  // read: the route module keeps the renamed declaration and the split
-  // component gets the shared one, so the initializer runs twice, with no
-  // error.
-  // Impact: in development, the loader and the component see different
-  // instances of the module's state.
+  // main: the same rename; the initializer runs twice.
   test('a lowercase component created by a call that the loader, the split component and the unsplit pendingComponent share is created once', async () => {
     const route = await loadRoute(
       `${head}import { make } from './helpers'
@@ -432,19 +366,8 @@ export const Route = createFileRoute('/')({
     ).toEqual(['function', '<div><p>made</p></div>', '<p>made</p>', 1])
   })
 
-  // Bug: with React HMR, the code splitter moves a component exported by an
-  // export list (`export { page }`) into its chunk and leaves the export list
-  // in the route module (same root cause as known-bugs-code-splitter.test.ts
-  // "a split component that an export list reads renders from both").
-  // Impact: in development, the route module fails to load
-  // (SyntaxError: Export 'page' is not defined).
-  // Source: ReactFreshBabelPlugin-test "registers top-level exported function
-  // declarations" (`export { Baz }`); #8504 react-refresh-route-components
-  // ("keeps a component exported by specifier in the route module"), where it
-  // passes. Whether the component is split is the code splitter's goal; either
-  // way a module importing the export and the route render the same
-  // component. That edits show in place:
-  // integration/route-hmr-browser-names.test.ts.
+  // main: the component moves to its chunk and the export list stays
+  // (Export 'page' is not defined).
   test('a component exported by an export list renders for a module importing it and as the route component', async () => {
     const route = await loadRoute(
       `${head}const page = () => <p>hi</p>

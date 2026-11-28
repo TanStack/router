@@ -23,8 +23,7 @@ export const Route = createFileRoute('/posts')(options)
       },
     )
     expect(await route.isLazy('component')).toBe(true)
-    // SPEC J2.5: the component's code does not load with the route module, and its
-    // chunk does not import what only the loader reads.
+    // SPEC J2.5
     expect(
       (await route.eagerModules()).some((code) =>
         holdsMarker(code, 'MARK_POSTS'),
@@ -39,18 +38,14 @@ export const Route = createFileRoute('/posts')(options)
       (await route.loadedBy('component')).flatMap(servedImports),
     ).not.toContain('/api.ts')
     await expectValidModules(route)
-    // The split component reads the route the router loaded: the one the
-    // route module created.
     expect(await route.run('return renderRoute()')).toBe(
       '<ul data-mark="MARK_POSTS">2</ul>',
     )
   })
 
-  // A leading comment (a triple-slash directive) belongs to the first
-  // statement; when that import statement loses a name only the split
-  // component reads, the route module still declares each generated binding
-  // once. Source: the react-start and solid-start e2e apps (their root
-  // routes start with `/// <reference types="vite/client" />`).
+  // A leading comment belongs to the first statement, an import that loses a
+  // name only the split component reads (the react-start and solid-start e2e
+  // apps' root routes).
   it('are split when the route module starts with a comment before an import the component shares', async () => {
     const route = await loadRoute(
       `/// <reference types="vite/client" />
@@ -97,7 +92,6 @@ export const Route = createFileRoute('/')({
     expect(await route.isLazy(option)).toBe(false)
   })
 
-  // A documented grouping: every option in one chunk.
   it('keep working when literal and method options are grouped with a split option', async () => {
     const route =
       await loadRoute(`${head}export const Route = createFileRoute('/')({
@@ -122,10 +116,8 @@ export const Route = createFileRoute('/')({
   })
 })
 
-// The groupings a route gets without any option (`defaultCodeSplitGroupings`,
-// documented): each component that only renders on some navigations loads
-// lazily on its own; the loader and the pendingComponent, which render
-// before the route's data arrives, stay in the route module.
+// `defaultCodeSplitGroupings`: the loader and the pendingComponent, which
+// render before the route's data arrives, stay in the route module.
 it('split the component, errorComponent and notFoundComponent, each on its own, by default', async () => {
   const route =
     await loadRoute(`${head}export const Route = createFileRoute('/')({
@@ -154,7 +146,6 @@ it('split the component, errorComponent and notFoundComponent, each on its own, 
     notFoundComponent: true,
     pendingComponent: false,
   })
-  // Each loads on its own.
   expect(await route.groups()).toEqual([
     ['component'],
     ['errorComponent'],
@@ -162,17 +153,8 @@ it('split the component, errorComponent and notFoundComponent, each on its own, 
   ])
 })
 
-// Route options given by reference to imported or local bindings move with
-// their own module: the route module no longer imports what only split
-// options read, and each lazy option resolves to the same value.
-// Shapes of the deleted code-splitter snapshot fixtures imported*,
-// imported-default-component*, imported-errorComponent,
-// imported-notFoundComponent, imported-pendingComponent, arrow-function,
-// function-declaration and conditional-properties.
 describe('deleted options', () => {
-  // A server route's only option is `server` (deleted on the client, Start's
-  // list): the client module must still parse. Source: the perf harness app
-  // (`/api/*` routes compiled in the client dev environment).
+  // A server route's only option is `server`, which Start deletes on the client.
   it('erase the only option together with its trailing comma', async () => {
     const route = await loadRoute(
       `${head}export const Route = createFileRoute('/api/health')({
@@ -191,10 +173,7 @@ describe('deleted options', () => {
     expectNoProblems(await route.diagnostics())
   })
 
-  // SPEC G16 through destructuring: a binding only the deleted option read
-  // leaves its pattern, and the module only its default reads is not
-  // requested; the binding the loader reads stays (loaders stay in the
-  // route module under the default groupings).
+  // SPEC G16 through destructuring
   it('take with them a destructured binding only they read', async () => {
     const route = await loadRoute(
       `${head}import { secret } from './secret'
@@ -219,10 +198,7 @@ export const Route = createFileRoute('/')({
     expect(await route.requested()).not.toContain('/secret.ts')
   })
 
-  // SPEC G16, J4.12: a `var` declared inside a top-level statement only the
-  // deleted option read goes with its initialiser, whatever slot of the
-  // statement holds it (the statement stays, R154); a module only the
-  // initialiser reads is not requested. Source: the Astra core review 2.
+  // SPEC G16, J4.12: the var goes with its initialiser; the statement stays.
   it.each([
     ['an object pattern in a block', 'if (ready) { var { token } = secret() }'],
     ['an array pattern in a block', 'if (ready) { var [token] = secret() }'],
@@ -258,10 +234,6 @@ export const Route = createFileRoute('/')({
     },
   )
 
-  // Removing a declaration only a deleted option read keeps the line break
-  // ending the statement before it, wherever the source wrote it: after an
-  // annotation comment ending its line, or after a no-break space. Source:
-  // the Astra core review 4.
   it.each([
     ['an annotation comment', ' // @__PURE__'],
     ['a no-break space', '\u00a0'],
@@ -287,10 +259,8 @@ export const Route = createFileRoute('/')({
     },
   )
 
-  // A top-level statement is never deleted with a binding only a deleted
-  // option read: whether writing it changes something else (here the
-  // document) has no syntactic answer. Source: the erasure review's
-  // deleteNodes probe (review-erasure-deletion-bounded.md section 6).
+  // Whether writing it changes something else (here the document) has no
+  // syntactic answer.
   it('keep a top-level statement writing a binding only they read', async () => {
     const route = await loadRoute(
       `${head}const root = document.documentElement
@@ -373,7 +343,6 @@ export const Route = createFileRoute('/')({
   ])('split $name', async ({ code, expected, loaded }) => {
     const route = await loadRoute(`${head}${code}\n`, { files })
     await expectValidModules(route)
-    // Nothing the route module loads requests what only split options read.
     expect(await route.requested()).not.toContain('/page.ts')
     const lazy = []
     for (const option of [...Object.keys(expected), 'loader']) {
@@ -542,8 +511,7 @@ export const Route = createFileRoute('/posts')({
 `,
       { files, routeId: '/posts' },
     )
-    // SPEC J2.5: the split component's modules do not read the loader's binding
-    // (an unused import specifier of a module they need is free, §5.9).
+    // SPEC J2.5 (an unused specifier of a module they need is free, §5.9)
     expect(
       (await route.loadedBy('component')).some((code) =>
         readsImport(code, '/false-component.ts', 'falseLoader'),
@@ -554,9 +522,6 @@ export const Route = createFileRoute('/posts')({
     ).toEqual(['false-loader', 'false'])
   })
 
-  // A CSS module import is a value import like any other: it follows the
-  // split component that reads it (only a bare `import './x.css'` stays in
-  // the route module).
   it('take the CSS module only the split component reads with the component', async () => {
     const route = await loadRoute(
       `${head}import styles from './page.module.css'
@@ -578,7 +543,6 @@ export const Route = createFileRoute('/')({
     )
   })
 
-  // TypeScript erases the cast: the value is the component.
   it('split a component wrapped in `as`', async () => {
     const route = await loadRoute(`${head}function Page() {
   return <p>page</p>
@@ -592,8 +556,6 @@ export const Route = createFileRoute('/')({ component: Page as any })
     })
   })
 
-  // Whether such options are split is pinned in known-bugs-code-splitter.test.ts
-  // ("route options destructured from a call result are split or reported").
   it('created by a destructuring with defaults evaluate the call once', async () => {
     const route = await loadRoute(
       `${head}import { createBits } from './bits'
@@ -635,12 +597,7 @@ export const createBits = () => {
     ).toEqual([{ message: 'hello' }, 'About', 1])
   })
 
-  // A method splits as the function expression with its body would
-  // (#8623: code-splitter-main-shapes-this.test.ts, "method shorthand and
-  // `this`"); state a method shares with a split option is one instance.
-  // Source: #8504 code-splitter-route-options.test.ts "route options written
-  // as methods or accessors" (methods only: no route file writes an option
-  // as an accessor).
+  // #8623; state a method shares with a split option is one instance (#8504).
   it('written as methods keep working next to split options', async () => {
     const route = await loadRoute(`${head}const state = { count: 0 }
 export const Route = createFileRoute('/')({
@@ -665,8 +622,8 @@ export const Route = createFileRoute('/')({
     ).toEqual([1, '<div>component 1</div>', '<div>error</div>'])
   })
 
-  // Spread and computed option keys are split on a best-effort basis; the
-  // route must keep working either way. A string key is a plain key.
+  // Spread and computed keys split on a best-effort basis; a string key is a
+  // plain key.
   it.each([
     {
       name: 'a string key',
@@ -694,9 +651,7 @@ export const Route = createFileRoute('/')({ ['component']: C })`,
   })
 })
 
-// #8753: the router reads a loader object's other keys when the route loads,
-// and calls its handler, so the handler splits as a function-valued loader
-// does and the object stays
+// #8753: the handler splits as a function-valued loader does; the object stays
 describe('a loader in object form', () => {
   const files = {
     'api.ts': `export const fetchPosts = () => ['a', 'b']\n`,
@@ -728,7 +683,6 @@ export const Route = createFileRoute('/posts')({
         { routeId: '/posts', files },
       )
       expect(await route.isLazy('loader')).toBe(true)
-      // what only the handler reads loads with it
       expect(await route.requested()).not.toContain('/api.ts')
       expect((await route.loadedBy('loader')).flatMap(servedImports)).toContain(
         '/api.ts',
@@ -779,9 +733,7 @@ describe('route factories', () => {
 `,
       { routeId: '/x' },
     )
-    // The input under test reaches the compiler with its whitespace (the
-    // generator leaves a route file whose path is right as it is; the quote
-    // character of the path is the generator's, J1.2).
+    // The generator left the whitespace (the quote character is its, J1.2).
     expect(await route.host.dev.read('route.tsx')).toMatch(
       /createFileRoute \((['"`])\/x\1\)/,
     )
@@ -790,10 +742,6 @@ describe('route factories', () => {
       html: '<p>spaced</p>',
     })
   })
-
-  // A root route created with `createRootRoute ({`, `createRootRouteWithContext
-  // <...>()({` and the like is hot-updated on a real page:
-  // integration/route-hmr-browser-plugin.test.ts.
 
   it('keep a root route created with a context type valid when compiled for HMR', async () => {
     const route = await loadRoute(
@@ -811,8 +759,6 @@ export const Route = createRootRouteWithContext<Ctx>()({
 })
 
 describe('option values the route module reassigns or shares', () => {
-  // A regex literal is an object with state (`lastIndex`): one instance,
-  // shared by the route module and the split options.
   it('share one regex literal between the route module and a split component', async () => {
     const route = await loadRoute(`${head}const re = /x/g
 export const Route = createFileRoute('/')({
@@ -831,9 +777,6 @@ return render('component')`),
     ).toBe('<p>5</p>')
   })
 
-  // An exported `let` and the exported function assigning it leave the
-  // route module together when only a split option reads them; another
-  // module importing either name still gets the live binding.
   it('keep an exported let and its setter importable when a split component reads them', async () => {
     const route = await loadRoute(
       `${head}export let theme = 'light'
@@ -863,9 +806,7 @@ return [before, consumer.read(), await render('component')]`),
 })
 
 describe('deleteNodes, with route HMR', () => {
-  // The deleted option is the route's only option and a method: its removal
-  // spans what route HMR would hoist for React Refresh. It is removed with
-  // what only it reads.
+  // The removal spans what route HMR would hoist for React Refresh.
   it('removes a component option written as a method', async () => {
     const route = await loadRoute(
       `${head}import { readSecret } from './secret'
