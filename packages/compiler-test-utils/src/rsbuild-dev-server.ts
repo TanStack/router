@@ -17,10 +17,9 @@
  * file removed before that is never reported.
  *
  * Diagnostics: one channel (`./diagnostic-channel`) records, from the start
- * until `stop()`, every compile's errors and warnings and what Rsbuild's
- * logger reports (`rsbuildLogger`): `diagnostics`. What the process prints
- * is a serial test's to read (`captureDiagnostics`, Vitest's spies). Rsbuild
- * prints nothing itself, to the terminal or to the page's console (`logLevel` and
+ * until `stop()`, every compile's errors and warnings, what Rsbuild's logger
+ * reports (`rsbuildLogger`), and what the process prints
+ * (`captureServerPrinted`): `diagnostics`. Rsbuild prints nothing itself, to the terminal or to the page's console (`logLevel` and
  * `dev.client.logLevel` are `silent`).
  *
  * Plugin-agnostic: the caller supplies the Rsbuild plugins and the directory
@@ -33,7 +32,10 @@ import { createServer } from 'node:http'
 import path from 'node:path'
 import { createLogger, createRsbuild, mergeRsbuildConfig } from '@rsbuild/core'
 import { createApp, setNodeEnv } from './build-harness'
-import { openDiagnosticChannel } from './diagnostic-channel'
+import {
+  captureServerPrinted,
+  openDiagnosticChannel,
+} from './diagnostic-channel'
 import { SettleTimeout, settleTimeoutIn } from './outcome'
 import { saveAppFile } from './save-file'
 import type { App, AppOptions } from './build-harness'
@@ -192,8 +194,9 @@ export interface RsbuildDevServer {
   /**
    * Everything reported since the server started, in order
    * (`./diagnostic-channel`): the errors and warnings of every compile of
-   * every environment (source `bundler`, read when each compile ends), and
-   * Rsbuild's logger (source `rsbuild`). A compile's report is never lost to a later compile: a dev
+   * every environment (source `bundler`, read when each compile ends),
+   * Rsbuild's logger (source `rsbuild`), and what the process printed (a
+   * plugin may report through the console, SPEC §5.7). A compile's report is never lost to a later compile: a dev
    * server compiles again on its own, and a plugin that reports a problem
    * once (Start's import protection, `log: 'once'`) does not repeat it. For
    * the reports since a point, mark it (`const since =
@@ -229,8 +232,8 @@ export interface RsbuildDevServer {
  * Writes an app (`createApp`: it stands in for `options.dir`) and starts
  * an Rsbuild dev server on it, without listening on a port; resolves after the
  * first compile. `close()` stops the server and removes the directory. The
- * server runs under `NODE_ENV=development`, as `rsbuild dev` does; `stop()`
- * puts back what it found.
+ * server runs under `NODE_ENV=development`, as `rsbuild dev` does
+ * (`setNodeEnv`).
  */
 export function createRsbuildDevServer(
   options: RsbuildDevServerOptions,
@@ -244,12 +247,15 @@ async function openServer(
   app?: App,
 ): Promise<RsbuildDevServer> {
   const channel = openDiagnosticChannel()
-  const nodeEnv = setNodeEnv('development')
+  if (process.env.NODE_ENV !== 'development') {
+    setNodeEnv('development')
+  }
+  const stopPrinted = captureServerPrinted(channel)
   try {
-    return await startServer(options, channel, nodeEnv, app)
+    return await startServer(options, channel, stopPrinted, app)
   } catch (error) {
+    stopPrinted()
     channel.close()
-    setNodeEnv(nodeEnv)
     throw error
   }
 }
@@ -257,7 +263,7 @@ async function openServer(
 async function startServer(
   options: RsbuildDevServerOptions,
   channel: DiagnosticChannel,
-  nodeEnv: string | undefined,
+  stopPrinted: () => void,
   reused?: App,
 ): Promise<RsbuildDevServer> {
   const {
@@ -566,8 +572,8 @@ async function startServer(
         try {
           await http?.close()
         } finally {
+          stopPrinted()
           channel.close()
-          setNodeEnv(nodeEnv)
         }
       }
     })()

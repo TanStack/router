@@ -7,16 +7,10 @@ import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 import type { RouteHmrPageOptions } from './route-hmr-page'
 import type { WebpackHmrPageOptions } from './webpack-hmr-page'
 
-/**
- * `openRouteHmrPageAt` in the shared directory, reading what the process
- * prints, closed when the test ends.
- */
+/** `openRouteHmrPageAt` in the shared directory, closed when the test ends. */
 export const openRouteHmrPage = (options: RouteHmrPageOptions) =>
   closeAtEnd(async () =>
-    (await import('./route-hmr-page')).openRouteHmrPageAt(
-      { printed: true },
-      options,
-    ),
+    (await import('./route-hmr-page')).openRouteHmrPageAt({}, options),
   )
 
 /** `openWebpackHmrPageAt` in the shared directory, closed when the test ends. */

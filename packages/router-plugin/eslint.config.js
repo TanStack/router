@@ -26,6 +26,32 @@ const serialExports = {
   'route-app': ['loadRoute', 'closeRouteHosts'],
   'build-harness': ['build', 'buildWithRsbuild', 'buildAndRun'],
 }
+
+/**
+ * Process-wide (TEST-TOOLS-DESIGN.md R9): what changes the process under
+ * every test running at once: capturing what it prints, its `NODE_ENV`, its
+ * working directory. The same files use none of it.
+ */
+const processWide =
+  'Process-wide: a concurrent test shares the process. Capture what is printed, set NODE_ENV or change directory in a serial file.'
+const processWidePaths = [
+  {
+    name: '@tanstack/compiler-test-utils/diagnostic-channel',
+    importNames: ['captureDiagnostics', 'capturePrinted'],
+    message: processWide,
+  },
+  {
+    name: '@tanstack/compiler-test-utils/build-harness',
+    importNames: ['setNodeEnv'],
+    message: processWide,
+  },
+]
+const processWideSyntax = {
+  selector:
+    "CallExpression[callee.object.name='process'][callee.property.name='chdir']",
+  message: processWide,
+}
+
 const message =
   "Serial only: registers its close with Vitest's global onTestFinished. Concurrent files open through the fixtures of tests/test.ts; helper modules take what they open as a value."
 /** A module of `tests/` by any path, with or without an extension (no package's). */
@@ -43,6 +69,7 @@ const noSerialImports = [
         message,
       },
       { name: '@tanstack/compiler-test-utils/test-end', message },
+      ...processWidePaths,
     ],
     patterns: [
       { group: spellings(serialModules), message },
@@ -55,6 +82,7 @@ const noSerialImports = [
   },
 ]
 const serialImportExpressions = [
+  processWideSyntax,
   {
     // (`\x2f` for the slash: a selector's regex ends at its first `/`)
     selector: `ImportExpression[source.value=/^(?:vitest|@tanstack\\x2fcompiler-test-utils\\x2ftest-end|(?:[^@].*\\x2f)?(?:${[...serialModules, ...Object.keys(serialExports)].join('|')})(?:\\.[cm]?[jt]sx?)?)$/]`,

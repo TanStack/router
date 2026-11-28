@@ -19,7 +19,7 @@
  * client events an edit takes. Warnings are diagnostics
  * (`@tanstack/compiler-test-utils/diagnostics`): every channel of the dev
  * server (its logger or the bundler's compilation, and what the process
- * printed while doing this app's work) and the page's console.
+ * printed while it ran) and the page's console.
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -35,10 +35,6 @@ import solid from 'vite-plugin-solid'
 import { expect } from 'vitest'
 import { openPage } from '@tanstack/compiler-test-utils/browser'
 import { createDevServer } from '@tanstack/compiler-test-utils/dev-server'
-import {
-  capturePrinted,
-  openDiagnosticChannel,
-} from '@tanstack/compiler-test-utils/diagnostic-channel'
 import {
   diagnosticsOf,
   findDiagnostics,
@@ -251,9 +247,8 @@ export interface RouteHmrPage {
   /**
    * Warnings reported so far through the real channels, as diagnostics (read
    * them with `findDiagnostics` / `expectDiagnostic`): every channel of the
-   * dev server (`appWarnings`: its logger or the bundler's compilation, and,
-   * opened with `At.printed`, what the process printed meanwhile), and what
-   * the page logged as a warning (e.g. a warning the compiler put into
+   * dev server (`appWarnings`: its logger or the bundler's compilation, and
+   * what the process printed while it ran), and what the page logged as a warning (e.g. a warning the compiler put into
    * the served module).
    */
   warnings: () => Array<Diagnostic>
@@ -275,23 +270,16 @@ export interface RouteHmrPage {
 }
 
 /**
- * The warnings of an app on every channel of its dev server: the
- * bundler's and the dev server's own (`server`, from the server's own
- * logger and compilations), and what the process printed while the page
- * was open (`printed`, serial files only: `At.printed`).
+ * The warnings of an app on every channel of its dev server (`server`):
+ * its logger, its compilations and what the process printed while it ran
+ * (in a concurrent file, the file's capture reads that instead).
  */
-function appWarnings(
-  server: Array<ChannelDiagnostic>,
-  printed: Array<ChannelDiagnostic>,
-) {
-  return [
-    ...server.filter(
+function appWarnings(server: Array<ChannelDiagnostic>) {
+  return server
+    .filter(
       (diagnostic) =>
-        diagnostic.source === 'vite' || diagnostic.source === 'bundler',
-    ),
-    ...printed,
-  ]
-    .filter((diagnostic) => diagnostic.severity === 'warning')
+        diagnostic.source !== 'rsbuild' && diagnostic.severity === 'warning',
+    )
     .map((diagnostic) => diagnostic.text)
 }
 
@@ -351,19 +339,13 @@ export const Route = createRootRoute({})
 `,
     ...options.files,
   }
-  // What the process prints meanwhile (the compiler may warn there, e.g.
-  // about a route it leaves unsplit): Vitest's spies, serial files only
-  const printed = openDiagnosticChannel()
-  const stopPrinted = at.printed ? capturePrinted(printed) : () => {}
   let serving: AppServer | undefined
   let opened: BrowserPage | undefined
   const close = async () => {
     try {
       await opened?.close()
-      await serving?.close()
     } finally {
-      stopPrinted()
-      printed.close()
+      await serving?.close()
     }
   }
   try {
@@ -476,10 +458,7 @@ export const Route = createRootRoute({})
         .filter((diagnostic) => diagnostic.severity === 'error')
         .map((diagnostic) => diagnostic.text),
     warnings: () => [
-      ...diagnosticsOf(
-        appWarnings(server.diagnostics(), printed.diagnostics),
-        'warning',
-      ),
+      ...diagnosticsOf(appWarnings(server.diagnostics()), 'warning'),
       ...diagnosticsOf(
         page.console
           .filter((message) => message.startsWith('warning: '))

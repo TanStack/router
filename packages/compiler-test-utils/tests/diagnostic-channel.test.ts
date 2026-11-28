@@ -8,12 +8,15 @@
 import { describe, expect, test, vi } from 'vitest'
 import {
   captureDiagnostics,
+  captureFilePrinted,
   capturePrinted,
+  captureServerPrinted,
   expectNoProblems,
   openDiagnosticChannel,
   problems,
 } from '../src/diagnostic-channel'
 import { expectDiagnostic, findDiagnostics } from '../src/diagnostics'
+import { setNodeEnv } from '../src/build-harness'
 import type { DiagnosticChannel } from '../src/diagnostic-channel'
 
 describe('diagnostic channel', () => {
@@ -86,6 +89,41 @@ describe('diagnostic channel', () => {
     expect(outer.diagnostics.map(({ text }) => text)).toEqual(['both'])
     expect(warn).toHaveBeenCalledWith('both')
     warn.mockRestore()
+  })
+
+  test('stopping one capture leaves the others; a second stop changes nothing', () => {
+    const [a, b, c] = [0, 1, 2].map(() => openDiagnosticChannel())
+    const stopA = capturePrinted(a!)
+    const stopB = capturePrinted(b!)
+    console.warn('a and b')
+    stopA()
+    console.warn('b')
+    const stopC = capturePrinted(c!)
+    stopA()
+    console.warn('b and c')
+    stopB()
+    stopC()
+    const texts = (channel: DiagnosticChannel) =>
+      channel.diagnostics.map(({ text }) => text)
+    expect([texts(a!), texts(b!), texts(c!)]).toEqual([
+      ['a and b'],
+      ['a and b', 'b', 'b and c'],
+      ['b and c'],
+    ])
+  })
+
+  test('a concurrent file’s capture reads what no other capture is open for; its dev servers do not capture', () => {
+    const stopFile = captureFilePrinted()
+    const server = openDiagnosticChannel()
+    captureServerPrinted(server)()
+    const build = openDiagnosticChannel()
+    const stopBuild = capturePrinted(build)
+    console.warn('the build')
+    stopBuild()
+    console.warn('a test')
+    expect(server.diagnostics).toEqual([])
+    expect(build.diagnostics.map(({ text }) => text)).toEqual(['the build'])
+    expect(stopFile().map(({ text }) => text)).toEqual(['a test'])
   })
 
   // "Nothing reported" reads every channel. A check that read only
@@ -287,5 +325,20 @@ describe('tool logger', () => {
         'rsbuild: the dev server lost its watcher',
       ],
     )
+  })
+})
+
+// Vitest undoes before each test what the previous one left (`restoreMocks`,
+// `unstubEnvs`), also after a timeout: a capture and a NODE_ENV a test left.
+describe('what a test leaves behind', () => {
+  const nodeEnv = process.env.NODE_ENV
+  const left = openDiagnosticChannel()
+  test('a test leaves a capture open and NODE_ENV set', () => {
+    capturePrinted(left)
+    setNodeEnv('left-by-a-test')
+  })
+  test('is undone before the next test', () => {
+    expect(vi.isMockFunction(console.warn)).toBe(false)
+    expect(process.env.NODE_ENV).toBe(nodeEnv)
   })
 })

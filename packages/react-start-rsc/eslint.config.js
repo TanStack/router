@@ -17,9 +17,35 @@ const serialModules = [
   'tests/integration/rsc-serial.ts',
   'tests/integration/rsc-css-rsbuild-rows.ts',
 ]
+
+/**
+ * Process-wide (TEST-TOOLS-DESIGN.md R9): what changes the process under
+ * every test running at once: capturing what it prints, its `NODE_ENV`, its
+ * working directory. The same files use none of it, but the build and preview openers of `rsc-app.ts` their one `aroundAll` calls.
+ */
+const processWide =
+  'Process-wide: a concurrent test shares the process. Capture what is printed, set NODE_ENV or change directory in a serial file, or in an opener an aroundAll awaits.'
+const processWidePaths = [
+  {
+    name: '@tanstack/compiler-test-utils/diagnostic-channel',
+    importNames: ['captureDiagnostics', 'capturePrinted'],
+    message: processWide,
+  },
+  {
+    name: '@tanstack/compiler-test-utils/build-harness',
+    importNames: ['setNodeEnv'],
+    message: processWide,
+  },
+]
+const processWideSyntax = {
+  selector:
+    "CallExpression[callee.object.name='process'][callee.property.name='chdir']",
+  message: processWide,
+}
+
 const serialOnly =
   "Serial only: registers its close with Vitest's global onTestFinished. Concurrent files use the fixtures of ./test; helper modules open with the open* openers of ./rsc-app."
-const noSerialImports = [
+const noSerialImports = (/** @type {Array<object>} */ more = []) => [
   'error',
   {
     paths: [
@@ -32,6 +58,7 @@ const noSerialImports = [
         name: '@tanstack/compiler-test-utils/test-end',
         message: serialOnly,
       },
+      ...more,
     ],
     patterns: [
       {
@@ -102,7 +129,20 @@ export default [
     files: ['tests/integration/!(*.test).ts'],
     ignores: serialModules,
     rules: {
-      'no-restricted-imports': noSerialImports,
+      'no-restricted-imports': noSerialImports(processWidePaths),
+      'no-restricted-syntax': [
+        'error',
+        processWideSyntax,
+        serialImportExpression,
+      ],
+    },
+  },
+  {
+    // The build and preview openers of the concurrent files' one
+    // `aroundAll` (R9): they run alone in the process
+    files: ['tests/integration/rsc-app.ts'],
+    rules: {
+      'no-restricted-imports': noSerialImports(),
       'no-restricted-syntax': ['error', serialImportExpression],
     },
   },
@@ -111,9 +151,10 @@ export default [
     name: 'react-start-rsc/concurrent-tests',
     files: concurrentTests,
     rules: {
-      'no-restricted-imports': noSerialImports,
+      'no-restricted-imports': noSerialImports(processWidePaths),
       'no-restricted-syntax': [
         'error',
+        processWideSyntax,
         { selector: 'ImportExpression', message: serialOnly },
       ],
     },

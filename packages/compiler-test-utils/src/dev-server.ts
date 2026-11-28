@@ -29,10 +29,11 @@
  * plugins' business.
  *
  * Diagnostics: one channel (`./diagnostic-channel`) records, from the start
- * until `stop()`, what Vite's logger reports (`diagnostics`); `logs` holds
- * its warnings and errors as text. What the process prints is a serial
- * test's to read (`captureDiagnostics`, Vitest's spies): concurrent tests'
- * servers share the process.
+ * until `stop()`, what Vite's logger reports and what the process prints
+ * (`diagnostics`; `captureServerPrinted`: in a concurrent file, the file's
+ * capture reads what is printed); `logs` holds its warnings and errors as
+ * text. A check that nothing is reported reads them all (SPEC §5.7: a
+ * compiler may warn on any of them).
  *
  * In Vite's full-bundle dev (`bundledDev`), Rolldown's dev engine watches
  * the modules it bundled and Vite's watcher watches what plugins add to it:
@@ -60,7 +61,10 @@ import { createServer, isRunnableDevEnvironment, mergeConfig } from 'vite'
 import { servedDirectories } from './app-directory'
 import { createApp, setNodeEnv, stripAnsi } from './build-harness'
 import { SettleTimeout } from './outcome'
-import { openDiagnosticChannel } from './diagnostic-channel'
+import {
+  captureServerPrinted,
+  openDiagnosticChannel,
+} from './diagnostic-channel'
 import { saveAppFile } from './save-file'
 import type { AppOptions } from './build-harness'
 import type { ChannelDiagnostic, DiagnosticChannel } from './diagnostic-channel'
@@ -213,13 +217,14 @@ export interface DevServer {
   /** HMR payloads sent to every environment since the server started. */
   hmr: Array<HmrMessage>
   /**
-   * Warnings and errors Vite's logger reported since the server started,
-   * as `warn: <text>` / `error: <text>`. For the reports since a point, mark it (`const since = logs.length`).
+   * Warnings and errors reported since the server started, as
+   * `warn: <text>` / `error: <text>`: Vite's logger, `console.warn`/
+   * `console.error`, and direct writes to `process.stderr` (as `warn`). For the reports since a point, mark it (`const since = logs.length`).
    */
   logs: Array<string>
   /**
-   * Everything Vite's logger reported since the server started, as
-   * diagnostics (`./diagnostic-channel`; `info` included): read with
+   * Everything reported since the server started (Vite's logger, what the
+   * process printed), as diagnostics (`./diagnostic-channel`; `info` included): read with
    * `expectDiagnostic`/`findDiagnostics`, and "nothing reported" with
    * `expectNoProblems`. Mark a point with `diagnostics.length`.
    */
@@ -281,19 +286,22 @@ interface ReportedEvent {
  * Writes an app (`createApp`: it stands in for `options.dir`) and starts a Vite
  * dev server on it with its file watcher, and resolves once the watcher
  * watches the app. `close()` closes the server and removes the directory.
- * The server runs under `NODE_ENV=development`, as `vite dev` does; `stop()`
- * puts back what it found. Its client code keeps that value.
+ * The server runs under `NODE_ENV=development`, as `vite dev` does
+ * (`setNodeEnv`), and its client code keeps that value.
  */
 export async function createDevServer(
   options: DevServerOptions,
 ): Promise<DevServer> {
   const channel = openDiagnosticChannel()
-  const nodeEnv = setNodeEnv('development')
+  if (process.env.NODE_ENV !== 'development') {
+    setNodeEnv('development')
+  }
+  const stopPrinted = captureServerPrinted(channel)
   try {
-    return await startServer(options, channel, nodeEnv)
+    return await startServer(options, channel, stopPrinted)
   } catch (error) {
+    stopPrinted()
     channel.close()
-    setNodeEnv(nodeEnv)
     throw error
   }
 }
@@ -301,7 +309,7 @@ export async function createDevServer(
 async function startServer(
   options: DevServerOptions,
   channel: DiagnosticChannel,
-  nodeEnv: string | undefined,
+  stopPrinted: () => void,
 ): Promise<DevServer> {
   const { plugins = [], config = {}, bundledDev, browser = false } = options
   const listen = options.listen ?? browser
@@ -328,6 +336,15 @@ async function startServer(
   const root = app.root
   const file = (relative: string) => path.join(root, relative)
   const logs: Array<string> = []
+  channel.onDiagnostic((diagnostic) => {
+    // Vite's logger writes its own lines (below)
+    if (diagnostic.source !== 'vite' && diagnostic.severity !== 'info') {
+      logs.push(
+        `${diagnostic.severity === 'warning' ? 'warn' : 'error'}: ${diagnostic.text}`,
+      )
+      notify()
+    }
+  })
   const hmr: Array<HmrMessage> = []
   const events: Array<{ event: FileEvent; file: string }> = []
 
@@ -792,8 +809,8 @@ async function startServer(
         try {
           await closeViteServer(vite, eventTimeout)
         } finally {
+          stopPrinted()
           channel.close()
-          setNodeEnv(nodeEnv)
         }
       }
     })()

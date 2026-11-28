@@ -12,8 +12,9 @@
  *   `console.*` (`error`, `warn`; `log`, `info`, `debug` as `info`) and
  *   direct writes to `process.stderr` (`warning`) and `process.stdout`
  *   (`info`), read through Vitest's spies and silenced. The spies are the
- *   process's: only serial tests capture (a build runs one at a time; a
- *   concurrent test's dev server reads its tool's logger only).
+ *   process's: captures open at once each receive everything. Serial files
+ *   capture per build and per dev server; a concurrent file's dev servers
+ *   leave it to the file's own capture (`captureFilePrinted`).
  *
  * SPEC §5.7 frees the channel: a compiler may warn through `console.warn`,
  * Vite's logger or the bundler's compilation. So "nothing reported" is
@@ -23,7 +24,7 @@
  * `source`, so the content matchers read it as any other diagnostic.
  */
 import { formatWithOptions, stripVTControlCharacters } from 'node:util'
-import { vi } from 'vitest'
+import { TestRunner, onTestFinished, vi } from 'vitest'
 import { describeError, diagnosticsOf, everyChannelOf } from './diagnostics'
 import type {
   BuildReports,
@@ -108,81 +109,158 @@ function consoleText(args: Array<unknown>) {
   )
 }
 
-/**
- * Records in `channel` what the process prints until the returned stop is
- * called, silenced (see the module comment). A capture inside another
- * passes what it records on to the enclosing one.
- */
-export function capturePrinted(channel: DiagnosticChannel): () => void {
-  const consoleSpies = Object.entries(consoleSeverities).map(
-    ([method, severity]) =>
-      spyPrinting(console, method as keyof typeof consoleSeverities, (args) =>
-        channel.report(
-          { severity, text: consoleText(args), raw: args },
-          severity,
-          'console',
-        ),
-      ),
-  )
-  const streamSpies = (['stdout', 'stderr'] as const).map((stream) =>
-    spyPrinting(process[stream], 'write', ([chunk]) => {
-      const text =
-        typeof chunk === 'string'
-          ? chunk
-          : chunk instanceof Uint8Array
-            ? Buffer.from(chunk).toString('utf8')
-            : String(chunk)
-      const severity = stream === 'stderr' ? 'warning' : 'info'
-      channel.report(
-        {
-          severity,
+type Printed = ChannelDiagnostic & { severity: Severity }
+type Printer = readonly [
+  object: Record<string, unknown>,
+  key: string,
+  read: (args: Array<unknown>) => Printed,
+]
+
+/** What the process prints through: `console.*` and the two streams. */
+const printers: ReadonlyArray<Printer> = [
+  ...Object.entries(consoleSeverities).map(
+    ([method, severity]): Printer => [
+      console as never,
+      method,
+      (args) => ({
+        severity,
+        text: consoleText(args),
+        raw: args,
+        source: 'console',
+      }),
+    ],
+  ),
+  ...(['stdout', 'stderr'] as const).map(
+    (stream): Printer => [
+      process[stream] as never,
+      'write',
+      ([chunk]) => {
+        const text =
+          typeof chunk === 'string'
+            ? chunk
+            : chunk instanceof Uint8Array
+              ? Buffer.from(chunk).toString('utf8')
+              : String(chunk)
+        return {
+          severity: stream === 'stderr' ? 'warning' : 'info',
           text: stripVTControlCharacters(text).replace(/\r?\n$/, ''),
           raw: text,
-        },
-        severity,
-        stream,
-      )
-    }),
-  )
-  return () => {
-    for (const stop of [...consoleSpies, ...streamSpies]) {
-      stop()
+          source: stream,
+        }
+      },
+    ],
+  ),
+]
+
+/** The open captures; each receives what is printed while it is open. */
+const captures = new Set<DiagnosticChannel>()
+/**
+ * A concurrent file's capture (`captureFilePrinted`): it receives what is
+ * printed while no other capture is open.
+ */
+let fileCapture: DiagnosticChannel | undefined
+/**
+ * The spy of each printer, the implementation it had before, and whether a
+ * test made it (`kept`: it stays a spy).
+ */
+const spies = new Map<
+  Printer,
+  { spy: Mock; previous?: Procedure; kept: boolean }
+>()
+type Procedure = (...args: Array<unknown>) => unknown
+type Mock = ReturnType<typeof vi.fn<Procedure>>
+
+/**
+ * Puts the spies in place while a capture is open: at its start, and again
+ * when Vitest restored them before a test (`restoreMocks`; the setup file
+ * calls it in `beforeEach`). A spy the test made itself is kept: it records
+ * the calls too.
+ */
+export function spyOnPrinting() {
+  if (captures.size === 0) {
+    return
+  }
+  for (const printer of printers) {
+    const [object, key, read] = printer
+    if (object[key] === spies.get(printer)?.spy) {
+      continue
     }
+    const kept = vi.isMockFunction(object[key])
+    const spy = vi.spyOn(object, key as never) as unknown as Mock
+    const previous = spy.getMockImplementation()
+    spies.set(printer, { spy, previous, kept })
+    spy.mockImplementation((...args) => {
+      const printed = read(args)
+      const others = [...captures].filter((open) => open !== fileCapture)
+      for (const open of others.length > 0 ? others : captures) {
+        open.report(printed, printed.severity, printed.source)
+      }
+      if (previous) {
+        return previous(...args)
+      }
+      const callback = args.at(-1)
+      if (key === 'write' && typeof callback === 'function') {
+        queueMicrotask(() => (callback as () => void)())
+      }
+      return key === 'write' ? true : undefined
+    })
   }
 }
 
 /**
- * Spies on `object[key]` with `record`: silenced (a write completes at
- * once), or passed on to the implementation it replaces. The stop puts that
- * implementation back, or restores the method when the spy is this one's.
+ * Records in `channel` what the process prints until the returned stop is
+ * called (or the test ends), silenced (see the module comment). Captures
+ * that are open at once each receive everything; stopping one leaves the
+ * others'. Serial files only.
  */
-function spyPrinting<T extends object, TKey extends keyof T & string>(
-  object: T,
-  key: TKey,
-  record: (args: Array<unknown>) => void,
-): () => void {
-  const own = !vi.isMockFunction(object[key])
-  const spy = vi.spyOn(object, key as never) as unknown as ReturnType<
-    typeof vi.fn<(...args: Array<unknown>) => unknown>
-  >
-  const previous = spy.getMockImplementation()
-  spy.mockImplementation((...args) => {
-    record(args)
-    if (previous) {
-      return previous(...args)
+export function capturePrinted(channel: DiagnosticChannel): () => void {
+  captures.add(channel)
+  spyOnPrinting()
+  const stop = () => {
+    if (!captures.delete(channel) || captures.size > 0) {
+      return
     }
-    const callback = args.at(-1)
-    if (key === 'write' && typeof callback === 'function') {
-      queueMicrotask(() => (callback as () => void)())
+    for (const [printer, { spy, previous, kept }] of spies) {
+      // (unless Vitest restored it before a test)
+      if (printer[0][printer[1]] === spy) {
+        if (kept) {
+          spy.mockImplementation(previous!)
+        } else {
+          spy.mockRestore()
+        }
+      }
     }
-    return key === 'write' ? true : undefined
-  })
+    spies.clear()
+  }
+  // (a test that times out never reaches its stop)
+  if (TestRunner.getCurrentTest()) {
+    onTestFinished(stop)
+  }
+  return stop
+}
+
+/**
+ * A dev server's capture (`capturePrinted`), but in a concurrent file,
+ * whose own capture (`captureFilePrinted`) reads what is printed: output
+ * there belongs to no one test.
+ */
+export function captureServerPrinted(channel: DiagnosticChannel) {
+  return fileCapture ? () => {} : capturePrinted(channel)
+}
+
+/**
+ * The capture of a concurrent file, from its `beforeAll` to its `afterAll`
+ * (`./concurrent-setup`): what is printed while no other capture is open.
+ */
+export function captureFilePrinted(): () => Array<ChannelDiagnostic> {
+  const channel = openDiagnosticChannel()
+  fileCapture = channel
+  const stop = capturePrinted(channel)
   return () => {
-    if (own) {
-      spy.mockRestore()
-    } else {
-      spy.mockImplementation(previous!)
-    }
+    stop()
+    fileCapture = undefined
+    channel.close()
+    return channel.diagnostics
   }
 }
 

@@ -48,12 +48,38 @@ const serialModules = [
   'rsbuild-dev-server',
   'test-page',
 ]
+
+/**
+ * Process-wide (TEST-TOOLS-DESIGN.md R9): what changes the process under
+ * every test running at once: capturing what it prints, its `NODE_ENV`, its
+ * working directory. The same files use none of it, but the build opener their one `beforeAll` calls (`build-harness`).
+ */
+const processWide =
+  'Process-wide: a concurrent test shares the process. Capture what is printed, set NODE_ENV or change directory in a serial file, or in a build opener a beforeAll awaits.'
+const processWidePaths = [
+  {
+    name: '@tanstack/compiler-test-utils/diagnostic-channel',
+    importNames: ['captureDiagnostics', 'capturePrinted'],
+    message: processWide,
+  },
+  {
+    name: '@tanstack/compiler-test-utils/build-harness',
+    importNames: ['setNodeEnv'],
+    message: processWide,
+  },
+]
+const processWideSyntax = {
+  selector:
+    "CallExpression[callee.object.name='process'][callee.property.name='chdir']",
+  message: processWide,
+}
+
 const message =
   "Serial only: registers its close with Vitest's global onTestFinished (or imports what does). Concurrent files share what a beforeAll opened; helper modules take what they open as a value."
 const serialModulePath = `^\\.{1,2}/(.*/)?(${serialModules
   .map((module) => module.split('/').at(-1))
   .join('|')})(\\.[cm]?[jt]sx?)?$`
-const noSerialImports = [
+const noSerialImports = (/** @type {Array<object>} */ more = []) => [
   'error',
   {
     paths: [
@@ -63,6 +89,7 @@ const noSerialImports = [
         message,
       },
       { name: '@tanstack/compiler-test-utils/test-end', message },
+      ...more,
     ],
     patterns: [{ regex: serialModulePath, message }],
   },
@@ -92,7 +119,20 @@ export default [
       `tests/${module}.tsx`,
     ]),
     rules: {
-      'no-restricted-imports': noSerialImports,
+      'no-restricted-imports': noSerialImports(processWidePaths),
+      'no-restricted-syntax': [
+        'error',
+        processWideSyntax,
+        ...serialImportExpressions,
+      ],
+    },
+  },
+  {
+    // The build opener of the concurrent files' one `beforeAll` (R9): its
+    // build runs alone in the process
+    files: ['tests/build-harness.ts'],
+    rules: {
+      'no-restricted-imports': noSerialImports(),
       'no-restricted-syntax': ['error', ...serialImportExpressions],
     },
   },

@@ -7,11 +7,9 @@
  * On Vite's and Rsbuild's dev servers: a page calls a server fn it imports,
  * then asks the server for the public URL of a server fn only that fn's
  * handler calls and requests it twice with the exposed fn's own request
- * envelope: both answer; the dev server warned once, naming the file (its
- * logger, or the console: the test captures what the process prints).
+ * envelope: both answer; the dev server warned once, naming the file.
  */
 import { describe, expect, test } from 'vitest'
-import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { pluginReact } from '@rsbuild/plugin-react'
 import { openTestPage } from '../test-page'
@@ -90,22 +88,17 @@ describe.each(Object.keys(servers))('%s dev', (bundler) => {
   test(
     'a server fn no client module references answers a client call, with one warning naming it',
     async () => {
-      const { result: server, diagnostics: printed } = await captureDiagnostics(
-        async () => {
-          const served = await servers[bundler]!()
-          const page = await openTestPage(served.url)
-          await page.waitForText('hydrated', {
-            selector: '[data-testid=hydrated]',
-          })
-          await page.page.locator('[data-testid=probe]').click()
-          await page.waitForText(/greet=/, { selector: '[data-testid=probe]' })
-          expect(await page.text('[data-testid=probe]')).toBe(
-            'greet=MARK_GREET:MARK_INTERNAL internal=MARK_INTERNAL,MARK_INTERNAL',
-          )
-          return served
-        },
+      const server = await servers[bundler]!()
+      const page = await openTestPage(server.url)
+      await page.waitForText('hydrated', {
+        selector: '[data-testid=hydrated]',
+      })
+      await page.page.locator('[data-testid=probe]').click()
+      await page.waitForText(/greet=/, { selector: '[data-testid=probe]' })
+      expect(await page.text('[data-testid=probe]')).toBe(
+        'greet=MARK_GREET:MARK_INTERNAL internal=MARK_INTERNAL,MARK_INTERNAL',
       )
-      expectDiagnostic([...server.diagnostics, ...printed], {
+      expectDiagnostic(server.diagnostics, {
         severity: 'warning',
         file: 'src/internal.ts',
         root: server.root,

@@ -3,14 +3,14 @@
  * Rsbuild plugins run through Rsbuild's JavaScript API in process. Server
  * code loads through Rsbuild's own `loadBundle`, client code runs in the
  * shared Chromium page, edits settle on their outcome, the production build
- * returns each environment's output with its dangling-name evidence, the
- * compilation's reports and Rsbuild's logger's are in one channel, each
- * compilation report once, and a test captures a plugin's console warning.
+ * returns each environment's output with its dangling-name evidence, and a
+ * plugin's console warning lands in the same channel as the compilation's
+ * and Rsbuild's logger's, each compilation report once.
  */
 import path from 'node:path'
 import { expect, onTestFinished, vi } from 'vitest'
 import { describeBuild } from '../../src/build-harness'
-import { captureDiagnostics, problems } from '../../src/diagnostic-channel'
+import { problems } from '../../src/diagnostic-channel'
 import { expectDiagnostic } from '../../src/diagnostics'
 import { SettleTimeout } from '../../src/outcome'
 import { RsbuildHostBuildError } from '../../src/rsbuild-plugin-host'
@@ -59,17 +59,14 @@ const environments = {
 }
 
 test(
-  'dev: server code through loadBundle, client code in the page, an edit, a captured console warning',
+  'dev: server code through loadBundle, client code in the page, an edit, merged diagnostics',
   async ({ rsbuildPluginHost }) => {
-    const { result: host, diagnostics: printed } = await captureDiagnostics(
-      () =>
-        rsbuildPluginHost({
-          files,
-          plugins: [userPlugin()],
-          config: { environments },
-          client: true,
-        }),
-    )
+    const host = await rsbuildPluginHost({
+      files,
+      plugins: [userPlugin()],
+      config: { environments },
+      client: true,
+    })
     const server = await host.loadServer<{ read: () => string }>('node')
     expect(server.read()).toBe('MARKED v1')
     expect(
@@ -79,8 +76,8 @@ test(
         )
       ).result,
     ).toBe('MARKED v1')
-    // The plugin warned through the console during the first compile
-    expectDiagnostic(printed, {
+    // The plugin warned through the console: the server's channel has it
+    expectDiagnostic(host.diagnostics, {
       severity: 'warning',
       file: 'src/label.ts',
       root: host.root,

@@ -3,11 +3,14 @@
  * once per test file, also when the worker keeps its modules across files
  * (`isolate: false`), so every file gets both:
  *
- * - the process environment (and working directory) is the one the file
- *   started with again once the file's tests ended: tools change it as they
- *   run (a dev server sets `NODE_ENV=development`, as `vite dev` does), so
- *   with modules kept across files a file would see what an earlier file's
- *   tools left there;
+ * - the spies of a capture a file hook opened (`capturePrinted`) are in
+ *   place again before each test (`restoreMocks` restored them), and the
+ *   working directory is the file's again after each test (a build that
+ *   timed out in its app's directory leaves it there);
+ * - the process environment is the one the file started with again once
+ *   the file's tests ended: tools change it as they run (a dev server sets
+ *   `NODE_ENV=development`, as `vite dev` does), so with modules kept across
+ *   files a file would see what an earlier file's tools left there;
  * - the run pages of `./browser`, which the file's tests shared, are closed
  *   once its tests ended, after the file's own `afterAll` hooks (they ran
  *   first: hooks after the tests run in reverse order, and this file
@@ -20,8 +23,9 @@
  *   keeps the compilers of earlier files alive (Vite 8 keeps every finished
  *   build's plugins): what the file found at its start is not its own.
  */
-import { afterAll, beforeAll } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest'
 import { closeRunPages } from './browser'
+import { spyOnPrinting } from './diagnostic-channel'
 
 /** What the live compilers of this process count of stale plans and paths. */
 async function staleCounts(): Promise<
@@ -63,6 +67,10 @@ let atStart: Awaited<ReturnType<typeof staleCounts>> = {}
 beforeAll(async () => {
   atStart = await staleCounts()
 })
+
+beforeEach(spyOnPrinting)
+const cwd = process.cwd()
+afterEach(() => process.chdir(cwd))
 
 const environment = { ...process.env }
 afterAll(async () => {

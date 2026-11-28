@@ -250,7 +250,7 @@ export async function generatorDevApp(
    * Every channel a plugin of the test process can print through: the
    * console's methods and direct writes to stdout and stderr (a write to
    * stderr carries no severity: it counts as a warning, a report, not as an
-   * error), merged (`capturePrinted`: Vitest's spies, a serial file's).
+   * error), merged (`openDiagnosticChannel`).
    */
   const channel = await closeAtEnd(
     () => {
@@ -462,10 +462,27 @@ export async function generatorDevApp(
       console: printed().length,
       server: app.diagnostics().length,
     }),
-    diagnostics: (since = { console: 0, server: 0 }) => [
-      ...printed().slice(since.console),
-      ...app.diagnostics().slice(since.server),
-    ],
+    diagnostics: (since = { console: 0, server: 0 }) => {
+      const server = app.diagnostics().slice(since.server)
+      // What the process printed outside the dev server's work reaches both
+      // captures: count each entry once
+      const unmatched = server.map(
+        (diagnostic) => `${diagnostic.severity}\0${diagnostic.text}`,
+      )
+      const own = printed()
+        .slice(since.console)
+        .filter((diagnostic) => {
+          const at = unmatched.indexOf(
+            `${diagnostic.severity}\0${diagnostic.text}`,
+          )
+          if (at === -1) {
+            return true
+          }
+          unmatched.splice(at, 1)
+          return false
+        })
+      return [...own, ...server]
+    },
   }
 }
 
@@ -563,7 +580,8 @@ async function viteApp(
         .map((log) => log.slice('error: '.length)),
     close: server.close,
     stop: server.stop,
-    // The dev server's channel: its logger
+    // The dev server's merged channel: its logger and what the plugins it
+    // runs print (console, streams), which reaches the server's capture
     diagnostics: () =>
       server.diagnostics.filter((diagnostic) => diagnostic.severity !== 'info'),
     hmr: {
@@ -663,7 +681,8 @@ function rsbuildAppServer(
     errors: () => [...server.errors],
     close: server.close,
     stop: server.stop,
-    // The dev server's channel: its compilations and Rsbuild's logger
+    // The dev server's merged channel: its compilations, Rsbuild's logger and what the plugins it
+    // runs print (console, streams), which reaches the server's capture
     diagnostics: () =>
       server.diagnostics.filter((diagnostic) => diagnostic.severity !== 'info'),
     restart: async (written) => {

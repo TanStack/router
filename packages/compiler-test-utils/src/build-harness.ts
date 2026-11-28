@@ -26,6 +26,7 @@ import { createServer } from 'node:http'
 import { SourceMap as NodeSourceMap } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { TestRunner, vi } from 'vitest'
 import { createAppDirectory } from './app-directory'
 import { capturePrinted, openDiagnosticChannel } from './diagnostic-channel'
 import { runDirectoryVariable } from './run-directory'
@@ -1907,13 +1908,17 @@ function swcOptions(development: boolean, lang: 'ts' | 'tsx' | 'jsx') {
 
 /**
  * Sets the process's `NODE_ENV` (`null` or `undefined`: unset), as the
- * command a test reproduces does, and returns what it was. One value per
- * process at a time: serial tests only, an opener putting back what it
- * found when it closes (TEST-TOOLS-DESIGN.md R8).
+ * command a test reproduces does, and returns what it was (TEST-TOOLS-DESIGN
+ * R8). In a test through `vi.stubEnv`: Vitest puts the value back before the
+ * next test (`unstubEnvs`), also after a timeout. In a file hook, for the
+ * file: the setup file puts the environment back when the file ends. One
+ * value per process: serial files only.
  */
 export function setNodeEnv(value: string | null | undefined) {
   const found = process.env.NODE_ENV
-  if (value === null || value === undefined) {
+  if (TestRunner.getCurrentTest()) {
+    vi.stubEnv('NODE_ENV', value ?? undefined)
+  } else if (value === null || value === undefined) {
     delete process.env.NODE_ENV
   } else {
     process.env.NODE_ENV = value
