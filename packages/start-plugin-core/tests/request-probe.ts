@@ -82,6 +82,24 @@ export const rootRouteFile = (router: string) =>
 export const Route = createRootRoute()
 `
 
+/** `src/routes/__root.tsx` of a React app that renders its own document. */
+export const documentRootFile = `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
+export const Route = createRootRoute({ component: Root })
+function Root() {
+  return (
+    <html>
+      <head>
+        <HeadContent />
+      </head>
+      <body>
+        <Outlet />
+        <Scripts />
+      </body>
+    </html>
+  )
+}
+`
+
 /**
  * The app files a harness app needs to run server code in a request: the
  * router, a root route and the probe route (an app's own files of the same

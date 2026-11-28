@@ -257,9 +257,6 @@ export const getRouter = async () =>
     const { ssr } = await buildStart({
       bundler,
       files: {
-        'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute()
-`,
         'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/')({ component: () => null })
 `,
@@ -311,9 +308,6 @@ export const getRouter = async () => createRouter({ routeTree })
     const { ssr } = await buildStart({
       bundler,
       files: {
-        'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute()
-`,
         'src/routes/about.tsx': `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/about')({ component: () => 'MARK_ABOUT' })
 `,

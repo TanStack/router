@@ -23,9 +23,6 @@ import {
 import type { StartBuild } from '../build-harness'
 
 const files = {
-  'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute()
-`,
   'src/admin-helper.ts': `export const readSecret = () => 'MARK_HELPER_SECRET'\n`,
   'src/x.options.tsx': `import { readSecret } from './admin-helper'
 export const options = {
@@ -37,10 +34,6 @@ export const options = {
   'src/routes/x.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { options } from '../x.options'
 export const Route = createFileRoute('/x')(options)
-`,
-  'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
 `,
   'src/client-entry.ts': `export { getRouter } from './router'\n`,
   'src/ssr-entry.ts': `export { getRouter } from './router'

@@ -69,10 +69,6 @@ function Page() {
   return <><p>{Route.useLoaderData().join(' ')}</p><button data-testid="call" onClick={() => whoAmI().then((value) => setCalled(value.join(' ')))}>call</button><p data-testid="called">{called}</p></>
 }
 `,
-  'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
   'src/client-entry.ts': `export { whoAmI } from './fns'\n`,
   'src/ssr-entry.ts': `export { whoAmI } from './fns'
 ${callByIdExports}`,

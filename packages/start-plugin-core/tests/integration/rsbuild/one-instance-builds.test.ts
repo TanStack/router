@@ -7,6 +7,7 @@
  * Source: design-hotspot3-merged.md, review round 1, decision 6.
  */
 import { describe, expect, test } from 'vitest'
+import { documentRootFile } from '../../request-probe'
 import { buildStart } from '../../build-start'
 import { rsbuildRscLinks } from '../../start-plugins'
 import { rsbuildEntries } from '../route-css-cases'
@@ -15,22 +16,6 @@ import type { StartPluginOptions } from '../../start-plugins'
 /** Two or three builds of an app on one Rsbuild instance. */
 const timeout = 180_000
 
-const root = `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <Outlet />
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`
 const index = (
   mark: string,
 ) => `import { createFileRoute } from '@tanstack/react-router'
@@ -65,7 +50,7 @@ describe('rsbuild: the client build the server publishes, on one Rsbuild instanc
         samePlugins: true,
         files: {
           ...rsbuildEntries,
-          'src/routes/__root.tsx': root,
+          'src/routes/__root.tsx': documentRootFile,
           'src/label.ts': label,
           'src/routes/index.tsx': index('MARK_ONE'),
         },
@@ -108,7 +93,7 @@ export const Route = createFileRoute('/about')({ component: () => <p>MARK_ABOUT<
         rsbuildConfig: { performance: { buildCache: true } },
         files: {
           ...rsbuildEntries,
-          'src/routes/__root.tsx': root,
+          'src/routes/__root.tsx': documentRootFile,
           'src/label.ts': label,
           'src/routes/index.tsx': index('MARK_ONE'),
         },
@@ -148,7 +133,7 @@ export function getRouter() {
   return createRouter({ routeTree })
 }
 `,
-          'src/routes/__root.tsx': root,
+          'src/routes/__root.tsx': documentRootFile,
           'src/label.ts': label,
           'src/routes/index.tsx': index('MARK_ONE'),
           'src/entry.ts': `export {}\n`,

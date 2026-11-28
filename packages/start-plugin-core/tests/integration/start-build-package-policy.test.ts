@@ -184,10 +184,6 @@ export const Route = createFileRoute('/api')({
   component: () => <p>MARK_COMPONENT</p>,
 })
 `,
-        'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
         'src/entry.ts': `export { getRouter } from './router'\n`,
         'src/ssr-entry.ts': `export { getRouter } from './router'\n${callByIdExports}`,
       },

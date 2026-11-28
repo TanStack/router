@@ -21,11 +21,7 @@ const shared = `export const shared = {
 const clean = `export const shared = { staleTime: 1 }\n`
 
 /** The app's root route: the route file is one the generator lists. */
-const root = {
-  'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute()
-`,
-}
+const root = {}
 
 async function build(
   bundler: (typeof startBundlers)[number],

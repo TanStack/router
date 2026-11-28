@@ -10,11 +10,7 @@ import { StartBuildError, startBundlers } from '../build-harness'
 import { buildStart } from '../build-start'
 
 /** The app's root route: the route file is one the generator lists. */
-const root = {
-  'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute()
-`,
-}
+const root = {}
 
 function build(bundler: (typeof startBundlers)[number], route: string) {
   return buildStart({

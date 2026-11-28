@@ -340,9 +340,6 @@ const marker = createMiddleware().server(({ next }) =>
 )
 export const startInstance = createStart(() => ({ requestMiddleware: [marker] }))
 `,
-      'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute()
-`,
       'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { routeHandler } from '../deps/routeHandler'
@@ -410,10 +407,6 @@ import { serverRouteHandler } from '../deps/serverRouteHandler'
 export const Route = createFileRoute('/api')({
   server: { handlers: { GET: () => new Response(serverRouteHandler()) } },
 })
-`,
-      'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
 `,
       'src/entry.ts': `export { fn, fromBase, isomorphic, serverOnly } from './fns'
 export { setTheme, validatedFn } from './builders'

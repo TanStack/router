@@ -12,6 +12,7 @@
  * the handler-removal fixture of the node_modules policy review, round 4).
  */
 import { describe, expect, test } from 'vitest'
+import { documentRootFile } from '../../request-probe'
 import { buildStart } from '../../build-start'
 import { startRsbuildStartDevServer } from '../../rsbuild-dev-server'
 import { rsbuildEntries } from '../route-css-cases'
@@ -58,22 +59,7 @@ function lateBuilds() {
 
 const routes = {
   ...rsbuildEntries,
-  'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <Outlet />
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`,
+  'src/routes/__root.tsx': documentRootFile,
   'src/fns.ts': `import { createServerFn } from '@tanstack/react-start'
 export const greet = createServerFn().handler(async () => 'MARK_GREET')
 `,

@@ -18,9 +18,6 @@ import {
 import type { StartBuild } from '../build-harness'
 
 const files = {
-  'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute()
-`,
   'src/routes/consistent.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 export const Route = createFileRoute('/consistent')({
@@ -40,10 +37,6 @@ function Page() {
     </button>
   )
 }
-`,
-  'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
 `,
   'src/entry.ts': `export { getRouter } from './router'\n`,
   'src/ssr-entry.ts': `export * from './entry'\n${callByIdExports}`,

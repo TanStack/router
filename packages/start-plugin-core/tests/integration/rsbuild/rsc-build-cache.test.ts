@@ -11,6 +11,7 @@
  * page failed with a 500; main serves it).
  */
 import { expect, test } from 'vitest'
+import { documentRootFile } from '../../request-probe'
 import { buildStart } from '../../build-start'
 import { rsbuildRscLinks } from '../../start-plugins'
 import type { StartPluginOptions } from '../../start-plugins'
@@ -47,22 +48,7 @@ export function getRouter() {
   return createRouter({ routeTree })
 }
 `,
-  'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <Outlet />
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`,
+  'src/routes/__root.tsx': documentRootFile,
   'src/utils/base.ts': plainBase,
   'src/utils/fns.ts': `import { base } from './base'
 export const fromBase = base.handler(async () => 'MARK_FROM_BASE')

@@ -144,19 +144,12 @@ describe.each(startBundlers)('%s build', (bundler) => {
     buildStart({
       bundler,
       files: {
-        'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute()
-`,
         ...Object.fromEntries(
           Object.entries(routes).map(([file, route]) => [
             `src/routes/${file}.tsx`,
             route,
           ]),
         ),
-        'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
         'src/client-entry.ts': `export { getRouter } from './router'\n`,
         'src/ssr-entry.ts': `export { getRouter } from './router'\n`,
       },

@@ -9,6 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
+import { documentRootFile } from '../../request-probe'
 import { buildStart } from '../../build-start'
 import { rsbuildEntries } from '../route-css-cases'
 import { workerPlugin } from './worker-plugin'
@@ -16,22 +17,6 @@ import { workerPlugin } from './worker-plugin'
 /** An Rsbuild build with a worker's child compilation. */
 const timeout = 180_000
 
-const root = `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <Outlet />
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`
 const index = (
   mark: string,
 ) => `import { createFileRoute } from '@tanstack/react-router'
@@ -53,7 +38,7 @@ describe('rsbuild build: a worker that imports the route tree', () => {
         bundler: 'rsbuild',
         files: {
           ...rsbuildEntries,
-          'src/routes/__root.tsx': root,
+          'src/routes/__root.tsx': documentRootFile,
           'src/label.ts': label,
           'src/routes/index.tsx': index('MARK_ONE'),
           'src/routes/public-page.tsx': `import { createFileRoute } from '@tanstack/react-router'

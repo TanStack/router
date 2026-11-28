@@ -7,27 +7,11 @@
  * H3).
  */
 import { describe, expect, test } from 'vitest'
+import { documentRootFile } from '../../request-probe'
 import { callByIdExports } from '../../build-harness'
 import { buildStart } from '../../build-start'
 import { appManifest, installPackage } from '../../package-layouts'
 import { rsbuildEntries } from '../route-css-cases'
-
-const root = `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <Outlet />
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`
 
 describe('rsbuild build --watch: a marked app file edited clean', () => {
   // H3 in an app's own file (Gemini's probe edits an installed package with
@@ -38,7 +22,7 @@ describe('rsbuild build --watch: a marked app file edited clean', () => {
       start: { importProtection: { behavior: 'mock' } },
       files: {
         ...rsbuildEntries,
-        'src/routes/__root.tsx': root,
+        'src/routes/__root.tsx': documentRootFile,
         'src/secret.ts': `import '@tanstack/react-start/server-only'\nexport const secret = 'MARK_SECRET'\n`,
         'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { secret } from '../secret'

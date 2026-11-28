@@ -33,17 +33,10 @@ export const greet = createServerFn().handler(async () => 'MARK_B')
 export const lazy = () => import('./lazy')
 `,
   'src/lazy.ts': `export const lazy = () => 'MARK_LAZY'\n`,
-  'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute()
-`,
   'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/')({
   component: () => 'MARK_COMPONENT',
 })
-`,
-  'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
 `,
 }
 

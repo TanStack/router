@@ -175,9 +175,6 @@ defineExpose({ only })
       framework: 'vue',
       files: {
         ...kit.files,
-        'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/vue-router'
-export const Route = createRootRoute()
-`,
         'src/entry.ts': `export { default as Comp } from 'vue-kit/Comp.vue'\n`,
       },
       symlinks: kit.symlinks,

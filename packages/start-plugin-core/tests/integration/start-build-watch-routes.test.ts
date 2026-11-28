@@ -46,13 +46,6 @@ test.each([
       bundler: 'vite',
       viteConfigFile,
       files: {
-        'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute()
-`,
-        'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
         'src/entry.ts': `export { getRouter } from './router'\n`,
       },
       // (both bundle the route tree)
@@ -86,14 +79,7 @@ test.each(['vite', 'rsbuild'] as const)(
     const build = await buildStart({
       bundler,
       files: {
-        'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute()
-`,
         'src/routes/review.tsx': review(reviewHandlers),
-        'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
         'src/entry.ts': `export { getRouter } from './router'\n`,
       },
       // (both bundle the route tree)

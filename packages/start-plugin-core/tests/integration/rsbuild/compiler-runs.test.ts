@@ -12,32 +12,16 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
+import { documentRootFile } from '../../request-probe'
 import { buildStart } from '../../build-start'
 import { rsbuildRscLinks } from '../../start-plugins'
 import { rsbuildEntries } from '../route-css-cases'
 import type { StartBuildOptions } from '../../build-harness'
 
-const root = `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <Outlet />
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`
-
 /** The page at `/` renders what the server reads from `feature.ts`. */
 const files = {
   ...rsbuildEntries,
-  'src/routes/__root.tsx': root,
+  'src/routes/__root.tsx': documentRootFile,
   'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { createIsomorphicFn } from '@tanstack/react-start'
 import { read } from '../feature'
@@ -144,7 +128,7 @@ describe.each([
 test('a second run of the compiler compiles an import of a module edited since as a fresh build does', async () => {
   const appFiles = {
     ...rsbuildEntries,
-    'src/routes/__root.tsx': root,
+    'src/routes/__root.tsx': documentRootFile,
     'src/only.ts': `export const only = <T,>(fn: T) => fn\n`,
     'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { only } from '../only'
@@ -177,7 +161,7 @@ test('a second run of the compiler generates the routes added since', async () =
     samePlugins: true,
     files: {
       ...rsbuildEntries,
-      'src/routes/__root.tsx': root,
+      'src/routes/__root.tsx': documentRootFile,
       'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/')({
   component: () => <main>MARK_INDEX</main>,

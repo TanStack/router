@@ -62,9 +62,6 @@ describe.each(startBundlers)('%s build: server-only routes', (bundler) => {
    * carries the row's marker into its server handler.
    */
   const files: Record<string, string> = {
-    'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute()
-`,
     'src/routes/page.tsx': `${routeHead}export const Route = createFileRoute('/page')({ server: { handlers: {} }, component: Page })\n`,
     'src/routes/api.tsx': `${routeHead}export const Route = createFileRoute('/api')({ server: { handlers: {} } })\n`,
     // The same two routes with string option keys, and with an aliased

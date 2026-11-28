@@ -211,9 +211,6 @@ ${callByIdExports}`,
   // requirement, SPEC J4.14.)
   test('an ssr: false route with browser-only code in its component and a server fn', async () => {
     const files = {
-      'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute()
-`,
       'src/routes/canvas.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 export const getMessage = createServerFn().handler(async () => 'MARK_SERVER_MESSAGE')
@@ -226,10 +223,6 @@ function CanvasPage() {
   canvas.onclick = () => getMessage()
   return 'MARK_CANVAS_' + canvas.tagName
 }
-`,
-      'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
 `,
       'src/client-entry.ts': `export { getRouter } from './router'
 export { renderPath } from '../harness/render'

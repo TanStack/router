@@ -14,6 +14,7 @@
  * serves both pages.
  */
 import { expect, test } from 'vitest'
+import { documentRootFile } from '../../request-probe'
 import { openTestPage } from '../../test-page'
 import { buildStart } from '../../build-start'
 import { rsbuildEntries } from '../route-css-cases'
@@ -26,30 +27,13 @@ const rsbuildConfig = {
   },
 }
 
-const rootRoute = `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <Outlet />
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`
-
 test('a route that became a page is in the client route tree after the worker newly imports the tree', async () => {
   const cold = await buildStart({
     bundler: 'rsbuild',
     rsbuildConfig,
     files: {
       ...rsbuildEntries,
-      'src/routes/__root.tsx': rootRoute,
+      'src/routes/__root.tsx': documentRootFile,
       'src/routes/index.tsx': `import { useEffect, useState } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/')({ component: Index })
@@ -98,7 +82,7 @@ test('the page calls the server fn a shared module became after the worker newly
     rsbuildConfig,
     files: {
       ...rsbuildEntries,
-      'src/routes/__root.tsx': rootRoute,
+      'src/routes/__root.tsx': documentRootFile,
       'src/base.ts': `export const base = {
   handler: (fn: () => Promise<string>) => fn,
 }

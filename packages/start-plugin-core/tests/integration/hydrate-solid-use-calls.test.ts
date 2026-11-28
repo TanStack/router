@@ -55,10 +55,6 @@ hydrateStart().then((router) => {
 })
 `,
   'src/server.ts': `export { default } from '@tanstack/solid-start/server-entry'\n`,
-  'src/router.ts': `import { createRouter } from '@tanstack/solid-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
   'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/solid-router'
 import { HydrationScript } from 'solid-js/web'
 export const Route = createRootRoute({

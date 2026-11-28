@@ -72,14 +72,7 @@ export function splitWrappedValueTests() {
       buildStart({
         bundler,
         files: {
-          'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute()
-`,
           'src/routes/index.tsx': module,
-          'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
           'src/client-entry.ts': `export { getRouter } from './router'\n`,
           'src/ssr-entry.ts': `export { getRouter } from './router'\n`,
         },

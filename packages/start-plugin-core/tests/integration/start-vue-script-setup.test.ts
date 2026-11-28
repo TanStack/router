@@ -307,9 +307,6 @@ const devtoolsBuild = (sfcs: Record<string, string>) =>
   buildStart({
     framework: 'vue',
     files: {
-      'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/vue-router'
-export const Route = createRootRoute()
-`,
       'src/b.ts': builder,
       ...Object.fromEntries(
         Object.entries(sfcs).map(([name, sfc]) => [`src/${name}.vue`, sfc]),
@@ -364,9 +361,6 @@ describe('vite build', () => {
     buildStart({
       framework: 'vue',
       files: {
-        'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/vue-router'
-export const Route = createRootRoute()
-`,
         'src/Page.vue': sfc,
         'src/entry.ts': `export { default as Page } from './Page.vue'\n`,
       },

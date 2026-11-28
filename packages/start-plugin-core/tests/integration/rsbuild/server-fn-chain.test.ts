@@ -10,6 +10,7 @@
  * db260cf3a3 and 2169b4165c), design-rsc-phase1-settlement.md S4.
  */
 import { describe, expect, test } from 'vitest'
+import { documentRootFile } from '../../request-probe'
 import { buildStart } from '../../build-start'
 import { rsbuildRscLinks } from '../../start-plugins'
 
@@ -20,22 +21,7 @@ export function getRouter() {
   return createRouter({ routeTree })
 }
 `,
-  'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <Outlet />
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`,
+  'src/routes/__root.tsx': documentRootFile,
   'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { fn0 } from '../fn0'
 export const Route = createFileRoute('/')({
