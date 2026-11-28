@@ -57,7 +57,12 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import path from 'node:path'
-import { createServer, isRunnableDevEnvironment, mergeConfig } from 'vite'
+import {
+  createLogger,
+  createServer,
+  isRunnableDevEnvironment,
+  mergeConfig,
+} from 'vite'
 import { servedDirectories } from './app-directory'
 import { createApp, holdDevNodeEnv, stripAnsi } from './build-harness'
 import { SettleTimeout } from './run-node'
@@ -74,7 +79,6 @@ import type {
   HotPayload,
   InlineConfig,
   LogErrorOptions,
-  Logger,
   Plugin,
   PluginOption,
   ViteDevServer,
@@ -439,24 +443,25 @@ async function startServer(
       }
       notify()
     }
-  const warned = new Set<string>()
-  const logger: Logger = {
-    // e.g. "server restarted."
-    info: (message) => {
-      channel.report(message, 'info', 'vite')
-      notify()
-    },
-    warn: record('warn'),
-    warnOnce: (message) => {
-      if (!warned.has(message)) {
-        warned.add(message)
-        record('warn')(message)
-      }
-    },
-    error: record('error'),
-    clearScreen: () => {},
-    hasErrorLogged: () => false,
-    hasWarned: false,
+  // Vite's own logger (its `warnOnce` too), printing to the harness
+  const logger = createLogger('info', {
+    allowClearScreen: false,
+    console: {
+      // e.g. "server restarted."
+      log: (message: unknown) => {
+        channel.report(message, 'info', 'vite')
+        notify()
+      },
+      warn: record('warn'),
+      error: () => {},
+    } as unknown as Console,
+  })
+  // The error object Vite passes carries the structured location, which the
+  // logger prints as text only
+  const viteError = logger.error
+  logger.error = (message, errorOptions) => {
+    record('error')(message, errorOptions)
+    viteError(message, errorOptions)
   }
 
   /** Code of each chunk of the latest client bundle (`bundledDev`). */

@@ -24,6 +24,7 @@
  * `source`, so the content matchers read it as any other diagnostic.
  */
 import { formatWithOptions, stripVTControlCharacters } from 'node:util'
+import { createLogger } from 'vite'
 import { vi } from 'vitest'
 import { describeError, diagnosticsOf, everyChannelOf } from './diagnostics'
 import type {
@@ -32,7 +33,7 @@ import type {
   DiagnosticSource,
   Severity,
 } from './diagnostics'
-import type { LogErrorOptions, Logger } from 'vite'
+import type { Logger } from 'vite'
 
 export type { DiagnosticSource } from './diagnostics'
 
@@ -338,33 +339,26 @@ export function openDiagnosticChannel(): DiagnosticChannel {
     mark: () => diagnostics.length,
     since: (mark) => diagnostics.slice(mark),
     viteLogger: () => {
-      const warned = new Set<string>()
-      const logger: Logger = {
-        hasWarned: false,
-        info: (message) => report(message, 'info', 'vite'),
-        warn: (message) => {
-          logger.hasWarned = true
-          report(message, 'warning', 'vite')
-        },
-        warnOnce: (message) => {
-          if (!warned.has(message)) {
-            warned.add(message)
-            logger.warn(message)
-          }
-        },
-        // The error object Vite passes carries the structured location
-        error: (message: unknown, errorOptions?: LogErrorOptions) => {
-          const error = errorOptions?.error ?? message
-          report(
-            error instanceof Error || typeof error === 'object'
-              ? error
-              : message,
-            'error',
-            'vite',
-          )
-        },
-        clearScreen: () => {},
-        hasErrorLogged: () => false,
+      // Vite's own logger (its `warnOnce` too), printing to the channel
+      const logger = createLogger('info', {
+        allowClearScreen: false,
+        console: {
+          log: (message: unknown) => report(message, 'info', 'vite'),
+          warn: (message: unknown) => report(message, 'warning', 'vite'),
+          error: () => {},
+        } as unknown as Console,
+      })
+      // The error object Vite passes carries the structured location, which
+      // the logger prints as text only
+      const viteError = logger.error
+      logger.error = (message, errorOptions) => {
+        const error: unknown = errorOptions?.error ?? message
+        report(
+          error instanceof Error || typeof error === 'object' ? error : message,
+          'error',
+          'vite',
+        )
+        viteError(message, errorOptions)
       }
       return logger
     },
