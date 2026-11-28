@@ -6,12 +6,10 @@
  * boundaries hydrate with the ids the server renders, and only the
  * `Hydrate` of a `@tanstack/*-start` package is a boundary.
  *
- * Through the public Start plugin on a dev server (`render.ts`): the server
- * render (React's server renderer in the SSR environment) is compared with
- * the uncompiled source (a plain Vite host without the Start plugin), and a
- * real page hydrates it with every gate opened. What only a whole app
- * observes (the client receiving the fallback, `prefetch`, `onHydrated`)
- * is checked by real pages (integration/hydrate-pages*.test.ts).
+ * Through the Start plugin on a dev server (`render.ts`): the server render
+ * is compared with the uncompiled source, and a real page hydrates it with
+ * every gate opened. What only a whole app observes (the client receiving
+ * the fallback, `prefetch`, `onHydrated`) is in hydrate-pages*.test.ts.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import {
@@ -55,39 +53,18 @@ const head = `import { Hydrate } from '@tanstack/react-start'
 import { load } from '@tanstack/react-start/hydration'
 `
 
-/**
- * The server output of `code` renders the markup the uncompiled source
- * renders (hydration ids blanked, `withoutHydrationIds`). Returns the server
- * render.
- */
+/** The server renders `code` like the uncompiled source (ids blanked). */
 async function expectServerRendersLikeSource(
   code: string,
   options: RenderOptions = {},
 ) {
-  const started = hosts
-  const source = await renderSource(started, code, options)
-  const server = await renderServer(started, code, options)
+  const source = await renderSource(hosts, code, options)
+  const server = await renderServer(hosts, code, options)
   expect(withoutHydrationIds(server.html)).toBe(source.html)
   return server
 }
 
-/**
- * Everything an environment reported for a case it rejected: the error it
- * threw (and, when the helper returns them, what it reported meanwhile).
- */
-function reportedOf(failure: unknown): Array<unknown> {
-  const withReports = failure as { error?: unknown; reported?: Array<unknown> }
-  return failure instanceof Error && Array.isArray(withReports.reported)
-    ? [withReports.error, ...withReports.reported]
-    : [failure]
-}
-
 describe('the server strips the client-only fallback, and only it', () => {
-  // Source: hydrate-when-transform.test.ts "strips Hydrate fallback from the
-  // server transform", "strips fallback from a parenthesized spread",
-  // "strips a statically computed fallback property from server output",
-  // "resolves spread props declared after their containing function";
-  // hydrateWhen ObjectFallback and SplitFalse fixtures.
   const forms = [
     {
       name: 'a direct fallback',
@@ -151,7 +128,6 @@ export function Page() {
 }`,
     },
     {
-      // Source: hydrateWhenSplitFalse.tsx fixture (main)
       name: 'a module-level element',
       moduleLevel: true,
       code: `const fallback = <p>fallback-marker</p>
@@ -192,9 +168,8 @@ export function Page() {
   const formsHead = `${head}import { visible } from '@tanstack/react-start/hydration'
 `
 
-  // A module-level element the boundary reads stays declared or not: the
-  // prop is removed, and what is left of the module is dead code (SPEC
-  // §5.9).
+  // A module-level fallback element may stay declared: what is left of it
+  // is dead code (SPEC §5.9).
   test.each(forms)(
     'server: $name is removed',
     async ({ code, moduleLevel }) => {
@@ -206,8 +181,6 @@ export function Page() {
     },
   )
 
-  // That the client boundary receives the fallback (and `prefetch`,
-  // `onHydrated`) is checked by real pages.
   test.each(forms)(
     'client: a boundary with $name renders like the server',
     async ({ code }) => {
@@ -285,7 +258,6 @@ export function Page() { return <Hydrate when={load()} split={false} {...opts}><
         },
       })
       expect(server.html).toContain('<p>child</p>')
-      // What the SSR environment's module graph reaches from the module.
       expectNotLoaded(await server.case.serverLoads(), ['./client-spinner'])
     },
   )
@@ -301,17 +273,14 @@ export function Page() {
   })
 
   // Whatever expression `when` is, both environments pass its value to the
-  // boundary (the server strips the fallback next to it): the outputs render
-  // the boundary the strategy renders in the source. That the function form
-  // runs on the client only is checked by real pages.
+  // boundary, and the server strips the fallback next to it.
   test.each([
     { name: 'a strategy call', when: 'idle()' },
     {
       name: 'a strategy call with options',
       when: `interaction({ events: 'focusin' })`,
     },
-    // The prop is a media strategy that does not match: the gate stays
-    // closed, and nothing loads on demand.
+    // A media strategy that does not match: nothing loads on demand.
     { name: 'a prop', when: 'props.when', closed: true },
     {
       name: 'a local',
@@ -400,10 +369,17 @@ export const use3D = () => useId()`,
  * required nor forbidden.
  */
 async function expectExtractionRejected(host: HydrateHost, code: string) {
-  const startCase = await host.start.case({ 'module.tsx': code, ...hookFiles })
+  const startCase = await host.start.case({
+    'module.tsx': code,
+    'hooks.ts': hooks['./hooks'],
+  })
   const failure = await compileError(startCase, 'client')
   expect(failure, 'a client compile error').toBeInstanceOf(Error)
-  const reported = reportedOf(failure)
+  // The thrown error and, when the helper returns them, the reports.
+  const withReports = failure as { error?: unknown; reported?: Array<unknown> }
+  const reported = Array.isArray(withReports.reported)
+    ? [withReports.error, ...withReports.reported]
+    : [failure]
   const first = diagnosticPosition(code, '<Hydrate').line
   const last = diagnosticPosition(code, '</Hydrate>').line
   const lines = Array.from(
@@ -421,8 +397,6 @@ async function expectExtractionRejected(host: HydrateHost, code: string) {
     `a line of the boundary (${first}-${last})`,
   ).not.toEqual([])
 }
-
-const hookFiles = { 'hooks.ts': hooks['./hooks'] }
 
 /** The unsafe children of SPEC J5.5. */
 const unsafeChildren = [
@@ -452,8 +426,7 @@ const unsafeChildren = [
     name: 'a parenthesized hook call',
     code: (split = '') => childrenPage('<p>{(useThing)()}</p>', split),
   },
-  // On main, rejected (Babel's walk); an immediately invoked function runs
-  // during render. Source: Astra review of #8817, hydrate #6.
+  // An immediately invoked function runs during render.
   {
     name: 'a hook call in an immediately invoked arrow',
     code: (split = '') => childrenPage('<p>{(() => useThing())()}</p>', split),
@@ -466,11 +439,6 @@ const unsafeChildren = [
 ]
 
 describe('children that cannot be split', () => {
-  // Source: hydrate-when-transform.test.ts "rejects function-as-children
-  // unless the boundary opts out of splitting", "rejects hook calls that
-  // would be moved into an extracted component", "rejects parenthesized
-  // unsafe extraction"; hydrateWhen FunctionChild and HookCall error
-  // fixtures.
   test.each(unsafeChildren)(
     'client: $name is rejected at the boundary',
     async ({ code }) => {
@@ -489,10 +457,7 @@ describe('children that cannot be split', () => {
 
   // With the literal `split={false}` the compiler neither extracts nor
   // rejects the children (SPEC J5.5): every output renders like the
-  // uncompiled source (what React makes of a function child is the
-  // framework's business) and nothing loads on demand.
-  // Source: hydrate-when-transform.test.ts "respects parenthesized
-  // split={false}"; hydrateWhen SplitFalseFunctionChild fixture.
+  // uncompiled source and nothing loads on demand.
   test.each([
     ...unsafeChildren.map(({ name, code }) => ({
       name,
@@ -563,10 +528,7 @@ export const useThing = () => (useId(), idle())`,
     },
   )
 
-  // On main, the hook runs in another component on the client than on the
-  // server (`useId` mismatches, hydration errors).
-  // Source: Qwik optimizer example_use_optimization. #8504 has no test for it
-  // and still moves `React.useId()` into the chunk.
+  // Split, the hook would run in another component than on the server.
   test('client: a hook called through a namespace is rejected at the boundary', async () => {
     await expectExtractionRejected(
       hosts,
@@ -575,13 +537,10 @@ ${childrenPage('<p id={React.useId()}>x</p>')}`,
     )
   })
 
-  // React's `use` is a hook too (it reads the context of the component
-  // that calls it): a direct `use(Theme)` in the children would move into
-  // the chunk's component, below the Provider the same return renders (on
-  // main: the server renders `outside`, the hydrated client `inside`,
-  // React #418). `use(promise)` is refused the same way: the argument's kind
-  // is not known at compile time. Recognised by binding, like the other
-  // hooks. Source: Astra review of #8817, hydrate B3; ruling 11-18.
+  // React's `use` is a hook too: split, `use(Theme)` would move below the
+  // Provider the same return renders. `use(promise)` is refused the same way
+  // (the argument's kind is not known at compile time). Recognised by
+  // binding, like the other hooks.
   const theme = `import { createContext } from 'react'
 export const Theme = createContext('outside')
 `
@@ -692,10 +651,16 @@ export function Page() {
     expect(client.html).toContain('<b>1</b>')
   })
 
-  // The client rejects children reading `this` or `super` at the use.
   test.each([
     { name: 'this', code: classPage('this'), at: 'this.title2' },
     { name: 'super', code: classPage('super'), at: 'super.title' },
+    {
+      name: 'new.target of the component',
+      code: `${head}export function Page() {
+  return <Hydrate when={load()}><p>{String(new.target)}</p></Hydrate>
+}`,
+      at: 'new.target)',
+    },
   ])('client: children reading $name are rejected', async ({ code, at }) => {
     const startCase = await hosts.start.case({ 'module.tsx': code })
     expectCompileError(await compileError(startCase, 'client'), {
@@ -711,9 +676,7 @@ export function Page() {
   // declares, which the chunk imports; a Solid `ref` naming a module `let`
   // the module reads), and a Solid `ref` of a `let` outside two nested
   // boundaries: the client keeps them in place, with one warning (`at`,
-  // default the boundary; decision 12). (A write in the server
-  // implementation only is no write of the client's children: those split,
-  // hydrate-pages-react.ts and hydrate-pages-solid.ts.)
+  // default the boundary).
   const solidHead = `import { Hydrate } from '@tanstack/solid-start'
 import { load } from '@tanstack/solid-start/hydration'
 `
@@ -771,9 +734,8 @@ export const Page = () => <Hydrate><button onClick={() => { flag = 1 }}>{String(
 }`,
     },
     // a module `let` only two boundaries use, one assigning it: each chunk
-    // would hold its own copy (decision 5's two chunks; Gemini review of
-    // decision 12). The writer stays in place; the reader's chunk copies
-    // the `let` the module now assigns (KNOWN-BUGS, as `main`)
+    // would hold its own copy. The writer stays in place; the reader's chunk
+    // copies the `let` the module now assigns (KNOWN-BUGS)
     {
       name: 'assigning a module let only another boundary reads',
       framework: 'react',
@@ -789,8 +751,7 @@ export function Page() {
       chunks: 1,
     },
     // Solid's `ref={box}` assigns `box`: the chunk would assign its own
-    // copy of a module `let` the module reads (on `main`, the module reads
-    // `undefined`)
+    // copy of a module `let` the module reads
     {
       name: 'with a Solid ref naming a module let in a helper only the children render',
       framework: 'solid',
@@ -832,23 +793,9 @@ export function Page() {
     },
   )
 
-  test('client: children reading new.target of the component are rejected', async () => {
-    const code = `${head}export function Page() {
-  return <Hydrate when={load()}><p>{String(new.target)}</p></Hydrate>
-}`
-    const startCase = await hosts.start.case({ 'module.tsx': code })
-    expectCompileError(await compileError(startCase, 'client'), {
-      source: code,
-      at: 'new.target)',
-      column: true,
-    })
-  })
-
   // Solid's `ref={field}` assigns `field` (when it holds no callback): the
-  // chunk would assign its own copy of a module `let` the module reads (R161
-  // D1), so the children stay in place like for an explicit `field = el`,
-  // or the module reads the element. On `main`, the module's own code reads
-  // `undefined`. Source: Astra review of #8817, hydrate B4.
+  // children stay in place like for an explicit `field = el`, or the module
+  // reads the element.
   test('client: a Solid ref in the children naming a module let binds the let the module reads', async () => {
     const code = `${solidHead}import { createSignal, onMount } from 'solid-js'
 export let field: HTMLInputElement | undefined
@@ -866,14 +813,13 @@ export function Page() {
     </div>
   )
 }`
-    const solid = solidHost
-    const startCase = await solid.start.case({ 'module.tsx': code })
+    const startCase = await solidHost.start.case({ 'module.tsx': code })
     const failure = await compileError(startCase, 'client')
     if (failure !== undefined) {
       expectCompileError(failure, { source: code, at: '<Hydrate' })
       return
     }
-    const mounted = await solid.mount(code)
+    const mounted = await solidHost.mount(code)
     expect(mounted.errors).toEqual([])
     expect(mounted.html).toContain('<output>typed</output>')
   })
@@ -920,9 +866,7 @@ export function Page() {
 }`,
       shows: ['<p>client</p>'],
     },
-    // the callback's reassignment is code the client erases: on the client
-    // the ref can only call the callback (Astra review of the hotspot 5
-    // implementation, 4)
+    // the client erases the reassignment: the ref can only call the callback
     {
       name: 'a module let holding a callback that only a server-only fn reassigns',
       code: `import { Hydrate, createServerOnlyFn } from '@tanstack/solid-start'
@@ -973,12 +917,10 @@ export function Page() {
 
   // A render callback in the children reading a `let` the component
   // reassigns: the split children receive its value when the boundary
-  // renders, so the callback would read that snapshot (R161 D2): the client
-  // keeps them in place (decision 12). Through a nested boundary the
-  // callback renders that boundary's placeholder, which would pass the
-  // snapshot on: the same warning, at the same read.
-  // Source: Astra review of #8817, hydrate B5 (`main` renders the snapshot
-  // in both forms).
+  // renders, so the callback would read that snapshot: the client keeps
+  // them in place. Through a nested boundary the callback renders that
+  // boundary's placeholder, which would pass the snapshot on: the same
+  // warning, at the same read.
   test.each([
     { form: 'directly', read: '<b>{label}</b>', chunks: 0 },
     {
@@ -1001,19 +943,14 @@ export function Page() {
   return <Hydrate when={load()}><Reveal>{() => ${read}}</Reveal></Hydrate>
 }`
       const startCase = await hosts.start.case({ 'module.tsx': code })
-      // (a nested boundary splits: it reads `label` in its render)
       await expectNotSplit(startCase, code, 'label}</b>', chunks)
     },
   )
 })
 
 describe('nested boundaries', () => {
-  // The outer boundary uses `idle()` (the original fixture: `visible()`),
-  // whose boundary renders an id: the outermost boundaries' ids are compared.
-  // Source: hydrate-when-transform.test.ts "supports nested Hydrate
-  // boundaries in extracted virtual modules", "keeps sibling boundary ids
-  // stable after nested boundaries"; hydrateWhen.test.ts "should extract
-  // virtual modules and keep nested ids stable" and the Nested fixture.
+  // `idle()` boundaries render an id: the outermost boundaries' ids are
+  // compared.
   test('a nested boundary and a later sibling hydrate with the ids the server renders', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,
@@ -1049,7 +986,6 @@ export const Sibling = () => <aside>Sibling</aside>`,
 })
 
 describe('which elements are boundaries', () => {
-  // Source: hydrateWhen Renamed fixture.
   test('a renamed import of Hydrate is a boundary', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,
@@ -1072,8 +1008,7 @@ export function Page() {
   })
 
   // SPEC J5.1: recognition by binding follows the app's re-exports of the
-  // Start `Hydrate` on a dev server too (builds: the `barrel*` rows of
-  // integration/hydrate-pages-*.test.ts).
+  // Start `Hydrate`.
   test.each([
     {
       name: 'a named re-export',
@@ -1190,8 +1125,6 @@ export const Hydrate = ({ children, ...props }) =>
     // Both environments leave the element as written: it receives the props
     // the uncompiled source passes (the fallback included) and renders like
     // it, and the client loads nothing on demand.
-    // Source: hydrateWhen NoImport, NotFromTanstack and WrongImportName
-    // fixtures.
     test.each([
       {
         name: 'a global Hydrate',
@@ -1260,34 +1193,22 @@ export const cleanup = ['__foreign']`,
         render: 'h(m.Page, { Start: globalThis.__foreign })',
       },
     ])('$name is left alone', async ({ code, files, setup, render }) => {
-      const started = hosts
       const options = { files, setup, render }
-      const source = await renderSource(started, code, options)
+      const source = await renderSource(hosts, code, options)
       expect(source.html).toContain('<p>fallback-marker</p><p>No transform</p>')
-      expect((await renderServer(started, code, options)).html).toBe(
-        source.html,
-      )
-      const client = await renderClient(started, code, options)
+      expect((await renderServer(hosts, code, options)).html).toBe(source.html)
+      const client = await renderClient(hosts, code, options)
       expectHydratedCleanly(client)
       expect(client.html).toBe(source.html)
       expect(client.lazy).toEqual([])
     })
   })
 
-  // A namespace-imported `<Start.Hydrate>` (React and Solid, Vite and
-  // Rsbuild) hydrates the server's HTML in real pages
-  // (integration/hydrate-pages-*.test.ts "namespace-imported Start.Hydrate
-  // boundaries"), where splitting it is pinned as a goal.
-
-  // A Solid app (`vite-plugin-solid`): both environments serve and evaluate
-  // the module, the page mounts it and loads its split code, and nothing it
-  // loads, on either side, is a React package.
-  // Source: hydrate-when-transform.test.ts "uses the Solid Router import
-  // source for Solid Hydrate boundaries".
+  // A Solid app (`vite-plugin-solid`): nothing either side loads is a React
+  // package.
   test('Solid: a Hydrate of @tanstack/solid-start splits with the Solid packages', async () => {
-    const solid = solidHost
     const mounted =
-      await solid.mount(`import { Hydrate } from '@tanstack/solid-start'
+      await solidHost.mount(`import { Hydrate } from '@tanstack/solid-start'
 import { visible } from '@tanstack/solid-start/hydration'
 export function Page() {
   return (
@@ -1314,9 +1235,8 @@ function Widget(props: { title: string }) {
   // A directive (`use:name`) of the component, used by the children: the
   // split children get it, and it runs on their element.
   test('Solid: a directive of the component the children use runs in the split children', async () => {
-    const solid = solidHost
     const mounted =
-      await solid.mount(`import { Hydrate } from '@tanstack/solid-start'
+      await solidHost.mount(`import { Hydrate } from '@tanstack/solid-start'
 import { visible } from '@tanstack/solid-start/hydration'
 export function Page() {
   const mark = (el: HTMLElement, value: () => string) => {
@@ -1334,8 +1254,7 @@ export function Page() {
   })
 
   test('Solid: a Hydrate the app re-exports splits', async () => {
-    const solid = solidHost
-    const mounted = await solid.mount(
+    const mounted = await solidHost.mount(
       `import { Hydrate } from './ui'
 import { visible } from '@tanstack/solid-start/hydration'
 export function Page() {
@@ -1354,12 +1273,7 @@ export function Page() {
 })
 
 // When a module changes, the split code that loads afterwards renders the
-// edited children, whichever module the dev server compiles first (Rsbuild
-// loads split code with the code of its source file; dev servers of both in
-// hydrate-build.test.ts).
-// Source: hydrate-when-transform.test.ts "invalidates cached Hydrate source
-// for virtual module loads" (the compiler half; the dev-server half is in
-// hydrate-build-dev.test.ts).
+// edited children, whichever module the dev server compiles first.
 test('client: a chunk loaded with the edited source before the parent is compiled again renders the new children', async () => {
   const source = (text: string) => `${head}export function Page() {
   return <Hydrate when={load()}><p>${text}</p></Hydrate>
@@ -1379,8 +1293,7 @@ test('client: a chunk loaded with the edited source before the parent is compile
   expect(await render()).toContain('<p>New</p>')
 })
 
-// A shared options object also renders outside
-// the boundary: removing its fallback must not mutate that other consumer.
+// Removing the fallback must not mutate an options object rendered elsewhere.
 test('a fallback spread shared with an aside keeps the aside on server and client', async () => {
   const { server, client } = await expectRendersLikeSource(
     hosts,

@@ -1,7 +1,6 @@
 /**
- * `<Hydrate>` splits where main is wrong. Each test asserts the correct behaviour for a
- * bug main had, which today's compiler fixes (a regression test,
- * oracle/KNOWN-BUGS.md).
+ * `<Hydrate>` boundary ids, children forms, captured values and source maps
+ * of split code (regressions of oracle/KNOWN-BUGS.md).
  *
  * The modules are compiled by the public Start plugin on a dev server and
  * rendered through it (`render.ts`): the server render (React's server
@@ -50,35 +49,19 @@ import { idle } from '@tanstack/react-start/hydration'
 `
 
 /**
- * Asserts that `error` is a compile error about `source` at the line of its
- * boundary (`expectCompileError`; the fixtures read the value on that line
- * too, so the boundary and the read are both there).
- */
-function expectRejection(error: unknown, source: string) {
-  expectCompileError(error, { source, at: '<Hydrate' })
-}
-
-/**
- * Every module of the case's own code that the page can load from the
- * client module (Vite's client module graph from it, static and lazy
- * imports: `load()`, up to packages and Vite's client; the case's code by
- * provenance among them, `caseCode`) is
- * requested while the page imports the module and hydrates it with every
- * gate open (every boundary of the fixtures renders): no split code ships
- * that the page never loads. How many modules the split takes, their ids
- * and how the client imports them are free (SPEC §5.3).
+ * Every module of the case's own code reachable from the client module
+ * (static and lazy imports, up to packages and Vite's client) is requested
+ * while the page hydrates with every gate open: no split code ships that the
+ * page never loads. How many modules the split takes, their ids and how the
+ * client imports them are free (SPEC §5.3).
  */
 async function expectNoUnusedChunks(client: ClientRender) {
-  const host = hosts
-  // Packages (installed, linked from outside the app: served under
-  // `/@fs/`, or named by their bare id in the graph) and Vite's client are
-  // not the case's code; the dev server serves them as they are
   const reachable = Object.keys(
-    await host.start.host.dev.load(client.case.url(), {
+    await hosts.start.host.dev.load(client.case.url(), {
       skip: /^[^/]|(^|\/)node_modules\/|^\/@fs\/|^\/@vite\/|^\/@react-refresh/,
     }),
   )
-  const own = await caseCode(host, client.case.dir, 'module.tsx', reachable)
+  const own = await caseCode(hosts, client.case.dir, 'module.tsx', reachable)
   const normalized = (url: string) => {
     const parsed = new URL(url, 'http://localhost')
     return decodeURIComponent(parsed.pathname + parsed.search)
@@ -104,7 +87,6 @@ function boundaryRendering(html: string, children: string) {
 }
 
 describe('boundaries and ids', () => {
-  // On main, the boundary after it hydrates with the fallback's children.
   test('a Hydrate inside a fallback does not shift the chunks of later boundaries', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,
@@ -119,11 +101,6 @@ describe('boundaries and ids', () => {
     expect(client.html).toContain('<p>second</p>')
   })
 
-  // On main, nested boundaries of recursive components (trees, threads) and of
-  // components with their own boundary render ids the server never emitted and
-  // lazy-load boundaries that do not exist.
-  // Source: Qwik optimizer root_level_self_referential_qrl,
-  // example_self_referential_component_migration
   test.each([
     {
       name: 'a self-recursive component',
@@ -169,7 +146,6 @@ export function Page() {
     },
   )
 
-  // On main, a local component named `Hydrate` is split into a lazy chunk.
   test('client: a local component named Hydrate is left alone', async () => {
     const code = `${head}export function Page() {
   return <Hydrate when={load()}><p>real</p></Hydrate>
@@ -180,7 +156,6 @@ export function Local() {
 }`
     const { client: page } = await expectRendersLikeSource(hosts, code)
     expect(page.html).toContain('<p>real</p>')
-    // The local component renders its children in place: nothing loads.
     const { client: local } = await expectRendersLikeSource(hosts, code, {
       render: 'h(m.Local)',
       split: false,
@@ -189,13 +164,6 @@ export function Local() {
     expect(local.lazy).toEqual([])
   })
 
-  // The goal that a namespace-imported `<Start.Hydrate>` is split like a
-  // named import (SPEC J5.1) is pinned on real hydration:
-  // integration/hydrate-pages-react.ts and hydrate-pages-solid.test.ts "a
-  // namespace-imported Start.Hydrate loads its children when it hydrates".
-
-  // Control of the pins below (the same check): a boundary with JSX
-  // children loads every split module it ships once it hydrates.
   test('client: children passed as JSX children render without unused chunks', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,
@@ -210,12 +178,8 @@ export function Page() {
     await expectNoUnusedChunks(client)
   })
 
-  // On main, a self-closing boundary whose children come from a spread or a
-  // `children` prop ships an unused empty chunk (and the JSX of a `children`
-  // prop is not deferred). `split`: JSX passed as the `children` prop is split
-  // like JSX children.
-  // Children that only exist at run time (a spread) or plain text have no code
-  // to load lazily, so leaving them in place is accepted.
+  // JSX passed as the `children` prop is split like JSX children; a spread or
+  // plain text has no code to load lazily and may stay in place.
   test.each([
     {
       name: 'a spread on a self-closing element',
@@ -238,9 +202,6 @@ export function Page() {
       split: true,
     },
     {
-      // Plain text has nothing to hydrate: splitting it or leaving it in
-      // place both render it once.
-      // Source: #8504 hydrate-split-modules.test.ts (red on main)
       name: 'a string children prop',
       code: `export function Page() {
   return <Hydrate when={load()} children="text" />
@@ -272,10 +233,6 @@ export const cleanup = ['__spreadWhen']`,
     },
   )
 
-  // Source: fuzzing (mutants of the repository's
-  // e2e/react-start/deferred-hydration EnhancedNestedWidget.tsx).
-  // On main, the nested boundary hydrates without its id (a hydration
-  // mismatch).
   test('client: a boundary nested in a children prop hydrates with the id the server renders', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,
@@ -286,13 +243,8 @@ export const cleanup = ['__spreadWhen']`,
     expect(client.html).toContain('<p>inner</p>')
   })
 
-  // On main, the client renders other text than the server (a hydration
-  // mismatch).
-  // Plain text has nothing to hydrate: it is not split (decision 12). (`idleHead`:
-  // `boundaryRendering` finds the boundary by the hydration id it renders; a
-  // `load()` boundary renders none.)
-  // Source: #8504 hydrate-split-modules.test.ts (exact JSX-text equality, red
-  // on main)
+  // Plain text is not split. (`idleHead`: `boundaryRendering` finds the
+  // boundary by the hydration id it renders.)
   test.each([
     {
       name: 'multi-line text with entities',
@@ -319,10 +271,6 @@ export const cleanup = ['__spreadWhen']`,
     },
   )
 
-  // On main, the client renders other text than the server (a hydration
-  // mismatch).
-  // Source: hydrate-when-transform.ts getMeaningfulChildren (mutation testing).
-  // (`idleHead`: see the text-only rows above.)
   test('client: spaces around a single child on one line render like on the server', async () => {
     const { source } = await expectRendersLikeSource(
       hosts,
@@ -334,13 +282,9 @@ export const cleanup = ['__spreadWhen']`,
     expect(boundaryRendering(source.html, ' <p>x</p> ')).toBeDefined()
   })
 
-  // On main, a boundary after such code hydrates with an id the server did not
-  // render it with, or loads the chunk of the removed boundary and renders its
-  // children instead of its own.
-  // Source: main's start-compiler/compiler.ts (built-in handlers, `<ClientOnly>`
-  // removal and dead-code elimination run before the AST plugins) vs
-  // hydrate-when-transform.ts `loadHydrateVirtualModule`.
-  const laterBoundaryRows = [
+  // A boundary one environment removes must not shift the id or chunk of a
+  // later boundary.
+  test.each([
     {
       // `<ClientOnly>` renders its fallback on the server and, before
       // hydration, on the client.
@@ -422,26 +366,22 @@ export function Page() {
   return <div><Hydrate when={idle()}><p>b</p></Hydrate></div>
 }`,
     },
-  ]
-  const laterBoundaryKeepsItsId = async ({ code }: { code: string }) => {
-    // The rest of the page may differ between the environments (that is
-    // the code they remove): the later boundary renders the same markup,
-    // id included, through split code on the client.
-    const client = await renderClient(hosts, code)
-    expectHydratedCleanly(client)
-    const later = boundaryRendering(client.server.html, '<p>b</p>')
-    expect(later).toBeDefined()
-    expect(boundaryRendering(client.html, '<p>b</p>')).toBe(later)
-    expectRenderedThroughChunks(client)
-  }
-  test.each(laterBoundaryRows)(
+  ])(
     'a later boundary keeps its id and its children next to $name',
-    laterBoundaryKeepsItsId,
+    async ({ code }) => {
+      // The rest of the page may differ between the environments: the later
+      // boundary renders the same markup, id included, through split code.
+      const client = await renderClient(hosts, code)
+      expectHydratedCleanly(client)
+      const later = boundaryRendering(client.server.html, '<p>b</p>')
+      expect(later).toBeDefined()
+      expect(boundaryRendering(client.html, '<p>b</p>')).toBe(later)
+      expectRenderedThroughChunks(client)
+    },
   )
 })
 
 describe('values captured by the children', () => {
-  // On main, the split children render without those values.
   test('client: captured locals named key and ref reach the split children', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,
@@ -454,10 +394,6 @@ describe('values captured by the children', () => {
     expect(client.html).toContain('<p>kr</p>')
   })
 
-  // On main, the boundary throws "_Local is not defined" when it hydrates.
-  // Source: Qwik optimizer jsx_underscore_component_tag; React Compiler fixture
-  // jsx-underscore-prefix-component.js (#8504 hydrate-captures.test.ts, red on
-  // main)
   test.each(['_Local', '$Local', 'ÉLocal', '组件'])(
     'client: the split children render a local component named %s',
     async (name) => {
@@ -473,10 +409,6 @@ describe('values captured by the children', () => {
     },
   )
 
-  // On main, the boundary throws "ui is not defined" when it hydrates.
-  // Source: Qwik optimizer jsx_member_tag_object_is_captured,
-  // destructured_prop_used_as_member_tag (#8504 hydrate-captures.test.ts, red
-  // on main); hydrate-when-transform.ts captureVisitors.JSXIdentifier
   test.each([
     {
       name: 'a lowercase local object',
@@ -517,8 +449,6 @@ export function Page() {
     render: `h(m.Icons, { ids: ['a', 'b'] })`,
   }
 
-  // Control for the pin below (same rendering): a component the component
-  // body binds outside the boundary is a capture, passed to the chunk.
   test('client: the split children render a component bound outside the boundary', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,
@@ -536,10 +466,6 @@ export function Icons({ ids }) {
     expect(client.html).toContain('<ul><li><i>a</i></li><li><i>a</i></li></ul>')
   })
 
-  // Source: hydrate-when-transform.ts:439-447 (JSXIdentifier, without the
-  // declared-inside check of :426-434); fuzzing.
-  // On main, the parent throws "Icon is not defined" when it renders, so the
-  // page fails on the client.
   test('client: the split children render a component bound inside them', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,
@@ -561,10 +487,6 @@ export function Icons({ ids }) {
     expect(client.html).toContain('<ul><li><i>a</i></li><li><i>b</i></li></ul>')
   })
 
-  // On main, a boundary rendered before such a local is declared throws "Cannot
-  // access 'later' before initialization".
-  // Source: Qwik optimizer jsx_tag_names_are_not_segment_uses (non-reference
-  // identifiers) (#8504 hydrate-captures.test.ts, red on main)
   test('client: property names, method keys and optional members are no reads of a local', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,
@@ -579,9 +501,6 @@ export function Icons({ ids }) {
     expect(client.html).toContain('<p>L!</p>')
   })
 
-  // On main, the boundary throws "Color is not defined" when it hydrates.
-  // Source: Qwik optimizer example_ts_enums (component-local enum) (#8504
-  // hydrate-captures.test.ts, red on main)
   test('client: the split children read a local enum', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,
@@ -595,9 +514,6 @@ export function Icons({ ids }) {
     expect(client.html).toContain('<p>red</p>')
   })
 
-  // On main, valid code fails to build.
-  // Source: SolidStart compile.spec.ts "allows `this` and `arguments` in a
-  // function expression"
   test.each([
     {
       name: 'a function expression',
@@ -610,7 +526,6 @@ export function Icons({ ids }) {
       rendered: '<p>inner</p>',
     },
     {
-      // (its own private name: Astra review of #8817, hydrate #2, control)
       name: 'a class with a private field',
       children: `<p>{new (class { #label = 'inner'; read() { return this.#label } })().read()}</p>`,
       rendered: '<p>inner</p>',
@@ -623,7 +538,6 @@ export function Icons({ ids }) {
   ])(
     'client: split children may use the own `this` of $name',
     async ({ children, rendered }) => {
-      // Both environments compile, and the client renders like the server.
       const { client } = await expectRendersLikeSource(
         hosts,
         `${head}export function Page({ items }) {
@@ -635,8 +549,6 @@ export function Icons({ ids }) {
     },
   )
 
-  // On main, the chunk does not parse (`await` outside an async function) and
-  // the client build fails without saying why.
   test('client: await in split children is rejected at the boundary or renders', async () => {
     const code = `${head}import { loadData } from './data'
 export async function Page() {
@@ -648,11 +560,9 @@ export async function Page() {
     })
     const failure = await compileError(startCase, 'client')
     if (failure !== undefined) {
-      expectRejection(failure, code)
+      expectCompileError(failure, { source: code, at: '<Hydrate' })
       return
     }
-    // Every emitted module is valid, and the client renders like the
-    // server.
     const { client } = await expectRendersLikeSource(hosts, code, {
       files: { './data': `export const loadData = async () => 'data'` },
     })
@@ -668,13 +578,12 @@ describe('source maps of the split code', () => {
    * chunks map to the user's original line and column).
    */
   async function expectSplitTextMapped(source: string, marker: string) {
-    const started = hosts
-    const client = await renderClient(started, source)
+    const client = await renderClient(hosts, source)
     expectRenderedThroughChunks(client)
     const original = positionAt(source, source.indexOf(marker))
     let held = 0
     for (const url of client.chunks) {
-      const served = await servedWithMap(started, url)
+      const served = await servedWithMap(hosts, url)
       for (const offset of tokenOffsets(served.code, { string: marker })) {
         held++
         expectMapsTo(
@@ -691,9 +600,6 @@ describe('source maps of the split code', () => {
     expect(held, `the split code holds ${marker}`).toBeGreaterThan(0)
   }
 
-  // On main, the split code of such a boundary maps to nothing (SPEC G6):
-  // devtools show it as generated code, not as the user's file, and its
-  // component's frames in stacks resolve nowhere.
   test('client: the split text of a boundary maps to its line and column', async () => {
     await expectSplitTextMapped(
       `${head}export function Page() {

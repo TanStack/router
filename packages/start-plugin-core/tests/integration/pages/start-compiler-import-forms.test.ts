@@ -7,9 +7,6 @@
  * environment branch, a throwing env-only fn, a fallback), observed through
  * the public Start host (`./start-host`): the client in a real page, the
  * server in the SSR environment and in a real request.
- * Replaces the Rename / StarImport snapshot fixtures of the createServerFn,
- * createMiddleware, createIsomorphicFn, envOnly and ClientOnly suites and
- * envOnlyExportedAlias.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { expectNotLoaded } from '@tanstack/compiler-test-utils/importers'
@@ -309,12 +306,6 @@ export const fn = createServerFn().handler(async () => 'fn')`,
       },
     )
 
-    // On main, the client bundle gets the server-only implementation and the
-    // modules it imports, and runs it; the client-only mirror runs during SSR.
-    // Source: main's start-compiler/compiler.ts `KindDetectionPatterns` and
-    // `detectKindsInCode` (used by main's vite/start-compiler-plugin/plugin.ts and
-    // rsbuild/start-compiler-host.ts). Outcome twin of main's printed-code test
-    // of #8758 (compiler.test.ts).
     test.each(calls)(
       '$name alone in its module: the other environment neither loads nor runs the implementation',
       async (call) => {
@@ -349,10 +340,7 @@ export const Page = () => (
         ...renderFiles[framework],
       })
       expectNotLoaded(await served.serverLoads(), ['./chart.client'])
-      // The client keeps the children's module.
       expect(await served.loads()).toContain('./chart.client')
-      // The real renderers: the server renders the fallback, the client the
-      // children.
       const { html } = await served.ssr('render.server.tsx')
       const ssrHtml = (await html()) as string
       expect(ssrHtml).toContain('loading')
@@ -380,8 +368,6 @@ return text`,
       await checkBoundary(imports, 'CO')
     })
 
-    // On main, the SSR environment keeps the children and the client-only
-    // modules they import: browser-only code runs during SSR.
     test('through a namespace member', async () => {
       await checkBoundary(
         `import * as Router from '${router}'`,

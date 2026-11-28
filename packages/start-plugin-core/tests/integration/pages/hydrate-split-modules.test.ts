@@ -125,7 +125,6 @@ export const cleanup = ['__formatCalls']`,
     expect(client.result).toBe(1)
   })
 
-  // Source: #8504 hydrate-split-modules.test.ts
   // Whether the client-only split chunk repeats 'use client' is free: the
   // directive has no effect in a chunk only the client loads (SPEC J5.9).
   test('client: the directives stay in the prologue of the parent module', async () => {
@@ -304,35 +303,53 @@ export const Page = () => <div><Hydrate when={load()}><p>b</p></Hydrate></div>`
     expect(client.html).toContain('<p>child</p>')
   })
 
-  // An object that may be observed elsewhere (shared, or returned by a call)
-  // may keep its fallback on the server (SPEC J5.3, deferred-hydration docs:
-  // "the compiler may keep them"); the boundaries still render their
-  // children.
   test.each([
     {
-      name: 'shared by two boundaries',
+      // An object that may be observed elsewhere may keep its fallback on the
+      // server (SPEC J5.3, deferred-hydration docs: "the compiler may keep
+      // them").
+      name: 'boundaries spreading an object shared by two boundaries render their children',
       code: `const opts = { fallback: <p>server-fallback</p> }
 export function Page() { return <><Hydrate when={load()} {...opts}><p>a</p></Hydrate><Hydrate when={load()} {...opts}><p>b</p></Hydrate></> }`,
       children: ['<p>a</p>', '<p>b</p>'],
     },
     {
-      name: 'returned by a call',
+      name: 'boundaries spreading an object returned by a call render their children',
       code: `const makeOpts = () => ({ fallback: <p>server-fallback</p> })
 const opts = makeOpts()
 export function Page() { return <Hydrate when={load()} {...opts}><p>child</p></Hydrate> }`,
       children: ['<p>child</p>'],
     },
-  ])(
-    'server: boundaries spreading an object $name render their children',
-    async ({ code, children }) => {
-      const server = await renderServer(hosts, `${head}${code}`)
-      const source = await renderSource(hosts, `${head}${code}`)
-      expect(withoutHydrationIds(server.html)).toBe(source.html)
-      for (const child of children) {
-        expect(server.html).toContain(child)
-      }
+    {
+      name: 'params used only by the fallback keep later params in place',
+      code: `export function List({ items }) {
+  return <ul>{items.map((item, i) => <Hydrate when={load()} key={i} fallback={<p>{item}</p>}><li>{i}</li></Hydrate>)}</ul>
+}
+export function Card(label, body) {
+  return <Hydrate when={load()} fallback={<p>{label}</p>}><p>{body}</p></Hydrate>
+}`,
+      options: {
+        render: `h('main', null, h(m.List, { items: ['a', 'b'] }), m.Card('L', 'B'))`,
+      },
+      children: ['<li>0</li>', '<li>1</li>', '<p>B</p>'],
     },
-  )
+    {
+      name: 'a destructuring shared by the fallback and the children keeps the children binding',
+      code: `export function Page(props) {
+  const { a, b } = props
+  return <Hydrate when={load()} fallback={<p>{a}</p>}><p>{b}</p></Hydrate>
+}`,
+      options: { props: { a: 'A', b: 'B' } },
+      children: ['<p>B</p>'],
+    },
+  ])('server: $name', async ({ code, options, children }) => {
+    const server = await renderServer(hosts, `${head}${code}`, options)
+    const source = await renderSource(hosts, `${head}${code}`, options)
+    expect(withoutHydrationIds(server.html)).toBe(source.html)
+    for (const child of children) {
+      expect(server.html).toContain(child)
+    }
+  })
 
   test('server: a split={false} boundary loses a fallback passed through a spread too', async () => {
     const code = `${head}export function Page() {
@@ -346,27 +363,6 @@ export function Page() { return <Hydrate when={load()} {...opts}><p>child</p></H
     expect(server.html).toContain('<p>child</p>')
   })
 
-  // Source: Qwik optimizer example_functional_component_capture_props
-  test('server: params used only by the fallback keep later params in place', async () => {
-    const code = `${head}export function List({ items }) {
-  return <ul>{items.map((item, i) => <Hydrate when={load()} key={i} fallback={<p>{item}</p>}><li>{i}</li></Hydrate>)}</ul>
-}
-export function Card(label, body) {
-  return <Hydrate when={load()} fallback={<p>{label}</p>}><p>{body}</p></Hydrate>
-}`
-    const options = {
-      render: `h('main', null, h(m.List, { items: ['a', 'b'] }), m.Card('L', 'B'))`,
-    }
-    const server = await renderServer(hosts, code, options)
-    expect(withoutHydrationIds(server.html)).toBe(
-      (await renderSource(hosts, code, options)).html,
-    )
-    expect(server.html).toContain('<li>0</li>')
-    expect(server.html).toContain('<li>1</li>')
-    expect(server.html).toContain('<p>B</p>')
-  })
-
-  // Source: Qwik optimizer should_transform_handler_in_for_of_loop
   test('server: a loop variable used only by the fallback keeps the module valid', async () => {
     const code = `${head}export function List({ xs }) {
   const out = []
@@ -380,23 +376,8 @@ export function Card(label, body) {
     expect(server.html.match(/<p>child<\/p>/g)).toHaveLength(2)
   })
 
-  // Source: Qwik optimizer should_keep_non_migrated_binding_from_shared_destructuring_declarator
-  test('server: a destructuring shared by the fallback and the children keeps the children binding', async () => {
-    const code = `${head}export function Page(props) {
-  const { a, b } = props
-  return <Hydrate when={load()} fallback={<p>{a}</p>}><p>{b}</p></Hydrate>
-}`
-    const props = { a: 'A', b: 'B' }
-    const server = await renderServer(hosts, code, { props })
-    expect(withoutHydrationIds(server.html)).toBe(
-      (await renderSource(hosts, code, { props })).html,
-    )
-    expect(server.html).toContain('<p>B</p>')
-  })
-
   // Every boundary renders a hydration id (`idle()`): the client hydrates
   // the ids the server rendered.
-  // Source: Qwik optimizer example_mutable_children, issue_5008
   test.each([
     { name: 'Page', props: { flag: true, items: ['x'] } },
     { name: 'Page', props: { flag: false, items: ['x'] } },
@@ -493,7 +474,6 @@ export function Page() {
   // The client never receives the server fn's handler code, however the
   // split children reach the server fn (its own caller, or the parent's).
   // Calling it from the children by the id the server runs needs a page.
-  // Source: Qwik optimizer example_strip_exports_used
   test.each([
     {
       name: 'an exported server fn also called by the parent',
@@ -540,8 +520,6 @@ export function Page() {
 describe('the split chunk', () => {
   // Both envs render the children as JSX text (text only is not split).
   // Multi-line text is pinned in hydrate-ids-and-captures.test.ts.
-  // Source: #8504 hydrate-split-modules.test.ts (exact equality, numeric
-  // entities)
   test.each([
     {
       name: 'entities',
@@ -567,8 +545,7 @@ describe('the split chunk', () => {
     },
   )
 
-  // Text only has nothing to hydrate: no chunk, whatever the spelling
-  // (decision 12, D-26).
+  // Text only has nothing to hydrate: no chunk, whatever the spelling.
   test.each([
     {
       name: 'a text child',
@@ -648,19 +625,6 @@ export function Page() {
     expect(client.lazy).not.toContain('./db')
   })
 
-  // What the click handler returns needs a page.
-  // Source: #8504 hydrate-split-modules.test.ts (click handler and IIFE)
-  test('client: children may contain return statements', async () => {
-    const { client } = await expectRendersLikeSource(
-      hosts,
-      `${head}const letters = ['a', 'b']
-export function Page() {
-  return <Hydrate when={load()}><ul onClick={() => { return 'click' }}>{letters.map((letter) => { const upper = letter.toUpperCase(); return <li>{upper}</li> })}{(function () { return 'iife' })()}</ul></Hydrate>
-}`,
-    )
-    expect(client.html).toContain('<ul><li>A</li><li>B</li>iife</ul>')
-  })
-
   // `null` children are valid (TypeScript accepts `children={null}` and
   // `{null}`): both environments render the empty boundary the source
   // renders.
@@ -680,8 +644,6 @@ export function Page() {
   // required prop), but a mistake a JavaScript user can make: a boundary
   // without children renders nothing and keeps its props, or is rejected at
   // its line. Leaving it unsplit is valid too.
-  // Source: #8504 hydrate-split-modules.test.ts (self-closing row, "a
-  // self-closing boundary without a children prop keeps its props")
   test('client: empty, self-closing and comment-only boundaries render nothing and keep their props, or are rejected at their line', async () => {
     const code = `${head}import { idle } from '@tanstack/react-start/hydration'
 export function Page() {
@@ -710,8 +672,6 @@ export function Page() {
 
   // Goal: `<Hydrate children={…} />` defers its children like JSX children:
   // the parent does not need their modules before the split code loads.
-  // Source: #8504 hydrate-split-modules.test.ts "a children prop moves into
-  // the chunk"
   test.each([
     { name: 'last', attributes: 'when={idle()} children={<Chart />}' },
     { name: 'first', attributes: 'children={<Chart />} when={idle()}' },
@@ -781,7 +741,6 @@ export function Page() {
   // children, located by their parsed string tokens (whatever the printing),
   // resolve through each served module's map to their line and column in
   // the source file. Real stack traces of a built page: hydrate-build.test.ts.
-  // Source: #8504 hydrate-split-modules.test.ts.
   test('client: the source maps of the chunk and the parent point at the original code', async () => {
     const source = `${head}import { visible } from '@tanstack/react-start/hydration'
 export function Page() {
@@ -969,18 +928,25 @@ export function Page() {
     expect(mounted.serverLoads.filter(isReact)).toEqual([])
   })
 
-  // Source: Qwik optimizer example_capture_imports,
-  // jsx_member_tag_object_is_captured, example_jsx
-  test('client: default, namespace and aliased imports and namespaced names in the children', async () => {
-    const { client } = await expectRendersLikeSource(
-      hosts,
-      `${head}import Chart from './chart'
+  test.each([
+    {
+      // What the click handler returns needs a page.
+      name: 'children may contain return statements',
+      code: `const letters = ['a', 'b']
+export function Page() {
+  return <Hydrate when={load()}><ul onClick={() => { return 'click' }}>{letters.map((letter) => { const upper = letter.toUpperCase(); return <li>{upper}</li> })}{(function () { return 'iife' })()}</ul></Hydrate>
+}`,
+      html: ['<ul><li>A</li><li>B</li>iife</ul>'],
+    },
+    {
+      name: 'default, namespace and aliased imports and namespaced names in the children',
+      code: `import Chart from './chart'
 import * as UI from './ui'
 import { format as fmt, default as theme } from './format'
 export function Page() {
   return <Hydrate when={load()}><Chart /><UI.Button label={fmt(theme)} /><svg><use xlink:href="#icon" /></svg></Hydrate>
 }`,
-      {
+      options: {
         files: {
           './chart': `export default () => <figure>chart</figure>`,
           './ui': `export const Button = ({ label }) => <button>{label}</button>`,
@@ -988,74 +954,91 @@ export function Page() {
 export default 'dark'`,
         },
       },
-    )
-    expect(client.html).toContain(
-      '<figure>chart</figure><button>[dark]</button>',
-    )
-    expect(client.html).toContain('#icon')
-  })
-
-  // Source: Qwik optimizer should_handle_dangerously_set_inner_html
-  test('client: string attributes keep their value', async () => {
-    // The markup comparison covers every attribute value.
-    const { client } = await expectRendersLikeSource(
-      hosts,
-      `${head}export function Page() {
+      html: ['<figure>chart</figure><button>[dark]</button>', '#icon'],
+    },
+    {
+      // The markup comparison covers every attribute value.
+      name: 'string attributes keep their value',
+      code: `export function Page() {
   return <Hydrate when={load()}><span title="Fish &amp; Chips &copy;" data-q='say "hi"' data-n="a
 b" dangerouslySetInnerHTML={{ __html: "<h1>I'm an h1!</h1>" }} /></Hydrate>
 }`,
-    )
-    expect(client.html).toContain("<h1>I'm an h1!</h1>")
-  })
-
-  // Source: Qwik optimizer example_default_export
-  test('client: an anonymous default-exported component splits its boundary', async () => {
-    const { client } = await expectRendersLikeSource(
-      hosts,
-      `${head}const label = 'default'
+      html: ["<h1>I'm an h1!</h1>"],
+    },
+    {
+      name: 'an anonymous default-exported component splits its boundary',
+      code: `const label = 'default'
 export default () => <Hydrate when={load()}><p>{label}</p></Hydrate>`,
-      { render: 'h(m.default)' },
-    )
-    expect(client.html).toContain('<p>default</p>')
-  })
-
-  // Where the destructuring and the import end up is the bundler's call
-  // (hydrate-build.test.ts).
-  // Source: Qwik optimizer example_invalid_references,
-  // should_migrate_destructured_binding_with_imported_dependency
-  test('client: the children read a module-level destructuring of an import', async () => {
-    const { client } = await expectRendersLikeSource(
-      hosts,
-      `${head}import { source } from './lib'
+      options: { render: 'h(m.default)' },
+      html: ['<p>default</p>'],
+    },
+    {
+      // Where the destructuring and the import end up is the bundler's call
+      // (hydrate-build.test.ts).
+      name: 'the children read a module-level destructuring of an import',
+      code: `import { source } from './lib'
 const fallback = 'd'
 const [a, { b = fallback, ...rest }] = source
 export function Page() {
   return <Hydrate when={load()}><p>{[a, b, JSON.stringify(rest)].join('|')}</p></Hydrate>
 }`,
-      { files: { './lib.ts': `export const source = ['A', { extra: 'x' }]` } },
-    )
-    expect(client.html).toContain('<p>A|d|{"extra":"x"}</p>')
-  })
-
-  // A let the children only write is pinned in hydrate-ids-and-captures.test.ts.
-  // Source: Qwik optimizer should_preserve_let_when_migrated_into_segment
-  test('client: a module-level let only the children use stays mutable', async () => {
-    const { client } = await expectRendersLikeSource(
-      hosts,
-      `${head}let renders = 0
+      options: {
+        files: {
+          './lib.ts': `export const source = ['A', { extra: 'x' }]`,
+        } as Record<string, string>,
+      },
+      html: ['<p>A|d|{"extra":"x"}</p>'],
+    },
+    {
+      // A let the children only write is pinned in hydrate-ids-and-captures.test.ts.
+      name: 'a module-level let only the children use stays mutable',
+      code: `let renders = 0
 export function Page() {
   return <Hydrate when={load()}><p>{++renders}</p></Hydrate>
 }`,
-      {
+      options: {
         render: `[h(m.Page, { key: 'first' }), h(m.Page, { key: 'second' })]`,
       },
+      html: ['<p>1</p>', '<p>2</p>'],
+    },
+    {
+      // The split code declares its own copy of these declarations (KNOWN-BUGS,
+      // accepted limits: the chunk's second instance), so only the output is
+      // asserted; a default-exported function, enums and namespaces are
+      // pinned in hydrate-module-level.test.ts.
+      name: 'exported declarations of every form used by the children render',
+      code: `export const [a, { b }] = ['a', { b: 'b' }]
+const exp1 = 'e1'
+const internal = 'i'
+export { exp1, internal as expr2 }
+export function foo() { return 'foo' }
+export class Bar { static id = 'bar' }
+export function Page() {
+  return <Hydrate when={load()}><p>{[a, b, exp1, internal, foo(), Bar.id].join('|')}</p></Hydrate>
+}`,
+      html: ['<p>a|b|e1|i|foo|bar</p>'],
+    },
+    {
+      name: 'an overloaded function used by the children keeps its implementation',
+      code: `function label(value: string): string
+function label(value: number): string
+function label(value: unknown) { return 'label:' + String(value) }
+export function Page() {
+  return <Hydrate when={load()}><p>{label(1)}</p></Hydrate>
+}`,
+      html: ['<p>label:1</p>'],
+    },
+  ])('client: $name', async ({ code, options, html }) => {
+    const { client } = await expectRendersLikeSource(
+      hosts,
+      `${head}${code}`,
+      options,
     )
-    expect(client.html).toContain('<p>1</p>')
-    expect(client.html).toContain('<p>2</p>')
+    for (const part of html) {
+      expect(client.html).toContain(part)
+    }
   })
 
-  // Source: Qwik optimizer should_keep_non_migrated_binding_from_shared_destructuring_declarator
-  // (+ _array_destructuring_declarator, _with_rest)
   test.each([
     { name: 'object', declaration: `const { a, b } = { a: 'A', b: 'B' }` },
     { name: 'array', declaration: `const [a, b] = ['A', 'B']` },
@@ -1077,9 +1060,6 @@ export function Page() {
     },
   )
 
-  // Source: Qwik optimizer should_keep_root_var_used_by_export_decl_and_qrl,
-  // example_segment_variable_migration,
-  // variable_migration_transitive_dep_used_by_other_segment
   test('client: helpers shared by two boundaries and an export stay available to each', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,
@@ -1097,33 +1077,9 @@ export function App() {
     expect(client.html).toContain('<p>4</p>')
   })
 
-  // The split code declares its own copy of these declarations, as on main
-  // (KNOWN-BUGS, accepted limits: the chunk's second instance); a
-  // default-exported function, enums and namespaces are pinned in
-  // hydrate-module-level.test.ts; only the output is asserted here.
-  // Source: Qwik optimizer example_exports (#8504
-  // hydrate-split-modules.test.ts)
-  test('client: exported declarations of every form used by the children render', async () => {
-    const { client } = await expectRendersLikeSource(
-      hosts,
-      `${head}export const [a, { b }] = ['a', { b: 'b' }]
-const exp1 = 'e1'
-const internal = 'i'
-export { exp1, internal as expr2 }
-export function foo() { return 'foo' }
-export class Bar { static id = 'bar' }
-export function Page() {
-  return <Hydrate when={load()}><p>{[a, b, exp1, internal, foo(), Bar.id].join('|')}</p></Hydrate>
-}`,
-    )
-    expect(client.html).toContain('<p>a|b|e1|i|foo|bar</p>')
-  })
-
   describe('a route file', () => {
     // The children render a component the route file exports; the route is
     // created once (`track` counts the creations).
-    // Source: hydrate-when-transform.test.ts "unwraps exported declarations
-    // needed by extracted virtual modules"
     test('client: an exported component of a route file renders in the chunk, and the route is created once', async () => {
       const code = `import { createFileRoute } from '@tanstack/react-router'
 ${head}import { visible } from '@tanstack/react-start/hydration'
@@ -1155,20 +1111,6 @@ export const cleanup = ['__routes']`,
     })
   })
 
-  // Source: Qwik optimizer example_ts_enums (TypeScript-only declaration forms)
-  test('client: an overloaded function used by the children keeps its implementation', async () => {
-    const { client } = await expectRendersLikeSource(
-      hosts,
-      `${head}function label(value: string): string
-function label(value: number): string
-function label(value: unknown) { return 'label:' + String(value) }
-export function Page() {
-  return <Hydrate when={load()}><p>{label(1)}</p></Hydrate>
-}`,
-    )
-    expect(client.html).toContain('<p>label:1</p>')
-  })
-
   /** A page whose split child renders `Widget`, declared by `body`. */
   const widgetPage = (body: string) => `${head}${body}
 export function Page(props) {
@@ -1177,10 +1119,8 @@ export function Page(props) {
 
   // A component the children render moves into the split code with the
   // module bindings it reads.
-  // Source: React Compiler fixtures (per row)
   test.each([
     {
-      // try-catch-* fixtures
       name: 'a catch parameter shadowing a module binding',
       body: `const error = 'module'
 function Widget() {
@@ -1195,7 +1135,6 @@ function Widget() {
       expected: '<p>thrown-module</p>',
     },
     {
-      // fn-name-no-leak-to-nested-arrow.js
       name: 'a named function expression shadowing a module binding',
       body: `const helper = () => 'module'
 function Widget() {
@@ -1207,7 +1146,6 @@ function Widget() {
       expected: '<p>local/module</p>',
     },
     {
-      // destructure-*-default fixtures
       name: 'parameter defaults reading module bindings',
       body: `const fallback = 'fb'
 function Widget({ title = fallback, items: [first = fallback.toUpperCase()] = [] }) {
@@ -1216,7 +1154,6 @@ function Widget({ title = fallback, items: [first = fallback.toUpperCase()] = []
       expected: '<p>fbFB</p>',
     },
     {
-      // hoisting-simple-function-declaration.js
       name: 'a hoisted local function reading a module binding declared later',
       body: `function Widget() {
   const x = format()
@@ -1229,7 +1166,6 @@ const prefix = 'p-'`,
       expected: '<p>p-x</p>',
     },
     {
-      // class fixtures (static blocks, private fields)
       name: 'a local class with a static block and a private field',
       body: `const base = 2
 function Widget() {
@@ -1258,8 +1194,6 @@ function Widget() {
   describe('side effects of the component bodies it moves', () => {
     // An unused local initialized by a hook call or another side effect must
     // still run when the split code renders: once on the client.
-    // Source: React Compiler fixtures react-namespace.js,
-    // unused-optional-method-assigned-to-variable.js, error.todo-reassign-const.js
     // Each row resets a global of this process (the server realm)
     test.each([
       { name: 'a call', initializer: `useTracked('call')` },

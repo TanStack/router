@@ -8,8 +8,8 @@
  * name, an async arrow's own `await`) splits and renders like the source.
  * A hook call is refused where it may run while the children render. On
  * React, children with a function reading a local the component
- * reassigns, or writing a captured local, stay in place with one warning
- * (decision 12). Through the public Start plugin on a dev server
+ * reassigns, or writing a captured local, stay in place with one warning.
+ * Through the public Start plugin on a dev server
  * (`render.ts`); errors and warnings by severity and position.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
@@ -134,7 +134,6 @@ describe('a context the children take from around them is a compile error', () =
       at: 'this.k, useId',
     },
     { name: 'this.#x', code: classPage('<p>{this.#x}</p>'), at: '#x}</p>' },
-    // (as before)
     { name: '`this`', code: classPage('<p>{this.k}</p>'), at: 'this.k}' },
     {
       name: "`this` in a nested class's extends",
@@ -184,8 +183,6 @@ describe('a context the children take from around them is a compile error', () =
 export const Page = () => el`,
       at: 'await Promise',
     },
-    // (at the use: the edit acts there. Source: diagnostics spike
-    // (2026-11-24), inventory flag 5, agreed change A6)
   ])('$name: at the use', async ({ code, at }) => {
     await expectRejected(code, at)
   })
@@ -220,8 +217,7 @@ export const Page = () => el`,
       code: fnPage('<p>{String((async () => useId())())}</p>'),
       at: 'useId())()',
     },
-    // (a generator's parameters run at the call; its body waits for
-    // `.next()`: Astra review of the hotspot 5 implementation, 3)
+    // (a generator's parameters run at the call; its body waits for `.next()`)
     {
       name: 'in a default parameter of a generator called in place',
       code: fnPage('<p>{String((function* (arg = useId()) {})())}</p>'),
@@ -379,9 +375,8 @@ describe('what the children own splits and renders like the source', () => {
 // of the children reading a local the component reassigns would read that
 // snapshot, a write in the children would assign a copy, and a read of a
 // local whose declaration does not end before the boundary may run before
-// it is initialised. The client
-// keeps such children in place, with one warning (decision 12), and they
-// render like the source.
+// it is initialised. The client keeps such children in place, with one
+// warning, and they render like the source.
 describe('React: children the split would give a copy of a local', () => {
   const read = {
     setup: `globalThis.read = []\nexport const cleanup = ['read']`,
@@ -415,7 +410,6 @@ describe('React: children the split would give a copy of a local', () => {
     },
     {
       // the placeholder would read `save` before its declaration runs
-      // (`main` splits it, and its placeholder reads it too early)
       name: 'a function reading a const declared after the boundary',
       code: `${head}export function Page() {
   const view = <Hydrate when={load()}><button onClick={() => save()}>b</button></Hydrate>
@@ -429,7 +423,6 @@ describe('React: children the split would give a copy of a local', () => {
       result: ['saved'],
     },
     // the runtime declaration, not a type of the same name before it
-    // (Astra review of decision 12)
     {
       name: 'a const declared after the boundary, a type of its name before it',
       code: `${head}export function Page() {
@@ -443,8 +436,7 @@ describe('React: children the split would give a copy of a local', () => {
       result: ['after'],
     },
     // the boundary in the initialiser of the local it reads: the
-    // declaration starts before the boundary and ends after it (Gemini
-    // review of decision 12)
+    // declaration starts before the boundary and ends after it
     {
       name: 'a const holding the boundary',
       code: `${head}export function Page() {
@@ -506,26 +498,29 @@ describe('React: children the split would give a copy of a local', () => {
     expect(client.result).toEqual(result)
   })
 
-  // a directive reads its local like any capture (Gemini review of
-  // decision 12)
-  test('Solid: a directive declared after the boundary: in place, warned at the directive', async () => {
-    const code = `${solidHead}export function Page() {
+  test.each([
+    {
+      // a directive reads its local like any capture
+      name: 'Solid: a directive declared after the boundary: in place, warned at the directive',
+      code: `${solidHead}export function Page() {
   const view = <Hydrate when={load()}><p use:tip>hi</p></Hydrate>
   const tip = (el: HTMLElement) => {
     el.dataset.tipped = 'yes'
   }
   return view
-}`
-    const startCase = await solidHost.start.case({ 'module.tsx': code })
-    await expectNotSplit(startCase, code, 'tip>hi')
-  })
-
-  test('Solid: a write in the children (a render counter in a map callback): in place, warned at the write', async () => {
-    const code = `${solidHead}export function Page() {
+}`,
+      at: 'tip>hi',
+    },
+    {
+      name: 'Solid: a write in the children (a render counter in a map callback): in place, warned at the write',
+      code: `${solidHead}export function Page() {
   let n = 0
   return <Hydrate when={load()}><ul>{['a'].map(() => { n++; return <li>{n}</li> })}</ul></Hydrate>
-}`
+}`,
+      at: 'n++',
+    },
+  ])('$name', async ({ code, at }) => {
     const startCase = await solidHost.start.case({ 'module.tsx': code })
-    await expectNotSplit(startCase, code, 'n++')
+    await expectNotSplit(startCase, code, at)
   })
 })

@@ -16,8 +16,7 @@ import type { HydrateHost } from '../../render'
 // only the children import. Kept code keeps what it reads, and code already
 // dead before the transform keeps running (G3). The server renders the
 // children inline, like the uncompiled source, and the client hydrates it
-// in a real page (`render.ts`). The same shapes run through every removal
-// of the Start compiler in start-compiler-dead-code-shapes.test.ts.
+// in a real page (`render.ts`).
 
 let hosts: HydrateHost
 const openHosts = closeAfterAll()

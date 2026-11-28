@@ -1,16 +1,10 @@
 /**
- * `<Hydrate>` splits of module-level code the split children use, where main is wrong
- * (the other pins are in hydrate-ids-and-captures.test.ts; two files, to keep
- * each within the per-file time budget). Each test asserts the correct
- * behaviour for a bug of main's Babel transform; the Yuku Hydrate planner
- * fixes every one of them (former `.fails` pins, kept as regression tests).
+ * `<Hydrate>` splits of module-level code the split children use: the chunk
+ * declares what the children read, under names that do not collide.
  *
- * The modules are compiled by the public Start plugin on a dev server and
- * rendered through it (`render.ts`): the server render (React's server
- * renderer in the SSR environment) is compared with the uncompiled source
- * (a plain Vite host), and a real page hydrates it with every gate opened;
- * the hydrated page must show the markup the server rendered, without a
- * hydration error.
+ * Through the Start plugin on a dev server (`render.ts`): the server render
+ * is compared with the uncompiled source, and a real page hydrates it with
+ * every gate opened, without a hydration error.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from '../../file-end'
@@ -34,10 +28,6 @@ import { load } from '@tanstack/react-start/hydration'
 `
 
 describe('module-level code used by the children', () => {
-  // (First: its failure takes the page run bound, and the other tests run
-  // meanwhile.)
-  // On main, compiling the chunk fails ("Duplicate declaration"), so the build
-  // fails.
   test.each([
     {
       name: 'helpers the children call',
@@ -67,9 +57,8 @@ export function Page() {
   ${probe ? `const captured = 'c'\n  ` : ''}${names.map(local).join('\n  ')}
   return <><Hydrate when={load()} prefetch={idle()}><p>{[${[...(probe ? ['captured'] : []), ...names.map(read)].join(', ')}].join('|')}</p></Hydrate><Hydrate when={load()}><section><Hydrate when={load()}><b>nested</b></Hydrate></section></Hydrate></>
 }`
-      // Whichever names the compiler picks for this page, including the
-      // names it passes captured values under (none is a valid choice: then
-      // nothing can collide).
+      // Whichever names the compiler picks, captured values' included (none
+      // is a valid choice: then nothing can collide).
       const names = await generatedNames(hosts, page([], true))
       const { client } = await expectRendersLikeSource(hosts, page(names))
       expect(client.html).toContain(`<p>${names.map(value).join('|')}</p>`)
@@ -77,9 +66,6 @@ export function Page() {
     },
   )
 
-  // On main, the boundary throws "Route is not defined" when it hydrates.
-  // Source: #8504 hydrate-split-modules.test.ts (rows directly, through a
-  // module helper and exported under a specifier; red on main)
   test.each([
     {
       name: 'directly',
@@ -120,8 +106,7 @@ export function Page() {
         `${head}import { createFileRoute } from '@tanstack/react-router'
 ${code}`,
         {
-          // The route tree updates the module's route (routeTree.gen.ts):
-          // the children read the route the module exports.
+          // As the route tree does: the children read the exported route.
           beforeRender: `m.Route.update({ id: '/posts' })`,
         },
       )
@@ -129,7 +114,6 @@ ${code}`,
     },
   )
 
-  // On main, the boundary throws "Route is not defined" when it hydrates.
   test('client: an unexported component named Route that the children render reaches the chunk', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,
@@ -143,7 +127,6 @@ export function Page() {
     expect(client.html).toContain('<p>local</p>')
   })
 
-  // On main, the boundary throws "label is not defined" when it hydrates.
   test('client: a var declared in a nested block that the children read reaches the chunk', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,
@@ -157,8 +140,6 @@ export function Page() {
     expect(client.html).toContain('<p>nested</p>')
   })
 
-  // On main, the chunk throws "Card is not defined" when the boundary hydrates.
-  // Source: React Compiler fixture ts-import-equals-declaration.ts
   test('client: a TypeScript import alias used by the split children is declared in the chunk', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,
@@ -180,12 +161,6 @@ export function Page() {
     expect(client.html).toContain('<b>hi</b>')
   })
 
-  // On main, the boundary throws "DefaultFn is not defined" (or `Tone`,
-  // `Labels`, `renders`) when it hydrates.
-  // Source: Qwik optimizer example_exports, example_ts_enums,
-  // should_preserve_let_when_migrated_into_segment; React Compiler fixture
-  // should-bailout-without-compilation-annotation-mode.js (#8504
-  // hydrate-split-modules.test.ts, red on main)
   test.each([
     {
       name: 'a default-exported function',
@@ -215,7 +190,6 @@ export function Page() {
   ])(
     'client: $name used by the children reaches the chunk',
     async ({ code, rendered }) => {
-      // Rendered twice.
       const { client } = await expectRendersLikeSource(
         hosts,
         `${head}${code}`,
@@ -227,11 +201,8 @@ export function Page() {
     },
   )
 
-  /**
-   * A module rendering through a classic JSX pragma naming a factory of the
-   * app (`./h`, which marks every element it creates with `data-h`), like
-   * Emotion's `jsx`; the children also call the factory directly.
-   */
+  // A classic JSX pragma naming an app factory that marks its elements with
+  // `data-h` (like Emotion's `jsx`); the children also call it directly.
   const pragmaModule = `/** @jsxRuntime classic */
 /** @jsx h */
 import { h } from './h'
@@ -245,7 +216,6 @@ export function h(type, props, ...children) {
 }`,
   }
 
-  // Control for the JSX pragma pin below (same rendering).
   test('server: a module with a classic JSX pragma renders through its factory', async () => {
     const source = await renderSource(hosts, pragmaModule, {
       files: pragmaFiles,

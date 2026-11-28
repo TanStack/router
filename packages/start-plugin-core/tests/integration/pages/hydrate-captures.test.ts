@@ -11,24 +11,21 @@ beforeAll(async () => {
 })
 
 // `<Hydrate>` moves its children into a lazily loaded chunk on the client.
-// Whatever the children read from the enclosing scopes and the module must
-// still be the value the original reads: the client hydrates the server
-// output in a real page and, once its split code has loaded, shows what the
-// uncompiled source and the server output render (the public Start plugin
-// on a dev server, `render.ts`). How the values reach the split code is left
-// open. React keeps the `key` and `ref` props
-// for itself, so no captured local here is named like them (pinned in
-// hydrate-ids-and-captures.test.ts).
+// What the children read from the enclosing scopes and the module stays the
+// value the original reads: once its split code has loaded, the hydrated
+// client page shows what the uncompiled source and the server output render
+// (`render.ts`). How the values reach the split code is left open. React keeps
+// the `key` and `ref` props for itself, so no captured local here is named
+// like them (pinned in hydrate-ids-and-captures.test.ts).
 
 const head = `import { Hydrate } from '@tanstack/react-start'
 import { load } from '@tanstack/react-start/hydration'
 `
 
 /**
- * Renders `<Page {...props} />` of `code` (after `head`) from the uncompiled
- * source, the server output and the client output (every module valid, the
- * children rendered through code loaded on demand): all three render the
- * same markup, which is returned.
+ * Renders `<Page {...props} />` of `code` (after `head`) from the source, the
+ * server output and the client output (children through code loaded on
+ * demand): all three render the same markup, which is returned.
  */
 async function renderPage(
   code: string,
@@ -48,7 +45,6 @@ test.each<{
   expected: string
 }>([
   {
-    // Source: @vitejs/plugin-rsc hoist/function-hoist-block.js
     name: 'past a function declared in a nested block',
     children: `{(() => {
   const seen = value
@@ -60,7 +56,6 @@ test.each<{
     expected: '<p>outer</p>',
   },
   {
-    // Source: @vitejs/plugin-rsc scope/param-default-var-hoisting.js
     name: 'from a parameter default next to a var of the same name',
     children: `{((seen = value) => {
   var value = 'inner'
@@ -69,7 +64,6 @@ test.each<{
     expected: '<p>outer:inner</p>',
   },
   {
-    // Source: @vitejs/plugin-rsc scope/label.js
     name: 'next to a label of the same name',
     children: `{(() => {
   value: for (const item of [1]) {
@@ -82,8 +76,6 @@ test.each<{
     expected: '<p>outer</p>',
   },
   {
-    // Source: Qwik optimizer should_not_auto_export_var_shadowed_in_labeled_block
-    // (#8504 hydrate-captures.test.ts)
     name: 'only through references, not through a label of the same name',
     children: `{(() => {
   field: {
@@ -94,13 +86,11 @@ test.each<{
     expected: '<p>after</p>',
   },
   {
-    // Source: @vitejs/plugin-rsc hoist/computed-destructuring-key-captures-outer-binding.js
     name: 'through a computed destructuring key',
     children: `{(({ [field]: picked }) => picked)({ value })}`,
     expected: '<p>outer</p>',
   },
   {
-    // Source: @vitejs/plugin-rsc hoist/var-hoist-block.js, hoist/shadow-var-nested-block.js
     name: 'unless a var in a nested block shadows them',
     children: `{(() => {
   if (field) {
@@ -111,8 +101,6 @@ test.each<{
     expected: '<p>inner</p>',
   },
   {
-    // Source: SolidStart compile.spec.ts "allows `this` and `arguments` in a
-    // function expression"
     name: 'except the arguments of a function expression',
     children: `{(function (..._args: Array<unknown>) {
   return arguments.length
@@ -120,9 +108,7 @@ test.each<{
     expected: '<p>2</p>',
   },
   {
-    // A let the component reassigns before it renders the boundary: the
-    // children read its latest value, not its initializer (a compiler that
-    // collects captures from constant bindings only fails here).
+    // The children read its latest value, not its initializer.
     name: 'through a let reassigned before the boundary',
     children: `{latest}`,
     expected: '<p>second</p>',
@@ -144,10 +130,10 @@ test.each<{
   },
 )
 
-// Source: @vitejs/plugin-rsc hoist/function-hoist-block.js (module-level binding)
-test('client: the children read a module binding past a block-level function', async () => {
-  expect(
-    await renderPage(`const value = 'module'
+test.each([
+  {
+    name: 'the children read a module binding past a block-level function',
+    code: `const value = 'module'
 export function Page() {
   return <Hydrate when={load()}><p>{(() => {
   const seen = value
@@ -156,28 +142,23 @@ export function Page() {
   }
   return seen
 })()}</p></Hydrate>
-}`),
-  ).toContain('<p>module</p>')
-})
-
-// Source: Qwik optimizer should_not_auto_export_var_shadowed_in_catch
-test('client: the children read a catch parameter', async () => {
-  expect(
-    await renderPage(`export function Page() {
+}`,
+    expected: '<p>module</p>',
+  },
+  {
+    name: 'the children read a catch parameter',
+    code: `export function Page() {
   try {
     throw new Error('caught')
   } catch (error) {
     return <Hydrate when={load()}><p>{error.message}</p></Hydrate>
   }
-}`),
-  ).toContain('<p>caught</p>')
-})
-
-// Source: Qwik optimizer should_transform_handler_in_for_of_loop
-test('client: the children read a destructured loop variable, a block-scoped local and a module helper', async () => {
-  expect(
-    await renderPage(
-      `function Row({ v }) {
+}`,
+    expected: '<p>caught</p>',
+  },
+  {
+    name: 'the children read a destructured loop variable, a block-scoped local and a module helper',
+    code: `function Row({ v }) {
   return <li>{v}</li>
 }
 export function Page({ entries }) {
@@ -188,9 +169,161 @@ export function Page({ entries }) {
   }
   return <ul>{out}</ul>
 }`,
-      { entries: [['a', 1]] },
-    ),
-  ).toContain('<li>a-1</li>')
+    props: { entries: [['a', 1]] },
+    expected: '<li>a-1</li>',
+  },
+  {
+    name: 'names the children declare themselves shadow the locals of the component',
+    code: `export function Page({ value }) {
+  const x = 'outer'
+  console.log(x)
+  return <Hydrate when={load()}>
+    <input value={value} onChange={(e) => { const value = e.target.value; return value }} />
+    <p>{(() => { try { throw new Error('e') } catch (err) { const x = 'catch:' + err.message; return x } })()}</p>
+  </Hydrate>
+}`,
+    props: { value: 'v' },
+    expected: '<input value="v"><p>catch:e</p>',
+  },
+  {
+    name: 'the children read destructured params with defaults and rests, and spread props',
+    code: `function Child(props) { return <b>{props.x + props.extra}</b> }
+export function Page({ a: [b = 1], ...c }) {
+  const extra = '!'
+  return <Hydrate when={load()}><p>{b}</p><Child {...c} {...{ extra }} /></Hydrate>
+}`,
+    props: { a: [], x: 'X' },
+    expected: '<p>1</p><b>X!</b>',
+  },
+  {
+    // Only runtime values may reach the split children.
+    name: 'the children use local types',
+    code: `import type { Shape } from './types'
+function format<T>(value: T) { return String(value) }
+function List<T>(props: { items: Array<T> }) { return <ul>{props.items.length}</ul> }
+export function Page({ v }: { v: unknown }) {
+  type Local = string
+  interface Box { value: Local }
+  return <Hydrate when={load()}><List<Box> items={[v] as Array<Shape>} /><p>{format<Local>(v as Local) + (v satisfies unknown as Box['value'] as Shape)}</p></Hydrate>
+}`,
+    props: { v: 'x' },
+    expected: '<ul>1</ul><p>xx</p>',
+  },
+  {
+    name: 'a local shadowing an import or module binding wins inside the children only',
+    code: `import { label } from './labels'
+import { Row } from './row'
+const value = 'module'
+function Show() { return <b>{value + ':' + label}</b> }
+export function Page() {
+  const label = 'local'
+  const value = 'local-value'
+  return <Hydrate when={load()}><Row text={label} /><Show /><i>{value}</i></Hydrate>
+}`,
+    options: {
+      files: {
+        './labels': `export const label = 'imported'`,
+        './row': `export const Row = ({ text }) => <r>{text}</r>`,
+      },
+    },
+    expected: '<r>local</r><b>module:imported</b><i>local-value</i>',
+  },
+  {
+    name: 'a nested boundary reads the locals of the component around its enclosing boundary',
+    code: `export function Page({ isOpen, fee }) {
+  const label = 'fee'
+  return <Hydrate when={load()}><section><Hydrate when={load()}><p>{label + ':' + (isOpen ? fee : 0)}</p></Hydrate></section></Hydrate>
+}`,
+    props: { isOpen: true, fee: 5 },
+    expected: '<p>fee:5</p>',
+  },
+  {
+    name: 'the children read locals through a shorthand property and a computed member',
+    code: `import { visible } from '@tanstack/react-start/hydration'
+export function Page() {
+  const field = 'name'
+  const items = { name: 'Ada' }
+  return (
+    <Hydrate when={visible()}>
+      <Widget data={{ field, value: items[field] }} />
+    </Hydrate>
+  )
+}
+function Widget(props: { data: { field: string; value: string } }) {
+  return <p>{props.data.field + ':' + props.data.value}</p>
+}`,
+    expected: '<p>name:Ada</p>',
+  },
+  {
+    // Like `style={{ color: color }}`.
+    name: 'the children read locals through a property value and a computed member alone',
+    code: `export function Page() {
+  const label = 'Ada'
+  const field = 'name'
+  const items = { name: 'Lovelace' }
+  return <Hydrate when={load()}><p>{({ text: label }).text + items[field]}</p></Hydrate>
+}`,
+    expected: '<p>AdaLovelace</p>',
+  },
+  {
+    // Optional members, method keys and other property names are pinned in
+    // hydrate-ids-and-captures.test.ts.
+    name: 'member names and object keys are no reads of a local declared later',
+    code: `export function Page({ obj }) {
+  const el = <Hydrate when={load()}><p>{obj.later + ({ later: '!' }).later}</p></Hydrate>
+  const later = 1
+  console.log(later)
+  return el
+}`,
+    props: { obj: { later: 'L' } },
+    expected: '<p>L!</p>',
+  },
+  {
+    name: 'the children render a local component and read a local value',
+    code: `export function Page({ name }) {
+  const count = 1
+  const Local = (props) => <b>{name + (props.count === count ? '' : '!')}</b>
+  return <Hydrate when={load()}><Local count={count}/><span>{name}</span></Hydrate>
+}`,
+    props: { name: 'n' },
+    expected: '<b>n</b><span>n</span>',
+  },
+  {
+    // A plain call of the local, as in the source: never a method call on
+    // what carries it to the split code.
+    name: 'the children call a captured local function with type arguments',
+    code: `export function Page() {
+  const who = function <T>(this: unknown): string {
+    return this === undefined ? 'plain' : 'method'
+  }
+  return <Hydrate when={load()}><p>{who<number>()}</p></Hydrate>
+}`,
+    expected: '<p>plain</p>',
+  },
+  {
+    // Hoisted within this render, it closes over the current props.
+    name: 'rows.map captures a local function declared below the JSX',
+    code: `export function Page({ rows, suffix }) {
+  return <Hydrate when={load()}><ul>{rows.map(renderRow)}</ul></Hydrate>
+  function renderRow(row) {
+    return <li key={row}>{row + suffix}</li>
+  }
+}`,
+    props: { rows: ['a', 'b'], suffix: '!' },
+    expected: '<ul><li>a!</li><li>b!</li></ul>',
+  },
+  {
+    // The computed key is the only reference to `field`.
+    name: 'a computed object key keeps a module dependency',
+    code: `const field = 'value'
+const record = { [field]: 'computed' }
+export function Page() {
+  return <Hydrate when={load()}><p>{record.value}</p></Hydrate>
+}`,
+    expected: '<p>computed</p>',
+  },
+])('client: $name', async ({ code, props, options, expected }) => {
+  expect(await renderPage(code, props, options)).toContain(expected)
 })
 
 // Its tests set globals of this process (the server realm)
@@ -200,8 +333,6 @@ describe('a binding named like an intrinsic tag', () => {
     delete (globalThis as { __sideEffects?: unknown }).__sideEffects
   })
 
-  // Source: Qwik optimizer jsx_tag_names_are_not_segment_uses,
-  // jsx_lowercase_tag_outside_segments, jsx_tag_named_like_inlined_const
   test.each([
     {
       scope: 'module',
@@ -242,58 +373,6 @@ export const cleanup = ['sideEffect', '__sideEffects']`,
   )
 })
 
-// Source: Qwik optimizer local_shadowing_destructured_prop,
-// should_not_auto_export_var_shadowed_in_catch
-test('client: names the children declare themselves shadow the locals of the component', async () => {
-  const html = await renderPage(
-    `export function Page({ value }) {
-  const x = 'outer'
-  console.log(x)
-  return <Hydrate when={load()}>
-    <input value={value} onChange={(e) => { const value = e.target.value; return value }} />
-    <p>{(() => { try { throw new Error('e') } catch (err) { const x = 'catch:' + err.message; return x } })()}</p>
-  </Hydrate>
-}`,
-    { value: 'v' },
-  )
-  expect(html).toContain('<input value="v"><p>catch:e</p>')
-})
-
-// Source: Qwik optimizer example_functional_component_capture_props,
-// example_spread_jsx, should_convert_rest_props
-test('client: the children read destructured params with defaults and rests, and spread props', async () => {
-  expect(
-    await renderPage(
-      `function Child(props) { return <b>{props.x + props.extra}</b> }
-export function Page({ a: [b = 1], ...c }) {
-  const extra = '!'
-  return <Hydrate when={load()}><p>{b}</p><Child {...c} {...{ extra }} /></Hydrate>
-}`,
-      { a: [], x: 'X' },
-    ),
-  ).toContain('<p>1</p><b>X!</b>')
-})
-
-// Split children move to another module, so only runtime values may reach
-// them.
-// Source: Qwik optimizer should_wrap_type_asserted_variables_in_template;
-// SolidStart compile.spec.ts "does not read type annotations as captured values"
-test('client: the children use local types', async () => {
-  expect(
-    await renderPage(
-      `import type { Shape } from './types'
-function format<T>(value: T) { return String(value) }
-function List<T>(props: { items: Array<T> }) { return <ul>{props.items.length}</ul> }
-export function Page({ v }: { v: unknown }) {
-  type Local = string
-  interface Box { value: Local }
-  return <Hydrate when={load()}><List<Box> items={[v] as Array<Shape>} /><p>{format<Local>(v as Local) + (v satisfies unknown as Box['value'] as Shape)}</p></Hydrate>
-}`,
-      { v: 'x' },
-    ),
-  ).toContain('<ul>1</ul><p>xx</p>')
-})
-
 // Its tests set globals of this process (the server realm)
 describe('names the compiler generates', () => {
   /**
@@ -309,9 +388,8 @@ export function Page() {
 }`
   /**
    * Names a compiler could give what it generates (the helpers and props of
-   * a lazy chunk component): always declared by the fixtures below, so they
-   * check something even when the compiler introduces no name at all (SPEC
-   * §5.1).
+   * a lazy chunk component), declared by the fixtures below even when the
+   * compiler introduces no name at all (SPEC §5.1).
    */
   const fixedNames = [
     'lazy',
@@ -325,11 +403,10 @@ export function Page() {
     'h',
   ]
   /**
-   * The names the compiler introduces for `page` (in any output), and
-   * `fixedNames`, which the
-   * fixtures below declare themselves: no test depends on which names the
-   * compiler picks. The probe's children read a local, so the names the
-   * compiler introduces to pass captured values to a chunk are among them.
+   * The names the compiler introduces for `page` (in any output), plus
+   * `fixedNames`: no test depends on which names the compiler picks. The
+   * probe's children read a local, so the names that pass captured values to
+   * a chunk are among them.
    */
   const introducedNames = async () => [
     ...new Set([
@@ -349,9 +426,6 @@ export function Page() {
     globals = []
   })
 
-  // Source: Qwik optimizer example_qwik_conflict, import_collision_with_renaming;
-  // hydrateWhen.test.ts "generated lazy names do not shadow existing global
-  // references"
   test('client: globals named like the generated bindings keep their values', async () => {
     globals = await introducedNames()
     // In every realm (the server, the reference and the page)
@@ -375,7 +449,6 @@ export const cleanup = names`,
 
   // Module-level bindings with these names that the children read (or
   // shadow) are pinned in hydrate-ids-and-captures.test.ts.
-  // Source: Qwik optimizer example_qwik_conflict, import_collision_with_renaming
   test.each([
     { scope: 'module', reads: `['child']` },
     { scope: 'local', reads: 'names' },
@@ -412,93 +485,6 @@ ${page(read, scope === 'local' ? `${declare}\n  ` : '')}`,
   )
 })
 
-// Source: Qwik optimizer example_capture_imports, example_qwik_conflict
-test('client: a local shadowing an import or module binding wins inside the children only', async () => {
-  expect(
-    await renderPage(
-      `import { label } from './labels'
-import { Row } from './row'
-const value = 'module'
-function Show() { return <b>{value + ':' + label}</b> }
-export function Page() {
-  const label = 'local'
-  const value = 'local-value'
-  return <Hydrate when={load()}><Row text={label} /><Show /><i>{value}</i></Hydrate>
-}`,
-      {},
-      {
-        files: {
-          './labels': `export const label = 'imported'`,
-          './row': `export const Row = ({ text }) => <r>{text}</r>`,
-        },
-      },
-    ),
-  ).toContain('<r>local</r><b>module:imported</b><i>local-value</i>')
-})
-
-// Source: Qwik optimizer nested_segment_param_does_not_collide_with_captured_props
-test('client: a nested boundary reads the locals of the component around its enclosing boundary', async () => {
-  const { client } = await expectRendersLikeSource(
-    hosts,
-    `${head}export function Page({ isOpen, fee }) {
-  const label = 'fee'
-  return <Hydrate when={load()}><section><Hydrate when={load()}><p>{label + ':' + (isOpen ? fee : 0)}</p></Hydrate></section></Hydrate>
-}`,
-    { props: { isOpen: true, fee: 5 } },
-  )
-  expect(client.html).toContain('<p>fee:5</p>')
-})
-
-// The local is not named `key`: React keeps a `key` prop for itself (pinned
-// in hydrate-ids-and-captures.test.ts).
-// Source: hydrate-when-transform.test.ts "captures identifiers used by
-// shorthand objects and computed members"
-test('client: the children read locals through a shorthand property and a computed member', async () => {
-  expect(
-    await renderPage(`import { visible } from '@tanstack/react-start/hydration'
-export function Page() {
-  const field = 'name'
-  const items = { name: 'Ada' }
-  return (
-    <Hydrate when={visible()}>
-      <Widget data={{ field, value: items[field] }} />
-    </Hydrate>
-  )
-}
-function Widget(props: { data: { field: string; value: string } }) {
-  return <p>{props.data.field + ':' + props.data.value}</p>
-}`),
-  ).toContain('<p>name:Ada</p>')
-})
-
-// Like `style={{ color: color }}`.
-test('client: the children read locals through a property value and a computed member alone', async () => {
-  expect(
-    await renderPage(`export function Page() {
-  const label = 'Ada'
-  const field = 'name'
-  const items = { name: 'Lovelace' }
-  return <Hydrate when={load()}><p>{({ text: label }).text + items[field]}</p></Hydrate>
-}`),
-  ).toContain('<p>AdaLovelace</p>')
-})
-
-// Optional members, method keys and other property names are pinned in
-// hydrate-ids-and-captures.test.ts.
-test('client: member names and object keys are no reads of a local declared later', async () => {
-  expect(
-    await renderPage(
-      `export function Page({ obj }) {
-  const el = <Hydrate when={load()}><p>{obj.later + ({ later: '!' }).later}</p></Hydrate>
-  const later = 1
-  console.log(later)
-  return el
-}`,
-      { obj: { later: 'L' } },
-    ),
-  ).toContain('<p>L!</p>')
-})
-
 // Its tests set globals of this process (the server realm)
 describe('globals', () => {
   afterEach(() => {
@@ -525,61 +511,4 @@ export const cleanup = ['GlobalWidget', 'hydrateDefaults']`,
       ),
     ).toContain('global-widget')
   })
-})
-
-// Source: hydrateWhen.test.ts "retains captured local components and values
-// across extraction"
-test('client: the children render a local component and read a local value', async () => {
-  expect(
-    await renderPage(
-      `export function Page({ name }) {
-  const count = 1
-  const Local = (props) => <b>{name + (props.count === count ? '' : '!')}</b>
-  return <Hydrate when={load()}><Local count={count}/><span>{name}</span></Hydrate>
-}`,
-      { name: 'n' },
-    ),
-  ).toContain('<b>n</b><span>n</span>')
-})
-
-// A captured local called with type arguments (`who<number>()`) is a plain
-// call of it, as in the source: never a method call on what carries it to
-// the split code.
-test('client: the children call a captured local function with type arguments', async () => {
-  expect(
-    await renderPage(`export function Page() {
-  const who = function <T>(this: unknown): string {
-    return this === undefined ? 'plain' : 'method'
-  }
-  return <Hydrate when={load()}><p>{who<number>()}</p></Hydrate>
-}`),
-  ).toContain('<p>plain</p>')
-})
-
-// Function declarations below the JSX are
-// hoisted within this render, and can close over its current props.
-test('client: rows.map captures a local function declared below the JSX', async () => {
-  expect(
-    await renderPage(
-      `export function Page({ rows, suffix }) {
-  return <Hydrate when={load()}><ul>{rows.map(renderRow)}</ul></Hydrate>
-  function renderRow(row) {
-    return <li key={row}>{row + suffix}</li>
-  }
-}`,
-      { rows: ['a', 'b'], suffix: '!' },
-    ),
-  ).toContain('<ul><li>a!</li><li>b!</li></ul>')
-})
-
-// The module object's computed key is the only
-// reference to field; extracting its consumer must keep that dependency.
-test('client: a computed object key keeps a module dependency', async () => {
-  expect(
-    await renderPage(`const field = 'value'
-const record = { [field]: 'computed' }
-export function Page() {
-  return <Hydrate when={load()}><p>{record.value}</p></Hydrate>
-}`),
-  ).toContain('<p>computed</p>')
 })
