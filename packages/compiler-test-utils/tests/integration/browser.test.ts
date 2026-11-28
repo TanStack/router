@@ -207,47 +207,43 @@ return performance.getEntriesByType('navigation')[0].type`,
   expect(result).toBe('reload')
 })
 
-test(
-  "a run of a Vite page does not wait for a full reload of another HTML page, as Vite's client does not reload for it",
-  async ({ devServer }) => {
-    const server = await devServer({
-      browser: true,
-      files: { 'index.html': '<p>page</p>' },
-    })
-    server.vite.environments.client.hot.send({
-      type: 'full-reload',
-      path: '/other.html',
-    })
-    const { result } = await runInPage<string>({
-      pageUrl: server.url!,
-      script: `return performance.getEntriesByType('navigation')[0].type`,
-      timeout: 5_000,
-    })
-    expect(result).toBe('navigate')
-  },
-  timeout,
-)
+test("a run of a Vite page does not wait for a full reload of another HTML page, as Vite's client does not reload for it", async ({
+  devServer,
+}) => {
+  const server = await devServer({
+    browser: true,
+    files: { 'index.html': '<p>page</p>' },
+  })
+  server.vite.environments.client.hot.send({
+    type: 'full-reload',
+    path: '/other.html',
+  })
+  const { result } = await runInPage<string>({
+    pageUrl: server.url!,
+    script: `return performance.getEntriesByType('navigation')[0].type`,
+    timeout: 5_000,
+  })
+  expect(result).toBe('navigate')
+})
 
-test(
-  'a run on a Vite page stops following its HMR socket when it returns',
-  async ({ devServer }) => {
-    const server = await devServer({
-      browser: true,
-      files: { 'index.html': '<p>page</p>' },
-    })
-    const page = await closeAtEnd(() => openPage('about:blank'))
-    const sockets: Array<{ listenerCount: (event: string) => number }> = []
-    // (Playwright's WebSocket is an EventEmitter; its type leaves that out)
-    page.page.on('websocket', (socket) =>
-      sockets.push(socket as unknown as (typeof sockets)[number]),
-    )
-    await runOnPage(page.page, { pageUrl: server.url!, script: 'return 1' })
-    expect(
-      sockets.map((socket) => socket.listenerCount('framereceived')),
-    ).toEqual([0])
-  },
-  timeout,
-)
+test('a run on a Vite page stops following its HMR socket when it returns', async ({
+  devServer,
+}) => {
+  const server = await devServer({
+    browser: true,
+    files: { 'index.html': '<p>page</p>' },
+  })
+  const page = await closeAtEnd(() => openPage('about:blank'))
+  const sockets: Array<{ listenerCount: (event: string) => number }> = []
+  // (Playwright's WebSocket is an EventEmitter; its type leaves that out)
+  page.page.on('websocket', (socket) =>
+    sockets.push(socket as unknown as (typeof sockets)[number]),
+  )
+  await runOnPage(page.page, { pageUrl: server.url!, script: 'return 1' })
+  expect(
+    sockets.map((socket) => socket.listenerCount('framereceived')),
+  ).toEqual([0])
+})
 
 test('a run whose page reloads itself while it evaluates fails', async () => {
   const server = createServer((_, response) => {
