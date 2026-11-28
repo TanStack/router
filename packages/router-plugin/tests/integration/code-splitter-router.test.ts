@@ -39,11 +39,6 @@ export const Route = createFileRoute('/missing')({
 `,
 }
 
-/**
- * `renderAt(path, text)` renders the app at `path` and returns its HTML:
- * on the client once it shows `text` (or after 2 seconds), on the server
- * once the router loaded.
- */
 const entries: Record<BuildEnv, string> = {
   client: `import { createElement } from 'react'
 import { flushSync } from 'react-dom'
@@ -89,8 +84,7 @@ const cases = {
     { path: '/missing', marker: 'MARK_NOT_FOUND' },
     { path: '/pending', marker: 'MARK_PENDING' },
   ],
-  // A server render waits for the loaders, so it never shows a pending
-  // component.
+  // (a server render never shows a pending component)
   ssr: [
     { path: '/error', marker: 'MARK_ERROR' },
     { path: '/missing', marker: 'MARK_NOT_FOUND' },
@@ -133,9 +127,6 @@ return results`)
   })
 })
 
-// `defaultBehavior: []` means what it did before this compiler: no route
-// option is split unless `splitBehavior` (or the route's own groupings)
-// says so.
 test('an empty `defaultBehavior` splits nothing but what `splitBehavior` asks for', async () => {
   const app = await build({
     bundler: 'vite',

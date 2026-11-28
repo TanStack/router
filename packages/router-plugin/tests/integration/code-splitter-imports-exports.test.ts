@@ -1,15 +1,10 @@
-// Slow-tier half of this suite: the tests that need a real tool. Its
-// page tests are in pages/code-splitter-imports-exports.test.ts.
+// Type-only imports of a split route file in a real Vite build: the route
+// builds and renders, and a module imported only for types never loads (J2.5).
 import { describe, expect, it } from 'vitest'
 import { build, head, routeApp } from '../build-harness'
 
 describe('TypeScript-only syntax', () => {
-  // With `verbatimModuleSyntax`, TypeScript keeps `import { type Db } from
-  // './db'` as `import './db'`. A module a route file imports only for types
-  // need not load in the client (SPEC J2.5; same as the Start
-  // client in start-plugin-core known-bugs-start-compiler.test.ts "a
-  // server-only module imported only for a type specifier"). Only Vite reads
-  // the app's tsconfig in this harness.
+  // TypeScript keeps `import { type Db } from './db'` as `import './db'`
   describe('a module imported only for a type specifier, with verbatimModuleSyntax (vite)', () => {
     const files = {
       'tsconfig.json': JSON.stringify({
@@ -48,12 +43,7 @@ return globalThis.dbLoaded ?? null`,
     })
   })
 
-  // Source: real app statelyai/jevspresso (diff corpus): `import type { Bar }`
-  // next to a component `function Bar`. TypeScript allows a type-only import
-  // and a value of the same name. The type-only declaration stays type-only in
-  // the route module whatever specifiers it keeps: with `verbatimModuleSyntax`
-  // a plain `import { Label }` is a runtime import of a type the module does
-  // not export, and the build fails.
+  // The kept declaration stays type-only: a plain `import { Label }` fails
   describe('a type-only import whose name a split component also declares, with verbatimModuleSyntax (vite)', () => {
     const files = {
       'tsconfig.json': JSON.stringify({
@@ -88,13 +78,7 @@ export const Route = createFileRoute('/')({ component: Page })
     })
   })
 
-  // Source: real app tanstack.com (`ds.typography.tsx`): `import type * as
-  // React from 'react'` with JSX in the split component. Without a JSX
-  // pragma the classic runtime's factory `React` is a read of every element,
-  // but never of a binding without a runtime value: the chunk imported
-  // `React` from the route module, whose `export { React }` TypeScript
-  // erases (Rolldown: MISSING_EXPORT). A type-only default import of the
-  // name is the same shape.
+  // JSX does not read a type-only `React` (Rolldown: MISSING_EXPORT)
   describe.each([
     ['a type-only namespace import', "import type * as React from 'react'"],
     ['a type-only default import', "import type React from 'react'"],
@@ -128,11 +112,7 @@ export const Route = createFileRoute('/')({ component: Page })
     },
   )
 
-  // The neighbouring forms, each next to a component of the same name that
-  // moves to the chunk: `import type { X }`, `import type X from`, an inline
-  // `{ type X, y }`, and a type-only namespace import (TypeScript rejects a
-  // value of the namespace's name). Modules imported only for types never
-  // load in the client, whatever the app's tsconfig.
+  // Each next to a component of the same name that moves to the chunk
   describe.each([
     ['verbatimModuleSyntax', { verbatimModuleSyntax: true }],
     ['isolatedModules', { isolatedModules: true }],

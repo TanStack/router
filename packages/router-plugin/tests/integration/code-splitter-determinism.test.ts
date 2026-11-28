@@ -1,11 +1,7 @@
-// Slow-tier half of this suite: the tests that need a real tool. Its
-// page tests are in pages/code-splitter-determinism.test.ts.
 /**
- * Code splitting does not depend on where the project lives (SPEC G4,
- * relocation): the same app built in two directories (its files written in
- * another order) splits the same way and runs the same in a browser. Each
- * build must work on its own; emitted files, chunk names and bytes are free
- * to differ (`@tanstack/compiler-test-utils/determinism`).
+ * Code splitting does not depend on where the project lives (SPEC G4): the
+ * same app built in two directories, files written in another order, splits
+ * and runs the same.
  */
 import { expect, test } from 'vitest'
 import { expectRelocatable } from '@tanstack/compiler-test-utils/determinism'
@@ -34,18 +30,12 @@ export const Route = createFileRoute('/')({
   },
 )
 
-/**
- * Builds the app in a directory named after `prefix` and runs it in a
- * browser: the loader's data, the mounted page, and whether each option's
- * code ships with the entry or on demand.
- */
 async function buildIn(bundler: Bundler, prefix: string) {
   const files = Object.entries(appFiles)
   const app = await build({
     bundler,
     env: 'client',
     prefix,
-    // Write the files in another order at the second root
     files: Object.fromEntries(prefix === prefixes[1] ? files.reverse() : files),
   })
   const run = await app.run(`const data = await entry.Route.options.loader()

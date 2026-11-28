@@ -1,9 +1,7 @@
 /**
- * Exported classes that reference each other (`class Z { o() { return A } }`
- * next to `class A extends Z`), read by the split component: the chunk
- * copies them, as on `main` (spec-main-splitting 1.6), so no two modules of
- * the route file import each other at evaluation, where `extends` could find
- * its base uninitialised. Real builds on every bundler, run.
+ * Exported classes that reference each other, read by the split component,
+ * run on every bundler: no `extends` finds its base uninitialised (as on main,
+ * spec-main-splitting 1.6).
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -14,7 +12,6 @@ import { createApp } from '@tanstack/compiler-test-utils/build-harness'
 import { runNodeProgram } from '@tanstack/compiler-test-utils/run-node'
 import { tanstackRouter } from '../../src/vite'
 import { build, buildWithRsbuild, head, rootRoute } from '../build-harness'
-import type { BuildResult } from '@tanstack/compiler-test-utils/build-harness'
 
 const shapes = {
   'a base reading its subclass': {
@@ -77,7 +74,6 @@ export class A extends Z { static m = 'MARK_CYCLE_END' }
     base: 'Z',
     sub: 'A',
     names: ['Z', 'A'],
-    eager: true,
   },
 } as const
 
@@ -99,51 +95,44 @@ export async function render(component: any) {
 }
 `
 
-const entries = (shape: Shape) => ({
-  // other modules import both through the route file
-  'both exports': `${renderEntry}export { Route, ${shape.names.join(', ')} } from './routes/index'\n`,
+const files = (shape: Shape) => ({
+  'routes/__root.tsx': rootRoute,
+  'routes/index.tsx': route(shape),
+  'entry.ts': `${renderEntry}export { Route, ${shape.names.join(', ')} } from './routes/index'\n`,
 })
 
-const builds: Record<
-  string,
-  (files: Record<string, string>) => Promise<BuildResult>
-> = {
-  vite: (files) =>
-    build({ bundler: 'vite', env: 'client', minify: false, files }),
-  rspack: (files) =>
-    build({ bundler: 'rspack', env: 'client', minify: false, files }),
-  webpack: (files) =>
-    build({ bundler: 'webpack', env: 'client', minify: false, files }),
-  rsbuild: (files) => buildWithRsbuild({ files }),
-}
-
-describe.each(Object.keys(builds))('on %s', (bundler) => {
-  describe.each(Object.keys(shapes) as Array<keyof typeof shapes>)(
-    '%s',
-    (name) => {
-      const shape = shapes[name]
-      test('runs when the entry imports both exports', async () => {
-        const app = await builds[bundler]!({
-          'routes/__root.tsx': rootRoute,
-          'routes/index.tsx': route(shape),
-          'entry.ts': entries(shape)['both exports'],
-        })
-        try {
-          const { result } = await app.run(
-            `const html = await entry.render(entry.Route.options.component)
+describe.each(['vite', 'rspack', 'webpack', 'rsbuild'] as const)(
+  'on %s',
+  (bundler) => {
+    describe.each(Object.keys(shapes) as Array<keyof typeof shapes>)(
+      '%s',
+      (name) => {
+        const shape = shapes[name]
+        test('runs when the entry imports both exports', async () => {
+          const app = await (bundler === 'rsbuild'
+            ? buildWithRsbuild({ files: files(shape) })
+            : build({
+                bundler,
+                env: 'client',
+                minify: false,
+                files: files(shape),
+              }))
+          try {
+            const { result } = await app.run(
+              `const html = await entry.render(entry.Route.options.component)
 return [html, new entry.${shape.names[1]}() instanceof entry.${shape.names[0]}]`,
-          )
-          expect(result).toEqual(['<p>MARK_CYCLE_END</p>', true])
-        } finally {
-          await app.dispose()
-        }
-      })
-    },
-  )
-})
+            )
+            expect(result).toEqual(['<p>MARK_CYCLE_END</p>', true])
+          } finally {
+            await app.dispose()
+          }
+        })
+      },
+    )
+  },
+)
 
-// Rollup orders modules differently from Rolldown. Only the render runs: a Node
-// program on the SSR build, where it's the same module graph.
+// Rollup orders modules differently from Rolldown
 describe('on vite 7', () => {
   test.each(Object.keys(shapes) as Array<keyof typeof shapes>)(
     '%s runs',
@@ -155,11 +144,7 @@ describe('on vite 7', () => {
           createApp({
             dir: path.dirname(fileURLToPath(import.meta.url)),
             prefix: '.cyclic-exports-vite7-',
-            files: {
-              'routes/__root.tsx': rootRoute,
-              'routes/index.tsx': route(shape),
-              'entry.ts': entries(shape)['both exports'],
-            },
+            files: files(shape),
             packageJson: { type: 'module' },
           }),
         (opened) => opened.dispose(),

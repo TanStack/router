@@ -15,7 +15,6 @@ export async function render(component: any) {
 }
 `
 
-/** The route; `MARK_PAGE` marks the component's own code (split: lazy). */
 const component = (read: string) =>
   `export const Route = createFileRoute('/')({ component: () => <p title="MARK_PAGE">{${read}}</p> })\n`
 
@@ -97,8 +96,6 @@ describe.each(['vite', 'rspack', 'webpack'] as const)('on %s', (bundler) => {
   })
 })
 
-// An importer of the route file reads the name: with no other export naming `A`,
-// it stays in the route module as written.
 test.each(['vite', 'rspack', 'webpack'] as const)(
   'an exported dotted namespace is read through the route file on %s',
   async (bundler) => {

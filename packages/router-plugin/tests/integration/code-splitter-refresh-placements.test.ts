@@ -1,13 +1,6 @@
-// Where a route file holds a React `/* @refresh reset */` comment, on Rsbuild
-// (`@rsbuild/plugin-react`, whose SWC reads a comment leading its line or
-// after the file's last token, outside TypeScript types): an edit of the
-// split route resets the count the click set exactly where the unsplit route
-// does (SPEC J2.16). The comment's statement stays where the compiler puts it
-// and runs once (route-hmr-browser-refresh-comments.test.ts); the chunk holds
-// a copy of the comment alone. More placements: code-splitter-pragmas.test.ts.
-// Placements that differ, accepted (oracle/KNOWN-BUGS.md, "Accepted limits"):
-// a comment inside syntax TypeScript erases within a value statement, and one
-// trailing or inside an expression statement.
+// Wherever a route file holds a React `/* @refresh reset */` comment, an edit
+// of the split route resets the count where the unsplit route does, on Rsbuild
+// (SPEC J2.16; accepted limits: oracle/KNOWN-BUGS.md).
 import { expect } from 'vitest'
 import { test } from '../test'
 import type { RouterFixtures } from '../test'
@@ -39,7 +32,6 @@ ${inOptions}  component: Page,
 })
 `
 
-/** Opens the app, clicks the counter once, edits the route and returns what the counter shows then. */
 async function counterAfterEdit(
   openRouteHmrPage: RouterFixtures['openRouteHmrPage'],
   autoCodeSplitting: boolean,
@@ -61,8 +53,7 @@ async function counterAfterEdit(
 }
 
 const rows: Array<Comments> = [
-  // (review of the implementation, Fable 4: SWC drops the comment with the
-  // erased import in the file)
+  // (SWC drops the comment with the erased import)
   {
     name: 'a file header above a type-only import (block comment)',
     header: "/* @refresh reset */\nimport type { ReactNode } from 'react'\n",

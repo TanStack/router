@@ -1,9 +1,6 @@
 /**
- * A split route chunk compiled in a process that never compiled its route
- * module (#9023): Vitest's second run takes the route from its
- * `fsModuleCache` and transforms only the chunk the route's lazy component
- * loads. The chunk imports the route's shared binding instead of a copy, so
- * the loader and the split component share one store.
+ * A split chunk compiled in a process that never compiled its route module
+ * (Vitest's `fsModuleCache`, #9023) shares the route's store (one instance).
  */
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'

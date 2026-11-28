@@ -1,10 +1,6 @@
 /**
- * Known router plugin bugs that only show on a running dev server, after
- * edits, in a real browser page. Each test asserts the correct behaviour for
- * a bug main had, which today's compiler fixes (a regression test,
- * oracle/KNOWN-BUGS.md). Each has a control test that runs the same harness
- * on a case that works. The in-process ones:
- * ../known-bugs-dev-server.test.ts.
+ * Router plugin bugs main had on a running dev server after edits, fixed
+ * (oracle/KNOWN-BUGS.md).
  */
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 import { describe, expect, test } from 'vitest'
@@ -15,16 +11,8 @@ import type { BrowserPage } from '@tanstack/compiler-test-utils/browser'
 import type { DevServer } from '@tanstack/compiler-test-utils/dev-server'
 
 describe('a dev server compiling an edited route out of order', () => {
-  /**
-   * The page: it imports the route module from the dev server, like an app
-   * (the browser requests the route module and what it imports, getting
-   * what the dev server compiled last), then (`renderRoute()`, at once
-   * unless the page's URL has `?later`) loads its `component` and, when the
-   * route has one, its `errorComponent` (`preload()` of the real router's
-   * lazy route component), renders each with React into the page, and
-   * publishes their HTML, and whether loading the `component` requested a
-   * module of the app the page had not loaded (it is split).
-   */
+  // Imports the route module, then (at once unless `?later`) renders its
+  // components and whether the component requested a module of its own.
   const page = {
     'index.html': `<!doctype html>
 <html>
@@ -82,11 +70,6 @@ if (!location.search.includes('later')) {
 `,
   }
 
-  /**
-   * Opens the page and returns the HTML it rendered, or throws with what
-   * the page reported when it could not render (e.g. a module failing to
-   * link).
-   */
   async function renderInPage(server: DevServer) {
     const opened = await closeAtEnd(() => openPage(server.url!))
     try {
@@ -96,14 +79,10 @@ if (!location.search.includes('later')) {
     }
   }
 
-  /** What the page rendered, once it did (see `renderInPage`). */
   async function renderedBy(
     opened: BrowserPage,
   ): Promise<{ rendered: Array<string>; lazy: boolean }> {
-    // (A page opened after an edit loads twice: Vite's server keeps the
-    // edit's full reload for the next page that connects. Both loads get
-    // the modules as the server compiled them; Playwright's wait reads
-    // whichever document rendered.)
+    // (a page opened after an edit loads twice: the wait reads either)
     const result = await opened.page
       .waitForFunction(
         () =>
@@ -130,25 +109,10 @@ if (!location.search.includes('later')) {
     return { rendered: result.rendered, lazy: result.lazy }
   }
 
-  /**
-   * Serves `before` as `routes/page.tsx` to a page whose dev server HMR
-   * client cannot connect (the WebSocket fails, as behind a proxy that
-   * drops it: the page gets no update of the edit), which imports the route
-   * module only. Edits the route to `after`. With `lazyFirst`, that page
-   * then loads the route's split options (`renderRoute()`: what a page
-   * does when it first renders the route, e.g. on navigation): the browser
-   * requests the split modules, and what they import, before anything
-   * requested the edited route module, and the dev server keeps each
-   * result until the next edit. Without it (the control), the page reloads
-   * first, which requests the route module before the rest. Then a fresh
-   * page loads the route from the dev server as it is now (the current
-   * route module and whatever it imports) and renders its components.
-   */
-  async function editOutOfOrder(
-    lazyFirst: boolean,
-    before: string,
-    after: string,
-  ) {
+  // A page whose HMR client cannot connect loads the split modules after the
+  // edit, before anything requests the route module; then a fresh page
+  // renders the route as the dev server serves it now.
+  async function editOutOfOrder(before: string, after: string) {
     const server = await routerDevServer({
       browser: true,
       config: {
@@ -169,29 +133,18 @@ if (!location.search.includes('later')) {
     await stale.page.goto(new URL('/?later', server.url).href)
     await stale.page.waitForFunction(() => (window as any).__routeLoaded)
     await server.edit({ 'routes/page.tsx': after })
-    if (!lazyFirst) {
-      await stale.page.reload()
-      await stale.page.waitForFunction(() => (window as any).__routeLoaded)
-    }
-    // (What this page renders is the old route module's, and a stale
-    // module it asks for may fail as a stale request does: not judged)
+    // (not judged: the old route module's render)
     await stale.page
       .evaluate(() => (window as any).__renderRoute())
       .catch(() => undefined)
     await stale.close()
     const { rendered, lazy } = await renderInPage(server)
-    // (the race needs the route's split modules)
     expect(lazy, 'loading the component requests a module of its own').toBe(
       true,
     )
     return rendered
   }
 
-  /**
-   * A route whose split `component` and `errorComponent` render the cards
-   * `CardA` and, with `cardB`, `CardB`, which counts its renders in module
-   * state: the two chunks share it.
-   */
   const cards = (
     cardB: boolean,
   ) => `${routeHead()}function CardA() { return <b>A</b> }
@@ -201,27 +154,8 @@ ${cardB ? 'let renders = 0\nfunction CardB() { renders++; return <i>{"B" + rende
 })
 `
 
-  // Bug: the route module's transform computes the bindings that go to the
-  // shared module (`?tsr-shared=1`) and stores them by file; the shared and
-  // split transforms read that stored set instead of deriving it from the
-  // code they compile (router-code-splitter-plugin.ts `sharedBindingsMap`).
-  // After an edit, a page can request the split modules before the route
-  // module: here a page whose HMR client cannot connect (so no update
-  // re-imports the route module) renders the route for the first time after
-  // the edit, which loads its split options; Vite keeps each result until
-  // the next edit, so every later page gets them. (With a connected HMR
-  // client, the update re-imports the route module first: a real page with
-  // route HMR and React Refresh did not reach the state in 12 tries.)
-  // Impact: a shared or split module requested before the route module
-  // compiles the new source with the previous set: a removed binding is still
-  // exported ("Export 'CardB' is not defined") and the page stays broken until
-  // the next edit or a restart; an added one is copied into each chunk instead
-  // of shared (two module states: each chunk's `CardB` counts its own
-  // renders).
-  // Source: #8504 code-splitter-plugin-pipeline
-  // .test.ts ("a dev server compiling an edited route out of order").
-  // Any fix passes: the page renders the edited route, with one module
-  // state for what the split options share.
+  // main: split modules compiled before the route module use its previous
+  // shared set ("Export 'CardB' is not defined", or two `CardB` states; #8504)
   test.each([
     {
       name: 'removing a component two split options render',
@@ -235,33 +169,23 @@ ${cardB ? 'let renders = 0\nfunction CardB() { renders++; return <i>{"B" + rende
       after: cards(true),
       expected: ['<p><b>A</b><i>B1</i></p>', '<p><b>A</b><i>B2</i></p>'],
     },
-  ])(
-    'a page loading the modules of the route file before the route module renders the edited route after $name',
-    async ({ before, after, expected }) => {
-      expect(await editOutOfOrder(true, before, after)).toEqual(expected)
-    },
-  )
-
-  // The same race for an exported component a split component renders,
-  // whose private helper the edit removes: main keeps the exported component
-  // and its helpers in the route module, so nothing is stored for them.
-  // An implementation that moves them to a module the chunk shares must not
-  // reach the race. Source: the #8504 probe (hybrid shared modules; #8504
-  // code-splitter-plugin-pipeline.test.ts, first row).
-  test('a page loading the modules of the route file before the route module renders the edited route after removing a helper of an exported component a split component renders', async () => {
-    expect(
-      await editOutOfOrder(
-        true,
-        `${routeHead()}const prefix = 'a'
+    {
+      name: 'removing a helper of an exported component a split component renders',
+      before: `${routeHead()}const prefix = 'a'
 const suffix = 'b'
 export function Card() { return <b>{prefix}{suffix}</b> }
 export const Route = createFileRoute('/page')({ component: () => <Card /> })
 `,
-        `${routeHead()}const prefix = 'a'
+      after: `${routeHead()}const prefix = 'a'
 export function Card() { return <b>{prefix}</b> }
 export const Route = createFileRoute('/page')({ component: () => <Card /> })
 `,
-      ),
-    ).toEqual(['<b>a</b>'])
-  })
+      expected: ['<b>a</b>'],
+    },
+  ])(
+    'a page loading the modules of the route file before the route module renders the edited route after $name',
+    async ({ before, after, expected }) => {
+      expect(await editOutOfOrder(before, after)).toEqual(expected)
+    },
+  )
 })

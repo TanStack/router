@@ -1,17 +1,12 @@
 /**
- * The project's path (SPEC §2.1, J2.15, G1): an app under a directory whose
- * name carries characters a project path may (`#` as in `C#` or `project
- * #2`, `%`, spaces, parentheses, non-ASCII) is code-split like any other
- * app, in every bundler's build. A `#` matters most: read as a URL fragment,
- * every route module of the app silently stays unsplit (nothing fails, the
- * app only ships everything eagerly).
+ * An app under a directory whose name holds `#`, `%`, `'`, `!`, spaces or
+ * non-ASCII is code-split like any other (SPEC §2.1, J2.15, G1).
  */
 import { expect, test } from 'vitest'
 import { build, head, rootRoute, ssrRenderEntry } from '../build-harness'
 
 type BundlerName = 'vite' | 'rspack' | 'webpack'
 
-// the split component reads `Route`: its chunk imports the route module itself
 const route = `${head}function Page() {
   return <p>{'MARK_COMPONENT ' + typeof Route}</p>
 }
@@ -21,7 +16,6 @@ export const Route = createFileRoute('/')({
 })
 `
 
-/** Builds the app under a directory named with `prefix` and returns what the build placed where, and the render. */
 async function buildUnder(bundler: BundlerName, prefix: string) {
   const app = await build({
     bundler,
@@ -33,8 +27,7 @@ async function buildUnder(bundler: BundlerName, prefix: string) {
       'routes/index.tsx': route,
       'entry.ts': ssrRenderEntry,
     },
-    // the harness's entry is an absolute path; a `!` in it would read as
-    // loader syntax, so name it relative to the context, as an app does
+    // (an absolute entry with a `!` reads as loader syntax)
     configure:
       bundler === 'vite'
         ? undefined
@@ -60,14 +53,13 @@ const directories: Array<{
 }> = [
   { name: 'a # (C#, project #2)', prefix: '.project-path-C# project #2-' },
   { name: 'a %', prefix: '.project-path-100%-' },
-  // (#7754: a `'` ended the string literal of a chunk importer early)
+  // (#7754)
   { name: "a '", prefix: ".project-path-it's-" },
   {
     name: 'spaces, parentheses and non-ASCII',
     prefix: '.project-path-café 日本語 (2)+-',
   },
-  // a `!` separates loaders in a webpack-family request; webpack refuses
-  // such a `context` in its configuration schema, Rspack builds it
+  // (webpack's configuration schema refuses a `!` in `context`)
   {
     name: 'a !',
     prefix: '.project-path-my!app-',

@@ -1,12 +1,6 @@
-// An ambient declaration is erased by TypeScript, but the transforms after
-// the compiler read it while they compile the file that holds it: with a
-// tsconfig (any, so every app), Vite 8's Oxc inlines the members of a
-// `declare enum` and a `declare const enum`; Rsbuild's built-in SWC inlines
-// those of a `declare const enum`. The route module keeps the declaration and
-// inlines; a split chunk reading the enum gets a copy of it, exported or not,
-// or it reads a name that exists nowhere at runtime (a `ReferenceError`).
-// Source: a study of every host transform with and without the declaration
-// (Oxc, SWC, esbuild, tsc, Babel), whole-PR review C2-10.
+// Host transforms inline an ambient enum's members (Oxc: `declare enum` and
+// `declare const enum`, SWC: `declare const enum`): a split chunk reading the
+// enum gets a copy of the declaration, or reads a name that exists nowhere.
 import { describe, expect, it } from 'vitest'
 import { build, head, routeApp } from '../build-harness'
 
@@ -22,7 +16,6 @@ const tsconfig = JSON.stringify({
   },
 })
 
-/** The loader's value and the split component's render, from a production SSR build. */
 async function loaderAndComponent(bundler: Bundler, declaration: string) {
   const app = await build({
     bundler,
@@ -60,11 +53,9 @@ describe('a split component reads a member of an ambient enum the route module d
   it.each<{ declaration: string; bundler: Bundler }>([
     ...(['vite', 'rspack'] as const).flatMap((bundler) => [
       { declaration: 'export declare const enum Flags { On = 1 }', bundler },
-      // the unexported spelling, copied before too
       { declaration: 'declare const enum Flags { On = 1 }', bundler },
     ]),
-    // (Rsbuild's SWC inlines no `declare enum`: there both modules read the
-    // global, which this app does not define)
+    // (SWC inlines no `declare enum`)
     { declaration: 'export declare enum Flags { On = 1 }', bundler: 'vite' },
   ])('$declaration ($bundler)', async ({ declaration, bundler }) => {
     expect(await loaderAndComponent(bundler, declaration)).toEqual([

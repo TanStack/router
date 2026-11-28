@@ -1,12 +1,6 @@
 /**
- * A route module that does not parse never silently drops out of a build
- * (R86, SPEC J2.8): the route generator cannot read it, so a build that
- * does not watch fails, naming the file, also where the bundler's own
- * transpiler lets it through. The grammar error here
- * (`let label!: string = '…'`: a definite assignment assertion with an
- * initializer) is one SWC accepts on a variable (since Rspack 2.2.9 it
- * rejects the class-field form): Rspack is the row where the bundler alone
- * would have said nothing.
+ * A route module that does not parse fails a build, naming the file (SPEC
+ * J2.8), also where the bundler accepts it (SWC takes `let label!: string = …`).
  */
 import { expect, test } from 'vitest'
 import { diagnosticsOf } from '@tanstack/compiler-test-utils/diagnostics'

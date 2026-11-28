@@ -10,11 +10,8 @@ import { tanstackRouter } from '../../src/vite'
 import { build, clientMountEntry, head, routeApp } from '../build-harness'
 import type { RouterPluginOptions } from '../build-harness'
 
-// A route file that both imports and declares `Route` is invalid TypeScript
-// (TS2440). A real build either fails with an error, or
-// builds a page that renders; it never builds a page that breaks. The
-// error is read on every channel the build reports through (the thrown
-// error, the bundler's, the console: SPEC §5.7). Source: review of #8504.
+// Invalid TypeScript (TS2440): an error on any channel (SPEC §5.7), or a page
+// that renders; never a broken page.
 it.each(['vite', 'rspack'] as const)(
   'a route file that imports and declares Route fails its build with an error, or renders (%s)',
   async (bundler) => {
@@ -66,12 +63,6 @@ export const Route = createFileRoute('/')({ component: () => <p>page</p> })
   },
 )
 
-// The Solid router cannot run in process (code-splitter-plugin-pipeline's
-// Solid route is checked at compile level there): a real Vite build of a
-// Solid route with its loader and component in groups of their own, run in
-// Chromium. Both options load lazily, the loader gives its data and the
-// component renders. (The other bundlers' Solid builds:
-// build-frameworks.test.ts; the groupings are decided by the transform.)
 it('splits the loader and the component of a Solid route into their own groups (vite)', async () => {
   const app = await build({
     bundler: 'vite',
@@ -88,7 +79,6 @@ export const Route = createFileRoute('/')({
       { env: 'client', framework: 'solid' },
     ),
   })
-  // The scripts the page loaded once the loader ran, before the component.
   const run = await app.run(`const data = await entry.Route.options.loader()
 const loaded = performance.getEntriesByType('resource').map((entry) => new URL(entry.name).pathname)
 await entry.mount(entry.Route.options.component)
@@ -114,31 +104,12 @@ return { data, loaded }`)
   })
 })
 
-/** What a build reported about its route file, on every channel. */
 const aboutRoute = (app: { root: string }) =>
   ({ severity: 'warning', file: 'routes/index.tsx', root: app.root }) as const
 const reported = (app: {
   warnings: Array<unknown>
   consoleMessages: Array<unknown>
 }) => [...app.warnings, ...app.consoleMessages]
-
-/**
- * A Vite `pre` plugin whose filter is anchored at the file's extension: it
- * transforms `route.tsx`, and not `route.tsx?tsr-split=…`, whose text the
- * compiler reads from disk.
- */
-function anchoredPrePlugin(rewrite: (code: string) => string) {
-  return (config: RouterPluginOptions) => [
-    {
-      name: 'anchored-pre-plugin',
-      enforce: 'pre',
-      transform(code: string, id: string) {
-        return /routes\/index\.tsx$/.test(id) ? rewrite(code) : null
-      },
-    },
-    tanstackRouter(config),
-  ]
-}
 
 const stateRoute = `${head}let state = 0
 export const Route = createFileRoute('/')({
@@ -147,26 +118,33 @@ export const Route = createFileRoute('/')({
 })
 `
 
-// Two texts, two plans: the plugin's text writes `state`, so its plan keeps
-// `state` in the route module; the chunk's text (no plugin) never writes it,
-// so its plan gives the chunk a copy. Each id compiles from its own text, by
-// design, and the build warns naming the route file.
+// The pre plugin's filter is anchored at the extension: split ids compile
+// from the file's own text, and the build warns naming the route file.
 it('a pre plugin that only the route module goes through is reported', async () => {
   const app = await build({
     bundler: 'vite',
     env: 'client',
     minify: false,
-    routerPlugins: anchoredPrePlugin((code) =>
-      code
-        .replace(
-          'let state = 0',
-          'let state = 0\n;(globalThis as any).__bump = () => { state = 42 }',
-        )
-        .replace(
-          'loader: () => 1',
-          'loader: () => { (globalThis as any).__bump(); return state }',
-        ),
-    ),
+    routerPlugins: (config: RouterPluginOptions) => [
+      {
+        name: 'anchored-pre-plugin',
+        enforce: 'pre',
+        transform(code: string, id: string) {
+          return /routes\/index\.tsx$/.test(id)
+            ? code
+                .replace(
+                  'let state = 0',
+                  'let state = 0\n;(globalThis as any).__bump = () => { state = 42 }',
+                )
+                .replace(
+                  'loader: () => 1',
+                  'loader: () => { (globalThis as any).__bump(); return state }',
+                )
+            : null
+        },
+      },
+      tanstackRouter(config),
+    ],
     files: routeApp(stateRoute, {
       env: 'client',
       files: { 'entry.ts': clientMountEntry },
@@ -177,8 +155,6 @@ it('a pre plugin that only the route module goes through is reported', async () 
   ).toBeGreaterThan(0)
 })
 
-// A plugin whose filter accepts queries gives every id of the file the same
-// text: nothing is reported
 it('a pre plugin that handles every id of the route file is not reported', async () => {
   const app = await build({
     bundler: 'vite',

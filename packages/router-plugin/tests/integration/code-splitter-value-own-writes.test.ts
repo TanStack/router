@@ -1,16 +1,6 @@
 /**
- * A component option whose call runs a function writing module state
- * (`memo(function Page() { didInit = true })`): the write may run at any
- * time, but when nothing else of the module touches that state, it and the
- * state load with the component's chunk, so the option is split, with no
- * warning (REVIEW design 2 step 4, finding 3; the same write at load is
- * split already). Another reader keeps the option in place, wherever it
- * evaluates: one in a module two chunks share too, which would otherwise
- * import the state from the component's chunk while that chunk imports it
- * (REVIEW design 2 final, finding 2). The fixes the warning offers, applied:
- * the state in an object, or in a module of its own that exports the
- * function writing it (two options writing it too). Real builds, mounted in
- * a DOM.
+ * A component option whose call runs a function writing module state nothing
+ * else touches is split, without a warning; another reader keeps it in place.
  */
 import { describe, expect, test } from 'vitest'
 import { expectNoDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
@@ -19,7 +9,6 @@ import { build, clientMountEntry, head, routeApp } from '../build-harness'
 async function buildRoute(
   bundler: 'vite' | 'rspack',
   route: string,
-  /** Split groupings (`codeSplittingOptions.defaultBehavior`). */
   groupings?: Array<Array<'loader' | 'component'>>,
   files: Record<string, string> = {},
 ) {
@@ -39,7 +28,6 @@ async function buildRoute(
       },
     }),
   })
-  // (every channel: webpack prints some warnings through the console)
   const reported = [...app.warnings, ...app.consoleMessages]
   try {
     const run = await app.run(

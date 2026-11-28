@@ -1,18 +1,13 @@
 /**
- * Slow-tier half of this suite: real builds, the route's loader run and its
- * component mounted in a DOM. A split option assigning a module `let` that
- * another split option reads: the two chunks cannot each hold a copy (the
- * reader would see its own copy, never the write), so the writing option
- * stays in the route module and the reader's chunk imports the one binding
- * from there. The page shows what the unsplit route shows. (`main` fails
- * these builds: the writing chunk assigns the shared module's import.)
+ * A split option assigning a module `let` another split option reads: both
+ * see one binding, and the page shows what the unsplit route shows (main
+ * fails these builds: the writing chunk assigns an import).
  */
 import { describe, expect, test } from 'vitest'
 import { build, clientMountEntry, head, routeApp } from '../build-harness'
 
 type Grouping = Array<Array<'loader' | 'component'>>
 
-/** The two ways to put the loader and the component in groups of their own. */
 const groupings: Array<[string, { plugin?: Grouping; inFile?: string }]> = [
   ['the plugin option', { plugin: [['loader'], ['component']] }],
   [
@@ -32,7 +27,6 @@ async function run(
   bundler: 'vite' | 'rspack',
   code: string,
   plugin: Grouping | undefined,
-  /** Run in the page: the loader first, or the component first. */
   order: 'loader-first' | 'component-first',
 ) {
   const app = await build({
@@ -68,49 +62,35 @@ return await load({})`,
 
 describe.each(['vite', 'rspack'] as const)('a %s build', (bundler) => {
   describe.each(groupings)('grouped by %s', (_, { plugin, inFile }) => {
-    test('shows the count a split loader updates in the split component', async () => {
-      const r = await run(
-        bundler,
-        route(
-          `  loader: () => 'data ' + count++,
+    test.each([
+      {
+        name: 'shows the count a split loader updates in the split component',
+        options: `  loader: () => 'data ' + count++,
   component: () => <p>MARK_PAGE c{count}</p>,`,
-          inFile,
-        ),
-        plugin,
-        'loader-first',
-      )
-      expect(r).toEqual({ data: 'data 0', text: 'MARK_PAGE c1' })
-    })
-
-    test('returns from a split loader the count the split component updates', async () => {
-      const r = await run(
-        bundler,
-        route(
-          `  loader: () => 'data ' + count,
+        order: 'loader-first',
+        data: 'data 0',
+      },
+      {
+        name: 'returns from a split loader the count the split component updates',
+        options: `  loader: () => 'data ' + count,
   component: () => {
     count++
     return <p>MARK_PAGE c{count}</p>
   },`,
-          inFile,
-        ),
-        plugin,
-        'component-first',
-      )
-      expect(r).toEqual({ data: 'data 1', text: 'MARK_PAGE c1' })
-    })
-
-    test("shows the count an object loader's split handler updates in the split component", async () => {
-      const r = await run(
-        bundler,
-        route(
-          `  loader: { handler: () => 'data ' + count++, staleReloadMode: 'blocking' },
+        order: 'component-first',
+        data: 'data 1',
+      },
+      {
+        name: "shows the count an object loader's split handler updates in the split component",
+        options: `  loader: { handler: () => 'data ' + count++, staleReloadMode: 'blocking' },
   component: () => <p>MARK_PAGE c{count}</p>,`,
-          inFile,
-        ),
-        plugin,
-        'loader-first',
+        order: 'loader-first',
+        data: 'data 0',
+      },
+    ] as const)('$name', async ({ options, order, data }) => {
+      expect(await run(bundler, route(options, inFile), plugin, order)).toEqual(
+        { data, text: 'MARK_PAGE c1' },
       )
-      expect(r).toEqual({ data: 'data 0', text: 'MARK_PAGE c1' })
     })
   })
 })

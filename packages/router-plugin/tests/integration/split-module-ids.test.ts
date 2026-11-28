@@ -1,15 +1,8 @@
 /**
- * The ids of split modules and the specifiers that import them keep the
- * format of the Babel splitter (main), as an app's build configuration
- * reads them: a compatibility surface, not the freedom of SPEC §5.3. Apps
- * name their webpack and Rspack chunks from `chunkGroup.origins[].request`
- * (`/routes/<file>.tsx?tsr-split=<a>---<b>`) and their Vite chunks from
- * module ids (`manualChunks`), with the default groupings and with
- * `codeSplitGroupings`. A split group's `import()` specifier is the route
- * file's absolute path (forward slashes) with `?tsr-split=` and the group's
- * options sorted and joined by `---`; the module main names `?tsr-shared=1`
- * (code several groups share) is named in the same style. Each route file is one module, however its outputs import it.
- * Runs in the integration smoke set (Windows: `C:\` paths).
+ * Split module ids and their `import()` specifiers keep main's format, which
+ * apps read to name chunks (`chunkGroup.origins[].request`, `manualChunks`):
+ * `<absolute route file>?tsr-split=<options sorted, joined by --->`. Each
+ * route file is one module. In the smoke set (Windows paths).
  */
 import { afterAll, describe, expect, test } from 'vitest'
 import { build, buildShared, rootRoute } from '../build-harness'
@@ -22,8 +15,6 @@ const head = `import { createFileRoute } from '@tanstack/react-router'\n`
 
 const files = {
   'routes/__root.tsx': rootRoute,
-  // the default groupings; the component and the error component share
-  // module state (one module for both), and the component reads the route
   'routes/posts.tsx': `${head}const store = { hits: 0 }
 export const Route = createFileRoute('/posts')({
   loader: () => ({ n: 1 }),
@@ -43,8 +34,6 @@ export const Route = createFileRoute('/posts')({
   pendingComponent: () => <div>grouped pending</div>,
 })
 `,
-  // an exported component another module imports: the route file keeps it
-  // (an exported option value is not split, as on main)
   'routes/exported.tsx': `${head}export function Card() {
   return <b>card</b>
 }
@@ -61,7 +50,6 @@ export { Route as index } from './routes/index'
 `,
 }
 
-/** The route files' split modules, by bundler (`<routes>` is the routes directory, forward slashes). */
 const splitGroups = {
   default: [
     '<routes>/grouped.tsx?tsr-split=component---loader',
@@ -71,7 +59,6 @@ const splitGroups = {
     '<routes>/posts.tsx?tsr-split=errorComponent',
     '<routes>/posts.tsx?tsr-split=notFoundComponent',
   ],
-  // the plugin's `defaultBehavior` (the route's own groupings win)
   defaultBehavior: [
     '<routes>/grouped.tsx?tsr-split=component---loader',
     '<routes>/grouped.tsx?tsr-split=errorComponent---pendingComponent',
@@ -81,7 +68,7 @@ const splitGroups = {
   ],
 }
 
-/** The other route-file modules each configuration has (static imports: no chunk origin). */
+// (static imports: no chunk origin)
 const otherModules = {
   default: ['<routes>/posts.tsx?tsr-split=shared---component---errorComponent'],
   defaultBehavior: [
@@ -112,7 +99,7 @@ const configurations: Record<
   },
 }
 
-/** A chunk name an app derives from a chunk group's request (the webpack-family convention reported to us). */
+// The chunk name apps derive from a request
 const chunkNameOf = (request: string) => {
   const match = /\/routes\/(.+)\.tsx\?tsr-split=(.+)$/.exec(request)
   return match ? `${match[1]}-${match[2]!.split('---').join('-')}` : null
@@ -130,11 +117,8 @@ interface StatsJson {
 }
 
 interface Ids {
-  /** The requests of the lazy chunk groups (webpack, Rspack), or the facades of the dynamic entries (Vite). */
   requests: Array<string>
-  /** The ids of the route files' modules (Vite) or their `nameForCondition` + query (webpack, Rspack). */
   modules: Array<string>
-  /** webpack, Rspack: the readable module names (`./routes/posts.tsx?tsr-split=component`). */
   names: Array<string>
   root: string
 }
@@ -155,8 +139,6 @@ async function webpackIds(
     pluginOptions,
     prefix,
     configure: (options) => {
-      // every module listed on its own (a concatenated module lists its
-      // members only on webpack)
       options.optimization = {
         ...(options.optimization as object),
         concatenateModules: false,
@@ -285,7 +267,6 @@ describe.each(Object.keys(configurations) as Array<keyof typeof splitGroups>)(
       test("the route files' modules are named as main named them, one module per route file", async () => {
         const { root, names, modules } = await ids()
         expect(names).toEqual(sorted(relative([...routeFiles, ...all])))
-        // one module per id: the route module itself once, whatever imports it
         expect(sorted(modules)).toEqual(
           sorted(expand(root, [...routeFiles, ...all])),
         )
@@ -316,10 +297,7 @@ describe.each(Object.keys(configurations) as Array<keyof typeof splitGroups>)(
   },
 )
 
-// A `#` of the project path (`C#`, `project #2`) is escaped in the request as
-// webpack-family requests read it (`\0#`); every output still reaches the one
-// module of its file, the route module included (its split component reads
-// `Route`).
+// webpack-family requests escape a `#` of the path as `\0#`
 describe('under a path with #', () => {
   const prefix = '.split-module-ids-C# project #2-'
   const groups = splitGroups.default
@@ -365,8 +343,6 @@ describe('under a path with #', () => {
   })
 })
 
-// The absolute specifiers are module requests only: a minified production
-// client build names no path of the checkout.
 test.each(['vite', 'rspack', 'webpack'] as const)(
   'a production client build holds no path of the checkout (%s)',
   async (bundler) => {

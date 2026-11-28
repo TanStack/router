@@ -1,10 +1,4 @@
-// Slow-tier half of this suite: the tests that need a real tool. Its
-// page tests are in pages/known-bugs-code-splitter.test.ts.
-/**
- * Known code-splitter bugs. Each test asserts the correct behaviour for a bug
- * main had, which today's compiler fixes (a regression test,
- * oracle/KNOWN-BUGS.md).
- */
+// Code-splitter bugs main had, fixed, in real builds (oracle/KNOWN-BUGS.md).
 import { describe, expect, test } from 'vitest'
 import {
   build,
@@ -17,15 +11,7 @@ import {
 import { loadRoute } from '../route-app'
 
 describe('module state shared with split chunks', () => {
-  // Bug: a `let` that code in another module than its declaration reassigns
-  // is imported there, read-only: a `let` the loader reassigns is shared, so
-  // the route module assigns to an import of the shared module; an exported
-  // `let` the split component reassigns stays in the route module, which the
-  // chunk imports it from ("Cannot assign to import").
-  // Impact: the route cannot be built as soon as code splitting is on.
-  // A real build, as the user sees it: the bundler rejects the assignment.
-  // (Evaluated without a bundler, as in code-splitter-scope.test.ts, the
-  // first row throws "Assignment to constant variable" on load.)
+  // main: the module that reassigns the `let` imports it ("Cannot assign to import")
   test.each([
     {
       name: 'the loader reassigns',
@@ -38,14 +24,6 @@ export const Route = createFileRoute('/')({
 return [...loaded, await entry.render(entry.Route.options.component)]`,
       expected: [1, 2, '<p>2</p>'],
     },
-  ])(
-    'a let $name stays writable and the split component reads its value',
-    async ({ route, script, expected }) => {
-      expect(await buildAndRun(route, script)).toEqual(expected)
-    },
-  )
-  // The entry re-exports `count` next to `Route`, as the script reads it.
-  test.each([
     {
       name: 'the split component reassigns (exported)',
       route: `${head}export let count = 0
@@ -57,26 +35,23 @@ export const Route = createFileRoute('/')({ component: Page })`,
       script: `const component = entry.Route.options.component
 return [await entry.render(component), await entry.render(component), entry.count]`,
       expected: ['<p>1</p>', '<p>2</p>', 2],
+      files: {
+        'entry.ts': ssrRenderEntry.replace(
+          "export { Route } from './routes/index'",
+          "export { Route, count } from './routes/index'",
+        ),
+      },
     },
   ])(
     'a let $name stays writable and the split component reads its value',
-    async ({ route, script, expected }) => {
-      expect(
-        await buildAndRun(route, script, {
-          files: {
-            'entry.ts': ssrRenderEntry.replace(
-              "export { Route } from './routes/index'",
-              "export { Route, count } from './routes/index'",
-            ),
-          },
-        }),
-      ).toEqual(expected)
+    async ({ route, script, expected, files }) => {
+      expect(await buildAndRun(route, script, { files })).toEqual(expected)
     },
   )
 })
 
 describe('split route options', () => {
-  /** Loads `/` with a real router and returns each match's loader data. */
+  // Loads `/` with a real router and returns each match's loader data.
   const routerEntry = `import { createMemoryHistory, createRouter } from '@tanstack/react-router'
 import { routeTree } from './routeTree.gen'
 export async function load() {
@@ -106,8 +81,6 @@ export async function load() {
     )
   }
 
-  // An imported function as the loader is split as main splits it (the
-  // e2e code-splitting apps' `loader: fetchPosts`)
   test('a split loader given as an imported function loads route data', async () => {
     expect(
       await loadWithSplitLoader(
@@ -120,12 +93,7 @@ export async function load() {
     ).toEqual([null, 'loaded'])
   })
 
-  // Bug: the object form `loader: { handler }` cannot be split: the virtual
-  // compiler throws "Unexpected splitNode type ☝️: ObjectExpression".
-  // Splitting only the handler, or keeping the object in the route module,
-  // are both valid fixes.
-  // Impact: a route with an object-form loader cannot be built once the
-  // loader is split.
+  // main: "Unexpected splitNode type ☝️: ObjectExpression"
   test.each([
     { name: 'an arrow handler', loader: `{ handler: () => 'loaded' }` },
     { name: 'a method handler', loader: `{ handler() { return 'loaded' } }` },
@@ -145,16 +113,8 @@ export async function load() {
   )
 })
 
-/**
- * The names a directory could share with the ids of the modules the
- * compilers emit for a route's split component: the query keys of those
- * modules' requests on a real dev server (`?tsr-split=component` gives
- * `tsr-split`), else the file name of a request whose path is not the
- * route file's. Read from the requests a page makes (`loadRoute`), so the
- * probe follows the compiler's own id scheme (assumed to hold the same
- * names in a build), each name cut into the parts a directory name can
- * hold (`virtual:tsr-split` gives `virtual` and `tsr-split`).
- */
+// The words of the ids a dev server serves the split component under (query
+// keys, else the file name), whatever the compiler names them.
 async function splitIdNames(route: string) {
   const loaded = await loadRoute(route, { filename: 'routes/index.tsx' })
   const { ids } = await loaded.modules()
@@ -187,19 +147,9 @@ describe('app paths', () => {
 })`
   const script = `return await entry.render(entry.Route.options.component)`
 
-  // Bug: the code splitter compiles every module whose id contains the
-  // marker of its split ids (today `tsr-split`: path text, not its query)
-  // as a split chunk, and throws "The split value for the virtual route ...
-  // was not found" for the modules of an app in a directory named like
-  // `tsr-split-demo`.
-  // Source: mutation testing.
-  // Impact: an app in such a directory cannot be built.
-  // Fix-agnostic: the directory name holds what the compiler's own split
-  // ids hold, read from the modules a dev server serves for the route's
-  // split component (`splitIdNames`), whatever the compiler names them.
+  // main: a module whose path contains `tsr-split` compiles as a split chunk
   test('an app in a directory whose name contains what split module ids contain builds and preloads a split component', async () => {
     const names = await splitIdNames(route)
-    // (the route's component is split: its modules have ids to probe)
     expect(names).not.toEqual([])
     for (const name of names) {
       expect(
@@ -213,9 +163,7 @@ describe('app paths', () => {
 })
 
 describe('code that reads a split binding', () => {
-  // Bug: same root cause as above, in a real build.
-  // Impact: the server render of the route throws "PostsPage is not defined"
-  // when it runs head().
+  // main: "PostsPage is not defined" when head() runs
   test.each(['vite', 'rspack'] as const)(
     'an imported split component that head() reads renders, and head() reads it (%s build)',
     async (bundler) => {
@@ -248,11 +196,8 @@ PostsPage.title = 'Posts'
     },
   )
 
-  // Bug: an imported component read by a split and an unsplit option: main
-  // left the unsplit option naming it and removed the import. Source: #8914.
-  // Impact: the built entry throws when it loads ("Page is not defined").
-  // The page's code ships once, with the route module: the split option's
-  // chunk renders that copy.
+  // main: the import is removed, the unsplit option throws (#8914); the page
+  // ships once, with the route module.
   describe.each([
     {
       form: 'a named import, component and pendingComponent',
@@ -308,7 +253,3 @@ export default Page
     )
   })
 })
-
-// `this` in split callbacks (a split loader called as a method of its
-// chunk's namespace by router-core's `lazyFn`): a runtime cause (#8688),
-// not pinned in the compiler tests.

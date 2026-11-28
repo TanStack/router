@@ -21,9 +21,7 @@ it.each(groupings)(
   assertRuntimeContracts,
 )
 
-// Bug on main (more in known-bugs-code-splitter.test.ts): shared extraction
-// duplicated a named default function declaration, and the route failed to
-// build (`Duplicate declaration`).
+// main: `Duplicate declaration`
 it('preserves executable route contracts with shared named-default declarations', async () => {
   await assertRuntimeContracts({
     groupings: [['component'], ['loader']],
@@ -38,7 +36,6 @@ async function assertRuntimeContracts({
   groupings: CodeSplitGroupings
   syntax?: 'named-default'
 }) {
-  // A temporary app whose real runtime imports resolve as from this directory
   const root = await createAppDirectory(__dirname, '.runtime-contract-')
   try {
     await mkdir(path.join(root, 'routes'))
@@ -102,11 +99,7 @@ export function render() {
       source.split('\n').findIndex((line) => line.includes('throw new Error')) +
       1
     const entryUrl = pathToFileURL(path.join(root, 'dist/entry.mjs')).href
-    // When each initialiser runs (with the route module, or with the first
-    // module that needs it) is free (SPEC G3); that every initialiser runs
-    // exactly once, and that the state the entry re-exports is ready when
-    // the entry has loaded, is not.
-    // In a child process that never outlives the test worker
+    // When an initialiser runs is free (SPEC G3); that it runs once is not
     const { stdout } = await runNodeProgram(
       `import assert from 'node:assert/strict'
 const messages = []

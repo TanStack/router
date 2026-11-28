@@ -1,11 +1,7 @@
 /**
- * Split groupings the compiler cannot honour fail the build of a webpack
- * or Rspack app with one error naming the route file, as `main`'s does
- * (audit-diagnostics N2: the route module's error was printed again for
- * each split chunk its code imports, whose compile reads the same file).
- * Groupings of a route that is never split (the root route, a `.lazy`
- * file) are not read: the app builds and renders, as `main`'s does, and an
- * ordinary route file with the same groupings keeps its error.
+ * Groupings the compiler cannot honour fail the build with one error at the
+ * route file, as main's; those of a route never split (root, `.lazy`) are not
+ * read.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -45,7 +41,6 @@ describe.each(['webpack', 'rspack'] as const)('%s', (bundler) => {
       file: 'routes/index.tsx',
       position: { line: diagnosticPosition(route, groupings).line },
     })
-    // (the bundler's errors, each as it prints it)
     expect(
       (failure as BuildError).errors.filter((e) =>
         e.includes('codeSplitGroupings'),

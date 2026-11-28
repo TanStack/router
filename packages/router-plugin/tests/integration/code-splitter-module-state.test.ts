@@ -1,5 +1,4 @@
-// Slow-tier half of this suite: the tests that need a real tool. Its
-// page tests are in pages/code-splitter-module-state.test.ts.
+// Split chunks see the module state the route file relies on, in real builds.
 import { describe, expect, it } from 'vitest'
 import {
   build,
@@ -44,10 +43,7 @@ const varsDeclaredAgain: ReadonlyArray<{
 
 type Bundler = 'vite' | 'rspack'
 
-/**
- * One app: a route per row; each row's split component rendered, and where
- * the components' code is (`lazy`: the components are split).
- */
+// One app, a route per row
 async function varDeclaredAgain(
   bundler: Bundler,
   rows: ReadonlyArray<(typeof varsDeclaredAgain)[number]>,
@@ -87,8 +83,6 @@ export const routes = [${rows.map((_, i) => `R${i}`).join(', ')}]
 }
 
 describe('split chunks keep the module state the route relies on', () => {
-  // Route files commonly export a store or helpers over private state next to
-  // the route and use them from the route component as well.
   it('renders a split component using exported bindings over private state like the unsplit route', async () => {
     const result = await buildAndRun(
       `${head}const state = { count: 0 }
@@ -111,22 +105,16 @@ export const Route = createFileRoute('/')({ component: Page })
 `,
       `const component = entry.Route.options.component
 return [await entry.render(component), await entry.render(component), entry.store.count]`,
-      // The app imports the exported store too
       {
         files: {
           'entry.ts': `${ssrRenderEntry}export { store } from './routes/index'\n`,
         },
       },
     )
-    // Known limitation on main: the chunk gets its own copy of `state` and
-    // `renders`, so callers of the exported functions are not checked here.
-    // Pinned in known-bugs-code-splitter.test.ts ("a binding read by an exported function").
-    // `store.count` is 2: the chunk mutated the store the route module exports
+    // (callers of the exported functions: known-bugs-code-splitter.test.ts)
     expect(result).toEqual(['<p>1/1/1</p>', '<p>2/2/2</p>', 2])
   })
 
-  // `export default count` holds the first value of `count`; the split
-  // component reads the binding itself, which `bump()` changes.
   it('gives the split component the live value of a `let` the route file also exports by default', async () => {
     const result = await buildAndRun(
       `${head}let count = 0
@@ -152,11 +140,7 @@ return [before, await entry.render(component), entry.Route.options.loader(), ent
     expect(result).toEqual(['<p>0</p>', '<p>1</p>', 1, 0])
   })
 
-  // `export default items` above `var items = …` holds `undefined` (the
-  // statement runs before the initialiser); the split component reads the
-  // binding, which has its value by then. With a loader reading it too, the
-  // export's value is `main`'s, not the source's (`items` is shared, and
-  // the shared module runs before the route module's body): not checked.
+  // With a loader reading it too, the export's value is main's: not checked.
   it.each([
     {
       name: 'a loader reads it too',
@@ -194,9 +178,6 @@ export const Route = createFileRoute('/')({
     },
   )
 
-  // A later `var` changes the binding, not what the export took (with a
-  // loader reading it too, the export's value is `main`'s, not the
-  // source's: not checked).
   it.each([
     {
       name: 'a loader reads it too',
@@ -231,8 +212,6 @@ export const Route = createFileRoute('/')({
     },
   )
 
-  // Only the deleted option reads `a`: the literal keeps both calls, so `b`
-  // gets the second value.
   it('gives a binding of a destructured array literal its value when a deleted option read the one before it', async () => {
     const result = await buildAndRun(
       `${head}let calls = 0
@@ -249,9 +228,6 @@ export const Route = createFileRoute('/')({
     expect(result).toBe('<p>2</p>')
   })
 
-  // A `var` declared again takes the new value there, like an assignment:
-  // the split component sees the binding's last value, whatever the
-  // statement giving it is.
   it.each(['vite', 'rspack'] as const)(
     'gives the split component the value a `var` declared again takes (%s)',
     async (bundler) => {
@@ -265,7 +241,7 @@ export const Route = createFileRoute('/')({
     },
   )
 
-  // Source: #8504 (code-splitter-exported-bindings-identity.test.ts).
+  // Source: #8504
   it('gives the split component the state the route file configures before it creates it', async () => {
     const html = await buildAndRun(
       `${head}import { configure, createStore } from '../store'

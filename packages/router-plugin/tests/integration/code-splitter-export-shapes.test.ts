@@ -9,14 +9,12 @@ import { batchCases } from '../batch-build'
 import { clientMountEntry, head } from '../build-harness'
 import type { Bundler } from '@tanstack/compiler-test-utils/build-harness'
 
-/** One production client build per bundler of every route of this file (`batchCases`). */
 const groups = {
   vite: batchCases({ bundler: 'vite', env: 'client' }),
   rspack: batchCases({ bundler: 'rspack', env: 'client' }),
   webpack: batchCases({ bundler: 'webpack', env: 'client' }),
 } satisfies Partial<Record<Bundler, unknown>>
 
-/** A one-route app (`route`, `entry`) of the group of its bundler (default Vite); the row's getter. */
 function routeCase(
   name: string,
   route: string,
@@ -35,9 +33,6 @@ function routeCase(
 }
 
 describe('an exported component the split component renders, exported under a string name', () => {
-  // `export { Page as 'page-view' }` (ES2022 arbitrary module namespace
-  // names): the route module re-exports it under the same name, quoted
-  // (main failed: "Export 'Page' is not defined").
   const case1 = routeCase(
     'builds, renders, and gives importers the export',
     `${head}function Page() {
@@ -60,9 +55,6 @@ return typeof entry.PageView`)
 })
 
 describe('a destructuring declaration of components from a pure object', () => {
-  // `const { Home, HomeSkeleton } = views`: the split component renders
-  // `Home`, the unsplit pending component `HomeSkeleton`. The route module
-  // keeps `Home` in the pattern: the chunk imports it from there.
   const case2 = routeCase(
     'builds and renders both components',
     `${head}const views = {
@@ -87,7 +79,6 @@ return entry.Route.options.pendingComponent().props.children`)
     })
   })
 
-  // The route module keeps exporting `Home`: the chunk and importers read it.
   const case3 = routeCase(
     'builds and renders, also when the declaration is exported',
     `${head}const views = {
@@ -114,8 +105,6 @@ return [typeof entry.Home, typeof entry.HomeSkeleton]`)
 })
 
 describe('a default export that wraps an exported component the split component renders', () => {
-  // `export default () => <Page />` next to `export function Page`: the
-  // route module keeps its default export (it is no re-export of `Page`).
   const case4 = routeCase(
     'builds, renders, and gives importers the default export',
     `${head}export function Page() {
@@ -160,9 +149,6 @@ return typeof entry.Route.options.component`)
 })
 
 describe('a binding exported by name and by default, read by the split component and an option that stays', () => {
-  // The binding is shared by the route module and the chunk; the route
-  // module keeps both exports, one default export (Rolldown refused a
-  // second one). Source: Astra review 3 (core B1).
   it.each(
     [
       {
@@ -235,11 +221,7 @@ return [entry.Route.options.beforeLoad(), entry.Default === entry.Named]`)
 })
 
 describe('an exported component the split component renders, with an effectful augmentation', () => {
-  // `Page.x = track('page')` runs once, before the route module's later
-  // top-level code, as in the source.
-  const case6 = routeCase(
-    'runs the augmentation once, in source order',
-    `${head}const log = ((globalThis as any).log ??= [])
+  const augmented = `${head}const log = ((globalThis as any).log ??= [])
 function track(name: string) {
   log.push(name)
   return name
@@ -250,7 +232,10 @@ export function Page() {
 Page.x = track('page')
 log.push('after')
 export const Route = createFileRoute('/')({ component: Page })
-`,
+`
+  const case6 = routeCase(
+    'runs the augmentation once, in source order',
+    augmented,
     `${clientMountEntry}export { Page } from './routes/index'\n`,
   )
   it('runs the augmentation once, in source order', async () => {
@@ -266,18 +251,7 @@ return { log: globalThis.log, x: entry.Page.x }`)
 
   const case7 = routeCase(
     'runs the augmentation once, in source order, when no other module imports the component',
-    `${head}const log = ((globalThis as any).log ??= [])
-function track(name: string) {
-  log.push(name)
-  return name
-}
-export function Page() {
-  return <p>MARK_PAGE</p>
-}
-Page.x = track('page')
-log.push('after')
-export const Route = createFileRoute('/')({ component: Page })
-`,
+    augmented,
     clientMountEntry,
   )
   it('runs the augmentation once, in source order, when no other module imports the component', async () => {
@@ -294,8 +268,6 @@ return { before, log: globalThis.log }`)
 })
 
 describe('exports of one declaration next to a split component, in an export list or by default', () => {
-  // The route's chunk reads `Home`; the route module also exports the other
-  // bindings of the same declaration. Every importer gets every export.
   it.each(
     [
       {
@@ -344,9 +316,6 @@ return [typeof entry.Home, entry.Other().props.children]`)
 })
 
 describe('a route file re-exporting a module with `export *`, next to a split component', () => {
-  // `config` of the route file is its own: the split component and the
-  // loader read it. Importers of the route file get the re-exported
-  // module's `config`, as without splitting.
   it.each(
     (['vite', 'rspack', 'webpack'] as const).map((bundler) => ({
       bundler,

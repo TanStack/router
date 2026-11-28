@@ -1,84 +1,159 @@
-// What a route file's pragmas mean in a real project, decided by the
-// project's own tools (its JSX transform, its framework's refresh runtime in
-// a page). The dev-server rows are in ../code-splitter-pragmas.test.ts.
+// A route file's pragmas mean in the split route what the project's own tools
+// (JSX transform, refresh runtime) make them mean unsplit (SPEC J2.16, G10,
+// G11, G12).
+import ts from 'typescript'
 import { describe, expect, test } from 'vitest'
 import { BuildError } from '@tanstack/compiler-test-utils/build-harness'
 import {
   diagnosticsOf,
   expectDiagnostic,
 } from '@tanstack/compiler-test-utils/diagnostics'
+import { tanstackRouter } from '../../src/vite'
 import { build, frameworks, routeApp, routeHead } from '../build-harness'
 import { openRouteHmrPage } from '../serial'
-import type { Bundler } from '@tanstack/compiler-test-utils/build-harness'
 import type { Framework } from '../build-harness'
 
-// SPEC J2.16: a chunk's JSX compiles under the runtime decision of
-// its source file. What a pragma written after the imports means is the
-// project's JSX transform's decision (Vite's Oxc reads leading pragmas only;
-// Rspack's SWC reads a pragma above any top-level statement), and the split
-// route must render as the untouched route does: the outcome is the computed
-// colour of the styled element in a real browser, Emotion's `css` prop
-// applied or left as a plain attribute. Leaving the component unsplit with a
-// warning naming the file and the option is also fine (J2.8).
-describe('a @jsxImportSource pragma written after the imports', () => {
-  const styledRoute = `${routeHead()}/** @jsxImportSource @emotion/react */
+const styledRoute = (header: string, afterImports = '') =>
+  `${header}${routeHead()}${afterImports}
 function Page() {
   return <div id="styled" css={{ color: 'red' }}>MARK_STYLED</div>
 }
 export const Route = createFileRoute('/')({ component: Page })
 `
 
-  /**
-   * Builds the route for the browser (split or untouched), mounts its
-   * component and reads the colour the element gets.
-   */
-  async function styledColour(bundler: Bundler, autoCodeSplitting: boolean) {
-    const app = await build({
-      bundler,
-      env: 'client',
-      pluginOptions: { autoCodeSplitting },
-      files: routeApp(styledRoute, { env: 'client' }),
-    })
-    const run = await app.run(`await entry.mount(entry.Route.options.component)
+async function styledColour(
+  route: string,
+  autoCodeSplitting: boolean,
+  options: Partial<Parameters<typeof build>[0]>,
+) {
+  const app = await build({
+    bundler: 'rspack',
+    env: 'client',
+    pluginOptions: { autoCodeSplitting },
+    ...options,
+    files: routeApp(route, { env: 'client' }),
+  })
+  const run = await app.run(`await entry.mount(entry.Route.options.component)
 return getComputedStyle(document.getElementById('styled')).color`)
-    expect(run.html).toContain('MARK_STYLED')
-    return { app, colour: run.result as string }
-  }
+  expect(run.html).toContain('MARK_STYLED')
+  return { app, colour: run.result as string }
+}
 
-  async function expectSplitRendersLikeUntouched(
-    bundler: Bundler,
-    untouchedStyled: boolean,
-  ) {
-    const untouched = await styledColour(bundler, false)
-    expect(
-      untouched.colour === 'rgb(255, 0, 0)',
-      `precondition: the project's JSX transform ${untouchedStyled ? 'reads' : 'ignores'} the pragma in the untouched file (colour ${untouched.colour})`,
-    ).toBe(untouchedStyled)
-    const split = await styledColour(bundler, true)
-    if (split.app.where('MARK_STYLED') !== 'lazy') {
-      expectDiagnostic([...split.app.warnings, ...split.app.consoleMessages], {
-        severity: 'warning',
-        file: 'routes/index.tsx',
-        root: split.app.root,
-      })
-    }
-    expect(split.colour).toBe(untouched.colour)
+// The split route renders the colour the untouched one does (Emotion's `css`
+// prop applied or not); left unsplit with a warning is fine too (J2.8).
+async function expectSplitRendersLikeUntouched(
+  route: string,
+  untouchedStyled: boolean,
+  options: Partial<Parameters<typeof build>[0]> = {},
+) {
+  const untouched = await styledColour(route, false, options)
+  expect(
+    untouched.colour === 'rgb(255, 0, 0)',
+    `precondition: the project's JSX transform ${untouchedStyled ? 'reads' : 'ignores'} the pragma in the untouched file (colour ${untouched.colour})`,
+  ).toBe(untouchedStyled)
+  const split = await styledColour(route, true, options)
+  if (split.app.where('MARK_STYLED') !== 'lazy') {
+    expectDiagnostic([...split.app.warnings, ...split.app.consoleMessages], {
+      severity: 'warning',
+      file: 'routes/index.tsx',
+      root: split.app.root,
+    })
   }
+  expect(split.colour).toBe(untouched.colour)
+}
 
+describe('a @jsxImportSource pragma written after the imports', () => {
   test('means in the split route what it means in the untouched route (Rspack: SWC reads it)', () =>
-    expectSplitRendersLikeUntouched('rspack', true))
-
-  // (Vite, whose Oxc reads leading pragmas only: the fast tier,
-  // ../code-splitter-pragmas.test.ts)
+    expectSplitRendersLikeUntouched(
+      styledRoute('', '/** @jsxImportSource @emotion/react */'),
+      true,
+    ))
 })
 
-// A framework JSX plugin registered before the router plugin is an order the
-// docs do not support (SPEC G11): the build either works (the page renders,
-// with the component split) or fails with an error naming both plugins
-// (their package, factory or plugin name; the wording is free), so the user
-// can act. Never a silent wrong result. Today React and Solid fail, Vue
-// splits (`outcomes`).
-// Source: #6760 (`vueJsx()` before the router plugin).
+// SWC reads JSX pragmas in block comments only, starting their line: the
+// chunk carries the pragma in a block comment, the notice stays (G12).
+describe('a license comment holding a JSX pragma, on Rspack', () => {
+  test.each([
+    {
+      name: 'the pragma in effect',
+      header: `/**\n * @license MIT\n * @jsxImportSource @emotion/react\n */\n`,
+      styled: true,
+    },
+    {
+      name: 'a pragma after the `!` of the comment on its line',
+      header: `/*! @jsxImportSource @emotion/react */\n`,
+      styled: false,
+    },
+    {
+      name: 'a pragma after `@license` on its line',
+      header: `/** @license MIT @jsxImportSource @emotion/react */\n`,
+      styled: false,
+    },
+    {
+      name: 'a pragma name with its value on the next line',
+      header: `/**\n * @license MIT\n * @jsxImportSource\n * @emotion/react\n */\n`,
+      styled: false,
+    },
+    {
+      name: 'a pragma name with no value on its line',
+      header: `/**\n * @license MIT\n * Note @jsx\n * Copyright\n */\n`,
+      styled: false,
+    },
+  ])(
+    '$name: the split route renders as the untouched route does',
+    ({ header, styled }) =>
+      expectSplitRendersLikeUntouched(styledRoute(header), styled),
+  )
+})
+
+// TypeScript's JSX transform (a project's pre plugin) reads a pragma before
+// the first statement only, and a directive is one: the split modules keep
+// the source's order.
+const typescriptJsx = {
+  name: 'test:typescript-jsx',
+  enforce: 'pre' as const,
+  transform(code: string, id: string) {
+    if (!/\.tsx$/.test(id.split('?')[0]!)) {
+      return undefined
+    }
+    return {
+      code: ts.transpileModule(code, {
+        fileName: 'route.tsx',
+        compilerOptions: {
+          jsx: ts.JsxEmit.ReactJSX,
+          module: ts.ModuleKind.ESNext,
+          target: ts.ScriptTarget.ESNext,
+        },
+      }).outputText,
+      map: null,
+    }
+  },
+}
+
+describe('a pragma comment and a directive, on Vite with TypeScript JSX', () => {
+  test.each([
+    {
+      name: 'the pragma before the directive',
+      header: `/** @jsxImportSource @emotion/react */\n'use client'\n`,
+      styled: true,
+    },
+    {
+      name: 'the pragma after the directive',
+      header: `'use client'\n/** @jsxImportSource @emotion/react */\n`,
+      styled: false,
+    },
+  ])(
+    '$name: the split route renders as the untouched route does',
+    ({ header, styled }) =>
+      expectSplitRendersLikeUntouched(styledRoute(header), styled, {
+        bundler: 'vite',
+        routerPlugins: (config) => [tanstackRouter(config), typescriptJsx],
+      }),
+  )
+})
+
+// An unsupported plugin order (G11): the build works, or fails naming both
+// plugins; never a silent wrong result (#6760).
 describe('a framework JSX plugin registered before the router plugin', () => {
   const route = (
     framework: Framework,
@@ -87,10 +162,6 @@ describe('a framework JSX plugin registered before the router plugin', () => {
 }
 export const Route = createFileRoute('/')({ component: Page })
 `
-  /**
-   * Each framework's JSX plugin, and the names a user knows it by: its
-   * package, its factory, its Vite plugin names.
-   */
   const jsxPlugins: Record<
     Framework,
     { names: RegExp; create: () => Promise<unknown> }
@@ -109,18 +180,12 @@ export const Route = createFileRoute('/')({ component: Page })
       create: async () => (await import('@vitejs/plugin-vue-jsx')).default(),
     },
   }
-  /** The names a user knows the router plugin by. */
   const routerPluginNames =
     /@tanstack\/router-plugin|\btanstackRouter\b|\bTanStackRouterVite\b|\btanstack-router\b/
 
-  /** Whether a diagnostic's text names both plugins. */
   const namesBoth = (text: string, jsx: RegExp) =>
     jsx.test(text) && routerPluginNames.test(text)
 
-  /**
-   * What each framework's build does (one outcome each): the route split
-   * and rendered, or the build refused with an error naming both plugins.
-   */
   const outcomes: Record<Framework, 'split' | 'refused'> = {
     react: 'refused',
     solid: 'refused',
@@ -132,14 +197,11 @@ export const Route = createFileRoute('/')({ component: Page })
     async (framework) => {
       const { names, create } = jsxPlugins[framework]
       const jsxPlugin = await create()
-      const { tanstackRouter } = await import('../../src/vite')
       let app
       try {
         app = await build({
           bundler: 'vite',
           env: 'ssr',
-          // The JSX plugin is given here, first; the harness adds no
-          // other plugin of the same name.
           framework,
           pluginOptions: { target: framework },
           routerPlugins: (config) => [jsxPlugin, tanstackRouter(config)],
@@ -168,17 +230,8 @@ export const Route = createFileRoute('/')({ component: Page })
   )
 })
 
-// solid-refresh reads its `// @refresh reload` comments per module, so every
-// module holding route code keeps them; the outcome is solid-refresh's own
-// (it reloads what the comment governs, and whether that is a hot update or
-// a page reload is its call: SPEC G10 never requires a reload). The oracle
-// is the same app with the route left unsplit (`autoCodeSplitting: false`):
-// after the same click and the same edit, the split app shows what the
-// unsplit app shows (the new content, and the counter state the pragma
-// leaves: the count the click set is reset). With Vite 8 and
-// vite-plugin-solid the pragma's only other effect on the unsplit app is a
-// page reload instead of a hot update, which G10 does not let a test
-// require. (React's `/* @refresh reset */`: below.)
+// After the same click and edit, the split app shows what the unsplit app
+// shows (G10 never requires a reload).
 describe('refresh pragma comments of a route file, in a real page', () => {
   const solidCounter = (
     header: string,
@@ -197,10 +250,6 @@ ${aboveComponent}function Page() {
 export const Route = createFileRoute('/')({ component: Page })
 `
 
-  /**
-   * Opens the app, clicks the counter once, edits the route and returns
-   * what the counter shows once the page shows the new content.
-   */
   async function counterAfterEdit(
     autoCodeSplitting: boolean,
     header: string,
@@ -252,12 +301,7 @@ export const Route = createFileRoute('/')({ component: Page })
   )
 })
 
-// React Refresh's `/* @refresh reset */` remounts the module's components on
-// every edit. Vite 8's `@vitejs/plugin-react` gives it no observable effect;
-// on Rsbuild (`@rsbuild/plugin-react`), the split route resets the count the
-// click set as the unsplit route does.
-// React Refresh reads the comment anywhere in the module, a JSDoc one too.
-/** Where the React route file has its comment. */
+// Vite's plugin-react gives `/* @refresh reset */` no observable effect: Rsbuild.
 interface Comments {
   header?: string
   inBody?: string
@@ -319,8 +363,7 @@ ${aboveRoute}export const Route = createFileRoute('/')({ component: Page })${eof
       aboveRoute: '/* @refresh reset */\n',
       count: 0,
     },
-    // (React Refresh reads `@refresh reset` with one space: these keep the
-    // count, split too)
+    // (one space only)
     {
       name: 'a header with two spaces',
       header: '/* @refresh  reset */\n',
@@ -336,10 +379,7 @@ ${aboveRoute}export const Route = createFileRoute('/')({ component: Page })${eof
       header: '/* @refresh\nreset */\n',
       count: 1,
     },
-    // (Rsbuild's SWC reads a comment leading its line, or after the file's
-    // last token, outside TypeScript types: on a line of the component's
-    // body and at the end of the file it resets, inside JSX after a token
-    // or in a type it doesn't)
+    // (SWC reads a comment leading its line or at the end, outside types)
     {
       name: 'a line of the component body',
       inBody: '  /* @refresh reset */\n',

@@ -1,19 +1,13 @@
 /**
- * A loader in object form (`loader: { handler, staleReloadMode }`, #8753)
- * with the loader split: its handler, and what only the handler reads, load
- * with the loader's chunk, as a function-valued loader's would; the object
- * and its other keys stay with the route, so the router reads them when the
- * route loads; the handler returns the route's data. Real production client
- * builds, one app holding every shape (one route each), per framework and
- * bundler; a handler shape the rule leaves in the route module keeps
- * working there.
+ * A split object-form loader (#8753): the handler and what only it reads load
+ * with the loader's chunk, the other keys stay with the route; shapes left in
+ * the route module work there.
  */
 import { describe, expect, test } from 'vitest'
 import { build, rootRouteOf, routeHead } from '../build-harness'
 import type { Bundler } from '@tanstack/compiler-test-utils/build-harness'
 import type { Framework } from '../build-harness'
 
-/** Each route's loader, with what the route file declares before the route. */
 interface Shape {
   loader: string
   declarations?: string
@@ -57,8 +51,7 @@ const shapes: Record<string, Shape> = {
     staleReloadMode: 'blocking',
   } as const`,
   },
-  // the handler and another key read one binding: one instance, which the
-  // route module keeps for `staleReloadMode`
+  // (one instance of a binding two keys read)
   shared: {
     declarations: `const settings = {
   mode: 'blocking' as const,
@@ -72,16 +65,13 @@ const shapes: Record<string, Shape> = {
   },
 }
 
-/** Shapes outside the rule: the loader stays in the route module, and works there. */
 const unsplit: Record<string, Shape> = {
-  // a spread after the handler may replace it
   spread: {
     loader: `{
     handler: () => heavy('MARK_HANDLER_spread'),
     ...{ staleReloadMode: 'blocking' as const },
   }`,
   },
-  // a getter is no value the chunk can hold
   getter: {
     loader: `{
     get handler() {
@@ -90,7 +80,6 @@ const unsplit: Record<string, Shape> = {
     staleReloadMode: 'blocking',
   }`,
   },
-  // the object is not written in the route options
   byName: {
     declarations: `const loaderObject = {
   handler: () => heavy('MARK_HANDLER_byName'),

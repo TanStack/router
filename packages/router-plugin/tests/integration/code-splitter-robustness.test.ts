@@ -1,9 +1,4 @@
-/**
- * Unusual but valid route files split like any other: route files with
- * non-ASCII names or a `'` in their name and JavaScript route files, an import of a package named
- * like a member of `Object.prototype`, a BOM and a source map comment, and
- * option values written as a sequence under a cast, in real builds.
- */
+// Unusual but valid route files split like any other, in real builds.
 import { expect, test } from 'vitest'
 import { expectNoDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import {
@@ -15,13 +10,7 @@ import {
   routeApp,
 } from '../build-harness'
 
-/**
- * One app per bundler holds both unusual route files: a route
- * file with a non-ASCII name (its route at `/café/日本語`, re-exported by
- * the entry as `CafeRoute`) and a JavaScript route file (`routes/index.jsx`,
- * the entry's `Route`). Built once and run once per route; each test reads
- * its own route's markers.
- */
+// One app per bundler holds the unusual route files, built once.
 type BundlerName = 'vite' | 'rspack' | 'webpack'
 
 const results = new Map<BundlerName, ReturnType<typeof buildApp>>()
@@ -39,11 +28,7 @@ async function buildApp(bundler: BundlerName) {
   const app = await buildShared({
     bundler,
     env: 'client',
-    // No outcome here depends on webpack's minifier (terser), which takes
-    // most of a webpack build: generation, placement of live code and the
-    // rendering.
     ...(bundler === 'webpack' && { minify: false }),
-    // Files outlive the test that built them; the result is all we keep
     files: {
       'routes/__root.tsx': rootRoute,
       'routes/café.日本語.tsx': `${head}function Page() {
@@ -54,8 +39,7 @@ export const Route = createFileRoute('/café/日本語')({
   component: Page,
 })
 `,
-      // (SPEC §2.1: a `'` in a route file's name; the chunks import the
-      // route file by a specifier holding it)
+      // (SPEC §2.1)
       "routes/what's-new.tsx": `${head}function Page() {
   return <p>MARK_QUOTE_COMPONENT</p>
 }
@@ -70,8 +54,6 @@ export const Route = createFileRoute('/')({
   component: Page,
 })
 `,
-      // option values main splits (a cast) around a sequence: the chunk
-      // evaluates the sequence, it does not declare its operands
       'routes/sequence.tsx': `${head}const box = { Page: () => <p>MARK_SEQUENCE_COMPONENT</p> }
 function Fallback() {
   return <p>MARK_SEQUENCE_ERROR</p>
@@ -151,7 +133,6 @@ test.each(['vite', 'rspack', 'webpack'] as const)(
   },
 )
 
-// Source: splicing gate (B1), a regression of 4ef7358870.
 test.each(['vite', 'rspack', 'webpack'] as const)(
   'a sequence under a cast is split and rendered (%s)',
   async (bundler) => {
@@ -166,8 +147,6 @@ test.each(['vite', 'rspack', 'webpack'] as const)(
   },
 )
 
-// A JavaScript route file (`.jsx`) splits like a TypeScript one in each
-// bundler's build.
 test.each(['vite', 'rspack', 'webpack'] as const)(
   'a .jsx route file is generated, split and rendered (%s)',
   async (bundler) => {
@@ -179,11 +158,8 @@ test.each(['vite', 'rspack', 'webpack'] as const)(
   },
 )
 
-// A statement may end without a `;`: at the end of a file with no final
-// newline, or on the line break inside a comment. What renders after it (the
-// chunk's export, the next statement kept, a generated declaration) starts a
-// statement of its own: a compile error otherwise, or, after a line comment,
-// a chunk that silently exports nothing.
+// A statement ending without a `;`: what the compiler writes after it starts
+// a statement of its own.
 const unterminated = [
   {
     name: 'the last statement has no `;` and no final newline',
@@ -314,8 +290,6 @@ test.each(unterminated.map((row, i) => [row.name, i] as const))(
   },
 )
 
-// A specifier naming a member of Object.prototype must not find it in a table
-// of known packages or markers.
 test.each(['constructor', '__proto__', 'toString'])(
   'an import from a package named %s builds',
   async (name) => {
@@ -352,8 +326,6 @@ export const Route = createFileRoute('/')({
 })
 `
 
-// The text of every id of the file differs from the file's only by what no
-// plugin wrote: nothing is reported
 test.each([
   ['a BOM', `\uFEFF${stateRoute}`],
   [

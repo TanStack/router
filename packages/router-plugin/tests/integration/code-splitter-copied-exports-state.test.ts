@@ -1,14 +1,7 @@
 /**
- * Module state and identity behind exported bindings a split chunk copies
- * or imports (as on `main`, spec-main-splitting 1.6: a chunk imports what
- * `export const|let|var` declares and copies the other exported
- * declarations it reads). Real production builds, output executed: the
- * split options of one route, an importer of the route file, or both,
- * drive the exported bindings and the test observes what their shared
- * state does (a subscriber fires, a counter counts, `instanceof` holds, a
- * Provider's value reaches a consumer, a sentinel compares equal). The dev
- * twin (`pages/`) runs the same routes.
- * Source: external review 2 of the compiler rewrite, findings 1–2.
+ * Module state and identity behind exported bindings a split chunk copies or
+ * imports, as on main (spec-main-splitting 1.6), in production builds: split
+ * options and importers of the route file share one state.
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,12 +16,6 @@ import { build, buildWithRsbuild, head, rootRoute } from '../build-harness'
 
 const harnessDir = path.dirname(fileURLToPath(import.meta.url))
 
-/**
- * The entry: the route, the exports of the route file the test names
- * (`reexports`: an importer of the route file), and `render(component,
- * props)`, which preloads a component and renders it to a string (in Node
- * for SSR builds, in the browser for client builds).
- */
 const entryOf = (reexports?: string) => `import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 export { Route } from './routes/index'
@@ -45,7 +32,6 @@ type Case = {
   files?: Record<string, string>
   /** Exports of the route file the entry re-exports (an importer). */
   reexports?: string
-  /** Async function body; `entry` holds the entry's exports. */
   script: string
   expected: unknown
 }
@@ -61,7 +47,6 @@ const fire = `() => {
     ;(globalThis.__fired = (globalThis.__fired ?? 0) + 1)
   }`
 
-/** Private module state behind two exported accessors, one per split option. */
 const listeners = `const listeners: Array<() => void> = []
 export function subscribe(fn: () => void) {
   listeners.push(fn)
@@ -83,7 +68,6 @@ export const Route = createFileRoute('/')({
 })
 `
 
-/** An exported class the component throws and the errorComponent tests. */
 const thrownClass = `export class NotAllowed extends Error {}
 function Page(): never {
   throw new NotAllowed('no')
@@ -106,11 +90,6 @@ try {
   caught = error
 }`
 
-// ---- private mutable state behind exported functions the chunk imports ----------
-// The component and the error component read the functions and `listeners`:
-// names two split options read are shared (as on `main`), so the one array
-// lives in the route module and each chunk and each importer of the route
-// file subscribes to and emits on the same list.
 const moduleState: Array<Case> = [
   {
     name: 'two split options share the private state their exported accessors close over',
@@ -140,7 +119,6 @@ return globalThis.__fired ?? 0`,
   },
 ]
 
-/** How the split component compares an exported function sentinel. */
 const sentinelUses: Array<[string, string]> = [
   ['compared by `===`', 'return cb === DEFAULT'],
   [
@@ -149,12 +127,6 @@ const sentinelUses: Array<[string, string]> = [
   ],
 ]
 
-// ---- identity of exported classes, contexts and objects the chunk imports -----
-// A class, an annotated call and a literal have an identity: where `main`
-// imports them (an `export const`, a name two split options read), the
-// chunk imports them from the route module, which also serves importers of
-// the route file, so `instanceof`, a Provider's value and a sentinel hold
-// across the route's chunks and its importers.
 const identity: Array<Case> = [
   {
     name: 'a thrown exported class is recognised by instanceof in the errorComponent chunk',
@@ -197,7 +169,6 @@ export function Child() {
     expected: '<b>provided</b>',
   },
   {
-    // control: without the annotation the call is effectful, one instance
     name: 'a context the route component provides reaches a consumer importing it from the route file',
     route: `import { createContext } from 'react'
 import { Child } from '../child'
@@ -239,7 +210,6 @@ return [html, entry.pick([]) === entry.EMPTY]`,
     expected: ['<p>true</p>', true],
   },
   {
-    // a function used as a constructor has an identity (its prototype)
     name: 'an exported constructor function is recognised by instanceof in an importer of the route file',
     route: `export function Point(this: any, x: number) {
   this.x = x
@@ -258,7 +228,6 @@ return [html, entry.isPoint(new entry.Point(1))]`,
     expected: ['<p>true</p>', true],
   },
   {
-    // a function compared by identity is a sentinel
     name: 'an exported function sentinel compares equal through two exports of the route file',
     route: `export const DEFAULT = () => {}
 export function isDefault(cb: unknown) {
@@ -276,7 +245,6 @@ return [html, entry.isDefault(entry.DEFAULT)]`,
   },
   ...sentinelUses.map(
     ([how, body]): Case => ({
-      // the component compares what an importer of the route file passes
       name: `an exported function sentinel ${how} in the split component matches the instance an importer of the route file passes`,
       route: `export const DEFAULT = () => {}
 function isDefault(cb: unknown) {
@@ -293,8 +261,6 @@ export const Route = createFileRoute('/')({ component: Page })
     }),
   ),
   {
-    // a copied function another export of the route file holds is the
-    // importer's instance of it
     name: "a copied exported function held by an exported object is the importer's instance",
     route: `export function helper() {
   return 1
@@ -311,7 +277,6 @@ return [html, entry.config.helper === entry.helper]`,
     expected: ['<p>2</p>', true],
   },
   {
-    // control: a Map something `set`s is state, one instance
     name: 'an exported registry the split component and an importer fill is one Map',
     route: `export const registry = new Map<string, number>()
 export function register(key: string) {
@@ -331,13 +296,9 @@ return [html, entry.registry.size]`,
   },
 ]
 
-// ---- runners ------------------------------------------------------------------
 type Runner = { name: string; run: (c: Case) => Promise<unknown> }
 
-/**
- * Vite 8: one production SSR build of every case (`batchCases`); each
- * case's script runs in a Node process of its own, on its case's entry.
- */
+// Vite 8: one build of every case
 function viteBatch(cases: Array<Case>): Runner['run'] {
   const add = batchCases({
     bundler: 'vite',
@@ -379,7 +340,6 @@ async function rsbuild(c: Case) {
   return (await app.run(c.script)).result
 }
 
-/** Vite 7 (Rollup): the plugin on the aliased package, a production SSR build run in Node. */
 async function vite7(c: Case) {
   const vite = await viteVersions.find((v) => v.major === 7)!.load()
   const app = await closeAtEnd(
@@ -431,33 +391,24 @@ const runners: Array<Runner> = [
   { name: 'rsbuild', run: rsbuild },
 ]
 
-/** One test per case. */
-const suite = (
-  title: string,
-  cases: Array<Case>,
-  run: (c: Case) => Promise<unknown>,
-) =>
+// Every case on Vite 8, the first of each list elsewhere: what a chunk
+// shares is the compiler's decision, the same for every host.
+for (const [title, cases] of [
+  [
+    'private module state behind exported functions the chunk imports',
+    moduleState,
+  ],
+  ['identity of exported bindings the chunk imports', identity],
+] as const) {
   describe(title, () => {
-    for (const c of cases) {
-      test(c.name, async () => {
-        expect(await run(c)).toEqual(c.expected)
+    for (const { name, run } of runners) {
+      describe(name, () => {
+        for (const c of name === 'vite 8' ? cases : cases.slice(0, 1)) {
+          test(c.name, async () => {
+            expect(await run(c)).toEqual(c.expected)
+          })
+        }
       })
     }
   })
-
-// Every case on Vite 8, one case of each list on the other bundlers: what
-// state a chunk shares is the compiler's decision, the same for every host.
-const casesOn = (name: string, cases: Array<Case>) =>
-  name === 'vite 8' ? cases : cases.slice(0, 1)
-
-describe('private module state behind exported functions the chunk imports', () => {
-  for (const { name, run } of runners) {
-    suite(name, casesOn(name, moduleState), run)
-  }
-})
-
-describe('identity of exported bindings the chunk imports', () => {
-  for (const { name, run } of runners) {
-    suite(name, casesOn(name, identity), run)
-  }
-})
+}

@@ -1,12 +1,6 @@
 /**
- * An import moved into a split chunk keeps its attributes (SPEC J2.16,
- * J2.17): the bundler that compiles the chunk still applies them.
- * Vite gives an import attribute no meaning (its dev server and build drop
- * them), so this is judged with webpack, which honours `type: 'json'`: a
- * `.txt` file holding JSON loads as JSON only through the attribute (without
- * it, the build fails parsing the file as JavaScript). The deprecated
- * `assert` form keeps working too. A client build: the import is in the
- * component's chunk, which loads on demand.
+ * An import moved into a split chunk keeps its attributes (SPEC J2.16, J2.17):
+ * webpack loads a `.txt` holding JSON only through `type: 'json'`.
  */
 import { describe, expect, it } from 'vitest'
 import { build, routeApp } from '../build-harness'
@@ -41,7 +35,6 @@ export const Route = createFileRoute('/')({
       )
       expect(run.result).toBe('data')
       expect(run.html).toContain('<p>MARK_JSON</p>')
-      // the import moved: the data loads with the component's chunk
       expect(app.where('MARK_JSON')).toBe('lazy')
     } finally {
       await app.dispose()
