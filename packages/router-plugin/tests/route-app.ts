@@ -603,30 +603,17 @@ export async function load(route: any, option: string) {
   return value
 }
 
-function settled(el: HTMLElement, isIdle: () => boolean, timeout: number) {
-  return new Promise<void>((resolve) => {
-    const deadline = performance.now() + timeout
-    let last = el.innerHTML
-    let stable = 0
-    const check = () => {
-      const now = el.innerHTML
-      stable = now === last && isIdle() ? stable + 1 : 0
-      last = now
-      if (stable >= 3 || performance.now() > deadline) resolve()
-      else setTimeout(check, 10)
-    }
-    setTimeout(check, 0)
-  })
-}
-
-/** Renders a component with the framework's client renderer: its HTML. */
+/**
+ * Renders a component with the framework's client renderer: its HTML. Each
+ * renderer commits before \`mount\` returns (React's \`flushSync\`, Solid's
+ * \`render\`, Vue's \`mount\`).
+ */
 export async function renderComponent(component: any, props: Record<string, unknown> = {}) {
   assertNoFailedRequests()
   const el = document.createElement('div')
   document.body.append(el)
   const { errors, unmount } = mount(component, props, el, false)
   if (errors.length > 0) throw errors[0]
-  await settled(el, () => true, 200)
   const html = el.innerHTML
   unmount()
   el.remove()
@@ -635,7 +622,8 @@ export async function renderComponent(component: any, props: Record<string, unkn
 
 /**
  * Renders the app at \`at\`: the generated route tree, the real router
- * (memory history), \`router.load()\`, then \`RouterProvider\`.
+ * (memory history), \`router.load()\`, then \`RouterProvider\`, until the
+ * router reports the matches rendered (\`onRendered\`).
  */
 export async function renderRoute(at: string, routerOptions: Record<string, unknown> = {}) {
   // Imported by its URL when the app renders, not linked when this helper
@@ -652,9 +640,10 @@ export async function renderRoute(at: string, routerOptions: Record<string, unkn
   assertNoFailedRequests()
   const el = document.createElement('div')
   document.body.append(el)
+  const rendered = new Promise((resolve) => router.subscribe('onRendered', resolve))
   const { errors } = mount(RouterProvider, { router }, el, true)
   if (errors.length > 0) throw errors[0]
-  await settled(el, () => router.state.status === 'idle' && !router.state.isLoading, 3000)
+  await rendered
   return { html: el.innerHTML, router }
 }
 `
