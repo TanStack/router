@@ -16,7 +16,11 @@ import { SettleTimeout } from '@tanstack/compiler-test-utils/run-node'
 import { workspacePackage } from '@tanstack/compiler-test-utils/workspace-packages'
 import { openTestPage } from '../../test-page'
 import { startServerEntryFiles } from '../../dev-server'
-import { startRsbuildStartDevServer } from '../../rsbuild-dev-server'
+import {
+  clientCompileModule,
+  clientCompileSync,
+  startRsbuildStartDevServer,
+} from '../../rsbuild-dev-server'
 import type { RsbuildConfig, RsbuildPlugin } from '@rsbuild/core'
 import type { BrowserPage } from '@tanstack/compiler-test-utils/browser'
 import type { RsbuildDevServer } from '@tanstack/compiler-test-utils/rsbuild-dev-server'
@@ -45,11 +49,7 @@ import { hydrateRoot } from 'react-dom/client'
 import { StartClient } from '@tanstack/react-start/client'
 hydrateRoot(document, createElement(StartClient))
 `,
-  'src/hmr-sync.ts': `declare const __webpack_hash__: string
-if (typeof window !== 'undefined') {
-  ;(window as any).__harnessHash = () => __webpack_hash__
-}
-`,
+  'src/hmr-sync.ts': clientCompileModule,
   'src/router.ts': `import { createRouter } from '@tanstack/react-router'
 import { routeTree } from './routeTree.gen'
 import './hmr-sync'
@@ -143,17 +143,7 @@ export async function startReloadServer(
     layout?: StartLayout
   } = {},
 ): Promise<ReloadServer> {
-  let clientHash: string | undefined
-  const recordClientHash: RsbuildPlugin = {
-    name: 'test:client-hash',
-    setup(api) {
-      api.onAfterEnvironmentCompile(({ stats, environment }) => {
-        if (environment.name === 'client' && stats) {
-          clientHash = stats.hash ?? undefined
-        }
-      })
-    },
-  }
+  const sync = clientCompileSync()
   const server = await startRsbuildStartDevServer({
     hmr: options.hmr ?? true,
     browser: true,
@@ -174,7 +164,7 @@ export async function startReloadServer(
         ...((options.layout ?? 'installed') === 'installed'
           ? [installedReact()]
           : []),
-        recordClientHash,
+        sync.plugin,
         ...(options.plugins ?? []),
       ],
     },
@@ -205,7 +195,7 @@ export async function startReloadServer(
     record(type, data)
     sockWrite(type as never, data as never)
   }) as typeof devServer.sockWrite
-  return { server, url: server.url!, clientHash: () => clientHash, sent }
+  return { server, url: server.url!, clientHash: sync.clientHash, sent }
 }
 
 /** A document the server answered the tab: its status and body. */
@@ -295,7 +285,7 @@ export async function openTab(reload: ReloadServer, path: string) {
                 (await hydrated())))
           if (!loaded || inFlight() > 0) {
             throw new SettleTimeout(
-              `the tab did not load ${count} documents: ${browser.loads()} loads, #app ${JSON.stringify(await tab.shows())}, errors ${JSON.stringify(browser.errors)}`,
+              `the tab did not load ${count} documents: ${browser.loads()} loads, ${inFlight()} request(s) in flight, errors ${JSON.stringify(browser.errors)}`,
             )
           }
         },

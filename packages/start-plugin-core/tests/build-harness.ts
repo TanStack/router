@@ -1776,7 +1776,10 @@ async function previewWithRsbuild(
         root: target.root,
         mode: target.mode,
         logLevel: 'silent',
-        server: { host: '127.0.0.1' },
+        // A port the system assigns: Rsbuild's port search from 3000 binds
+        // the port it found free later, which a preview of another worker
+        // can take meanwhile (EADDRINUSE)
+        server: { host: '127.0.0.1', port: 0 },
         // Absolute: Start's preview middleware imports the server build
         // from the output directory, which it resolves against the
         // process's working directory when the first request comes

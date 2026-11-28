@@ -9,7 +9,6 @@
  */
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { performance } from 'node:perf_hooks'
 import { createServer, isRunnableDevEnvironment } from 'vite'
 import { describe, expect, test, vi } from 'vitest'
 import { createAppDirectory } from '@tanstack/compiler-test-utils/app-directory'
@@ -31,49 +30,6 @@ const head = `import { createServerFn } from '@tanstack/react-start'\n`
 
 describe('Vite dev server', () => {
   /**
-   * Resolves `'hang'` once `pending` has made no progress for `quietMs`: no
-   * plugin hook ran (`lastActivity()`) and the main thread stayed idle (a
-   * dependency optimizer bundling, or any other work the request waits for,
-   * keeps it busy). Resolves `'settled'` when `pending` settles first, and
-   * `'hang'` after `limitMs` at the latest.
-   */
-  async function settledOrHung(
-    pending: Promise<unknown>,
-    lastActivity: () => number,
-    { quietMs = 1_500, limitMs = 15_000 } = {},
-  ): Promise<'settled' | 'hang'> {
-    let settled = false
-    pending.then(
-      () => (settled = true),
-      () => (settled = true),
-    )
-    // Read through a function: the callbacks above set it.
-    const isSettled = () => settled
-    const started = performance.now()
-    let busySince = started
-    let previous = performance.eventLoopUtilization()
-    while (!isSettled()) {
-      await new Promise((resolve) => setTimeout(resolve, 100))
-      if (isSettled()) {
-        break
-      }
-      const current = performance.eventLoopUtilization()
-      if (
-        performance.eventLoopUtilization(current, previous).utilization > 0.05
-      ) {
-        busySince = performance.now()
-      }
-      previous = current
-      const now = performance.now()
-      const quietFor = now - Math.max(lastActivity(), busySince)
-      if (quietFor >= quietMs || now - started >= limitMs) {
-        return 'hang'
-      }
-    }
-    return 'settled'
-  }
-
-  /**
    * Creates a Vite dev server (empty dependency cache) on a temporary project
    * with Start's whole Vite plugin, Start's real runtime (`linkStartRuntime`),
    * `src/fn.ts` = `code` and `files` (in `src`), requests the client
@@ -83,8 +39,8 @@ describe('Vite dev server', () => {
    * imports (the optimizer's first run waits for it), whatever the timing. A
    * request made after the server started joins that crawl only when it
    * reaches Vite within 50 ms of the optimizer's start, which a loaded machine
-   * can miss. Returns `'hang'` when the transform stops making progress
-   * before it finishes (`settledOrHung`); otherwise the code it served.
+   * can miss. Returns the code it served; fails when the transform has not
+   * finished within 15 s.
    */
   async function transformClientModule(
     code: string,
@@ -93,16 +49,11 @@ describe('Vite dev server', () => {
     // A temporary project whose dependencies resolve as from this directory
     const root = await createAppDirectory(__dirname, '.dev-transform-')
     let server: Awaited<ReturnType<typeof createServer>> | undefined
-    let lastActivity = performance.now()
-    const active = () => {
-      lastActivity = performance.now()
-      return null
-    }
     const fnFile = path.join(root, 'src/fn.ts')
     let fnLoading!: () => void
     // Vite calls the load hooks of a module once it tracks its request
     const fnLoaded = new Promise<void>((resolve) => (fnLoading = resolve))
-    let hung = false
+    let settled = false
     try {
       for (const [file, content] of Object.entries({
         ...startPluginFiles,
@@ -129,16 +80,13 @@ describe('Vite dev server', () => {
         server: { host: '127.0.0.1', hmr: false, ws: false, watch: null },
         plugins: [
           {
-            name: 'record-activity',
+            name: 'record-load',
             enforce: 'pre',
-            resolveId: active,
             load(id) {
               if (id === fnFile) {
                 fnLoading()
               }
-              return active()
             },
-            transform: active,
           },
           startPlugin(root, {}),
         ],
@@ -149,16 +97,21 @@ describe('Vite dev server', () => {
         server.environments.client.transformRequest('/src/fn.ts')
       await Promise.race([fnLoaded, transformed.catch(() => {})])
       await server.listen()
-      if ((await settledOrHung(transformed, () => lastActivity)) === 'hang') {
-        hung = true
-        transformed.catch(() => {})
-        return 'hang' as const
-      }
-      return { code: (await transformed)!.code }
+      transformed.then(
+        () => (settled = true),
+        () => (settled = true),
+      )
+      await expect
+        .poll(() => settled, {
+          timeout: 15_000,
+          message: 'the transform finished',
+        })
+        .toBe(true)
+      return (await transformed)!.code
     } finally {
       // A hung server's optimizer waits for the hung transform: it writes
       // nothing more, and `close()` may wait for that transform
-      await (hung
+      await (!settled
         ? Promise.race([
             server?.close(),
             new Promise((resolve) => setTimeout(resolve, 3_000)),
@@ -179,12 +132,14 @@ describe('Vite dev server', () => {
     code: string,
     files: Record<string, string> = {},
   ) {
-    const result = await transformClientModule(code, files)
-    expect(result).not.toBe('hang')
-    expect((result as Exclude<typeof result, 'hang'>).code).not.toContain(
+    expect(await transformClientModule(code, files)).not.toContain(
       'MARK_HANDLER',
     )
     const server = await startBrowserStartDevServer({
+      // (the page's entry joins the optimizer's first crawl: its dependencies
+      // are bundled before the page loads it, not found by the page's
+      // request, which Vite answers with a reload once it bundled them again)
+      config: { server: { warmup: { clientFiles: ['./src/fn.ts'] } } },
       files: Object.fromEntries(
         Object.entries({ 'fn.ts': code, ...files }).map(([name, source]) => [
           `src/${name}`,

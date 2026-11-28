@@ -340,17 +340,8 @@ export async function editLoadedChild(
       .toContain(expected)
   }
   /** Waits until the section of `name` shows `expected`. */
-  const shows = async (name: string, expected: string) => {
-    const deadline = Date.now() + 10_000
-    while (!(await section(name)).includes(expected)) {
-      if (Date.now() > deadline) {
-        throw new Error(
-          `${name} never showed ${expected}: ${await section(name)}`,
-        )
-      }
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    }
-  }
+  const shows = (name: string, expected: string) =>
+    expect.poll(() => section(name), { timeout: 10_000 }).toContain(expected)
   await open('a', 1, 'a capture-v1 1')
   const opened = await step()
   expect(await downloaded('b')).toBe(false)

@@ -42,7 +42,8 @@ export const Route = createFileRoute('${path}')({
 /** The files of the app: the loader route, a route to rename, an index. */
 export const treeRebuildApp = {
   ...reactApp,
-  // Vite: the page tells the harness when it took in what the server sent (`settlePage`)
+  // The page tells the harness when it took in what the server sent
+  // (Vite: `settlePage`; the Rsbuild test replaces it)
   'src/hmr-sync.ts': hmrSyncModule,
   'harness/client-entry.ts': `import '../src/hmr-sync'\n${reactApp['harness/client-entry.ts']}`,
   'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
@@ -62,9 +63,10 @@ export interface TreeRebuildServer {
   /**
    * Waits until a page took in everything the server sent it, a reload it
    * announced included (Vite reloads the pages of a changed route tree;
-   * `settlePage`): an edit made before that would be missed by the page.
+   * `settlePage`; Rsbuild: `clientCompileSync`): an edit made before that
+   * would be missed by the page.
    */
-  settlePage?: (page: BrowserPage, inFlight: () => number) => Promise<void>
+  settlePage: (page: BrowserPage, inFlight: () => number) => Promise<void>
 }
 
 /**
@@ -112,7 +114,7 @@ export async function editLoaderAroundTreeRebuilds(
   /** An edit that rebuilds the route tree; the loader page settles on it before the next edit. */
   const treeChange = async (edit: () => Promise<unknown>) => {
     await edit()
-    await server.settlePage?.(loader, inFlight)
+    await server.settlePage(loader, inFlight)
     await loader.waitForText(shown, { selector: '[data-probe=loader]' })
   }
 

@@ -21,6 +21,8 @@ import { pluginNames } from '@tanstack/compiler-test-utils/build-harness'
 import { createRsbuildDevServer } from '@tanstack/compiler-test-utils/rsbuild-dev-server'
 import { pluginReact } from '@rsbuild/plugin-react'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
+import { vi } from 'vitest'
+import { SettleTimeout } from '@tanstack/compiler-test-utils/run-node'
 import { startRuntimeLinks } from './build-harness'
 import { startRsbuildPluginFactory, withHarnessEntries } from './start-plugins'
 import type { StartFramework } from './start-plugins'
@@ -270,6 +272,70 @@ export const Route = createRootRoute()
  * over HTTP (`browser`), without HMR, as the other tests of its output
  * expect (a test of hot updates sets `hmr: true` after these).
  */
+/**
+ * `src/hmr-sync.ts` of an Rsbuild app (`clientCompileSync`): the page's
+ * client code tells the hash of the compile whose modules it runs (Rspack's
+ * `__webpack_hash__`, which a hot update moves forward).
+ */
+export const clientCompileModule = `declare const __webpack_hash__: string
+if (typeof window !== 'undefined') {
+  ;(window as any).__harnessHash = () => __webpack_hash__
+}
+`
+
+/**
+ * Whether a page of an Rsbuild dev server took in what the server sent it:
+ * it runs the client's last compile (a hot update, or the document of a
+ * reload) with its document complete, `ready()` and nothing in flight. The
+ * app's client code imports `clientCompileModule`; `plugin` records the
+ * hash of each client compile.
+ */
+export function clientCompileSync() {
+  let clientHash: string | undefined
+  const state = (page: BrowserPage) =>
+    page.page
+      .evaluate(() => [
+        (window as any).__harnessHash?.() as string | undefined,
+        document.readyState,
+      ])
+      // The page is between two documents
+      .catch(() => [undefined, 'loading'])
+  return {
+    plugin: {
+      name: 'test:client-hash',
+      setup(api) {
+        api.onAfterEnvironmentCompile(({ stats, environment }) => {
+          if (environment.name === 'client' && stats) {
+            clientHash = stats.hash ?? undefined
+          }
+        })
+      },
+    } satisfies RsbuildPlugin as RsbuildPlugin,
+    clientHash: () => clientHash,
+    settlePage: (
+      page: BrowserPage,
+      inFlight: () => number,
+      ready: () => Promise<boolean> = () => Promise.resolve(true),
+    ) =>
+      vi.waitFor(
+        async () => {
+          const [hash, readyState] = await state(page)
+          if (
+            hash !== clientHash ||
+            readyState !== 'complete' ||
+            !(await ready()) ||
+            inFlight() > 0
+          ) {
+            throw new SettleTimeout(
+              `the page did not run the client's last compile ${clientHash}: ${JSON.stringify(await state(page))}`,
+            )
+          }
+        },
+        { timeout: 10_000, interval: 25 },
+      ),
+  }
+}
+
 export const clientPage = { browser: true, hmr: false } as const
 
 /**

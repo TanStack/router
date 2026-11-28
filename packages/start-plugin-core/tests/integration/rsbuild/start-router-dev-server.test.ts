@@ -7,9 +7,10 @@
  * start-router-dev-server.test.ts). Its own file so that each bundler's dev
  * servers run in a worker of their own.
  */
-import { describe, expect, test, vi } from 'vitest'
-import { SettleTimeout } from '@tanstack/compiler-test-utils/run-node'
+import { describe, expect, test } from 'vitest'
 import {
+  clientCompileModule,
+  clientCompileSync,
   reportedErrors,
   startRsbuildStartDevServer,
 } from '../../rsbuild-dev-server'
@@ -22,80 +23,35 @@ import {
 // Start's reload, not by Rsbuild's for an update nothing accepts)
 import { installedReact } from './route-set-reload-app'
 import type { ServerOnlySwitchServer } from '../start-router-server-only-switch'
-import type { RsbuildPlugin } from '@rsbuild/core'
-import type { BrowserPage } from '@tanstack/compiler-test-utils/browser'
 import type { RsbuildDevServer } from '@tanstack/compiler-test-utils/rsbuild-dev-server'
 
 /**
- * `src/hmr-sync.ts`: the hash of the compile whose modules the page runs
- * (Rspack's `__webpack_hash__`, which a hot update moves forward).
- */
-const hashModule = `declare const __webpack_hash__: string
-if (typeof window !== 'undefined') {
-  ;(window as any).__harnessHash = () => __webpack_hash__
-}
-`
-
-/**
  * Start's Rsbuild dev server on the scenarios' app. A page took in what the
- * server sent once it runs the client's last compile (a hot update, or the
- * document of a reload) with nothing in flight.
+ * server sent once it runs the client's last compile with nothing in flight
+ * (`clientCompileSync`).
  */
 async function startPageServer(): Promise<{
   server: RsbuildDevServer
   scenario: ServerOnlySwitchServer
 }> {
-  let clientHash: string | undefined
-  const recordClientHash: RsbuildPlugin = {
-    name: 'test:client-hash',
-    setup(api) {
-      api.onAfterEnvironmentCompile(({ stats, environment }) => {
-        if (environment.name === 'client' && stats) {
-          clientHash = stats.hash ?? undefined
-        }
-      })
-    },
-  }
+  const sync = clientCompileSync()
   const server = await startRsbuildStartDevServer({
     hmr: true,
     browser: true,
     // Start serves the pages, not an HTML template.
     config: {
       tools: { htmlPlugin: false },
-      plugins: [installedReact(), recordClientHash],
+      plugins: [installedReact(), sync.plugin],
     },
-    files: { ...serverOnlySwitchApp, 'src/hmr-sync.ts': hashModule },
+    files: { ...serverOnlySwitchApp, 'src/hmr-sync.ts': clientCompileModule },
   })
-  const pageState = (page: BrowserPage) =>
-    page.page
-      .evaluate(() => [
-        (window as any).__harnessHash?.() as string | undefined,
-        document.readyState,
-      ])
-      // The page is between two documents
-      .catch(() => [undefined, 'loading'])
   return {
     server,
     scenario: {
       url: server.url,
       edit: (files) => server.edit(files),
       settled: () => server.settle(),
-      settlePage: (page, inFlight) =>
-        vi.waitFor(
-          async () => {
-            const [hash, readyState] = await pageState(page)
-            if (
-              hash !== clientHash ||
-              readyState !== 'complete' ||
-              inFlight() > 0
-            ) {
-              throw new SettleTimeout(
-                `the page did not run the client's last compile ${clientHash}: ${JSON.stringify(await pageState(page))}`,
-              )
-            }
-          },
-          { timeout: 10_000, interval: 25 },
-        ),
+      settlePage: (page, inFlight) => sync.settlePage(page, inFlight),
     },
   }
 }

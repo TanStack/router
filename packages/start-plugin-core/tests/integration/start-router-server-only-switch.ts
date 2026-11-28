@@ -85,18 +85,12 @@ export interface ServerOnlySwitchServer {
 }
 
 /** Waits until `/api` answers `expected` (a handler edit took effect). */
-async function apiAnswers(server: ServerOnlySwitchServer, expected: string) {
-  const deadline = Date.now() + 10_000
-  for (;;) {
-    const body = await (await fetch(new URL('/api', server.url))).text()
-    if (body.includes(expected)) {
-      return
-    }
-    if (Date.now() > deadline) {
-      throw new Error(`/api did not answer ${expected} within 10 s: ${body}`)
-    }
-    await new Promise((resolve) => setTimeout(resolve, 50))
-  }
+function apiAnswers(server: ServerOnlySwitchServer, expected: string) {
+  return expect
+    .poll(async () => (await fetch(new URL('/api', server.url))).text(), {
+      timeout: 10_000,
+    })
+    .toContain(expected)
 }
 
 /**

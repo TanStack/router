@@ -97,13 +97,13 @@ const routeIds = `const ids = (route) => Object.values(route.children ?? {}).fla
  */
 async function settledOutlet(page: AppPage, url: RegExp) {
   await page.page.waitForURL(url, { timeout: 5_000 })
-  const deadline = Date.now() + 5_000
-  let text = await page.text('#app')
-  while (text.includes('MARK_HOME') && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 25))
-    text = await page.text('#app')
-  }
-  return text
+  await page.page
+    .locator('#app')
+    .first()
+    .filter({ hasNotText: /MARK_HOME/ })
+    .waitFor({ state: 'attached', timeout: 5_000 })
+    .catch(() => {})
+  return page.text('#app')
 }
 
 /** Every route of the app. */
