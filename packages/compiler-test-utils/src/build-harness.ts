@@ -28,11 +28,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { TestRunner, vi } from 'vitest'
 import { createAppDirectory } from './app-directory'
-import {
-  capturePrinted,
-  openDiagnosticChannel,
-  stopWithTest,
-} from './diagnostic-channel'
+import { capturePrinted, openDiagnosticChannel } from './diagnostic-channel'
 import { runDirectoryVariable } from './run-directory'
 import {
   SettleTimeout,
@@ -1929,20 +1925,15 @@ const devServers = { running: 0, before: undefined as string | undefined }
  * `NODE_ENV=development` for a dev server (as `vite dev` sets it) for as long
  * as it runs, whatever its lifetime (a file's host a test opens included):
  * written directly; the last one's release puts back the value from before
- * the first, unless something else changed it since.
+ * the first.
  */
 export function holdDevNodeEnv(): () => void {
   if (devServers.running++ === 0) {
     devServers.before = process.env.NODE_ENV
     writeNodeEnv('development')
   }
-  let held = true
   return () => {
-    if (!held) {
-      return
-    }
-    held = false
-    if (--devServers.running === 0 && process.env.NODE_ENV === 'development') {
+    if (--devServers.running === 0) {
       writeNodeEnv(devServers.before)
     }
   }
@@ -2022,7 +2013,7 @@ export async function withBuildEnvironment<T>(
 
 /**
  * Runs `run` as a build command runs: under `NODE_ENV=nodeEnv` (`null`:
- * unset; put back when it ends, if it still is), what the process prints meanwhile recorded
+ * unset; put back when it ends), what the process prints meanwhile recorded
  * in `channel` (`capturePrinted`).
  */
 export async function asBuildCommand<T>(
@@ -2031,15 +2022,12 @@ export async function asBuildCommand<T>(
   run: () => Promise<T>,
 ): Promise<T> {
   const found = setNodeEnv(nodeEnv)
-  const stop = stopWithTest(capturePrinted(channel))
+  const stop = capturePrinted(channel)
   try {
     return await run()
   } finally {
     stop()
-    // (unless something else set it since: a build that outlived its test)
-    if (process.env.NODE_ENV === (nodeEnv ?? undefined)) {
-      setNodeEnv(found)
-    }
+    setNodeEnv(found)
   }
 }
 

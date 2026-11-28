@@ -24,7 +24,7 @@
  * `source`, so the content matchers read it as any other diagnostic.
  */
 import { formatWithOptions, stripVTControlCharacters } from 'node:util'
-import { TestRunner, onTestFinished, vi } from 'vitest'
+import { vi } from 'vitest'
 import { describeError, diagnosticsOf, everyChannelOf } from './diagnostics'
 import type {
   BuildReports,
@@ -223,18 +223,6 @@ export function capturePrinted(channel: DiagnosticChannel): () => void {
   }
 }
 
-/**
- * `stop`, also called when the current test ends: for a capture of a step
- * of a test (a build, `captureDiagnostics`), which a test that times out
- * never ends itself.
- */
-export function stopWithTest(stop: () => void) {
-  if (TestRunner.getCurrentTest()) {
-    onTestFinished(stop)
-  }
-  return stop
-}
-
 /** Puts the printers back (a spy a test made keeps being one). */
 function unspyPrinting() {
   for (const [printer, { spy, previous, kept }] of spies) {
@@ -269,9 +257,6 @@ export function captureFilePrinted(): () => Array<ChannelDiagnostic> {
   const stop = capturePrinted(channel)
   return () => {
     stop()
-    // (and a capture of a file hook whose work never ended)
-    captures.clear()
-    unspyPrinting()
     fileCapture = undefined
     channel.close()
     return channel.diagnostics
@@ -443,7 +428,7 @@ export async function captureDiagnostics<T>(
   run: (channel: DiagnosticChannel) => T | Promise<T>,
 ): Promise<{ result: T; diagnostics: Array<ChannelDiagnostic> }> {
   const channel = openDiagnosticChannel()
-  const stop = stopWithTest(capturePrinted(channel))
+  const stop = capturePrinted(channel)
   try {
     const result = await run(channel)
     return { result, diagnostics: [...channel.diagnostics] }

@@ -7,10 +7,9 @@
  *   `vi.restoreAllMocks`; Vitest's own `unstubEnvs`/`restoreMocks` run only
  *   before the next test, after the next file's `beforeAll`), but for the
  *   spies of the captures still open (a file's dev server, a concurrent
- *   file's capture), put back at once; and the working directory is the
- *   file's again (a build that timed out in its app's directory leaves it
- *   there);
- * - the process environment is the one the file started with again once
+ *   file's capture), put back at once;
+ * - the process environment (and working directory) is the one the file
+ *   started with again once
  *   the file's tests ended: tools change it as they run (a dev server sets
  *   `NODE_ENV=development`, as `vite dev` does), so with modules kept across
  *   files a file would see what an earlier file's tools left there;
@@ -76,7 +75,6 @@ afterEach(() => {
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
   spyOnPrinting()
-  process.chdir(cwd)
 })
 
 const environment = { ...process.env }
@@ -99,6 +97,7 @@ afterAll(async () => {
       )
     }
   } finally {
+    process.chdir(cwd)
     for (const name of Object.keys(process.env)) {
       if (!(name in environment)) {
         delete process.env[name]

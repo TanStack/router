@@ -1119,7 +1119,6 @@ async function buildWithVite(
   const configFile = target.viteConfigFile && (await viteConfigFile(target))
   const cwd = process.cwd()
   process.chdir(target.cwd ?? target.root)
-  const appDirectory = process.cwd()
   try {
     const builder = await createBuilder(
       mergeConfig<InlineConfig, InlineConfig>(
@@ -1231,25 +1230,12 @@ async function buildWithVite(
       )
     )
   } finally {
-    // (unless something moved it since: a build that outlived its test; a
-    // removed directory is still this build's)
-    if (stillIn(appDirectory)) {
-      process.chdir(cwd)
-    }
+    process.chdir(cwd)
     if (configFile) {
       configFileConfigs.delete(target.root)
     }
   }
   return checkOutputs(outputs)
-}
-
-/** Whether the process still runs in `directory` (also once it is removed). */
-function stillIn(directory: string) {
-  try {
-    return process.cwd() === directory
-  } catch {
-    return true
-  }
 }
 
 /**
