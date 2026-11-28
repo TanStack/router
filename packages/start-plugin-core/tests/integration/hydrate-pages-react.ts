@@ -719,6 +719,20 @@ return [button('outer').textContent, button('inner').textContent]`,
         },
       )
 
+      // Known bug (runtime, main too; KNOWN-BUGS): the other rows click
+      // until the counter counts (`clickUntil`)
+      test.fails(
+        'the first click on a boundary that hydrates on interaction counts',
+        async () => {
+          const page = await app.hydrate('prefetchNone', {
+            script: `root.querySelector('button[data-label="child"]').click()
+  await settled()
+  return root.querySelector('button[data-label="child"]').textContent`,
+          })
+          expect(page.result).toBe('child:1')
+        },
+      )
+
       test('control: without prefetch, the children load on interaction only', async () => {
         const page = await app.hydrate('prefetchNone', {
           script: `const prefetched = requested().length

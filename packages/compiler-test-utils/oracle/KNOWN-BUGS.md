@@ -31,6 +31,20 @@ Four parts, one entry per root cause: the bug, the SPEC clause, its tests (`file
   request path. Seen in bursts (an IDE rename and undo, `git stash`) with a page open, whose server fn calls overlap the
   reloads. SPEC J3.3. `start-plugin-core/tests/integration/start-dev-ssr-reload-in-flight.test.ts`: "the request in
   flight and a request after the reload both render the page". Fix: both requests render the page.
+- **React `<Hydrate>`: the first click on a boundary that hydrates on interaction is lost** (runtime, main too): the
+  runtime queues the click and replays it on the boundary's element, not the button (its path is taken while the
+  preserved-HTML wrapper is in place); a pointer's `pointerenter` resolves the gate first, and the click of the same
+  moment is neither handled nor replayed. SPEC J5.4. `start-plugin-core/tests/integration/hydrate-pages-react.ts`
+  (Vite and Rsbuild): "the first click on a boundary that hydrates on interaction counts". Fix: the first click
+  reaches the hydrated button.
+- **Vite dev, React: a route edit made while the page still loads the route's split component chunk never shows**
+  (runtime, main too): the page goes blank or keeps the old text, and no later edit recovers it until a reload. The
+  chunk's response the page receives was fetched before the edit; React's retry render then runs the un-timestamped
+  chunk while route HMR applied the edit. On main, `e2e/react-start/hmr`'s `/component-hmr-named-split` with its
+  `tsr-split=component` response held 2 s and the route edited meanwhile: the edit never showed in 3 of 3 runs, the
+  control (no hold) showed it. A user hits it by saving while a slow dev page is still loading the route. SPEC J3.3.
+  `start-plugin-core/tests/integration/start-dev-route-error-recovery.test.ts`: "react: a route edit made while the page
+  loads its split component chunk shows". Fix: the edit shows, by a hot update or a reload.
 - **Rsbuild and webpack: an edit of a binding the route file exports does not reach another module importing it** from
   the route file: the route module self-accepts and the importer's text is unchanged, so the importer keeps reading the
   exports of the route module's first evaluation, with no error, until a reload (the route file's own chunks are

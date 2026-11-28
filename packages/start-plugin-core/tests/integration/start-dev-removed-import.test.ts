@@ -19,17 +19,15 @@
  * fact check (B3: Solid kept the old label until the next edit); Fable's
  * review of the restored-import fix (the edit of the restored file, the
  * component in another file).
+ * A late reload counts against the next edit's loads: each row ends with
+ * one more edit.
  */
 import { describe, expect, test } from 'vitest'
-import {
-  hmrSyncModule,
-  settlePage,
-  trackRequests,
-} from '@tanstack/compiler-test-utils/hmr-sync'
 import { openTestPage } from '../test-page'
 import { startDevServer } from '../dev-server'
 import { apps } from './route-error-apps'
 import type { Framework } from './route-error-apps'
+import type { BrowserPage } from '@tanstack/compiler-test-utils/browser'
 
 /**
  * `src/routes/index.tsx`, whose plan reads `src/dep.ts` (a server fn
@@ -72,17 +70,12 @@ const open = async (framework: 'react' | 'solid', shape: 'kept' | 'erased') => {
     browser: true,
     files: {
       ...app.files,
-      'src/router.ts': `${app.files['src/router.ts']}import './hmr-sync'\n`,
-      'src/hmr-sync.ts': hmrSyncModule,
       'src/dep.ts': dep(framework, 'DEP_FIRST'),
       'src/routes/index.tsx': route(framework, shape, 1),
     },
   })
   const browser = await openTestPage(server.url!)
-  const inFlight = trackRequests(browser)
   await browser.waitForText('step-1', { selector: '[data-probe=home]' })
-  await settlePage(server, browser, inFlight)
-  const settle = () => settlePage(server, browser, inFlight)
   /** Edits the route to `step` and waits for the page to show it; returns the page loads it took. */
   const editRoute = async (step: number) => {
     const loads = browser.loads()
@@ -91,11 +84,14 @@ const open = async (framework: 'react' | 'solid', shape: 'kept' | 'erased') => {
       selector: '[data-probe=home]',
       timeout: 10_000,
     })
-    await settle()
     return browser.loads() - loads
   }
-  return { server, browser, settle, editRoute }
+  return { server, browser, editRoute, deleted: () => overlay(browser) }
 }
+
+/** Waits for Vite's error overlay: the page's import of a module failed. */
+const overlay = (browser: BrowserPage) =>
+  browser.page.locator('vite-error-overlay').waitFor({ state: 'attached' })
 
 const plainDep = (label: string) => `export const label = '${label}'\n`
 
@@ -110,23 +106,25 @@ describe('Vite dev: a file a route reads, deleted and restored', () => {
   test.each(['react', 'solid'] as const)(
     '%s, an import the component renders: the return shows the restored file, edits after it apply in place',
     async (framework) => {
-      const { server, browser, settle, editRoute } = await open(
+      const { server, browser, editRoute, deleted } = await open(
         framework,
         'kept',
       )
       await server.edit({ 'src/dep.ts': null })
-      await settle()
+      await deleted()
       const loads = browser.loads()
       await server.edit({ 'src/dep.ts': dep(framework, 'DEP_BACK') })
-      await settle()
       await browser.waitForText('DEP_BACK step-1', {
         selector: '[data-probe=home]',
       })
-      expect(browser.loads() - loads).toBe(restoreReloads[framework])
-      await settle()
+      // (Solid: the return's reload may come after the text showed)
+      await expect
+        .poll(() => browser.loads() - loads)
+        .toBe(restoreReloads[framework])
       expect(await editRoute(2)).toBe(0)
       expect(await browser.text('[data-probe=home]')).toBe('DEP_BACK step-2')
       expect(await editRoute(3)).toBe(0)
+      expect(await editRoute(4)).toBe(0)
       expect(await browser.page.locator('vite-error-overlay').count()).toBe(0)
     },
   )
@@ -134,19 +132,20 @@ describe('Vite dev: a file a route reads, deleted and restored', () => {
   test.each(['react', 'solid'] as const)(
     '%s, an import the component renders: after the return, edits of the restored file apply in place',
     async (framework) => {
-      const { server, browser, settle, editRoute } = await open(
+      const { server, browser, editRoute, deleted } = await open(
         framework,
         'kept',
       )
       await server.edit({ 'src/dep.ts': null })
-      await settle()
+      await deleted()
       const loads = browser.loads()
       await server.edit({ 'src/dep.ts': dep(framework, 'DEP_BACK') })
       await browser.waitForText('DEP_BACK step-1', {
         selector: '[data-probe=home]',
       })
-      await settle()
-      expect(browser.loads() - loads).toBe(restoreReloads[framework])
+      await expect
+        .poll(() => browser.loads() - loads)
+        .toBe(restoreReloads[framework])
       const restored = browser.loads()
       for (const label of ['DEP_AFTER', 'DEP_AGAIN']) {
         await server.edit({ 'src/dep.ts': dep(framework, label) })
@@ -154,10 +153,10 @@ describe('Vite dev: a file a route reads, deleted and restored', () => {
           selector: '[data-probe=home]',
           timeout: 10_000,
         })
-        await settle()
       }
       expect(await editRoute(2)).toBe(0)
       expect(await browser.text('[data-probe=home]')).toBe('DEP_AGAIN step-2')
+      expect(await editRoute(3)).toBe(0)
       expect(browser.loads() - restored).toBe(0)
       expect(await browser.page.locator('vite-error-overlay').count()).toBe(0)
     },
@@ -179,8 +178,6 @@ describe('Vite dev: a file a route reads, deleted and restored', () => {
         browser: true,
         files: {
           ...app.files,
-          'src/router.ts': `${app.files['src/router.ts']}import './hmr-sync'\n`,
-          'src/hmr-sync.ts': hmrSyncModule,
           'src/dep.ts': plainDep('DEP_FIRST'),
           'src/home.tsx': `import { label } from './dep'
 export function Home() {
@@ -194,26 +191,23 @@ export const Route = createFileRoute('/')({ ssr: false, component: Home })
         },
       })
       const browser = await openTestPage(server.url!)
-      const inFlight = trackRequests(browser)
       await browser.waitForText('DEP_FIRST', { selector: '[data-probe=home]' })
-      const settle = () => settlePage(server, browser, inFlight)
-      await settle()
       const loads = browser.loads()
       await server.edit({ 'src/dep.ts': null })
-      await settle()
+      await overlay(browser)
       await server.edit({ 'src/dep.ts': plainDep('DEP_BACK') })
-      await settle()
       if (framework === 'react') {
         await browser.waitForText('DEP_BACK', {
           selector: '[data-probe=home]',
         })
       }
-      await server.edit({ 'src/dep.ts': plainDep('DEP_AFTER') })
-      await browser.waitForText('DEP_AFTER', {
-        selector: '[data-probe=home]',
-        timeout: 10_000,
-      })
-      await settle()
+      for (const label of ['DEP_AFTER', 'DEP_LAST']) {
+        await server.edit({ 'src/dep.ts': plainDep(label) })
+        await browser.waitForText(label, {
+          selector: '[data-probe=home]',
+          timeout: 10_000,
+        })
+      }
       expect(browser.loads() - loads).toBe(0)
     },
   )
@@ -221,46 +215,55 @@ export const Route = createFileRoute('/')({ ssr: false, component: Home })
   // (the update of the return goes to the route module alone here too)
   test('solid, an import the component renders, the route edited while the file is missing: the return shows both, edits after it apply in place', async () => {
     const framework = 'solid'
-    const { server, browser, settle, editRoute } = await open(framework, 'kept')
+    const { server, browser, editRoute, deleted } = await open(
+      framework,
+      'kept',
+    )
+    /** The page's next import of the route module (which fails while the file is missing). */
+    const routeImport = () =>
+      browser.page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === '/src/routes/index.tsx',
+      )
+    let imported = routeImport()
     await server.edit({ 'src/dep.ts': null })
-    await settle()
+    await imported
+    await deleted()
+    imported = routeImport()
     await server.edit({
       'src/routes/index.tsx': route(framework, 'kept', 2),
     })
-    await settle()
+    await imported
     const loads = browser.loads()
     await server.edit({ 'src/dep.ts': dep(framework, 'DEP_BACK') })
-    await settle()
     await browser.waitForText('DEP_BACK step-2', {
       selector: '[data-probe=home]',
     })
-    expect(browser.loads() - loads).toBe(restoreReloads[framework])
-    await settle()
+    await expect
+      .poll(() => browser.loads() - loads)
+      .toBe(restoreReloads[framework])
     expect(await editRoute(3)).toBe(0)
     expect(await browser.text('[data-probe=home]')).toBe('DEP_BACK step-3')
+    expect(await editRoute(4)).toBe(0)
     expect(await browser.page.locator('vite-error-overlay').count()).toBe(0)
   })
 
   test.each(['react', 'solid'] as const)(
     '%s, an import only a server fn handler reads: a file created meanwhile sends nothing, edits after the return apply in place',
     async (framework) => {
-      const { server, browser, settle, editRoute } = await open(
-        framework,
-        'erased',
-      )
+      const { server, browser, editRoute } = await open(framework, 'erased')
       const loads = browser.loads()
       await server.edit({ 'src/dep.ts': null })
-      await settle()
       expect(
         (await server.edit({ 'src/other.ts': 'export const x = 1\n' })).filter(
           (m) => m.type !== 'custom',
         ),
       ).toEqual([])
       await server.edit({ 'src/dep.ts': dep(framework, 'DEP_BACK') })
-      await settle()
-      expect(browser.loads() - loads).toBe(0)
       expect(await editRoute(2)).toBe(0)
       expect(await editRoute(3)).toBe(0)
+      expect(await editRoute(4)).toBe(0)
+      expect(browser.loads() - loads).toBe(0)
       expect(await browser.page.locator('vite-error-overlay').count()).toBe(0)
     },
   )

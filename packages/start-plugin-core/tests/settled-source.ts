@@ -12,7 +12,9 @@
 export const settledSource = `const settleRound = () => new Promise((resolve) => {
   const observer = new IntersectionObserver(() => {
     observer.disconnect()
-    requestIdleCallback(resolve)
+    // (as the runtime's idle() gate waits: a busy browser may give the page
+    // no idle period at all)
+    requestIdleCallback(resolve, { timeout: 2000 })
   })
   observer.observe(root)
 })
