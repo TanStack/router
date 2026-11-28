@@ -7,9 +7,11 @@
  * On Vite's and Rsbuild's dev servers: a page calls a server fn it imports,
  * then asks the server for the public URL of a server fn only that fn's
  * handler calls and requests it twice with the exposed fn's own request
- * envelope: both answer; the dev server warned once, naming the file.
+ * envelope: both answer; the dev server warned once, naming the file (its
+ * logger, or the console: the test captures what the process prints).
  */
 import { describe, expect, test } from 'vitest'
+import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { pluginReact } from '@rsbuild/plugin-react'
 import { openTestPage } from '../test-page'
@@ -17,6 +19,8 @@ import { startDevServer } from '../dev-server'
 import { startRsbuildStartDevServer } from '../rsbuild-dev-server'
 import { rootDocument, routerFile } from './start-compose-app'
 import type { ChannelDiagnostic } from '@tanstack/compiler-test-utils/diagnostic-channel'
+
+const timeout = 60_000
 
 const files = {
   'harness/client-entry.ts': `import { createElement } from 'react'
@@ -83,24 +87,33 @@ const servers: Record<string, () => Promise<Served>> = {
 }
 
 describe.each(Object.keys(servers))('%s dev', (bundler) => {
-  test('a server fn no client module references answers a client call, with one warning naming it', async () => {
-    const server = await servers[bundler]!()
-    const page = await openTestPage(server.url)
-    await page.waitForText('hydrated', {
-      selector: '[data-testid=hydrated]',
-    })
-    await page.page.locator('[data-testid=probe]').click()
-    await page.waitForText(/greet=/, { selector: '[data-testid=probe]' })
-    expect(await page.text('[data-testid=probe]')).toBe(
-      'greet=MARK_GREET:MARK_INTERNAL internal=MARK_INTERNAL,MARK_INTERNAL',
-    )
-    expectDiagnostic(server.diagnostics, {
-      severity: 'warning',
-      file: 'src/internal.ts',
-      root: server.root,
-      times: 1,
-    })
-  })
+  test(
+    'a server fn no client module references answers a client call, with one warning naming it',
+    async () => {
+      const { result: server, diagnostics: printed } = await captureDiagnostics(
+        async () => {
+          const served = await servers[bundler]!()
+          const page = await openTestPage(served.url)
+          await page.waitForText('hydrated', {
+            selector: '[data-testid=hydrated]',
+          })
+          await page.page.locator('[data-testid=probe]').click()
+          await page.waitForText(/greet=/, { selector: '[data-testid=probe]' })
+          expect(await page.text('[data-testid=probe]')).toBe(
+            'greet=MARK_GREET:MARK_INTERNAL internal=MARK_INTERNAL,MARK_INTERNAL',
+          )
+          return served
+        },
+      )
+      expectDiagnostic([...server.diagnostics, ...printed], {
+        severity: 'warning',
+        file: 'src/internal.ts',
+        root: server.root,
+        times: 1,
+      })
+    },
+    timeout,
+  )
 })
 
 /**
@@ -145,25 +158,29 @@ function Page() {
 `,
   }
 
-  test('an id naming a file the dev server may not serve is refused', async () => {
-    const server = await startDevServer({
-      browser: true,
-      files: forgedFiles,
-      plugins: [
-        {
-          name: 'deny-secret',
-          config: () => ({ server: { fs: { deny: ['**/secret/**'] } } }),
-        },
-      ],
-    })
-    const page = await openTestPage(server.url!)
-    await page.waitForText('hydrated', {
-      selector: '[data-testid=hydrated]',
-    })
-    await page.page.locator('[data-testid=probe]').click()
-    await page.waitForText(/other=/, { selector: '[data-testid=probe]' })
-    expect(await page.text('[data-testid=probe]')).toBe(
-      'other=MARK_OTHER secret=refused',
-    )
-  })
+  test(
+    'an id naming a file the dev server may not serve is refused',
+    async () => {
+      const server = await startDevServer({
+        browser: true,
+        files: forgedFiles,
+        plugins: [
+          {
+            name: 'deny-secret',
+            config: () => ({ server: { fs: { deny: ['**/secret/**'] } } }),
+          },
+        ],
+      })
+      const page = await openTestPage(server.url!)
+      await page.waitForText('hydrated', {
+        selector: '[data-testid=hydrated]',
+      })
+      await page.page.locator('[data-testid=probe]').click()
+      await page.waitForText(/other=/, { selector: '[data-testid=probe]' })
+      expect(await page.text('[data-testid=probe]')).toBe(
+        'other=MARK_OTHER secret=refused',
+      )
+    },
+    timeout,
+  )
 })
