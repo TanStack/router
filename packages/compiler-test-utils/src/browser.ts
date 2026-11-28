@@ -25,7 +25,6 @@ import type {
   Browser,
   BrowserContext,
   ConsoleMessage,
-  Frame,
   Page,
   WebSocket,
 } from '@playwright/test'
@@ -205,16 +204,7 @@ async function leaveRunDocument(page: Page): Promise<boolean> {
   try {
     await page.goto('about:blank', { timeout: 5000 })
     return true
-  } catch (error) {
-    // (a reload the page started, e.g. one that ended the run: it leaves
-    // once that document loaded; closing it mid-navigation can hang)
-    if (/interrupted by another navigation/.test(String(error))) {
-      try {
-        await page.waitForLoadState('load', { timeout: 5000 })
-        await page.goto('about:blank', { timeout: 5000 })
-        return true
-      } catch {}
-    }
+  } catch {
     await page.close().catch(() => {})
     return false
   }
@@ -306,53 +296,33 @@ export async function runOnPage<T = unknown>(
   let connected!: () => void
   const connecting = new Promise<void>((resolve) => (connected = resolve))
   let keptReload: Promise<unknown> | undefined
-  /** What the run listens to, removed when it ends (a late frame arms nothing). */
-  const listening: Array<() => void> = []
   const onWebSocket = (socket: WebSocket) => {
     // (Vite's HMR socket: its URL carries the server's token)
     if (!new URL(socket.url()).searchParams.has('token')) {
       return
     }
     viteSocket = true
-    const onFrame = ({ payload }: { payload: string | Buffer }) => {
-      const { type, path } = (() => {
+    socket.on('framereceived', ({ payload }) => {
+      const { type } = (() => {
         try {
-          return JSON.parse(String(payload)) as { type?: string; path?: string }
+          return JSON.parse(String(payload)) as { type?: string }
         } catch {
           return {}
         }
       })()
-      // (Vite's client reloads for every path but another HTML page's)
-      const pathname = new URL(page.url()).pathname
-      const reloads =
-        path === undefined ||
-        !path.endsWith('.html') ||
-        path === pathname ||
-        path === '/index.html' ||
-        (pathname.endsWith('/') && `${pathname}index.html` === path)
       if (type === 'connected') {
         connected()
-      } else if (
-        type === 'full-reload' &&
-        reloads &&
-        keptReload === undefined
-      ) {
+      } else if (type === 'full-reload' && keptReload === undefined) {
         // (the reloaded document, once it loaded)
-        keptReload = new Promise<void>((resolve) => {
-          const onNavigated = (frame: Frame) => {
-            if (frame === page.mainFrame()) {
-              page.off('framenavigated', onNavigated)
-              resolve()
-            }
-          }
-          page.on('framenavigated', onNavigated)
-          listening.push(() => page.off('framenavigated', onNavigated))
-        }).then(() => page.waitForLoadState('load'))
+        keptReload = page
+          .waitForEvent('framenavigated', {
+            predicate: (frame) => frame === page.mainFrame(),
+            timeout: 0,
+          })
+          .then(() => page.waitForLoadState('load'))
         keptReload.catch(() => {})
       }
-    }
-    socket.on('framereceived', onFrame)
-    listening.push(() => socket.off('framereceived', onFrame))
+    })
   }
   page.on('pageerror', onError)
   page.on('console', onConsole)
@@ -429,9 +399,6 @@ export async function runOnPage<T = unknown>(
     page.off('pageerror', onError)
     page.off('console', onConsole)
     page.off('websocket', onWebSocket)
-    for (const stop of listening) {
-      stop()
-    }
   }
 }
 
@@ -562,8 +529,7 @@ export async function openPage(
         .locator(selector)
         .first()
         .filter({ hasText })
-        // (Playwright's 0 is no bound)
-        .waitFor({ state: 'attached', timeout: Math.max(1, timeout) })
+        .waitFor({ state: 'attached', timeout })
         .catch(async (error: Error) => {
           error.message = [
             error.message,
