@@ -190,7 +190,7 @@ export const Route = createFileRoute('/')({
   })`,
       ],
     ].map(([name, imports, component]) => ({
-      title: `written inline as ${name}: an edit shows in place`,
+      name: name!,
       file: 'routes/index.tsx',
       autoCodeSplitting: false,
       route: (version: string) =>
@@ -203,8 +203,7 @@ export const Route = createFileRoute('/')({
       shows: (version: string) => `inline ${version}`,
     })),
     {
-      title:
-        'written inline as React.memo(forwardRef(...)) on a root route: an edit shows in place',
+      name: 'React.memo(forwardRef(...)) on a root route',
       file: 'routes/__root.tsx',
       autoCodeSplitting: true,
       route: (version: string) => `import React, { forwardRef } from 'react'
@@ -217,50 +216,8 @@ export const Route = createRootRoute({
 `,
       shows: (version: string) => `root ${version}`,
     },
-    ...[false, true].flatMap((autoCodeSplitting) => [
-      {
-        // whether the component keeps its state is free (SPEC J3.2)
-        title:
-          'an edit that adds component options before an inline component shows in place',
-        file: 'routes/index.tsx',
-        autoCodeSplitting,
-        route: (version: string) =>
-          `import { createFileRoute } from '@tanstack/react-router'
-export const Route = createFileRoute('/')({${
-            version === 'v1'
-              ? ''
-              : `
-  pendingComponent: () => <p>pending</p>,
-  errorComponent: () => <p>error</p>,`
-          }
-  component: () => <p>page ${version}</p>,
-})
-`,
-        shows: (version: string) => `page ${version}`,
-      },
-      {
-        // a component kept with mismatched hooks would throw
-        title:
-          'an edit that changes the hooks of a custom hook a component calls shows in place',
-        file: 'routes/index.tsx',
-        autoCodeSplitting,
-        route: hookRoute((version) =>
-          version === 'v1'
-            ? `function useCounter() {
-  const [count] = useState(0)
-  return format(count) + ' v1'
-}`
-            : `function useCounter() {
-  const [count] = useState(0)
-  const doubled = useMemo(() => count * 2, [count])
-  return format(doubled) + ' ${version}'
-}`,
-        ),
-        shows: (version: string) => `page n0 ${version} n1`,
-      },
-    ]),
   ])(
-    '$title (autoCodeSplitting: $autoCodeSplitting)',
+    'written inline as $name: an edit shows in place (autoCodeSplitting: $autoCodeSplitting)',
     async (
       { file, autoCodeSplitting, route, shows },
       { expect, openRouteHmrPage },
@@ -421,6 +378,33 @@ export const Route = createFileRoute('/')({ component: () => <p>index</p> })
     },
   )
 
+  // whether the component keeps its state is free (SPEC J3.2)
+  test.for([false, true])(
+    'an edit that adds component options before an inline component shows in place (autoCodeSplitting: %s)',
+    async (autoCodeSplitting: boolean, { expect, openRouteHmrPage }) => {
+      const route = (version: string) =>
+        `import { createFileRoute } from '@tanstack/react-router'
+export const Route = createFileRoute('/')({${
+          version === 'v1'
+            ? ''
+            : `
+  pendingComponent: () => <p>pending</p>,
+  errorComponent: () => <p>error</p>,`
+        }
+  component: () => <p>page ${version}</p>,
+})
+`
+      const app = await openRouteHmrPage({
+        pluginOptions: { autoCodeSplitting },
+        files: { 'routes/index.tsx': route('v1') },
+        ready: 'page v1',
+      })
+      expect(
+        await app.edit({ 'routes/index.tsx': route('v2') }, 'page v2'),
+      ).toEqual(inPlace)
+    },
+  )
+
   test.for([false, true])(
     'an edit of the body of a custom hook a component calls shows in place and keeps its state (autoCodeSplitting: %s)',
     async (autoCodeSplitting: boolean, { expect, openRouteHmrPage }) => {
@@ -438,6 +422,33 @@ export const Route = createFileRoute('/')({ component: () => <p>index</p> })
           autoCodeSplitting,
         },
       )
+    },
+  )
+
+  // a component kept with mismatched hooks would throw
+  test.for([false, true])(
+    'an edit that changes the hooks of a custom hook a component calls shows in place (autoCodeSplitting: %s)',
+    async (autoCodeSplitting: boolean, { expect, openRouteHmrPage }) => {
+      const route = hookRoute((version) =>
+        version === 'v1'
+          ? `function useCounter() {
+  const [count] = useState(0)
+  return format(count) + ' v1'
+}`
+          : `function useCounter() {
+  const [count] = useState(0)
+  const doubled = useMemo(() => count * 2, [count])
+  return format(doubled) + ' ${version}'
+}`,
+      )
+      const app = await openRouteHmrPage({
+        pluginOptions: { autoCodeSplitting },
+        files: { 'routes/index.tsx': route('v1') },
+        ready: 'page n0 v1 n1',
+      })
+      expect(
+        await app.edit({ 'routes/index.tsx': route('v2') }, 'page n0 v2 n1'),
+      ).toEqual(inPlace)
     },
   )
 })

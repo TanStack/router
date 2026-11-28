@@ -63,31 +63,31 @@ return await load({})`,
 describe.each(['vite', 'rspack'] as const)('a %s build', (bundler) => {
   describe.each(groupings)('grouped by %s', (_, { plugin, inFile }) => {
     test.each([
-      {
-        name: 'shows the count a split loader updates in the split component',
-        options: `  loader: () => 'data ' + count++,
+      [
+        'shows the count a split loader updates in the split component',
+        `  loader: () => 'data ' + count++,
   component: () => <p>MARK_PAGE c{count}</p>,`,
-        order: 'loader-first',
-        data: 'data 0',
-      },
-      {
-        name: 'returns from a split loader the count the split component updates',
-        options: `  loader: () => 'data ' + count,
+        'loader-first',
+        'data 0',
+      ],
+      [
+        'returns from a split loader the count the split component updates',
+        `  loader: () => 'data ' + count,
   component: () => {
     count++
     return <p>MARK_PAGE c{count}</p>
   },`,
-        order: 'component-first',
-        data: 'data 1',
-      },
-      {
-        name: "shows the count an object loader's split handler updates in the split component",
-        options: `  loader: { handler: () => 'data ' + count++, staleReloadMode: 'blocking' },
+        'component-first',
+        'data 1',
+      ],
+      [
+        "shows the count an object loader's split handler updates in the split component",
+        `  loader: { handler: () => 'data ' + count++, staleReloadMode: 'blocking' },
   component: () => <p>MARK_PAGE c{count}</p>,`,
-        order: 'loader-first',
-        data: 'data 0',
-      },
-    ] as const)('$name', async ({ options, order, data }) => {
+        'loader-first',
+        'data 0',
+      ],
+    ] as const)('%s', async (_, options, order, data) => {
       expect(await run(bundler, route(options, inFile), plugin, order)).toEqual(
         { data, text: 'MARK_PAGE c1' },
       )

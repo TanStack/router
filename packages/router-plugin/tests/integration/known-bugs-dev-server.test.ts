@@ -169,23 +169,26 @@ ${cardB ? 'let renders = 0\nfunction CardB() { renders++; return <i>{"B" + rende
       after: cards(true),
       expected: ['<p><b>A</b><i>B1</i></p>', '<p><b>A</b><i>B2</i></p>'],
     },
-    {
-      name: 'removing a helper of an exported component a split component renders',
-      before: `${routeHead()}const prefix = 'a'
-const suffix = 'b'
-export function Card() { return <b>{prefix}{suffix}</b> }
-export const Route = createFileRoute('/page')({ component: () => <Card /> })
-`,
-      after: `${routeHead()}const prefix = 'a'
-export function Card() { return <b>{prefix}</b> }
-export const Route = createFileRoute('/page')({ component: () => <Card /> })
-`,
-      expected: ['<b>a</b>'],
-    },
   ])(
     'a page loading the modules of the route file before the route module renders the edited route after $name',
     async ({ before, after, expected }) => {
       expect(await editOutOfOrder(before, after)).toEqual(expected)
     },
   )
+
+  test('a page loading the modules of the route file before the route module renders the edited route after removing a helper of an exported component a split component renders', async () => {
+    expect(
+      await editOutOfOrder(
+        `${routeHead()}const prefix = 'a'
+const suffix = 'b'
+export function Card() { return <b>{prefix}{suffix}</b> }
+export const Route = createFileRoute('/page')({ component: () => <Card /> })
+`,
+        `${routeHead()}const prefix = 'a'
+export function Card() { return <b>{prefix}</b> }
+export const Route = createFileRoute('/page')({ component: () => <Card /> })
+`,
+      ),
+    ).toEqual(['<b>a</b>'])
+  })
 })
