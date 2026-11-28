@@ -9,6 +9,7 @@
  */
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
+import { setTimeout as sleep } from 'node:timers/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
@@ -135,16 +136,10 @@ export default async function () {
       await writeFile(file('fail'), '')
     }
     await writeFile(file('release'), '')
-    // (watched for 2 s: the old run's write, publication or report, when there
-    // is one, comes within milliseconds)
-    const oldRunShows = async () =>
-      (await tree()).includes('/slow/old') ||
-      published.length > publishedBefore ||
-      reported.mock.calls.length > reportedBefore
-    const watchedUntil = Date.now() + 2_000
-    while (Date.now() < watchedUntil && !(await oldRunShows())) {
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    }
+    // The absence check: nothing tells when the old run ended, so it is
+    // given 2 s (its write, publication or report, when there is one, comes
+    // within milliseconds)
+    await sleep(2_000)
     expect(await tree()).toContain('/fresh')
     expect(await tree()).not.toContain('/slow/old')
     expect(published.slice(publishedBefore)).toEqual([])
