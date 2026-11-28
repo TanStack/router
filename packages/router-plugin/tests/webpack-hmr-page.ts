@@ -277,9 +277,12 @@ export const Route = createRootRoute({})
 
   /** The page's requests in flight (hot-update fetches, a reload). */
   const requests = trackRequests(opened)
+  /** What `#app` shows now, without waiting for it (an edit may remove it). */
   const text = async () => {
     try {
-      return await opened.text('#app')
+      return await opened.page.evaluate(
+        () => document.querySelector('#app')?.textContent ?? '',
+      )
     } catch {
       // The page is reloading
       return ''
