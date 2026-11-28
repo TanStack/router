@@ -1,6 +1,5 @@
 /**
- * Assumption test (no tripwire: R136 superseded, "Assumption tests",
- * 2026-11-13). The assumption: a bundler's chunk lists after linking tell
+ * Assumption test. The assumption: a bundler's chunk lists after linking tell
  * whether a module is in the output (Rolldown's `chunk.modules` with
  * rendered code, Rspack's chunk graph with the inner modules of a
  * `ConcatenatedModule`), which neither bundler documents as a contract. The

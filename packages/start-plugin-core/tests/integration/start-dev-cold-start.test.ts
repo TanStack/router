@@ -165,10 +165,10 @@ export const Route = createFileRoute('/')({ component: Page })
 }
 
 describe('Vite dev: the first page load on a cold dependency cache', () => {
-  // Source: Vue Start cold starts stalled (the page never hydrated) or
-  // reloaded once on every cold start; React is the control. Every
-  // framework's router entry imports the dev-only route HMR runtime
-  // (`@tanstack/router-core/hmr`), which the page discovers as it loads.
+  // Vue Start cold starts stalled (the page never hydrated) or reloaded once
+  // on every cold start; React is the control. Every framework's router entry
+  // imports the dev-only route HMR runtime (`@tanstack/router-core/hmr`),
+  // which the page discovers as it loads.
   test.each(['react', 'solid', 'vue'] as const)(
     '%s: the page hydrates in the document it first loaded',
     async (framework) => {

@@ -7,8 +7,7 @@
  * compilation serves the file as its remaining importers ask (watch builds,
  * Rsbuild dev). A build registers `allowImport`'s answer at the importer's
  * compile, as dev does, and a dev compile reads the demand again after
- * waiting for `allowImport`. Design 4 final review (REVIEW-design4-final.md)
- * findings 2-5.
+ * waiting for `allowImport`.
  *
  * Vite dev keeps the file real for an orphaned exempt importer or a removed
  * allowed import until a restart: a documented limit (the guide's

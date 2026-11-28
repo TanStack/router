@@ -4,8 +4,6 @@
  * `?raw`). The asset's failure is import protection's error, located at the
  * denied file, as a module's is (its record holds the located errors: the
  * asset and the module outcomes map to one record), not a loader's crash.
- * Source: Fable's and Astra's reviews of settlement step 4 (Fable finding
- * 1, `probe-asset-dev-error.test.ts`; Astra finding 4).
  */
 import { expect, test } from 'vitest'
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'

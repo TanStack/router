@@ -90,7 +90,6 @@ describe('Vite dev, behavior "error"', () => {
   // without any error; in mock mode the same module is mocked and logged
   // (dev.test.ts "a server fn factory module that also calls a denied import at
   // the top level is logged").
-  // Source: mutation testing.
   test('a server fn factory module calling a denied import at the top level fails to load', async () => {
     expect(await loadOutcome(topLevelCallApp('src/factory.ts'))).toEqual([
       'client src/factory.ts',
@@ -100,7 +99,6 @@ describe('Vite dev, behavior "error"', () => {
   // On main, in dev with behavior "error", any module a server fn factory
   // module imports gets the real denied module when it calls it at the top
   // level, without any error (the control above fails to load).
-  // Source: mutation testing.
   test('a module a server fn factory module imports, calling a denied import at the top level, fails to load', async () => {
     const app = topLevelCallApp('src/other.ts')
     app['src/factory.ts'] += `export { request } from './other'\n`
@@ -204,9 +202,6 @@ describe('Rsbuild dev', () => {
   // violation, above).
   // Impact: behavior "error" does not fail for denied specifiers of such
   // modules, and their real code runs on the client.
-  // Source: mutation testing; the JS/TS
-  // extensions are covered by rsbuild/import-protection.test.ts "is reported
-  // when it is a .$extension file".
   test.fails(
     'a module of a custom type importing a denied specifier is reported, and its real code does not run',
     async () => {
@@ -313,7 +308,7 @@ export const page = () => secret()
   // `processAssets` hook, rsbuild/import-protection.ts `reportViolation`)
   // fails the compile: Rspack gives up on it (`compiler.hooks.failed`, no
   // `done`) and Rsbuild logs the error, like a build fails with it.
-  // Source: mutation testing. This was a pin ("never reported") while the
+  // This was a pin ("never reported") while the
   // dev harness only waited for `done`; the harness now fails the compile
   // wait with the error Rspack reports.
   test('an onViolation that throws ends the compile with its error', async () => {
@@ -349,7 +344,6 @@ export const page = () => secret()
  * expects a real value, and the app must load or build. Every twin is a
  * directory of one app per channel (`hostOf`), each row run in a page of
  * its own.
- * Source: review (missing coverage, computed keys).
  */
 describe('app-level twins of the mock pins', () => {
   /** A dependency `name` exporting `query` and `epsilon`, denied by `client.specifiers`. */

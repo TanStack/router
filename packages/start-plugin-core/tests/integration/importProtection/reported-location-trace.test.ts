@@ -202,7 +202,7 @@ export const page = () => c() + s()
     // On main, the trace of a Vite build leaves out how the client reaches the
     // importer when the chain goes through a module outside `src` (a shared
     // directory of a monorepo, a dependency).
-    // Source: mutation testing. (Was a Vite pin: the Yuku host's trace follows
+    // (Was a Vite pin: the Yuku host's trace follows
     // the bundler graph.)
     const outsideSrcTest = test
     outsideSrcTest(
@@ -228,8 +228,6 @@ export const page = () => leak()
     // chunk (and the route module into the entry's): a mock-mode build
     // reports after that, and the chain still goes from the entry through
     // the route tree and the route to the component's import.
-    // Source: the react-start/import-protection e2e app (Rsbuild mock build:
-    // the traces of split components stopped at the route file).
     test('the trace of a mock-mode build reaches a split route component from the entry', async () => {
       // each violation as `onViolation` reads it when it is called (while
       // the build runs, as the printed report does)
@@ -283,8 +281,6 @@ export const getRouter = () => ({ routeTree })
 // An app that sets Vite's full-bundle dev (`experimental.bundledDev`) keeps
 // it set for `vite build` (as the e2e apps do with E2E_VITE_BUNDLED_DEV):
 // the build's trace does not change.
-// Source: mutation testing (route modules taken as entries in the build, as
-// full-bundle dev does).
 test('vite build with experimental.bundledDev: the trace of a violation under a module of src/routes leads from the entry through it', async () => {
   const { trace } = await buildReport(
     'vite',

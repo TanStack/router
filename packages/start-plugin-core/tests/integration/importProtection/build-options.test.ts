@@ -2,8 +2,6 @@
  * Start's `importProtection` options, by their effect on a real Start build
  * (Vite and Rsbuild), as guide/import-protection.md documents them. Without
  * options, a build fails on a violation (build.test.ts).
- * Source: review (options that were parsed but never exercised for
- * effect).
  */
 import { findDiagnostics } from '@tanstack/compiler-test-utils/diagnostics'
 import { describe, expect, test } from 'vitest'
@@ -112,8 +110,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
     // file to every importer the user does not exempt: the build fails at
     // the outside importer's import (a `.server` file name still gives it the
     // mock with a warning, R89: unchecked-importers.test.ts).
-    // Source: review of 2026-11-09, round 2 (the warning said "Denied by
-    // marker pattern: undefined"); node_modules policy, decision 7 (S5).
     test('srcDirectory: an importer outside it of a server-only-marked module fails the build at its import', async () => {
       const error = await rejection(
         buildStart({
@@ -236,8 +232,6 @@ export const read = () => getRequest()
       ).toEqual(['server src/server.ts'])
     })
 
-    // Source: mutation testing (Rsbuild host, the pattern of a specifier
-    // violation).
     test('a RegExp pattern is reported as the rule that matched', async () => {
       const error = await rejection(
         buildStart({
@@ -327,10 +321,9 @@ export const secret = () => 'MARK_SECRET'
     // whatever `excludeFiles` says (it skips file-name rules only).
     // On main, Vite fails this build and Rsbuild ships the marked module;
     // before the node_modules policy, the PR followed the docs of the time
-    // ("resolved files inside node_modules are excluded from ... marker
+    // ("resolved files inside node_modules are excluded from... marker
     // checks") and shipped it on both hosts.
-    // Source: review (replaces a row of rsbuild/import-protection.test.ts);
-    // node_modules policy, decision 1 (A) and D-b (SPEC J6.10).
+    // SPEC J6.10.
     test.each<[string, Record<string, unknown>]>([
       ['by default', {}],
       ['with excludeFiles: []', { client: { excludeFiles: [] } }],
@@ -392,8 +385,6 @@ export const secret = () => 'MARK_SECRET'
         others: ['src/marked.ts:2'],
         type: 'marker',
       },
-      // Source: mutation testing (Rsbuild host, the type of a specifier
-      // violation).
       {
         name: 'a denied specifier',
         files: {
@@ -439,8 +430,6 @@ export const read = () => getRequest()
     // Returning `false` allowed the import once (`allowImport` does that
     // now): it still denies, and the build warns that it no longer does
     // anything, naming what to use instead.
-    // Source: diagnostics spike (2026-11-24), agreed change A7 (IP-16, no
-    // test).
     test('a callback that returns false: the import is denied, and the build warns once that false no longer allows it', async () => {
       const error = await rejection(
         buildStart({

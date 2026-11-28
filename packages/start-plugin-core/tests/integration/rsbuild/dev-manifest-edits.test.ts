@@ -6,9 +6,6 @@
  * renders link what a dev server started on the edited app links; so do the
  * pages of a server restarted from Rspack's persistent cache after an edit
  * made while it was down.
- * Source: perf pass of #8817, item 3 (main too since #8889: the manifest is
- * written into a virtual module under `node_modules/.virtual/`, which
- * Rspack's watcher ignores, and no later server compilation built it again).
  */
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'

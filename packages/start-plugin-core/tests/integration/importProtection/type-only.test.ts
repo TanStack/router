@@ -45,7 +45,7 @@ export const exportType = 1
   'src/forms/export-type-star.ts': `export type * from '../types.server'
 export const exportTypeStar = 1
 `,
-  // (C1-16, whole-PR review: a re-export whose specifiers are all type-only)
+  // (a re-export whose specifiers are all type-only)
   'src/forms/export-inline-type.ts': `export { type Secret } from '../types.server'
 export const exportInlineType = 1
 `,
@@ -225,8 +225,7 @@ describe.each(startBundlers)(
     // Rsbuild's SWC under `verbatimModuleSyntax` keeps `export { type X }
     // from` as a bare `export {} from`: the denied file is a real import
     // there, which protection mocks; Vite's Oxc erases the statement. Either
-    // way nothing of the file ships. (The effect-model lane's question to
-    // the declarations lane.)
+    // way nothing of the file ships.
     test('an all-type re-export of the denied file ships nothing of it', async () => {
       const build = await buildStart({
         bundler,
@@ -263,9 +262,7 @@ export const reexported = 1
  * is TypeScript's, as `export type { X } from`: no edge, so a dev server
  * (the default `mock` mode, which warns about a violation; a build reports
  * after tree-shaking) reports nothing on any channel, and the client never
- * loads the denied file. (Whole-PR review of the declarations lane: the
- * import-protection edge of this form, handed over by the effect-model
- * lane.)
+ * loads the denied file.
  */
 const allTypeReexport = {
   'src/types.server.ts': `;(globalThis as any).typesLoaded = 'MARK_TYPES_LOADED'

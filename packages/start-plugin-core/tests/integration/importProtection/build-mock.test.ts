@@ -27,33 +27,8 @@ import {
   reportedViolations,
   starReexportApps,
 } from '../../importProtection/start-apps'
-import { importersIn } from './hosts'
+import { clientOnlyMarked, deniedModules, importersIn } from './hosts'
 import type { Diagnostic } from '@tanstack/compiler-test-utils/diagnostics'
-
-/** A server-only module (denied to the client by `importedAs`). */
-const deniedModules = {
-  'a denied file': {
-    importedAs: './secret.server',
-    files: {
-      'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
-    },
-  },
-  'a server-only-marked module': {
-    importedAs: './marked',
-    files: {
-      'src/marked.ts': `import '@tanstack/react-start/server-only'
-export const secret = () => 'MARK_SECRET'
-`,
-    },
-  },
-}
-
-/** A client-only module (denied to the server by its marker). */
-const clientOnlyMarked = {
-  'src/marked.ts': `import '@tanstack/react-start/client-only'
-export const secret = () => 'MARK_SECRET'
-`,
-}
 
 /**
  * `files` with each module recording that it ran (`globalThis.secretLoaded`),
@@ -241,9 +216,8 @@ export const secret = () => 'MARK_SECRET'
   // On main, in a production build with `behavior: { build: 'mock' }`, code
   // that runs on a mocked import does so without any console diagnostic; the
   // warning at build time is the only trace of it.
-  // Source: review (the rows above demanded silence with the default); the
-  // server rows: SPEC J6.3 (mock mode always logs: client and server, dev and
-  // build).
+  // The server rows: SPEC J6.3 (mock mode always logs: client and server, dev
+  // and build).
   test.each(
     (
       [
@@ -268,7 +242,6 @@ export const secret = () => 'MARK_SECRET'
   // A production client mock reports only the denied import: nothing in the
   // client bundle names the importer's source path (the dev report does:
   // `mock-access.test.ts`).
-  // Source: review (production-code audit, 11-18).
   test('a production client mock carries no source path of its importer', async () => {
     const built = await buildStart({
       bundler,
@@ -303,8 +276,6 @@ return logged`)
   // production client mock names it relative to the root, never by the
   // build machine's absolute path (user name, CI workspace), and names
   // nothing with `mockAccess: 'off'` (its runtime reports nothing).
-  // Source: fact-check of the Astra review round 3 of #8817, import
-  // protection U3.
   test.each(['warn', 'off'] as const)(
     'a production client mock of a file outside the root, mockAccess %s: no absolute path in the client',
     async (mockAccess) => {
@@ -362,7 +333,7 @@ return logged`)
   // On main, a mock-mode Vite build ships the marked module's real code in the
   // bundle of the environment it is denied to, and runs it (only a warning is
   // logged).
-  // Source: review; client-only row: mutation testing. (Was a Vite pin; the
+  // (Was a Vite pin; the
   // Yuku host substitutes every importer's edge.)
   const markerMockTest = test
   markerMockTest.each(Object.keys(markedModules))(
@@ -475,13 +446,12 @@ return describeValue(entry.v, 'MARK_SECRET')`)
   // On main, a mock-mode Rsbuild build ships a client in which a name
   // re-exported with `export *` from a denied package is `undefined`: using it
   // throws instead of reaching a mock.
-  // Source: SPEC J6.8, the build row of the dev pin in start-dev-edits.test.ts.
+  // SPEC J6.8 (the dev row is in start-dev-edits.test.ts).
   test('a name re-exported with `export *` from a denied specifier is a safe mock, or the build fails', () =>
     expectStarReexportMockedOrBuildFails(starApp('a denied specifier')))
 
   // The route module and its split component are two modules of the bundle
   // that import the denied file for the same import of the source.
-  // Source: mutation testing.
   test('a denied import of a route used by its loader and its split component is warned once', async () => {
     const route = `import { createFileRoute } from '@tanstack/react-router'
 import { secret } from '../secret.server'

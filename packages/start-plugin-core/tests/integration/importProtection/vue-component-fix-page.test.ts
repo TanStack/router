@@ -14,7 +14,6 @@
  * Production builds on Vite and Rsbuild with import protection on, served
  * as each bundler's preview serves them, in a browser; both cases are
  * routes of one app, built failing once and fixed once.
- * Source: Astra review of #8817, import protection B2 and B4.
  */
 import vue from '@vitejs/plugin-vue'
 import { pluginVue } from '@rsbuild/plugin-vue'

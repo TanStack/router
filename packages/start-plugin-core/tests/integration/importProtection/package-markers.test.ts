@@ -72,8 +72,6 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
   // On main, Vite fails these builds (its Rsbuild adapter ships the marked
   // module); before the policy, the PR's compiler skipped markers under
   // `node_modules` (`excludeFiles`) and shipped it on both hosts.
-  // Source: node_modules policy, decision 1 (A) and the reviews' `1c`,
-  // `1d`, `ws-both`.
   test.each(barrelCases)(
     'a marked module behind a package barrel (%s layout, %s declaration) fails the build at the barrel',
     async (layout, declaration) => {
@@ -94,7 +92,6 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
 
   // An importer the user exempts is compiled: its imports are read, and the
   // marked module it imports is the real one, with nothing reported.
-  // Source: reviews of the policy, A-H2a and G-H1 (`ignore`, `exclude`).
   test.each<[string, ImportProtectionOptions]>([
     ['ignoreImporters', { ignoreImporters: ['**/audit-lib/index.js'] }],
     ['exclude', { exclude: ['**/audit-lib/index.js'] }],
@@ -118,7 +115,6 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
   // Decision 8's contract: for an importer the compiler does not compile,
   // `allowImport` is asked once about the marked file, with the file as
   // `importer` and as `resolved`; allowing it gives the real module.
-  // Source: node_modules policy, decision 8 (A).
   test('allowImport is asked about the marked file with the file as importer and resolved; allowing it gives the real module', async () => {
     const { lib, options } = app('npm', 'none', 'secret')
     const asked: Array<{ importer: string; resolved?: string }> = []
@@ -143,7 +139,6 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
 
   // `excludeFiles` skips the file-name rules only: a marked app file it
   // matches is still denied (main's Vite behaviour).
-  // Source: node_modules policy, decision 7 (the reviews' `rs_2a`).
   test('a marked app file matched by excludeFiles is denied', async () => {
     const error = await rejection(
       buildStart({
@@ -166,7 +161,6 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
   // A file name is a convention of the app's scope, not a statement: an
   // unmarked `.server.js` imported inside a package or a workspace package
   // builds (as main's Vite build). The marker is the statement.
-  // Source: node_modules policy, decision 10 (A).
   test.each<PackageLayout>(['npm', 'workspace'])(
     'an unmarked .server.js imported inside a package (%s layout) builds',
     async (layout) => {
@@ -199,15 +193,13 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
 // A bare import of a marked module is a statement that its code runs: it is
 // a violation even where the app declares `"sideEffects": false` (the
 // bundler would drop the import, and the marked module with it). A barrel
-// that is itself marked and only re-exports stays as before (D-c).
+// that is itself marked and only re-exports stays as before.
 // On main, Vite fails this build; Rsbuild builds.
-// Source: node_modules policy, D-c (A); Astra's `barefalse`.
 describe.each(startBundlers)(
   '%s build, the app free of side effects',
   (bundler) => {
     // (also a file both marked and named `*.server.*`: the name's rule
-    // must not hide what the marker says of the bare import; Astra's and
-    // Gemini's reviews of the implementation, `head-vite-both`, F4)
+    // must not hide what the marker says of the bare import)
     test.each(['secret', 'secret.server'])(
       'a bare import of a server-only-marked module (%s.ts) fails the build at the import',
       async (name) => {
@@ -233,7 +225,6 @@ describe.each(startBundlers)(
 // A package under the source directory (`src/node_modules`) is in the
 // scope: its imports are checked by the specifier rules on Vite as on
 // Rsbuild (Vite's dependency filter let only Start text through).
-// Source: node_modules policy, step 4.
 describe.each(startBundlers)('%s build, a package in the scope', (bundler) => {
   test('a specifier rule denies the import of a package under src/node_modules', async () => {
     const error = await rejection(
@@ -274,8 +265,6 @@ describe.each(startBundlers)('%s build, a package in the scope', (bundler) => {
 // the real one, with nothing reported.
 // On main, Vite fails on the marker and Rsbuild gives the real module;
 // before the policy, the PR gave the real module on both hosts.
-// Source: reviews of the node_modules policy implementation (Astra 2
-// `head-vite-grant-outer`, Gemini F2).
 describe.each(startBundlers)('%s build, a hoisted package', (bundler) => {
   test.each<[string, ImportProtectionOptions]>([
     ['ignoreImporters', { ignoreImporters: ['**/ui-kit/index.js'] }],
@@ -326,8 +315,6 @@ describe.each(startBundlers)('%s build, a hoisted package', (bundler) => {
 // package by its bare or scoped name (the other package's export map
 // points at the marked file): the report locates the import on its line,
 // with the specifier as written.
-// Source: reviews of the node_modules policy implementation (Astra 6
-// `head-vite-bare-location`, Gemini F5).
 describe.each(startBundlers)(
   '%s build, a package importing a marked package',
   (bundler) => {
@@ -374,9 +361,6 @@ describe.each(startBundlers)(
 // every module the public matcher exempts: a pattern it cannot say as an id
 // filter (a whole-pattern negation) lets every dependency script through,
 // and an empty pattern, which matches no path, is no error.
-// Source: round-2 re-checks of the node_modules policy implementation
-// (Astra 2 `glob-negation`, Gemini 4); round 3 (Astra 1 `prefix-negation`,
-// `prefix-positive`).
 describe.each(startBundlers)('%s build, exemption patterns', (bundler) => {
   const app = (ignoreImporters: Array<string>) =>
     buildStart({
@@ -411,7 +395,7 @@ describe.each(startBundlers)('%s build, exemption patterns', (bundler) => {
     })
 
   // (`./` before the negation, and twice: picomatch reads both as their
-  // root-relative pattern; round-3 re-checks, Astra 1, Fable N4, Gemini 4)
+  // root-relative pattern)
   test.each([
     '!**/apps/web/**',
     './!**/apps/web/**',

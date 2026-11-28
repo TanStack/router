@@ -5,17 +5,13 @@
  * which may hold several packages' modules. What is reported is about the
  * module each finding is in (the bundle's map), never the optimizer's
  * cache:
- * - the package warning (node_modules policy, decision 6) names each
+ * - the package warning names each
  *   package a recognised Start use is in, with that package's remedy, once
  *   per package; a package that only imports the router is not one;
  * - the bundle is installed code: advice for its author is not reported
  *   (A2), and an error names the package the refused code is in.
  * The client page loads the packages through the optimizer, as an app's
  * page does; a rendered page's server compiles the client's bundle too.
- * Source: diagnostics spike (2026-11-24), inventory flag 1, agreed changes
- * A1 and A2 (`pkg-undeclared`, `pkg-unreached` of the harness shapes); the
- * implementation reviews (Fable p1, p1b, p2, p3; Astra 1, 2, 3; Gemini
- * P0-1, P1-1).
  */
 import { describe, expect, test } from 'vitest'
 import { workspacePackageLinks } from '@tanstack/compiler-test-utils/workspace-packages'
@@ -192,11 +188,9 @@ describe('vite dev, a pre-bundled package that uses Start', () => {
 
   // A plugin before Start's transform edits the pre-bundle (a license
   // banner): the uses are offsets of that text, which the optimizer's map
-  // does not describe, so no package is told to change its manifest
-  // (Astra's re-check of the implementation, 1: the warning blamed
-  // `outer-kit`).
+  // does not describe, so no package is told to change its manifest.
   test('a pre-bundle another plugin edited first: no package is named', async () => {
-    // (Astra's shape: the factory from a Start package's re-export, the
+    // (The factory from a Start package's re-export, the
     // call in `fake-sfn`, the kit's code right after it in the bundle)
     const bridge = installPackage('npm', {
       name: 'builder-bridge',
@@ -265,7 +259,7 @@ describe('vite dev, a pre-bundled package that uses Start', () => {
   })
 
   // Wherever the app keeps the optimizer's cache, its bundles are installed
-  // code (Astra: `cacheDir: '.cache/vite'` lost the package warning).
+  // code.
   test('a cacheDir outside node_modules: the package warning names the package', async () => {
     const lib = usesStart('fake-sfn', 'none')
     const page = await devPage(
@@ -294,7 +288,7 @@ const middlewareLib = installPackage('npm', {
 
 describe('vite dev, a pre-bundled package is installed code', () => {
   // A workspace package the app asks Vite to pre-bundle: its source is the
-  // user's, which the optimizer's map names (Astra's re-check, 2).
+  // user's, which the optimizer's map names.
   test('a workspace package in optimizeDeps.include keeps the advice for its author', async () => {
     const lib = installPackage('workspace', {
       name: 'mw-lib',

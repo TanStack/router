@@ -24,20 +24,6 @@
  *   compilation does not hold by itself, and adds it after the
  *   settlement's first run: `d.client.ts` is its mock, cold, from the
  *   persistent cache, after a watch edit and in dev.
- * Source: the RSC phase 1 re-check 6 (/var/tmp/rsc-p1-recheck6/
- * small-child.py, boundaries.py holders, lateholder.py: 0a261a0259 and
- * db260cf3a3 ran the child's `CHILD_BODY` with no report, and served
- * `HOLDER_REAL` cold), design-rsc-phase1-settlement.md amendment 4, C0 to
- * C4, L1 to L4; re-check 7 (/var/tmp/rsc-p1-recheck7/report.md finding 3,
- * `small-child.py`: 86b46c235e traced the violation to the dropped import,
- * `r.ts` → `w.client.ts`); re-check 8 (/var/tmp/rsc-p1-recheck8/report.md,
- * a child that fails before its closure, `clean8.py`: 99cc175358 reported
- * nothing and built when the plugin went on); re-check 9
- * (/var/tmp/rsc-p1-recheck9/report.md, the two P2 findings, `terminal9.py`:
- * 75d806ac5c failed the next run with the child's error, returned before
- * `onViolation` answered, and left its rejection unhandled; the P3
- * finding, `confirm9.py`: 75d806ac5c and db260cf3a3 printed the barrel's
- * violation twice).
  */
 import { describe, expect, test } from 'vitest'
 import { describeValuePrelude } from '../../importProtection/mock-helpers'
@@ -51,34 +37,15 @@ import {
   violationRecorder,
   violationsOf,
 } from '../../importProtection/start-apps'
+import { documentRoot, mocked, routerModule } from './hosts'
 import type { Recorded } from '../../importProtection/start-apps'
 
 /** What a fixture renders for a mock (`describeValue`: by what it does, never by its label, SPEC §5.18). */
 const mock = 'a safe mock'
 
 const app = {
-  'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export function getRouter() {
-  return createRouter({ routeTree })
-}
-`,
-  'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <Outlet />
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`,
+  'src/router.ts': routerModule,
+  'src/routes/__root.tsx': documentRoot,
   'src/entry.ts': `export {}\n`,
   'tsconfig.json': JSON.stringify({ compilerOptions: { jsx: 'react-jsx' } }),
 }
@@ -88,10 +55,6 @@ const settlementErrors = (texts: ReadonlyArray<string>) =>
   texts.filter((text) =>
     /Reached by checked importers|did not settle|could not settle/.test(text),
   )
-
-/** The distinct denied files `recorded` reports. */
-const mocked = (recorded: Recorded) =>
-  [...new Set(violationsOf(recorded).map(({ specifier }) => specifier))].sort()
 
 /** The distinct traces `onViolation` received of the violations `recorded` reports, entry first. */
 const traces = (recorded: Recorded) =>
@@ -123,7 +86,7 @@ function Home() {
   /**
    * An edit of the route: the next compilation runs the child compiler
    * again (an edit of a file only a failed child compilation read starts
-   * no compilation of the dev server, 0a261a0259 and db260cf3a3 too).
+   * no compilation of the dev server).
    */
   const edited = { 'src/routes/index.tsx': route('edited') }
   const childFiles = (dropped: boolean) => ({

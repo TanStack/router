@@ -151,7 +151,7 @@ describe('Vite dev, Start with a document shell: a route edit after a component 
     },
   )
 
-  // Review of the route HMR implementation (11-23): a root route whose
+  // A root route whose
   // component renders the document, with its own error component, catches
   // the throw of a route under it: that boundary replaces the document as
   // the global one does

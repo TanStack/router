@@ -3,30 +3,14 @@
  * removed (H2-dev): the function leaves the registry and the file leaves the
  * server compilation, as on main. A provider the server-function resolver
  * imports is not a caller of its own (rule 2 of the Rsbuild host).
- * Source: hotspot 3 cross-review rows (review-hotspot3-fable-on-gemini.md,
- * H2-dev).
  */
 import { describe, expect, test } from 'vitest'
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { startRsbuildStartDevServer } from '../../rsbuild-dev-server'
 import { rsbuildEntries } from '../route-css-cases'
+import { documentRoot } from '../importProtection/hosts'
 
-const root = `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <Outlet />
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`
+const root = documentRoot
 const fns = `import { createServerFn } from '@tanstack/react-start'
 export const greet = createServerFn().handler(async () => 'MARK_GREET')
 `

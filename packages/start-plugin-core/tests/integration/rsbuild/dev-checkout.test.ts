@@ -111,8 +111,6 @@ describe('Rsbuild dev: a dependent saved while its dependency is invalidated', (
   // `a.ts`'s own event, in the next batch, must still re-plan `page.ts`,
   // which read `a.ts`'s `b`: `b` became a builder, so `page`'s handler leaves
   // the client. With 300 more importers of `l.ts`'s `base`, all stale too.
-  // Source: F3-1 / F7-1 (Fable review 2026-11-10, F3-cache-repro; the shape:
-  // review of design 3 steps 0-1).
   test.for([
     { name: 'one importer of the dependency', importers: 0 },
     { name: '300 importers of the dependency', importers: 300 },
@@ -141,7 +139,6 @@ describe('Rsbuild dev: a dependent saved while its dependency is invalidated', (
   // lands: Rspack reports the truncation alone, and that compilation's
   // invalidation reads `l.ts` again until its text is there. Each gap starts
   // from the first files, restored one at a time.
-  // Source: as above.
   test('still re-plans its importers when the dependency is saved in place', async () => {
     const server = await startRsbuildStartDevServer({
       compileTimeout,

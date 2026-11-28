@@ -166,7 +166,6 @@ describe.each(deniedImports)('a client import of $specifier', (denied) => {
 
   // The dev report says who imported it (a production build's names only
   // the denied import: `build-mock.test.ts`).
-  // Source: review (production-code audit, 11-18).
   test('the report of a call in dev names the importer', async () => {
     const { logged } = await inPage('error', denied.name, `value()`)
     const root = (await serverOf('error')).root

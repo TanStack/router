@@ -6,11 +6,6 @@
  * fn registry, import protection's reports and edges) is the newest answer's.
  * An answer that a newer request, an event or a removal overtook while it
  * waited reports nothing and replaces nothing.
- *
- * Settlement design, step 0 (design-settlement.md §6, rows (b) and (c));
- * step 2 (`session.transform`: `judge`, `defineEdges`, one commit for a
- * current answer) fixed the overlaps the older answer published in
- * (KNOWN-BUGS, fixed: "An overtaken compile still published").
  */
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -114,8 +109,6 @@ describe('Vite dev: an older compile of a module answered after a newer one', ()
   // and the newer text is compiled and served. The older compile answers
   // last: its own caller gets its answer, and nothing reports the import
   // the file no longer has.
-  // Source: whole-PR review C6-02 (b) (V-28, Astra's Vite dev probe
-  // `v28/overlap.mjs`).
   test('C6-02b: an import the newer text removed is not reported', async () => {
     const gate = holdPoint()
     const { importProtection, reports } = protection(null)
@@ -186,7 +179,6 @@ describe('Vite dev: an older compile of a module answered after a newer one', ()
 
   // Overlaps whose older answer is of the text the file has again, judged
   // against `lib.ts` as it was: a text comparison takes it for the newest.
-  // Source: Astra's review of the settlement design, change 2.
   test('the file saved with other text and back (A, B, A): the older A reports nothing', async () => {
     expect(
       await heldJudgement(async (server) => {
@@ -201,7 +193,6 @@ describe('Vite dev: an older compile of a module answered after a newer one', ()
   // Vite keys a request in flight by its URL, and the module of a file
   // created again joins the older request of the same URL: the newest
   // request names the file by Vite's `/@fs/` URL.
-  // Source: Astra's review of settlement step 0, finding 1 (`unlink.mjs`).
   test('the file removed and created again with the same bytes: the older compile reports nothing', async () => {
     expect(
       await heldJudgement(
@@ -230,7 +221,6 @@ describe('Vite dev: what an overtaken answer names loads', () => {
   // again without them before that compile answers. The SSR import that
   // asked for the older text gets its answer: its edge module loads, and
   // the denied import is its mock.
-  // Source: Gemini's review of the settlement design, change 1.
   test("an overtaken answer with a new denied import: its caller's edge module loads as the mock", async () => {
     const gate = holdPoint()
     const { importProtection } = protection(null)
@@ -271,7 +261,6 @@ export const read = () => [valueOf(secret), slow]
   // asked for the older text loads the real export through the edge `allowImport`
   // allowed, the callback runs once for the import, and the newer text
   // stands.
-  // Source: Astra's re-check of the settlement design (rev 2), change 3.
   test('an overtaken importer whose import allowImport allowed loads the real export, with one callback', async () => {
     const gate = holdPoint()
     const { importProtection, asked, reports } = protection(gate, () => true)
@@ -343,8 +332,6 @@ describe('Vite dev: what an overtaken answer decides later', () => {
   // resolution waits; it is saved again without them before that compile
   // answers. Under `behavior: 'error'` the SSR import that asked for the
   // older text still fails, though nothing records the removed import.
-  // Source: Astra's review of settlement step 2, issue 1
-  // (`step2-deferred-review.mjs`, mode `pending`).
   test("an overtaken answer's import decided at the request: its caller fails under behavior 'error'", async () => {
     const gate = holdPoint()
     const reports: Array<string> = []
@@ -391,7 +378,6 @@ export const read = (): T | number => slow
   // and its request waits after Start's transform, before the bundler
   // resolves the edge its code names; the newer text commits meanwhile.
   // Then the edge is requested: the older caller still fails.
-  // Source: Astra's re-check of settlement step 3 (23e9107e4d).
   test("an overtaken answer's import decided at the request, requested after a newer commit: its caller fails", async () => {
     const older = holdPoint()
     const newer = holdPoint()
@@ -456,8 +442,6 @@ export const read = (): T | number => slow
   // Two older texts of `form.ts` with that import, both overtaken by a third
   // without it: each older caller fails when it requests the edge, before
   // the newest text commits or after.
-  // Source: Fable's and Astra's quick looks at settlement step 3
-  // (b27e93a38f: the first request consumed the edge's entry for both).
   test.each(['before', 'after'] as const)(
     'two overtaken answers naming one edge decided at the request: both callers fail, requested %s the newer commit',
     async (when) => {
@@ -559,8 +543,6 @@ export const read = (): T | number => slow + ${n}
   // allowed, which re-exports the file: the file's own compile finds no
   // allowed importer recorded (the answer that asked was overtaken) and
   // serves its mock.
-  // Source: Astra's review of settlement step 2, issue 2
-  // (`step2-import-review.mjs`, mode `allowed`).
   test.fails(
     'an overtaken importer whose import allowImport allowed loads the real export, without the file allowed as its own importer',
     async () => {
@@ -606,8 +588,6 @@ export const read = () => valueOf(secret)
   // reports, and `onViolation` waits on the first import. The file is saved
   // again without either import, and the newer text is served: the second
   // import is not reported.
-  // Source: Astra's review of settlement step 2, issue 3
-  // (`step2-deferred-review.mjs`, mode `reports`).
   test('a report held in onViolation: the answer it is of was overtaken, the next import is not reported', async () => {
     const gate = holdPoint()
     const reports: Array<string> = []
@@ -654,8 +634,6 @@ describe('Vite dev: the late pass and the asset load overtaken', () => {
   // waits on a resolution, then plain code, which the late pass does not
   // admit. The plain answer overtakes the held one: when it answers, it
   // warns about nothing (the package does not declare Start).
-  // Source: Astra's review of settlement step 3, issue 2
-  // (`step3-overlap.mjs`).
   test("a late module's newer code the late pass does not admit: the older answer warns about nothing", async () => {
     const gate = holdPoint()
     const plainLabel = `export const label = 'MARK_CURRENT_LABEL'\n`
@@ -718,8 +696,6 @@ export const readLabel = createServerFn().handler(() => 'MARK_PREVIOUS')
   // `allowImport` waits; the marker is removed and the text loaded again
   // (no violation). The older load answers last: `onViolation` hears
   // nothing of the removed marker.
-  // Source: Astra's and Gemini's reviews of settlement step 3 (Astra
-  // `step3-overlap.mjs`, mode `asset`; Gemini check 2).
   test("an asset load overtaken by its file's edit: the older load reports nothing", async () => {
     const gate = holdPoint()
     const reports: Array<string> = []
@@ -765,8 +741,6 @@ describe('Vite dev: outputs of one text', () => {
   // request reports its violation, which only that output has. No hot update
   // runs, so no later request of the SSR module (one transform of it) can
   // stand in for the held one.
-  // Source: Astra's and Gemini's reviews of settlement step 0 (rounds 2 to
-  // 4); Gemini's round-4 drive.
   test('two outputs of one text in one environment both stand: the handler answers, the module reports', async () => {
     let moduleTransforms = 0
     let held: { reached: () => void; release: Promise<void> } | null = null

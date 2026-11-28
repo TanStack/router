@@ -4,8 +4,6 @@
  * once per dev session (rule 4 of the Rsbuild host), whatever the worker
  * plugin does with the child's own warnings and whoever else imports the
  * module.
- * Sources: review-hotspot3-merged-2-astra.md, review-hotspot3-impl-astra.md
- * finding 4, review-hotspot3-impl-fable.md findings 1 and 2.
  */
 import { describe, expect, test } from 'vitest'
 import { appManifest } from '../../package-layouts'
@@ -99,7 +97,6 @@ describe('rsbuild dev on the persistent cache: the warnings of modules only a wo
   // The cold start's first client compilation is replaced before Rsbuild
   // prints (the generator writes the route tree); the next child compilation
   // restores the worker's modules from the cache, with their records.
-  // Source: review-hotspot3-impl-2-fable.md, change 1.
   test.each(handOvers)(
     'a worker plugin that %s: each warning is printed at the cold start, after a restart on the cache, and not again after a save',
     async (_, handOver) => {

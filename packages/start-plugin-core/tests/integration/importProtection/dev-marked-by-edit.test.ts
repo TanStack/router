@@ -6,8 +6,7 @@
  * loaded and reported on its own, only at the import.
  * Mirrors rsbuild/import-protection.test.ts "an edit that marks an imported
  * module server-only, the importer unchanged, is reported and the importer
- * gets the mock" (Rsbuild builds the marked module first, design 3 step 2's
- * ruling).
+ * gets the mock" (Rsbuild builds the marked module first).
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -15,12 +14,8 @@ import {
   startProtectedDevServer,
   violationLabel,
 } from '../../importProtection/start-apps'
+import { modulesContaining } from './hosts'
 import type { ExpectedViolation } from '../../importProtection/start-apps'
-
-/** URLs of the served modules that contain `marker`. */
-function modulesContaining(modules: Record<string, string>, marker: string) {
-  return Object.keys(modules).filter((url) => modules[url]!.includes(marker))
-}
 
 const markedApp = (head: string) => ({
   'src/b.ts': `${head}export const widget = () => 'MARK_B_CODE'\n`,
@@ -38,8 +33,6 @@ const markerViolation: ExpectedViolation = {
 }
 
 describe('Vite dev: an edit that marks an imported module server-only', () => {
-  // Source: design 3 step 2 review (is the module reported twice on Vite,
-  // whose host takes its stale set before any module is compiled again?).
   test('the importer unchanged: reported once, at the import, and the importer gets the mock', async () => {
     const server = await startProtectedDevServer(markedApp(''))
     expect(

@@ -12,8 +12,7 @@
  * importer and why; the dev server reports the same error and keeps
  * serving. A Vite build that served the mock before it met the exempt
  * importer of an exempt pattern importer follows `behavior` (R142 (2)): its
- * `error` build fails, naming the file. Design 4 (import protection's
- * real-or-mock choice) §5: F5-1, F5-1b, F5-2, F5-6.
+ * `error` build fails, naming the file.
  */
 import {
   captureDiagnostics,
@@ -81,7 +80,7 @@ async function expectConflict(
 }
 
 describe.each(['vite', 'rsbuild'] as const)('%s build, R147', (bundler) => {
-  // F5-1: one module cannot be both: the build fails whichever order the
+  // One module cannot be both: the build fails whichever order the
   // bundler compiles them in, and under both behaviors
   test.each(['mock', 'error'] as const)(
     'an exempt plain importer and a checked pattern importer: the build fails, naming both (%s)',
@@ -188,43 +187,25 @@ test('vite build: an exempt plain importer and a checked module a plugin adds an
 })
 
 describe('rsbuild build', () => {
-  // F5-2: Rspack compiles the denied file for the pattern importer before
+  // Rspack compiles the denied file for the pattern importer before
   // the exempt plain importer three modules deep. Control: plain first.
-  test('two exempt importers, the plain one first: both get the real module, nothing reported', async () => {
-    expect(
-      await outcomeOf(() =>
-        buildStart({
-          bundler: 'rsbuild',
-          files: app({
+  test.for(['plain', 'pattern'] as const)(
+    'two exempt importers, the %s one first: both get the real module, nothing reported',
+    async (first) => {
+      expect(
+        await outcomeOf(() =>
+          buildStart({
             bundler: 'rsbuild',
-            glob: 'generated',
-            first: 'plain',
+            files: app({ bundler: 'rsbuild', glob: 'generated', first }),
+            entry: 'src/entry.ts',
+            start: { importProtection: options('error') },
           }),
-          entry: 'src/entry.ts',
-          start: { importProtection: options('error') },
-        }),
-      ),
-    ).toEqual(realForBoth)
-  })
+        ),
+      ).toEqual(realForBoth)
+    },
+  )
 
-  test('two exempt importers, the pattern one first: both get the real module, nothing reported', async () => {
-    expect(
-      await outcomeOf(() =>
-        buildStart({
-          bundler: 'rsbuild',
-          files: app({
-            bundler: 'rsbuild',
-            glob: 'generated',
-            first: 'pattern',
-          }),
-          entry: 'src/entry.ts',
-          start: { importProtection: options('error') },
-        }),
-      ),
-    ).toEqual(realForBoth)
-  })
-
-  // F5-1b: the persistent cache restores the file real after the exempt
+  // The persistent cache restores the file real after the exempt
   // importer's import was removed: the warm build serves it the mock, as a
   // cold build of the same files does, and warns about it (R89: its only
   // importer, the pattern importer, is exempt)
@@ -253,11 +234,21 @@ describe('rsbuild build', () => {
 })
 
 describe('vite build', () => {
-  // F5-2 on Vite, R142 (2): the exempt plain importer is loaded after the
+  // On Vite: the exempt plain importer is loaded after the
   // denied file was compiled (served the mock) for the exempt pattern
   // importer. A Vite build cannot build the file again: `error` fails,
   // naming the file; `mock` warns, naming it
-  test('two exempt importers, the plain one compiled after the denied file: the error build fails, naming the file', async () => {
+  // (and the same order with the plain import allowed by `allowImport`)
+  test.for([
+    {
+      name: 'two exempt importers, the plain one compiled after the denied file: the error build fails, naming the file',
+      importProtection: options('error'),
+    },
+    {
+      name: 'an exempt pattern importer, then a plain import allowImport allows: the error build fails, naming the file',
+      importProtection: allowedPlain('error'),
+    },
+  ])('$name', async ({ importProtection }) => {
     const outcome = await outcomeOf(() =>
       buildStart({
         bundler: 'vite',
@@ -266,7 +257,7 @@ describe('vite build', () => {
         viteConfig: {
           plugins: holdUntilCompiled('/src/generated/reg.ts', denied),
         },
-        start: { importProtection: options('error') },
+        start: { importProtection },
       }),
     )
     expect(outcome).toMatchObject({
@@ -338,26 +329,7 @@ describe('vite build', () => {
     })
   })
 
-  // the same order with the plain import allowed by `allowImport`
-  test('an exempt pattern importer, then a plain import allowImport allows: the error build fails, naming the file', async () => {
-    const outcome = await outcomeOf(() =>
-      buildStart({
-        bundler: 'vite',
-        files: app({ bundler: 'vite', glob: 'generated', first: 'pattern' }),
-        entry: 'src/entry.ts',
-        viteConfig: {
-          plugins: holdUntilCompiled('/src/generated/reg.ts', denied),
-        },
-        start: { importProtection: allowedPlain('error') },
-      }),
-    )
-    expect(outcome).toMatchObject({
-      failed: true,
-      errors: [expect.stringContaining(denied)],
-    })
-  })
-
-  // I3's other direction (design 4 §6 risk 3): a watch rebuild compiles
+  // A watch rebuild compiles
   // every module again, here the denied file before its exempt importer,
   // whose edit removed the plain import: the file is served as it is to the
   // checked pattern importer, and the rebuild says so (the first build
@@ -417,7 +389,7 @@ describe('vite build', () => {
   })
 })
 
-// F5-2 in Vite dev: the denied file is compiled (served the mock) for the
+// In Vite dev: the denied file is compiled (served the mock) for the
 // exempt pattern importer before the exempt plain importer three modules
 // deep; the dev server builds it again once it read the plain import (the
 // page reloads), so both get the real module
@@ -466,7 +438,7 @@ test('vite dev: a checked pattern importer, then a plain import allowImport allo
   })
 })
 
-// F5-6, exempt half: an edit removes the exempt plain import; the denied
+// An edit removes the exempt plain import; the denied
 // file, reached now only by the checked pattern importer, is served the
 // mock without a restart (a fresh start serves it the mock)
 describe('dev: the exempt import removed by an edit', () => {

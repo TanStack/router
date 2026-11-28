@@ -59,7 +59,7 @@ export const requireRole = (role: string) =>
   ).toHaveLength(1)
 })
 
-// Source: review round 3 (R3-G2-2): the join of the two isomorphic fns lost
+// The join of the two isomorphic fns lost
 // what the first one's call returns, so the handler of the server fn it
 // returns shipped.
 test('a join of isomorphic fns of which one returns a builder fails the client module at the join', async () => {
@@ -77,7 +77,7 @@ export const leak = pick().handler(async () => 'secret')`
   })
 })
 
-// Source: review round 3 (R3-G2-3): a `var` redeclaring a function or a
+// A `var` redeclaring a function or a
 // parameter (JavaScript allows it; TypeScript's checker does not) was valued
 // as the function, so the handler of its builder shipped. The first
 // declaration with a value is the name's value (SPEC J4.5): after a function

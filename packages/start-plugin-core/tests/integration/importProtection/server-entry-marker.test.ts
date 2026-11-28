@@ -1,6 +1,5 @@
 /**
- * `@tanstack/<fw>-start/server` is a server-only-marked module (node_modules
- * policy, decision 12): the marker denies it to every client importer that
+ * `@tanstack/<fw>-start/server` is a server-only-marked module: the marker denies it to every client importer that
  * is not exempt, a package's module included, not only to the app's files
  * the built-in specifier rule checks. Real Start builds, Vite and Rsbuild;
  * React, Solid and Vue (the framework packages' emitted entries carry the
@@ -69,7 +68,6 @@ function buildWith(
 describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
   // On main, Vite builds with Start's server runtime in the client (the
   // page fails when it loads it) and Rsbuild fails on `node:async_hooks`.
-  // Source: node_modules policy, decision 12 (B); its study's first row.
   test.each(frameworks)(
     '%s: a package module whose client use of the server entry is kept fails the build at its import',
     async (framework) => {
@@ -93,8 +91,6 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
     },
   )
 
-  // Source: node_modules policy, decision 12 (B); the reviews' `@shop-on/i18n`
-  // shape (a request read inside `createIsomorphicFn().server()`).
   test.each(frameworks)(
     '%s: a package module reading the request in createIsomorphicFn().server() builds; the client runs its client side',
     async (framework) => {
@@ -122,7 +118,6 @@ export const host = createIsomorphicFn()
 
   // On main, Rsbuild fails on `node:async_hooks` for an import the client
   // drops; Vite builds with four warnings.
-  // Source: node_modules policy, decision 12 (B); its study's second row.
   test('react: a package barrel whose unused export uses the server entry builds, with no warning', async () => {
     const pkg = reqLib('react', (start) => ({
       'index.js': `export { host } from './host.js'\nexport const SAFE = 'MARK_SAFE'\n`,
@@ -143,7 +138,6 @@ export const host = createIsomorphicFn()
 
   // `@tanstack/react-form-start`'s shape: the entry read inside a server fn's
   // handler, which the client compile erases.
-  // Source: node_modules policy, decision 12 (B); the study's section 4.2.
   test('react: a package server fn whose handler reads the request builds, with nothing of the server runtime in the client', async () => {
     const pkg = reqLib('react', (start) => ({
       'index.js': `import { createServerFn } from '${start}'
@@ -163,7 +157,6 @@ export const hostFn = createServerFn().handler(async () => getRequestHeaders().g
 
   // A workspace file outside the app's source directory may import the
   // entry's types.
-  // Source: node_modules policy, decision 12 (B); the study's table.
   test('react: a workspace module importing only types of the server entry builds', async () => {
     const build = await buildStart({
       bundler,

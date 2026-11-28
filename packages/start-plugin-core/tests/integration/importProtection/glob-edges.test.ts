@@ -25,7 +25,7 @@ import {
   startBrowserStartDevServer as startDevServer,
   startBrowserRsbuildStartDevServer as startRsbuildStartDevServer,
 } from './client-pages'
-import { importersIn } from './hosts'
+import { importersIn, readScript, textPrelude } from './hosts'
 import type { Recorded } from '../../importProtection/start-apps'
 
 const compileTimeout = 60_000
@@ -49,12 +49,7 @@ const denied = {
   'src/dyn/template.server.ts': recording('template', 'MARK_TEMPLATE'),
 }
 
-/** A value as text; a mock (a callable, thenable proxy) is never awaited. */
-const text = `const text = (value: unknown) =>
-  typeof value === 'string' ? value : typeof value
-`
-
-const template = `${text}export default (name = 'template') =>
+const template = `${textPrelude}export default (name = 'template') =>
   import(\`../dyn/\${name}.server.ts\`).then((m) => [text(m.template())])
 `
 
@@ -74,10 +69,10 @@ export const getRouter = () => undefined
 })
 
 const viteApp = appOf({
-  eager: `${text}const modules = import.meta.glob('../globbed/eager*.ts', { eager: true })
+  eager: `${textPrelude}const modules = import.meta.glob('../globbed/eager*.ts', { eager: true })
 export default () => Object.values(modules).map((m: any) => text(m.eager()))
 `,
-  lazy: `${text}const modules = import.meta.glob('../globbed/lazy*.ts')
+  lazy: `${textPrelude}const modules = import.meta.glob('../globbed/lazy*.ts')
 export default () =>
   Promise.all(
     Object.values(modules).map((load) => load().then((m: any) => text(m.lazy()))),
@@ -87,22 +82,11 @@ export default () =>
 })
 
 const rsbuildApp = appOf({
-  eager: `${text}const context = import.meta.webpackContext('../globbed', { recursive: false, regExp: /eager[^/]*\\.ts$/ })
+  eager: `${textPrelude}const context = import.meta.webpackContext('../globbed', { recursive: false, regExp: /eager[^/]*\\.ts$/ })
 export default () => context.keys().map((key) => text(context(key).eager()))
 `,
   template,
 })
-
-/** Calls every use; the values (or `throws`) and the denied modules that ran. */
-const readScript = `const values = {}
-for (const [name, use] of Object.entries(globalThis.uses)) {
-  try {
-    values[name] = String(await use())
-  } catch {
-    values[name] = 'throws'
-  }
-}
-return { values, loaded: globalThis.loaded ?? [] }`
 
 interface Read {
   values: Record<string, string>

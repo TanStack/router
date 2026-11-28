@@ -8,23 +8,11 @@ import react from '@vitejs/plugin-react'
 import { describe, test } from 'vitest'
 import { settlePage } from '@tanstack/compiler-test-utils/hmr-sync'
 import { startDevServer } from '../dev-server'
+import { reactOptimizeDeps } from './hydrate-dev-edits'
 import {
   editLoaderAroundTreeRebuilds,
   treeRebuildApp,
 } from './route-edits-after-tree-rebuild'
-
-/** Pre-bundled up front, as Vite does for an app that installed them. */
-const reactOptimizeDeps = {
-  include: [
-    'react',
-    'react/jsx-dev-runtime',
-    'react-dom',
-    'react-dom/client',
-    '@tanstack/react-router',
-    '@tanstack/react-router > @tanstack/router-core > seroval',
-    '@tanstack/react-router > @tanstack/router-core > seroval-plugins/web',
-  ],
-}
 
 describe('Vite dev: route edits after a route tree rebuild', () => {
   test('a loader edit shows after a route was added, and after a route was renamed', async () => {

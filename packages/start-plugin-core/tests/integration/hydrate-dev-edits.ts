@@ -22,6 +22,19 @@ const childModules = Object.fromEntries(
   ]),
 )
 
+/** Pre-bundled up front, as Vite does for an app that installed them. */
+export const reactOptimizeDeps = {
+  include: [
+    'react',
+    'react/jsx-dev-runtime',
+    'react-dom',
+    'react-dom/client',
+    '@tanstack/react-router',
+    '@tanstack/react-router > @tanstack/router-core > seroval',
+    '@tanstack/react-router > @tanstack/router-core > seroval-plugins/web',
+  ],
+}
+
 /** The files of a React Start app whose root renders the document. */
 export const reactApp = {
   ...childModules,
@@ -276,6 +289,15 @@ export async function editLoadedChild(
       body.includes(`child-${name}-exclusive-marker`),
     )
   }
+  /** While `b` shows the server's HTML, its code was not downloaded. */
+  const expectBNotLoaded = async (b: string) => {
+    if (b === 'b capture-v1 0v1') {
+      expect(await downloaded('b')).toBe(false)
+      expect(
+        (await childRequests()).filter((url) => url.includes('child-b.ts')),
+      ).toEqual([])
+    }
+  }
   expect(await downloaded('a')).toBe(false)
   expect(await downloaded('b')).toBe(false)
   expect(await childRequests()).toEqual([])
@@ -326,6 +348,9 @@ export async function editLoadedChild(
    * hydrates a boundary is the deferred-hydration e2e's subject, not this
    * scenario's.)
    */
+  /** Waits until the section of `name` shows `expected`. */
+  const shows = (name: string, expected: string) =>
+    expect.poll(() => section(name), { timeout: 10_000 }).toContain(expected)
   const open = async (name: string, mounted: number, expected: string) => {
     const child = page.locator(`[data-child=${name}]`)
     await child.hover()
@@ -335,13 +360,8 @@ export async function editLoadedChild(
       })
       .toBe(mounted)
     await child.click()
-    await expect
-      .poll(() => section(name), { timeout: 10_000 })
-      .toContain(expected)
+    await shows(name, expected)
   }
-  /** Waits until the section of `name` shows `expected`. */
-  const shows = (name: string, expected: string) =>
-    expect.poll(() => section(name), { timeout: 10_000 }).toContain(expected)
   await open('a', 1, 'a capture-v1 1')
   const opened = await step()
   expect(await downloaded('b')).toBe(false)
@@ -349,22 +369,12 @@ export async function editLoadedChild(
   await server.edit({ 'src/widgets.tsx': widgets('<i>v2</i>', 'capture-v1') })
   await shows('a', 'v2')
   const childrenEdited = await step()
-  if (childrenEdited.b === 'b capture-v1 0v1') {
-    expect(await downloaded('b')).toBe(false)
-    expect(
-      (await childRequests()).filter((url) => /child-b\.ts(?:\?|$)/.test(url)),
-    ).toEqual([])
-  }
+  await expectBNotLoaded(childrenEdited.b)
 
   await server.edit({ 'src/widgets.tsx': widgets('<i>v2</i>', 'capture-v2') })
   await shows('a', 'capture-v2')
   const captureEdited = await step()
-  if (captureEdited.b === 'b capture-v1 0v1') {
-    expect(await downloaded('b')).toBe(false)
-    expect(
-      (await childRequests()).filter((url) => /child-b\.ts(?:\?|$)/.test(url)),
-    ).toEqual([])
-  }
+  await expectBNotLoaded(captureEdited.b)
 
   await open('b', 2, 'b capture-v2 1')
   const siblingOpened = await step()

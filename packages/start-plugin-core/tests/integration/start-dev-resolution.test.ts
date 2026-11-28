@@ -3,7 +3,7 @@
  * the compiler compiled: a `package.json` edit or removal changes what a
  * specifier resolves to; the input texts the compiler reads differ between
  * environments; a registry change with a resolver that throws. On running
- * Vite and Rsbuild dev servers (source: external review 2, claims 5 to 7).
+ * Vite and Rsbuild dev servers.
  */
 import { existsSync } from 'node:fs'
 import { utimes, writeFile } from 'node:fs/promises'
@@ -147,8 +147,7 @@ describe('Vite dev: a nested package.json removed', () => {
   // own maps it to a server fn builder. Removing the nested one has
   // `#impl` find the builder at once, with no change to the caller or
   // either target: the caller is built again at the removal, in both
-  // environments, and its server fn answers. Source: Astra review round 4
-  // (B2: both environments kept the old answer until a restart; main too).
+  // environments, and its server fn answers.
   test('the importer becomes a server fn at the removal, in the client and in SSR', async () => {
     const server = await startDevServer({
       files: {
@@ -227,8 +226,7 @@ describe('a file turned into a folder', () => {
   // `./b` finds `b.ts`, a builder, while `b/index.ts`, a plain object, is
   // there too; deleting `b.ts` (a file turned into a folder) has `./b` find
   // `b/index.ts`: the importer compiles against it at once, without waiting
-  // for `b.ts` to come back. Source: Astra review H3 (the Vite client kept
-  // the old compile and its import of the deleted file).
+  // for `b.ts` to come back.
   const files = {
     'src/b.ts': builder,
     'src/b/index.ts': plain,
@@ -255,8 +253,6 @@ export const fn = base.handler(async () => 'MARK_HANDLER')
 
   // A resolver that prefers a local file and falls back to an external has
   // the importer compile against the external once the file is deleted.
-  // Source: Astra review round 2 (B4: the importer was held for the file to
-  // come back).
   test('Vite: the importer compiles against an external fallback once the file is deleted', async () => {
     const server = await startDevServer({
       plugins: [
@@ -319,8 +315,7 @@ describe('Vite dev: a removed import nothing replaces yet', () => {
   // (it sent a client full reload while modules waited for the file; main
   // sends nothing there either). Once a module whose output keeps the
   // import was served while the import is missing, Vite itself retries it
-  // at every file creation, as on main. Source: Astra's second stale-set
-  // review.
+  // at every file creation, as on main.
   const marked = `import '@tanstack/react-start/server-only'
 export const secret = () => 'MARK_PRIVATE'
 `

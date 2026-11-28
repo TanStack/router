@@ -5,9 +5,6 @@
  * rendered by SSR, and in the RSC layer it is a client reference: only its
  * SSR use keeps what it imports. Its denied import is reported whichever
  * layer compiles it first.
- * Source: research (the second layer's compile of the component dropped the
- * first layer's violation, so an SSR-first build reported nothing; main
- * fails it).
  */
 import { describe, expect, test } from 'vitest'
 import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
@@ -18,6 +15,7 @@ import {
   violationsOf,
 } from '../../importProtection/start-apps'
 import { rsbuildRscLinks } from '../../start-plugins'
+import { documentRoot, routerModule } from './hosts'
 import type {
   StartBuild,
   StartBuildError,
@@ -32,28 +30,8 @@ import type {
  */
 function rscApp(routeImports: boolean): Record<string, string> {
   return {
-    'src/router.tsx': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export function getRouter() {
-  return createRouter({ routeTree })
-}
-`,
-    'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <Outlet />
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`,
+    'src/router.tsx': routerModule,
+    'src/routes/__root.tsx': documentRoot,
     'src/utils/browser.client.ts': `export function clientLabel(): string {
   return 'client-only label'
 }

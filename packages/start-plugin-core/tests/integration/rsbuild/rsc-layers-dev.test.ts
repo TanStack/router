@@ -8,9 +8,6 @@
  * client reference of one `'use client'` file), and an edit of the file
  * reaches both (the plan cache, its path index and dependents, the stale
  * sets: SPEC G10).
- * Source: RSC investigation (rsc-investigation-model.md §4.1, 11-19: the
- * layer reaches the core only through a config digest; no test compiled
- * one file in both layers).
  */
 import { beforeAll, describe, test } from 'vitest'
 import { closeAfterAll } from '../../file-end'

@@ -27,21 +27,9 @@ import {
   editLoadedChild,
   expectEditsReached,
   reactApp,
+  reactOptimizeDeps,
   reactWidgets,
 } from './hydrate-dev-edits'
-
-/** Pre-bundled up front, as Vite does for an app that installed them. */
-const reactOptimizeDeps = {
-  include: [
-    'react',
-    'react/jsx-dev-runtime',
-    'react-dom',
-    'react-dom/client',
-    '@tanstack/react-router',
-    '@tanstack/react-router > @tanstack/router-core > seroval',
-    '@tanstack/react-router > @tanstack/router-core > seroval-plugins/web',
-  ],
-}
 
 describe('Vite dev, React', () => {
   test('a loaded child hot-updates in place, and a sibling opened later shows the edited version', async () => {

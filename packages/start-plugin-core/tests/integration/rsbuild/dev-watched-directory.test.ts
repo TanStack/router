@@ -6,9 +6,6 @@
  * below it (a fresh `@tanstack/cli` Rsbuild app with Tailwind). That
  * directory is no file created: an edit builds what it changes, and a file
  * created below it still reaches the modules it shadows.
- * Source: release check, real installs F1 (under Yarn PnP, the first route
- * edit of such an app rebuilt a module of a package and broke every later
- * compile).
  */
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'

@@ -12,12 +12,6 @@
  * Federation container exposing it, a provide-shared module providing it):
  * the mock is imported, outside the app, and the build has no invariant to
  * break, with or without a checked reader's dropped import.
- * Source: the RSC phase 1 re-check 7 (/var/tmp/rsc-p1-recheck7/report.md
- * finding 2, `orphan7.py`, `orphan-public7.py`: 86b46c235e built the
- * dropped-import entries with no report, db260cf3a3 failed them as without
- * the reader); re-check 8 (/var/tmp/rsc-p1-recheck8/report.md, the directly
- * held federation mock, `holders8.py`: 99cc175358 and db260cf3a3 failed
- * with "survived with no importer").
  */
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -29,14 +23,10 @@ import {
   describeValuePrelude,
   probeMockPrelude,
 } from '../../importProtection/mock-helpers'
+import { routerModule } from './hosts'
 
 const app = {
-  'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export function getRouter() {
-  return createRouter({ routeTree })
-}
-`,
+  'src/router.ts': routerModule,
   'src/routes/__root.tsx': `import { Outlet, createRootRoute } from '@tanstack/react-router'
 export const Route = createRootRoute({ component: () => <Outlet /> })
 `,

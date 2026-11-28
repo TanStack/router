@@ -18,10 +18,6 @@
  * output and the reports.
  * The include at stage 0 enters after the settlement's first run: its last
  * run judges it.
- * Source: the RSC phase 1 round 7 gap probe (/var/tmp/rsc-p1-r7/probe,
- * 9b11ccf6be: "could not settle" for the global include, db260cf3a3: R147),
- * design-rsc-phase1-settlement.md amendment 3, V0 to V3, and amendment 4,
- * L5 (the include at stage 0).
  */
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
@@ -33,32 +29,12 @@ import {
   violationRecorder,
   violationsOf,
 } from '../../importProtection/start-apps'
-import type { Recorded } from '../../importProtection/start-apps'
+import { documentRoot, reported, routerModule } from './hosts'
 import type { ChannelDiagnostic } from '@tanstack/compiler-test-utils/diagnostic-channel'
 
 const files = {
-  'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export function getRouter() {
-  return createRouter({ routeTree })
-}
-`,
-  'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <Outlet />
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`,
+  'src/router.ts': routerModule,
+  'src/routes/__root.tsx': documentRoot,
   'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/')({ component: Home })
 function Home() {
@@ -139,18 +115,6 @@ const environments = (hold: Hold) => ({
   },
 })
 
-/** The distinct violations of `recorded`, by importer file and specifier. */
-const reported = (recorded: Recorded) =>
-  [
-    ...new Set(
-      violationsOf(recorded).map(({ importer, specifier }) =>
-        JSON.stringify({ importer: importer.replace(/:.*/, ''), specifier }),
-      ),
-    ),
-  ]
-    .map((v) => JSON.parse(v) as { importer: string; specifier: string })
-    .sort((x, y) => x.importer.localeCompare(y.importer))
-
 /** Whether `diagnostics` hold R147 or an internal error of the settlement. */
 const settlementErrors = (diagnostics: ReadonlyArray<ChannelDiagnostic>) =>
   diagnostics
@@ -166,7 +130,7 @@ const expected = {
   reported: [{ importer: 'src/wPattern.ts', specifier: 'src/w.client.ts' }],
 }
 
-async function outcome(built: Awaited<ReturnType<typeof buildStart>>) {
+function outcome(built: Awaited<ReturnType<typeof buildStart>>) {
   const server = built.ssr.chunks.map(({ code }) => code).join('\n')
   return {
     errors: settlementErrors([...built.firstBuild, ...built.diagnostics]),
@@ -186,7 +150,7 @@ describe('Rsbuild build, a module the server compiler holds by itself, imported 
         rsbuildConfig: { environments: environments(hold) } as never,
         start: { importProtection } as never,
       })
-      expect(await outcome(built)).toEqual(expected)
+      expect(outcome(built)).toEqual(expected)
     },
   )
 })
@@ -205,7 +169,7 @@ describe('rsbuild build --watch, the same source after an edit of the exempt imp
         start: { importProtection } as never,
         watchEdits: touched,
       })
-      expect(await outcome(built)).toEqual(expected)
+      expect(outcome(built)).toEqual(expected)
     },
   )
 })

@@ -1,5 +1,5 @@
 /**
- * Relocation of an Rsbuild persistent cache (SPEC G4; design 4 §5, F5-5): a
+ * Relocation of an Rsbuild persistent cache (SPEC G4): a
  * portable cache (Rspack's `cache.portable`) written by a build of the app
  * at one path, read by a build of the same app at another path, the first
  * one gone (a moved checkout, a CI cache restored into another workspace).

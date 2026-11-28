@@ -34,7 +34,7 @@ import {
   startBrowserStartDevServer as startDevServer,
   startBrowserRsbuildStartDevServer as startRsbuildStartDevServer,
 } from './client-pages'
-import { importersIn } from './hosts'
+import { importersIn, readScript, textPrelude } from './hosts'
 import type { Recorded } from '../../importProtection/start-apps'
 import type { ImportProtectionOptions } from '../../importProtection/public-types'
 
@@ -57,11 +57,6 @@ const recording = (name: string) =>
 export const ${name} = () => 'MARK_${name}'
 `
 
-/** A value as text; a mock (a callable, thenable proxy) is never awaited. */
-const text = `const text = (value: unknown) =>
-  typeof value === 'string' ? value : typeof value
-`
-
 /**
  * How a use in `src/<dir>/` reaches its denied file
  * `src/denied/<dir>-<kind>.server.ts` (a template: `src/dyn/`, so that its
@@ -71,19 +66,19 @@ const patterns: Record<string, (dir: string, name: string) => string> = {
   plain: (
     dir,
     name,
-  ) => `${text}import { ${name} } from '../denied/${dir}-plain.server'
+  ) => `${textPrelude}import { ${name} } from '../denied/${dir}-plain.server'
 export default () => text(${name}())
 `,
   eager: (
     dir,
     name,
-  ) => `${text}const modules = import.meta.glob('../denied/${dir}-eager*.ts', { eager: true })
+  ) => `${textPrelude}const modules = import.meta.glob('../denied/${dir}-eager*.ts', { eager: true })
 export default () => Object.values(modules).map((m: any) => text(m.${name}()))
 `,
   lazy: (
     dir,
     name,
-  ) => `${text}const modules = import.meta.glob('../denied/${dir}-lazy*.ts')
+  ) => `${textPrelude}const modules = import.meta.glob('../denied/${dir}-lazy*.ts')
 export default () =>
   Promise.all(
     Object.values(modules).map((load) => load().then((m: any) => text(m.${name}()))),
@@ -92,10 +87,10 @@ export default () =>
   context: (
     dir,
     name,
-  ) => `${text}const context = import.meta.webpackContext('../denied', { recursive: false, regExp: /${dir}-context[^/]*\\.ts$/ })
+  ) => `${textPrelude}const context = import.meta.webpackContext('../denied', { recursive: false, regExp: /${dir}-context[^/]*\\.ts$/ })
 export default () => context.keys().map((key) => text(context(key).${name}()))
 `,
-  template: (dir, name) => `${text}export default (kind = 'template') =>
+  template: (dir, name) => `${textPrelude}export default (kind = 'template') =>
   import(\`../dyn/${dir}-\${kind}.server.ts\`).then((m) => [text(m.${name}())])
 `,
 }
@@ -128,7 +123,7 @@ const outsideUse: Use = {
 function appOf(kinds: Array<string>) {
   const files: Record<string, string> = {
     [outsideUse.denied]: recording(outsideUse.name),
-    [outsideUse.importer]: `${text}import { outside } from '../src/denied/outside.server'
+    [outsideUse.importer]: `${textPrelude}import { outside } from '../src/denied/outside.server'
 export default () => text(outside())
 `,
   }
@@ -154,17 +149,6 @@ export const getRouter = () => undefined
 `
   return files
 }
-
-/** Calls every use; the values (or `throws`) and the denied modules that ran. */
-const readScript = `const values = {}
-for (const [name, use] of Object.entries(globalThis.uses)) {
-  try {
-    values[name] = String(await use())
-  } catch {
-    values[name] = 'throws'
-  }
-}
-return { values, loaded: globalThis.loaded ?? [] }`
 
 interface Read {
   values: Record<string, string>

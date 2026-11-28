@@ -50,7 +50,7 @@ function Page() {
 describe('Vite dev: the server render of an edited route', () => {
   test.each([
     // the server module of a file defining a server fn accepts its own hot
-    // updates (Source: review 1, claim #7)
+    // updates
     { name: 'a route file defining a server fn', withServerFn: true },
     { name: 'a route file', withServerFn: false },
   ])(

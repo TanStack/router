@@ -131,8 +131,6 @@ describe.each(['vite', 'rsbuild'] as const)('%s dev', (bundler) => {
     }
   }
 
-  // Source: perf pass item 14 (the ledger's reconciliation after each
-  // compile asks only restored edge modules again).
   test('allowImport answers hold after edits, a removed and re-added importer, and a callback that would answer otherwise', async () => {
     const { importProtection, asked, flip } = answering()
     const { run, edit } = await serve(importProtection, files)
@@ -157,8 +155,6 @@ describe.each(['vite', 'rsbuild'] as const)('%s dev', (bundler) => {
       'plain.ts',
     ])
   })
-  // Source: research-allowimport-importer.md (dev `error` left an allowed
-  // import unsubstituted: the denied file was asked about itself and failed).
   test("behavior 'error': an import allowImport allows by its importer gets the real module, as in a build, and the denied file is not asked about itself", async () => {
     const asked: Array<string> = []
     const importProtection: ImportProtectionOptions = {

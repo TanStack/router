@@ -57,9 +57,6 @@ async function startPageServer(): Promise<{
 }
 
 describe('Rsbuild dev: a route switching between page and server-only', () => {
-  // Source: research on review round 4 (the client did not compile again
-  // when a server-only route became a page: no client module depended on
-  // the route's file, and the route tree file did not change).
   test('the page follows a route that becomes a page, loses its handlers and becomes server-only again', async () => {
     const { server, scenario } = await startPageServer()
     await switchBetweenServerOnlyAndPage(scenario)

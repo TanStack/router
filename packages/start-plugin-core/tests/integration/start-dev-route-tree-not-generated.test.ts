@@ -4,9 +4,7 @@
  * exports a `Route` is not served as written (its `server` code would reach
  * the client) but fails with the generator's error, as the client's route
  * tree does and as Rsbuild refuses to compile. Once the broken file is
- * fixed, the route is compiled as a route. Source: REVIEW-design5-final
- * finding 2 (served as written, `server` handler included, and import
- * protection reported the route's server import as a violation).
+ * fixed, the route is compiled as a route.
  */
 import { expect, test } from 'vitest'
 import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'

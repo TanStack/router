@@ -92,10 +92,7 @@ describe('dev edits', () => {
   // On main, in dev, the importer keeps the old behaviour (here it runs a
   // function that should now be client-only) until it is edited itself or the
   // server restarts.
-  // Source: rerouted compiler.test.ts "invalidateModule clears cached module
-  // resolution state" (green through the internal compiler, which the test
-  // invalidated and recompiled itself); reproduced through a real Vite dev
-  // edit. Unbundled client edits of a server fn factory are covered by
+  // Unbundled client edits of a server fn factory are covered by
   // start-compiler-dev-server.test.ts.
   describe('a re-export chain', () => {
     const editHost = describeHost(

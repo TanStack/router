@@ -2,9 +2,9 @@
  * SPEC J4.12 in development: a server fn whose handler is a binding the
  * module assigns again (`let h = …; h = async () => db.x()`) ships no
  * server code to the client. The assignments are statements, which the
- * client output can keep with what they read (R154): on main both dev
- * servers serve `db.ts` to the browser, which runs it. Every compile refuses
- * the shape instead (`start-server-code-reassigned`, decision of 2026-11-24).
+ * client output can keep with what they read: on main both dev servers
+ * serve `db.ts` to the browser, which runs it. Every compile refuses the
+ * shape instead (`start-server-code-reassigned`).
  *
  * On Vite's and Rsbuild's dev servers, a real page:
  * - with the reassigned `let`, the dev server reports the error at the

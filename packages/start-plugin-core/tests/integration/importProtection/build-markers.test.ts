@@ -24,69 +24,13 @@ import {
   traceFromEntry,
   violationsOf,
 } from '../../importProtection/start-apps'
-import type { TanStackStartInputConfig } from '../../../src'
+import { clientRead, deniedModules, everyChannel } from './hosts'
 import type { ViolationInfo } from '../../importProtection/public-types'
-
-/** A server-only module (denied to the client by `importedAs`). */
-const deniedModules = {
-  'a denied file': {
-    importedAs: './secret.server',
-    files: {
-      'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
-    },
-  },
-  'a server-only-marked module': {
-    importedAs: './marked',
-    files: {
-      'src/marked.ts': `import '@tanstack/react-start/server-only'
-export const secret = () => 'MARK_SECRET'
-`,
-    },
-  },
-}
-
-/**
- * What a failed build reported, on every channel (a compiler may print the
- * details to the console and fail the build with a short error, SPEC §5.7):
- * the `StartBuildError`'s diagnostics.
- */
-const everyChannel = (error: Error) =>
-  (error as Error & { diagnostics?: Array<unknown> }).diagnostics ?? error
-
-/**
- * Builds `files` with `bundler`; what the client gets from `entry.read()`,
- * and what the build reported as a problem on any channel (`warnings`).
- */
-async function clientRead(
-  bundler: (typeof startBundlers)[number],
-  files: Record<string, string>,
-  start: TanStackStartInputConfig,
-) {
-  const build = await buildStart({
-    bundler,
-    files,
-    entry: 'src/entry.ts',
-    start,
-  })
-  const { client } = build
-  const read = (await client.run(`return String(entry.read())`))
-    .result as string
-  return {
-    /** The real module's code is in the client bundle. */
-    hasRealCode: client.where('MARK_SECRET') !== 'nowhere',
-    /** `entry.read()` ran the real module. */
-    ranReal: read === 'MARK_SECRET',
-    warnings: problems(build.diagnostics).map(({ text }) => text),
-  }
-}
 
 // Which client imports of a server-only-marked module are checked: a
 // marker violation is reported for each importer that is in scope and
 // compiles, whatever kind of module imports it; an importer `ignoreImporters`
 // exempts is neither reported nor mocked (SPEC J6.7).
-// Source: replaces the Rsbuild "registerImportProtection marker scope" tests
-// that ran on a hand-built fake of the Rspack compilation
-// (rsbuild/import-protection.test.ts); rubric-start item 25.
 describe.each(startBundlers)('%s build, server-only marker', (bundler) => {
   const marked = deniedModules['a server-only-marked module'].files
 
@@ -139,7 +83,6 @@ describe.each(startBundlers)('%s build, server-only marker', (bundler) => {
   // an exempt importer and another one blames the exempt importer; the user
   // looks at code the project ignores on purpose, and the real importer is not
   // named.
-  // Source: review.
   test('imported by an ignored importer and, further from the entry, another importer: the violation blames the other importer', async () => {
     const seen: Array<ViolationInfo> = []
     await rejection(
@@ -169,8 +112,6 @@ describe.each(startBundlers)('%s build, server-only marker', (bundler) => {
   // marked module itself, so `ignoreImporters` could not exempt its
   // importers. The Yuku host judges a marked module through its importers;
   // only a marked entry is its own violation.)
-  // Source: found replacing the Rsbuild marker-scope test "skips marker
-  // violations imported only by an ignored importer".
   const ignoredTest = test
 
   /** Only the exempt `src/ignored.ts` imports the marked module. */
@@ -208,7 +149,6 @@ describe.each(startBundlers)('%s build, server-only marker', (bundler) => {
     ).toEqual({ hasRealCode: true, ranReal: true, warnings: [] })
   })
 
-  // Source: review, with entry-order and indirection variants.
   // On main, exemptions either stop working (Rsbuild) or leak the denied real
   // value to the importer that is not exempt (Vite).
   // Blame is read from onViolation/trace: marker-origin display is allowed.

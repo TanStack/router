@@ -237,7 +237,6 @@ describe('excludeFiles: [] checks the files of a dependency', () => {
   // dependency's server file to the browser, and the module reading it breaks.
   // Fix-agnostic: the import is reported at its place only, and the client
   // loads no code of the denied file.
-  // Source: review (the default `excludeFiles` had no reachable contrast).
   test('the client reports the dependency file it denies, and does not load it', async () => {
     const server = await startProtectedDevServer(files, {
       mockAccess: 'off',
@@ -261,8 +260,6 @@ describe('excludeFiles: [] checks the files of a dependency', () => {
   // file.
   // Fix-agnostic: the server reports the import at the importer, and the app
   // loads.
-  // Source: review (the server's default `excludeFiles` had no reachable
-  // contrast).
   test('the server reports the dependency file it denies', async () => {
     const server = await startProtectedDevServer(files, {
       mockAccess: 'off',

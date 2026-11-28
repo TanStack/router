@@ -16,6 +16,7 @@ import {
 } from '@tanstack/compiler-test-utils/hmr-sync'
 import { openTestPage } from '../test-page'
 import { startDevServer } from '../dev-server'
+import { reactOptimizeDeps } from './hydrate-dev-edits'
 import {
   pageBeforeTheClientLoadedTheTree,
   serverOnlySwitchApp,
@@ -23,27 +24,12 @@ import {
 } from './start-router-server-only-switch'
 import type { ServerOnlySwitchServer } from './start-router-server-only-switch'
 
-/** Pre-bundled up front, as Vite does for an app that installed them. */
-const pageAppConfig = {
-  optimizeDeps: {
-    include: [
-      'react',
-      'react/jsx-dev-runtime',
-      'react-dom',
-      'react-dom/client',
-      '@tanstack/react-router',
-      '@tanstack/react-router > @tanstack/router-core > seroval',
-      '@tanstack/react-router > @tanstack/router-core > seroval-plugins/web',
-    ],
-  },
-}
-
 /** Start's Vite dev server on the scenarios' app (`settlePage`: `hmrSyncModule`). */
 async function startPageServer(): Promise<ServerOnlySwitchServer> {
   const server = await startDevServer({
     start: {},
     browser: true,
-    config: pageAppConfig,
+    config: { optimizeDeps: reactOptimizeDeps },
     plugins: [react()],
     files: { ...serverOnlySwitchApp, 'src/hmr-sync.ts': hmrSyncModule },
   })
@@ -58,12 +44,10 @@ async function startPageServer(): Promise<ServerOnlySwitchServer> {
 }
 
 describe('Vite dev: a route switching between page and server-only', () => {
-  // Source: mutation testing.
   test('the page follows a route that becomes a page, loses its handlers and becomes server-only again', async () => {
     await switchBetweenServerOnlyAndPage(await startPageServer())
   })
 
-  // Source: mutation testing.
   test('a route that becomes a page before the client loaded the route tree is in the client route tree', async () => {
     await pageBeforeTheClientLoadedTheTree(await startPageServer())
   })
@@ -82,7 +66,6 @@ describe('Vite dev: route HMR in a real page', () => {
   // server entry, is off. Start's SSR with HMR in a real app:
   // e2e/react-start/hmr. `addHmr: false` changes nothing: Start's client
   // always has route HMR (as main did on both bundlers).
-  // Source: mutation testing.
   test.each([
     { name: 'by default', router: {} },
     {

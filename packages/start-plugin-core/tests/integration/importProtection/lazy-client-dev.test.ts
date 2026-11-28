@@ -29,6 +29,7 @@ import {
   startBrowserStartDevServer as startDevServer,
   startBrowserRsbuildStartDevServer as startRsbuildStartDevServer,
 } from './client-pages'
+import { documentRoot } from './hosts'
 import type { ImportProtectionOptions } from '../../importProtection/public-types'
 import type { Recorded } from '../../importProtection/start-apps'
 
@@ -53,22 +54,7 @@ hydrateRoot(document, createElement(StartClient))
 import { routeTree } from './routeTree.gen'
 export const getRouter = () => createRouter({ routeTree })
 `,
-  'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <Outlet />
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`,
+  'src/routes/__root.tsx': documentRoot,
   'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/')({ component: () => <p>MARK_INDEX</p> })
 `,

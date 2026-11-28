@@ -119,8 +119,6 @@ export const Route = createFileRoute('/')({
 // A dev server restarted on Rspack's persistent cache restores the module
 // without compiling it: its first report prints the warning the module's
 // latest compile found, as a production build on the cache does.
-// Source: round-3 re-checks of the node_modules policy implementation
-// (Astra 4 `dev-simple`, Fable N2).
 test('a dev server restarted on the persistent cache prints the warnings of the modules it restored', async () => {
   const { plugin, printed } = recordPrinted()
   const first = await startRsbuildStartDevServer({

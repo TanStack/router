@@ -5,9 +5,6 @@
  * fixed, another made) is the error of the module's next request (Vite
  * caches no transform that failed), and once the routes are generated the
  * module compiles.
- * Source: review A and G of design-routeset-v4 (follow-up F4: one
- * fingerprint for every cold generation failure, so the plan of the first
- * failure answered the next request).
  */
 import { expect, test } from 'vitest'
 import { mentionsFile } from '@tanstack/compiler-test-utils/diagnostics'

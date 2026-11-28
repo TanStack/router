@@ -14,7 +14,7 @@ export const base = createServerFn()
 const plain = `export const base = { handler: (fn: () => unknown) => fn }\n`
 
 describe('Vite dev: a Start factory exported by a virtual module', () => {
-  // Source: review round 3 (R3-G4-2): only the client environment could
+  // Only the client environment could
   // load another plugin's virtual module, so the SSR environment compiled
   // its importer as if the factory were unknown code.
   test('SSR: a server fn built on it, compiled first by the SSR environment, runs by id', async () => {
@@ -47,7 +47,7 @@ export const getSecret = authed.handler(() => 'MARK_KIT')
 })
 
 describe('Vite dev: a tsconfig edit', () => {
-  // Source: review round 3 (R3-G3-1): Vite transforms every module again
+  // Vite transforms every module again
   // after a tsconfig edit, and the compiler answered from plans whose
   // resolutions it did not ask again.
   test('SSR: a server fn built on a factory imported through a path the edit adds runs by id', async () => {
@@ -75,7 +75,7 @@ export const getLib = base.handler(() => 'MARK_LIB')
 })
 
 describe('Vite dev without HMR', () => {
-  // Source: review round 3 (R3-G4-4): Vite runs no `hotUpdate` hook with
+  // Vite runs no `hotUpdate` hook with
   // `server.hmr: false` (Vitest's dev server), which was the compiler's only
   // invalidation of a dev server.
   test('client: a module importing a factory that stops being one keeps its handler', async () => {

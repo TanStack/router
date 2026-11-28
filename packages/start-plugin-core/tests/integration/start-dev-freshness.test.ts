@@ -8,6 +8,7 @@
 import { open } from 'node:fs/promises'
 import { describe, expect, test } from 'vitest'
 import { callServerFn, startDevServer, startRequestFiles } from '../dev-server'
+import { modulesContaining } from './importProtection/hosts'
 import type { Plugin } from 'vite'
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -15,16 +16,10 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 const builder = `import { createServerFn } from '@tanstack/react-start'
 export const base = createServerFn()
 `
-const plain = `export const base = { handler: (fn: () => unknown) => fn }\n`
 /** Builds a function on `./a`'s `base`: a server fn while `base` is a builder (its handler leaves the client). */
 const importer = `import { base } from './a'
 export const page = base.handler(async () => 'MARK_PAGE')
 `
-
-/** URLs of the served modules that contain `marker`. */
-function containing(modules: Record<string, string>, marker: string) {
-  return Object.keys(modules).filter((url) => modules[url]!.includes(marker))
-}
 
 describe('Vite dev: one file event through each environment', () => {
   /**
@@ -46,7 +41,6 @@ describe('Vite dev: one file event through each environment', () => {
   // `a.tsx` builds a server fn on `b.ts`'s `base`; `base` becomes a plain
   // object. Both environments re-plan `a.tsx`: the client keeps its
   // handler, and SSR's `fn` is the handler itself.
-  // Source: Fable 5.2 review of the Vite host (F6-1).
   test("each environment's dependents are compiled again", async () => {
     const server = await startDevServer({
       plugins: [ownRead],
@@ -60,15 +54,15 @@ export const fn = base.handler(async () => 'MARK_HANDLER')
       },
     })
     const ssrUrl = async () => typeof (await server.import('/src/a.tsx')).fn.url
-    expect(containing(await server.load('/src/a.tsx'), 'MARK_HANDLER')).toEqual(
-      [],
-    )
+    expect(
+      modulesContaining(await server.load('/src/a.tsx'), 'MARK_HANDLER'),
+    ).toEqual([])
     expect(await ssrUrl()).toBe('string')
     await server.edit({
       'src/b.ts': `export const base = { handler: (fn: () => unknown) => fn }\n`,
     })
     expect(
-      containing(await server.load('/src/a.tsx'), 'MARK_HANDLER'),
+      modulesContaining(await server.load('/src/a.tsx'), 'MARK_HANDLER'),
     ).not.toEqual([])
     expect(await ssrUrl()).toBe('undefined')
   })
@@ -79,13 +73,12 @@ describe('Vite dev: the first save of a file created empty', () => {
   // handler stays in the client: `base` is nothing yet). The first save is
   // in place: the editor truncates the file, the watcher reports it, and
   // the text lands a moment later (no event of its own).
-  // Source: design 3 steps 0-1 review, finding 4b (a route file starts so).
   test('its importers are compiled against the saved text', async () => {
     const server = await startDevServer({ files: { 'src/c.ts': importer } })
     await server.edit({ 'src/a.ts': '' })
-    expect(containing(await server.load('/src/c.ts'), 'MARK_PAGE')).not.toEqual(
-      [],
-    )
+    expect(
+      modulesContaining(await server.load('/src/c.ts'), 'MARK_PAGE'),
+    ).not.toEqual([])
     const handle = await open(server.file('src/a.ts'), 'w')
     try {
       await sleep(20)
@@ -94,7 +87,9 @@ describe('Vite dev: the first save of a file created empty', () => {
       await handle.close()
     }
     await server.settle()
-    expect(containing(await server.load('/src/c.ts'), 'MARK_PAGE')).toEqual([])
+    expect(
+      modulesContaining(await server.load('/src/c.ts'), 'MARK_PAGE'),
+    ).toEqual([])
   })
 })
 
@@ -135,7 +130,6 @@ describe('Vite dev: a dependent whose transform is in flight across the event', 
   // gets the mock, so its `d.ts` does not import `lib.ts`. While a request
   // of `d.ts` is held after the compiler's transform, `lib.ts` drops its
   // marker. `d.ts` is then served with `lib.ts` itself.
-  // Source: Fable 5.2 review of the Vite host (F6-6).
   test('it is served compiled against the file as it is after the event', async () => {
     const { plugin, arm } = holdD()
     const marked = `import '@tanstack/react-start/server-only'
@@ -151,7 +145,9 @@ export const read = () => secret()
 `,
       },
     })
-    expect(containing(await server.load('/src/d.ts'), 'MARK_LIB')).toEqual([])
+    expect(
+      modulesContaining(await server.load('/src/d.ts'), 'MARK_LIB'),
+    ).toEqual([])
     await server.edit({
       'src/d.ts': `// held\nimport { secret } from './lib'
 export const read = () => secret()
@@ -164,9 +160,9 @@ export const read = () => secret()
       'src/lib.ts': `export const secret = () => 'MARK_LIB'\n`,
     })
     await held
-    expect(containing(await server.load('/src/d.ts'), 'MARK_LIB')).not.toEqual(
-      [],
-    )
+    expect(
+      modulesContaining(await server.load('/src/d.ts'), 'MARK_LIB'),
+    ).not.toEqual([])
   })
 })
 
@@ -176,7 +172,7 @@ describe('Vite dev: a server fn file saved while its previous compile waits', ()
   // the new text is compiled and served. The old compile ends last. A call
   // of `newFn` by its id (as a page's) still reaches it: what the
   // superseded compile found does not replace the registered functions of
-  // the file. Source: the Astra round 2 architecture review (A2).
+  // the file.
   test('its new server fn is callable', async () => {
     let armed: { reached: () => void; release: Promise<void> } | null = null
     let release!: () => void
@@ -241,7 +237,6 @@ describe('Vite dev: a server fn file deleted while its compile waits', () => {
   // find (`label.js`) asks no resolution on its behalf, and its server fn
   // is not registered again (a call of its id is refused like an unknown
   // id's). The file created again with the same text compiles and answers.
-  // Source: Astra round 3 (hosts B3, architecture B3).
   const display = `import { createServerFn } from '@tanstack/react-start'
 import { label } from './label'
 export const fn = createServerFn().handler(() => label)
@@ -326,7 +321,7 @@ export const fn = createServerFn().handler(() => label)
       asked = []
       await server.edit({ 'src/label.js': `export const label = 'MARK_JS'\n` })
       expect(asked).toEqual([])
-      // (one text on every host: diagnostics spike, 2026-11-24, flag 10)
+      // (one text on every host)
       await expect(callServerFn(server, fn)).rejects.toThrow(
         'Server function info not found for',
       )

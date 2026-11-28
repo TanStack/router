@@ -22,10 +22,6 @@
  * - `clean`: the route reads `a.client.ts` through `grantA.ts` (exempt) and
  *   `low.client.ts` through `grantLow.ts`, then switches to `readA.ts` and
  *   `grantB.ts`.
- * Source: the RSC phase 1 re-check 5 (/var/tmp/rsc-p1-recheck5/cleanflip5.py,
- * apps `experiments/{head,base,main}/ordinary-*`: 5dbc22c196 refused the
- * second lowering, "could not settle", db260cf3a3 served `LOW_REAL` with
- * R147), design-rsc-phase1-settlement.md amendment 2, U0 to U4.
  */
 import { describe, expect, test } from 'vitest'
 import { describeValuePrelude } from '../../importProtection/mock-helpers'
@@ -34,11 +30,8 @@ import {
   reportedErrors,
   startRsbuildStartDevServer,
 } from '../../rsbuild-dev-server'
-import {
-  violationRecorder,
-  violationsOf,
-} from '../../importProtection/start-apps'
-import type { Recorded } from '../../importProtection/start-apps'
+import { violationRecorder } from '../../importProtection/start-apps'
+import { documentRoot, mocked, reported, routerModule, texts } from './hosts'
 
 /** What a fixture renders for a mock (`describeValue`: by what it does, never by its label, SPEC §5.18). */
 const mock = 'a safe mock'
@@ -78,28 +71,8 @@ function Home() {
 `
 
 const app = {
-  'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export function getRouter() {
-  return createRouter({ routeTree })
-}
-`,
-  'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <Outlet />
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`,
+  'src/router.ts': routerModule,
+  'src/routes/__root.tsx': documentRoot,
   'src/entry.ts': `export {}\n`,
   'tsconfig.json': JSON.stringify({ compilerOptions: { jsx: 'react-jsx' } }),
   'src/a.client.ts': `import { read } from './grantLow'
@@ -173,31 +146,6 @@ const environments = {
     },
   },
 }
-
-/** The texts of the elements of `html` with `data-testid` `id`. */
-const texts = (html: string, id: string) =>
-  [...html.matchAll(new RegExp(`data-testid="${id}">([^<]*)<`, 'g'))].map(
-    (m) => m[1],
-  )
-
-/** The distinct violations of `recorded`, by importer file and specifier. */
-const reported = (recorded: Recorded) =>
-  [
-    ...new Set(
-      violationsOf(recorded).map(({ importer, specifier }) =>
-        JSON.stringify({ importer: importer.replace(/:.*/, ''), specifier }),
-      ),
-    ),
-  ]
-    .map((v) => JSON.parse(v) as { importer: string; specifier: string })
-    .sort((x, y) => x.importer.localeCompare(y.importer))
-
-/**
- * The distinct denied files `recorded` reports (a dev server reports a
- * context's import at the denied file).
- */
-const mocked = (recorded: Recorded) =>
-  [...new Set(violationsOf(recorded).map(({ specifier }) => specifier))].sort()
 
 /** What the final source reports: the two contexts, each reaching a mock. */
 const contexts = [

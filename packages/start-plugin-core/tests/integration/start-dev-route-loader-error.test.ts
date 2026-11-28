@@ -140,8 +140,7 @@ async function editAfterLoaderFailure(
 
 describe('Vite dev, Start with a document shell: route edits after a loader failed', () => {
   // A loader error is the router's state, not a render error: the boundary
-  // that shows it resets when the route loads again. Source: review of
-  // 2026-11-09 (LK-2): after any loader failure the next route edit reloaded
+  // that shows it resets when the route loads again. After any loader failure the next route edit reloaded
   // the page.
   describe.each([
     ['a route error component', true],
@@ -155,8 +154,6 @@ describe('Vite dev, Start with a document shell: route edits after a loader fail
 
   // Solid's `ErrorBoundary` hands a thrown value that is no `Error` to the
   // boundary wrapped in one (its `cause`): still the loader's error.
-  // Source: review of 2026-11-09, round 2 (such a loader error made the next
-  // route edit reload the page, on Solid only).
   test.each([
     ['a string', 'a route error component', true, `'loader-fails-in-browser'`],
     [

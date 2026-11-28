@@ -1,6 +1,5 @@
 /**
- * The shapes the removed effect model judged wrong (whole-PR review,
- * VERIFY-core V-01, V-04; S6 Astra #2), decided on the mock alone (SPEC
+ * Shapes decided on the mock alone (SPEC
  * J6.4): an unused re-export of a denied module builds under `behavior:
  * 'error'` whatever the module holds, with no report; nothing of the module
  * ships or runs. Vite and Rsbuild builds.
@@ -35,7 +34,7 @@ export const listUsers = () => 'MARK_SECRET'
     })
   })
 
-  // S6 (Astra #2): a JSON dependency of the denied module
+  // A JSON dependency of the denied module
   test('an unused re-export of a denied module importing JSON builds under behavior "error"', async () => {
     const build = await buildStart({
       bundler,

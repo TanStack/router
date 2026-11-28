@@ -111,7 +111,7 @@ const rsbuildRows: Array<[string, string, Files, Record<string, unknown>?]> = [
     textFile,
   ],
   // (Rspack types it `asset/resource`; Start's loader rules leave it to the
-  // asset pass. Source: settlement step 4 re-check)
+  // asset pass.)
   [
     'a denied script, new URL',
     exposing(`[new URL('./s.server.ts', import.meta.url).href]`),

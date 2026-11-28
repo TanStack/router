@@ -6,7 +6,6 @@
  * `a safe mock`), and a violation by what `onViolation` receives.
  */
 import { describe, expect, test } from 'vitest'
-import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { closeAfterAll } from '../../file-end'
 import { buildStartShared, startBundlers } from '../../build-harness'
@@ -19,8 +18,13 @@ import {
   reportedViolations,
   violationsOf,
 } from '../../importProtection/start-apps'
+import {
+  clientOnlyMarked,
+  clientRead,
+  deniedModules,
+  everyChannel,
+} from './hosts'
 import type { StartBuild, StartBuildError } from '../../build-harness'
-import type { TanStackStartInputConfig } from '../../../src'
 
 /**
  * Start's import protection options of a build that fails on a violation,
@@ -30,31 +34,7 @@ function importProtection(files: Array<string> = []) {
   return { importProtection: { behavior: 'error', client: { files } } } as const
 }
 
-/** A server-only module (denied to the client by `importedAs`). */
-const deniedModules = {
-  'a denied file': {
-    importedAs: './secret.server',
-    files: {
-      'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
-    },
-  },
-  'a server-only-marked module': {
-    importedAs: './marked',
-    files: {
-      'src/marked.ts': `import '@tanstack/react-start/server-only'
-export const secret = () => 'MARK_SECRET'
-`,
-    },
-  },
-}
 type DeniedModule = keyof typeof deniedModules
-
-/** A client-only module (denied to the server by its marker). */
-const clientOnlyMarked = {
-  'src/marked.ts': `import '@tanstack/react-start/client-only'
-export const secret = () => 'MARK_SECRET'
-`,
-}
 
 /** An app whose client entry `src/entry.ts` uses `denied`. */
 function appUsing(denied: DeniedModule) {
@@ -64,41 +44,6 @@ function appUsing(denied: DeniedModule) {
     'src/entry.ts': `import { secret } from '${importedAs}'
 export const read = () => secret()
 `,
-  }
-}
-
-/**
- * What a failed build reported, on every channel (a compiler may print the
- * details to the console and fail the build with a short error, SPEC §5.7):
- * the `StartBuildError`'s diagnostics.
- */
-const everyChannel = (error: Error) =>
-  (error as Error & { diagnostics?: Array<unknown> }).diagnostics ?? error
-
-/**
- * Builds `files` with `bundler`; what the client gets from `entry.read()`,
- * and what the build reported as a problem on any channel (`warnings`).
- */
-async function clientRead(
-  bundler: (typeof startBundlers)[number],
-  files: Record<string, string>,
-  start: TanStackStartInputConfig,
-) {
-  const build = await buildStart({
-    bundler,
-    files,
-    entry: 'src/entry.ts',
-    start,
-  })
-  const { client } = build
-  const read = (await client.run(`return String(entry.read())`))
-    .result as string
-  return {
-    /** The real module's code is in the client bundle. */
-    hasRealCode: client.where('MARK_SECRET') !== 'nowhere',
-    /** `entry.read()` ran the real module. */
-    ranReal: read === 'MARK_SECRET',
-    warnings: problems(build.diagnostics).map(({ text }) => text),
   }
 }
 
@@ -193,8 +138,6 @@ export const value = 1
 // Start's default import protection (no options): the defaults deny
 // `*.server.*` files, `@tanstack/<framework>-start/server` and modules marked
 // server-only to the client, and a build fails on a violation.
-// Source: review (the default rules were never built in error mode: every
-// build test replaced `client.files`).
 describe.each(startBundlers)('%s build, default rules', (bundler) => {
   /**
    * The violations of the default rules, each case in a directory of its
@@ -380,25 +323,31 @@ export const read = () => secret()
     expect(rule).toContain('**/*.client.*')
   })
 
-  test('a client import of a server-only-marked module fails the build, naming the module and its importer', async () => {
-    const { report } = await failureOf('marked')
-    expect(report.environment).toBe('client')
-    expectMarkerViolation(report, {
-      marker: at('marked', 'marked.ts', ':1'),
-      use: at('marked', 'entry.ts', ':2:27'),
-      imports: [at('marked', 'entry.ts', ':1')],
-    })
-  })
-
-  test('a server import of a client-only-marked module fails the build, naming the module and its importer', async () => {
-    const { report } = await failureOf('clientMarked')
-    expect(report.environment).toBe('server')
-    expectMarkerViolation(report, {
-      marker: at('clientMarked', 'marked.ts', ':1'),
-      use: at('clientMarked', 'server.ts', ':2:27'),
-      imports: [at('clientMarked', 'server.ts', ':1')],
-    })
-  })
+  test.for([
+    [
+      'a client import of a server-only-marked module',
+      'marked',
+      'client',
+      'entry.ts',
+    ],
+    [
+      'a server import of a client-only-marked module',
+      'clientMarked',
+      'server',
+      'server.ts',
+    ],
+  ] as const)(
+    '%s fails the build, naming the module and its importer',
+    async ([, app, environment, importer]) => {
+      const { report } = await failureOf(app)
+      expect(report.environment).toBe(environment)
+      expectMarkerViolation(report, {
+        marker: at(app, 'marked.ts', ':1'),
+        use: at(app, importer, ':2:27'),
+        imports: [at(app, importer, ':1')],
+      })
+    },
+  )
 
   // Several modules import the marked module (directly and through a
   // re-export), so the marker check sees it imported after it has seen its
@@ -458,7 +407,6 @@ export const read = () => secret() + '|' + d()
 // is eliminated from the final bundle, no violation is reported"
 // (guide/import-protection.md, "False Positives: Dev vs Build"; its example is a marked file
 // re-exported through a mixed barrel that the client never uses).
-// Source: mutation testing (generateBundle's survival check).
 describe.each(startBundlers)('%s build, tree-shaken imports', (bundler) => {
   test('a server-only-marked module re-exported by a barrel the client uses other exports of builds without any report', async () => {
     const build = await buildStart({

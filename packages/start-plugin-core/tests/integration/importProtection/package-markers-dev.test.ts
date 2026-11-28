@@ -8,8 +8,6 @@
  * - a package's `client-only`-marked module on the server: an export of the
  *   barrel the server does not use builds; a use fails at the barrel's
  *   import, in the server environment.
- * Source: Fable's review of the node_modules policy implementation,
- * finding 8 (`probes/p4.test.ts`, `p1` C).
  */
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../../build-harness'

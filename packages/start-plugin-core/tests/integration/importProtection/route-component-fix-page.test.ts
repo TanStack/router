@@ -2,7 +2,7 @@
  * The fix an import-protection report suggests for a browser-only
  * (`*.client.*`) component a route file's `component` option renders on
  * the server, read from the printed report (the code it gives, not its
- * wording) and applied as written (R101: the fix a message gives works).
+ * wording) and applied as written.
  * The route is code-split as an app's routes are: the server reports the
  * route's split module, where the option's value is generated code. Each
  * value is one a route can name a component by:
@@ -14,15 +14,13 @@
  *   drops the optional chain).
  * - `errorComponent: Oops` of a route whose loader throws: the router gives
  *   the error component its props (the error), and the suggested wrapper
- *   passes them on (Astra review of #8817, hydrate #7: the wrapper dropped
- *   the props, and the error component read `undefined.message`).
+ *   passes them on (the wrapper dropped the props, and the error component
+ *   read `undefined.message`).
  * Applied, each fix builds with no violation, the server renders the
  * fallback, and the browser hydrates the chart, which responds to a click,
  * or the error component, which shows the route's error.
  * Production builds on Vite and Rsbuild with import protection on, served
  * as each bundler's preview serves them, in a browser.
- * Source: fact-check of the Astra review round 4 of #8817, import
- * protection N1, B1 and B2.
  */
 import { describe, expect, test } from 'vitest'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'

@@ -5,44 +5,29 @@
  * hydrate-dev Rsbuild rows): the component uses the server-only
  * `src/secret.server.ts` only in `createIsomorphicFn().server()` (allowed),
  * then also live (denied), then only in `.server()` again; the target is
- * deleted and recreated between the steps. After each step the page shows
- * the edited component through a hot update (no page load), never the
- * secret, the live use reads a safe mock, and the step reports its
- * violations and only those.
+ * deleted and recreated between the steps (`describePageSteps`).
  */
 import { pluginReact } from '@rsbuild/plugin-react'
-import { describe, expect, test } from 'vitest'
 import { openTestPage } from '../../test-page'
-import { describeValuePrelude } from '../../importProtection/mock-helpers'
 import { startRsbuildStartDevServer } from '../../rsbuild-dev-server'
 import { violationRecorder } from '../../importProtection/start-apps'
 import {
+  describePageSteps,
   importersIn,
   pageApp,
   pageSteps,
   pageWidget,
+  readLiveSecret,
   recordedSince,
   secretServerModule,
   settledAcrossTurn,
 } from './hosts'
+import type { PageStepOutcome } from './hosts'
 
 const compileTimeout = 60_000
 
-interface StepOutcome {
-  /** The widget's text. */
-  text: string
-  /** `window.liveSecret()`, described, when the step uses it. */
-  live?: string
-  /** Page loads so far (1: no full reload). */
-  loads: number
-  /** Whether the client's code (its chunks or the step's hot updates) contains the secret. */
-  servedSecret: boolean
-  /** The importers reported for the client by the compile of the step. */
-  reported: Array<string>
-}
-
 /** Runs every step once, shared by the tests. */
-let outcomes: Promise<Array<StepOutcome>> | undefined
+let outcomes: Promise<Array<PageStepOutcome>> | undefined
 const run = () =>
   (outcomes ??= (async () => {
     const recorder = violationRecorder({ log: 'always' })
@@ -58,7 +43,7 @@ const run = () =>
       files: pageApp,
     })
     const browser = await openTestPage(server.url!)
-    const result: Array<StepOutcome> = []
+    const result: Array<PageStepOutcome> = []
     for (const { step, live } of pageSteps) {
       let since = 0
       if (step > 1) {
@@ -86,12 +71,7 @@ const run = () =>
       ]
       result.push({
         text: await browser.text('[data-testid=widget]'),
-        ...(live && {
-          live: await browser.page.evaluate(`(() => {
-${describeValuePrelude}
-return describeValue(window.liveSecret(), 'MARK_SECRET')
-})()`),
-        }),
+        ...(live && { live: await readLiveSecret(browser) }),
         loads: browser.loads(),
         servedSecret: client.some((code) => code.includes('MARK_SECRET')),
         // Every compile in this state, excluding target-missing intermediates.
@@ -104,29 +84,4 @@ return describeValue(window.liveSecret(), 'MARK_SECRET')
     return result
   })())
 
-describe.each(pageSteps)('step $step (live use: $live)', ({ step, live }) => {
-  const outcome = async () => (await run())[step - 1]!
-
-  test('the page shows the edit without a page load, and never the secret', async () => {
-    const { text, loads } = await outcome()
-    expect({
-      clientBranch: text.includes('MARK_CLIENT_BRANCH'),
-      secret: text.includes('MARK_SECRET'),
-      loads,
-    }).toEqual({ clientBranch: true, secret: false, loads: 1 })
-  })
-
-  test('no code the client gets contains the secret', async () => {
-    expect((await outcome()).servedSecret).toBe(false)
-  })
-
-  if (live) {
-    test('the live use reads a safe mock', async () => {
-      expect((await outcome()).live).toBe('a safe mock')
-    })
-  }
-
-  test('the step reports its violations, and only those', async () => {
-    expect((await outcome()).reported).toEqual(live ? ['src/widget.tsx'] : [])
-  })
-})
+describePageSteps(run)

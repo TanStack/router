@@ -126,7 +126,7 @@ describe('Vite dev: an empty save of a file nothing reads', () => {
   // in-place save reported between truncation and write), for a file whose
   // text a plan or a raw fact depends on. A file nothing imports is read once
   // per hook either way: the wait cost every such save about 100 ms in the
-  // hot update. Source: Astra review H9.
+  // hot update.
   test('is read as often as an ordinary save', async () => {
     vi.stubEnv('TSR_COMPILER_STATS', '1')
     onTestFinished(() => {
@@ -412,8 +412,7 @@ describe('Vite dev: a module whose removed import its client output does not imp
   // without the file; the plan records the failed import). A file created
   // later that is not the file updates nothing (it sent a full reload while
   // `page.ts` waited for the file); the file's return builds `page.ts` again
-  // (its failed import resolves). Source: Astra's second stale-set review
-  // (an unrelated creation reloaded the page).
+  // (its failed import resolves).
   test('the removal updates it, a file created later updates nothing, the file back updates it', async () => {
     const stale = staleSince('start:vite')
     const server = await startDevServer({
@@ -471,8 +470,7 @@ describe('Vite dev: an MDX module whose import moves to another file, the old on
   // own event ends its plan of the former text in every environment, as a
   // TypeScript importer's does: the removal finds nothing that waits for
   // the old file, and a file created later updates nothing (it reloaded
-  // the SSR entry and sent the MDX module again). Source: Astra round 3
-  // (hosts B2).
+  // the SSR entry and sent the MDX module again).
   test.each([
     ['the import moved, then the old file removed', true],
     ['the old file removed, then the import moved', false],

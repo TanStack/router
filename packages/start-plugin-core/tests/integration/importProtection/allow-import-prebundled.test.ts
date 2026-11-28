@@ -3,7 +3,6 @@
  * dependency Vite's optimizer pre-bundles (a CommonJS package): the client
  * gets the dependency as every other importer does, through its pre-bundled
  * module (SPEC J6.1; docs: guide/import-protection.md, `allowImport`).
- * Source: review round 3 (R3-G6-3).
  */
 import { expect, test } from 'vitest'
 import { runViteClient, startBrowserProtectedDevServer } from './client-pages'

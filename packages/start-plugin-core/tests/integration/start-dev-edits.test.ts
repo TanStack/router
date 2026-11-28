@@ -20,6 +20,7 @@ import {
   runViteClient,
   startBrowserStartDevServer,
 } from './importProtection/client-pages'
+import { modulesContaining } from './importProtection/hosts'
 import type { DevServer } from '@tanstack/compiler-test-utils/dev-server'
 import type { ImportProtectionOptions } from '../importProtection/start-apps'
 
@@ -43,11 +44,6 @@ async function inClient(
     ({ result }) => result,
     (error: Error) => `throws: ${error.message.split('\n')[0]}`,
   )
-}
-
-/** Modules of the client environment that contain `marker`. */
-function modulesContaining(modules: Record<string, string>, marker: string) {
-  return Object.keys(modules).filter((url) => modules[url]!.includes(marker))
 }
 
 describe('editing a server fn factory', () => {
@@ -218,32 +214,32 @@ export const fn = createServerFn().handler(async () => request)
     }
   }
 
-  // Control for the pin below (same harness): a denied file goes through the
-  // file rule, which mocks the file itself.
-  test('client: a server fn module calling a function of a denied file at the top level loads, without the denied code', async () => {
-    const server = await startBrowserStartDevServer({
-      files: deniedCallFiles('./request.server'),
-      start: importProtection('a.ts'),
-    })
-    expect(await loadClient(server)).toEqual({
-      secret: [],
-      functionId: 'string',
-    })
-  })
-
-  // On main, in dev, the client transform of such a module fails (500), so the
-  // client entry never loads and the page does not hydrate.
-  // Source: issue #8554 (closed without a fix).
-  test('client: a server fn module calling a function of a denied specifier at the top level loads', async () => {
-    const server = await startBrowserStartDevServer({
-      files: deniedCallFiles('@tanstack/react-start/server'),
-      start: importProtection('a.ts'),
-    })
-    expect(await loadClient(server)).toEqual({
-      secret: [],
-      functionId: 'string',
-    })
-  })
+  // On main, in dev, the client transform of such a module calling a denied
+  // specifier fails (500), so the client entry never loads and the page does
+  // not hydrate (issue #8554). The denied file is the control: it goes
+  // through the file rule, which mocks the file itself.
+  test.for([
+    {
+      name: 'a denied file at the top level loads, without the denied code',
+      denied: './request.server',
+    },
+    {
+      name: 'a denied specifier at the top level loads',
+      denied: '@tanstack/react-start/server',
+    },
+  ])(
+    'client: a server fn module calling a function of $name',
+    async ({ denied }) => {
+      const server = await startBrowserStartDevServer({
+        files: deniedCallFiles(denied),
+        start: importProtection('a.ts'),
+      })
+      expect(await loadClient(server)).toEqual({
+        secret: [],
+        functionId: 'string',
+      })
+    },
+  )
 
   /**
    * `src/a.ts` imports `src/b.ts`, which starts with a server-only marker:

@@ -27,6 +27,7 @@ import { startBundlers } from '../../build-harness'
 import { buildStart } from '../../build-start'
 import { describeValuePrelude } from '../../importProtection/mock-helpers'
 import { runViteClient, startBrowserProtectedDevServer } from './client-pages'
+import { slug } from './hosts'
 import type { ImportProtectionOptions } from '../../importProtection/public-types'
 
 /** Names an importer may use, including ones no identifier can spell. */
@@ -264,13 +265,6 @@ export const secret = 'MARK_SECRET'
     names: ['secret'],
   },
 }
-
-/** File name of a case. */
-const slug = (name: string) =>
-  name
-    .replace(/[^a-z0-9]+/gi, '-')
-    .replace(/^-|-$/g, '')
-    .toLowerCase()
 
 const files: Record<string, string> = {
   ...deniedPackage('private-sdk', sdkNames),

@@ -80,7 +80,6 @@ function holdSsr(): RsbuildPlugin & { clientDone: () => Promise<void> } {
 }
 
 describe('Rsbuild dev: a file removed and back while another environment compiles', () => {
-  // Source: CI failure of property (b), seed 24344 (the probe of its report).
   test("the importer's client output is compiled against the file", async () => {
     const plugin = holdSsr()
     const server = await startRsbuildStartDevServer({

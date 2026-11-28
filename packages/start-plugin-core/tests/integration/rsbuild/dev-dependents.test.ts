@@ -40,8 +40,6 @@ describe('Rsbuild dev: what an edit rebuilds', () => {
   // Which modules, not how many times: Rspack's watcher sometimes compiles one
   // save twice (plain Rsbuild too), when the save was seen in the millisecond
   // the compile started.
-  // Source: factcheck of review 1, part 3 (a comment-only edit of a helper
-  // with 373 importers rebuilt 853 + 869 modules).
   test('an edit that changes no fact of a widely imported module builds that module only', async () => {
     const importers = Array.from({ length: 12 }, (_, i) => `m${i}`)
     const format = `export const format = (n: number) => '#' + n\n`
@@ -80,7 +78,6 @@ console.log(${importers.map((name) => `${name}()`).join(', ')})
   // server fns on it are compiled again (the client loses their handlers),
   // and so is the entry, whose compile followed their values to it; the
   // modules that import something else are not.
-  // Source: R87 (the core's invalidation decides which dependents are stale).
   test('an edit that makes an export a server fn builder compiles its users again, and nothing unrelated', async () => {
     const server = await startRsbuildStartDevServer({
       compileTimeout,
@@ -124,8 +121,6 @@ console.log(a1, a2, u1(), u2())
   // that a handler comes after its importer on that list). Then `base` is a
   // builder again: the handler modules come back. Each edit ends, without
   // an error.
-  // Source: design 3 §5 (the stale dependents are built at `finishMake`;
-  // Rspack never calls back a rebuild whose module left its graph).
   test('a server fn handler module removed by its importer rebuild does not hang the compilation', async () => {
     const names = Array.from({ length: 8 }, (_, i) => `h${i}`)
     const server = await startRsbuildStartDevServer({
@@ -163,7 +158,6 @@ describe('Rsbuild dev: files that appear and disappear', () => {
   // The builder module is deleted (its importer fails to compile), then
   // created again as a plain object: the importer is compiled against the
   // new file, and keeps its handler in the client.
-  // Source: R87 (no file dependency of the importer on its import any more).
   test('a dependency deleted and created again with other facts compiles its importer again', async () => {
     const server = await startRsbuildStartDevServer({
       compileTimeout,
@@ -187,8 +181,6 @@ describe('Rsbuild dev: files that appear and disappear', () => {
   // `./lib` resolves to `src/lib/index.ts` (a plain object) until
   // `src/lib.ts` (a server fn builder) appears: the file comes first, so
   // the importer is compiled against it and its handler leaves the client.
-  // Source: R87 (successful resolutions are kept across compiles; a created
-  // file still invalidates the resolutions it shadows).
   test('a created file that shadows a resolution compiles the importer again', async () => {
     const server = await startRsbuildStartDevServer({
       compileTimeout,
@@ -218,8 +210,6 @@ describe('Rsbuild dev restarted on its persistent cache', () => {
 
   // Nothing changed meanwhile: the new server restores every app module
   // from the cache and compiles none.
-  // Source: R87 (the plans' dependencies persist with the modules and are
-  // checked at startup).
   test('compiles no app module when nothing changed meanwhile', async () => {
     const first = await startRsbuildStartDevServer({
       compileTimeout,
@@ -234,7 +224,6 @@ describe('Rsbuild dev restarted on its persistent cache', () => {
 
   // `base` became a server fn builder while the server was down: the
   // restored importer is compiled again and its handler leaves the client.
-  // Source: R87; the build variant is start-build-env-separation.test.ts.
   test('compiles again a module whose import became a server fn builder meanwhile', async () => {
     const first = await startRsbuildStartDevServer({
       compileTimeout,
@@ -305,7 +294,6 @@ describe('Rsbuild dev restarted on its persistent cache', () => {
   // `base` changes back and forth while the server is down, each start on the
   // cache the previous one left: the handler is in the client exactly while
   // `base` is no builder, and no start fails.
-  // Source: lane bfs (a builder that became plain killed the dev server 6/6).
   test('follows an import that stopped and started being a server fn builder across restarts', async () => {
     let server = await startRsbuildStartDevServer({
       compileTimeout,
@@ -334,8 +322,6 @@ describe('Rsbuild dev restarted on its persistent cache', () => {
   // on the list of what to compile again too. Whether a handler comes after
   // its importer on that list depends on the hash of its id: eight importers
   // so that one does (Rspack panicked on a module that had left its graph).
-  // Source: review of the integration of review 2, on a directory name that
-  // hashed that way.
   test('starts when compiling a restored module again removes another one it was to compile', async () => {
     const names = Array.from({ length: 8 }, (_, i) => `h${i}`)
     const first = await startRsbuildStartDevServer({
@@ -367,7 +353,6 @@ console.log(${names.join(', ')})
 
   // Restored without a compile, the importer is still compiled again when
   // an edit of the new session changes what it read.
-  // Source: R87 (the restored dependencies join the session's invalidation).
   test('compiles again a restored module when an edit changes its import', async () => {
     const first = await startRsbuildStartDevServer({
       compileTimeout,

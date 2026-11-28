@@ -20,25 +20,13 @@ import {
   startDevServer,
   startRequestFiles,
 } from '../dev-server'
+import { modulesContaining } from './importProtection/hosts'
 import {
   runViteClient,
   startBrowserStartDevServer,
 } from './importProtection/client-pages'
-import { reactApp } from './hydrate-dev-edits'
+import { reactApp, reactOptimizeDeps } from './hydrate-dev-edits'
 import type { Plugin } from 'vite'
-
-/** Pre-bundled up front, as Vite does for an app that installed them (as hydrate-dev.test.ts). */
-const reactOptimizeDeps = {
-  include: [
-    'react',
-    'react/jsx-dev-runtime',
-    'react-dom',
-    'react-dom/client',
-    '@tanstack/react-router',
-    '@tanstack/react-router > @tanstack/router-core > seroval',
-    '@tanstack/react-router > @tanstack/router-core > seroval-plugins/web',
-  ],
-}
 
 const factory = `import { createServerFn } from '@tanstack/react-start'
 export const base = createServerFn()
@@ -118,7 +106,7 @@ export const base = createServerFn({ method: 'POST' })
     )
 
     expect(
-      containing(await server.load('/src/a.tsx'), 'MARK_DB_SECRET'),
+      modulesContaining(await server.load('/src/a.tsx'), 'MARK_DB_SECRET'),
     ).toEqual([])
     expect(await inClient(rpc)).toEqual({
       url: expect.any(String),
@@ -158,7 +146,6 @@ async function saveInPlace(
 describe('Vite dev: server fns by id', () => {
   // A dev server compiles modules on demand: the resolver must find server
   // fns of modules compiled after it first loaded.
-  // Source: mutation testing.
   test('SSR: a server fn of a module compiled after the resolver first loaded runs by id', async () => {
     const server = await startDevServer({
       start: {},
@@ -185,7 +172,6 @@ export const later = createServerFn().handler(() => 'MARK_LATER')
 describe('Vite dev: virtual modules of other plugins', () => {
   // Start's dev plugins load their own `\0` virtual modules; a virtual
   // module of a plugin placed after Start's must still load from its plugin.
-  // Source: mutation testing.
   test('a virtual module of a plugin placed after the Start compiler loads', async () => {
     const resolvedId = '\0virtual:user-thing'
     const server = await startDevServer({
@@ -211,8 +197,7 @@ describe('Vite dev: virtual modules of other plugins', () => {
 
   // One virtual id, a text per environment (Vite's `load` is per
   // environment): each environment compiles against its own text, whichever
-  // requested the id first. Source: Astra review H1 (the client compiled
-  // against the SSR text read first).
+  // requested the id first.
   test('each environment compiles against its own text of a virtual module', async () => {
     const id = '\0virtual:choice'
     const texts: Record<string, string> = {
@@ -245,8 +230,7 @@ export const run = choose().server(() => 'SSR_CHOICE').client(() => 'CLIENT_CHOI
   // (Vite invalidates the module with the file), and may put the module in
   // the hot update itself: what compiled against the old text compiles
   // again, though the module itself no longer imports it (the compiled
-  // `createIsomorphicFn` call drops its import). Source: Astra review H2
-  // (the old text's facts stayed until a restart).
+  // `createIsomorphicFn` call drops its import).
   test.each([
     { update: 'its own hot update' },
     { update: 'the watched file only' },
@@ -311,10 +295,6 @@ export const run = choose().server(() => 'SSR_CHOICE').client(() => 'CLIENT_CHOI
 })
 
 describe('Vite dev: editing a server fn handler', () => {
-  // Source: replaces server-fn-resolver-module.test.ts "imports on every call
-  // by default" and "keeps the imported module when memoizeModules is set",
-  // and the HMR half of exports-and-directives.test.ts "dev providers export
-  // the handler and accept HMR updates".
   test('SSR: the server fn resolver runs the edited handler, without a restart', async () => {
     const server = await startDevServer({
       start: {},
@@ -348,11 +328,6 @@ export const greet = createServerFn().handler(() => 'after')
   // is no longer one the server knows (the request fails as for any
   // unknown id), whether its file still defines other server fns or none,
   // and whether it was called before the edit (its id's lookup was loaded).
-  // Source: review of the Yuku rewrite (the Vite registry kept the ids a
-  // compile no longer reported); verify-behaviour-changes.md §2.2 (a call
-  // before the edit: the request failed with a TypeError, as on main);
-  // Rsbuild: server-functions e2e "rsbuild watch updates and removes server
-  // function metadata".
   test.each(
     [
       {
@@ -396,9 +371,7 @@ export const removed = createServerFn().handler(() => 'MARK_REMOVED')
   // An edit of a module only handlers read must not reload the server (or
   // the page): the handler runs the new code. Which server state survives
   // is Vite's business.
-  // Source: the HMR half of exports-and-directives.test.ts "dev providers
-  // export the handler and accept HMR updates"; SPEC G10 (no full reload
-  // where feasible, no server-state requirement).
+  // SPEC G10 (no full reload where feasible, no server-state requirement).
   test('SSR: an edit of a module only the handler reads does not fully reload, and the handler runs the new code', async () => {
     const server = await startDevServer({
       start: {},
@@ -518,8 +491,7 @@ describe('Vite dev: editing what a route module imports', () => {
   // depended on the module's whole J6 target facts (its import list
   // included), so the route tree, the route module's importer, was
   // re-transformed with it, and as no HMR boundary accepts the route tree,
-  // every page fully reloaded. Source: the compiler soak
-  // (benchmarks/compiler-perf `--scenarios soak`); SPEC G10.
+  // every page fully reloaded (SPEC G10).
   test('the page updates in place, without a full reload', async () => {
     const route = (
       from: string,
@@ -564,11 +536,6 @@ function Page() {
   })
 })
 
-/** URLs of the served modules (or bundle chunks) that contain `marker`. */
-function containing(modules: Record<string, string>, marker: string) {
-  return Object.keys(modules).filter((url) => modules[url]!.includes(marker))
-}
-
 describe('Vite dev: editing a middleware', () => {
   /** A function middleware whose `.server()` puts `marker` in the context. */
   const middleware = (
@@ -605,14 +572,14 @@ export const marker = createServerFn()
     const ssrMarker = async () =>
       callServerFn(server, (await server.import('/src/fns.ts')).marker)
     expect(
-      containing(await server.load('/src/mw.ts'), 'MARK_SERVER_V1'),
+      modulesContaining(await server.load('/src/mw.ts'), 'MARK_SERVER_V1'),
     ).toEqual([])
     expect(await ssrMarker()).toBe('MARK_SERVER_V1')
 
     await server.edit({ 'src/mw.ts': middleware('MARK_SERVER_V2') })
 
     expect(
-      containing(await server.load('/src/mw.ts'), 'MARK_SERVER_V2'),
+      modulesContaining(await server.load('/src/mw.ts'), 'MARK_SERVER_V2'),
     ).toEqual([])
     expect(await ssrMarker()).toBe('MARK_SERVER_V2')
   })
@@ -638,7 +605,7 @@ export const where = createIsomorphicFn()
         await runViteClient(server, '/src/iso.ts', 'return entry.where()')
       ).result,
       ssr: (await server.import('/src/iso.ts')).where(),
-      serverCodeInClient: containing(
+      serverCodeInClient: modulesContaining(
         await server.load('/src/iso.ts'),
         `MARK_SERVER_${version}`,
       ),
@@ -668,7 +635,6 @@ describe('Vite dev: restoring a deleted import', () => {
   // compiled again on the other new file's hot update, and SSR must not keep
   // its failed load. Another plugin of the app transforms the importer slowly
   // in SSR, so that Vite handles the restored file meanwhile.
-  // Source: the edits.test.ts flake (Vite dev), 4 runs in 8 under load.
   test('SSR loads the restored file, restored with another new file', async () => {
     const server = await startDevServer({
       plugins: [
@@ -755,8 +721,8 @@ export const label = () => 'MARK_CLIENT_LABEL'
     })
     // The client code is there (in however many chunks), the handler not.
     const bundle = await server.clientBundle()
-    expect(containing(bundle, 'MARK_CLIENT_LABEL')).not.toEqual([])
-    expect(containing(bundle, 'MARK_HANDLER_V1')).toEqual([])
+    expect(modulesContaining(bundle, 'MARK_CLIENT_LABEL')).not.toEqual([])
+    expect(modulesContaining(bundle, 'MARK_HANDLER_V1')).toEqual([])
     expect(await callById(server)).toBe('MARK_HANDLER_V1')
   })
 
@@ -778,8 +744,8 @@ export const label = () => 'MARK_CLIENT_LABEL'
       },
     })
     const bundle = await server.clientBundle()
-    expect(containing(bundle, 'MARK_CLIENT_LABEL')).not.toEqual([])
-    expect(containing(bundle, 'MARK_HANDLER_V1')).toEqual([])
+    expect(modulesContaining(bundle, 'MARK_CLIENT_LABEL')).not.toEqual([])
+    expect(modulesContaining(bundle, 'MARK_HANDLER_V1')).toEqual([])
     expect(server.logs.filter((log) => log.startsWith('error:'))).toEqual([])
   })
 
@@ -841,7 +807,8 @@ export const fn = base.handler(async () => db.x())
     })
     // (the starting state, a prerequisite of the pin below: no assertion)
     if (
-      containing(await server.clientBundle(), 'MARK_DB_SECRET').length === 0
+      modulesContaining(await server.clientBundle(), 'MARK_DB_SECRET')
+        .length === 0
     ) {
       throw new Error('before the edit, the client bundle has no handler')
     }
@@ -890,9 +857,9 @@ export const fn = base.handler(async () => db.x())
     'a module whose factory becomes a server fn builder: the client bundle drops the handler',
     async () => {
       const server = await editFactoryIntoBuilder()
-      expect(containing(await server.clientBundle(), 'MARK_DB_SECRET')).toEqual(
-        [],
-      )
+      expect(
+        modulesContaining(await server.clientBundle(), 'MARK_DB_SECRET'),
+      ).toEqual([])
     },
   )
 })

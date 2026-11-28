@@ -12,51 +12,13 @@
  * - `rsbuild build --watch`: a denied file in a cycle with a checked barrel
  *   whose import of it `allowImport` allows; the route switches from the
  *   barrel to a pattern import of the denied file.
- * Source: the RSC phase 1 re-check 3 (/var/tmp/rsc-p1-recheck3/report.md
- * "Resolver removal, watch and other limits", `closure.py edits`,
- * `layercontrols.py`: `L0 L1 [import-protection mock]` restored on
- * db260cf3a3 and 2169b4165c), design-rsc-phase1-settlement.md fact 8
- * (`vitewatch.py`: the mock, reported, on both), S5, S5v; re-check 4
- * (/var/tmp/rsc-p1-recheck4/report.md §2, `grounded.py cyclewatch`).
  */
 import { describe, expect, test } from 'vitest'
 import { describeValuePrelude } from '../../importProtection/mock-helpers'
 import { buildStart } from '../../build-start'
 import { violationsOf } from '../../importProtection/start-apps'
 import { rsbuildRscLinks } from '../../start-plugins'
-
-const root = {
-  'src/router.tsx': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export function getRouter() {
-  return createRouter({ routeTree })
-}
-`,
-  'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <Outlet />
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`,
-  'src/entry.ts': `export {}\n`,
-  'tsconfig.json': JSON.stringify({ compilerOptions: { jsx: 'react-jsx' } }),
-}
-
-/** The texts of the elements of `html` with `data-testid` `id`. */
-const texts = (html: string, id: string) =>
-  [...html.matchAll(new RegExp(`data-testid="${id}">([^<]*)<`, 'g'))].map(
-    (m) => m[1],
-  )
+import { documentApp, texts } from './hosts'
 
 describe('vite build --watch, an exempt importer that leaves the build and comes back', () => {
   test('its import of the denied file is real again, nothing reported', async () => {
@@ -64,7 +26,7 @@ describe('vite build --watch, an exempt importer that leaves the build and comes
     const built = await buildStart({
       bundler: 'vite',
       files: {
-        ...root,
+        ...documentApp,
         'src/entry.ts': entry('feature'),
         'src/feature.ts': `import { denied } from './private.client'
 export const read = () => denied()
@@ -97,7 +59,7 @@ export const read = () => denied()
  */
 function cascade(n: number): Record<string, string> {
   const out: Record<string, string> = {
-    ...root,
+    ...documentApp,
     'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { createIsomorphicFn } from '@tanstack/react-start'
 import { read } from '../feature'
@@ -178,8 +140,6 @@ describe('rsbuild build --watch with RSC, a server fn whose module leaves the bu
 })
 
 describe('rsbuild build --watch, a denied file in a cycle with a barrel whose import of it allowImport allows', () => {
-  // (re-check 4 §2: 012645978b and db260cf3a3 failed the rebuild with R147
-  // and kept the real module)
   test('once only a pattern import reaches it, the rebuild serves its mock, as a fresh build of the source', async () => {
     const route = (
       from: string,
@@ -206,7 +166,7 @@ function Home() {
     const built = await buildStart({
       bundler: 'rsbuild',
       files: {
-        ...root,
+        ...documentApp,
         'src/kit/index.ts': `export { value } from './a.client'
 export const helper = () => 'H'
 `,

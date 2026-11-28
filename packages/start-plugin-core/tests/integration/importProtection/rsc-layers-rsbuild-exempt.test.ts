@@ -10,12 +10,6 @@
  * the file itself where SSR renders it, R147). The ledger keyed by
  * layer is rsc-layers-rsbuild.test.ts; the dev rebuilds are react-start-rsc's
  * rsc-dual-layer-dev-rsbuild.test.ts.
- * Source: RSC investigation (rsc-investigation-model.md §4.2 rows 22 and 24,
- * Astra 11-19: both pass in a build; dev rebuilds fail row 22); the exempt
- * route row: the RSC phase 1 reviews (review-rsc-phase1-fable.md §2 case C,
- * /var/tmp/rsc-p1-review/astra/report.md Part B), main fails the build,
- * 88dded8da0 and 55c11d81b8 built it silently, 407da6ddac failed it with
- * no position (design-rsc-phase1-graph.md §5.4 R2d).
  */
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { describe, expect, test } from 'vitest'
@@ -23,6 +17,7 @@ import { StartBuildError } from '../../build-harness'
 import { buildStart } from '../../build-start'
 import { rejection, violationsOf } from '../../importProtection/start-apps'
 import { rsbuildRscLinks } from '../../start-plugins'
+import { documentRoot, routerModule } from './hosts'
 
 /**
  * The app: `ClientBox` (in `file`, importing `./browser.client` with
@@ -31,28 +26,8 @@ import { rsbuildRscLinks } from '../../start-plugins'
 function rscApp(file: string, helper: boolean): Record<string, string> {
   const box = file.replace(/\.tsx$/, '')
   return {
-    'src/router.tsx': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export function getRouter() {
-  return createRouter({ routeTree })
-}
-`,
-    'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <Outlet />
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`,
+    'src/router.tsx': routerModule,
+    'src/routes/__root.tsx': documentRoot,
     'src/utils/browser.client.ts': `export function clientLabel(): string {
   return 'client-only label'
 }

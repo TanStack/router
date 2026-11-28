@@ -6,52 +6,20 @@
  * without RSC. The twin guard (an exemption in one environment does not
  * make another environment's module of the file real) is
  * react-start-rsc's rsc-dual-layer-dev-rsbuild.test.ts.
- * Source: the RSC phase 1 re-check (/var/tmp/rsc-p1-recheck/report.md §1,
- * probes demand-target-exempt and case-marker-target-ok: 407da6ddac
- * rendered the mock, db260cf3a3 the real value), design-rsc-phase1-graph.md
- * §5.4 R1, R1b, R1c. A denied target whose real module brings another
+ * A denied target whose real module brings another
  * through an exempt file, each in a layer of its own: the second one's
- * layer is found while the settlement builds the first (the RSC phase 1
- * re-check 3, /var/tmp/rsc-p1-recheck3/report.md §1, `nested.py`:
- * 2169b4165c served the second one's mock, db260cf3a3 the real value;
- * design-rsc-phase1-settlement.md S1, S1c).
+ * layer is found while the settlement builds the first.
  */
 import { describe, expect, test } from 'vitest'
 import { describeValuePrelude } from '../../importProtection/mock-helpers'
 import { buildStart } from '../../build-start'
 import { rejection, violationsOf } from '../../importProtection/start-apps'
 import { rsbuildRscLinks } from '../../start-plugins'
-
-const root = {
-  'src/router.tsx': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export function getRouter() {
-  return createRouter({ routeTree })
-}
-`,
-  'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <Outlet />
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`,
-  'src/entry.ts': `export {}\n`,
-  'tsconfig.json': JSON.stringify({ compilerOptions: { jsx: 'react-jsx' } }),
-}
+import { documentApp, texts } from './hosts'
 
 /** The route renders, on the server, what `feature.ts` reads of `private.client.ts`. */
 const files = {
-  ...root,
+  ...documentApp,
   'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { createIsomorphicFn } from '@tanstack/react-start'
 import { read } from '../feature'
@@ -106,12 +74,6 @@ const build = (
     } as never,
   })
 
-/** The texts of the elements of `html` with `data-testid` `id`. */
-const texts = (html: string, id: string) =>
-  [...html.matchAll(new RegExp(`data-testid="${id}">([^<]*)<`, 'g'))].map(
-    (m) => m[1],
-  )
-
 describe('Rsbuild build, a denied target in a layer of the user', () => {
   test.each(layouts)(
     '$layout: the exempt importer gets the real module',
@@ -139,9 +101,6 @@ describe('Rsbuild build, a denied target in a layer of the user', () => {
 
   // the target the settlement builds real calls a server fn of a file
   // nothing else imports: the build's server-fn resolver has it.
-  // Source: the RSC phase 1 re-check 2 (/var/tmp/rsc-p1-recheck2/report.md
-  // §1, `isolated.py simple`: 2f8afeccc0 answered 500 "Server function info
-  // not found", db260cf3a3 rendered `LATE_FN_VALUE`)
   test("RSC: the exempt importer's real module calls a server fn only it imports: the page renders its value", async () => {
     const built = await build(
       {
@@ -185,7 +144,7 @@ export const denied = () => onlyFn()
   test("RSC: an exempt server component's client-only-marked module in a layer of the user renders", async () => {
     const built = await build(
       {
-        ...root,
+        ...documentApp,
         'src/utils/browserMarked.ts': `import '@tanstack/react-start/client-only'
 export const value = () => 'marker value'
 `,
@@ -339,9 +298,6 @@ export const read = () => files('./lower.client.ts').value()
 // the lower file is first built with the real module (an exempt file names
 // it), in the settlement's round that builds the upper file real, and first
 // corrected in the next round.
-// Source: the RSC phase 1 re-check 4 (/var/tmp/rsc-p1-recheck4/report.md §1,
-// `late-guess.py`, `repeat-late.py`: 012645978b failed the build, "could not
-// settle", db260cf3a3 failed it with R147)
 describe('Rsbuild build, a denied file a round of the settlement brings, which only a checked context reaches', () => {
   test.each([false, true])(
     'RSC %s: the build serves its mock and reports the context import',

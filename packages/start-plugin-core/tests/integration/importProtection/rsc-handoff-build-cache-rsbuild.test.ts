@@ -7,8 +7,7 @@
  * edge module records) and the file's mark of client references, and asks
  * `allowImport` about the import again: a policy that changed between the
  * builds decides, as in a cold build.
- * Source: design-rsc-phase1-graph.md §5.4 R4 (the persisted handoff
- * records and client-reference mark, record version 4). In these apps the
+ * In these apps the
  * second build compiles the RSC layer's provider modules again (the
  * server-fn resolver's rebuild), so the import is asked by its compile; the
  * last row restores the importer itself (another entry of the RSC layer
@@ -19,32 +18,13 @@ import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
 import { rejection, violationsOf } from '../../importProtection/start-apps'
 import { rsbuildRscLinks } from '../../start-plugins'
+import { documentRoot, routerModule } from './hosts'
 
 /** `ClientBox` rendered by the server component of `getUc`, and by the route `/uc` too with `route`. */
 function app(route: boolean): Record<string, string> {
   return {
-    'src/router.tsx': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export function getRouter() {
-  return createRouter({ routeTree })
-}
-`,
-    'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <Outlet />
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`,
+    'src/router.tsx': routerModule,
+    'src/routes/__root.tsx': documentRoot,
     'src/utils/ClientBox.client.tsx': `'use client'
 export function ClientBox() {
   return <span data-testid="client-box">{'client-only label'}</span>
@@ -172,9 +152,6 @@ describe('Rsbuild RSC build on the persistent cache', () => {
     })
   })
 
-  // Source: the RSC phase 1 re-check 2 (/var/tmp/rsc-p1-recheck2/report.md
-  // §3, `cachedentry.py`: 2f8afeccc0 built cold and failed warm, reporting
-  // the import it never asked; db260cf3a3 failed both, asking about the file)
   test('a nested server component another RSC entry brings is restored: its import is asked again, the page renders as cold', async () => {
     const asked: Array<string> = []
     const files = app(false)

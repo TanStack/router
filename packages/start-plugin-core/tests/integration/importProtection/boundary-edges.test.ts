@@ -29,6 +29,7 @@ import {
   reportedImporters,
   violationRecorder,
 } from '../../importProtection/start-apps'
+import { slug } from './hosts'
 import type { DevServer } from '@tanstack/compiler-test-utils/dev-server'
 
 /** A package `name` whose `denied` gives `REAL_<name>`. */
@@ -91,12 +92,6 @@ export function leakyReference() {
 /** A use outside a client-only boundary, which the server keeps. */
 const serverLeaky = `export const fn = createClientOnlyFn(() => denied())
 export const leak = () => denied()`
-
-const slug = (name: string) =>
-  name
-    .replace(/[^a-z0-9]+/gi, '-')
-    .replace(/^-|-$/g, '')
-    .toLowerCase()
 
 const files: Record<string, string> = {
   ...sdk('server-sdk'),

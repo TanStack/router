@@ -1,10 +1,9 @@
 /**
  * A file with a `<Hydrate>` boundary and a function only a server fn's
- * handler calls, which assigns module state a kept function reads
- * (spec-phase2-hydrate 3.1, L1; review-phase1 2.3). The client erases the
+ * handler calls, which assigns module state a kept function reads. The client erases the
  * handler, so the function and its import of a denied server file go too
  * (SPEC J6, the removal rule), from the file and from the boundary's chunk.
- * Second case (L4): only the boundary's children call the kept reader, so
+ * Second case: only the boundary's children call the kept reader, so
  * it lives in the chunk. On Start's Vite and Rsbuild dev servers (no
  * tree-shaking: what the compiler keeps is what the browser loads), the
  * page renders the boundary (its chunk loads) and import protection in mock

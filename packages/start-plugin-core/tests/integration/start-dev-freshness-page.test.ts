@@ -30,7 +30,6 @@ describe('Vite dev: a dependent that stops compiling', () => {
   // implementation: fine while `base` is a plain object, an error once it is
   // a server fn builder. After that edit of `b.ts` the error shows: the page
   // loads `d.ts` again, and the dev server reports its compile error.
-  // Source: Fable 5.2 review of the Vite host (F6-5).
   test('its error shows without a request of it', async () => {
     const server = await startBrowserStartDevServer({
       files: {
@@ -86,9 +85,7 @@ describe('Vite dev: a nested package.json removed', () => {
   // again at the removal, before any other file event (the harness's
   // `settle()` writes a file of its own: the removal is written alone), and
   // the next save of an unrelated file sends the page nothing, so what was
-  // typed into it meanwhile stays. Source: Astra review round 4 (B1: the
-  // removal sent nothing; the unrelated save then reloaded the page and
-  // cleared its input; main sends nothing at either).
+  // typed into it meanwhile stays.
   test('an import only a server fn handler reads finds a fallback: the removal updates the page, an unrelated save keeps its draft', async () => {
     const server = await startBrowserStartDevServer({
       files: {

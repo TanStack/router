@@ -128,9 +128,6 @@ describe('Vite dev, Start: a route file that stops parsing, then parses again', 
   // cycle, and the reload lands on the 500 SSR answers for the broken route
   // (a document without Vite's client: the fix never shows). The route and
   // its chunk are no cycle: the chunk does not import the route module.
-  // Source: design 3 step 4 review, finding 1 (the derived module's `load`
-  // declared its file with `addWatchFile`, which Vite's dev server records
-  // as an import of the module).
   test('the route on the page: the page keeps what it shows, and the fix shows in place', async () => {
     const server = await startDevServer({
       start: {},

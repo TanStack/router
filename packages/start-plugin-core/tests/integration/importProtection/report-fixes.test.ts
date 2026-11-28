@@ -15,8 +15,7 @@
  *   the server output has none of the component;
  * - a module importing both markers fails at the second marker;
  * - a `require()` of a denied file is reported at the call, as the import it
- *   is (review round 2 F4-1: Rsbuild and Vite named it an import another
- *   plugin added, without a position); its fix, the call inside
+ *   is; its fix, the call inside
  *   `createServerOnlyFn` or a server function's handler, keeps the file out of
  *   the client; a webpack context written through a cast of `import.meta`
  *   (Rsbuild) is reported at the context (of two, the one reading the
@@ -137,10 +136,7 @@ export const read = () => Object.keys(modules)
   // prints, applied as printed, leaves that file out and keeps its
   // siblings, among them one the unescaped name would match as a pattern
   // (`d.server.ts`, exempt here). Rspack reads no `\(` (the parenthesised
-  // name: a parenthesis the report writes for both bundlers). Source:
-  // fact-check of the Astra review round 3 of #8817, import protection B3
-  // (`'!./cards/[draft].server.ts'` was printed, a character class, and the
-  // build still failed).
+  // name: a parenthesis the report writes for both bundlers).
   test.each([
     '[draft].server.ts',
     '{draft}.server.ts',
@@ -270,8 +266,6 @@ export const read = () => ctx.keys()
 
   // Two contexts of one module: the report is at the one whose directory
   // holds the denied file, so narrowing the context it names is the fix.
-  // Source: Astra review of #8817, import protection B5 (the first context
-  // was reported, and narrowing it still failed).
   test.runIf(bundler === 'rsbuild')(
     'of two webpack contexts, the one reading the directory of the denied file fails the build, and narrowing its regExp leaves the file out',
     async () => {
@@ -371,7 +365,6 @@ export const both = 1
         ),
       })
       // the first marker, as the position of a denial names it
-      // (diagnostics spike, 2026-11-24, inventory flag 9)
       const first = diagnosticPosition(
         both,
         `'@tanstack/react-start/server-only'`,
@@ -383,8 +376,7 @@ export const both = 1
   )
 
   // The report names where the marked module imports its marker, not a
-  // quoted mention of it in a comment before (Astra review of #8817,
-  // hydrate #14: it reported the comment's line).
+  // quoted mention of it in a comment before.
   test('a marker violation reports the marker import of the marked module, not a mention in a comment', async () => {
     const marked = `// a file that imports '@tanstack/react-start/client-only' is client-only
 import { useState } from 'react'
@@ -543,9 +535,7 @@ export const options = {
 
   // A component rendered in code the server output erases (the body of
   // `createClientOnlyFn`) and as a route option: the report names the
-  // option, the use the server renders, and wrapping it builds. Source:
-  // fact-check of the Astra review round 3 of #8817, import protection B2
-  // (the report named the erased element, and wrapping it still failed).
+  // option, the use the server renders, and wrapping it builds.
   test('a component rendered in erased client-only code and as a route option: the report names the option, and wrapping it builds', async () => {
     const entry = (
       errorComponent: string,

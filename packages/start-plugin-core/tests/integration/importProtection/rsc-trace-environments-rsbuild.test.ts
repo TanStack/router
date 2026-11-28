@@ -5,41 +5,18 @@
  * a module of one environment, and the walk goes on through that module's
  * own importers (SPEC J6.5), so a trace is a chain the build has. A file
  * that is an entry in one environment is no entry of another.
- * Source: the RSC phase 1 re-check (/var/tmp/rsc-p1-recheck/report.md §3,
- * probes case-fork and case-entry: 407da6ddac and db260cf3a3 traced
- * `decoy.ts → Twin.ts → actual.ts` and started at `relay.ts (entry)`),
- * design-rsc-phase1-graph.md §5.4 R3.
  */
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
 import { rejection, violationsOf } from '../../importProtection/start-apps'
 import { rsbuildRscLinks } from '../../start-plugins'
+import { documentRoot, routerModule } from './hosts'
 
 /** A server component `ucServer.tsx` rendering `detail()` of `./${dep}` and a client box, and route `/uc` rendering it. */
 function app(dep: string, call: string): Record<string, string> {
   return {
-    'src/router.tsx': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export function getRouter() {
-  return createRouter({ routeTree })
-}
-`,
-    'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <Outlet />
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`,
+    'src/router.tsx': routerModule,
+    'src/routes/__root.tsx': documentRoot,
     'src/utils/browser.client.ts': `export function clientLabel(): string {
   return 'client-only label'
 }
@@ -204,9 +181,6 @@ export const read = () => detail()
   // decoy[rsc] (an entry) → Twin[reports] → safe; ucServer[rsc] → Twin[rsc]
   // → actual[rsc]: the RSC layer's records have decoy's import of Twin.ts,
   // which the bundler resolved to the other layer's module.
-  // Source: the RSC phase 1 re-check 2 (/var/tmp/rsc-p1-recheck2/report.md
-  // §4, `adversarial.py trace`: 2f8afeccc0 and db260cf3a3 traced
-  // `decoy.ts → Twin.ts → actual.ts`)
   test("a trace does not go through an import of the file that another layer's module of it has", async () => {
     const traces = await tracedFiles(
       build({

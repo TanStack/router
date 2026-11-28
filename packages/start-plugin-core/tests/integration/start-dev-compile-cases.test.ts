@@ -1,26 +1,17 @@
-// Slow-tier part of start-compiler-cases: the Vite dev server tests
-// (its own file, so that they run beside the build tests). Builds:
-// start-build-server-fn-cases.test.ts; in-process tests:
-// ../start-compiler-cases.test.ts.
 /**
- * Start compiler cases main gets wrong. Each test asserts the correct behaviour for a
- * bug main had; the ones today's compiler still fails are marked .fails
- * (oracle/KNOWN-BUGS.md, "Remaining pins").
+ * A client module with a server fn and a top-level call of a pre-bundled
+ * dependency, requested in the first crawl of a fresh Vite dev server,
+ * finishes transforming and runs `fn` as an RPC (SPEC J4.4).
  */
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { createServer, isRunnableDevEnvironment } from 'vite'
-import { describe, expect, test, vi } from 'vitest'
+import { createServer } from 'vite'
+import { describe, expect, test } from 'vitest'
 import { createAppDirectory } from '@tanstack/compiler-test-utils/app-directory'
 import { setNodeEnv } from '@tanstack/compiler-test-utils/build-harness'
 import { closeViteServer } from '@tanstack/compiler-test-utils/dev-server'
 import { linkStartRuntime } from '../build-harness'
-import {
-  callServerFn,
-  startPlugin,
-  startPluginFiles,
-  startRequestFiles,
-} from '../dev-server'
+import { startPlugin, startPluginFiles } from '../dev-server'
 import {
   runViteClient,
   startBrowserStartDevServer,
@@ -32,7 +23,7 @@ describe('Vite dev server', () => {
   /**
    * Creates a Vite dev server (empty dependency cache) on a temporary project
    * with Start's whole Vite plugin, Start's real runtime (`linkStartRuntime`),
-   * `src/fn.ts` = `code` and `files` (in `src`), requests the client
+   * `src/fn.ts` = `code`, requests the client
    * transform of `src/fn.ts`, and starts the server (`listen()`) once Vite
    * loads that module. The transform is then in flight when Vite's dependency
    * optimizer starts, so it is part of the optimizer's first crawl of static
@@ -42,10 +33,7 @@ describe('Vite dev server', () => {
    * can miss. Returns the code it served; fails when the transform has not
    * finished within 15 s.
    */
-  async function transformClientModule(
-    code: string,
-    files: Record<string, string> = {},
-  ) {
+  async function transformClientModule(code: string) {
     // A temporary project whose dependencies resolve as from this directory
     const root = await createAppDirectory(__dirname, '.dev-transform-')
     let server: Awaited<ReturnType<typeof createServer>> | undefined
@@ -57,12 +45,7 @@ describe('Vite dev server', () => {
     try {
       for (const [file, content] of Object.entries({
         ...startPluginFiles,
-        ...Object.fromEntries(
-          Object.entries({ 'fn.ts': code, ...files }).map(([name, source]) => [
-            `src/${name}`,
-            source,
-          ]),
-        ),
+        'src/fn.ts': code,
       })) {
         await mkdir(path.dirname(path.join(root, file)), { recursive: true })
         await writeFile(path.join(root, file), content)
@@ -128,24 +111,14 @@ describe('Vite dev server', () => {
    * server of the same app runs `fn` as an RPC (its public `url`; the dev id
    * is implementation-specific, J4.4).
    */
-  async function expectClientRpc(
-    code: string,
-    files: Record<string, string> = {},
-  ) {
-    expect(await transformClientModule(code, files)).not.toContain(
-      'MARK_HANDLER',
-    )
+  async function expectClientRpc(code: string) {
+    expect(await transformClientModule(code)).not.toContain('MARK_HANDLER')
     const server = await startBrowserStartDevServer({
       // (the page's entry joins the optimizer's first crawl: its dependencies
       // are bundled before the page loads it, not found by the page's
       // request, which Vite answers with a reload once it bundled them again)
       config: { server: { warmup: { clientFiles: ['./src/fn.ts'] } } },
-      files: Object.fromEntries(
-        Object.entries({ 'fn.ts': code, ...files }).map(([name, source]) => [
-          `src/${name}`,
-          source,
-        ]),
-      ),
+      files: { 'src/fn.ts': code },
     })
     const { result: rpc } = await runViteClient(
       server,
@@ -155,122 +128,27 @@ describe('Vite dev server', () => {
     expect(rpc).toEqual({ url: expect.any(String) })
   }
 
-  // Regression (was a pin; fixed on main by #8758): a `z.object()` schema next
-  // to a server fn, with an empty dependency cache, used to never finish
-  // transforming in dev. The client compiler loaded `zod` through the client
-  // environment from inside the transform, and that load waited for the
-  // dependency optimizer, which waited for this transform.
-  test('transforms a client module with a server fn and a top-level member call of a pre-bundled dependency', async () => {
-    await expectClientRpc(
-      `${head}import { z } from 'zod'
-export const schema = z.object({})
-export const fn = createServerFn().handler(() => 'MARK_HANDLER')`,
-    )
-  })
-
-  // Source: the pin of the `z.object()` row above, before #8758.
-  // On main, with an empty dependency cache, such a module (an `object()`
-  // schema from `import { object } from 'zod'` next to a server fn) never
-  // finishes transforming when its transform is part of Vite's first crawl of
-  // static imports: requested before the server listens, or within about 50 ms
-  // of the dependency optimizer's start (`server.warmup`, the first request of
-  // a middleware-mode server), and the page hangs.
-  test('transforms a client module with a server fn and a top-level call of a pre-bundled dependency', async () => {
-    await expectClientRpc(
-      `${head}import { object } from 'zod'
-export const schema = object({})
-export const fn = createServerFn().handler(() => 'MARK_HANDLER')`,
-    )
-  })
-
-  /**
-   * Starts a Vite dev server (middleware mode) with Start's Vite plugin on
-   * `root` (which links Start's real runtime and has `startAppFiles`), with
-   * SSR as the server fn provider.
-   */
-  function startServerFnDevServer(root: string) {
-    setNodeEnv('development')
-    return createServer({
-      root,
-      configFile: false,
-      logLevel: 'silent',
-      cacheDir: path.join(root, '.vite'),
-      appType: 'custom',
-      server: { middlewareMode: true, hmr: false, ws: false, watch: null },
-      plugins: [startPlugin(root, {})],
-    })
-  }
-
-  /**
-   * The files of Start's plugin (`startPluginFiles`), with Start's default
-   * server entry and what a request needs (`startRequestFiles`): Start's
-   * server entry handles server fn calls.
-   */
-  const startAppFiles = { ...startPluginFiles, ...startRequestFiles }
-
-  /**
-   * In a temporary project with `src/fns.ts` = a `greet` server fn, reads the
-   * id of `greet` through a first dev server, then calls the id the way a
-   * page does (`callServerFn`: Start's server entry handles it) on a dev
-   * server started with `fresh` (a new server, which has compiled nothing)
-   * or on the same server. Returns the result or the error message.
-   */
-  async function callServerFnId(fresh: boolean) {
-    const root = await createAppDirectory(__dirname, '.dev-server-fn-')
-    const servers: Array<Awaited<ReturnType<typeof createServer>>> = []
-    try {
-      for (const [file, code] of Object.entries({
-        ...startAppFiles,
-        'src/fns.ts': `${head}export const greet = createServerFn().handler(() => 'hello')\n`,
-      })) {
-        await mkdir(path.dirname(path.join(root, file)), { recursive: true })
-        await writeFile(path.join(root, file), code)
-      }
-      await linkStartRuntime(root)
-      /** Imports a module in the SSR environment of a dev server. */
-      const importSsr = (
-        server: Awaited<ReturnType<typeof createServer>>,
-        id: string,
-      ) => {
-        const ssr = server.environments.ssr
-        if (!isRunnableDevEnvironment(ssr)) {
-          throw new Error('expected a runnable SSR environment')
-        }
-        return ssr.runner.import(id)
-      }
-      const first = await startServerFnDevServer(root)
-      servers.push(first)
-      const { greet } = await importSsr(first, '/src/fns.ts')
-      let server = first
-      if (fresh) {
-        await servers.pop()!.close()
-        server = await startServerFnDevServer(root)
-        servers.push(server)
-      }
-      const ssr = server
-      // Start's server logs the error of a failed call (a Vite plugin error
-      // here), which Vitest's console forwarding does not survive.
-      const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
-      try {
-        return await callServerFn({ import: (id) => importSsr(ssr, id) }, greet)
-      } catch (error) {
-        return `throws: ${(error as Error).message}`
-      } finally {
-        logged.mockRestore()
-      }
-    } finally {
-      for (const server of servers) {
-        await server.close()
-      }
-      await rm(root, { recursive: true, force: true })
-    }
-  }
-
-  // On main, after a dev server restart, calling a server fn whose module the
-  // new server has not compiled yet (e.g. from a page loaded before the
-  // restart) fails with "Server function info not found" (500).
-  // Source: issue #8447.
-  test('calls a server fn id on a fresh dev server that has not compiled its module', async () => {
-    expect(await callServerFnId(true)).toBe('hello')
-  })
+  // On main (before #8758), with an empty dependency cache, such a module
+  // never finished transforming when its transform was part of Vite's first
+  // crawl of static imports (requested before the server listens, or within
+  // about 50 ms of the optimizer's start), and the page hung: the client
+  // compiler loaded `zod` from inside the transform, and that load waited for
+  // the optimizer, which waited for this transform.
+  test.for([
+    {
+      name: 'a top-level member call',
+      schema: `import { z } from 'zod'\nexport const schema = z.object({})`,
+    },
+    {
+      name: 'a top-level call',
+      schema: `import { object } from 'zod'\nexport const schema = object({})`,
+    },
+  ])(
+    'transforms a client module with a server fn and $name of a pre-bundled dependency',
+    async ({ schema }) => {
+      await expectClientRpc(
+        `${head}${schema}\nexport const fn = createServerFn().handler(() => 'MARK_HANDLER')`,
+      )
+    },
+  )
 })

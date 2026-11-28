@@ -4,7 +4,6 @@
  * the last compilation of each compiler, so the warning is carried by a
  * compilation that is printed, once per dev session (rule 4 of the Rsbuild
  * host: decided at seal, assigned as compilers finish, committed on print).
- * Source: review-hotspot3-merged-astra.md, finding 3.
  */
 import fs from 'node:fs'
 import path from 'node:path'

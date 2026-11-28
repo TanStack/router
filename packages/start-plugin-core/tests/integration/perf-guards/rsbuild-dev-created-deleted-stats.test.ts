@@ -46,7 +46,6 @@ describe('Rsbuild dev: created and deleted files', () => {
   // compiled once). Afterwards every collection is as small as after the
   // first round, and the stale sets are empty: each compilation took what it
   // was to build again.
-  // Source: F3-6a (Fable review 2026-11-10; design 3 §5).
   test(
     'keeps nothing of 200 created and deleted files, and no stale path at rest',
     async () => {

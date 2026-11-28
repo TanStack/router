@@ -7,18 +7,14 @@
  * again, and the page shows the restored file with that update; edits
  * after the return apply in place, without a reload. A route transformed
  * while one of its imports is missing used to be kept away from that state
- * (41ae553bbf: Vite then takes it for an update boundary no more, so its
- * split component would never be imported again); on Vite 8.3.4 the next
- * edits still apply in place. Solid: the return's update goes to the route
+ * (Vite then takes it for an update boundary no more, so its split component
+ * would never be imported again); on Vite 8.3.4 the next edits still apply
+ * in place. Solid: the return's update goes to the route
  * module alone, so solid-refresh never patches the split chunk the route
  * module imports again (it patches in the chunk's own accept callback): the
  * page reloads once there, when the route's lazy wrapper imports its chunk
  * again after the import failed (solid-router's `reloadOnRecover`, on
- * every host; main reloads too). Sources: Fable's review of the missing-import
- * experiment (a Solid delete, restore, edit row); Astra's round-4 route HMR
- * fact check (B3: Solid kept the old label until the next edit); Fable's
- * review of the restored-import fix (the edit of the restored file, the
- * component in another file).
+ * every host; main reloads too).
  * A late reload counts against the next edit's loads: each row ends with
  * one more edit.
  */

@@ -2,8 +2,7 @@
  * A specifier with a URL fragment (`./secrets.ts#x`): the bundler loads the
  * file, so import protection judges the file, whichever rule denies it (a
  * `server-only` marker, a file rule naming its extension), and Start
- * compiles it as the file. Source: review round 3 (R3-G6-2; main stripped
- * the fragment). Vite's id keeps the fragment, which no id tells from a `#`
+ * compiles it as the file. Vite's id keeps the fragment, which no id tells from a `#`
  * of a path: the rules judge the id and the id cut at its last `#`.
  */
 import { describe, expect, test } from 'vitest'

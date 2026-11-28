@@ -143,7 +143,7 @@ const cases: Record<string, LocationCase> = {
     code: isomorphicClient,
     expected: [at(isomorphicClient, 3, 'secret()'), 'src/a.tsx:2'],
   },
-  // A lone CR is a line terminator, like LF. Source: the #8504 probe (R-11).
+  // A lone CR is a line terminator, like LF.
   loneCr: {
     name: 'a use after a server fn handler, in a file with lone CR line endings',
     code: afterHandler.replaceAll('\n', '\r'),
@@ -218,9 +218,6 @@ const reportsOf = (channel: Channel) => {
 }
 
 describe('the reported location of a violation is the leaking use or the import', () => {
-  // Source (lookAlike, isomorphicClient): moved from
-  // analysis.usage.test.ts, which rebuilt the Vite plugin's location
-  // lookup from internals (review).
   test.each([
     ...rows(['afterHandler', 'loneCr', 'isomorphicClient'], channels),
     ...rows(['unicode', 'catchShadow', 'scopeShadow', 'reExport'], channels),
@@ -250,7 +247,6 @@ describe('the reported location of a violation is the leaking use or the import'
 // file of the app (editors and terminals do not open it), only for the imports
 // found in the compiled code (here a JSX element; the same happens to an import
 // `source.transformImport` rewrote).
-// Source: review, reproduced with the public options of an app.
 describe('the reported importer is a file of the app, whatever source maps it has', () => {
   const jsx = cases.jsxElement!.code
   /** The files the reports name as the importer. */

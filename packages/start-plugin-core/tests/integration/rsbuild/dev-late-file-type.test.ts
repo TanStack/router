@@ -6,8 +6,6 @@
  * the other module stays; a rebuild of the clean module leaves the other's
  * error (the build rows: `../start-build-late-pass.test.ts`, "rsbuild
  * build, a module of a file type the late pass does not read").
- * Source: review of the fail-closed check (Astra: the error stayed against
- * the clean module; Gemini: the clean module withdrew the other's error).
  */
 import { expect, test } from 'vitest'
 import { startRsbuildStartDevServer } from '../../rsbuild-dev-server'

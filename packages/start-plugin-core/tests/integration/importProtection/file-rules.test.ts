@@ -310,27 +310,21 @@ describe('rsbuild dev', () => {
       }),
     ))
 
-  test('client.files replaces the default file rule of the client', async () => {
-    const server = await start()
-    const ran = await runInClient(server, readScript(usesOf.client))
-    expect(ran).toEqual({ result: expect.anything() })
-    expect(
-      outcome('client', (ran as { result: Read }).result, {
-        root: server.root,
-        violations: recorder.violations,
-      }),
-    ).toEqual(expected.client)
-  })
-
-  test('server.files replaces the default file rule of the server', async () => {
-    const server = await start()
-    const ran = await runRsbuildSsr(server, readScript(usesOf.server))
-    expect(ran).toEqual({ result: expect.anything() })
-    expect(
-      outcome('server', (ran as { result: Read }).result, {
-        root: server.root,
-        violations: recorder.violations,
-      }),
-    ).toEqual(expected.server)
-  })
+  test.for([
+    { env: 'client', run: runInClient },
+    { env: 'server', run: runRsbuildSsr },
+  ] as const)(
+    '$env.files replaces the default file rule of the $env',
+    async ({ env, run }) => {
+      const server = await start()
+      const ran = await run(server, readScript(usesOf[env]))
+      expect(ran).toEqual({ result: expect.anything() })
+      expect(
+        outcome(env, (ran as { result: Read }).result, {
+          root: server.root,
+          violations: recorder.violations,
+        }),
+      ).toEqual(expected[env])
+    },
+  )
 })

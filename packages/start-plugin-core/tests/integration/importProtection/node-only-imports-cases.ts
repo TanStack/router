@@ -51,7 +51,7 @@ export const show = () => version
 
 /**
  * The module re-exports the package's bindings, one under another name, next
- * to a type. Source: Astra review 5 fact-check (N2).
+ * to a type.
  */
 export const aliasedReexport = `export { readSecret as read, type Config, version } from 'node-only-pkg'
 `

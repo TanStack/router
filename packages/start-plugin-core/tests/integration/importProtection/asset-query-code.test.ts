@@ -4,7 +4,7 @@
  * `?inline`; Rsbuild: `?inline`, `?url`, `?sharedworker`, which only its
  * asset rules read). Start compiles it as the file: its server function is
  * the client's call (SPEC J4.1), and import protection judges its imports
- * (J6.1). Source: review round 3 (R3-G6-1; main compiled such ids).
+ * (J6.1).
  */
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'

@@ -68,8 +68,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
 
   // On main, mock-mode builds ship mock code (a Proxy runtime) for unused
   // imports, and report violations the client never reaches.
-  // Source: review (the check "returns mock code" of virtualModules.test.ts
-  // asserted the purity annotations as text).
   // Judged by what the user sees: no report on any channel, no code or effect
   // of the module in the bundle; not by comparing the bundle's statements with
   // another build's. The live-denial controls show the same harness sees a used
@@ -123,7 +121,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
 describe.each(startBundlers)('%s build', (bundler) => {
   // On main, the real module ships to the client in a lazy chunk and runs
   // there, without any error or warning.
-  // Source: mutation testing.
   test('a client dynamic import of a denied specifier fails the build, reporting one client violation', async () => {
     const error = await rejection(
       buildStart({
@@ -179,29 +176,26 @@ return describeValue(entry.read(), 'MARK_SECRET')`)
   }
 
   // On main, a mock-mode build ships the real content of a denied
-  // `*.server.json` (e.g. server configuration or credentials) to the client.
-  // Source: mutation testing.
-  test('in mock mode, a denied .server.json file is mocked, with a warning', async () => {
-    expect(
-      await mockModeOutcome(
-        'secret.server.json',
-        `{ "secret": "MARK_SECRET" }\n`,
-        `import data from './secret.server.json'
+  // `*.server.json` (e.g. server configuration or credentials) to the client,
+  // and fails with a `*.server.cjs` the client imports instead of mocking it.
+  test.for([
+    [
+      'json',
+      `{ "secret": "MARK_SECRET" }\n`,
+      `import data from './secret.server.json'
 const secret = data.secret`,
-      ),
-    ).toEqual({ warned: true, hasRealCode: false, read: 'a safe mock' })
-  })
-
-  // On main, a mock-mode build of a project with a `*.server.cjs` the client
-  // imports fails instead of mocking it.
-  // Source: mutation testing.
-  test('in mock mode, a denied .server.cjs file is mocked, with a warning', async () => {
-    expect(
-      await mockModeOutcome(
-        'secret.server.cjs',
-        `exports.secret = () => 'MARK_SECRET'\n`,
-        `import { secret } from './secret.server.cjs'`,
-      ),
-    ).toEqual({ warned: true, hasRealCode: false, read: 'a safe mock' })
-  })
+    ],
+    [
+      'cjs',
+      `exports.secret = () => 'MARK_SECRET'\n`,
+      `import { secret } from './secret.server.cjs'`,
+    ],
+  ])(
+    'in mock mode, a denied .server.%s file is mocked, with a warning',
+    async ([ext, code, use]) => {
+      expect(
+        await mockModeOutcome(`secret.server.${ext}`, code!, use!),
+      ).toEqual({ warned: true, hasRealCode: false, read: 'a safe mock' })
+    },
+  )
 })

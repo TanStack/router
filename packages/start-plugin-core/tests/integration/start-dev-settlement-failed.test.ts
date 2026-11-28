@@ -5,9 +5,6 @@
  * protection fails (its imports hold: what one of them allows stays
  * allowed). A failed derived output (a split chunk) leaves its env
  * module's server functions as they are.
- *
- * Settlement design, step 2 (`session.transform`'s commit; design §2's
- * table, amended after the step's reviews).
  */
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -52,8 +49,6 @@ describe('Vite dev: a failed answer', () => {
   // served as it is; `form.ts` is saved with a syntax error, and fixed.
   // Through the failure `lib.ts` stays as it was served, and nothing is
   // reported.
-  // Source: Fable's review of settlement step 2, finding 1
-  // (`zz-probe-failed-retire.test.ts`, client).
   test('a compile error of an importer: the file its allowed import made real stays real, unreported', async () => {
     const { importProtection, reports } = protection('mock', (info) =>
       info.importer.endsWith('form.ts'),
@@ -81,8 +76,6 @@ describe('Vite dev: a failed answer', () => {
   // the denied `other.server.ts`, which it does not: under `behavior:
   // 'error'` `form.ts` fails, once, for `other.server.ts`; its allowed
   // import still makes `lib.ts` real.
-  // Source: Fable's review of settlement step 2, finding 1
-  // (`zz-probe-ip-error-retire.test.ts`).
   test('an importer import protection fails: its allowed import still makes the file real', async () => {
     const { importProtection, reports } = protection(
       'error',
@@ -112,7 +105,6 @@ export const read = () => [secret(), other]
   // 'error'`): the page loads the route and preloads its component, whose
   // chunk fails, and then calls the route's server fn. The env module the client compiled
   // references it: no warning that no client module does.
-  // Source: Gemini's review of settlement step 2, required fix 1.
   test("a failed split chunk: its route's server fn stays referenced by the client", async () => {
     const { importProtection } = protection('error', () => false)
     const server = await startBrowserStartDevServer({

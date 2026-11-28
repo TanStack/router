@@ -3,7 +3,6 @@
  * Remix's name) that a client module's pattern import reaches
  * (`import.meta.glob`, Rsbuild's `import.meta.webpackContext`): the client
  * gets its mock and the build reports it, as for any denied file (SPEC J6.1).
- * Source: review round 3 (R3-G6-6).
  */
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../../build-harness'

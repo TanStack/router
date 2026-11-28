@@ -9,6 +9,7 @@
  */
 import react from '@vitejs/plugin-react'
 import { describe, expect, test } from 'vitest'
+import { reactOptimizeDeps } from '../hydrate-dev-edits'
 import { openTestPage } from '../../test-page'
 import { startDevServer, startServerEntryFiles } from '../../dev-server'
 import { describeValuePrelude } from '../../importProtection/mock-helpers'
@@ -60,21 +61,6 @@ function Root() {
   'src/routes/index.tsx': index,
 })
 
-/** Pre-bundled up front, as Vite does for an app that installed them. */
-const config = {
-  optimizeDeps: {
-    include: [
-      'react',
-      'react/jsx-dev-runtime',
-      'react-dom',
-      'react-dom/client',
-      '@tanstack/react-router',
-      '@tanstack/react-router > @tanstack/router-core > seroval',
-      '@tanstack/react-router > @tanstack/router-core > seroval-plugins/web',
-    ],
-  },
-}
-
 const plainIndex = `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/')({ component: () => 'MARK_PAGE' })
 `
@@ -88,7 +74,7 @@ async function openApp(files: Record<string, string>) {
   const started = await startDevServer({
     start: { importProtection: { onViolation: recorder.onViolation } },
     browser: true,
-    config,
+    config: { optimizeDeps: reactOptimizeDeps },
     plugins: [react()],
     files,
   })
@@ -122,7 +108,6 @@ hydrateRoot(document, createElement(StartClient))
 
   // A denied import reached only from the app's client entry, which Start's
   // dev client entry loads, is mocked and logged as the build reports it.
-  // Source: mutation testing (looking for edges without transform data).
   test("the page runs the app's client entry; its denied import is a safe mock, and logged", async () => {
     const { browser, server } = await openApp(clientEntryApp)
     expect(
@@ -172,7 +157,6 @@ export default { fetch: () => new Response(String(handler())) }
   // On main, in dev (mock mode), a client-only import reached from the app's
   // custom server entry (`src/server.ts`) is mocked on the server without any
   // warning (the request returns the mock's value).
-  // Source: mutation testing.
   test('a client-only import of a module the server entry imports is mocked on the server and logged', async () => {
     const { server, response } = await request(serverEntryApp(handler))
     expect(response.body).not.toContain('MARK_CLIENT')
@@ -203,9 +187,6 @@ export const Route = createFileRoute('/')({
 })
 `
 
-  // Source: mutation testing (the cache of compiled split modules: the
-  // denied import, and the import of the module using the denied file, are
-  // only in the split module).
   test('using a denied file, directly or through a module, renders with the mock, and the dev server logs a warning at each use or import', async () => {
     const { server, browser } = await openApp({
       ...pageApp(route),

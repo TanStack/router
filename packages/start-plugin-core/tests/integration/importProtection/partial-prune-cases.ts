@@ -51,7 +51,7 @@ const serverFn = `import { createServerFn } from '@tanstack/react-start'\n`
  * which returns what the client kept of the import.
  */
 export const moduleCases: Record<string, string> = {
-  // the review's report (#8817): two server helpers of one import, one read
+  // two server helpers of one import, one read
   // only in a handler
   'start-server.ts': `${serverFn}import { getCookie, setCookie } from '@tanstack/react-start/server'
 export const fn = createServerFn().handler(() => getCookie('a'))
