@@ -1245,30 +1245,32 @@ export const fn = base.handler(async () => 'MARK_SERVER_SECRET')
       expect(build.client.where('MARK_SERVER_SECRET')).toBe('nowhere')
     })
 
-    test.each(refused)(
-      '$name fails the build at the use',
-      async ({ files, file, line }) => {
-        const error: unknown = await buildStart({
-          bundler,
-          files,
-          entry: 'src/entry.ts',
-        }).then(
-          (build) =>
-            expect.fail(
-              `the build succeeded; the handler's text is ${build.client.where('MARK_SERVER_SECRET')} in the client bundle`,
-            ),
-          (e: unknown) => e,
-        )
-        if (!(error instanceof StartBuildError)) {
-          throw error
-        }
-        expectDiagnostic(error.diagnostics, {
-          severity: 'error',
-          file,
-          root: error.root,
-          position: { line },
-        })
-      },
-    )
+    const refuse = (files: Record<string, string>) =>
+      buildStart({ bundler, files, entry: 'src/entry.ts' }).then(
+        () => expect.fail('the build succeeded'),
+        (e: unknown) => {
+          if (!(e instanceof StartBuildError)) {
+            throw e
+          }
+          return e
+        },
+      )
+    // Rsbuild: every row in one build (`sharedApp`), as Rspack reports each
+    // module's error; Rolldown stops at the first ones
+    let refusals: Promise<StartBuildError> | undefined
+    test.each(refused)('$name fails the build at the use', async (row) => {
+      const shares = bundler === 'rsbuild'
+      const error = await (shares
+        ? (refusals ??= refuse(sharedApp(refused)))
+        : refuse(row.files))
+      expectDiagnostic(error.diagnostics, {
+        severity: 'error',
+        file: shares
+          ? row.file.replace('src/', `src/c${refused.indexOf(row)}/`)
+          : row.file,
+        root: error.root,
+        position: { line: row.line },
+      })
+    })
   })
 }
