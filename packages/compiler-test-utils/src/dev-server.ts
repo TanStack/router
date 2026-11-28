@@ -57,6 +57,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import path from 'node:path'
+import { vi } from 'vitest'
 import {
   createLogger,
   createServer,
@@ -838,6 +839,9 @@ async function startServer(
    * Waits until `check` holds, checking again whenever something happened
    * (a reported or handled event, a log), and at least every 25 ms (e.g. for
    * a restart). `describe` says what did not happen within `eventTimeout`.
+   * Its own, not `vi.waitFor`: what it waits for can hold for a moment only
+   * (no event unhandled, between two events of a plugin that writes on each
+   * one), which a check at each event sees and a poll misses.
    */
   async function until(
     check: () => boolean | Promise<boolean>,
@@ -1345,7 +1349,6 @@ export async function closeViteServer(
   server: ViteDevServer,
   timeout = 20_000,
 ): Promise<void> {
-  const deadline = Date.now() + timeout
   const cacheDir = server.config.cacheDir
   const busy = async () => {
     const optimizers = Object.values(server.environments).flatMap(
@@ -1367,14 +1370,17 @@ export async function closeViteServer(
     return entries.find((name) => /^deps.*_temp_/.test(name))
   }
   try {
-    for (let pending = await busy(); pending; pending = await busy()) {
-      if (Date.now() > deadline) {
-        throw new Error(
-          `Vite's dependency optimizer was still busy (${pending} in ${cacheDir}) ${timeout} ms after the dev server was asked to close`,
-        )
-      }
-      await new Promise((resolve) => setTimeout(resolve, 10))
-    }
+    await vi.waitFor(
+      async () => {
+        const pending = await busy()
+        if (pending) {
+          throw new Error(
+            `Vite's dependency optimizer was still busy (${pending} in ${cacheDir}) ${timeout} ms after the dev server was asked to close`,
+          )
+        }
+      },
+      { timeout, interval: 10 },
+    )
   } finally {
     await server.close()
   }
