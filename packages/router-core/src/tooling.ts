@@ -1,8 +1,7 @@
 /**
  * The helpers build tooling (the route generator, the Start plugin) needs.
- * It still loads part of the router runtime: the path helpers import
- * `utils`, whose `isServer` import, under Node's conditions
- * (`isServer/server`), re-exports `loadServerRoute` and what it imports.
+ * Keep its modules off `utils`: under Node's conditions, `utils` loads the
+ * router (through `isServer/server`), entering its import cycle midway.
  */
 export { rootRouteId } from './root'
 export { cleanPath, joinPaths, trimPathLeft, trimPathRight } from './path'
