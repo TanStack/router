@@ -6,8 +6,13 @@
  * full paths stand for the right routes. Slow tier: one TypeScript program
  * per app (each tree augments the router's types globally).
  */
+import path from 'node:path'
 import { describe, expect } from 'vitest'
-import { fileRoute, generate, lazyFileRoute, rootRoute } from '../app'
+import {
+  physical,
+  rootRoute as virtualRootRoute,
+} from '@tanstack/virtual-file-routes'
+import { fileRoute, generate, lazyFileRoute, read, rootRoute } from '../app'
 import { checkApp } from '../real-router'
 import {
   childlessLayoutCase,
@@ -197,6 +202,40 @@ export const Route = createRootRoute({})
         `import type { Factory } from './routes/about'
 import type { routeTree } from './routeTree.gen'
 export type Checked = [Factory, typeof routeTree]
+`,
+      ),
+    ).toEqual([])
+  })
+})
+
+describe('a physical() mount with a path prefix', () => {
+  test("the root route of the mounted routes keeps its context type through the host's and its own generation", async ({
+    createApp,
+  }) => {
+    const blogRoot = `import { createRootRouteWithContext } from '@tanstack/react-router'
+
+export const Route = createRootRouteWithContext<{ account: string }>()({})
+`
+    const root = await createApp({
+      'src/routes/__root.tsx': rootRoute(),
+      'blog/src/routes/__root.ts': blogRoot,
+      'blog/src/routes/index.ts': fileRoute('/'),
+    })
+    await generate(root, {
+      virtualRouteConfig: virtualRootRoute('__root.tsx', [
+        physical('blog', '../../blog/src/routes'),
+      ]),
+    })
+    await generate(path.join(root, 'blog'))
+
+    expect(await read(root, 'blog/src/routes/__root.ts')).toBe(blogRoot)
+    expect(
+      await typeErrorsOf(
+        root,
+        'src/checks.ts',
+        `import type { Route } from '../blog/src/routes/__root'
+${typeAssertions}
+export type Check = Expect<Equal<(typeof Route)['types']['routerContext']['account'], string>>
 `,
       ),
     ).toEqual([])

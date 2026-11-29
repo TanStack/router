@@ -193,8 +193,8 @@ type ContentFacts = Pick<FileState, 'facts' | 'unparsable'> & {
 }
 
 /** What a file's analysis depends on besides its content. */
-function roleOf(node: RouteNode, isRoot: boolean) {
-  return `${isRoot ? 'root' : node._fsRouteType}:${node.routePath ?? ''}`
+function roleOf(node: RouteNode) {
+  return `${node._fsRouteType}:${node.routePath ?? ''}`
 }
 
 /**
@@ -775,11 +775,8 @@ export class Generator {
       }
       await this.readFiles(
         nodes.map((node) =>
-          this.updateFile(node, {
-            isRoot: node === scan.rootRouteNode,
-            // a build reads what it builds, whatever the stamps say
-            force: build || named.has(node.fullPath),
-          }),
+          // (a build reads what it builds, whatever the stamps say)
+          this.updateFile(node, build || named.has(node.fullPath)),
         ),
         build,
       )
@@ -795,10 +792,7 @@ export class Generator {
             return
           }
           const before = this.files.get(key)
-          await this.updateFile(node, {
-            isRoot: node === this.scan!.rootRouteNode,
-            force: true,
-          })
+          await this.updateFile(node, true)
           consider(key, before)
         }),
         build,
@@ -1026,13 +1020,11 @@ export class Generator {
    * is reported with the position of the problem; without an earlier read,
    * the run fails naming it.
    */
-  private async updateFile(
-    node: RouteNode,
-    { isRoot, force }: { isRoot: boolean; force: boolean },
-  ) {
+  private async updateFile(node: RouteNode, force: boolean) {
     const key = node.fullPath
     const file = node.fullPath
-    const role = roleOf(node, isRoot)
+    const isRoot = node._fsRouteType === '__root'
+    const role = roleOf(node)
     const known = this.files.get(key)
     const previous = known?.role === role ? known : undefined
     // (stamped before the read: a change after it shows in the next stamp)
@@ -1073,7 +1065,7 @@ export class Generator {
       this.files.set(key, { ...previous, stamp: stamp!, realPath })
       return
     }
-    let { pending, ...state } = this.factsOf(node, isRoot, content, known)
+    let { pending, ...state } = this.factsOf(node, content, known)
     if (pending !== undefined && !this.writeRouteFiles) {
       if (content !== '') {
         this.logger.warn(
@@ -1104,7 +1096,6 @@ export class Generator {
 
   private factsOf(
     node: RouteNode,
-    isRoot: boolean,
     content: string,
     previous: FileState | undefined,
   ): ContentFacts {
@@ -1113,7 +1104,7 @@ export class Generator {
     const isPiece = pieceTypes.includes(node._fsRouteType)
     const routeId = node.routePath ?? ''
 
-    if (isRoot) {
+    if (node._fsRouteType === '__root') {
       const source =
         content === ''
           ? scaffoldRouteFile({
@@ -1277,7 +1268,7 @@ export class Generator {
               file: node.fullPath,
               routeId: node.routePath ?? `/${rootPathId}`,
               kind:
-                node === scan.rootRouteNode
+                node._fsRouteType === '__root'
                   ? 'root'
                   : node._fsRouteType === 'lazy'
                     ? 'lazy'
