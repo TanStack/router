@@ -17,7 +17,7 @@ export default mergeConfig(
   config,
   tanstackViteConfig({
     tsconfigPath: './tsconfig.build.json',
-    entry: ['./src/index.ts', './src/compiler/index.ts'],
+    entry: ['./src/index.ts', './src/compiler/index.ts', './src/syntax.ts'],
     srcDir: './src',
   }),
 )

@@ -15091,6 +15091,9 @@ importers:
       '@tanstack/router-core':
         specifier: workspace:*
         version: link:../router-core
+      '@tanstack/router-utils':
+        specifier: workspace:*
+        version: link:../router-utils
       '@tanstack/virtual-file-routes':
         specifier: workspace:*
         version: link:../virtual-file-routes

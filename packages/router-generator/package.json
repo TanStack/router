@@ -67,6 +67,7 @@
   },
   "dependencies": {
     "@tanstack/router-core": "workspace:*",
+    "@tanstack/router-utils": "workspace:*",
     "@tanstack/virtual-file-routes": "workspace:*",
     "chokidar": "catalog:",
     "jiti": "^2.7.0",

@@ -11,6 +11,7 @@
  * transfer function on already-known values; `stampSites` gives links from
  * another module their owner).
  */
+import { propertyKeyName } from '../syntax'
 import { ownEntry } from './strings'
 import { unwrapExpression } from './source'
 import type { Node, SourceFile } from 'yuku'
@@ -446,7 +447,7 @@ export class ValueAnalysis {
     }
     // `const { createServerFn: csf } = Start`: the member of the initialiser
     if (parent.type === 'Property' && parent.value === decl) {
-      const key = staticPropertyKey(parent)
+      const key = propertyKeyName(parent)
       const pattern = this.file.parentOf(parent)
       const declarator = pattern && this.file.parentOf(pattern)
       if (
@@ -627,22 +628,6 @@ const HOLDS_NO_RETURN: ReadonlySet<string> = new Set([
   'TSTypeAliasDeclaration',
   'TSInterfaceDeclaration',
 ])
-
-/** The name of a property with a static key (`a`, `'a'`), or null. */
-export function staticPropertyKey(
-  p: Extract<Node, { type: 'Property' }>,
-): string | null {
-  if (p.computed) {
-    return null
-  }
-  if (p.key.type === 'Identifier') {
-    return p.key.name
-  }
-  if (p.key.type === 'Literal' && typeof p.key.value === 'string') {
-    return p.key.value
-  }
-  return null
-}
 
 /** Strips link sites to method names (export-facts digest input: importers observe the methods, not the arguments). */
 export function stripSites(v: AbstractValue): unknown {

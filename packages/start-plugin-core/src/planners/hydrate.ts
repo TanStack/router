@@ -39,6 +39,7 @@ import {
   isKnownSpecifier,
   listEnd,
   ownEntry,
+  propertyKeyName,
   recognizeImport,
   removeListItems,
   sameFileSpecifier,
@@ -1392,7 +1393,7 @@ function stripFallback(ctx: PlanContext, b: Boundary): void {
       // with their commas (a lone `fallback: …,` leaves `{}`, not `{ , }`)
       const props = obj.properties as ReadonlyArray<Node>
       const fallbacks = new Set(
-        props.filter((p) => isNamedProperty(p, 'fallback')),
+        props.filter((p) => propertyKeyName(p) === 'fallback'),
       )
       if (fallbacks.size > 0) {
         removeListItems(
@@ -1457,28 +1458,6 @@ function spreadObject(
   return init.type === 'ObjectExpression' ? init : null
 }
 
-function isNamedProperty(p: Node, name: string): boolean {
-  if (p.type !== 'Property') {
-    return false
-  }
-  const k = p.key
-  if (!p.computed && k.type === 'Identifier') {
-    return k.name === name
-  }
-  if (k.type === 'Literal') {
-    return k.value === name
-  }
-  if (
-    p.computed &&
-    k.type === 'TemplateLiteral' &&
-    k.expressions.length === 0 &&
-    k.quasis.length === 1
-  ) {
-    return k.quasis[0]!.value.cooked === name
-  }
-  return false
-}
-
 /** Whether the opening tag may pass `name` (an attribute, or a spread that may carry it). */
 function mayHaveProp(
   ctx: PlanContext,
@@ -1496,8 +1475,8 @@ function mayHaveProp(
     return obj.properties.some(
       (p) =>
         p.type !== 'Property' ||
-        (p.computed && !isNamedProperty(p, name) && p.key.type !== 'Literal') ||
-        isNamedProperty(p, name),
+        (p.computed && p.key.type !== 'Literal') ||
+        propertyKeyName(p) === name,
     )
   })
 }

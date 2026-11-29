@@ -19,9 +19,9 @@ import {
   isKnownSpecifier,
   joinValues,
   ownEntry,
+  propertyKeyName,
   recognizeImport,
   stampSites,
-  staticPropertyKey,
   unwrapExpression,
 } from '@tanstack/router-utils/compiler'
 import { HYDRATE_KINDS } from './recognizer'
@@ -505,7 +505,7 @@ export async function prefetchStartValues(
         for (const prop of parent.id.properties) {
           const key =
             prop.type === 'Property' && prop.value.type === 'Identifier'
-              ? staticPropertyKey(prop)
+              ? propertyKeyName(prop)
               : null
           reads.push(key !== null ? member(key, prop) : escapes(id, prop))
         }

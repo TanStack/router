@@ -13,7 +13,7 @@ import {
   forEachChild,
   langFromId,
   parseModule,
-  staticPropertyKey,
+  propertyKeyName,
   unwrapExpression,
 } from '@tanstack/router-utils/compiler'
 import type { YukuNode as Node } from '@tanstack/router-utils/compiler'
@@ -119,7 +119,7 @@ function globPatterns(
     options === undefined ||
     (options.type === 'ObjectExpression' &&
       options.properties.every(
-        (p) => p.type === 'Property' && staticPropertyKey(p) !== 'base',
+        (p) => p.type === 'Property' && propertyKeyName(p) !== 'base',
       ))
   return plainOptions && out.every((p) => p !== null && relativePattern(p))
     ? (out as Array<string>)

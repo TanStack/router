@@ -36,6 +36,7 @@ export {
   unwrapExpression,
 } from './source'
 export type { ParseModuleOptions } from './source'
+export { propertyKeyName } from '../syntax'
 export { OutputBuilder, SourceText } from './output-builder'
 export { DEST_INITIALIZER, SHAPE_CALL, SHAPE_FUNCTION } from './expression'
 export type { Dest, Shape } from './expression'
@@ -98,7 +99,6 @@ export {
   joinValues,
   recognizeImport,
   stampSites,
-  staticPropertyKey,
   UNKNOWN,
   ValueAnalysis,
 } from './values'

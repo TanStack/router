@@ -6,8 +6,11 @@
  * every property of it with its kind and source ranges. Computed once per
  * planning round.
  */
-import { unwrapExpression } from '@tanstack/router-utils/compiler'
-import { propertyKeyName, routeCallOf } from '@tanstack/router-generator'
+import {
+  propertyKeyName,
+  unwrapExpression,
+} from '@tanstack/router-utils/compiler'
+import { routeCallOf } from '@tanstack/router-generator'
 import { GROUPINGS_SHAPE, groupingsProblem } from '../core/config'
 import { ROUTER_PLANNER } from './config'
 import type {

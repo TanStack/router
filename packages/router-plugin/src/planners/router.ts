@@ -8,11 +8,11 @@
  * (`reportReassignedServerOptions`).
  */
 import {
+  propertyKeyName,
   reassignedServerCode,
   unwrapExpression,
   writePosition,
 } from '@tanstack/router-utils/compiler'
-import { propertyKeyName } from '@tanstack/router-generator'
 import {
   recognizeRoute,
   reportNotGenerated,

@@ -7,11 +7,11 @@
 import {
   isExpressionWrapper,
   patternIdentifiers,
+  propertyKeyName,
   unwrapExpression,
   walk,
   walkMoved,
 } from '@tanstack/router-utils/compiler'
-import { propertyKeyName } from '@tanstack/router-generator'
 import { groupingsProblem } from '../core/config'
 import { splitRouteIdentNodes } from '../core/constants'
 import { ROUTER_PLANNER } from './config'

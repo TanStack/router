@@ -27,6 +27,7 @@ import {
   isExpressionWrapper,
   ownEntry,
   patternIdentifiers,
+  propertyKeyName,
   reassignedServerCode,
   revision,
   sameFileSpecifier,
@@ -217,20 +218,14 @@ function enclosingFunctionNames(
       case 'FunctionExpression':
       case 'ArrowFunctionExpression': {
         const p = file.parentOf(a)
+        const key =
+          p?.type === 'Property' || p?.type === 'MethodDefinition'
+            ? propertyKeyName(p)
+            : null
         if (p?.type === 'VariableDeclarator' && p.id.type === 'Identifier') {
           names.unshift(p.id.name)
-        } else if (
-          p?.type === 'Property' &&
-          !p.computed &&
-          p.key.type === 'Identifier'
-        ) {
-          names.unshift(p.key.name)
-        } else if (
-          p?.type === 'MethodDefinition' &&
-          !p.computed &&
-          p.key.type === 'Identifier'
-        ) {
-          names.unshift(p.key.name)
+        } else if (key) {
+          names.unshift(key)
         } else if (a.type === 'FunctionExpression' && a.id) {
           names.unshift(a.id.name)
         }
@@ -358,18 +353,9 @@ function describeServerFn(
         }
         break
       case 'Property':
-        if (!p.computed) {
-          base =
-            p.key.type === 'Identifier'
-              ? p.key.name
-              : String((p.key as { value?: unknown }).value ?? '')
-        }
-        break
       case 'PropertyDefinition':
       case 'AccessorProperty':
-        if (!p.computed && p.key.type === 'Identifier') {
-          base = p.key.name
-        }
+        base = propertyKeyName(p) ?? ''
         break
       case 'ExportDefaultDeclaration':
         base = 'default'

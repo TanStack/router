@@ -8,12 +8,12 @@
  * for the compile attempt only (nothing cached may reach a Yuku object).
  */
 import { BindingFlags, walk } from 'yuku'
+import { propertyKeyName } from '../syntax'
 import { analyzeHeader } from './header'
 import { declaredNames, isExpressionWrapper, unwrapExpression } from './source'
 import { SymbolTable, hasRuntimeValue, valueBinding } from './symbols'
 import { buildItems, buildUnits } from './units'
 import { isCalled } from './expression'
-import { staticPropertyKey } from './values'
 import {
   classify as classifyDeclaration,
   isTypeOnlyExport,
@@ -642,7 +642,7 @@ export class ModuleAnalysis {
       const id = parent.id
       if (id.type === 'ObjectPattern') {
         for (const prop of id.properties) {
-          add(prop.type === 'RestElement' ? null : staticPropertyKey(prop))
+          add(propertyKeyName(prop))
         }
         return { names, opaque }
       }

@@ -1,7 +1,8 @@
 import { parse } from 'yuku'
 import { unwrap } from 'yuku/utils'
+import { propertyKeyName } from '@tanstack/router-utils/syntax'
 import { lit } from '../print/style'
-import { propertyKeyName, routeCallOf, routeIdLiteralOf } from './route-call'
+import { routeCallOf, routeIdLiteralOf } from './route-call'
 import type {
   ForeignRoute,
   RouteCall,

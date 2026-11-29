@@ -17,8 +17,8 @@ import {
   isExpressionWrapper,
   isKnownSpecifier,
   ownEntry,
+  propertyKeyName,
   recognizeImport,
-  staticPropertyKey,
 } from '@tanstack/router-utils/compiler'
 import { START_KINDS } from './recognizer'
 import {
@@ -366,7 +366,7 @@ export function startAnalysisOf(
       p.init === outer &&
       p.id.type === 'ObjectPattern' &&
       p.id.properties.every((prop) => {
-        const key = prop.type === 'Property' ? staticPropertyKey(prop) : null
+        const key = propertyKeyName(prop)
         return key !== null && key !== 'middleware'
       })
     )

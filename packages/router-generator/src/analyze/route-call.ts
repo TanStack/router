@@ -499,26 +499,3 @@ export function routeCallOf(
     repair,
   }
 }
-
-/** The name of an object property's key (`a`, `'a'`, `1`, `['a']`), or null when computed otherwise. */
-export function propertyKeyName(prop: Node): string | null {
-  if (prop.type !== 'Property') {
-    return null
-  }
-  const key = prop.key
-  if (prop.computed) {
-    if (key.type === 'Literal' && typeof key.value === 'string') {
-      return key.value
-    }
-    return null
-  }
-  if (key.type === 'Identifier') {
-    return key.name
-  }
-  if (key.type === 'Literal') {
-    return typeof key.value === 'string' || typeof key.value === 'number'
-      ? String(key.value)
-      : null
-  }
-  return null
-}

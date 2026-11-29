@@ -62,6 +62,16 @@
         "default": "./dist/cjs/compiler/index.cjs"
       }
     },
+    "./syntax": {
+      "import": {
+        "types": "./dist/esm/syntax.d.ts",
+        "default": "./dist/esm/syntax.js"
+      },
+      "require": {
+        "types": "./dist/cjs/syntax.d.cts",
+        "default": "./dist/cjs/syntax.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "sideEffects": false,
