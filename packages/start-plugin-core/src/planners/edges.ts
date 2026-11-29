@@ -547,27 +547,19 @@ export function importEdgesPlanner(
           j.edge.form === 'static' &&
           j.edge.kind === 'evaluation'
         const pending = config.mode === 'dev' && erasable
-        // the edge's declarations, each judged on its own (an edge merges
-        // every declaration of the specifier: one reading a binding does
-        // not make another one's evaluation go)
+        // the edge's re-export declarations, each judged on its own (an edge
+        // merges every declaration of the specifier: one reading a binding
+        // does not make another one's evaluation go). An import of type
+        // names only is none, as on main: TypeScript erases it, and one a
+        // host keeps bare (`verbatimModuleSyntax`) imports the pure mock
         const declared = (start: number) =>
           j.edge.locations.some((l) => l.range.start === start)
-        const imports =
-          j.edge.form === 'static'
-            ? ctx.analysis.imports.filter((i) =>
-                declared(i.specifierRange.start),
-              )
-            : []
         const reexports =
           j.edge.form === 'reexport'
             ? ctx.analysis.reexports.filter((r) =>
                 declared(r.specifierRange.start),
               )
             : []
-        // every specifier written `type`: TypeScript erases the import, or
-        // keeps it bare (`verbatimModuleSyntax`)
-        const typeOnlyImport = (i: (typeof imports)[number]) =>
-          i.specifiers.length > 0 && i.specifiers.every((spec) => spec.typeOnly)
         // a named re-export of no value: `export {} from` evaluates the
         // module in either language, and `export { type T } from` is erased
         // or kept as one
@@ -582,14 +574,12 @@ export function importEdgesPlanner(
               e.range.start >= r.statementRange.start &&
               e.range.end <= r.statementRange.end,
           )
-        // a declaration of the edge whose every specifier is a type (its
-        // suggestion: `import type`, which no host keeps)
-        const typeSpecifiers =
-          imports.some(typeOnlyImport) || reexports.some(typeOnlyReexport)
-        // a declaration of the edge that evaluates the module whatever it
+        // a re-export of the edge whose every specifier is a type (its
+        // suggestion: `export type`, which no host keeps)
+        const typeSpecifiers = reexports.some(typeOnlyReexport)
+        // a re-export of the edge that evaluates the module whatever it
         // reads of it, as a host may keep it: its mock is evaluated
-        const evaluates =
-          imports.some(typeOnlyImport) || reexports.some(emptyReexport)
+        const evaluates = reexports.some(emptyReexport)
         // a server rendering client-only code: whether it renders it as a component
         const ownStatic = envType === 'server' && j.offset !== undefined
         const offsets = j.edge.locations.map((l) => l.range.start)
@@ -719,14 +709,13 @@ export function importEdgesPlanner(
     edges: Readonly<PlanEdges>,
     j: Judged,
     ctx: PolicyContext,
-    /** A declaration of the edge evaluates the module as a host may keep it: a type-only import (bare under `verbatimModuleSyntax`), an empty named re-export. */
+    /** A re-export of the edge evaluates the module as a host may keep it: an empty named re-export. */
     evaluates: boolean,
   ): Promise<EdgeModuleContent> {
     // the module's own marker: the marker module is empty
     const ownMarker = ownEntry(ip.markerSpecifiers, j.raw) !== undefined
     // an import that evaluates the module whatever it reads of it (bare,
-    // `import()`, `require()`, a type-only one TypeScript keeps bare,
-    // `export {} from`, a marker): its mock runs, so the bundler keeps it wherever the import
+    // `import()`, `require()`, `export {} from`, a marker): its mock runs, so the bundler keeps it wherever the import
     // runs; an asset query of a file (its text or URL) runs nothing
     const evaluated =
       (j.resolved === null || !isAssetId(j.resolved)) &&

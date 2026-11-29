@@ -1,7 +1,9 @@
 /**
- * A client entry's own server-only marker in any form, a type-only import
- * `verbatimModuleSyntax` keeps, and `export {} from` a denied file are each a
- * violation (SPEC J6.4); built with protection on and off.
+ * A client entry's own server-only marker in any form and `export {} from` a
+ * denied file are each a violation (SPEC J6.4); an import of type specifiers
+ * only is none, as on main, whether or not `verbatimModuleSyntax` keeps it,
+ * alone or next to a dropped value import of the same file. Built with
+ * protection on and off.
  */
 import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { describe, expect, test } from 'vitest'
@@ -54,7 +56,7 @@ const cases: Array<
       'src/entry.ts': `import { type Name } from './types'\nexport const read = (n?: Name) => n ?? 'client'\n`,
     },
     verbatim: true,
-    on: ['src/types.ts'],
+    on: null,
   },
   {
     name: 'an import of type specifiers only kept by verbatimModuleSyntax in a module whose export is inlined',
@@ -64,7 +66,7 @@ const cases: Array<
       'src/entry.ts': `import { k } from './types'\nexport const read = () => k\n`,
     },
     verbatim: true,
-    on: ['src/types.ts'],
+    on: null,
   },
   {
     name: 'an import of type specifiers only kept by verbatimModuleSyntax, next to an import of the same file read only in an unused function',
@@ -74,7 +76,7 @@ const cases: Array<
       'src/entry.ts': `import { label } from './adapter'\nexport const read = () => label\n`,
     },
     verbatim: true,
-    on: ['src/adapter.ts'],
+    on: null,
   },
   {
     name: 'an import of type specifiers only, next to an import of the same file read only in an unused function, without verbatimModuleSyntax',
@@ -83,7 +85,7 @@ const cases: Array<
       'src/adapter.ts': adapterWithTypeImport,
       'src/entry.ts': `import { label } from './adapter'\nexport const read = () => label\n`,
     },
-    on: ['src/adapter.ts'],
+    on: null,
   },
   {
     name: 'an empty re-export of a denied file in a JavaScript module that runs',
@@ -155,15 +157,6 @@ async function failure(
       .map((v) => v.importer),
   }
 }
-
-describe.each(startBundlers)('%s build, the advice', (bundler) => {
-  test('an import of type specifiers next to a value import of the same file suggests `import type`', async () => {
-    const { text } = await failure(bundler, {
-      'src/adapter.ts': adapterWithTypeImport,
-    })
-    expect(text).toContain("write it as `import type { … } from './db.server'`")
-  })
-})
 
 // Vite only: SWC drops a TypeScript `export {} from`, so Rsbuild builds.
 test('vite build: an empty re-export with a comment inside its braces suggests no `export type`', async () => {

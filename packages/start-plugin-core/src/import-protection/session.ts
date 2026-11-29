@@ -2822,7 +2822,9 @@ class ImportProtectionEnv {
     const file = normalizePath(identify(resolved).path)
     let found = literalNaming(text, importer, file)
     // (a name that is not the file's: the one the resolver takes to it)
-    for (const literal of resolve && !found ? stringLiterals(text, importer) : []) {
+    for (const literal of resolve && !found
+      ? stringLiterals(text, importer)
+      : []) {
       const id = /^[^\s]+$/.test(literal.specifier)
         ? await resolve!(literal.specifier, importer)
         : null

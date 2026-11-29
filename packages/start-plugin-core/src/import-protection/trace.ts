@@ -491,7 +491,10 @@ function reachOf(
   return {
     importer,
     found: null,
-    cause: text !== null && !mayHavePatternImport(text, importer) ? 'added' : 'pattern',
+    cause:
+      text !== null && !mayHavePatternImport(text, importer)
+        ? 'added'
+        : 'pattern',
     loc: null,
     frame: null,
   }
@@ -785,13 +788,12 @@ function suggestionsOf(
   if (clientComponent) {
     return clientComponentSuggestions(info, ctx)
   }
-  // (a declaration whose every specifier is a type: a host's TypeScript
-  // may keep it as an import of the module, `verbatimModuleSyntax`, so its
+  // (a re-export whose every specifier is a type: a host's TypeScript may
+  // keep it as a re-export of the module, `verbatimModuleSyntax`, so its
   // mock runs wherever the importer does)
   if (v.typeSpecifiers) {
-    const kw = v.reexport ? 'export' : 'import'
     return [
-      `An ${kw} of '${info.specifier}' takes only types, written \`{ type … }\`: a host's TypeScript may keep it as an ${kw} of the module (verbatimModuleSyntax), which runs it, so import protection treats it as one wherever the importer runs: write it as \`${kw} type { … } from '${info.specifier}'\`, which no host keeps`,
+      `A re-export of '${info.specifier}' takes only types, written \`{ type … }\`: a host's TypeScript may keep it as a re-export of the module (verbatimModuleSyntax), which runs it, so import protection treats it as one wherever the importer runs: write it as \`export type { … } from '${info.specifier}'\`, which no host keeps`,
     ]
   }
   // (a package's module imports a marked file: the app cannot edit it)

@@ -110,30 +110,11 @@ describe.each(startBundlers)('%s build', (bundler) => {
     expect((await client.run(`return entry.read()`)).result).toBe('client')
   })
 
-  test('an import of type specifiers only that the TypeScript transform keeps (verbatimModuleSyntax) fails the build', async () => {
-    expect(
-      await failedAt(
-        bundler,
-        {
-          ...db,
-          'tsconfig.json': JSON.stringify({
-            compilerOptions: { verbatimModuleSyntax: true },
-          }),
-          'src/entry.ts': `import { type User } from './db.server'\nexport const read = (u: User) => u.name\n`,
-        },
-        {
-          rsbuildConfig: {
-            tools: {
-              swc: { jsc: { transform: { verbatimModuleSyntax: true } } },
-            },
-          },
-        },
-      ),
-    ).toEqual(['src/entry.ts'])
-  })
-
   test.each([
-    { name: 'on: the client gets the mock, and it is reported', enabled: true },
+    {
+      name: 'on: nothing of the file ships, and nothing is reported',
+      enabled: true,
+    },
     { name: 'off (control): the client runs the file', enabled: false },
   ])(
     'an import of type specifiers only that verbatimModuleSyntax keeps, protection $name',
@@ -170,7 +151,7 @@ export const read = (u?: User) => u?.name ?? (globalThis as Record<string, unkno
         ),
       }).toEqual(
         enabled
-          ? { read: 'none', reported: ['src/entry.ts'] }
+          ? { read: 'none', reported: [] }
           : { read: 'MARK_DB', reported: [] },
       )
     },

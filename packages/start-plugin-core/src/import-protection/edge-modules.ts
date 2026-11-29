@@ -224,9 +224,8 @@ export interface EdgeModuleContent {
    * The mock runs: it keeps a call of `EVALUATED_GLOBAL`, so the bundler keeps it
    * wherever the import runs (Vite `moduleSideEffects: true`, Rspack's
    * `EVALUATED_EDGE_QUERY` rule): an import that evaluates the module
-   * whatever it reads (bare, `import()`, `require()`, a type-only one a
-   * host's TypeScript may keep bare, `export {} from`, a marker; not of an
-   * asset query), and a module that is its own violation (its importers are
+   * whatever it reads (bare, `import()`, `require()`, `export {} from`, a
+   * marker; not of an asset query), and a module that is its own violation (its importers are
    * code the compiler does not read; under its package's own `sideEffects`).
    */
   evaluated?: true
