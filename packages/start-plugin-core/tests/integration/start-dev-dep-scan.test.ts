@@ -82,12 +82,17 @@ async function runClientDepScan(
   await server.listen()
   await server.environments.client.depsOptimizer?.scanProcessing
 
+  const metadata = server.environments.client.depsOptimizer?.metadata
+
   return {
     server,
     close,
     errors,
-    discovered: Object.keys(
-      server.environments.client.depsOptimizer?.metadata.discovered ?? {},
+    discovered: Array.from(
+      new Set([
+        ...Object.keys(metadata?.optimized ?? {}),
+        ...Object.keys(metadata?.discovered ?? {}),
+      ]),
     ),
   }
 }
