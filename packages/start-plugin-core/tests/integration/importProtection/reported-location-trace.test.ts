@@ -317,6 +317,39 @@ describe('the trace locates each import on its line after compiling moved it', (
   )
 })
 
+test('vite build: an import another plugin generated where its source map maps nothing has no location', async () => {
+  // a transform before Start's appends the import to the module's only line,
+  // and its map ends the mapped segment where the generated text begins
+  const generated = {
+    name: 'test:generated-import',
+    enforce: 'pre' as const,
+    transform(code: string, id: string) {
+      return id.endsWith('.widget')
+        ? {
+            code: `${code} import { secret } from './secret.server'; console.log(secret)`,
+            map: {
+              version: 3,
+              sources: [id],
+              sourcesContent: [code],
+              names: [],
+              mappings: 'AAAA,sB',
+            },
+          }
+        : null
+    },
+  }
+  const { importer } = await buildReport(
+    'vite',
+    {
+      ...secretServer,
+      'src/example.widget': `console.log('widget');`,
+      'src/entry.ts': `import './example.widget'\n`,
+    },
+    { viteConfig: { plugins: [generated] } },
+  )
+  expect(importer).toBe('src/example.widget')
+})
+
 describe.each(startBundlers)('%s build', (bundler) => {
   test('of two import() calls with a variable path, the report never names the one that cannot reach the denied file', async () => {
     const { importer } = await buildReport(bundler, {

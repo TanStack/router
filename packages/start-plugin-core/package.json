@@ -234,6 +234,7 @@
     "node": ">=22.22.0"
   },
   "dependencies": {
+    "@jridgewell/trace-mapping": "^0.3.31",
     "@tanstack/router-core": "workspace:*",
     "@tanstack/router-generator": "workspace:*",
     "@tanstack/router-plugin": "workspace:*",

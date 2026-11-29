@@ -6,7 +6,9 @@
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { TraceMap, traceSegment } from '@jridgewell/trace-mapping'
 import { SourceText, normalizePath } from '@tanstack/router-utils/compiler'
+import type { SourceMapInput } from '@jridgewell/trace-mapping'
 import type { InputSourceMap } from '@tanstack/router-utils/compiler'
 
 export interface OriginalLocation {
@@ -18,91 +20,7 @@ export interface OriginalLocation {
   column: number
 }
 
-const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-const B64_VALUE = new Int8Array(128).fill(-1)
-for (let i = 0; i < B64.length; i++) {
-  B64_VALUE[B64.charCodeAt(i)] = i
-}
-
-/** One decoded mapping segment: generated column, source index, original line, original column (all 0-based). */
-type Segment = [number, number, number, number]
-
-/** Decoded lines of a map, decoded once per map object and lazily up to the line asked for. */
-class MappingCursor {
-  private readonly lines: Array<Array<Segment>> = []
-  private pos = 0
-  private source = 0
-  private origLine = 0
-  private origColumn = 0
-
-  constructor(private readonly mappings: string) {}
-
-  line(index: number): Array<Segment> {
-    while (this.lines.length <= index && this.pos <= this.mappings.length) {
-      this.decodeLine()
-    }
-    return this.lines[index] ?? []
-  }
-
-  private decodeLine(): void {
-    const s = this.mappings
-    const segments: Array<Segment> = []
-    let genColumn = 0
-    while (this.pos < s.length) {
-      const c = s.charCodeAt(this.pos)
-      if (c === 59 /* ; */) {
-        this.pos++
-        break
-      }
-      if (c === 44 /* , */) {
-        this.pos++
-        continue
-      }
-      const fields: Array<number> = []
-      while (this.pos < s.length) {
-        const ch = s.charCodeAt(this.pos)
-        if (ch === 44 || ch === 59) {
-          break
-        }
-        fields.push(this.vlq())
-      }
-      genColumn += fields[0] ?? 0
-      if (fields.length >= 4) {
-        this.source += fields[1]!
-        this.origLine += fields[2]!
-        this.origColumn += fields[3]!
-        segments.push([genColumn, this.source, this.origLine, this.origColumn])
-      }
-    }
-    if (this.pos >= s.length) {
-      this.pos = s.length + 1
-    }
-    segments.sort((a, b) => a[0] - b[0])
-    this.lines.push(segments)
-  }
-
-  private vlq(): number {
-    const s = this.mappings
-    let result = 0
-    let shift = 0
-    for (;;) {
-      const v = B64_VALUE[s.charCodeAt(this.pos++)] ?? -1
-      if (v < 0) {
-        return 0
-      }
-      result += (v & 31) << shift
-      if ((v & 32) === 0) {
-        break
-      }
-      shift += 5
-    }
-    const negative = result & 1
-    result >>>= 1
-    return negative ? -result : result
-  }
-}
-
-const cursors = new WeakMap<InputSourceMap, MappingCursor>()
+const traced = new WeakMap<InputSourceMap, TraceMap>()
 
 /** The original position of a 0-based generated line/column, or null when the map does not cover it. */
 export function originalPositionFor(
@@ -111,20 +29,14 @@ export function originalPositionFor(
   column: number,
   mapFile: string,
 ): OriginalLocation | null {
-  let cursor = cursors.get(map)
-  if (!cursor) {
-    cursor = new MappingCursor(map.mappings)
-    cursors.set(map, cursor)
+  let trace = traced.get(map)
+  if (!trace) {
+    trace = new TraceMap(map as SourceMapInput)
+    traced.set(map, trace)
   }
-  const segments = cursor.line(line)
-  let found: Segment | null = null
-  for (const seg of segments) {
-    if (seg[0] > column) {
-      break
-    }
-    found = seg
-  }
-  if (!found) {
+  const found = traceSegment(trace, line, column)
+  // (a one-field segment starts generated text that maps to nothing)
+  if (found === null || found.length === 1) {
     return null
   }
   const source = map.sources[found[1]]

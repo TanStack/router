@@ -15765,6 +15765,9 @@ importers:
 
   packages/start-plugin-core:
     dependencies:
+      '@jridgewell/trace-mapping':
+        specifier: ^0.3.31
+        version: 0.3.31
       '@tanstack/router-core':
         specifier: workspace:*
         version: link:../router-core
