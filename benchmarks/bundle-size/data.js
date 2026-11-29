@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795908871449,
+  "lastUpdate": 1795910842319,
   "repoUrl": "https://github.com/TanStack/router",
   "entries": {
     "Benchmark": [
@@ -89,132 +89,6 @@ window.BENCHMARK_DATA = {
       }
     ],
     "Bundle Size (gzip)": [
-      {
-        "commit": {
-          "author": {
-            "email": "me@florianpellet.com",
-            "name": "Flo",
-            "username": "Sheraff"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "6bede65d7074dcd83455151b66b4574268bc782c",
-          "message": "perf(start): compact deferred hydration private state (#7980)\n\n* perf(solid-start): shorten private prefetch state\n\n* perf(start): use locals for hydration wait state\n\n* perf(start): compact visible observer registry entries\n\n* test(start): cover hydration private-state lifecycles\n\n* docs: record solid hydration bundle result\n\n* Delete RESULT-optimization-solid-hydration-private-state.md\n\n* changeset\n\n* ci: Version Packages (#7993) [Self-Healing CI Rerun]\n\n---------\n\nCo-authored-by: nx-cloud[bot] <71083854+nx-cloud[bot]@users.noreply.github.com>",
-          "timestamp": "2026-08-07T17:30:30+02:00",
-          "tree_id": "4f7271e37b43d9d52ecdeafec76665a1e1a45479",
-          "url": "https://github.com/TanStack/router/commit/6bede65d7074dcd83455151b66b4574268bc782c"
-        },
-        "date": 1786116823203,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "react-router.minimal",
-            "value": 89057,
-            "unit": "bytes",
-            "extra": "raw=274208; brotli=77524; initial_gzip=88916"
-          },
-          {
-            "name": "react-router.full",
-            "value": 92902,
-            "unit": "bytes",
-            "extra": "raw=286454; brotli=80900; initial_gzip=92763"
-          },
-          {
-            "name": "solid-router.minimal",
-            "value": 35479,
-            "unit": "bytes",
-            "extra": "raw=100926; brotli=31984; initial_gzip=35350"
-          },
-          {
-            "name": "solid-router.full",
-            "value": 40661,
-            "unit": "bytes",
-            "extra": "raw=116456; brotli=36634; initial_gzip=40535"
-          },
-          {
-            "name": "vue-router.minimal",
-            "value": 53122,
-            "unit": "bytes",
-            "extra": "raw=144966; brotli=47855; initial_gzip=52991"
-          },
-          {
-            "name": "vue-router.full",
-            "value": 59181,
-            "unit": "bytes",
-            "extra": "raw=163988; brotli=53196; initial_gzip=59049"
-          },
-          {
-            "name": "react-start.minimal",
-            "value": 102800,
-            "unit": "bytes",
-            "extra": "raw=318317; brotli=89253; initial_gzip=102660"
-          },
-          {
-            "name": "react-start.deferred-hydration",
-            "value": 103556,
-            "unit": "bytes",
-            "extra": "raw=319725; brotli=89982; initial_gzip=102684"
-          },
-          {
-            "name": "react-start.full",
-            "value": 106236,
-            "unit": "bytes",
-            "extra": "raw=328506; brotli=92322; initial_gzip=106095"
-          },
-          {
-            "name": "react-start.rsbuild.minimal",
-            "value": 102380,
-            "unit": "bytes",
-            "extra": "raw=322916; brotli=88323; initial_gzip=102205"
-          },
-          {
-            "name": "react-start.rsbuild.minimal-iife",
-            "value": 102797,
-            "unit": "bytes",
-            "extra": "raw=323875; brotli=88681; initial_gzip=102628"
-          },
-          {
-            "name": "react-start.rsbuild.full",
-            "value": 105763,
-            "unit": "bytes",
-            "extra": "raw=333254; brotli=91059; initial_gzip=105588"
-          },
-          {
-            "name": "solid-start.minimal",
-            "value": 49109,
-            "unit": "bytes",
-            "extra": "raw=144003; brotli=43714; initial_gzip=48975"
-          },
-          {
-            "name": "solid-start.deferred-hydration",
-            "value": 52396,
-            "unit": "bytes",
-            "extra": "raw=151874; brotli=46721; initial_gzip=49037"
-          },
-          {
-            "name": "solid-start.full",
-            "value": 54510,
-            "unit": "bytes",
-            "extra": "raw=160103; brotli=48459; initial_gzip=54381"
-          },
-          {
-            "name": "vue-start.minimal",
-            "value": 70284,
-            "unit": "bytes",
-            "extra": "raw=198039; brotli=62562; initial_gzip=70151"
-          },
-          {
-            "name": "vue-start.full",
-            "value": 74391,
-            "unit": "bytes",
-            "extra": "raw=210842; brotli=66122; initial_gzip=74257"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26143,6 +26017,138 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/TanStack/router/commit/75fe8bb8a62f0096ac933e1ed99523f780a0fadb"
         },
         "date": 1795908869814,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "react-router.minimal",
+            "value": 86065,
+            "unit": "bytes",
+            "extra": "raw=267805; brotli=75054; initial_gzip=85925"
+          },
+          {
+            "name": "react-router.full",
+            "value": 89702,
+            "unit": "bytes",
+            "extra": "raw=279988; brotli=78281; initial_gzip=89563"
+          },
+          {
+            "name": "solid-router.minimal",
+            "value": 34181,
+            "unit": "bytes",
+            "extra": "raw=97578; brotli=30918; initial_gzip=34054"
+          },
+          {
+            "name": "solid-router.full",
+            "value": 39191,
+            "unit": "bytes",
+            "extra": "raw=112740; brotli=35392; initial_gzip=39064"
+          },
+          {
+            "name": "vue-router.minimal",
+            "value": 50656,
+            "unit": "bytes",
+            "extra": "raw=139776; brotli=45864; initial_gzip=50529"
+          },
+          {
+            "name": "vue-router.full",
+            "value": 56379,
+            "unit": "bytes",
+            "extra": "raw=158387; brotli=50871; initial_gzip=56254"
+          },
+          {
+            "name": "react-start.minimal",
+            "value": 99119,
+            "unit": "bytes",
+            "extra": "raw=309703; brotli=86171; initial_gzip=98979"
+          },
+          {
+            "name": "react-start.query-integration",
+            "value": 106720,
+            "unit": "bytes",
+            "extra": "raw=336925; brotli=92648; initial_gzip=106580"
+          },
+          {
+            "name": "react-start.deferred-hydration",
+            "value": 99862,
+            "unit": "bytes",
+            "extra": "raw=311090; brotli=86853; initial_gzip=99000"
+          },
+          {
+            "name": "react-start.full",
+            "value": 102260,
+            "unit": "bytes",
+            "extra": "raw=319192; brotli=88777; initial_gzip=102121"
+          },
+          {
+            "name": "react-start.rsbuild.minimal",
+            "value": 99001,
+            "unit": "bytes",
+            "extra": "raw=305450; brotli=85440; initial_gzip=98839"
+          },
+          {
+            "name": "react-start.rsbuild.minimal-iife",
+            "value": 99402,
+            "unit": "bytes",
+            "extra": "raw=306428; brotli=85823; initial_gzip=99241"
+          },
+          {
+            "name": "react-start.rsbuild.full",
+            "value": 102369,
+            "unit": "bytes",
+            "extra": "raw=315323; brotli=88118; initial_gzip=102207"
+          },
+          {
+            "name": "solid-start.minimal",
+            "value": 47340,
+            "unit": "bytes",
+            "extra": "raw=138363; brotli=42181; initial_gzip=47211"
+          },
+          {
+            "name": "solid-start.deferred-hydration",
+            "value": 50439,
+            "unit": "bytes",
+            "extra": "raw=145859; brotli=44999; initial_gzip=47267"
+          },
+          {
+            "name": "solid-start.full",
+            "value": 52470,
+            "unit": "bytes",
+            "extra": "raw=153685; brotli=46504; initial_gzip=52340"
+          },
+          {
+            "name": "vue-start.minimal",
+            "value": 67001,
+            "unit": "bytes",
+            "extra": "raw=190191; brotli=59776; initial_gzip=66872"
+          },
+          {
+            "name": "vue-start.full",
+            "value": 70830,
+            "unit": "bytes",
+            "extra": "raw=202341; brotli=63141; initial_gzip=70703"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6340397+schiller-manuel@users.noreply.github.com",
+            "name": "Manuel Schiller",
+            "username": "schiller-manuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "982e6263335f362d53d21d86116553e9b22c0589",
+          "message": "fix(router-devtools): lay out the embedded panel in a fixed-height container (#9028)\n\n* fix(router-devtools): lay out the embedded panel in a fixed-height container\n\n- Fill a sized container: the panel gets a zero-specificity `height: 100%`\n  and the React, Solid and Vue panel wrappers use `display: contents`, so\n  each column scrolls on its own.\n- Wrap long match IDs (e.g. cached matches with large loaderDeps) instead of\n  painting them under the age column, and keep the age column from shrinking.\n- Wrap the Match Details ID instead of overflowing the column.\n- Only render the close tab when the floating devtools provide a drag handle.\n- Style the search params copy button.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* fix(router-devtools): label the logo close control and fit narrow stacked sections\n\n- The logo is now the embedded panel's only close control, so drop\n  `aria-hidden` and give it an accessible name.\n- At widths of 700px or less, the stacked sections share a sized panel's\n  height instead of overflowing it. Wider layouts are unchanged.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n---------\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>",
+          "timestamp": "2026-11-29T01:05:17+01:00",
+          "tree_id": "182014e97b0f9ebe19936740cc5533baf39b0b56",
+          "url": "https://github.com/TanStack/router/commit/982e6263335f362d53d21d86116553e9b22c0589"
+        },
+        "date": 1795910839442,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
