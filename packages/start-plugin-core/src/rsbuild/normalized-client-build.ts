@@ -1,6 +1,7 @@
 import { tssHydrate } from '../hydration-constants'
 import { getCssAssetSource } from '../start-manifest-plugin/inlineCss'
 import { isRouteSplitQuery } from '../start-manifest-plugin/routeChunks'
+import { assetType } from './compiler-session'
 import { RSBUILD_ENVIRONMENT_NAMES } from './planning'
 import type { RsbuildPluginAPI, Rspack } from '@rsbuild/core'
 import type {
@@ -72,13 +73,9 @@ function isHotUpdateAsset(file: string): boolean {
   return file.includes('.hot-update.')
 }
 
-/**
- * True for any JS/MJS asset that should be included in the manifest.
- * Excludes HMR runtime patches.
- */
+/** A JavaScript asset the manifest lists: not an HMR runtime patch. */
 function isManifestJsAsset(file: string): boolean {
-  if (!file.endsWith('.js') && !file.endsWith('.mjs')) return false
-  return !isHotUpdateAsset(file)
+  return assetType(file) === 'js' && !isHotUpdateAsset(file)
 }
 
 /**
@@ -102,7 +99,7 @@ function getChunkCssFiles(chunk: RspackCompilationChunk): Array<string> {
   const seen = new Set<string>()
 
   for (const file of [...chunk.auxiliaryFiles, ...chunk.files]) {
-    if (file.endsWith('.css') && !seen.has(file)) {
+    if (assetType(file) === 'css' && !seen.has(file)) {
       seen.add(file)
       cssFiles.push(file)
     }
@@ -457,7 +454,7 @@ export function normalizeRspackClientBuild(
   if (inlineCssEnabled) {
     cssContentByFileName = new Map()
     for (const asset of compilation.getAssets()) {
-      if (!asset.name.endsWith('.css')) {
+      if (assetType(asset.name) !== 'css') {
         continue
       }
 
@@ -482,7 +479,7 @@ export function normalizeRspackClientBuild(
       for (const rscChunk of rscEntrypoint.chunks) {
         const allFiles = [...rscChunk.files, ...rscChunk.auxiliaryFiles]
         for (const file of allFiles) {
-          if (file.endsWith('.css') && !mainEntryChunk.css.includes(file)) {
+          if (assetType(file) === 'css' && !mainEntryChunk.css.includes(file)) {
             mainEntryChunk.css.push(file)
           }
         }

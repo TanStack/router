@@ -34,9 +34,9 @@ import {
 import { manifestFunctionsDiffering } from '../server-fns/resolver'
 import {
   LOCATED_DIAGNOSTICS,
+  assetType,
   canonicalResource,
   holdsRecord,
-  isJsAsset,
   resourcePath,
 } from './compiler-session'
 import { LOADER_REGISTRY } from './loader-registry'
@@ -1061,7 +1061,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
               session.start.publishClientOutput(
                 compilation
                   .getAssets()
-                  .filter((asset) => isJsAsset(asset.name))
+                  .filter((asset) => assetType(asset.name) === 'js')
                   .map((asset) => asset.source.source().toString()),
               )
             },
@@ -1654,7 +1654,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
           )
         }
         for (const asset of compilation.getAssets()) {
-          if (!isJsAsset(asset.name)) {
+          if (assetType(asset.name) !== 'js') {
             continue
           }
           const code = asset.source.source().toString()

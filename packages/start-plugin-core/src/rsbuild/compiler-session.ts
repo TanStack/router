@@ -80,12 +80,18 @@ import type {
 } from '@tanstack/router-utils/compiler'
 
 /**
- * Whether an emitted asset is JavaScript: the assets whose server-fn ids
- * the host patches, whose code decides the callable set, and whose
- * manifest placeholder the RSC build fills in.
+ * The type of an emitted asset, read from its path before any query
+ * (`[name].js?v=[contenthash]`): the full name stays its key and URL.
+ * JavaScript: the assets whose server-fn ids the host patches, whose code
+ * decides the callable set, and that the manifest lists.
  */
-export function isJsAsset(name: string): boolean {
-  return /\.[cm]?js$/.test(name)
+export function assetType(name: string): 'js' | 'css' | undefined {
+  const path = name.split('?', 1)[0]!
+  return /\.[cm]?js$/.test(path)
+    ? 'js'
+    : path.endsWith('.css')
+      ? 'css'
+      : undefined
 }
 
 /** A warning a module's compile found, with its position: the record's part the seal reports from (`FOUND_WARNINGS_PART`). */
