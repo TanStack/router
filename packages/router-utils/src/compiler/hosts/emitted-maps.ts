@@ -424,7 +424,7 @@ export function emittedMapTexts(
       // (a templated namespace, `app-[name]`, is expanded as the map is
       // emitted, to names the fill does not predict)
       finds =
-        !/\[[\w-]+\]/.test(namespace()) &&
+        !namespace().includes('[') &&
         roundTrips(output.devtoolModuleFilenameTemplate, key) &&
         roundTrips(output.devtoolFallbackModuleFilenameTemplate, key)
       found.set(key, finds)

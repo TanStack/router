@@ -191,9 +191,16 @@ test.each(templateBuilds)(
   },
 )
 
-test.each(['rspack', 'webpack'] as const)(
-  'a %s development build with a templated devtoolNamespace holds the route text in every map',
-  async (bundler) => {
+test.each(
+  (['rspack', 'webpack'] as const).flatMap((bundler) =>
+    ['app-[name]', 'dashboard-[fullhash:8]'].map((namespace) => ({
+      bundler,
+      namespace,
+    })),
+  ),
+)(
+  'a $bundler development build with devtoolNamespace $namespace holds the route text in every map',
+  async ({ bundler, namespace }) => {
     const app = await build({
       bundler,
       env: 'client',
@@ -203,7 +210,7 @@ test.each(['rspack', 'webpack'] as const)(
       files,
       configure: (options) => {
         ;(options.output as Record<string, unknown>).devtoolNamespace =
-          'app-[name]'
+          namespace
       },
     })
     expect(app.where('MARK_PAGE ')).toBe('lazy')
