@@ -9,7 +9,7 @@
  */
 import { BindingFlags } from 'yuku'
 import { classify, hasRuntimeValue, isTypeOnlyExport } from './declarations'
-import { extendOverTrailingLine, isLicenseComment } from './header'
+import { itemStart } from './header'
 import {
   bindingNameRange,
   namespaceName,
@@ -48,7 +48,7 @@ type ItemShape =
 
 export interface TopLevelItem {
   index: number
-  /** Owned range: from the previous item's end through this statement's trailing line terminator. */
+  /** The statement's range, from an annotation comment directly before it (`itemStart`). */
   range: Range
   /** The statement node's range. */
   nodeRange: Range
@@ -64,12 +64,11 @@ export interface TopLevelItem {
    */
   exportKeyword: Range | null
   /**
-   * The license comments between the declarators of a list (G12): the
-   * declarators recipe keeps them when it joins the kept declarators anew
-   * (a derived output copying some declarators gets them too), and the env
-   * module keeps them when it keeps none.
+   * The comments between the declarators of a list, in no declarator (F8):
+   * the declarators recipe keeps them when it joins the kept declarators
+   * anew, and the env module keeps them when it keeps none.
    */
-  licenses: Array<Range> | null
+  between: Array<Range> | null
   /** Ephemeral: the statement node (phase B only). */
   node: Node
 }
@@ -122,35 +121,14 @@ export function buildItems(
   const body = file.program.body
   const items: Array<TopLevelItem> = []
   const comments = file.comments
-  // items start in order: the comments before one are no item's after it
+  // (an item is its statement, from an annotation directly before it: the
+  // comments between items are in none, F8)
   let firstComment = 0
-  let prevEnd = header.end
   for (let i = header.directiveCount; i < body.length; i++) {
     const node = body[i]!
-    let start = Math.min(prevEnd, node.start)
-    while (
-      firstComment < comments.length &&
-      comments[firstComment]!.start < start
-    ) {
-      firstComment++
-    }
-    // license comments before a statement belong to no item: they stay in
-    // the env module (G12), a header one holding a JSX pragma copied into
-    // derived outputs as a pragma (`freeze.ts`); those between the
-    // declarators of a list are the item's (`licenses`)
-    for (let j = firstComment; j < comments.length; j++) {
-      const c = comments[j]!
-      if (c.start < start) {
-        continue
-      }
-      if (c.end > node.start) {
-        break
-      }
-      if (isLicenseComment(c)) {
-        start = Math.min(node.start, extendOverTrailingLine(code, c.end))
-      }
-    }
-    const end = extendOverTrailingLine(code, node.end)
+    const { start, next } = itemStart(file, node, firstComment)
+    firstComment = next
+    const end = node.end
     const nodeRange = { start: node.start, end: node.end }
     let shape: ItemShape = 'single'
     let exportKeyword: Range | null = null
@@ -186,22 +164,26 @@ export function buildItems(
         decl = d
       }
     }
-    let licenses: Array<Range> | null = null
+    let between: Array<Range> | null = null
     if (
       decl.type === 'VariableDeclaration' &&
       classify(file, decl)!.kind !== 'erased'
     ) {
       shape = 'declarators'
       const list = decl.declarations
+      const last = list[list.length - 1]!
+      let k = 0
       for (
         let j = firstComment;
-        j < comments.length &&
-        comments[j]!.start < list[list.length - 1]!.start;
+        j < comments.length && comments[j]!.start < last.start;
         j++
       ) {
         const c = comments[j]!
-        if (c.start >= list[0]!.end && isLicenseComment(c)) {
-          ;(licenses ??= []).push({ start: c.start, end: c.end })
+        while (list[k]!.end <= c.start) {
+          k++
+        }
+        if (c.start >= list[0]!.end && c.start < list[k]!.start) {
+          ;(between ??= []).push({ start: c.start, end: c.end })
         }
       }
     } else if (
@@ -218,10 +200,9 @@ export function buildItems(
       shape,
       units: [],
       exportKeyword,
-      licenses,
+      between,
       node,
     })
-    prevEnd = end
   }
   return items
 }
@@ -684,10 +665,10 @@ export function statementRecipe(
   const kept = item.units.filter((u) => retained.has(u))
   if (kept.length === 0) {
     // (only the env module renders a statement it keeps nothing of: the
-    // license comments between its declarators stay there, G12)
-    return item.licenses === null
+    // comments between its declarators stay there, F8)
+    return item.between === null
       ? 'drop'
-      : item.licenses.flatMap((l) => [
+      : item.between.flatMap((l) => [
           { k: 'slice', range: { start: l.start, end: l.end } },
           { k: 'text', parts: ['\n'] },
         ])
@@ -770,19 +751,12 @@ export function statementRecipe(
         }
         out.push(slice(units[u]!.range.start, units[u]!.range.end))
       })
-      // (the license comments between the declarators, which the new
-      // joins leave out: after the list, a line comment on its own line)
-      for (const l of item.licenses ?? []) {
-        if (
-          !kept.some(
-            (u) =>
-              units[u]!.range.start <= l.start && l.end <= units[u]!.range.end,
-          )
-        ) {
-          out.push(text(' '), slice(l.start, l.end))
-          if (code.startsWith('//', l.start)) {
-            out.push(text('\n'))
-          }
+      // (the comments between the declarators, which the new joins leave
+      // out: after the list, a line comment on its own line)
+      for (const l of item.between ?? []) {
+        out.push(text(' '), slice(l.start, l.end))
+        if (code.startsWith('//', l.start)) {
+          out.push(text('\n'))
         }
       }
       out.push(slice(lastOfAll.range.end, item.range.end))

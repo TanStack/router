@@ -162,6 +162,7 @@ export type GeneratedHome =
 
 export interface GeneratedUnit {
   id: GenUnitId
+  /** Statements, the last ended by a line end: the module's text may follow (F1 starts the unit with `\n;`). */
   body: ReadonlyArray<GenFrag>
   declares: ReadonlyArray<SymbolId>
   effectful: boolean

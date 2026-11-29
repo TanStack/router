@@ -1180,17 +1180,15 @@ function jsxFactories(
   let element: string | null = null
   let fragment: string | null = null
   let classic = false
-  for (const { range } of header.pragmas) {
-    // (the names the comment gives, read loosely: a read of a name the
-    // host's transform ignores keeps a binding, it never drops one)
-    for (const m of code.slice(range.start, range.end).matchAll(PRAGMA_NAMES)) {
-      if (m[1] === 'jsx') {
-        element = m[2]!
-      } else if (m[1] === 'jsxFrag') {
-        fragment = m[2]!
-      } else {
-        classic ||= m[2] === 'classic'
-      }
+  // (the names the header's text gives, read loosely: a read of a name the
+  // host's transform ignores keeps a binding, it never drops one)
+  for (const m of code.slice(0, header.end).matchAll(PRAGMA_NAMES)) {
+    if (m[1] === 'jsx') {
+      element = m[2]!
+    } else if (m[1] === 'jsxFrag') {
+      fragment = m[2]!
+    } else {
+      classic ||= m[2] === 'classic'
     }
   }
   if (element === null && fragment === null && !classic) {

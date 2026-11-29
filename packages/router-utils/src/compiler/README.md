@@ -87,8 +87,7 @@ emits its own output. Nothing depends on transform order.
   parentheses G wrote (`(obj.m)()` still calls with `this`). Each open boundary is one record on a
   stack (`Boundary` in `freeze.ts`): what renders on its kept node reports there. The opening text is a segment reserved before the
   body and written after it (no splice), mapped to the first token it wraps (one segment with that token when it is generated text mapped to the same offset, `(0, props.cb`); a closing `)` after generated text mapped to the source joins that text (`(0, props.cb)`, as a callee's `(0, x)`), any other closing text is unmapped (copied source text ends its mapping there).
-  Statement separation stays apart (`Renderer.statementStart`, below): it decides whether two statements join,
-  after the wrapping.
+  Statement separation stays apart (F1, below).
 - **One region tree per plan** (`RegionTable`, `rewrite.ts`): the module, every sub-region (one per range) and the
   range of every edit, placeholder and claim, shared by every output and checked against the units, so two ranges
   nest or are disjoint whatever outputs they apply in; a range that partly overlaps another is a conflict as it is
@@ -113,8 +112,8 @@ emits its own output. Nothing depends on transform order.
   statements it includes and its generated units in order, export glue. The env module: the walk's text between
   its pieces, which are the statements placement rewrites (their recipes), the generated units at their anchors, the
   glue imports after the header and the export glue at the end. At one position a planner's insert renders first
-  (with the text before it), then a statement's line end, the glue imports, the generated units, a statement's
-  `;`, the statement; at a statement placement rewrites, the insert is the statement's and renders with what it
+  (with the text before it), then the glue imports, the generated units, the statement; at a statement placement
+  rewrites, the insert is the statement's and renders with what it
   keeps. A planner's node that a piece's position cuts
   fails the compile, as a slice cutting it does. Whether a byte renders in the env module is the tree's answer,
   else the rewritten statement's.
@@ -290,18 +289,26 @@ the webpack-family hosts put it in the module map in production and in the emitt
 every output of an edited file). Rollup and Rolldown name a module's source by its id (`route.tsx?tsr-split=…`); the
 Vite hosts' `outputOptions` compose `sourcemapPathTransform` with `withOwnSourcesNamedByFile` (`hosts/vite.ts`), which
 drops the owned query keys, so every output of a file names it once (R135); the webpack family names the resource
-path already. The header (hashbang, pragmas, license, directives) is handled by `header.ts`; derived outputs copy pragmas and
-directives: a comment holding a JSX pragma's name is copied as written (a license notice holding one too), and the
-host's JSX transform decides whether it is in effect there as it does in the source; no other license comment.
+path already.
 
-`output-builder.ts` is the one reader of characters: line terminators and whitespace, and what an output's segments render (`RecipeWriter`, which freeze
-writes into). One rule separates a statement from what renders before it, in every statement list and both
-assemblers (`Renderer.statementStart`), wherever a statement may follow something other than its source predecessor
-(text after an edit, a removal, a piece of the env module, a statement of a derived module): a `;` when its first
-token would continue what precedes, a line break when it is a statement of the module sharing the line of what
-precedes it, and `void` before a string the source has after other statements once it would join a directive
-prologue. A JSX pragma the source has after its first statement (`Header.latePragmas`) gets a token before it when
-an output would make it lead (`Renderer.keepPragmasLate`, J2.16).
+Text never needs reading to be separated (rules F1, F6, F8 of the design):
+
+- **Header** (`header.ts`): the hashbang, the comments before the first statement and the directive prologue are one
+  block, copied first into every output, less the directives a derived output's planner drops. A JSX pragma there is
+  copied as written, and the host's JSX transform decides whether it is in effect as it does in the source.
+- **Comments**: an item (`units.ts`) is its statement, from an annotation comment (`@__PURE__`,
+  `@__NO_SIDE_EFFECTS__`) directly before it; it moves with it. Every other comment between items stays in the env
+  module where it stands (a license too); between the declarators of a list, the env module keeps them when the
+  list leaves, and a list joined anew keeps them after its declarators.
+  A JSX pragma the source has after its first statement stays after a token in every output: derived outputs render
+  no text between items, and the env module keeps what precedes it.
+- **Seams**: a statement the env module removes renders `;` (nothing in a classic `for` init); every other piece
+  of an output (a statement placement rewrites, a generated unit, the glue) starts with `\n;`; a generated unit's
+  body ends its statements with a line end. Generated text starting with `(` at the start of a statement of a list
+  gets a `;` before it. A `;` also ends a directive prologue, so no string statement joins one.
+
+`output-builder.ts` holds the line terminators and what an output's segments are (`RecipeWriter`, which freeze writes
+into).
 
 ### Values and summaries (`values.ts`, `summary.ts`, `resolve.ts`, `facts.ts`)
 

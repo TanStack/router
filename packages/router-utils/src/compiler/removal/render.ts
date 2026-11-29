@@ -6,7 +6,6 @@
  * parameter, an array pattern's rest element) is contracted in place: it
  * keeps its position and gives up its bindings and its default.
  */
-import { extendOverTrailingLine } from '../header'
 import { nextToken } from '../source'
 import { removeItems } from './lists'
 import type { Node } from 'yuku'
@@ -58,15 +57,11 @@ export function render(a: RenderInput): boolean {
     }
     set.add(item)
   }
+  // (F1: a removed statement becomes `;`, nothing in a `for` init)
   const removeStatement = (statement: Node, slot: Def['slot']) => {
-    if (slot === 'list') {
-      edit({
-        start: statement.start,
-        end: extendOverTrailingLine(code, statement.end),
-      })
-    } else if (slot === 'init') {
+    if (slot === 'init') {
       edit(rangeOf(statement))
-    } else if (slot === 'body') {
+    } else if (slot === 'list' || slot === 'body') {
       edit(rangeOf(statement), [text(';')])
     }
   }

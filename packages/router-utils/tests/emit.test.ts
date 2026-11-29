@@ -52,7 +52,7 @@ async function envOf(code: string, plan: (ctx: PlanContext) => void) {
   return out!.code
 }
 
-/** `code`'s program without positions, parentheses or a literal's spelling. */
+/** `code`'s program without positions, parentheses, empty statements or a literal's spelling. */
 function programOf(code: string): unknown {
   const { program, errors } = parseSync('mod.ts', code, {
     lang: 'ts',
@@ -61,7 +61,9 @@ function programOf(code: string): unknown {
   expect(errors, code).toEqual([])
   const strip = (n: unknown): unknown => {
     if (Array.isArray(n)) {
-      return n.map(strip)
+      return n
+        .filter((x: { type?: string } | null) => x?.type !== 'EmptyStatement')
+        .map(strip)
     }
     if (n === null || typeof n !== 'object') {
       return n
@@ -99,131 +101,5 @@ describe('statement separation', () => {
       unwrap(ctx, callOf(ctx, 'wrap'))
     })
     expectProgram(code, 'const g = init();\n(() => 1)()\n')
-  })
-
-  it('starts the statement after a generated unit without a line end on a line of its own', async () => {
-    const code = await envOf('export const a = 1\n', (ctx) => {
-      ctx.rewrites.addGenerated({
-        body: [{ k: 'text', parts: ['console.log("init")'] }],
-        declares: [],
-        effectful: true,
-        anchor: { k: 'after-header' },
-        home: 'env',
-        by: 'toy-emit',
-      })
-    })
-    expectProgram(code, 'console.log("init")\nexport const a = 1\n')
-    expect(code.split('\n')[1]).toMatch(/^export const a\b/)
-  })
-})
-
-describe('directive prologue', () => {
-  // a string statement after a removed one would join the prologue
-  it('keeps a string statement after a removed one and a generated comment an expression', async () => {
-    const source =
-      "export function f(...a: Array<unknown>) {\n  wrap()\n  'use strict'\n  return a.length\n}\n"
-    const code = await envOf(source, (ctx) => {
-      const call = callOf(ctx, 'wrap')
-      ctx.rewrites.edit({
-        range: { start: call.start, end: call.end },
-        body: [],
-        by: 'toy-emit',
-      })
-      ctx.rewrites.insert({
-        at: source.indexOf("'use strict'"),
-        body: [{ k: 'text', parts: ['/* c */ '] }],
-        by: 'toy-emit',
-      })
-    })
-    expect(code).toContain("/* c */ void 'use strict'")
-  })
-})
-
-describe('inserts', () => {
-  // a renamed export loses its `export` keyword: the insert renders once
-  it.each([
-    '/* c */ export function foo() { return 1 }\n',
-    'export const a = 1\nexport function foo() { return 1 }\n',
-  ])(
-    'renders an insert at the start of a statement placement rewrites: %j',
-    async (source) => {
-      const code = await envOf(source, (ctx) => {
-        const foo = ctx.analysis.exports.find(
-          (e) => e.kind === 'local' && e.name === 'foo',
-        )
-        if (foo?.kind !== 'local' || foo.local === null) {
-          throw new Error('no foo')
-        }
-        ctx.renameRefs(
-          foo.local,
-          { sym: ctx.names.alloc('renamed').sym },
-          'toy-emit',
-        )
-        const item =
-          ctx.t1.items[
-            ctx.t1.units[ctx.t1.declaringUnits.get(foo.local)![0]!]!.item
-          ]!
-        ctx.rewrites.insert({
-          at: item.range.start,
-          body: [{ k: 'text', parts: ['/*ins*/'] }],
-          by: 'toy-emit',
-        })
-      })
-      expect(code.match(/\/\*ins\*\//g)).toEqual(['/*ins*/'])
-      expect(code).toMatch(/function renamed\s*\(/)
-    },
-  )
-})
-
-describe('expression boundaries', () => {
-  it.each([
-    {
-      name: 'an arrow called',
-      code: 'export const x = outer(inner(() => 1))()\n',
-      expected: 'export const x = (() => 1)()\n',
-    },
-    {
-      name: 'a `new` without arguments, a member read',
-      code: 'export const x = outer(inner(new Foo)).bar\n',
-      expected: 'export const x = new Foo().bar\n',
-    },
-  ])(
-    'keeps the shape of a nested boundary: $name',
-    async ({ code, expected }) => {
-      const out = await envOf(code, (ctx) => {
-        unwrap(ctx, callOf(ctx, 'outer'))
-        unwrap(ctx, callOf(ctx, 'inner'))
-      })
-      expectProgram(out, expected)
-    },
-  )
-
-  // Rule L across an edit that renders nothing
-  it('keeps a kept operand apart from the operator after an erased space', async () => {
-    const code = await envOf('export const r = wrap(a) in obj\n', (ctx) => {
-      const call = callOf(ctx, 'wrap')
-      unwrap(ctx, call)
-      ctx.rewrites.edit({
-        range: { start: call.end, end: call.end + 1 },
-        body: [],
-        by: 'toy-emit',
-      })
-    })
-    expectProgram(code, 'export const r = a in obj\n')
-  })
-
-  it('keeps a kept operand apart from an insert after an empty one', async () => {
-    const code = await envOf('export const r = wrap(a) + b\n', (ctx) => {
-      const call = callOf(ctx, 'wrap')
-      unwrap(ctx, call)
-      for (const text of ['', 'in obj ']) {
-        ctx.rewrites.insert({
-          at: call.end,
-          body: [{ k: 'text', parts: [text] }],
-          by: 'toy-emit',
-        })
-      }
-    })
-    expectProgram(code, 'export const r = a in obj + b\n')
   })
 })

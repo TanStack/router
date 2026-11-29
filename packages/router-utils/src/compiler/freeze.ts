@@ -14,12 +14,7 @@ import { dedupeEdges, sourceEdges } from './edges'
 import { specifierLiteral, specifierName } from './strings'
 import { statementRecipe } from './units'
 import { VALUE } from './declarations'
-import {
-  RecipeWriter,
-  continuesStatement,
-  isSpace,
-  tokenStart,
-} from './output-builder'
+import { RecipeWriter } from './output-builder'
 import { erases } from './rewrite'
 import {
   DEST_CALLEE,
@@ -37,7 +32,7 @@ import {
   statementPrefix,
   withRef,
 } from './expression'
-import { SELF_CHECKS, internalError } from './self-checks'
+import { internalError } from './self-checks'
 import type { Dest, Role, Shape } from './expression'
 import type { ClassifiedRef, RefContext } from './analysis'
 import type { EdgeView } from './edges'
@@ -244,8 +239,8 @@ interface EnvPiece {
  * the glue imports after the header and the export glue at the end. The
  * pieces at one position render in that order: the glue imports, the
  * generated units, the statement; what a planner inserts there renders
- * before them. Every piece is a statement of the module, and so is the
- * source's text after one (`Renderer.statementStart`).
+ * before them. Every piece is a statement of the module (F1: a removed
+ * statement renders `;`, any other piece starts with `\n;`).
  */
 function renderEnv(
   plan: AnalysisPlan,
@@ -376,25 +371,19 @@ function renderEnv(
   // statement's text (its owner is a unit of it): it renders with what the
   // statement keeps, never with the text before it
   const rewrittenAt = new Set(rewritten.map((p) => p.start))
-  /** A piece rendered before the text at `pos` (its statement follows something else than its source predecessor). */
-  let afterEdit = false
   for (const p of pieces) {
     renderer.renderSpan(root, pos, p.start, null, null, {
       skipAt,
       includeEnd: !rewrittenAt.has(p.start),
-      afterEdit,
     })
     renderer.renderPiece(p.start, p.body, p.gen, p.end > p.start)
-    afterEdit = true
     pos = p.end
     skipAt = p.end === p.start ? pos : null
   }
   renderer.renderSpan(root, pos, code.length, null, null, {
     skipAt,
     includeEnd: true,
-    afterEdit,
   })
-  renderer.keepPragmasLate(0)
 }
 
 function anchoredGenerated(
@@ -618,50 +607,41 @@ function renderDerived(
     out.push({ k: 'text', text: 'export {}\n' })
     return
   }
-  // header: the comments holding pragmas, as written (a license notice
-  // with them: the host reads a copy as it reads the source), and the
-  // directives, in the source's order (a pragma after a directive is no
-  // pragma to TypeScript, before one it is)
+  // the header, as written (F6), less the directives the planner drops
   const header = analysis.header
-  const kept = header.directives.filter(
-    (d) => !decl.header?.dropDirectives?.includes(d.value),
-  )
-  for (let pi = 0, di = 0; pi < header.pragmas.length || di < kept.length; ) {
-    const p = header.pragmas[pi]
-    const d = kept[di]
-    const range =
-      p !== undefined && (d === undefined || p.range.start < d.range.start)
-        ? header.pragmas[pi++]!.range
-        : kept[di++]!.range
-    renderer.renderSpan(root, range.start, range.end, null, null)
-    out.push({ k: 'text', text: '\n' })
+  let at = 0
+  for (const d of header.directives) {
+    if (decl.header?.dropDirectives?.includes(d.value) === true) {
+      renderer.renderSpan(root, at, d.range.start, null, null)
+      at = d.range.end
+    }
   }
+  renderer.renderSpan(root, at, header.end, null, null)
   if (decl.header?.addDirective) {
     out.push({
       k: 'text',
-      text: `${specifierLiteral(decl.header.addDirective)}\n`,
+      text: `\n${specifierLiteral(decl.header.addDirective)}\n`,
     })
   }
-  const body = out.length
   // glue imports
-  renderer.renderFrags(
-    glueImportText(
-      plan,
-      decl.id,
-      placement,
-      exportNameOf,
-      anchored.map((a) => a.gen),
+  renderer.piece(() =>
+    renderer.renderFrags(
+      glueImportText(
+        plan,
+        decl.id,
+        placement,
+        exportNameOf,
+        anchored.map((a) => a.gen),
+      ),
+      null,
+      null,
+      null,
     ),
-    null,
-    null,
-    null,
   )
   // pieces in order: generated units by anchor, items by position
   interface Piece {
     pos: number
     order: number
-    /** Where the source has the statement's first token (-1: generated). */
-    offset: number
     render: () => void
   }
   const pieces: Array<Piece> = []
@@ -682,7 +662,6 @@ function renderDerived(
     pieces.push({
       pos: item.range.start,
       order: 2,
-      offset: recipe === 'keep' ? item.nodeRange.start : -1,
       render:
         recipe === 'keep'
           ? () =>
@@ -709,25 +688,21 @@ function renderDerived(
     pieces.push({
       pos,
       order,
-      offset: -1,
       render: () => renderer.renderFrags(a.gen.body, a.gen, null, null),
     })
   }
   pieces.sort((x, y) => x.pos - y.pos || x.order - y.order)
   for (const p of pieces) {
-    const from = out.length
-    p.render()
-    renderer.statementStart(p.offset, from, true)
+    renderer.piece(p.render)
   }
-  const from = out.length
-  renderer.renderFrags(
-    exportGlue(plan, decl.id, placement, exportNameOf, null),
-    null,
-    null,
-    null,
+  renderer.piece(() =>
+    renderer.renderFrags(
+      exportGlue(plan, decl.id, placement, exportNameOf, null),
+      null,
+      null,
+      null,
+    ),
   )
-  renderer.statementStart(-1, from, true)
-  renderer.keepPragmasLate(body)
 }
 
 /** What of the module renders in `output` (`sourceEdges`): the units it includes, its tree's erasures, its rendered segments. */
@@ -767,12 +742,7 @@ function outputView(
   }
 }
 
-interface SpanOptions extends WalkOptions {
-  /** Something other than source text rendered before the span (a statement its source text starts is separated from it). */
-  afterEdit?: boolean
-}
-
-const NO_SPAN_OPTIONS: SpanOptions = {}
+const NO_SPAN_OPTIONS: WalkOptions = {}
 
 /** The span being rendered (`Renderer.renderSpan`); one record per depth of nested spans, reused. */
 interface Span {
@@ -781,11 +751,6 @@ interface Span {
   /** The references the substitution environment rewrites in the span's source (one inside an active node renders with it). */
   subst: Array<ClassifiedRef> | null
   si: number
-  /**
-   * The source text after an edit: the statement it starts may follow what
-   * the edit left (a removed `const local = 1;` before `(mk)()`).
-   */
-  afterEdit: boolean
 }
 
 /**
@@ -807,16 +772,6 @@ interface Boundary {
   outer: Boundary | null
 }
 
-/** A statement and the statement list it stands in (`Renderer.statementAt`). */
-interface ListedStatement {
-  /** null: a statement of the module the source does not have (a piece). */
-  node: Node | null
-  /** The module, or the block, static block, case or namespace body holding the list. */
-  list: Node
-  /** The list is a function's body (it starts with a directive prologue, as the module's). */
-  functionBody: boolean
-}
-
 /**
  * Renders ranges and fragments of one output into its segments (`out`): the
  * segment visitor of the output's walk (`OutputView.walk`: source text,
@@ -835,7 +790,6 @@ class Renderer {
   private readonly spans: Array<Span> = []
   private depth = 0
   private boundary: Boundary | null = null
-  private moduleStarts: Set<number> | undefined = undefined
   constructor(
     private readonly plan: AnalysisPlan,
     private readonly code: string,
@@ -844,7 +798,7 @@ class Renderer {
   begin(importerId: string, edges: Array<EdgeRecord>): void {
     this.importerId = importerId
     this.edges = edges
-    this.out = new RecipeWriter(this.code)
+    this.out = new RecipeWriter()
   }
 
   /** What the output renders, and whether an original byte renders in no text of it (`sourceEdges`). */
@@ -857,7 +811,8 @@ class Renderer {
    * Renders a piece of the env module (`EnvPiece`), a statement of the
    * module. A statement placement rewrites (`rewrites`: its body names its
    * text) owns the inserts at its start: they render first, once, and none
-   * of its body's slices renders them again.
+   * of its body's slices renders them again; one it removes renders `;`
+   * (F1).
    */
   renderPiece(
     start: number,
@@ -865,15 +820,27 @@ class Renderer {
     gen: GeneratedUnit | null,
     rewrites: boolean,
   ): void {
-    const from = this.out.length
-    if (rewrites && body.length > 0) {
+    if (rewrites && body.length === 0) {
+      this.out.push({ k: 'text', text: ';' })
+    } else if (rewrites) {
       const root = this.plan.rewrites.regions.module
-      this.renderSpan(root, start, start, null, null, { includeEnd: true })
-      this.renderFrags(body, gen, null, root, start)
+      this.piece(() => {
+        this.renderSpan(root, start, start, null, null, { includeEnd: true })
+        this.renderFrags(body, gen, null, root, start)
+      })
     } else {
-      this.renderFrags(body, gen, null, null)
+      this.piece(() => this.renderFrags(body, gen, null, null))
     }
-    this.statementStart(-1, from, true)
+  }
+
+  /** F1: a piece of an output starts with `\n;`, whatever renders before it (nothing renders for a piece without text). */
+  piece(render: () => void): void {
+    const out = this.out
+    const from = out.length
+    render()
+    if (out.lastRendered(from) !== -1) {
+      out.insert(from, '\n;')
+    }
   }
 
   /** The segment visitor of the walk, one per renderer (its state is the span's). */
@@ -891,10 +858,8 @@ class Renderer {
         while (span.si < subst.length && subst[span.si]!.range.start < e) {
           const ref = subst[span.si++]!
           if (ref.range.start > pos) {
-            this.copy(pos, ref.range.start)
+            out.push({ k: 'slice', start: pos, end: ref.range.start })
           }
-          const afterEdit = span.afterEdit
-          span.afterEdit = false
           const at = out.length
           const text = this.renderRefText(
             ref.ctx,
@@ -906,18 +871,16 @@ class Renderer {
           this.reportRef(ref.range.start, ref.range.end, text)
           out.push({ k: 'text', text, mapTo: ref.range.start })
           // a callee at a statement's start renders `(0, props.x)`: as an edit
-          this.statementStart(ref.range.start, at, afterEdit)
+          this.guardParen(ref.range.start, at)
           pos = Math.max(pos, ref.range.end)
         }
       }
       if (e > pos) {
-        this.copy(pos, e)
+        this.out.push({ k: 'slice', start: pos, end: e })
       }
     },
     node: (n) => {
       const span = this.span!
-      const afterEdit = span.afterEdit
-      span.afterEdit = true
       const out = this.out
       const at = out.length
       const place = this.view.placeholderOf(n)
@@ -936,15 +899,13 @@ class Renderer {
       } else {
         this.renderEdit(n, this.view.editOf(n)!, span.owner, span.env)
       }
-      this.statementStart(n.start, at, afterEdit)
+      this.guardParen(n.start, at)
     },
     insert: (e) => {
       const span = this.span!
-      const afterEdit = span.afterEdit
-      span.afterEdit = true
       const at = this.out.length
       this.renderFrags(e.body, span.owner, span.env, null)
-      this.statementStart(e.range.start, at, afterEdit)
+      this.guardParen(e.range.start, at)
     },
   }
 
@@ -955,7 +916,7 @@ class Renderer {
     end: number,
     owner: GeneratedUnit | null,
     env: SubstEnv | null,
-    opts: SpanOptions = NO_SPAN_OPTIONS,
+    opts: WalkOptions = NO_SPAN_OPTIONS,
   ): void {
     let subst: Array<ClassifiedRef> | null = null
     if (env && env.size > 0) {
@@ -976,7 +937,7 @@ class Renderer {
     const depth = this.depth++
     let span = this.spans[depth]
     if (span === undefined) {
-      span = { owner, env, subst, si: 0, afterEdit: false }
+      span = { owner, env, subst, si: 0 }
       this.spans.push(span)
     } else {
       span.owner = owner
@@ -984,32 +945,10 @@ class Renderer {
       span.subst = subst
       span.si = 0
     }
-    span.afterEdit = opts.afterEdit === true
     this.span = span
     this.view.walk(level, start, end, this.spanVisitor, opts)
     this.span = outer
     this.depth = depth
-  }
-
-  /** Copies source text of the span (after an edit, a statement it starts is separated from what precedes). */
-  private copy(pos: number, to: number): void {
-    const out = this.out
-    if (!this.span!.afterEdit) {
-      out.push({ k: 'slice', start: pos, end: to })
-      return
-    }
-    // a `;` goes after the indentation, before a comment (an annotation
-    // stays with its call)
-    let from = pos
-    while (from < to && isSpace(this.code.charCodeAt(from))) {
-      from++
-    }
-    if (from > pos) {
-      out.push({ k: 'slice', start: pos, end: from })
-    }
-    const at = out.length
-    out.push({ k: 'slice', start: from, end: to })
-    this.statementStart(tokenStart(this.code, from, to), at, true)
   }
 
   /**
@@ -1089,7 +1028,7 @@ class Renderer {
             this.closeExpr(open, expr!.dest, ROLE_MOVED, expr!.shape)
           }
           if (edit !== null) {
-            this.statementStart(node.start, at, false)
+            this.guardParen(node.start, at)
           }
           break
         }
@@ -1318,71 +1257,30 @@ class Renderer {
   // ---- statement separation ----
 
   /**
-   * A statement of a list starts with what renders from segment `from` on
-   * (`offset`: its first token in the source; -1: a statement of the
-   * module the source does not have there, a piece), and `separate`:
-   * something other than its source predecessor renders before it. The one
-   * rule separating it from what renders before it, wherever that comes
-   * from (an edit, a removal, a generated unit, another statement of the
-   * output):
-   * - a `;` when its first token would continue a statement that does not
-   *   end with one (`const x = foo` + `(() => 1)()` is a call of `foo`);
-   * - a line break when it is a statement of the module and would share the
-   *   line of what precedes it (a statement without a `;` before it, a
-   *   comment, generated text);
-   * - `void` before a string statement the source has after other
-   *   statements, when what precedes it in the output is a directive
-   *   prologue (its list's start or directives): it would be a directive.
+   * F1 (P1): generated text rendered from segment `from` on that starts with
+   * `(`, at `offset`, the start of a statement of a statement list, gets a
+   * `;` before it: what precedes may be a statement it would continue
+   * (`a = b` + `(0, x)()` calls `b`).
    */
-  statementStart(offset: number, from: number, separate: boolean): void {
+  private guardParen(offset: number, from: number): void {
     const out = this.out
-    const first = out.firstTokenChar(from)
-    if (first === '') {
-      return
+    const segs = out.segments
+    let i = from
+    for (let seg = segs[i]; seg?.k === 'text' && seg.text === ''; ) {
+      seg = segs[++i]
     }
-    const continues = continuesStatement(first)
-    const quote = first === "'" || first === '"'
-    if (!continues && !quote) {
-      if (
-        separate &&
-        (offset === -1 || this.startsModuleStatement(offset)) &&
-        out.lineOpenAt(from, offset)
-      ) {
-        out.insert(from, '\n')
-      }
-      return
-    }
-    const st = this.statementAt(offset)
-    if (st === null) {
-      return
-    }
-    let at = from
+    const seg = segs[i]
     if (
-      separate &&
-      st.list.type === 'Program' &&
-      out.lineOpenAt(from, offset)
+      seg?.k === 'text' &&
+      seg.text.charCodeAt(0) === 40 /* ( */ &&
+      this.startsListStatement(offset)
     ) {
-      out.insert(at++, '\n')
-    }
-    if (continues) {
-      if (out.continuable(from)) {
-        out.insert(at, ';')
-      }
-    } else if (st.node !== null && this.joinsPrologue(st, from)) {
-      out.insertAt(at, offset, 'void ')
+      out.insert(i, ';')
     }
   }
 
-  /** Whether a statement of the module starts at `offset` (the starts, once per plan). */
-  private startsModuleStatement(offset: number): boolean {
-    this.moduleStarts ??= new Set(
-      this.plan.analysis.file.program.body.map((st) => st.start),
-    )
-    return this.moduleStarts.has(offset)
-  }
-
-  /** The module statement holding `offset` (undefined: none). */
-  private moduleStatementAt(offset: number): Node | undefined {
+  /** Whether a statement of a statement list starts at `offset`. */
+  private startsListStatement(offset: number): boolean {
     const body = this.plan.analysis.file.program.body
     let lo = 0
     let hi = body.length - 1
@@ -1396,144 +1294,12 @@ class Renderer {
         hi = mid - 1
       }
     }
-    return at < 0 || offset >= body[at]!.end ? undefined : body[at]
-  }
-
-  /** The statement starting at `offset` and its list (-1: a statement of the module); null: no statement of a list starts there. */
-  private statementAt(offset: number): ListedStatement | null {
-    const program = this.plan.analysis.file.program
-    if (offset === -1) {
-      return { node: null, list: program, functionBody: false }
-    }
-    const st = this.moduleStatementAt(offset)
-    if (st === undefined) {
-      return null
-    }
-    if (st.start === offset) {
-      return { node: st, list: program, functionBody: false }
-    }
-    return nestedStatementAt(st, offset)
-  }
-
-  /**
-   * Whether `st`, a string statement of the source that is no directive
-   * there, renders where it would join its list's directive prologue: in a
-   * module or a function body, after nothing but the list's start and its
-   * directives (comments aside).
-   */
-  private joinsPrologue(st: ListedStatement, from: number): boolean {
-    const s = st.node!
-    if (
-      s.type !== 'ExpressionStatement' ||
-      typeof s.directive === 'string' ||
-      s.expression.type !== 'Literal' ||
-      typeof s.expression.value !== 'string' ||
-      (st.list.type !== 'Program' && !st.functionBody)
-    ) {
-      return false
-    }
-    // (the prologue: the list's opening `{` or the module's start, after a
-    // hashbang, then its directives)
-    let end =
-      st.list.type === 'Program'
-        ? (this.plan.analysis.file.program.hashbang?.end ?? 0)
-        : st.list.start + 1
-    for (const x of (st.list as unknown as { body: Array<Node> }).body) {
-      if (typeof (x as { directive?: unknown }).directive !== 'string') {
-        break
-      }
-      end = x.end
-    }
-    const last = this.lastTokenBefore(from)
-    return last === -1 || (last >= 0 && last < end)
-  }
-
-  /** Where the source has the last character of the last token rendered before segment `from`, comments aside (-1: none; -2: generated text). */
-  private lastTokenBefore(from: number): number {
-    const comments = this.plan.analysis.file.comments
-    const segs = this.out.segments
-    for (let i = from - 1; i >= 0; i--) {
-      const seg = segs[i]!
-      if (seg.k === 'text') {
-        if (tokenStart(seg.text) < seg.text.length) {
-          if (SELF_CHECKS && GENERATED_STRING_STATEMENT.test(seg.text)) {
-            // (special case: generated text is never taken for a directive)
-            throw internalError(
-              `generated text ending with a string precedes a string statement of the source: a directive prologue the statement rule cannot read (${JSON.stringify(seg.text.slice(-40))})`,
-            )
-          }
-          return -2
-        }
-        continue
-      }
-      for (let p = seg.end - 1; p >= seg.start; p--) {
-        if (isSpace(this.code.charCodeAt(p))) {
-          continue
-        }
-        const c = commentAt(comments, p)
-        if (c === undefined) {
-          return p
-        }
-        p = c.start
-      }
-    }
-    return -1
-  }
-
-  // ---- pragmas ----
-
-  /**
-   * J2.16: a pragma comment the source has after its first statement
-   * (`Header.latePragmas`: no pragma for a transform reading leading
-   * comments only) must not lead the output once what preceded it is gone:
-   * a token keeps it where the source had it. `from`: the first segment
-   * after the output's header.
-   */
-  keepPragmasLate(from: number): void {
-    const late = this.plan.analysis.header.latePragmas
-    if (late.length === 0 && !SELF_CHECKS) {
-      return
-    }
-    const out = this.out
-    const headerEnd = this.plan.analysis.header.end
-    for (let i = from; i < out.segments.length; i++) {
-      const seg = out.segments[i]!
-      if (seg.k === 'text') {
-        if (
-          SELF_CHECKS &&
-          /@jsx(?:ImportSource|Runtime|Frag)?\s/.test(seg.text)
-        ) {
-          // (special case: the pass reads source slices only)
-          throw internalError(
-            `generated text holding a JSX pragma renders before the output's first token: a pragma this pass cannot keep late (${JSON.stringify(seg.text.slice(0, 40))})`,
-          )
-        }
-        if (tokenStart(seg.text) < seg.text.length) {
-          return
-        }
-        continue
-      }
-      const start = Math.max(seg.start, headerEnd)
-      if (start >= seg.end) {
-        continue
-      }
-      const token = tokenStart(this.code, start, seg.end)
-      const c = late.find((r) => r.start >= start && r.start < token)
-      if (c !== undefined) {
-        // (before the slice when only whitespace precedes the comment in it)
-        out.insertAt(
-          i,
-          this.code.slice(seg.start, c.start).trim() === ''
-            ? seg.start
-            : c.start,
-          'export {}\n',
-        )
-        return
-      }
-      if (token < seg.end) {
-        return
-      }
-    }
+    const st = at < 0 ? undefined : body[at]!
+    return (
+      st !== undefined &&
+      offset < st.end &&
+      (st.start === offset || nestedStatementAt(st, offset))
+    )
   }
 
   private targetText(to: RefTarget, env: SubstEnv | null): string {
@@ -1618,45 +1384,11 @@ function calleeText(t: string): string {
 }
 
 /**
- * A text ending with a string statement (`SELF_CHECKS`, `lastTokenBefore`):
- * a string literal at a statement's start, ended by `;` or a line end in the
- * same text (a specifier literal, an expression's string are none).
+ * Whether a statement of a statement list inside `statement` (a block's, a
+ * static block's, a case's, a namespace body's) starts at `offset`: a
+ * descent from `statement` through the nodes holding `offset`.
  */
-const GENERATED_STRING_STATEMENT =
-  /(?:^|[;{}]|[\r\n\u2028\u2029])\s*(?:'(?:[^'\\\r\n]|\\[\s\S])*'|"(?:[^"\\\r\n]|\\[\s\S])*")\s*?(?:;|[\r\n\u2028\u2029])\s*$/
-
-/** The comment holding offset `p` (comments in source order). */
-function commentAt(
-  comments: ReadonlyArray<{ start: number; end: number }>,
-  p: number,
-): { start: number; end: number } | undefined {
-  let lo = 0
-  let hi = comments.length - 1
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1
-    const c = comments[mid]!
-    if (p < c.start) {
-      hi = mid - 1
-    } else if (p >= c.end) {
-      lo = mid + 1
-    } else {
-      return c
-    }
-  }
-  return undefined
-}
-
-/**
- * The statement of a statement list inside `statement` (a block's, a
- * static block's, a case's, a namespace body's) that starts at `offset`,
- * with its list: a descent from `statement` through the nodes holding
- * `offset`.
- */
-function nestedStatementAt(
-  statement: Node,
-  offset: number,
-): ListedStatement | null {
-  let parent: Node | undefined
+function nestedStatementAt(statement: Node, offset: number): boolean {
   let holder: Node | undefined = statement
   while (holder !== undefined) {
     const fields = holder as unknown as Record<string, unknown>
@@ -1670,24 +1402,14 @@ function nestedStatementAt(
           : undefined
       if (inner !== undefined) {
         if (inner.start === offset && isStatementList(holder, key)) {
-          return {
-            node: inner,
-            list: holder,
-            functionBody:
-              holder.type === 'BlockStatement' &&
-              parent !== undefined &&
-              (parent.type === 'FunctionDeclaration' ||
-                parent.type === 'FunctionExpression' ||
-                parent.type === 'ArrowFunctionExpression'),
-          }
+          return true
         }
         break
       }
     }
-    parent = holder
     holder = inner
   }
-  return null
+  return false
 }
 
 /**
