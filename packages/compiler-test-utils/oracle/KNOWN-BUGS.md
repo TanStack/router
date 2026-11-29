@@ -245,6 +245,12 @@ function info not found` when one of them calls it, and the build says nothing, 
   reports no position. SPEC J6.5. No pin (rare; system review wave 1, u3#2,
   `/home/flo/compiler-rewrite-notes/sysreview-u3-astra.md`). Fix: the plan keeps generated offsets and the report maps
   them through each request's map.
+- **webpack persistent cache: a changed `splitBehavior` callback whose source is the same keeps the old groupings**
+  (main too; `splitBehavior: () => flag ? [['loader'], ['component']] : [['component']]` with `flag` flipped between
+  builds): the restore check hashes the callback's source, so a warm build restores the route module split the old
+  way. SPEC J2.2, G4. No pin (system review wave 1, u4#5, `/home/flo/compiler-rewrite-notes/sysreview-u4-astra.md`).
+  Fix: the fingerprint is the restored route's effective groupings, or a callback-configured route is rebuilt at
+  restore.
 
 ## Known incorrect rejections (accepted, R89)
 
