@@ -206,6 +206,9 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
   }
   /** Whether a compilation of this build can have RSC client-reference connections (`rspackHolds`). */
   const clientReferences = session.start.opts.rsc !== undefined
+  /** The type of the compile environment of a module (`envOf`), for the late pass's check. */
+  const envTypeOf = (module: unknown) =>
+    envOf(module as { resource?: string; layer?: string | null }).type
   /** The key of the compile environment of a module (`envOf`), for the drain. */
   const envKeyOf = (module: unknown): string =>
     envOf(module as { resource?: string; layer?: string | null }).name
@@ -248,7 +251,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
     apply(compiler) {
       const { Compilation, WebpackError } = rspack
       /** The late pass's file-type check of this compiler's compilations, and of each child compiler's. */
-      const lateCheck = lateFileTypeCheck(session.start.opts.root)
+      const lateCheck = lateFileTypeCheck(session.start.opts.root, envTypeOf)
       const childLateChecks = new WeakMap<
         object,
         ReturnType<typeof lateFileTypeCheck>
@@ -842,7 +845,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
             // (a child's compilation reports to the compilation of this compiler)
             let check = childLateChecks.get(compilation.compiler)
             if (!check) {
-              check = lateFileTypeCheck(session.start.opts.root)
+              check = lateFileTypeCheck(session.start.opts.root, envTypeOf)
               childLateChecks.set(compilation.compiler, check)
             }
             for (const failure of check(compilation, modules)) {

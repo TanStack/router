@@ -2,9 +2,11 @@
  * The late pass's file types on Rsbuild, and the check that keeps the list
  * fail-closed. The late `post` rule reads the JavaScript other loaders make
  * of the file types below. Any loader can make JavaScript of another file
- * type (a `.foo` rule typed `javascript/auto`); such a module that imports
- * a Start package would reach the client with its server code, so a
- * compilation holding one fails, naming the file.
+ * type (a `.foo` rule typed `javascript/auto`); such a module of the client
+ * that imports a Start package would reach the client with its server
+ * code, and one of the server that imports an entry point the compiler
+ * reads (the recognizer's packages, no subpath of Start's runtime) would
+ * stay uncompiled, so a compilation holding one fails, naming the file.
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -62,23 +64,28 @@ interface CheckedModule extends DependencyHolder {
 /**
  * The Start package a module (or async block) imports, if any: a request
  * of the dependencies Rspack parsed (static and dynamic imports, `require`),
- * not its text (a string quoting a package is no import).
+ * not its text (a string quoting a package is no import). On the server,
+ * only an entry point the compiler reads counts.
  */
-function startImportOf(holder: DependencyHolder): string | null {
+function startImportOf(
+  holder: DependencyHolder,
+  server: boolean,
+): string | null {
   for (const dependency of holder.dependencies ?? []) {
     const request = dependency.request
     if (
       request !== undefined &&
       START_PACKAGES.some(
         (specifier) =>
-          request === specifier || request.startsWith(`${specifier}/`),
+          request === specifier ||
+          (!server && request.startsWith(`${specifier}/`)),
       )
     ) {
       return request
     }
   }
   for (const block of holder.blocks ?? []) {
-    const request = startImportOf(block)
+    const request = startImportOf(block, server)
     if (request !== null) {
       return request
     }
@@ -109,8 +116,9 @@ function startUseMessage(
   module: CheckedModule,
   file: string,
   root: string,
+  server: boolean,
 ): string | null {
-  const request = startImportOf(module)
+  const request = startImportOf(module, server)
   if (request === null) {
     return null
   }
@@ -119,8 +127,8 @@ function startUseMessage(
     `[tanstack-start] ${displayPath(file, root)}: Rspack parses this module as JavaScript (module type ` +
     `\`${module.type}\`) and it imports \`${request}\`, but Start's compiler ` +
     `does not compile \`${extension}\` files: its late pass reads only ` +
-    `${LATE_PASS_EXTENSIONS.map((e) => `.${e}`).join(', ')} output, so its ` +
-    `server code would ship to the client. Move the Start code into a ` +
+    `${LATE_PASS_EXTENSIONS.map((e) => `.${e}`).join(', ')} output, so ` +
+    `${server ? 'it stays uncompiled' : 'its server code would ship to the client'}. Move the Start code into a ` +
     `JS/TS module this file imports, or ask for \`${extension}\` to be ` +
     `added to the late pass's file types.`
   )
@@ -136,6 +144,8 @@ function startUseMessage(
  */
 export function lateFileTypeCheck(
   root: string,
+  /** The type of a module's compile environment. */
+  envTypeOf: (module: unknown) => 'client' | 'server',
 ): (
   compilation: Rspack.Compilation,
   modules: Iterable<unknown>,
@@ -157,7 +167,12 @@ export function lateFileTypeCheck(
       }
       const id = module.identifier()
       failed.delete(id)
-      const message = startUseMessage(module, file, root)
+      const message = startUseMessage(
+        module,
+        file,
+        root,
+        envTypeOf(m) === 'server',
+      )
       if (message !== null) {
         failed.set(id, message)
       }

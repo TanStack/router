@@ -7,3 +7,4 @@ Start and router bundler hosts:
 
 - webpack, Rspack and Rsbuild: a module the router's or Start's loader passes through keeps the metadata an earlier loader handed the next one (the loader callback's fourth argument); it arrived as `undefined`.
 - Vite `build --watch`: a client rebuild that fails with `emptyOutDir: false` (or `build.write: false`, or an output directory outside the root), where the last client build stays on disk, keeps serving documents that load it; they named no client script, so the page no longer hydrated.
+- Rsbuild: a server-only module of a file type Start does not compile (an app rule's `javascript/auto`) may import Start's runtime entry points (`@tanstack/react-start/server`); the build failed, saying its server code would ship to the client.

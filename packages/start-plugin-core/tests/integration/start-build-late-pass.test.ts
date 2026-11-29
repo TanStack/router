@@ -664,6 +664,62 @@ export { default as sample } from './sample.txt'
     )
   })
 
+  test('builds an SSR-only module importing a runtime entry point; fails the client importing it', async () => {
+    const response = `import { createServerEntry } from '@tanstack/react-start/server'
+export const handler = createServerEntry({
+  fetch: () => new Response('server ready'),
+})
+`
+    const es6Rule = {
+      rsbuildConfig: {
+        tools: {
+          rspack: {
+            module: { rules: [{ test: /\.es6$/, type: 'javascript/auto' }] },
+          },
+        },
+      },
+    }
+    const build = await buildStart({
+      bundler: 'rsbuild',
+      files: {
+        'src/response.es6': response,
+        'src/entry.ts': `export const page = 'client'\n`,
+        'src/ssr-entry.ts': `// @ts-expect-error (a module of an app rule)
+export { handler } from './response.es6'
+`,
+      },
+      entry: { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' },
+      ...es6Rule,
+    })
+    const { result } = await build.ssr.run(
+      `const response = await entry.handler.fetch(new Request('http://localhost/'))
+return [response.status, await response.text()]`,
+    )
+    expect(result).toEqual([200, 'server ready'])
+    const error = await buildStart({
+      bundler: 'rsbuild',
+      files: {
+        'src/response.es6': response,
+        'src/entry.ts': `// @ts-expect-error (a module of an app rule)
+export { handler } from './response.es6'
+`,
+      },
+      entry: 'src/entry.ts',
+      ...es6Rule,
+    }).then(
+      () => expect.fail('the build succeeded'),
+      (e: unknown) => e,
+    )
+    if (!(error instanceof StartBuildError)) {
+      throw error
+    }
+    expectDiagnostic(error.diagnostics, {
+      severity: 'error',
+      file: 'src/response.es6',
+      root: error.root,
+    })
+  })
+
   test('fails the build when another module of the same file is clean', async () => {
     const error = await buildStart({
       bundler: 'rsbuild',
