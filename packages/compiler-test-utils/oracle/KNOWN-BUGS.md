@@ -226,6 +226,13 @@ function info not found` when one of them calls it, and the build says nothing, 
   `builder.build(client)` returns no longer holds. A written build is right (published at `writeBundle`). Source:
   Astra's system review of the Start hosts (u7#5, 11-29). No test. Fix: an in-memory build publishes the completed
   client output the build coordinator receives, coordinators supplied by adapters included.
+- **An isomorphic fn whose implementations return different factories: SSR follows the client's**
+  (`createIsomorphicFn().server(() => identity).client(() => createClientOnlyFn)`, then `policy()(() => 'ok')`): the
+  analysis takes the client implementation's return value for the call in every environment, so the SSR compile
+  replaces the value with the client-only stub, which throws on the server. Main runs the server's. SPEC J4.9. No pin
+  (rare; system review wave 1, u1#1, `/home/flo/compiler-rewrite-notes/sysreview-u1-astra.md`). Fix: a call follows
+  the implementation of the environment it compiles (both carried through joins, summary digests and cross-module
+  resolution).
 
 ## Known incorrect rejections (accepted, R89)
 
