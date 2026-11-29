@@ -386,7 +386,12 @@ return seen()`),
 
   const polyfill = `;(globalThis as any).__poly = 'poly'\nexport {}\n`
   const seen = `const seen: string = (globalThis as any).__poly ?? 'none'\n`
-  for (const c of [
+  const rows: Array<{
+    name: string
+    route: string
+    files: Record<string, string>
+    shown: string
+  }> = [
     // the shared module has the bare import too, in source order
     {
       name: 'runs a bare import before the module a shared declaration reads, as written',
@@ -433,10 +438,14 @@ export const Route = createFileRoute('/')({
       },
       shown: '<p>10</p>',
     },
-  ]) {
+  ]
+  for (const c of rows) {
     it(c.name, async () => {
       const route = await loadRoute(`${head}import './polyfill'\n${c.route}`, {
-        files: { 'polyfill.ts': polyfill, ...c.files },
+        files: {
+          'polyfill.ts': polyfill,
+          ...c.files,
+        },
       })
       await expectValidModules(route)
       expect(await route.isLazy('component')).toBe(true)

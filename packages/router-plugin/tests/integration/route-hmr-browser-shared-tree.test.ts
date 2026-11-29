@@ -5,6 +5,8 @@
  */
 import { describe } from 'vitest'
 import { it } from '../test'
+import { rootRouteOf } from '../build-harness'
+import { mains } from '../route-hmr-page'
 import {
   emptyRoute,
   lazyFile,
@@ -12,8 +14,6 @@ import {
   twoTrees,
   widgetTree,
 } from './route-hmr-two-routers-cases'
-import { rootRouteOf } from '../build-harness'
-import { mains } from '../route-hmr-page'
 
 const sharedMains = {
   'a second router created last, never mounted': `${mains.react}import { createMemoryHistory } from '@tanstack/react-router'
