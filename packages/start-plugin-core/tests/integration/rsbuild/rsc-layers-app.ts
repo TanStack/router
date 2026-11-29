@@ -1,15 +1,7 @@
 /**
- * An Rsbuild RSC app with two modules of each shared file, one per layer of
- * the server compiler (SSR: what the route renders; RSC: what the server
- * fn's server component runs), for rsc-layers-dev.test.ts and
- * rsc-layers-build.test.ts:
- * - `fns.ts`, a server fn the route's loader calls (the SSR layer's module:
- *   a caller of the provider) and the server component calls (the RSC
- *   layer's module: the provider);
- * - `ClientBox.tsx`, a `'use client'` component the route renders (the SSR
- *   layer's module: the component) and the server component renders (the
- *   RSC layer's module: a client reference, which SSR renders again).
- * The document `/` shows each caller's answer and each box.
+ * An Rsbuild RSC app whose server fn (`fns.ts`) and `'use client'` component
+ * (`ClientBox.tsx`) are each a module of both server layers: the route
+ * (SSR) and a server component (RSC) use them.
  */
 import { expect } from 'vitest'
 import { documentRootFile, routerFile } from '../../request-probe'
@@ -68,7 +60,6 @@ function Page() {
   'tsconfig.json': JSON.stringify({ compilerOptions: { jsx: 'react-jsx' } }),
 }
 
-/** The texts of the document's test ids. */
 function texts(html: string): Record<string, string> {
   return Object.fromEntries(
     [...html.matchAll(/data-testid="([^"]+)"[^>]*>([^<]*)</g)].map((m) => [
@@ -78,10 +69,6 @@ function texts(html: string): Record<string, string> {
   )
 }
 
-/**
- * The document `/` at `url` answers 200 and shows both callers' answer
- * `marker` and both boxes labelled `label`.
- */
 export async function expectBothLayers(
   url: string,
   marker: string,

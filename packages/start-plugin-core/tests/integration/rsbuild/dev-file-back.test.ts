@@ -1,14 +1,6 @@
-/**
- * Rsbuild dev, a file removed and back: the client compiler applies the
- * removal and builds the importer while the file is gone; the SSR
- * compilation of the removal is still running (a slow loader of the app's
- * holds the importer there), so SSR's last finished compilation still lists
- * the file. The file comes back with the same text, and the client
- * compiler reports it as modified (a file another environment's last
- * compilation read). Rspack resolves the importer's missing import again
- * without building the importer: only the compiler's invalidation can have
- * it built against the file.
- */
+// Rsbuild dev: a file removed and back with the same text while the SSR
+// compilation of the removal is held; Rspack resolves the importer's import
+// again without building it, so only the compiler's invalidation can.
 import { rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -35,11 +27,7 @@ const holdingLoader = `module.exports = function (source) {
 }
 `
 
-/**
- * The app's plugin: `harness/holding-loader.cjs` runs last on `src/page.ts`
- * in the SSR environment; `clientDone()` resolves at the end of the
- * client's next compilation.
- */
+/** Holds `src/page.ts` in SSR; `clientDone()` resolves at the client's next compilation end. */
 function holdSsr(): RsbuildPlugin & { clientDone: () => Promise<void> } {
   let waiters: Array<() => void> = []
   return {

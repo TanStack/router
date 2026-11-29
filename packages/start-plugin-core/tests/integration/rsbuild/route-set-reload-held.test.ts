@@ -1,16 +1,4 @@
-/**
- * The route-set reload of Start's Rsbuild dev server under other plugins
- * and environments of the app (`route-set-reload-app.ts`): a third
- * environment with an error of its own holds nothing; while another plugin
- * vetoes the server's emit the tab keeps its document, and once a
- * compilation emits it reloads into the new response; another `pre` loader
- * of the route tree (Start's loader is not the first to read it) holds no
- * reload; and a lazy file added to a route (its route ids unchanged) is a
- * change of the client's tree.
- * Source: design-routeset-v5.1.md §6 step 2, tests 8, 10, 11 and 12 (the
- * reviews' `third`, `emit-current`, `veto-recover`, `treepre` and `lazy`
- * drivers).
- */
+// The route-set reload under other plugins and environments: a third environment's error, an emit veto, another `pre` loader of the route tree, a lazy file added.
 import path from 'node:path'
 import { expect, test } from 'vitest'
 import {
@@ -29,7 +17,7 @@ test('a third environment with a syntax error in its own entry: a route added re
       environments: {
         extra: { source: { entry: { extra: './src/extra.ts' } } },
       },
-      // (Rsbuild's overlay of that environment's error would cover the page)
+      // The overlay of that environment's error would cover the page.
       dev: { client: { overlay: false } },
     },
   })

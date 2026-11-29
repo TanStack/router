@@ -1,12 +1,5 @@
-/**
- * A file a route component reads, deleted and restored on Start's Rsbuild
- * dev server, in a real page with each framework's own hot updates
- * (`@rsbuild/plugin-react`, `@rsbuild/plugin-solid`): the page shows the
- * restored file, and edits after it apply in place (the Vite rows:
- * `../start-dev-removed-import.test.ts`). React shows it with the return's
- * own update; Solid after a reload by Rsbuild's client at the return (no
- * router reload; not asserted either way).
- */
+// Rsbuild dev: a file a route component reads, deleted and restored, shows on
+// the page, and later edits apply in place (Solid may reload at the return).
 import { describe, expect, test } from 'vitest'
 import { pluginReact } from '@rsbuild/plugin-react'
 import { openTestPage } from '../../test-page'
@@ -16,7 +9,6 @@ import { solidAppConfig } from '../hydrate-pages'
 
 type Fw = 'react' | 'solid'
 
-/** `src/routes/index.tsx`: its component renders `label` of `src/dep.ts`. */
 const route = (fw: Fw, step: number) =>
   `import { createFileRoute } from '@tanstack/${fw}-router'
 import { label } from '../dep'
@@ -31,7 +23,6 @@ async function open(fw: Fw) {
   const server = await startRsbuildStartDevServer({
     hmr: true,
     browser: true,
-    // Start serves the pages, not an HTML template
     ...(fw === 'react'
       ? { config: { tools: { htmlPlugin: false }, plugins: [pluginReact()] } }
       : {

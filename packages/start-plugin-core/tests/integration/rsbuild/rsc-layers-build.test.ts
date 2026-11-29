@@ -1,16 +1,9 @@
-/**
- * The production counterpart of rsc-layers-dev.test.ts: an Rsbuild RSC
- * build of `rsc-layers-app.ts` (each shared file a module in each layer of
- * the `ssr` environment), served as `rsbuild preview` serves it: each
- * layer's module serves its own role (SPEC J4.1, J4.2, J4.17), from a cold
- * build and from a build restored from the persistent cache.
- */
+// Rsbuild RSC builds, cold and from the persistent cache: each layer's module of a shared file serves its own role (SPEC J4.1, J4.2, J4.17).
 import { test } from 'vitest'
 import { buildStart } from '../../build-start'
 import { rsbuildRscLinks } from '../../start-plugins'
 import { expectBothLayers, layersFiles } from './rsc-layers-app'
 
-// (`warm`: the second of two builds, restored from the first's cache)
 test.for([
   { kind: 'cold', builds: 1 },
   { kind: 'warm', builds: 2 },

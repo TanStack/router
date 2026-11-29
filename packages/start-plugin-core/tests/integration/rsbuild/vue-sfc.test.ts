@@ -1,29 +1,14 @@
 /**
- * A Vue single-file component on Start's Rsbuild plugin with
- * `@rsbuild/plugin-vue` (rspack-vue-loader), as a Vue Start app's
- * `rsbuild.config.ts` lists it: the SFC's script block, `<script setup>` or
- * a plain `<script>`, is a module of the app, and Start compiles it like any
- * other (SPEC J4.12, G5). The server fns of a plain `<script>` keep their
- * handlers on the server and the client calls them by id; a `<script setup>`
- * block runs in the component's setup function, so a server fn there is a
- * compile error at it (R162); an isomorphic fn runs its client
- * implementation in the client. With vue-loader's inline match resource (the
- * plugin's default, which requests the block as `x.vue.js?vue&type=script…`)
- * and without it (`x.vue?vue&type=script…`); in a production build and on
- * the dev server.
- *
- * In development, vue-loader hands every binding of a `<script setup>`
- * block to its template through a generated object (in JavaScript every
- * import too, as a getter): a block that imports a builder or factory is a
- * compile error there (KNOWN-BUGS, `start-vue-script-setup`),
- * and `lang="ts"` (which hands over only the imports the template uses) is
- * the recipe. The dev rows are the TypeScript blocks and a plain `<script>`,
- * and a JavaScript block is refused without shipping its handler.
+ * Vue SFC script blocks on Start's Rsbuild plugin with `@rsbuild/plugin-vue`,
+ * with and without vue-loader's inline match resource, built and in dev:
+ * Start compiles them like any module (SPEC J4.12, G5).
  */
+// Known bug: dev hands a JS `<script setup>` block's imports to the template, so a factory import is refused (KNOWN-BUGS.md, `start-vue-script-setup`).
 import { pluginVue } from '@rsbuild/plugin-vue'
 import { beforeAll, describe, expect, test } from 'vitest'
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { closeAfterAll } from '../../file-end'
+import { rootRouteFile } from '../../request-probe'
 import { buildStartShared, callByIdPrelude } from '../../build-harness'
 import {
   clientPage,
@@ -35,7 +20,6 @@ import type { RsbuildDevServer } from '@tanstack/compiler-test-utils/rsbuild-dev
 
 const timeout = 120_000
 
-/** A `<script setup>` block (`lang`) whose server fn the component exposes. */
 const setupServerFn = (
   lang: 'js' | 'ts',
   mark: string,
@@ -50,7 +34,6 @@ defineExpose({ fn })
 </template>
 `
 
-/** A `<script setup>` block (`lang`) whose isomorphic fn the component exposes. */
 const setupIsomorphic = (
   lang: 'js' | 'ts',
   mark: string,
@@ -68,9 +51,7 @@ defineExpose({ iso })
 `
 
 const files = {
-  'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/vue-router'
-export const Route = createRootRoute()
-`,
+  'src/routes/__root.tsx': rootRouteFile('@tanstack/vue-router'),
   'src/SetupJs.vue': setupServerFn('js', 'MARK_SETUP_JS'),
   'src/SetupTs.vue': setupServerFn('ts', 'MARK_SETUP_TS'),
   'src/IsoJs.vue': setupIsomorphic('js', 'MARK_ISO_JS'),
@@ -87,10 +68,6 @@ export default {}
 `,
 }
 
-/**
- * `mount(component)` of the client entry: mounts the component with Vue's
- * renderer and gives what it exposes (`defineExpose`).
- */
 const mountExport = `import { createApp } from 'vue'
 export const mount = (component) =>
   createApp(component).mount(document.createElement('div'))
@@ -171,7 +148,7 @@ describe.each(vueOptions)('rsbuild dev, $name', ({ inlineMatchResource }) => {
         config: { plugins: [vuePlugin(inlineMatchResource)] },
         files: {
           ...files,
-          // (the refused blocks only behind an import the page never runs)
+          // The refused blocks sit behind an import the page never runs.
           'src/entry.ts': `${mountExport}import IsoTs from './IsoTs.vue'
 import { fn as plainFn } from './Plain.vue'
 globalThis.__vueRows = {
@@ -217,7 +194,6 @@ globalThis.__vueRows = {
   ])(
     'a JavaScript <script setup> block importing a factory ($component) is refused at the import, and its server code does not reach the client',
     async ({ component, mark }) => {
-      // (the import is the block's first line, line 2 of the SFC)
       expectDiagnostic(server.diagnostics, {
         severity: 'error',
         file: `src/${component}`,

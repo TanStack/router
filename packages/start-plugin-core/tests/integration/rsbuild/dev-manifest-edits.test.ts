@@ -1,36 +1,13 @@
-/**
- * Rsbuild dev, the Start manifest after edits: Start computes the client
- * manifest (route preloads, stylesheets) from each client compilation. After
- * an edit that changes nothing structural, adds an import of a module in a
- * chunk of its own, adds a CSS import, or adds a route, the pages the server
- * renders link what a dev server started on the edited app links; so do the
- * pages of a server restarted from Rspack's persistent cache after an edit
- * made while it was down.
- */
+// Rsbuild dev: after edits, and after a restart on the persistent cache, the
+// pages link what a dev server started on the edited app links (Start manifest).
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { startRsbuildStartDevServer } from '../../rsbuild-dev-server'
 import { reactApp } from '../hydrate-dev-edits'
+import { pageApp } from '../importProtection/hosts'
 import { rsbuildEntries } from '../route-css-cases'
 import type { RsbuildDevServer } from '@tanstack/compiler-test-utils/rsbuild-dev-server'
-
-const root = `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <div id="app"><Outlet /></div>
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`
 
 const route = (path: string, body: string, imports = '') =>
   `import { createFileRoute } from '@tanstack/react-router'
@@ -42,7 +19,7 @@ ${imports}export const Route = createFileRoute('${path}')({
 const files = {
   ...rsbuildEntries,
   'src/router.ts': reactApp['src/router.ts'],
-  'src/routes/__root.tsx': root,
+  'src/routes/__root.tsx': pageApp['src/routes/__root.tsx'],
   'src/routes/index.tsx': route('/', 'home'),
   'src/routes/a.tsx': route('/a', 'MARK_A_V1'),
   'src/lib/format.ts': `export const format = (value: string) => '[' + value + ']'\n`,
@@ -50,9 +27,8 @@ const files = {
   'src/routes/b.css': `.b { color: rgb(4, 5, 6); }\n`,
 }
 
-/** `src/lib/` modules go to a chunk of their own, as an app's chunk splitting may put them. */
+/** `src/lib/` modules go to a chunk of their own. */
 const config = {
-  // Start serves the pages, not an HTML template
   tools: { htmlPlugin: false },
   splitChunks: {
     cacheGroups: {
@@ -92,7 +68,6 @@ const start = (app: Record<string, string>, extraConfig = {}) =>
     files: app,
   })
 
-/** Route `/a` importing the `lib` chunk's module and a stylesheet. */
 const aWithImports = route(
   '/a',
   '{format("MARK_A_V2")}',
@@ -110,11 +85,10 @@ describe('Rsbuild dev: the Start manifest after edits', () => {
     const before = await linksAt(server, '/a')
     expect(before.status).toBe(200)
 
-    // nothing structural
+    // Nothing structural, an import of the lib chunk, a CSS import, a route
     await edit({ 'src/routes/a.tsx': route('/a', 'MARK_A_V2') })
     expect(await linksAt(server, '/a')).toEqual(before)
 
-    // an import of a module in a chunk of its own
     await edit({
       'src/routes/a.tsx': route(
         '/a',
@@ -126,7 +100,6 @@ describe('Rsbuild dev: the Start manifest after edits', () => {
       expect.stringContaining('/lib.js'),
     )
 
-    // a CSS import
     await edit({
       'src/routes/a.tsx': route(
         '/a',
@@ -138,7 +111,6 @@ describe('Rsbuild dev: the Start manifest after edits', () => {
       expect.stringMatching(/rel="stylesheet"/),
     )
 
-    // a new route, with a CSS import
     await edit({
       'src/routes/b.tsx': route('/b', 'MARK_B', `import './b.css'\n`),
     })

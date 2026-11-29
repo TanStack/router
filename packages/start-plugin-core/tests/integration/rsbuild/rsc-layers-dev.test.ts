@@ -1,13 +1,7 @@
 /**
- * An Rsbuild dev server of an RSC app whose shared files are two modules
- * each, one per layer of the server compiler (`rsc-layers-app.ts`): every
- * state the RSC investigation's model audit lists as keyed by environment
- * name, id or path holds both modules apart, so each layer's module serves
- * its own role (SPEC J4.1, J4.2: the SSR layer's caller and the RSC layer's
- * provider of one server fn module; SPEC J4.17: the component and the
- * client reference of one `'use client'` file), and an edit of the file
- * reaches both (the plan cache, its path index and dependents, the stale
- * sets: SPEC G10).
+ * Rsbuild dev with RSC keeps the two layers' modules of a shared file apart,
+ * so each serves its own role (SPEC J4.1, J4.2, J4.17), and an edit of the
+ * file reaches both (SPEC G10).
  */
 import { beforeAll, describe, test } from 'vitest'
 import { closeAfterAll } from '../../file-end'

@@ -1,13 +1,7 @@
 /**
- * Start's Rsbuild `build --watch` with RSC, a server function whose only
- * caller an edit removed: the page's loader calls `fn1` of `fn0.ts`, a
- * server function whose handler calls `fn1` of `fn1.ts`; an edit turns
- * `fn0.ts`'s `fn1` into a plain function. The rebuild serves what a cold
- * build of the edited source serves: `fn1.ts`'s function is in no server
- * output. The resolver the compilation started with still imports its
- * provider, but that import is no caller (rule 2 of the Rsbuild host: a
- * function needs a real caller). The same for a server function whose last
- * client call an edit removed: its provider's own record is no caller.
+ * Rsbuild `build --watch` with RSC: a server function whose only caller (a
+ * server fn or a client call) an edit removed is in no server output, as in
+ * a cold build of the edited source (rule 2 of the Rsbuild host).
  */
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
@@ -37,15 +31,15 @@ export const fn1 = createServerFn().handler(() => 'MARK_DEEP_VALUE')
   'tsconfig.json': JSON.stringify({ compilerOptions: { jsx: 'react-jsx' } }),
 }
 const plainFn0 = `export const fn1 = () => 'MARK_REMOVED_FN_1'\n`
+const options = {
+  bundler: 'rsbuild' as const,
+  entry: 'src/entry.ts',
+  symlinks: rsbuildRscLinks(),
+  start: { rsc: { enabled: true } } as never,
+}
 
 describe('rsbuild build --watch with RSC: a server function whose only caller an edit removed', () => {
   test('the rebuild has the function in no server output, as a cold build of the edited source', async () => {
-    const options = {
-      bundler: 'rsbuild' as const,
-      entry: 'src/entry.ts',
-      symlinks: rsbuildRscLinks(),
-      start: { rsc: { enabled: true } } as never,
-    }
     const cold = await buildStart({
       ...options,
       files: { ...files, 'src/fn0.ts': plainFn0 },
@@ -81,10 +75,7 @@ export const Route = createFileRoute('/')({
 })
 `
     const watched = await buildStart({
-      bundler: 'rsbuild',
-      entry: 'src/entry.ts',
-      symlinks: rsbuildRscLinks(),
-      start: { rsc: { enabled: true } } as never,
+      ...options,
       files: { ...files, 'src/routes/index.tsx': withCall },
       watchEdits: [{ edits: { 'src/routes/index.tsx': withoutCall } }],
     })

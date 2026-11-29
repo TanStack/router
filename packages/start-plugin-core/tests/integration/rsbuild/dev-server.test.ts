@@ -1,7 +1,5 @@
-/**
- * The Start compiler on a running Rsbuild dev server: editing a factory
- * module rebuilds every client module compiled against it.
- */
+// Server fns on Start's Rsbuild dev server: factory edits, HMR edits, removals,
+// ids, and the env-only constructs (SPEC J4.9-J4.11).
 import { describe, expect, test } from 'vitest'
 import { pluginReact } from '@rsbuild/plugin-react'
 import { openTestPage } from '../../test-page'
@@ -9,22 +7,32 @@ import {
   runInClient,
   startRsbuildStartDevServer,
 } from '../../rsbuild-dev-server'
-import { runRsbuildSsr, ssrNodeOutput } from '../importProtection/hosts'
+import {
+  pageApp,
+  runRsbuildSsr,
+  ssrNodeOutput,
+} from '../importProtection/hosts'
+import { reactApp } from '../hydrate-dev-edits'
+import { startServerEntryFiles } from '../../dev-server'
 import {
   rootDocument,
   routerFile,
   startPageEntries,
 } from '../start-compose-app'
 
+const pageFiles = {
+  ...startPageEntries,
+  'src/ssr-entry.ts': `export { getRouter } from './router'`,
+  'src/router.ts': routerFile,
+  'src/routes/__root.tsx': rootDocument(),
+  'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
+export const Route = createFileRoute('/')({ component: () => null })`,
+}
+
 describe('Rsbuild dev: editing a server fn factory', () => {
   /**
-   * `src/a1.ts` and `src/a2.ts` define server fns with the `base` builder of
-   * `src/b.ts`, imported from `importFrom`; `src/b.ts` starts as a
-   * `createServerFn()` builder and becomes a plain object, or the other way
-   * around (`toFactory`). The dev server runs Start's whole Rsbuild plugin
-   * (client and SSR environments, import protection).
-   * Returns the client output afterwards, and what calling both fns in the
-   * client gives (their results, or the error).
+   * `src/b.ts`, the `base` of the fns of `src/a1.ts` and `src/a2.ts` (imported
+   * from `importFrom`), becomes a builder (`toFactory`) or stops being one.
    */
   async function editFactory(importFrom: string, toFactory: boolean) {
     const factory = `import { createServerFn } from '@tanstack/react-start'
@@ -40,17 +48,11 @@ export const ${name} = base.handler(async () => db.x())
       hmr: false,
       config: { plugins: [pluginReact()] },
       files: {
-        ...startPageEntries,
-        'src/ssr-entry.ts': `export { getRouter } from './router'`,
-        'src/router.ts': routerFile,
-        'src/routes/__root.tsx': rootDocument(),
-        'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
-export const Route = createFileRoute('/')({ component: () => null })`,
+        ...pageFiles,
         'src/client-entry.ts': `import './entry'`,
         'src/b.ts': toFactory ? plain : factory,
         'src/c.ts': `export * from './b'\n`,
-        // Not a `.server` file: import protection would mock it in the
-        // client, which is not what this test is about.
+        // Not a `.server` file, which import protection would mock
         'src/db.ts': `export const db = { x: () => 'MARK_DB_SECRET' }\n`,
         'src/a1.ts': importer('fn1'),
         'src/a2.ts': importer('fn2'),
@@ -95,10 +97,6 @@ import { fn2 } from './a2'
     }
   }
 
-  // The compiler registers `src/b.ts` as a dependency (`addDependency`) only
-  // of the module it first loads it for; the other importers depend on it in
-  // Rspack because the compiler resolves the whole import chain from each
-  // importer (the loader's `resolve()` records the files it resolves).
   test.each(['./b', './c'])(
     'client: every module importing a factory from %s that becomes one loads no server code, and calls the server',
     async (importFrom) => {
@@ -127,49 +125,14 @@ import { fn2 } from './a2'
   )
 })
 
-/**
- * A Start app on Rsbuild's dev server with its HMR client: the harness
- * entries, the router and a root route rendering the document, with a
- * `hydrated` mark; the test adds `src/routes/index.tsx`.
- */
 const hmrAppFiles = {
-  'harness/client-entry.ts': `import { createElement } from 'react'
-import { hydrateRoot } from 'react-dom/client'
-import { StartClient } from '@tanstack/react-start/client'
-hydrateRoot(document, createElement(StartClient))
-`,
-  'harness/server-entry.ts': `export { default } from '@tanstack/react-start/server-entry'\n`,
-  'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
-  'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute, useHydrated } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  const hydrated = useHydrated()
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <div id="app"><Outlet /></div>
-        <span data-testid="hydrated">{hydrated ? 'hydrated' : 'hydrating'}</span>
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`,
+  ...startServerEntryFiles,
+  'harness/client-entry.ts': pageApp['harness/client-entry.ts'],
+  'src/router.ts': routerFile,
+  'src/routes/__root.tsx': reactApp['src/routes/__root.tsx'],
 }
 
 describe('Rsbuild dev with HMR: editing a server fn module', () => {
-  /**
-   * `src/routes/index.tsx` declares a server fn whose handler returns
-   * `MARK_HANDLER_*`, a loader calling it, and a page showing the loader's
-   * result, its label, the result of its last call from the browser and a
-   * counter (its state).
-   */
   const route = (
     version: string,
   ) => `import { createFileRoute } from '@tanstack/react-router'
@@ -195,22 +158,12 @@ function Page() {
 }
 `
 
-  // A real page runs Start's Rsbuild dev server with its HMR client
-  // (Rsbuild's default, `dev.hmr`): after an edit of a route module with a
-  // server fn, the page applies the hot update (its loader runs the new
-  // handler) and the next call from the page runs the new handler, without
-  // a full reload; the client's hot update carries the edited client code
-  // and never the handler. (What the edited component shows is route HMR's
-  // business, router-plugin's page tests with React Refresh.)
   test('the page applies the hot update of an edited server fn module and the next call runs the edited handler, without a full reload', async () => {
     const server = await startRsbuildStartDevServer({
       hmr: true,
       browser: true,
       config: {
-        tools: {
-          // Start serves the pages, not an HTML template
-          htmlPlugin: false,
-        },
+        tools: { htmlPlugin: false },
       },
       files: {
         ...hmrAppFiles,
@@ -249,9 +202,6 @@ function Page() {
     expect(page.errors).toEqual([])
   })
 
-  // The modules only handlers import load on the first call (like a
-  // production build, start-build-lazy-handlers.test.ts), and an edit of
-  // one reaches the next call without a full reload.
   test("a handler's server-only module loads on the first call, and an edit of it reaches the next call without a full reload", async () => {
     const db = (
       version: string,
@@ -266,7 +216,7 @@ export const db = { x: () => 'MARK_DB_${version}' }
       files: {
         ...hmrAppFiles,
         'src/db.server.ts': db('V1'),
-        // (a module of its own: the handlers of one module load together)
+        // The handlers of one module load together
         'src/loads.ts': `import { createServerFn } from '@tanstack/react-start'
 export const loads = createServerFn().handler(async () =>
   String((globalThis as Record<string, unknown>).__tssRsbuildDbLoads ?? 0),
@@ -299,8 +249,6 @@ function Page() {
     const page = await openTestPage(server.url!)
     const result = (text: string) =>
       page.waitForText(`result ${text}`, { selector: '[data-testid=result]' })
-    // The page's SSR ran the loader: the module defining the fns is
-    // loaded, the handler's server-only module is not
     await result('0')
     await page.waitForText('hydrated', { selector: '[data-testid=hydrated]' })
     await page.page.locator('[data-testid=call]').click()
@@ -318,9 +266,6 @@ function Page() {
 })
 
 describe('Rsbuild dev: removing a server fn module', () => {
-  // The generated server fn resolver lists every server fn by id; a module
-  // the app no longer has must leave it, or the next compile of the server
-  // never completes.
   test('deleting a module with a server fn keeps the dev server compiling', async () => {
     const fn = (
       name: string,
@@ -335,10 +280,7 @@ export const ${name} = createServerFn().handler(async () => 'MARK_${name}')
         'src/entry.ts': `export { a } from './a'\nexport { b } from './b'\n`,
       },
     })
-    // The deletion in its own edit, before the entry's: a write landing
-    // while Rspack compiles the deletion can be lost (watchpack 2.5.2
-    // vendored by Rspack; KNOWN-BUGS.md, upstream issues). Merge the two
-    // edits back once Rspack bundles watchpack >= 2.6.
+    // Two edits: Rspack's watchpack 2.5.2 can lose a write landing during a compile (KNOWN-BUGS.md).
     await server.edit({ 'src/b.ts': null })
     await server.edit({ 'src/entry.ts': `export { a } from './a'\n` })
     expect(server.errors).toEqual([])
@@ -348,8 +290,6 @@ export const ${name} = createServerFn().handler(async () => 'MARK_${name}')
 })
 
 describe('Rsbuild dev: server fn ids', () => {
-  // Server fns are called by id: two server fns sharing an id would run
-  // each other's handler.
   test('same-named server fns of two modules get different ids', async () => {
     const fn = (
       value: string,
@@ -361,12 +301,7 @@ export const getData = createServerFn().handler(async () => ${JSON.stringify(val
       hmr: false,
       config: { plugins: [pluginReact()] },
       files: {
-        ...startPageEntries,
-        'src/ssr-entry.ts': `export { getRouter } from './router'`,
-        'src/router.ts': routerFile,
-        'src/routes/__root.tsx': rootDocument(),
-        'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
-export const Route = createFileRoute('/')({ component: () => null })`,
+        ...pageFiles,
         'src/a.ts': fn('from a'),
         'src/b.ts': fn('from b'),
         'src/client-entry.ts': `export { getData as a } from './a'
@@ -376,8 +311,7 @@ export { getData as b } from './b'
     })
     const page = await openTestPage(server.url!)
     await page.waitForText('hydrated', { selector: '[data-testid=hydrated]' })
-    // A server fn's identity is the URL its calls fetch (`fn.url`, which
-    // carries its id; the metadata object holding the id is Start's own)
+    // A server fn's identity is the URL its calls fetch
     const { urls, values } = await page.page.evaluate(async () => {
       const { a, b } = (globalThis as any).__app
       return {
@@ -390,18 +324,8 @@ export { getData as b } from './b'
     expect(values).toEqual(['from a', 'from b'])
     expect(page.errors).toEqual([])
   })
-
-  // Whether dev ids use `serverFns.generateFunctionId` is
-  // free: it is a production-build contract (SPEC J4.4), covered by
-  // start-build-options.test.ts "serverFns.generateFunctionId returning an
-  // id"; dev caller/provider agreement by the page calls of "Rsbuild dev:
-  // with HMR: editing a server fn module" above.
 })
 
-// The constructs of each environment (SPEC J4.9-J4.11) in a React app on
-// the Rsbuild dev server: the page gets the client side of each and loads
-// none of the server's code; the server gets the server side and loads
-// nothing only `<ClientOnly>` children use.
 describe('Rsbuild dev: env-only fns, isomorphic fns, middleware and <ClientOnly>', () => {
   const loaded = (name: string) =>
     `;((globalThis as any).loaded ??= []).push('${name}')\n`

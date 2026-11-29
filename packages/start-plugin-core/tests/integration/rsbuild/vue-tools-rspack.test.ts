@@ -1,21 +1,15 @@
 /**
- * A Vue single-file component on Start's Rsbuild plugin with vue-loader
- * configured through `tools.rspack` (its rule and its `VueLoaderPlugin`)
- * instead of `@rsbuild/plugin-vue` (SPEC J4.12, G5): the SFC's script block
- * is a module of the app, and Start compiles it as with the plugin
- * (`vue-sfc.test.ts`). A plain `<script>`'s server fn keeps its handler on
- * the server and the client calls it by id, and a `<script setup>` block's
- * isomorphic fn runs its client implementation (a server fn there is a
- * compile error), with vue-loader's inline match resource and without
- * it, and with the app's own subclass of `VueLoaderPlugin`.
+ * Vue SFC script blocks on Start's Rsbuild plugin with vue-loader set up
+ * through `tools.rspack` instead of `@rsbuild/plugin-vue`: Start compiles
+ * them as with the plugin (SPEC J4.12, G5).
  */
 import { createRequire } from 'node:module'
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from '../../file-end'
+import { rootRouteFile } from '../../request-probe'
 import { buildStartShared, callByIdPrelude } from '../../build-harness'
 import type { StartBuild } from '../../build-harness'
 
-/** vue-loader for Rspack, the one `@rsbuild/plugin-vue` uses. */
 const vueLoader = createRequire(
   createRequire(import.meta.url).resolve('@rsbuild/plugin-vue'),
 ).resolve('rspack-vue-loader')
@@ -23,13 +17,10 @@ const { VueLoaderPlugin } = createRequire(import.meta.url)(vueLoader) as {
   VueLoaderPlugin: new () => object
 }
 
-/** An app's own `VueLoaderPlugin` (a subclass: another class name). */
 class AppVueLoaderPlugin extends VueLoaderPlugin {}
 
 const files = {
-  'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/vue-router'
-export const Route = createRootRoute()
-`,
+  'src/routes/__root.tsx': rootRouteFile('@tanstack/vue-router'),
   'src/Plain.vue': `<script>
 import { createServerFn } from '@tanstack/vue-start'
 export const fn = createServerFn().handler(async () => 'MARK_PLAIN')

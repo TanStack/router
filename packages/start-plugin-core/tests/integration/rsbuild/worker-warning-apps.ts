@@ -21,10 +21,9 @@ export const tag = createIsomorphicFn().client(() => 'client').server(() => 'ser
 `,
   },
 })
-/** The file the package's warning names. */
 export const uiKitFile = `${uiKit.directory}/a.js`
 
-const root = `import { Outlet, createRootRoute } from '@tanstack/react-router'
+export const outletRoot = `import { Outlet, createRootRoute } from '@tanstack/react-router'
 export const Route = createRootRoute({ component: () => <Outlet /> })
 `
 const plainPage = `import { createFileRoute } from '@tanstack/react-router'
@@ -40,17 +39,12 @@ import { requireRole } from './role'
 self.onmessage = () => self.postMessage([tag(), String(requireRole)])
 `
 
-/**
- * A Start app with a worker (`src/worker.ts`, built by the app's worker
- * plugin) that imports `ui-kit` and `src/role.ts`. `page`: the page imports
- * the package too (the client's and the server's compilations hold it).
- * `server`: the server entry does (the server's only).
- */
+/** A Start app whose worker imports `ui-kit` and `src/role.ts`; `page`/`server`: they import `ui-kit` too. */
 export function workerApp(holders: { page?: boolean; server?: boolean } = {}) {
   return {
     ...rsbuildEntries,
     ...uiKit.files,
-    'src/routes/__root.tsx': root,
+    'src/routes/__root.tsx': outletRoot,
     'src/routes/index.tsx': holders.page ? packagePage : plainPage,
     'src/role.ts': roleFile,
     'src/worker.ts': workerFile,

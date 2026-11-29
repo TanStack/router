@@ -1,14 +1,6 @@
-/**
- * Modules an Rspack child compiler of the client builds: what a service
- * worker or worker plugin does (workbox's `InjectManifest`,
- * `worker-rspack-loader`): `compilation.createChildCompiler` with its own
- * entry, run during the client compilation, its assets emitted with the
- * client's. The child compiler takes the client's module rules, so Start
- * compiles its modules as client modules: a server function becomes its
- * client call, which the server serves, and import protection judges their
- * imports (SPEC J4.1, J6): a denied import fails the build (a child
- * compiler cannot load Start's mocks).
- */
+// Modules of an Rspack child compiler of the client (a worker plugin) compile
+// as client modules: server fns become client calls (SPEC J4.1), and a denied
+// import fails the build, as a child compiler cannot load mocks (J6).
 import fs from 'node:fs'
 import path from 'node:path'
 import { beforeAll, describe, expect, test } from 'vitest'
@@ -107,9 +99,6 @@ self.onmessage = () => {
     },
   }
 
-  // A worker's module gets no mock (Start cannot serve one to a child
-  // compiler) and no `allowImport` answer: the build fails at the import,
-  // which is reported as a violation of the worker, whatever the behavior.
   test.each(['mock', 'error'] as const)(
     'a worker importing a .server file fails the build at the import, reported as its violation (%s)',
     async (behavior) => {

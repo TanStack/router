@@ -1,8 +1,4 @@
-/**
- * An Rsbuild build of a Start app with prerendering, started by a program
- * Node reads as module-mode input (`node --input-type=module`, from standard
- * input or `--eval`): the prerender writes the page.
- */
+// An Rsbuild prerendering build started by a `node --input-type=module` program writes the page.
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -13,7 +9,6 @@ import { runNodeProgram } from '@tanstack/compiler-test-utils/run-node'
 import { documentRootFile, routerFile } from '../../request-probe'
 import { startRuntimeLinks } from '../../build-harness'
 
-/** The app's build program: what a script calling Rsbuild's JavaScript API does. */
 const program = `import { createRsbuild, loadConfig } from '@rsbuild/core'
 const { content } = await loadConfig({ cwd: process.cwd() })
 const rsbuild = await createRsbuild({ cwd: process.cwd(), rsbuildConfig: content })
@@ -58,7 +53,6 @@ function Home() {
       }),
     (opened) => opened.dispose(),
   )
-  // (`runNodeProgram`: `node --input-type=module --eval`)
   await runNodeProgram(program, {
     cwd: app.root,
     env: { ...process.env, NODE_ENV: 'production' },

@@ -1,12 +1,5 @@
-/**
- * Rsbuild's persistent cache (`performance.buildCache`) with a child
- * compiler of the client (a worker or service-worker plugin:
- * `./worker-plugin.ts`) that, after an offline change (a pull, a branch
- * switch), newly builds a module the client compilation restores from the
- * cache. The child compiler builds its own copy: the client's restored
- * module is still checked, and the hydrated page is the one a build without
- * the cache gives.
- */
+// Rsbuild's persistent cache with a worker child compiler that newly builds a
+// module the client restores: the hydrated page is the one an uncached build gives.
 import { expect, test } from 'vitest'
 import { documentRootFile } from '../../request-probe'
 import { openTestPage } from '../../test-page'
@@ -41,7 +34,7 @@ function Index() {
   )
 }
 `,
-      // a server route only: not in the client's route tree
+      // A server route only: not in the client's route tree
       'src/routes/review.tsx': `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/review')({
   server: { handlers: { GET: () => new Response('MARK_REVIEW_API') } },
@@ -64,7 +57,6 @@ self.onmessage = () => self.postMessage(Object.keys(routeTree.children ?? {}))
   const { url } = await warm.preview()
   const page = await openTestPage(url)
   await page.page.locator('main[data-hydrated="true"]').waitFor()
-  // a client-side navigation: the client's route tree matches the route
   await page.page.getByRole('link', { name: 'go to review' }).click()
   await page.waitForText('MARK_REVIEW_PAGE')
   expect(page.errors).toEqual([])
@@ -105,7 +97,7 @@ function Index() {
 `,
     },
   })
-  // `fns.ts`, which the client restores from the cache, is unchanged
+  // `fns.ts`, which the client restores, is unchanged
   const warm = await cold.rebuild({
     'src/base.ts': `import { createServerFn } from '@tanstack/react-start'
 export const base = createServerFn()

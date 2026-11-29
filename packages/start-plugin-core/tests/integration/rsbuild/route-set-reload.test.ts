@@ -1,18 +1,7 @@
 /**
- * Start's Rsbuild dev server reloads the open tab when the client's route
- * tree changes, as Start on Vite does (SPEC J3.10): a route added, a server
- * handler turned into a page and a page turned into a handler reach the tab
- * through one page load, whose document is the one the server builds from
- * the edit, and no hot update the tab's dev client fell back to a reload
- * for; an edit that leaves the route set as it was reloads nothing. In an
- * installed app (React Refresh leaves Start's client out) and in a monorepo
- * that links Start (React Refresh instruments it). (`route-set-reload-app.ts`)
- * Source: design-routeset-v5.1.md §6 step 2, tests 1 to 4 (the route-set
- * gate's `add`, `server-to-page` and `page-to-server` rows on
- * `start-rsbuild dev`: the tab stayed on the route set it hydrated with);
- * design-routeset-v5.2.md §1 (installed: Rsbuild's own reload at the
- * client's compile came on top of Start's, with `HMR update failed` in the
- * console).
+ * Start's Rsbuild dev server reloads the open tab once when the client's
+ * route tree changes, with the server's new document and no failed hot
+ * update (SPEC J3.10); an edit keeping the route set reloads nothing.
  */
 import { describe, expect, test } from 'vitest'
 import { reportedErrors } from '../../rsbuild-dev-server'

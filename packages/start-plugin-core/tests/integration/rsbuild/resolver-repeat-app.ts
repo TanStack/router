@@ -1,15 +1,10 @@
 /**
- * An RSC app whose server function resolver cannot settle: the page calls
- * `fn1` of `fn0.ts`, a server fn whose handler calls `fn1` of `fn1.ts`, a
- * server fn of the same name; a loader of the app's (`once.cjs`, before
- * Start's) gives `fn1.ts` as written on its first load and a plain function
- * on every later one (the server fn's provider module): the resolver goes
- * back to the functions it listed before. The function that differs is
- * `fn1` of `fn1.ts`.
+ * An RSC app whose server function resolver cannot settle: `once.cjs` turns
+ * `fn1.ts` (a server fn named like the one of `fn0.ts` calling it) into a
+ * plain function after its first load on the server.
  */
 import path from 'node:path'
 
-/** The app's files (over the RSC app's root route and router). */
 export const resolverRepeatFiles = {
   'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { fn1 } from '../fn0'
@@ -36,7 +31,6 @@ module.exports = function (source) {
 `,
 }
 
-/** Rsbuild's `tools.rspack` of the app: `once.cjs` before Start's loader on the server's `fn1.ts`. */
 export function resolverRepeatRspack(
   config: { context?: string; module: { rules?: Array<unknown> } },
   { environment }: { environment: { name: string } },

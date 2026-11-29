@@ -1,9 +1,5 @@
-/**
- * Rsbuild's persistent cache (`performance.buildCache`): a build after a
- * source edit emits a new client entry, and the server-rendered page links
- * the files that build emitted, not the ones of the build the cache came
- * from.
- */
+// Rsbuild's persistent cache: the page of a build after an edit links the files
+// that build emitted, not those of the build the cache came from.
 import { expect, test } from 'vitest'
 import { documentRootFile } from '../../request-probe'
 import { buildStart } from '../../build-start'
@@ -19,7 +15,6 @@ export const Route = createFileRoute('/')({
 `,
 }
 
-/** The status of each script the page at `/` names. */
 async function scriptStatuses(url: string): Promise<Record<string, number>> {
   const html = await (await fetch(url)).text()
   const statuses: Record<string, number> = {}

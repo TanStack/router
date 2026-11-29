@@ -1,12 +1,4 @@
-/**
- * Start's router wiring on a running Rsbuild dev server, seen from a real
- * browser page served by Start's own dev middleware: the client route
- * tree, which leaves out server-only routes, follows edits that turn a
- * route into a page or into a server-only route
- * (`../start-router-server-only-switch.ts`; the Vite counterpart:
- * start-router-dev-server.test.ts). Its own file so that each bundler's dev
- * servers run in a worker of their own.
- */
+// Start's Rsbuild dev server: the client route tree follows a route switching between page and server-only, in a real browser page.
 import { describe, expect, test } from 'vitest'
 import {
   clientCompileModule,
@@ -19,17 +11,10 @@ import {
   serverOnlySwitchApp,
   switchBetweenServerOnlyAndPage,
 } from '../start-router-server-only-switch'
-// (React Refresh as in an installed app: the tab gets a new route set by
-// Start's reload, not by Rsbuild's for an update nothing accepts)
 import { installedReact } from './route-set-reload-app'
 import type { ServerOnlySwitchServer } from '../start-router-server-only-switch'
 import type { RsbuildDevServer } from '@tanstack/compiler-test-utils/rsbuild-dev-server'
 
-/**
- * Start's Rsbuild dev server on the scenarios' app. A page took in what the
- * server sent once it runs the client's last compile with nothing in flight
- * (`clientCompileSync`).
- */
 async function startPageServer(): Promise<{
   server: RsbuildDevServer
   scenario: ServerOnlySwitchServer
@@ -38,7 +23,6 @@ async function startPageServer(): Promise<{
   const server = await startRsbuildStartDevServer({
     hmr: true,
     browser: true,
-    // Start serves the pages, not an HTML template.
     config: {
       tools: { htmlPlugin: false },
       plugins: [installedReact(), sync.plugin],

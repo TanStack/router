@@ -1,9 +1,4 @@
-/**
- * Start's Rsbuild `build --watch`, a server-only marked module edited clean:
- * what its marked compile left (import protection's record) goes with the
- * clean compile, in an app's own file and in a watched package module
- * the compiler no longer reads (rule 1 of the Rsbuild host).
- */
+// Rsbuild `build --watch`: a server-only marked module edited clean leaves no import-protection report (rule 1 of the Rsbuild host).
 import { describe, expect, test } from 'vitest'
 import { documentRootFile } from '../../request-probe'
 import { callByIdExports } from '../../build-harness'
@@ -34,7 +29,6 @@ export const Route = createFileRoute('/')({
       ],
     })
     expect(watched.violations).toEqual([])
-    // (the build's own report of a violation, in either compilation)
     expect(
       watched.diagnostics.filter(
         (d) => d.severity !== 'info' && JSON.stringify(d).includes('secret.ts'),
@@ -43,22 +37,16 @@ export const Route = createFileRoute('/')({
   })
 })
 
-/** `marked-lib`, an installed package whose module is server-only by its marker. */
 const markedLib = installPackage('npm', {
   name: 'marked-lib',
   files: {
     'a.js': `import '@tanstack/react-start/server-only'\nexport const a = 'MARK_LIB_SERVER'\n`,
-    // (the importer is the package's own module, which the compiler does
-    // not read: the marked module is its own violation)
     'index.js': `export { a } from './a.js'\n`,
   },
 })
 
 describe('rsbuild build --watch: a marked package module edited clean', () => {
-  // The package's directory is watched and unmanaged (a linked or
-  // deliberately watched dependency). The clean module is no longer
-  // compiled (its text names nothing of Start): what its marked compile left
-  // must go with it.
+  // A watched, unmanaged package; the compiler no longer reads the clean module.
   test('the marker is removed in a watch rebuild: no violation is reported for the clean module', async () => {
     const watched = await buildStart({
       bundler: 'rsbuild',
@@ -90,7 +78,6 @@ describe('rsbuild build --watch: a marked package module edited clean', () => {
       ],
     })
     expect(watched.violations).toEqual([])
-    // (the build's own report of a violation, in either compilation)
     expect(
       watched.diagnostics.filter(
         (d) =>

@@ -1,3 +1,5 @@
+// Import protection on Rsbuild (SPEC J6): dev and build reports, mocks, edits,
+// restarts and builds on the persistent cache.
 import path from 'node:path'
 import { beforeAll, describe, expect, test } from 'vitest'
 import {
@@ -11,7 +13,11 @@ import {
   startBrowserRsbuildStartDevServerShared,
   startBrowserRsbuildDevServer as startRsbuildDevServer,
 } from '../importProtection/client-pages'
-import { runRsbuildSsr, ssrNodeOutput } from '../importProtection/hosts'
+import {
+  runRsbuildSsr,
+  secretServerModule,
+  ssrNodeOutput,
+} from '../importProtection/hosts'
 import { buildStart } from '../../build-start'
 import {
   describeValuePrelude,
@@ -43,16 +49,32 @@ import type {
   ViolationInfo,
 } from '../../importProtection/public-types'
 
-/**
- * The hook's timeout, and how long the Rsbuild dev server may take to
- * compile: only a guard against a compile that never comes, long enough for
- * a slow compile on a loaded machine.
- */
 const timeout = 60_000
 const compileTimeout = timeout
+const readSecret = `import { secret } from './secret.server'
+export const read = () => secret()
+`
+// A value import used only as a type, which SWC keeps with `verbatimModuleSyntax`.
+const typePositionPage = `import { secret } from './secret.server'
+export const typePosition = (value: typeof secret) => value
+`
+const keepTypeImports = {
+  swc: { jsc: { transform: { verbatimModuleSyntax: true } } },
+}
+const other = (value: number | string) => `export const other = ${value}\n`
+const widgetClient = `export const widget = () => 'MARK_CLIENT'\n`
+const dbLib = {
+  'node_modules/db-lib/package.json': JSON.stringify({
+    name: 'db-lib',
+    type: 'module',
+    exports: { '.': './index.js' },
+  }),
+  'node_modules/db-lib/index.js': `export const query = () => 'MARK_LIB'\n`,
+  'src/a.server.ts': `export const a = () => 'MARK_A'\n`,
+}
+const clientCode = async (server: RsbuildDevServer) =>
+  Object.values(await server.outputs()).join('\n')
 
-// One dev server for every importer: a client module of each JavaScript and
-// TypeScript type imports the same `.server` file.
 describe('Rsbuild dev: a client module importing a .server file', () => {
   const esm = `import { secret } from './secret.server.js'
 export const page = () => secret
@@ -106,9 +128,7 @@ exports.page = () => secret
 
   test('the compile succeeds, without the real module', async () => {
     expect(server.errors).toEqual([])
-    expect(Object.values(await server.outputs()).join('\n')).not.toContain(
-      'MARK_SERVER_SECRET',
-    )
+    expect(await clientCode(server)).not.toContain('MARK_SERVER_SECRET')
   })
 
   test.each(importers)(
@@ -133,17 +153,13 @@ exports.page = () => secret
   )
 })
 
-// With Start's whole Rsbuild plugin, import protection runs in the server
-// environment too: Start's default rules deny `*.client.*` files to it.
-// Source: review (the other Rsbuild dev tests run import protection on the
-// client environment only).
 test('Rsbuild dev with Start: a server import of a .client file is mocked on the server and reported', async () => {
   const recorder = violationRecorder()
   const server = await startRsbuildStartDevServer({
     compileTimeout,
     start: { importProtection: recorder.importProtection },
     files: {
-      'src/widget.client.ts': `export const widget = () => 'MARK_CLIENT'\n`,
+      'src/widget.client.ts': widgetClient,
       'src/entry.ts': `import { widget } from './widget.client'
 export const read = () => widget()
 console.log(read())
@@ -154,8 +170,7 @@ console.log(read())
   expect(receivedViolations(recorder.violations, server.root)).toEqual([
     originalLocation('server src/entry.ts:2:27', 1),
   ])
-  // Printed as a warning at the importer's line of the import or of its
-  // use (SPEC J6.3, J6.12)
+  // A warning at the line of the import or of its use (SPEC J6.3, J6.12)
   expect(
     [1, 2].some(
       (line) =>
@@ -174,16 +189,9 @@ console.log(read())
   expect(await code('client')).toContain('MARK_CLIENT')
 })
 
-// `mockAccess` applies wherever a mock is served, the server environments of
-// a dev server included (SPEC J6.3: mock mode always
-// logs): the SSR mock of a `.client` file reports its use in the server
-// console as configured.
+// `mockAccess` applies to the server mocks of a dev server too (SPEC J6.3).
 describe('Rsbuild dev with Start: an SSR import of a .client file: mockAccess', () => {
-  /**
-   * Runs the SSR output of a dev server with `mockAccess` in a child Node
-   * process and calls the mocked `widget`: what it is, and what the call
-   * logged, as warnings and errors.
-   */
+  /** Calls the mocked `widget` in the SSR output: what it is, and what the call logged. */
   async function useOnTheServer(
     mockAccess: NonNullable<ImportProtectionOptions>['mockAccess'],
   ) {
@@ -193,7 +201,7 @@ describe('Rsbuild dev with Start: an SSR import of a .client file: mockAccess', 
       config: ssrNodeOutput,
       start: { importProtection: recorder.importProtection },
       files: {
-        'src/widget.client.ts': `export const widget = () => 'MARK_CLIENT'\n`,
+        'src/widget.client.ts': widgetClient,
         'src/entry.ts': `import { widget } from './widget.client'
 export const read = () => widget()
 ;(globalThis as Record<string, unknown>).read = read
@@ -250,7 +258,6 @@ return { read: describeValue(globalThis.read(), 'MARK_'), logged }`,
   })
 })
 
-// Source: mutation testing (Rsbuild host, `behavior` in dev).
 describe('Rsbuild dev: behavior', () => {
   test.each<{
     behavior: NonNullable<ImportProtectionOptions>['behavior']
@@ -270,7 +277,7 @@ console.log(secret())
         compileTimeout,
         importProtection: recorder.importProtection,
         files: {
-          'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
+          'src/secret.server.ts': secretServerModule,
           'src/entry.ts': entry,
         },
       })
@@ -284,9 +291,8 @@ console.log(secret())
           also: ['src/entry.ts:1'],
         },
       ])
-      // Printed with the severity, naming the importer at its position
       const severityOf = { warnings: 'warning', errors: 'error' } as const
-      const other = reportedAs === 'errors' ? 'warnings' : 'errors'
+      const otherSeverity = reportedAs === 'errors' ? 'warnings' : 'errors'
       expectPrinted(
         server.diagnostics,
         server.root,
@@ -294,7 +300,7 @@ console.log(secret())
         severityOf[reportedAs],
       )
       expectNoDiagnostic(server.diagnostics, {
-        severity: severityOf[other],
+        severity: severityOf[otherSeverity],
         file: 'src/entry.ts',
         root: server.root,
       })
@@ -303,20 +309,14 @@ console.log(secret())
 })
 
 describe('Rsbuild dev: reports across rebuilds', () => {
-  /** An entry using the denied file `src/secret.server.ts` and `src/other.ts`. */
   const app = {
-    'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
-    'src/other.ts': `export const other = 1\n`,
+    'src/secret.server.ts': secretServerModule,
+    'src/other.ts': other(1),
     'src/entry.ts': `import { secret } from './secret.server'
 import { other } from './other'
 console.log(secret(), other)
 `,
   }
-
-  // Source: mutation testing; a control of the harness running
-  // an Rsbuild dev rebuild with import protection on (the warnings of each
-  // compile).
-  /** The violation: the use of `secret` in the entry (or its import). */
   const violation: ExpectedViolation = {
     environment: 'client',
     use: locationIn('src/entry.ts', app['src/entry.ts'], 3, 'secret()'),
@@ -335,9 +335,7 @@ console.log(secret(), other)
         importProtection: recorder.importProtection,
         files: app,
       })
-      // Which violations the compiles since `since` report (a dev server
-      // may compile more than once for one edit; the same violation in each
-      // counts once).
+      // A dev server may compile more than once for one edit.
       const reported = (since: number) =>
         relevantViolations(
           {
@@ -348,43 +346,29 @@ console.log(secret(), other)
         )
       expect(reported(0)).toEqual([violationLabel(violation)])
       const since = recorder.violations.length
-      await server.edit({ 'src/other.ts': `export const other = 2\n` })
+      await server.edit({ 'src/other.ts': other(2) })
       expect(server.rebuilt).toContain('src/other.ts')
       expect(reported(since)).toEqual(afterRebuild)
     },
   )
 
-  // An import SWC keeps (a value import used only as a type, kept by
-  // `verbatimModuleSyntax`) is witnessed by Rspack building its edge module.
-  // A rebuild for an edit of an unrelated module bundles the importer and
-  // the edge module without building either; one for an edit of the importer
-  // that keeps the import builds the importer but not the edge module. With
-  // `log: 'always'`, each asks `onViolation` and reports the violation again,
-  // like an import the compiler keeps.
-  // Source: a gap of the bundler-witnessed edges (Rsbuild dev
-  // `log: 'always'`).
+  // Rspack building the edge module witnesses the import; neither rebuild
+  // builds it again.
   test.each([
     { log: 'once' as const, again: false },
     { log: 'always' as const, again: true },
   ])(
     "log '$log': a rebuild reports an import SWC keeps again: $again",
     async ({ log, again }) => {
-      const page = `import { secret } from './secret.server'
-export const typePosition = (value: typeof secret) => value
-`
       const recorder = violationRecorder({ log })
       const server = await startRsbuildDevServer({
         compileTimeout,
-        config: {
-          tools: {
-            swc: { jsc: { transform: { verbatimModuleSyntax: true } } },
-          },
-        },
+        config: { tools: keepTypeImports },
         importProtection: recorder.importProtection,
         files: {
-          'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
-          'src/other.ts': `export const other = 1\n`,
-          'src/page.ts': page,
+          'src/secret.server.ts': secretServerModule,
+          'src/other.ts': other(1),
+          'src/page.ts': typePositionPage,
           'src/entry.ts': `import { typePosition } from './page'
 import { other } from './other'
 console.log(typePosition, other)
@@ -395,7 +379,6 @@ console.log(typePosition, other)
         environment: 'client',
         use: 'src/page.ts:1',
       }
-      /** The warnings printed for the page since `since`. */
       const printed = (since: number) =>
         findDiagnostics(server.diagnostics.slice(since), {
           severity: 'warning',
@@ -409,19 +392,17 @@ console.log(typePosition, other)
       expect(recorder.violations).toHaveLength(1)
       expect(printed(0)).toHaveLength(1)
       for (const [file, code] of [
-        ['src/other.ts', `export const other = 2\n`],
-        ['src/page.ts', `${page}export const edited = 1\n`],
+        ['src/other.ts', other(2)],
+        ['src/page.ts', `${typePositionPage}export const edited = 1\n`],
       ] as const) {
         const asked = recorder.violations.length
         const since = server.diagnostics.length
         await server.edit({ [file]: code })
-        // (the edge module is not built again)
         expect(server.rebuilt).toContain(file)
         expect(server.rebuilt.filter((built) => /edge\./.test(built))).toEqual(
           [],
         )
-        // Each compile since the edit asks once and prints once (a dev server
-        // may compile more than once for one edit)
+        // Each compile since the edit asks once and prints once
         const askedAgain = recorder.violations.slice(asked)
         expect(
           relevantViolations({ root: server.root, violations: askedAgain }, [
@@ -433,16 +414,9 @@ console.log(typePosition, other)
     },
   )
 
-  // A compile after an edit that changes none of the facts the importer's
-  // compile read: Rspack builds a failed importer again with the plan it
-  // compiled before (`behavior: 'error'`, here for an edit of an unrelated
-  // module), and keeps the built importer of an edited target whose facts are
-  // unchanged (`mock`). With `log: 'always'` that compile asks `onViolation`
-  // again and reports again, like every compile (main asks at every
-  // compilation); with `'once'` it never asks again.
-  // Source: the bundler-witnessed edges (a cached compile of a failed
-  // importer threw before asking); R87 (a `mock` importer was built again
-  // for any edit of its target).
+  // Rspack builds a failed importer again with its old plan (`error`, after an
+  // unrelated edit) and keeps the importer of an edited target whose facts are
+  // unchanged (`mock`).
   test.each([
     { behavior: 'error' as const, log: 'once' as const, again: false },
     { behavior: 'error' as const, log: 'always' as const, again: true },
@@ -451,17 +425,14 @@ console.log(typePosition, other)
   ])(
     "behavior '$behavior', log '$log': a compile that keeps the importer's plan asks onViolation again: $again",
     async ({ behavior, log, again }) => {
-      const page = `import { secret } from './secret.server'
-export const read = () => secret()
-`
       const recorder = violationRecorder({ behavior, log })
       const server = await startRsbuildDevServer({
         compileTimeout,
         importProtection: recorder.importProtection,
         files: {
-          'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
-          'src/other.ts': `export const other = 1\n`,
-          'src/page.ts': page,
+          'src/secret.server.ts': secretServerModule,
+          'src/other.ts': other(1),
+          'src/page.ts': readSecret,
           'src/entry.ts': `import { read } from './page'
 import { other } from './other'
 console.log(read(), other)
@@ -470,14 +441,12 @@ console.log(read(), other)
       })
       const pageViolation: ExpectedViolation = {
         environment: 'client',
-        use: locationIn('src/page.ts', page, 2, 'secret()'),
+        use: locationIn('src/page.ts', readSecret, 2, 'secret()'),
         also: ['src/page.ts:1'],
       }
-      const severity = behavior === 'error' ? 'error' : 'warning'
-      /** What was printed for the page since `since`. */
       const printed = (since: number) =>
         findDiagnostics(server.diagnostics.slice(since), {
-          severity,
+          severity: behavior === 'error' ? 'error' : 'warning',
           file: 'src/page.ts',
           root: server.root,
         })
@@ -487,15 +456,12 @@ console.log(read(), other)
       const since = server.diagnostics.length
       await server.edit(
         behavior === 'error'
-          ? { 'src/other.ts': `export const other = 2\n` }
+          ? { 'src/other.ts': other(2) }
           : {
               'src/secret.server.ts': `export const secret = () => 'MARK_SECRET_2'\n`,
             },
       )
-      // a failed module is built in every compilation
       expect(server.rebuilt.includes('src/page.ts')).toBe(behavior === 'error')
-      // Each compile since the edit asks once and prints once (a dev server
-      // may compile more than once for one edit)
       const askedAgain = recorder.violations.slice(asked)
       expect(
         relevantViolations({ root: server.root, violations: askedAgain }, [
@@ -505,18 +471,13 @@ console.log(read(), other)
       if (again) {
         expect(printed(since)).toHaveLength(askedAgain.length)
       }
-      // an `error` violation fails every compilation
       if (behavior === 'error') {
         expect(printed(since)).not.toEqual([])
       }
     },
   )
 
-  // The compile ends (import protection does not hang on a module that is
-  // gone) with an error (SPEC G5; the module-not-found error names the
-  // importer's directory and the specifier, no file and position SPEC §5.7
-  // checks).
-  // Source: mutation testing (Rsbuild host, entries without a module).
+  // SPEC G5: the compile ends, with an error.
   test.each([
     { module: 'the entry module', file: 'src/entry.ts' },
     { module: 'an imported module', file: 'src/other.ts' },
@@ -534,7 +495,6 @@ console.log(read(), other)
     expect(errors).not.toEqual([])
   })
 
-  // Source: mutation testing (the resolve cache of a previous compile).
   test('a denied specifier that an edit makes resolve elsewhere is reported again, never with its old target', async () => {
     const resolved: Array<string | undefined> = []
     const server = await startRsbuildDevServer({
@@ -542,7 +502,6 @@ console.log(read(), other)
       importProtection: {
         client: { specifiers: [/^\.\/lib$/] },
         onViolation: (info) => {
-          // relative to the app root (src/...)
           resolved.push(
             (info as ViolationInfo).resolved?.replace(/^.*\/(?=src\/)/, ''),
           )
@@ -553,8 +512,7 @@ console.log(read(), other)
         'src/entry.ts': `import { lib } from './lib'\nconsole.log(lib)\n`,
       },
     })
-    // `resolved` is optional for a specifier violation (SPEC J6.5,
-    // §5.14): what is checked is a resolved path when one is given.
+    // `resolved` is optional for a specifier violation (SPEC J6.5, §5.14).
     expect(resolved).toHaveLength(1)
     expect([undefined, 'src/lib.ts']).toContain(resolved[0])
     await server.edit({
@@ -562,12 +520,7 @@ console.log(read(), other)
       'src/lib/index.ts': `export const lib = 2\n`,
       'src/entry.ts': `import { lib } from './lib'\nconsole.log(lib, 2)\n`,
     })
-    // The edit passes through states the dev server may compile and
-    // report: `./lib` resolving nowhere (`undefined`) once `src/lib.ts` is
-    // gone and before `src/lib/index.ts` exists (SPEC §8). The violation is reported
-    // again; every resolved path given since the edit is the new target,
-    // never the old one, and a compiler that gave one before the edit
-    // reports the new target last.
+    // The edit may compile `./lib` resolving nowhere in between (SPEC §8).
     const sinceEdit = resolved.slice(1)
     expect(sinceEdit).not.toEqual([])
     const given = sinceEdit.filter((target) => target !== undefined)
@@ -578,80 +531,41 @@ console.log(read(), other)
   })
 })
 
-// `rsbuild dev` started again on its persistent cache restores the modules
-// the last server built without compiling them: their imports of the edge
-// modules standing in for denied imports must still resolve, to the mocks,
-// and a new dev server reports the violations its compile bundles.
-// Source: upstream #8798 (a warm `rsbuild dev` restart fails like the build).
-test('Rsbuild dev restarted on its persistent cache: the client still gets the mock, and the violation is reported', async () => {
-  const page = `import { secret } from './secret.server'
-export const read = () => secret()
-`
-  const recorder = violationRecorder()
-  const first = await startRsbuildDevServer({
-    compileTimeout,
-    config: { performance: { buildCache: true } },
-    importProtection: recorder.importProtection,
-    files: {
-      'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
-      'src/page.ts': page,
-      'src/entry.ts': `import { read } from './page'\nconsole.log(read())\n`,
-    },
-  })
-  const violation: ExpectedViolation = {
-    environment: 'client',
-    use: locationIn('src/page.ts', page, 2, 'secret()'),
-    also: ['src/page.ts:1'],
-  }
-  expect(first.errors).toEqual([])
-  expect(
-    relevantViolations({ root: first.root, ...recorder }, [violation]),
-  ).toEqual([violationLabel(violation)])
-  const since = recorder.violations.length
-  const server = await first.restart()
-  expect(server.errors).toEqual([])
-  expect(Object.values(await server.outputs()).join('\n')).not.toContain(
-    'MARK_SECRET',
-  )
-  expect(
-    relevantViolations(
-      { root: server.root, violations: recorder.violations.slice(since) },
-      [violation],
-    ),
-  ).toEqual([violationLabel(violation)])
-})
-
-// An import whose survival SWC decides (a value import used only as a
-// type, kept by `verbatimModuleSyntax`) is witnessed by Rspack building its
-// edge module. A restart on the persistent cache restores that module
-// without building it: the violation is reported again all the same, once
-// (with `log: 'always'` too: the first compile asks and prints once).
-test.each(['once', 'always'] as const)(
-  "Rsbuild dev restarted on its persistent cache: an import SWC keeps is reported again (log '%s')",
-  async (log) => {
-    const page = `import { secret } from './secret.server'
-export const typePosition = (value: typeof secret) => value
-`
-    const recorder = violationRecorder({ behavior: 'mock', log })
+// Upstream #8798: a warm `rsbuild dev` restart fails like the build.
+test.for([
+  ['the client still gets the mock, and the violation is reported', undefined],
+  ...(['once', 'always'] as const).map(
+    (log) =>
+      [`an import SWC keeps is reported again (log '${log}')`, log] as const,
+  ),
+] as const)(
+  'Rsbuild dev restarted on its persistent cache: %s',
+  async ([, log]) => {
+    const kept = log !== undefined
+    const page = kept ? typePositionPage : readSecret
+    const recorder = violationRecorder(kept ? { behavior: 'mock', log } : {})
     const first = await startRsbuildDevServer({
       compileTimeout,
       config: {
         performance: { buildCache: true },
-        tools: {
-          swc: { jsc: { transform: { verbatimModuleSyntax: true } } },
-        },
+        ...(kept ? { tools: keepTypeImports } : {}),
       },
       importProtection: recorder.importProtection,
       files: {
-        'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
+        'src/secret.server.ts': secretServerModule,
         'src/page.ts': page,
-        'src/entry.ts': `import { typePosition } from './page'\nconsole.log(typePosition)\n`,
+        'src/entry.ts': kept
+          ? `import { typePosition } from './page'\nconsole.log(typePosition)\n`
+          : `import { read } from './page'\nconsole.log(read())\n`,
       },
     })
-    const violation: ExpectedViolation = {
-      environment: 'client',
-      use: 'src/page.ts:1',
-    }
+    const violation: ExpectedViolation = kept
+      ? { environment: 'client', use: 'src/page.ts:1' }
+      : {
+          environment: 'client',
+          use: locationIn('src/page.ts', page, 2, 'secret()'),
+          also: ['src/page.ts:1'],
+        }
     expect(first.errors).toEqual([])
     expect(
       relevantViolations({ root: first.root, ...recorder }, [violation]),
@@ -659,34 +573,27 @@ export const typePosition = (value: typeof secret) => value
     const since = recorder.violations.length
     const server = await first.restart()
     expect(server.errors).toEqual([])
-    expect(Object.values(await server.outputs()).join('\n')).not.toContain(
-      'MARK_SECRET',
-    )
+    expect(await clientCode(server)).not.toContain('MARK_SECRET')
     expect(
       relevantViolations(
         { root: server.root, violations: recorder.violations.slice(since) },
         [violation],
       ),
     ).toEqual([violationLabel(violation)])
-    expect(recorder.violations.slice(since)).toHaveLength(1)
-    expect(
-      findDiagnostics(server.diagnostics, {
-        severity: 'warning',
-        file: 'src/page.ts',
-        root: server.root,
-      }),
-    ).toHaveLength(1)
+    if (kept) {
+      expect(recorder.violations.slice(since)).toHaveLength(1)
+      expect(
+        findDiagnostics(server.diagnostics, {
+          severity: 'warning',
+          file: 'src/page.ts',
+          root: server.root,
+        }),
+      ).toHaveLength(1)
+    }
   },
 )
 
-// A dev server started on its persistent cache keeps what it restored
-// through later compilations: an exempt importer's denied file stays real,
-// edited or not, and a denied import stays the mock, across edits of the
-// denied file and of an unrelated file.
 test('Rsbuild dev restarted on its persistent cache, then edited: the exempt import stays real, the denied one the mock', async () => {
-  const page = `import { secret } from './secret.server'
-export const read = () => secret()
-`
   const recorder = violationRecorder({ exclude: ['src/generated/**'] })
   const first = await startRsbuildDevServer({
     compileTimeout,
@@ -695,9 +602,9 @@ export const read = () => secret()
     files: {
       'src/generated/registry.ts': `import { secret } from '../lib/db.server'\nexport const registry = () => secret()\n`,
       'src/lib/db.server.ts': `export const secret = () => 'MARK_DB_1'\n`,
-      'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
-      'src/page.ts': page,
-      'src/other.ts': `export const other = 'MARK_OTHER_1'\n`,
+      'src/secret.server.ts': secretServerModule,
+      'src/page.ts': readSecret,
+      'src/other.ts': other(`'MARK_OTHER_1'`),
       'src/entry.ts': `import { read } from './page'
 import { registry } from './generated/registry'
 import { other } from './other'
@@ -707,14 +614,14 @@ console.log(read(), registry(), other)
   })
   const violation: ExpectedViolation = {
     environment: 'client',
-    use: locationIn('src/page.ts', page, 2, 'secret()'),
+    use: locationIn('src/page.ts', readSecret, 2, 'secret()'),
     also: ['src/page.ts:1'],
   }
   expect(first.errors).toEqual([])
   const since = recorder.violations.length
   const server = await first.restart()
   const marks = async () => {
-    const code = Object.values(await server.outputs()).join('\n')
+    const code = await clientCode(server)
     return [
       'MARK_DB_1',
       'MARK_DB_2',
@@ -733,29 +640,27 @@ console.log(read(), registry(), other)
     ),
   ).toEqual([violationLabel(violation)])
 
-  await server.edit({
-    'src/lib/db.server.ts': `export const secret = () => 'MARK_DB_2'\n`,
-  })
-  expect(server.errors).toEqual([])
-  expect(await marks()).toEqual(['MARK_DB_2', 'MARK_OTHER_1'])
-
-  await server.edit({
-    'src/other.ts': `export const other = 'MARK_OTHER_2'\n`,
-  })
-  expect(server.errors).toEqual([])
-  expect(await marks()).toEqual(['MARK_DB_2', 'MARK_OTHER_2'])
-
-  await server.edit({
-    'src/lib/db.server.ts': `export const secret = () => 'MARK_DB_3'\n`,
-  })
-  expect(server.errors).toEqual([])
-  expect(await marks()).toEqual(['MARK_DB_3', 'MARK_OTHER_2'])
+  for (const [edit, expected] of [
+    [
+      { 'src/lib/db.server.ts': `export const secret = () => 'MARK_DB_2'\n` },
+      ['MARK_DB_2', 'MARK_OTHER_1'],
+    ],
+    [
+      { 'src/other.ts': other(`'MARK_OTHER_2'`) },
+      ['MARK_DB_2', 'MARK_OTHER_2'],
+    ],
+    [
+      { 'src/lib/db.server.ts': `export const secret = () => 'MARK_DB_3'\n` },
+      ['MARK_DB_3', 'MARK_OTHER_2'],
+    ],
+  ] as const) {
+    await server.edit(edit)
+    expect(server.errors).toEqual([])
+    expect(await marks()).toEqual(expected)
+  }
 })
 
-// Dev edits reclassify (SPEC J6.13): an edit that makes a module the
-// client already bundles a violation is reported and mocked, without an
-// edit of the importer when the violation comes from the target.
-// Source: upstream #8801 (Rsbuild dev import protection after edits).
+// Dev edits reclassify (SPEC J6.13); upstream #8801.
 describe('Rsbuild dev: an edit that makes an import a violation', () => {
   const marker = `import '@tanstack/react-start/server-only'\n`
   /** `src/a.ts` uses `widget` of `src/b.ts`, which starts with `head`. */
@@ -766,14 +671,11 @@ export const read = () => widget()
 `,
     'src/entry.ts': `import { read } from './a'\nconsole.log(read())\n`,
   })
-  /** The use of `widget` in `src/a.ts`, its import, or the marker. */
   const markerViolation: ExpectedViolation = {
     environment: 'client',
     use: 'src/a.ts:2:27',
     also: ['src/a.ts:1', 'src/b.ts:1'],
   }
-  const clientCode = async (server: RsbuildDevServer) =>
-    Object.values(await server.outputs()).join('\n')
 
   test('a new import of a .server file in a module the client bundles is reported and mocked', async () => {
     const recorder = violationRecorder()
@@ -781,27 +683,21 @@ export const read = () => widget()
       compileTimeout,
       importProtection: recorder.importProtection,
       files: {
-        'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
+        'src/secret.server.ts': secretServerModule,
         'src/a.ts': `export const read = () => 'MARK_A'\n`,
         'src/entry.ts': `import { read } from './a'\nconsole.log(read())\n`,
       },
     })
     expect(server.errors).toEqual([])
     expect(recorder.violations).toEqual([])
-    const a = `import { secret } from './secret.server'
-export const read = () => secret()
-`
-    await server.edit({ 'src/a.ts': a })
+    await server.edit({ 'src/a.ts': readSecret })
     expect(server.errors).toEqual([])
+    const use = locationIn('src/a.ts', readSecret, 2, 'secret()')
     expect(
       relevantViolations({ root: server.root, ...recorder }, [
-        {
-          environment: 'client',
-          use: locationIn('src/a.ts', a, 2, 'secret()'),
-          also: ['src/a.ts:1'],
-        },
+        { environment: 'client', use, also: ['src/a.ts:1'] },
       ]),
-    ).toEqual([`client ${locationIn('src/a.ts', a, 2, 'secret()')}`])
+    ).toEqual([`client ${use}`])
     expect(await clientCode(server)).not.toContain('MARK_SECRET')
   })
 
@@ -823,13 +719,8 @@ export const read = () => secret()
     expect(await clientCode(server)).not.toContain('MARK_B_CODE')
   })
 
-  // The same edit with `src/b.ts` also brought by a context module of the
-  // entry (`import.meta.webpackContext`: no import the compiler reads). The
-  // importer's rebuild takes the mock; `b.ts` stays in the client through
-  // the context and is reported as its own violation too: the importer's
-  // stale plan explained it only until that rebuild.
-  // Source: design 3 step 2 (a stale importer explains a marked module's
-  // presence; architect's ruling).
+  // `b.ts` stays in the client through the context module, so it is reported
+  // on its own once the importer's rebuild takes the mock.
   test('an edit that marks a module also brought by a context module reports the module once its importer is built again', async () => {
     const recorder = violationRecorder()
     const app = markedApp('')
@@ -874,27 +765,11 @@ console.log(ctx.keys().map((key) => ctx(key)))
   })
 })
 
-// Rsbuild's `source.transformImport` rewrites a library's named imports
-// into imports of its submodules (`import { button } from 'ui-lib'` ->
-// `import { button } from 'ui-lib/button'`) before import protection sees
-// the module. A specifier rule matches the specifier the user wrote; the
-// file and marker rules apply to the module the rewritten import resolves
-// to (SPEC J6.1). The report names the importer at the original import or
-// at the use of its binding (J6.5).
-// Source: mutation testing (Rsbuild host); review (a rule on the rewritten
-// specifier `ui-lib/button` is no rule the user writes).
+// `source.transformImport` rewrites `import { button } from 'ui-lib'` to
+// `ui-lib/button` first: specifier rules match what the user wrote, file and
+// marker rules the rewritten target (SPEC J6.1, J6.5).
 describe('Rsbuild build: an import source.transformImport rewrites', () => {
-  /** The app's entry: it uses `button` of `ui-lib`. */
-  const uiLibEntry = `import { button } from 'ui-lib'
-export const read = () => button()
-`
-  /**
-   * Builds an entry using `button` of `ui-lib` with Start's
-   * `importProtection` options. `ui-lib/button.js` starts with `head` (e.g.
-   * a marker import). The library is a dependency, or, with `local`, a
-   * directory of the project the app aliases `ui-lib` to (a monorepo
-   * package, say), whose files import protection checks by default.
-   */
+  /** `ui-lib/button.js` starts with `head`; with `local`, `ui-lib` is a project directory. */
   const build = (
     importProtection: ImportProtectionOptions,
     { head = '', local = false } = {},
@@ -910,7 +785,9 @@ export const read = () => button()
         }),
         [`${dir}/index.js`]: `export { button } from './button.js'\n`,
         [`${dir}/button.js`]: `${head}export const button = () => 'MARK_SECRET'\n`,
-        'src/entry.ts': uiLibEntry,
+        'src/entry.ts': `import { button } from 'ui-lib'
+export const read = () => button()
+`,
       },
       entry: 'src/entry.ts',
       start: { importProtection },
@@ -929,11 +806,7 @@ export const read = () => button()
     })
   }
 
-  /**
-   * The import of `ui-lib` (any column of line 1) or the use `button()`, or
-   * the entry without coordinates: a tool rewrote the import, so its
-   * location may be unavailable (SPEC §5.14).
-   */
+  // A rewritten import may have no location (SPEC §5.14).
   const atImportOrUse = expect.toSatisfy(
     (importer: string) =>
       ['src/entry.ts:2:27', 'src/entry.ts:1', 'src/entry.ts'].some((place) =>
@@ -943,14 +816,12 @@ export const read = () => button()
   )
 
   let fileRuleError: Promise<StartBuildError> | undefined
-  /** The build error when the file rule denies `ui-lib/button.js`, built once. */
   const fileRuleDenied = () =>
     // `excludeFiles: []`: the checks see dependencies (J6.10).
     (fileRuleError ??= rejection(
       build({ client: { files: ['**/ui-lib/button.js'], excludeFiles: [] } }),
     ))
 
-  // (where it is reported is pinned below: the location is wrong)
   test('the file rule denies the module it resolves to: the build fails, naming the importer', async () => {
     expect(reportedViolations(await fileRuleDenied())).toEqual([
       {
@@ -960,9 +831,7 @@ export const read = () => button()
     ])
   })
 
-  // Source: rsbuild/import-protection.ts resolveImporterLocation
-  // (transformedSources lookup); mutation testing.
-  // On main, low; the code frame's caret points at the wrong column.
+  // Main bug: the code frame's caret points at the wrong column (KNOWN-BUGS.md).
   test('the file rule denies the module it resolves to: the importer is reported at the import or the use', async () => {
     expect(reportedViolations(await fileRuleDenied())).toEqual([
       { environment: 'client', importer: atImportOrUse },
@@ -989,10 +858,7 @@ export const read = () => button()
     })
   })
 
-  // Source: rsbuild/import-protection-loader.ts transformImportProtection
-  // (`matchesAny(source, matchers.specifiers)` on the post-SWC imports).
-  // On main, a client.specifiers rule on a library the app also lists in
-  // source.transformImport is silently bypassed.
+  // Main bug: a specifier rule on a library in source.transformImport is bypassed (KNOWN-BUGS.md).
   test('denied as written, the build fails on it, reporting the importer at the import or the use', async () => {
     expect(
       reportedViolations(
@@ -1002,10 +868,7 @@ export const read = () => button()
   })
 })
 
-// A webpack request with inline loaders (`!!./x.server.js`, `-!`, `!`, or
-// `loader!./x.server.js`) loads the file at its last segment: judged as that
-// file and that specifier. Source: review round 3 (R3-G6-5; main judged the
-// resolved module).
+// A request with inline loaders is judged as the file and specifier of its last segment.
 describe('Rsbuild build: an import with webpack inline loaders', () => {
   const inlineLoaderBuild = (
     specifier: string,
@@ -1014,13 +877,13 @@ describe('Rsbuild build: an import with webpack inline loaders', () => {
     buildStart({
       bundler: 'rsbuild',
       files: {
-        'src/secret.server.js': `export const secret = () => 'MARK_SECRET'\n`,
+        'src/secret.server.js': secretServerModule,
         'node_modules/secret-lib/package.json': JSON.stringify({
           name: 'secret-lib',
           type: 'module',
           exports: './index.js',
         }),
-        'node_modules/secret-lib/index.js': `export const secret = () => 'MARK_SECRET'\n`,
+        'node_modules/secret-lib/index.js': secretServerModule,
         'src/entry.ts': `import { secret } from ${JSON.stringify(specifier)}
 export const read = () => secret()
 `,
@@ -1028,6 +891,12 @@ export const read = () => secret()
       entry: 'src/entry.ts',
       start: { importProtection },
     })
+  const namesTheImporter = [
+    {
+      environment: 'client',
+      importer: expect.stringMatching(/^src\/entry\.ts\b/),
+    },
+  ]
 
   test.each([
     '!!./secret.server.js',
@@ -1038,12 +907,7 @@ export const read = () => secret()
     async (specifier) => {
       expect(
         reportedViolations(await rejection(inlineLoaderBuild(specifier))),
-      ).toEqual([
-        {
-          environment: 'client',
-          importer: expect.stringMatching(/^src\/entry\.ts\b/),
-        },
-      ])
+      ).toEqual(namesTheImporter)
     },
   )
 
@@ -1056,18 +920,10 @@ export const read = () => secret()
           }),
         ),
       ),
-    ).toEqual([
-      {
-        environment: 'client',
-        importer: expect.stringMatching(/^src\/entry\.ts\b/),
-      },
-    ])
+    ).toEqual(namesTheImporter)
   })
 })
 
-// `rsbuild build --watch`: each build reports the violations it bundles,
-// whatever an earlier build reported.
-// Source: mutation testing (Rsbuild host, the state of a previous build).
 test('Rsbuild build --watch: a rebuild for an unrelated edit fails on the violation again', async () => {
   const entry = `import { secret } from './secret.server'
 import { other } from './other'
@@ -1077,16 +933,14 @@ export const read = () => secret() + other
     buildStart({
       bundler: 'rsbuild',
       files: {
-        'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
-        'src/other.ts': `export const other = 1\n`,
+        'src/secret.server.ts': secretServerModule,
+        'src/other.ts': other(1),
         'src/entry.ts': entry,
       },
       entry: 'src/entry.ts',
-      watchEdits: { 'src/other.ts': `export const other = 2\n` },
+      watchEdits: { 'src/other.ts': other(2) },
     }),
   )
-  // Rspack may compile the client more than once for the edit (each
-  // distinct report counts once).
   expectViolationsAt(error, [
     {
       environment: 'client',
@@ -1096,23 +950,16 @@ export const read = () => secret() + other
   ])
 })
 
-// With `performance.buildCache`, a new `rsbuild build` restores the modules
-// it built before from Rspack's persistent cache without compiling them
-// again: their imports of the per-edge modules that stand in for denied
-// imports must still resolve, and the build reports the
-// same violations, in every behaviour and with `allowImport`
-// (the additional pass).
-// Source: upstream #8798 (Rsbuild persistent cache: "Can't resolve" the
-// import-protection mock modules of restored importers).
+// Upstream #8798: restored importers must still resolve their edge modules.
 describe('Rsbuild build: restored from the persistent cache', () => {
-  // the importer is not the entry: its traces have a step through the entry
+  // The importer is not the entry: its traces have a step through the entry.
   const page = `import { secret } from './secret.server'
 import { query } from './db'
 import './effect.server'
 export const read = () => [secret(), query()]
 `
   const app = {
-    'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
+    'src/secret.server.ts': secretServerModule,
     'src/db.ts': `import '@tanstack/react-start/server-only'
 export const query = () => 'MARK_DB'
 `,
@@ -1145,10 +992,8 @@ export const query = () => 'MARK_DB'
       entry: 'src/entry.ts',
       start: { importProtection },
     })
-  /** Each distinct trace `onViolation` received, sorted. */
   const tracesOf = (violations: Array<ViolationInfo>) =>
     distinct(violations.map((info) => JSON.stringify(info.trace))).sort()
-  /** The build's errors that are not violations (a module that does not resolve). */
   const unresolved = (diagnostics: Array<Diagnostic>) =>
     diagnostics
       .filter((d) => /Can't resolve|Module not found/i.test(d.text))
@@ -1171,27 +1016,22 @@ export const query = () => 'MARK_DB'
     expect(receivedViolations(warm.violations, warm.root)).toEqual(
       coldViolations,
     )
-    // the same traces, with the same steps through the restored modules
     expect(tracesOf(warm.violations)).toEqual(coldTraces)
     expect(warm.client.warnings.map((w) => w.text).sort()).toEqual(coldWarnings)
     expect(warm.client.where(/MARK_SECRET|MARK_DB|MARK_EFFECT/)).toBe('nowhere')
   })
 
-  // The exempt importer is restored, the edited denied file built again
-  // before the cache's records of its importers are read. Source: review
-  // round 3 (R3-G6-4).
   test('an exempt importer keeps the real module of a denied file edited between builds', async () => {
-    const exempt = {
-      'src/generated/registry.ts': `import { secret } from '../lib/db.server'
-export const registry = () => secret()
-`,
-      'src/lib/db.server.ts': `export const secret = () => 'MARK_SECRET_1'\n`,
-      'src/entry.ts': `export { registry } from './generated/registry'\n`,
-    }
     const cold = await buildStart({
       bundler: 'rsbuild',
       rsbuildConfig: { performance: { buildCache: true } },
-      files: exempt,
+      files: {
+        'src/generated/registry.ts': `import { secret } from '../lib/db.server'
+export const registry = () => secret()
+`,
+        'src/lib/db.server.ts': `export const secret = () => 'MARK_SECRET_1'\n`,
+        'src/entry.ts': `export { registry } from './generated/registry'\n`,
+      },
       entry: 'src/entry.ts',
       start: { importProtection: { exclude: ['src/generated/**'] } },
     })
@@ -1205,19 +1045,17 @@ export const registry = () => secret()
 
   test('allowImport -> true: the warm build asks again and bundles the real modules', async () => {
     let asked: Array<string> = []
-    const allow: ImportProtectionOptions = {
+    const cold = await cached({
       allowImport: (info) => {
         asked.push(info.specifier)
         return true
       },
-    }
-    const cold = await cached(allow)
+    })
     const coldAsked = [...asked].sort()
     expect(cold.violations).toEqual([])
     asked = []
     const warm = await cold.rebuild()
     expect(unresolved(warm.diagnostics)).toEqual([])
-    // asked again, once per import, and allowed: nothing printed
     expect([...asked].sort()).toEqual(coldAsked)
     expect(warm.violations).toEqual([])
     for (const mark of ['MARK_SECRET', 'MARK_DB', 'MARK_EFFECT']) {
@@ -1269,19 +1107,12 @@ export const registry = () => secret()
   })
 })
 
-// Source: mutation testing.
 test('Rsbuild dev: the client mock of each denied import reports its own use in the browser console', async () => {
   const server = await startRsbuildDevServer({
     compileTimeout,
     importProtection: { client: { specifiers: ['db-lib'] } },
     files: {
-      'node_modules/db-lib/package.json': JSON.stringify({
-        name: 'db-lib',
-        type: 'module',
-        exports: { '.': './index.js' },
-      }),
-      'node_modules/db-lib/index.js': `export const query = () => 'MARK_LIB'\n`,
-      'src/a.server.ts': `export const a = () => 'MARK_A'\n`,
+      ...dbLib,
       'src/b.server.ts': `export const b = () => 'MARK_B'\n`,
       'src/entry.ts': `import { a } from './a.server'
 import { b } from './b.server'
@@ -1299,17 +1130,11 @@ console.log(a(), b(), query())
     { specifier: './b.server', file: 'src/b.server.ts' },
     { specifier: 'db-lib' },
   ]) {
-    expectMockAccess(logged, {
-      severity: 'error',
-      ...denied,
-    })
+    expectMockAccess(logged, { severity: 'error', ...denied })
   }
 })
 
-/**
- * What a client run logged (`runRsbuildClient` with `levels`), as
- * diagnostics of the shared oracle, by console method.
- */
+/** What a client run logged (`runRsbuildClient` with `levels`), as diagnostics by console method. */
 function consoleDiagnostics(messages: Array<string>): Array<Diagnostic> {
   return messages.flatMap((message) => {
     const [, level, text] = /^(\w+): ([\s\S]*)$/.exec(message)!
@@ -1320,7 +1145,6 @@ function consoleDiagnostics(messages: Array<string>): Array<Diagnostic> {
   })
 }
 
-// Source: mutation testing (Rsbuild host, `mockAccess`).
 describe('Rsbuild dev: mockAccess', () => {
   test.each<{
     mockAccess: NonNullable<ImportProtectionOptions>['mockAccess']
@@ -1340,13 +1164,7 @@ describe('Rsbuild dev: mockAccess', () => {
           client: { specifiers: ['db-lib'] },
         },
         files: {
-          'node_modules/db-lib/package.json': JSON.stringify({
-            name: 'db-lib',
-            type: 'module',
-            exports: { '.': './index.js' },
-          }),
-          'node_modules/db-lib/index.js': `export const query = () => 'MARK_LIB'\n`,
-          'src/a.server.ts': `export const a = () => 'MARK_A'\n`,
+          ...dbLib,
           'src/entry.ts': `import { a } from './a.server'
 import { query } from 'db-lib'
 console.log(a(), query())
@@ -1358,8 +1176,6 @@ console.log(a(), query())
       expect(messages.filter((message) => message.includes('MARK_'))).toEqual(
         [],
       )
-      // The severities logged, and each denied import (the file and the
-      // specifier) named by a diagnostic of that severity.
       const logged = consoleDiagnostics(messages).filter(
         ({ severity }) => severity !== 'info',
       )
@@ -1372,10 +1188,7 @@ console.log(a(), query())
           { specifier: './a.server', file: 'src/a.server.ts' },
           { specifier: 'db-lib' },
         ]) {
-          expectMockAccess(logged, {
-            severity,
-            ...denied,
-          })
+          expectMockAccess(logged, { severity, ...denied })
         }
       }
     },

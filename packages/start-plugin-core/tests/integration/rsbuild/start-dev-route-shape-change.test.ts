@@ -1,11 +1,7 @@
 /**
- * Route HMR in a React Start app on Rsbuild dev whose root route renders the
- * document: four saves that each change a loader's data shape and the
- * component reading it (SPEC J3.3), each waited for until the page shows it
- * and its client effect ran. With a route error component every save shows
- * in place; with only the router's global boundary, which replaced the
- * document, each save reloads the page once and shows. Vite and Solid, Vue:
- * ../start-dev-route-shape-change.test.ts.
+ * Route HMR on Rsbuild dev of a React Start document-shell app: saves that
+ * change a loader's data shape show in place with a route error component,
+ * and reload once each with only the global boundary (SPEC J3.3).
  */
 import { pluginReact } from '@rsbuild/plugin-react'
 import { describe, expect, test } from 'vitest'
@@ -13,7 +9,6 @@ import { openTestPage } from '../../test-page'
 import { startRsbuildStartDevServer } from '../../rsbuild-dev-server'
 import { reactApp } from '../hydrate-dev-edits'
 
-/** Four saves on an Rsbuild dev server, each compiled and loaded in the page. */
 const timeout = 150_000
 
 const index = (n: number, errorComponent: boolean) =>

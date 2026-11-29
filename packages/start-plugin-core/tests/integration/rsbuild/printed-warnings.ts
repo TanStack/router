@@ -5,11 +5,7 @@ import {
 import type { Diagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import type { RsbuildPlugin, Rspack } from '@rsbuild/core'
 
-/**
- * The reports Rsbuild prints (`onAfterBuild`, once per build and per watch
- * rebuild; `onDevCompileDone`): the warnings of the compilations of each, as
- * Rsbuild reads them. `plugin` is an app's Rsbuild plugin.
- */
+/** The warnings of each report Rsbuild prints (per build, watch rebuild and dev compile). */
 export function printedWarnings() {
   const reports: Array<Array<Diagnostic>> = []
   const record = (stats: Rspack.Stats | Rspack.MultiStats) => {
@@ -30,7 +26,6 @@ export function printedWarnings() {
       api.onDevCompileDone(({ stats }) => record(stats))
     },
   }
-  /** How many warnings of each report name `file` (from the app's `root`). */
   const counts = (root: string, file: string): Array<number> =>
     reports.map(
       (report) =>

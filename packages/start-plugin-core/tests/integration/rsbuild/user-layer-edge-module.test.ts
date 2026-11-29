@@ -1,10 +1,7 @@
 /**
- * An Rsbuild production build (no RSC) whose server compiler has a module
- * rule of the user's putting `.mjs` files in a layer: import protection's
- * edge modules are `.mjs` virtual files, so the rule puts them in that
- * layer, not in their importer's. A live denied import must still fail the
- * build with `behavior: 'error'`: an edge module belongs to the compile
- * environment its importer's compile made it for, whatever layer holds it.
+ * An Rsbuild build whose user rule puts `.mjs` files (as import protection's
+ * edge modules are) in a layer: a live denied import still fails the build
+ * with `behavior: 'error'`.
  */
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'

@@ -1,20 +1,15 @@
-/**
- * Start's Rsbuild dev server in an app whose CSS tooling watches the source
- * directory as a whole: Tailwind CSS's PostCSS plugin reports the
- * directories it scans (`dir-dependency`), and the CSS loader makes them
- * context dependencies, so Rspack reports `src` as modified with every edit
- * below it (a fresh `@tanstack/cli` Rsbuild app with Tailwind). That
- * directory is no file created: an edit builds what it changes, and a file
- * created below it still reaches the modules it shadows.
- */
+// Rsbuild dev in an app whose CSS tooling (Tailwind's PostCSS plugin) watches
+// `src` as a whole: an edit builds what it changes, and a created file still
+// reaches the modules it shadows.
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { openTestPage } from '../../test-page'
 import { startRsbuildStartDevServer } from '../../rsbuild-dev-server'
 import { rootDocument, routerFile } from '../start-compose-app'
+import { pageApp } from '../importProtection/hosts'
+import { startServerEntryFiles } from '../../dev-server'
 import type { RsbuildPlugin, Rspack } from '@rsbuild/core'
 
-/** Has every compile watch the app's `src` directory, as Tailwind's PostCSS plugin does. */
 const watchSourceDirectory: RsbuildPlugin = {
   name: 'watch-source-directory',
   setup(api) {
@@ -35,23 +30,17 @@ const watchSourceDirectory: RsbuildPlugin = {
 }
 
 const appFiles = {
-  'harness/client-entry.ts': `import { createElement } from 'react'
-import { hydrateRoot } from 'react-dom/client'
-import { StartClient } from '@tanstack/react-start/client'
-hydrateRoot(document, createElement(StartClient))
-`,
-  'harness/server-entry.ts': `export { default } from '@tanstack/react-start/server-entry'\n`,
+  ...startServerEntryFiles,
+  'harness/client-entry.ts': pageApp['harness/client-entry.ts'],
   'src/router.ts': routerFile,
   'src/routes/__root.tsx': rootDocument(),
 }
 
-/** A server fn module whose handler returns `MARK_HANDLER_<version>`. */
 const greetModule = (version: string) =>
   `import { createServerFn } from '@tanstack/react-start'
 export const greet = createServerFn().handler(async () => 'MARK_HANDLER_${version}')
 `
 
-/** The index route: a label, the last call's result and a counter (its state). */
 const indexRoute = (
   label: string,
 ) => `import { createFileRoute } from '@tanstack/react-router'
@@ -78,7 +67,6 @@ describe('Rsbuild dev with HMR: an app that watches its source directory', () =>
       hmr: true,
       browser: true,
       config: {
-        // Start serves the pages, not an HTML template
         tools: { htmlPlugin: false },
         plugins: [watchSourceDirectory],
       },
@@ -99,9 +87,8 @@ describe('Rsbuild dev with HMR: an app that watches its source directory', () =>
     await page.waitForText('MARK_LABEL_V2', {
       selector: '[data-testid=label]',
     })
-    // in place: the page kept its state
+    // In place: the page kept its state
     await page.waitForText('count 1', { selector: '[data-testid=count]' })
-    // no module of a package is built again for it
     expect(server.rebuilt.filter((file) => !file.startsWith('src/'))).toEqual(
       [],
     )
@@ -116,8 +103,6 @@ describe('Rsbuild dev with HMR: an app that watches its source directory', () =>
     expect(page.errors).toEqual([])
   })
 
-  // Rspack reports the watched directory, and `src/lib.ts` itself (the
-  // resolution of `./lib` looked for it before `src/lib/index.ts`).
   test('a created file that shadows a resolution compiles the importer again', async () => {
     const server = await startRsbuildStartDevServer({
       compileTimeout: 20_000,

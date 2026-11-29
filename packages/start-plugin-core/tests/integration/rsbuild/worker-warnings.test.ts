@@ -1,10 +1,7 @@
 /**
- * Start's Rsbuild host, the warnings of modules a child compiler builds (a
- * worker plugin's), in builds: Rsbuild prints no child compilation, so a
- * child's warnings are its owner's (rule 4 of the Rsbuild host). Each is
- * printed once, at its file, whatever the worker plugin does with the
- * child's own warnings, whoever else imports the module, whenever the child
- * runs, and when the persistent cache restored the worker's modules.
+ * Rsbuild builds print each warning of a module a worker's child compiler
+ * builds once, at its file, whatever the worker plugin hands over and
+ * whoever else imports the module (rule 4 of the Rsbuild host).
  */
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
@@ -17,14 +14,12 @@ import { workerPluginOf } from './worker-plugin'
 import type { WorkerPluginOptions } from './worker-plugin'
 import type { RsbuildConfig } from '@rsbuild/core'
 
-/** What a worker plugin does with its child compilation's warnings. */
 const handOvers = [
   ['hands nothing over', false],
   ['hands its warnings over', 'as they are'],
   ['hands its warnings over reworded', 'reworded'],
 ] as const
 
-/** A build of the worker app with the worker plugin(s) on the client compiler: the counts of each warning per report. */
 async function buildWith(
   files: Record<string, string>,
   workers: ReadonlyArray<WorkerPluginOptions>,
@@ -53,9 +48,6 @@ async function buildWith(
 }
 
 describe('rsbuild build: the warnings of modules only a worker imports', () => {
-  // The child compilation holds the only modules with the warnings. They
-  // are printed with the client compilation's, at their files, whether or
-  // not the worker plugin hands the child's warnings over.
   test.each(handOvers)(
     'a worker plugin that %s: each warning is printed once, at its file',
     async (_, handOver) => {
@@ -65,8 +57,6 @@ describe('rsbuild build: the warnings of modules only a worker imports', () => {
     },
   )
 
-  // Two workers import the same modules; the first plugin keeps its child's
-  // warnings, the second hands them over.
   test('two workers, the first keeps its warnings and the second hands them over: each warning is printed once', async () => {
     const files = workerApp()
     const printed = await buildWith(
@@ -80,8 +70,6 @@ describe('rsbuild build: the warnings of modules only a worker imports', () => {
     expect(printed.package()).toEqual([1])
   })
 
-  // The persistent cache restores the worker's modules with their records:
-  // a build of the unchanged app on the cache prints what the first did.
   test.each(handOvers.slice(0, 2))(
     'a worker plugin that %s, a build of the unchanged app on the persistent cache: the same warnings',
     async (_, handOver) => {
@@ -99,8 +87,6 @@ describe('rsbuild build: the warnings of modules only a worker imports', () => {
 })
 
 describe('rsbuild build: a package a worker and other code import', () => {
-  // The page imports the package too: the client's, the server's and the
-  // child's compilations hold it.
   test.each(handOvers)(
     'the page imports it, a worker plugin that %s: the package warning is printed once',
     async (_, handOver) => {
@@ -109,8 +95,6 @@ describe('rsbuild build: a package a worker and other code import', () => {
     },
   )
 
-  // Server code imports it and the page does not: the client compilation,
-  // which owns the worker's, does not hold the package's module.
   test.each(handOvers)(
     'server code imports it and the page does not, a worker plugin that %s: the package warning is printed once',
     async (_, handOver) => {
@@ -121,8 +105,6 @@ describe('rsbuild build: a package a worker and other code import', () => {
     },
   )
 
-  // The worker plugin runs its child compiler once the client compiler is
-  // done, and hands nothing over.
   test('server code imports it, the worker is built once the client compiler is done: the package warning is printed once', async () => {
     const printed = await buildWith(workerApp({ server: true }), [
       { at: 'done' },

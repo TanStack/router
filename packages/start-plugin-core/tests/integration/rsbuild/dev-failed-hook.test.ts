@@ -1,9 +1,5 @@
-/**
- * A failure inside one of Start's hooks of an Rsbuild dev compilation (here
- * the app's `onViolation`, which Start calls when a compilation keeps a
- * module with a violation, with `log: 'always'`) fails that compilation
- * only: it is reported, and the next edit is built and served.
- */
+// A failure inside one of Start's hooks (here the app's `onViolation`) fails
+// that Rsbuild dev compilation only: it is reported, and the next edit is built.
 import { expect, test } from 'vitest'
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { startRsbuildDevServer } from '../../rsbuild-dev-server'
@@ -37,7 +33,6 @@ test('a failed hook fails one compilation, and the next edit is built (Rsbuild d
   await server.edit({
     'src/other.ts': `export const other = 'MARK_OTHER_1'\n`,
   })
-  // (the callback failed, in a compilation that kept `page.ts`)
   expect(failed).toBe(true)
   expectDiagnostic(server.diagnostics.slice(since), { severity: 'error' })
   await server.edit({

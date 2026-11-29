@@ -1,15 +1,6 @@
-/**
- * The client's route tree leaves out server-only routes (SPEC J2.15); a
- * pathless layout whose only route below it was server-only owns no URL in
- * it, so it is ordered before the index route beside it as the generator
- * orders such a layout (SPEC J1.15: the index route is the page at `/`).
- * Otherwise the client router matched the layout at `/` where the server
- * rendered the index route: a hydration error, and the layout on the page.
- * In a built app and in dev, where the server-only route is deleted and
- * created again; one level of layouts and two.
- * Source: external review of #8817 (D-d4, design-routeset-v5.md §2.3 and
- * v5.1 item 3).
- */
+// The client's route tree leaves out server-only routes (SPEC J2.15): a
+// pathless layout left with no URL orders before the index route beside it, so
+// `/` is the index route on the client too (SPEC J1.15).
 import { describe, expect, test } from 'vitest'
 import { openTestPage } from '../../test-page'
 import { buildStart } from '../../build-start'
@@ -50,7 +41,7 @@ const layout = (id: string, marker: string) =>
 export const Route = createFileRoute('${id}')({ component: () => <section>${marker}<Outlet /></section> })
 `
 
-/** `/` and `/z`, a pathless layout `_a` whose only route below it is server-only (one level, or under `_a._b`). */
+/** A pathless layout `_a` whose only route below it is server-only. */
 const fixtures = {
   'one level': {
     'src/routes/_a.tsx': layout('/_a', 'MARK_LAYOUT_A'),
@@ -74,7 +65,6 @@ const appFiles = (fixture: keyof typeof fixtures) => ({
   ...fixtures[fixture],
 })
 
-/** `/` shows the index route after hydration and after navigating home from `/z`, with no error. */
 async function homeIsTheIndex(browser: BrowserPage) {
   await browser.waitForText('hydrated', { selector: '[data-testid=hydrated]' })
   expect(await browser.text('#app')).toBe('MARK_INDEX')

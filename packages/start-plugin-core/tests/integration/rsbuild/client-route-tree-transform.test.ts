@@ -1,10 +1,5 @@
-/**
- * Rsbuild: a transform the app registers on the route tree module runs as
- * for any other module: once in a client build that builds the module
- * (without a persistent cache, and in the build that fills one), not at all
- * in a build that restores the unchanged module from the cache, and once,
- * on the new tree, in a build on the cache after a route was added.
- */
+// Rsbuild: an app transform of the route tree module runs once per client
+// build that builds the module, never for a module restored from the cache.
 import { expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
 import { rsbuildEntries } from '../route-css-cases'
@@ -23,10 +18,7 @@ export const Route = createFileRoute('/about')({ component: () => <p>about</p> }
 `,
 }
 
-/**
- * An app plugin that records the client route tree each transform call
- * receives, one list per build (each build sets the plugin up again).
- */
+/** The client route tree each transform call receives, one list per build. */
 function observeRouteTree() {
   const builds: Array<Array<string>> = []
   const plugin: RsbuildPlugin = {

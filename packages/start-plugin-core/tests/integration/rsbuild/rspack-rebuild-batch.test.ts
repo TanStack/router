@@ -1,15 +1,7 @@
 /**
- * Assumption test, of the Rspack that Rsbuild runs:
- * `compilation.rebuildModule` calls of one tick are one native pass, and the
- * entry module's callback (the first call) comes once every module of the tick
- * that stayed was built. The code relying on it: the batched rebuild in
- * `rebuildModules` (router-utils `hosts/rebuild.ts`, HACK(rspack#16567)),
- * the workaround of https://github.com/web-infra-dev/rspack/issues/16567
- * (before 2.3.3, a `rebuildModule` callback is never called when the
- * module's rule match changes or another rebuild removes it; 2.3.3 calls
- * them all: see `RSPACK_REBUILD_CALLBACKS_FIXED_IN` for what the plain path
- * still needs). Fails when Rspack changes the pass (the workaround is then
- * wrong).
+ * Assumption test of Rsbuild's Rspack: `compilation.rebuildModule` calls of
+ * one tick are one native pass, which router-utils `rebuildModules` relies on
+ * (HACK(rspack#16567), https://github.com/web-infra-dev/rspack/issues/16567).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -20,9 +12,7 @@ import { rebuildModules } from '@tanstack/router-utils/compiler'
 import type { Rspack } from '@rsbuild/core'
 
 interface LoaderState {
-  /** Output per file name, instead of the file's text. */
   swap: Record<string, string>
-  /** Files the second rule (and its loader) matches. */
   second: Array<string>
 }
 
@@ -47,10 +37,7 @@ afterEach(() => {
   }
 })
 
-/**
- * Runs `files` in a watch compiler; the second compilation (started by
- * `watching.invalidate()` after `state` is written) runs `atFinishMake`.
- */
+/** Runs `atFinishMake` in the second compilation of a watch compiler, after `state` is written. */
 async function secondFinishMake<T>(
   files: Record<string, string>,
   state: LoaderState,
@@ -153,11 +140,8 @@ describe(`Rspack ${rspack.rspackVersion}: rebuildModule calls of one tick`, () =
   test("are one pass: the entry module's callback comes once every module that stayed was built", async () => {
     const atEntry = await secondFinishMake(
       graph,
-      // a.js no longer imports h.js: h.js leaves the graph
       { swap: { 'a.js': 'export const a = 2\n' }, second: [] },
       (compilation, moduleOf, runs) =>
-        // (what had run when the entry's callback came, once every
-        // callback came, or by the deadline)
         new Promise<Array<string> | null>((resolve) => {
           const names = ['entry.js', 'a.js', 'h.js', 'k.js']
           let built: Array<string> | null = null

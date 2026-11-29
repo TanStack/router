@@ -1,10 +1,7 @@
 /**
- * Rsbuild's persistent cache (`performance.buildCache`) in an RSC build,
- * whose server environment compiles a file both layers import as a module
- * of each (SSR: what routes render; RSC: what server fns run). A build
- * after an edit compiles one layer's module of a file again, and the other
- * layer's restored module of that file is still checked against the files
- * its compile read.
+ * Rsbuild's persistent cache in an RSC build: a layer's module restored from
+ * the cache is compiled again when what it imports changed, while the other
+ * layer compiles the same file.
  */
 import { expect, test } from 'vitest'
 import { documentRootFile, routerFile } from '../../request-probe'
@@ -12,7 +9,6 @@ import { buildStart } from '../../build-start'
 import { rsbuildRscLinks } from '../../start-plugins'
 import type { StartPluginOptions } from '../../start-plugins'
 
-/** `@tanstack/react-start`'s RSC option (not one of every framework's Start config). */
 const rscEnabled: StartPluginOptions = { rsc: { enabled: true } }
 
 const plainBase = `export const base = {
@@ -23,7 +19,6 @@ const builderBase = `import { createServerFn } from '@tanstack/react-start'
 export const base = createServerFn()
 `
 
-/** `helper.ts`, which only `getUc`'s handler imports (the RSC layer). */
 function helper(importsFns: boolean): string {
   return importsFns
     ? `import { fromBase } from './fns'
@@ -33,10 +28,6 @@ export const h = async () => 'H' + String(await fromBase())
 `
 }
 
-/**
- * The route at `/` imports `fns.ts` (the SSR layer's module) and calls the
- * server fn `getUc`, whose handler calls `helper.ts`'s `h`.
- */
 const files = {
   'src/router.tsx': routerFile('@tanstack/react-router'),
   'src/routes/__root.tsx': documentRootFile,
@@ -73,9 +64,7 @@ function Index() {
   }),
 }
 
-// One change set (a pull, a branch switch): `base` became a server fn
-// builder, and the RSC layer's `helper.ts` newly imports `fns.ts`, whose
-// SSR layer module the cache restores.
+// One change set: `base` becomes a builder and RSC-only `helper.ts` newly imports `fns.ts`.
 test("a layer's module restored from the cache is compiled again when what it imports changed, while the other layer compiles the file", async () => {
   const cold = await buildStart({
     bundler: 'rsbuild',

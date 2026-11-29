@@ -1,10 +1,4 @@
-/**
- * The route-set reload of Start's Rsbuild dev server follows the app's own
- * `dev` options, as Rsbuild's own reloads do: none with `dev.liveReload:
- * false` (the tab keeps its document and route set), and with HMR off and
- * live reload on, Rsbuild's one reload at the client's compile. (`route-set-reload-app.ts`)
- * Source: design-routeset-v5.1.md §6 step 2, test 4.
- */
+// The route-set reload follows the app's `dev` options, as Rsbuild's own reloads do.
 import { expect, test } from 'vitest'
 import { openTab, pageRoute, startReloadServer } from './route-set-reload-app'
 
@@ -21,9 +15,7 @@ test('with dev.liveReload false, a route added reloads nothing', async () => {
   expect(tab.loads()).toBe(1)
 })
 
-// Rsbuild's client reloads the tab at every client compile then: Start
-// sends no reload of its own on top of it.
-// Source: design-routeset-v5.2.md §1.2 (v5.1 sent one).
+// Rsbuild's client reloads at every client compile then; Start adds none.
 test('with dev.hmr false and live reload on, a route added reloads the tab once, by Rsbuild alone', async () => {
   const reload = await startReloadServer({
     hmr: false,

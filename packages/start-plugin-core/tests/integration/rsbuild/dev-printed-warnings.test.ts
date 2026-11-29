@@ -1,17 +1,6 @@
-/**
- * What Start's Rsbuild dev server prints (SPEC G5, §5.7): Rsbuild prints the
- * last compilation of each environment once every environment is done
- * (`onDevCompileDone`), so a warning raised in a compilation that a newer
- * one replaced before that is printed with the newer one. On a cold start
- * without `routeTree.gen.ts`, the generator writes it while the client
- * compiles, and the client compiles again: the import-protection warning of
- * a mocked import and the compiler's warnings of that first compile are
- * printed all the same, once in a report. (Rsbuild prints again an
- * environment's last compilation when another environment compiles again
- * after it: the client's report is printed again when the server compiles a
- * second time, as for any warning.) An edit after that prints them in no
- * report more than once.
- */
+// What Start's Rsbuild dev server prints (SPEC G5, §5.7): a warning of a
+// compilation a newer one replaced is printed with the newer one, once in a
+// report.
 import { expect, test } from 'vitest'
 import {
   diagnosticsOf,
@@ -19,6 +8,7 @@ import {
   findDiagnostics,
 } from '@tanstack/compiler-test-utils/diagnostics'
 import { startRsbuildStartDevServer } from '../../rsbuild-dev-server'
+import { routerFile } from '../../request-probe'
 import type { Diagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import type { RsbuildPlugin } from '@rsbuild/core'
 
@@ -65,10 +55,7 @@ test('a cold start without the route tree prints the warnings of the first clien
     start: { importProtection: { behavior: { dev: 'mock' } } },
     config: { plugins: [plugin] },
     files: {
-      'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
+      'src/router.ts': routerFile('@tanstack/react-router'),
       'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { secret } from '../secret.server'
 import { requireRole } from '../role'
@@ -82,16 +69,14 @@ export const Route = createFileRoute('/')({
     },
   })
   await server.settle()
-  // what Rsbuild printed last: every environment's last compilation
   const last = printed.at(-1) ?? []
-  // the mocked import, reported at the importer
+  // The mocked import, and the compiler's warning of the client compile
   expectDiagnostic(last, {
     severity: 'warning',
     file: 'src/routes/index.tsx',
     root: server.root,
     times: 1,
   })
-  // the compiler's warning of the client compile
   expectDiagnostic(last, {
     severity: 'warning',
     file: 'src/role.ts',
@@ -99,7 +84,6 @@ export const Route = createFileRoute('/')({
     times: 1,
   })
 
-  // an edit of another module: what was printed is not printed twice
   const before = printed.length
   await server.edit({ 'src/entry.ts': `import './router'\n// edited\n` })
   await server.settle()
@@ -116,9 +100,6 @@ export const Route = createFileRoute('/')({
   }
 })
 
-// A dev server restarted on Rspack's persistent cache restores the module
-// without compiling it: its first report prints the warning the module's
-// latest compile found, as a production build on the cache does.
 test('a dev server restarted on the persistent cache prints the warnings of the modules it restored', async () => {
   const { plugin, printed } = recordPrinted()
   const first = await startRsbuildStartDevServer({

@@ -1,30 +1,8 @@
 /**
- * Route HMR of a Start route module that keeps a binding one of its split
- * chunks (or a `<Hydrate>` chunk) reads, on Start's Rsbuild dev server, React
- * and Solid (SPEC J3.3). The route module self-accepts, so its update holds
- * none of the chunks; the route module's next evaluation invalidates those
- * reading what it keeps and refreshes the route once the update is applied.
- *
- * The shapes of the kept binding and of the edit (primitives, objects,
- * functions, exported or not, component-only and loader-only edits, a route
- * not mounted or left, three chunks reading it) are the plain Router rows of
- * `router-plugin/tests/integration/route-hmr-browser-kept-binding.test.ts`,
- * on Rsbuild with React Refresh and Solid's hot updates. Here, what Start
- * adds: a server-rendered, hydrated page (per framework, an exported object
- * the loader and the component read, and one the component alone reads: the
- * controls), a server fn the loader and the component call, a syntax
- * error Start's dev server reports before the fix, and a `<Hydrate>` child
- * reading the kept binding.
- *
- * Each row edits twice (`v2`, `v3`) on an open, hydrated page and reads what
- * it shows, whether it reloaded, how many times the loader ran, the page's
- * errors and, for React (React Refresh), the component's state. A chunk
- * reading a kept binding evaluates again on a route module edit, so a Solid
- * component there remounts.
- *
- * The last row reads the hot updates of a `<Hydrate>` child's edit and of a
- * component edit: each holds the edited module alone, and neither runs the
- * loader or resets the component's state.
+ * Route HMR on Start's Rsbuild dev server of a route module binding a split
+ * or `<Hydrate>` chunk reads (SPEC J3.3): each edit shows on the hydrated page
+ * without a reload, loader rerun or lost React state; the update holds the
+ * edited module alone.
  */
 import { describe, expect, test } from 'vitest'
 import { pluginReact } from '@rsbuild/plugin-react'
@@ -86,12 +64,6 @@ ${page(fw, read)}`,
 const shows = (v: string) => `shows ${v}`
 
 const rows: Array<Row> = [
-  // the controls: an exported object the loader and the component read
-  // (Start's compiles of it reach the placement of an exported binding two
-  // outputs share, and of the file's unused `Link` import, which the router
-  // rows do not), and one the component alone reads, so only the
-  // invalidation of its chunk shows the edit (the loader does not rerun with
-  // it)
   {
     name: 'exported object both read',
     files: shape((v) => `export const value = { text: '${v}' }`, 'value.text'),
@@ -108,8 +80,6 @@ const rows: Array<Row> = [
     shows,
     loaderRuns: 1,
   },
-  // a server fn in the route file, which the loader and the component call:
-  // the client keeps its RPC stub in the route module
   {
     name: 'a server fn both read',
     files: (fw, v) => ({
@@ -129,9 +99,7 @@ ${page(fw, loaderData(fw), 'shows', `<button id="f" onClick={() => getData().the
     shows,
     syntaxError: true,
   },
-  // a boundary in the split component reads the kept binding: its chunk
-  // imports it from the route module too. (Solid: the page of a Solid
-  // `<Hydrate>` route does not hydrate on Rsbuild, before this change too.)
+  // Solid: a `<Hydrate>` route's page does not hydrate on Rsbuild.
   {
     name: 'nested split: a Hydrate child reads it',
     only: 'react',
@@ -153,7 +121,6 @@ async function open(fw: Fw, files: Record<string, string>) {
   const server = await startRsbuildStartDevServer({
     hmr: true,
     browser: true,
-    // Start serves the pages, not an HTML template
     ...(fw === 'react'
       ? { config: { tools: { htmlPlugin: false }, plugins: [pluginReact()] } }
       : {
@@ -194,8 +161,7 @@ async function runRow(fw: Fw, row: Row) {
     const before = { loads: page.loads(), runs: await loaderRuns() }
     await server.edit(row.files(fw, v))
     await waitFor(row.shows(v))
-    // the fix after a failed compile may reload the page (Rsbuild's client
-    // does when it showed the error); no other edit reloads
+    // Rsbuild's client may reload on the fix after a shown error.
     const mayReload = row.syntaxError === true && v === 'v2'
     const reloads = page.loads() - before.loads
     expect(reloads, `${v} reloads`).toBeLessThanOrEqual(mayReload ? 1 : 0)
@@ -208,9 +174,7 @@ async function runRow(fw: Fw, row: Row) {
         before.runs + row.loaderRuns,
       )
     }
-    // (after a syntax error the page may have reloaded: no state to
-    // compare; a chunk reading a kept binding evaluates again, so a Solid
-    // component there remounts)
+    // A Solid component in a chunk reading a kept binding remounts.
     if (!row.syntaxError && fw === 'react') {
       expect(
         await p.evaluate(`document.querySelector('#c')?.textContent`),
@@ -218,7 +182,6 @@ async function runRow(fw: Fw, row: Row) {
       ).toBe('n=2')
     }
     if (row.name === 'a server fn both read') {
-      // the stub the component calls is the edited route module's
       await p.locator('#f').click()
       await page.waitForText(`late ${v}`, { selector: '#late' })
     }
@@ -230,12 +193,10 @@ const cases = (['react', 'solid'] as const).flatMap((fw) =>
   rows.filter((r) => !r.only || r.only === fw).map((row) => ({ fw, row })),
 )
 
-// one dev server at a time: each runs both environments and a browser page
 describe('Rsbuild dev: route HMR of a binding the route module keeps and a chunk reads', () => {
   test.for(cases)('$fw: $row.name', ({ fw, row }) => runRow(fw, row))
 })
 
-/** The module ids of the client's hot-update chunks since the last edit. */
 async function hotModules(server: RsbuildDevServer) {
   const chunks = await server.hotUpdates('client')
   return Object.values(chunks).flatMap((code) =>
@@ -262,7 +223,6 @@ ${page('react', 'value.text', label, '<Hydrate when={load()}><Child text={value.
       'src/child.tsx': child('one'),
     })
     const p = browser.page
-    /** What the page shows of the edit, the component's state and the loader runs. */
     const shown = async () => ({
       state: await p.evaluate(`document.querySelector('#c')?.textContent`),
       loaderRuns: await p.evaluate<number>('globalThis.__loaderRuns ?? 0'),
@@ -283,8 +243,6 @@ ${page('react', 'value.text', label, '<Hydrate when={load()}><Child text={value.
     await server.edit({ [FILE]: route('b') })
     await browser.waitForText('b k', { selector: '#app' })
     expect(await shown()).toEqual({ ...before, state: 'n=2' })
-    // one module of the route file: its component's chunk (the route
-    // module self-accepts, so an update holding it too would be wider)
     const componentUpdate = await hotModules(server)
     expect(componentUpdate).toHaveLength(1)
     expect(componentUpdate[0]).toContain('src/routes/index.tsx')

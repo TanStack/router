@@ -1,9 +1,7 @@
 /**
- * Start's Rsbuild host, a worker (a child compiler of the client) first
- * requested in a `build --watch` rebuild on a primed persistent cache: the
- * child restores its modules without compiling them, and their records give
- * the warnings (rule 4 of the Rsbuild host: a child's restored modules are
- * indexed as the compiler's own, in every compilation).
+ * Rsbuild `build --watch` on a primed persistent cache: a worker first
+ * requested in a rebuild restores its modules without compiling them, and
+ * their records still give the warnings (rule 4 of the Rsbuild host).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -18,11 +16,7 @@ import { uiKit, uiKitFile, workerApp } from './worker-warning-apps'
 import type { RsbuildPlugin, Rspack } from '@rsbuild/core'
 
 describe('rsbuild build --watch on the persistent cache: a worker first requested in a rebuild', () => {
-  // Two watch sessions on one persistent cache (a new Rsbuild instance
-  // each). Each starts without the worker and an edit of the client's flag
-  // module requests it. In the second session the child compilation
-  // restores the worker's modules from the cache and compiles none of them:
-  // their records still give the warnings.
+  // Two watch sessions on one cache; an edit of `flag.ts` requests the worker.
   test('every report with the worker has each warning once, in both sessions', async () => {
     const reports: Array<{ worker: boolean; role: number; uiKit: number }> = []
     const flagged = {

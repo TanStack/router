@@ -1,10 +1,4 @@
-/**
- * An Rsbuild build without RSC: the `ssr` compile environment provides the
- * server functions and renders no server components, so the router planner
- * runs there as in the client: the SSR build loads the route's loader with
- * the app and its component when it renders (`start-build-route-app.ts`:
- * load markers, not chunk names), and renders the page.
- */
+// An Rsbuild build without RSC: the router planner splits the SSR build's route as the client's, and it renders.
 import { expect, test } from 'vitest'
 import { loadedModulesExpression } from '@tanstack/compiler-test-utils/importers'
 import { buildStart } from '../../build-start'

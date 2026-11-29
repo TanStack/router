@@ -1,13 +1,7 @@
 /**
- * The route-set reload of Start's Rsbuild dev server waits until the server
- * serves what the generator has: a reload sent while the server still
- * builds the route file from its old bytes would load the old page
- * (`route-set-reload-app.ts`). It compares the bytes the server's compiler
- * was handed for the tree and the route files with the generator's, under
- * either path of a linked route file; a file the tree does not import
- * holds nothing up.
- * Source: design-routeset-v5.1.md §6 step 2, tests 5, 6, 7 and 9 (the
- * reviews' `phantom`, `linked`, `unused-root` and `err-recover` drivers).
+ * The route-set reload waits until the server's compiler was handed the
+ * generator's bytes of the tree and route files (or the reload loads the old
+ * page); a file the tree does not import holds nothing up.
  */
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -21,12 +15,7 @@ import {
 } from './route-set-reload-app'
 import type { Rspack } from '@rsbuild/core'
 
-// No compiler's watcher has reported the edit yet (they poll), the
-// generator's own watcher has: compilations started then (another plugin
-// invalidates both compilers) build the client's new pruned tree, and the
-// server's tree and route file from what they read before. The reload waits
-// for the compilations that build the edit.
-// Source: the review's `phantom` ordering (review A of design-routeset-v3).
+// Polling watchers have not reported the edit when another plugin invalidates both compilers.
 test("compilers invalidated before their watchers reported the edit: the tab's reload gets the server's new response", async () => {
   const compilers = new Map<string, Rspack.Compiler>()
   const reload = await startReloadServer({

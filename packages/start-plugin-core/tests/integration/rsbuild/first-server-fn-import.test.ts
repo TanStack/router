@@ -1,19 +1,6 @@
-/**
- * A route module's first server fn on Start's Rsbuild dev server: an edit
- * that adds `createServerFn` to a code-split route whose page is open shows
- * on the page as a hot update (SPEC J3.1, J3.3, G10). Found by Lane F's
- * soak replay. The modules the route's component chunk gains land in a new
- * async chunk (Rspack's default `defaultVendors` cache group on Start's
- * `chunks: 'async'` client); before 2.3.2, Rspack's HMR runtime re-executed
- * the route's component module in the hot update of the already loaded
- * component chunk before anything loaded the new chunk (`Cannot read
- * properties of undefined (reading 'call')`; web-infra-dev/rspack#11324,
- * #11922; a plain Rsbuild app failed the same way). 2.3.2 loads newly
- * required chunks before the accept callbacks run. A loader-only edit (the
- * loader chunk loads only when the loader runs) and the same component edit
- * when the client entry already imports a server fn (the runtime is in the
- * entry chunk: no new chunk) are the controls.
- */
+// Rsbuild dev: an edit adding a code-split route's first server fn shows on the
+// open page as a hot update (SPEC J3.1, J3.3, G10; web-infra-dev/rspack#11324,
+// fixed in Rspack 2.3.2: the new async chunk loads before the accept callbacks).
 import { describe, expect, test } from 'vitest'
 import { pluginReact } from '@rsbuild/plugin-react'
 import { openTestPage } from '../../test-page'
@@ -24,7 +11,6 @@ import {
 import { reactApp } from '../hydrate-dev-edits'
 import { loaderRoute } from '../route-edits-after-tree-rebuild'
 
-/** The loader route with a server fn the loader calls; its component shows the result. */
 const serverFnInLoader = (
   token: string,
 ) => `import { createFileRoute } from '@tanstack/react-router'
@@ -40,7 +26,6 @@ function Page() {
 }
 `
 
-/** The loader route with a server fn its component calls once mounted, showing the result. */
 const serverFnInComponent = (
   token: string,
 ) => `import { createFileRoute } from '@tanstack/react-router'
@@ -66,17 +51,11 @@ function Page() {
 }
 `
 
-/** A module of the client entry that already uses the server fn runtime. */
 const warmup = `import { createServerFn } from '@tanstack/react-start'
 export const ping = createServerFn().handler(() => 'pong')
 `
 
-/**
- * Opens the loader route's page, edits the route so that its `target`
- * calls a server fn, and checks the page shows the server fn's result,
- * without a reload or an error. `warm`: the client entry already imports
- * a server fn (the runtime is in the client bundle before the edit).
- */
+/** `warm`: the client entry already imports a server fn. */
 async function editInFirstServerFn(options: {
   target: 'loader' | 'component'
   warm?: boolean
@@ -84,7 +63,6 @@ async function editInFirstServerFn(options: {
   const server = await startRsbuildStartDevServer({
     hmr: true,
     browser: true,
-    // Start serves the pages, not an HTML template.
     config: { tools: { htmlPlugin: false }, plugins: [pluginReact()] },
     files: {
       ...reactApp,
@@ -111,7 +89,6 @@ export const Route = createFileRoute('/')({ component: () => <p>index</p> })
     options.target === 'loader'
       ? '[data-probe=loader]'
       : '[data-probe=server-fn]'
-  // The outcome: the page shows the result (SPEC G10)
   await page.waitForText('probe-v1', { selector: shows, timeout: 20_000 })
   expect(page.errors).toEqual([])
   expect(page.loads()).toBe(1)
@@ -124,8 +101,6 @@ describe('Rsbuild dev: a route module gains its first server fn', () => {
   test('an edit that adds a server fn to the component shows its result on the open page', () =>
     editInFirstServerFn({ target: 'component' }))
 
-  // The control: with the server fn runtime in the entry chunk, the same
-  // component edit adds no chunk and shows.
   test('the component edit shows when the client entry already imports a server fn', () =>
     editInFirstServerFn({ target: 'component', warm: true }))
 })

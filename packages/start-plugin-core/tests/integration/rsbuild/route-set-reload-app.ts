@@ -1,12 +1,7 @@
 /**
- * The app and the open tab of the route-set reload tests on Start's Rsbuild
- * dev server (`route-set-reload*.test.ts`): a change of the client's route
- * tree (a route added or deleted, a page turned into a server handler or
- * back, a lazy file added) reloads the open tab once both compilers serve
- * it (SPEC J3.10, as Start on Vite does); an edit that leaves the route set
- * as it was does not. The tab is a real browser page served by Start's own
- * dev middleware; what it shows, its page loads and the documents the
- * server answered it are what the tests read.
+ * App and open tab of the route-set reload tests: a change of the client's
+ * route tree reloads the open tab once both compilers serve it (SPEC J3.10);
+ * an edit that keeps the route set does not.
  */
 import path from 'node:path'
 import { vi } from 'vitest'
@@ -16,6 +11,7 @@ import { SettleTimeout } from '@tanstack/compiler-test-utils/run-node'
 import { workspacePackage } from '@tanstack/compiler-test-utils/workspace-packages'
 import { openTestPage } from '../../test-page'
 import { startServerEntryFiles } from '../../dev-server'
+import { pageApp } from '../importProtection/hosts'
 import {
   clientCompileModule,
   clientCompileSync,
@@ -28,27 +24,15 @@ import type { TanStackStartRsbuildInputConfig } from '../../../src/rsbuild'
 
 const head = `import { createFileRoute } from '@tanstack/react-router'\n`
 
-/** A route file whose route is a page showing `marker`. */
 export const pageRoute = (id: string, marker: string) =>
   `${head}export const Route = createFileRoute('${id}')({ component: () => <p>${marker}</p> })\n`
 
-/** A route file whose route is a server handler answering `text` (server-only: not in the client's tree). */
 export const handlerRoute = (id: string, text: string) =>
   `${head}export const Route = createFileRoute('${id}')({ server: { handlers: { GET: () => new Response('${text}') } } })\n`
 
-/**
- * Start's default client and server entries, the real router over the
- * generated tree, a root route that renders the document with links to
- * `/about`, `/new` and `/extra`, a hydration marker and a not-found
- * component, an index page and `/about` as a page.
- */
 export const reloadApp: Record<string, string> = {
   ...startServerEntryFiles,
-  'harness/client-entry.ts': `import { createElement } from 'react'
-import { hydrateRoot } from 'react-dom/client'
-import { StartClient } from '@tanstack/react-start/client'
-hydrateRoot(document, createElement(StartClient))
-`,
+  'harness/client-entry.ts': pageApp['harness/client-entry.ts'],
   'src/hmr-sync.ts': clientCompileModule,
   'src/router.ts': `import { createRouter } from '@tanstack/react-router'
 import { routeTree } from './routeTree.gen'
@@ -86,15 +70,7 @@ function Root() {
   'src/routes/about.tsx': pageRoute('/about', 'MARK_ABOUT'),
 }
 
-/**
- * React Refresh as in an installed app: Start's packages are installed
- * under `node_modules`, which React Refresh leaves out by default; the
- * harness links them from the workspace instead, where it would instrument
- * Start's client module (whose React Refresh boundary then accepts the route
- * tree's hot update, as in a monorepo that links Start). Either way the tab
- * gets a new route set by a reload, which Start sends once the client and
- * the server serve it (the tree module accepts its own update in dev).
- */
+/** React Refresh leaving Start out, as for an app that installed it (the harness links it from the workspace). */
 export const installedReact = () =>
   pluginReact({
     reactRefreshOptions: {
@@ -105,11 +81,7 @@ export const installedReact = () =>
     },
   })
 
-/**
- * Where the app has Start: `installed` (under `node_modules`, as an app that
- * installed it: React Refresh leaves Start's client out) or `linked` (from
- * the workspace, as in a monorepo: React Refresh instruments it).
- */
+/** `linked`: React Refresh instruments Start's client, as in a monorepo. */
 export type StartLayout = 'installed' | 'linked'
 
 export const startLayouts: ReadonlyArray<StartLayout> = ['installed', 'linked']
@@ -117,23 +89,14 @@ export const startLayouts: ReadonlyArray<StartLayout> = ['installed', 'linked']
 export interface ReloadServer {
   server: RsbuildDevServer
   url: string
-  /** The hash of the client's last compile. */
   clientHash: () => string | undefined
-  /**
-   * What the dev server sent its clients through Rsbuild's API
-   * (`environments.client.hot.send`, `sockWrite`): message types, and a
-   * custom message's event.
-   */
+  /** Message types the dev server sent its clients (`custom:<event>`). */
   sent: Array<string>
 }
 
-/**
- * Start's Rsbuild dev server on `reloadApp` (with `files` over it), HMR on,
- * React Refresh as in the `layout` (default `installed`: `installedReact`).
- */
 export async function startReloadServer(
   options: {
-    /** Files over `reloadApp` (`null`: one of its files left out). */
+    /** `null` leaves a file of `reloadApp` out. */
     files?: Record<string, string | null>
     symlinks?: Record<string, string>
     config?: RsbuildConfig
@@ -149,18 +112,14 @@ export async function startReloadServer(
     browser: true,
     start: options.start,
     symlinks: options.symlinks,
-    // Start serves the pages, not an HTML template.
     config: {
       ...options.config,
-      // (Rsbuild's client reports a hot update it fell back to a reload for
-      // in the tab's console, `HMR update failed`: `Tab.failedUpdates`)
       dev: {
         ...options.config?.dev,
         client: { logLevel: 'error', ...options.config?.dev?.client },
       },
       tools: { htmlPlugin: false, ...options.config?.tools },
       plugins: [
-        // (linked: the harness's default `pluginReact()`)
         ...((options.layout ?? 'installed') === 'installed'
           ? [installedReact()]
           : []),
@@ -198,7 +157,6 @@ export async function startReloadServer(
   return { server, url: server.url!, clientHash: sync.clientHash, sent }
 }
 
-/** A document the server answered the tab: its status and body. */
 export interface TabDocument {
   status: number
   body: string
@@ -206,30 +164,22 @@ export interface TabDocument {
 
 export interface Tab {
   browser: BrowserPage
-  /** The documents the server answered the tab (its navigations), in order. */
+  /** Navigation responses, in order. */
   documents: Array<Promise<TabDocument>>
-  /** How many times the tab loaded a document (its first load included). */
   loads: () => number
-  /** What `#app` shows. */
   shows: () => Promise<string>
-  /** Navigates with the tab's own router (its link to `path`) and waits for `expected` in `#app`. */
+  /** Clicks the link `testId` and waits for `expected` in `#app`. */
   visit: (testId: string, expected: string) => Promise<void>
-  /**
-   * Waits until the tab loaded `count` documents and, unless `app` is
-   * false (a handler's response), hydrated the last.
-   */
+  /** `app: false`: the last document is a handler's, never hydrated. */
   loaded: (count: number, options?: { app?: boolean }) => Promise<void>
-  /** Waits until the tab runs the client's last compile with nothing in flight (no reload under way). */
+  /** Waits until the tab runs the client's last compile with nothing in flight. */
   settled: () => Promise<void>
-  /** What Rsbuild's client logged of hot updates it fell back to a reload for. */
   failedUpdates: () => Array<string>
 }
 
-/** Opens `path` in a tab of `reload`'s server and waits for its hydration. */
 export async function openTab(reload: ReloadServer, path: string) {
   const documents: Array<Promise<TabDocument>> = []
   const browser = await openTestPage(new URL(path, reload.url).href)
-  // (listening after the first document: the tab's first answer is pushed below)
   browser.page.on('response', (response) => {
     if (
       response.request().isNavigationRequest() &&
@@ -245,7 +195,6 @@ export async function openTab(reload: ReloadServer, path: string) {
   })
   documents.push(Promise.resolve({ status: 200, body: '(first document)' }))
   const inFlight = trackRequests(browser)
-  /** Whether the document is the app's, hydrated (a handler's document never is). */
   const hydrated = () =>
     browser.page
       .evaluate(
@@ -312,7 +261,6 @@ export async function openTab(reload: ReloadServer, path: string) {
   return tab
 }
 
-/** The body of the first document the server answered the tab after `index` (its reload), once it came. */
 export async function documentAfter(tab: Tab, index: number) {
   return (await tab.documents[index])?.body
 }

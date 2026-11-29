@@ -1,8 +1,4 @@
-/**
- * Start's router options on its Rsbuild dev server: the client always has
- * route HMR, whatever `codeSplittingOptions.addHmr` says (as Start on Vite,
- * `start-router-dev-server.test.ts`, and as main on both bundlers).
- */
+// Start's Rsbuild dev client always has route HMR, whatever `codeSplittingOptions.addHmr` says.
 import { describe, expect, test } from 'vitest'
 import { pluginReact } from '@rsbuild/plugin-react'
 import { openTestPage } from '../../test-page'
@@ -17,7 +13,6 @@ describe('Rsbuild dev: route HMR and the router options', () => {
     const server = await startRsbuildStartDevServer({
       hmr: true,
       browser: true,
-      // Start serves the pages, not an HTML template.
       config: { tools: { htmlPlugin: false }, plugins: [pluginReact()] },
       files: treeRebuildApp,
       start: { router: { codeSplittingOptions: { addHmr: false } } },

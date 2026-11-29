@@ -1,8 +1,4 @@
-/**
- * Start's Rsbuild build, a worker (a child compiler of the client
- * compilation) that imports the route tree: it gets the client's tree, with
- * the pages and without the routes only the server handles.
- */
+// An Rsbuild worker importing the route tree gets the client's tree: pages, not server-only routes.
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -11,16 +7,6 @@ import { buildStart } from '../../build-start'
 import { rsbuildEntries } from '../route-css-cases'
 import { workerPlugin } from './worker-plugin'
 
-const index = (
-  mark: string,
-) => `import { createFileRoute } from '@tanstack/react-router'
-import { label } from '../label'
-export const Route = createFileRoute('/')({
-  component: () => <p>{label}${mark}</p>,
-})
-`
-const label = `export const label = 'MARK_LABEL'\n`
-
 describe('rsbuild build: a worker that imports the route tree', () => {
   test("the worker's tree has the page and not the server-only route", async () => {
     const build = await buildStart({
@@ -28,8 +14,13 @@ describe('rsbuild build: a worker that imports the route tree', () => {
       files: {
         ...rsbuildEntries,
         'src/routes/__root.tsx': documentRootFile,
-        'src/label.ts': label,
-        'src/routes/index.tsx': index('MARK_ONE'),
+        'src/label.ts': `export const label = 'MARK_LABEL'\n`,
+        'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
+import { label } from '../label'
+export const Route = createFileRoute('/')({
+  component: () => <p>{label}MARK_ONE</p>,
+})
+`,
         'src/routes/public-page.tsx': `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/public-page')({ component: () => <p>MARK_PUBLIC</p> })
 `,
@@ -54,5 +45,5 @@ self.onmessage = () => self.postMessage(String(routeTree))
     )
     expect(worker).toContain('/public-page')
     expect(worker).not.toContain('/handler-only')
-  }, 180_000) // a build with a worker's child compilation
+  }, 180_000)
 })

@@ -1,9 +1,7 @@
 /**
- * An Rsbuild build of an RSC app whose page calls a chain of server fns,
- * each in a module of its own that only the previous one's handler
- * imports: each is found by building the one before (J4.2 "in any module
- * processing order"), however long the chain, and the page renders the
- * last one's value through all of them.
+ * An Rsbuild RSC build whose page calls a chain of server fns, each in a
+ * module only the previous handler imports: each is found, however long the
+ * chain (SPEC J4.2).
  */
 import { describe, expect, test } from 'vitest'
 import { documentRootFile, routerFile } from '../../request-probe'
@@ -27,7 +25,6 @@ function Home() {
   'tsconfig.json': JSON.stringify({ compilerOptions: { jsx: 'react-jsx' } }),
 }
 
-/** `fn<i>.ts` for each of the `n` links: each handler prefixes the next one's value, the last returns `DEEP_VALUE`. */
 function chain(n: number): Record<string, string> {
   const out: Record<string, string> = {}
   for (let i = 0; i < n; i++) {

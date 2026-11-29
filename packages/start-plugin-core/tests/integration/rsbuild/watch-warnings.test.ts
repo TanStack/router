@@ -1,9 +1,7 @@
 /**
- * Start's Rsbuild `build --watch`, the warnings of the modules a rebuild
- * keeps: Rsbuild prints, after each rebuild, the last compilation of every
- * compiler, and each report has a warning that still applies once (rule 4 of
- * the Rsbuild host: one current compilation carries it), whichever compilers
- * the rebuild ran and in whatever order they started.
+ * Rsbuild `build --watch` prints a warning or error that still applies once
+ * in every report, whichever compilers a rebuild ran and in whatever order
+ * they started (rule 4 of the Rsbuild host).
  */
 import { describe, expect, test } from 'vitest'
 import { StartBuildError } from '../../build-harness'
@@ -13,12 +11,10 @@ import { rsbuildRscLinks } from '../../start-plugins'
 import { rsbuildEntries } from '../route-css-cases'
 import { rscAppFiles } from '../rsc-warning-app'
 import { printedWarnings } from './printed-warnings'
-import { uiKit, uiKitFile } from './worker-warning-apps'
+import { outletRoot, uiKit, uiKitFile } from './worker-warning-apps'
 import type { RsbuildPlugin, Rspack } from '@rsbuild/core'
 
 describe('rsbuild build --watch: a package only server code imports, a rebuild of the server alone', () => {
-  // The server entry imports the package and `tick.ts`; the edit of
-  // `tick.ts` builds the server compilation only.
   test('every report has the package warning, once', async () => {
     const printed = printedWarnings()
     const build = await buildStart({
@@ -27,9 +23,7 @@ describe('rsbuild build --watch: a package only server code imports, a rebuild o
       files: {
         ...rsbuildEntries,
         ...uiKit.files,
-        'src/routes/__root.tsx': `import { Outlet, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: () => <Outlet /> })
-`,
+        'src/routes/__root.tsx': outletRoot,
         'src/tick.ts': `export const tick = 'MARK_TICK_0'\n`,
         'src/server-uses.ts': `import { tag } from 'ui-kit/a.js'\nimport { tick } from './tick'\nconsole.log(tag, tick)\n`,
         'src/server.ts': `import './server-uses'\n${rsbuildEntries['src/server.ts']}`,
@@ -49,10 +43,6 @@ export const Route = createRootRoute({ component: () => <Outlet /> })
 })
 
 describe('rsbuild build --watch: an invalid custom server function id, a rebuild of the server alone', () => {
-  // A server function only server code defines and calls, whose custom id
-  // `generateFunctionId` refuses: every build of the server reports the
-  // error (the session's own reports follow rule 4 too: one current
-  // compilation carries each, nothing is reset at a compiler's `watchRun`).
   test('every report has the error, once', async () => {
     const errors: Array<Array<string>> = []
     const recordErrors: RsbuildPlugin = {
@@ -80,9 +70,7 @@ describe('rsbuild build --watch: an invalid custom server function id, a rebuild
       } as never,
       files: {
         ...rsbuildEntries,
-        'src/routes/__root.tsx': `import { Outlet, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: () => <Outlet /> })
-`,
+        'src/routes/__root.tsx': outletRoot,
         'src/tick.ts': `export const tick = 'MARK_TICK_0'\n`,
         'src/fns.ts': `import { createServerFn } from '@tanstack/react-start'
 export const serverOnly = createServerFn().handler(async () => 'MARK_FN')
@@ -96,7 +84,6 @@ export const serverOnly = createServerFn().handler(async () => 'MARK_FN')
         { edits: { 'src/tick.ts': `export const tick = 'MARK_TICK_2'\n` } },
       ],
     })
-    // (the last rebuild fails on the id too)
     const error = await build.then(
       () => expect.fail('the rebuild succeeded'),
       (e: unknown) => e,
@@ -160,7 +147,6 @@ function Home() {
       watchEdits: edits.map((one) => ({ edits: one })),
     })
 
-  // Both compilers build after each edit.
   test('edits of the page: every report has the package warning, once', async () => {
     const printed = printedWarnings()
     const build = await watch(
@@ -175,9 +161,6 @@ function Home() {
     expect(counts.filter((count) => count !== 1)).toEqual([])
   })
 
-  // With RSC the two compilers start beside each other: here an app plugin
-  // of the client compiler makes its `watchRun` take longer, so the server's
-  // compilation has begun when the client's starts.
   test("the server's compilation begins before the client's: every report has the package warning, once", async () => {
     const printed = printedWarnings()
     const slowClient: RsbuildPlugin = {

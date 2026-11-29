@@ -1,10 +1,6 @@
-/**
- * A program that runs the compiler of an Rsbuild instance itself
- * (`createCompiler()`, then its `run()`, possibly several times): Rsbuild
- * dispatches none of its build hooks (`onBeforeBuild`,
- * `onAfterEnvironmentCompile`, `onAfterBuild`). Each run builds what a
- * fresh production build of the same files builds, and serves.
- */
+// A program running an Rsbuild instance's compiler itself (`createCompiler()`,
+// `run()`, maybe several times; no build hooks): each run builds and serves what
+// a fresh build of the same files does.
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -14,7 +10,6 @@ import { rsbuildRscLinks } from '../../start-plugins'
 import { rsbuildEntries } from '../route-css-cases'
 import type { StartBuildOptions } from '../../build-harness'
 
-/** The page at `/` renders what the server reads from `feature.ts`. */
 const files = {
   ...rsbuildEntries,
   'src/routes/__root.tsx': documentRootFile,
@@ -33,7 +28,6 @@ function Home() {
   return 'MARK_REAL'
 }
 `,
-  // the one import of the denied file, which `allowImport` allows
   'src/feature.ts': `import { denied } from './private.client'
 export function read() {
   return denied()
@@ -41,7 +35,7 @@ export function read() {
 `,
 }
 
-/** `feature.ts` reads the denied file through a context instead (an importer import protection does not check). */
+/** `feature.ts` reading the denied file through a context, which import protection does not check. */
 const featureThroughContext = `const files = import.meta.webpackContext('./', {
   recursive: false,
   regExp: /^\\.\\/private\\.client\\.ts$/,
@@ -51,7 +45,6 @@ export function read() {
 }
 `
 
-/** The text of the page's `<main>` and the response's status. */
 async function page(url: string): Promise<{ status: number; main?: string }> {
   const response = await fetch(url)
   const html = await response.text()
@@ -61,7 +54,6 @@ async function page(url: string): Promise<{ status: number; main?: string }> {
   }
 }
 
-/** `@tanstack/react-start`'s RSC option (not one of every framework's Start config). */
 const rscEnabled = { rsc: { enabled: true } }
 
 test('a build through the compiler serves its pages', async () => {
@@ -79,7 +71,6 @@ describe.each([
   { name: 'without RSC', rsc: false },
   { name: 'with RSC', rsc: true },
 ])('$name', ({ rsc }) => {
-  /** The app with `appFiles`: `allowImport` allows `feature.ts`'s import of the denied file. */
   const appOptions = (appFiles = files): StartBuildOptions => ({
     bundler: 'rsbuild',
     files: appFiles,
@@ -101,8 +92,6 @@ describe.each([
       rsbuildCompiler: true,
       samePlugins: true,
     })
-    // the allowed import brings the real module (the server is served once:
-    // the preview imports the server entry of the app's directory once)
     expect(first.ssr.where('MARK_REAL')).not.toBe('nowhere')
     const second = await first.rebuild({
       'src/feature.ts': featureThroughContext,
@@ -119,8 +108,6 @@ describe.each([
   })
 })
 
-// what a run's compiles read of another module (an import's binding, here a
-// re-exported Start API) is that module as the run reads it
 test('a second run of the compiler compiles an import of a module edited since as a fresh build does', async () => {
   const appFiles = {
     ...rsbuildEntries,

@@ -1,9 +1,4 @@
-/**
- * Start's Rsbuild `build --watch`, the server's Start manifest after a
- * rebuild: it is built again from the client build of the same rebuild, so
- * the page links the files that rebuild emitted (rule 3 of the Rsbuild host:
- * a generated module is as current as the content it was built from).
- */
+// Rsbuild `build --watch`: the server's Start manifest is rebuilt from the same rebuild's client build (rule 3 of the Rsbuild host).
 import { describe, expect, test } from 'vitest'
 import { documentRootFile } from '../../request-probe'
 import { buildStart } from '../../build-start'

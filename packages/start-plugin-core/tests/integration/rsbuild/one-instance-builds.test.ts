@@ -1,8 +1,7 @@
 /**
- * Start's Rsbuild host, one Rsbuild instance that builds, fails a build and
- * builds again: the last build's page links the client files that build
- * emitted (the client build the server publishes is the current run's), with
- * and without RSC, and with the persistent cache.
+ * One Rsbuild instance that builds, fails a build and builds again: the last
+ * build's page links the client files that build emitted, with and without
+ * RSC and the persistent cache.
  */
 import { describe, expect, test } from 'vitest'
 import { documentRootFile, routerFile } from '../../request-probe'
@@ -11,7 +10,6 @@ import { rsbuildRscLinks } from '../../start-plugins'
 import { rsbuildEntries } from '../route-css-cases'
 import type { StartPluginOptions } from '../../start-plugins'
 
-/** Two or three builds of an app on one Rsbuild instance. */
 const timeout = 180_000
 
 const index = (
@@ -25,7 +23,6 @@ export const Route = createFileRoute('/')({
 const label = `export const label = 'MARK_LABEL'\n`
 const brokenLabel = `import { missing } from './does-not-exist'\nexport const label = missing\n`
 
-/** The page at `/` answers with `text`, and names scripts that all load. */
 async function expectPage(url: string, text: string) {
   const response = await fetch(url)
   const html = (await response.text()).replace(/<!-- -->/g, '')
@@ -39,9 +36,6 @@ async function expectPage(url: string, text: string) {
 }
 
 describe('rsbuild: the client build the server publishes, on one Rsbuild instance', () => {
-  // A build, a build that fails (an import that does not resolve),
-  // a repaired build: the last one's page links the files it emitted, and
-  // shows its own content.
   test(
     'a failed build between two builds: the next build serves its own client files',
     async () => {
@@ -72,11 +66,7 @@ export const Route = createFileRoute('/about')({ component: () => <p>MARK_ABOUT<
     timeout,
   )
 
-  // With the persistent cache: the server's Start manifest module is
-  // restored with the first build's manifest; it is built again from the
-  // second build's, as any module Start generates (rule 3 of the Rsbuild
-  // host; the persistent cache does not see a virtual-module write:
-  // web-infra-dev/rspack#16785).
+  // The persistent cache does not see a virtual-module write (web-infra-dev/rspack#16785).
   test(
     'with the persistent cache, an edited route built again: the page links the files that build emitted',
     async () => {
@@ -99,8 +89,6 @@ export const Route = createFileRoute('/about')({ component: () => <p>MARK_ABOUT<
     timeout,
   )
 
-  // The same with RSC, whose client and server compilations run beside each
-  // other.
   test(
     'with RSC, a failed build between two builds: the next build serves its own client files',
     async () => {

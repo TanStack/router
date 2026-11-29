@@ -1,16 +1,6 @@
-/**
- * Start's Rsbuild host on the persistent cache: what a compilation that
- * restores its modules builds again, and a dev server restarted on a cache a
- * dev session wrote.
- *
- * A compilation whose inputs are the ones its modules were built from
- * builds nothing: the modules Start generates (the client's route tree,
- * the server-function resolver, the Start manifest) are as current as the
- * content they were built from, whichever process built them (rule 3 of the
- * Rsbuild host).
- * Source: hotspot 3 design study (design-hotspot3-fable.md, gates G1, G2;
- * the handler-removal fixture of the node_modules policy review, round 4).
- */
+// Rsbuild on the persistent cache: a compilation whose inputs are unchanged
+// builds nothing again, Start's generated modules included; a dev server
+// restarts on a cache a dev session wrote.
 import { describe, expect, test } from 'vitest'
 import { documentRootFile } from '../../request-probe'
 import { buildStart } from '../../build-start'
@@ -18,11 +8,7 @@ import { startRsbuildStartDevServer } from '../../rsbuild-dev-server'
 import { rsbuildEntries } from '../route-css-cases'
 import type { RsbuildPlugin } from '@rsbuild/core'
 
-/**
- * The modules each compilation builds once its `finishMake` began (what a
- * plugin builds again in place: Rspack's own builds are done by then), by
- * file name, of the compilations since the last `take`.
- */
+/** The modules built after `finishMake` began (what a plugin builds again), since the last `take`. */
 function lateBuilds() {
   const built: Array<string> = []
   const plugin: RsbuildPlugin = {
@@ -73,8 +59,6 @@ export const Route = createFileRoute('/')({
 }
 
 describe('rsbuild on the persistent cache, unchanged sources', () => {
-  // G1. On head: the client builds its route tree module again and the
-  // server its server-function resolver, in every process.
   test('a build on the cache builds no module again', async () => {
     const late = lateBuilds()
     const cold = await buildStart({
@@ -90,7 +74,6 @@ describe('rsbuild on the persistent cache, unchanged sources', () => {
     expect(late.take()).toEqual([])
   })
 
-  // G1 (dev). On head: the route tree, the resolver and the manifest.
   test('a dev server restarted on the cache builds no module again', async () => {
     const late = lateBuilds()
     const first = await startRsbuildStartDevServer({
@@ -107,7 +90,6 @@ describe('rsbuild on the persistent cache, unchanged sources', () => {
 })
 
 describe('rsbuild dev on a cache a dev session wrote', () => {
-  // G2 (dev): the same edits in a dev server, stopped and started again.
   test('a dev server removes an import, then edits a route: a dev server restarted on the cache compiles', async () => {
     const index = `import { createFileRoute } from '@tanstack/react-router'
 import { greet } from '../fns'

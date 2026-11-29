@@ -1,15 +1,7 @@
-/**
- * The compiler's warnings of a production Rsbuild build on its persistent
- * cache (`performance.buildCache`): a module the cache restores is not
- * compiled, and reports what its latest compile found; a warning a later
- * compile no longer finds is gone. The "does not declare Start" warning of
- * a package (node_modules policy) is decided once per package
- * instance from the modules of the build, compiled or restored, against
- * the package's current manifest.
- *
- * Counted per compilation, from its own warnings (an Rsbuild plugin's
- * compiler hook): a build prints each warning on more than one channel.
- */
+// Compiler warnings of an Rsbuild build on its persistent cache: a restored
+// module reports what its latest compile found, and a package's "does not
+// declare Start" warning follows the build's modules and current manifest.
+// Counted per compilation: a build prints each warning on several channels.
 import { describe, expect, test } from 'vitest'
 import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { findDiagnostics } from '@tanstack/compiler-test-utils/diagnostics'
@@ -19,7 +11,7 @@ import { appManifest, installPackage } from '../../package-layouts'
 import type { ChannelDiagnostic } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import type { RsbuildPlugin } from '@rsbuild/core'
 
-/** Counts, per production compilation, the warnings that name `needle` (their text, file or module). */
+/** Counts, per compilation, the warnings naming each needle (text, file or module). */
 function warningCounter(needles: ReadonlyArray<string>) {
   const counts: Array<Record<string, number>> = []
   const plugin: RsbuildPlugin = {
@@ -50,7 +42,6 @@ function warningCounter(needles: ReadonlyArray<string>) {
       })
     },
   }
-  /** The total for each needle over the compilations since the last call. */
   const take = () => {
     const total: Record<string, number> = {}
     for (const row of counts.splice(0)) {
@@ -63,7 +54,8 @@ function warningCounter(needles: ReadonlyArray<string>) {
   return { plugin, take }
 }
 
-/** A middleware factory whose parameter only server code reads: a compiler warning. */
+const entry = { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' }
+/** A middleware factory whose parameter only server code reads: a warning. */
 const serverParam = `import { createMiddleware } from '@tanstack/react-start'
 export const requireRole = (role: string) =>
   createMiddleware().server(async ({ next }) => {
@@ -75,13 +67,9 @@ export const requireRole = (role: string) =>
 `
 
 describe('rsbuild build on the persistent cache', () => {
-  // Rspack keeps a module's custom build info across a rebuild in one
-  // process (a watch rebuild): a compile that finds no warning must clear the
-  // module's record, or a later build that restores the module from the
-  // cache reports the fixed warning.
+  // Rspack keeps a module's build info across a watch rebuild.
   test('a warning fixed in a watch rebuild is not reported by the next build on the cache', async () => {
     const counter = warningCounter(['src/role.ts'])
-    // (the harness reads the steps at each build: the next build's are other edits)
     const steps = [
       {
         edits: {
@@ -97,14 +85,13 @@ describe('rsbuild build on the persistent cache', () => {
         'src/entry.ts': `export { requireRole } from './role'\nexport { other } from './other'\n`,
         'src/ssr-entry.ts': `export { requireRole } from './role'\nexport { other } from './other'\n${callByIdExports}`,
       },
-      entry: { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' },
+      entry,
       rsbuildConfig: {
         plugins: [counter.plugin],
         performance: { buildCache: true },
       },
       watchEdits: steps,
     })
-    // (the first build warned, the rebuild of the fix did not)
     counter.take()
     steps.splice(0, Infinity, {
       edits: { 'src/other.ts': `export const other = 'MARK_OTHER_2'\n` },
@@ -125,14 +112,13 @@ const lib = installPackage('npm', {
 const manifestPath = `${lib.directory}/package.json`
 const libModules = [`${lib.directory}/a.js`, `${lib.directory}/b.js`]
 
-/** The app importing `uses` of `fwd-lib`'s modules. */
 const appFiles = (uses: ReadonlyArray<'a' | 'b'>) => ({
   'src/fns.ts': `${uses.map((u) => `export { ${u} } from 'fwd-lib/${u}.js'`).join('\n')}\nexport const none = 1\n`,
   'src/entry.ts': `export { none } from './fns'\n`,
   'src/ssr-entry.ts': `export { none } from './fns'\n${callByIdExports}`,
 })
 
-/** The package's "does not declare Start" warnings of the compilations since the last call. */
+/** The package's "does not declare Start" warnings since the last call. */
 const packageWarnings = (counter: ReturnType<typeof warningCounter>) => {
   const t = counter.take()
   return (t[libModules[0]!] ?? 0) + (t[libModules[1]!] ?? 0)
@@ -147,7 +133,7 @@ describe('rsbuild build on the persistent cache, a package that does not declare
       bundler: 'rsbuild',
       files: { ...lib.files, ...appFiles(uses) },
       packageJson: appManifest([lib]),
-      entry: { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' },
+      entry,
       rsbuildConfig: {
         plugins: [counter.plugin],
         performance: { buildCache: true },
@@ -162,7 +148,6 @@ describe('rsbuild build on the persistent cache, a package that does not declare
       (cold[`${lib.directory}/a.js`] ?? 0) +
         (cold[`${lib.directory}/b.js`] ?? 0),
     ).toBe(1)
-    // (whichever module the cold build named)
     const kept = cold[`${lib.directory}/a.js`] ? 'b' : 'a'
     await first.rebuild(appFiles([kept]))
     expect(packageWarnings(counter)).toBe(1)
@@ -178,11 +163,7 @@ describe('rsbuild build on the persistent cache, a package that does not declare
     expect(packageWarnings(counter)).toBe(1)
   })
 
-  // A package module's compile that no longer finds a Start use (the loader
-  // takes it as it is) leaves no use behind: neither the process's nor the
-  // module's record, also for a module restored from the cache with that
-  // record only. Rspack's watcher sees an edit of the installed package once
-  // its directory is neither ignored nor managed.
+  // Rspack's watcher sees edits of the package once it is neither ignored nor managed.
   const watchedPackages = {
     tools: {
       rspack: (config: { watchOptions?: object; snapshot?: object }) => {
@@ -209,7 +190,7 @@ describe('rsbuild build on the persistent cache, a package that does not declare
         bundler: 'rsbuild',
         files: { ...lib.files, ...appFiles(['a']) },
         packageJson: appManifest([lib]),
-        entry: { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' },
+        entry,
         rsbuildConfig: { ...watchedPackages, performance: { buildCache } },
         watchEdits: [{ edits: { [`${lib.directory}/a.js`]: plainA } }],
       })
@@ -226,7 +207,7 @@ describe('rsbuild build on the persistent cache, a package that does not declare
       bundler: 'rsbuild' as const,
       files: { ...lib.files, ...appFiles(['a']) },
       packageJson: appManifest([lib]),
-      entry: { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' },
+      entry,
       rsbuildConfig: {
         ...watchedPackages,
         performance: { buildCache: true },
@@ -235,7 +216,6 @@ describe('rsbuild build on the persistent cache, a package that does not declare
     }
     const first = await buildStart(options)
     expect(warnsOf(first.firstBuild, first.root)).toBeGreaterThan(0)
-    // (a new process's watch build, restored from the cache, then the edit)
     steps.splice(0, Infinity, {
       edits: { [`${lib.directory}/a.js`]: plainA },
     })
@@ -278,10 +258,7 @@ const exposedLib = installPackage('npm', {
   },
 })
 
-// A module only a Module Federation container exposes (Rspack's
-// `ContainerPlugin`: the container entry is a module of no file) is in the
-// build: a consumer loads it. Its warnings, and its package's, are reported
-// as for a module an entry imports, by a cold build and by a warm one.
+// A module only a Module Federation container exposes warns as one an entry imports.
 describe('rsbuild build on the persistent cache, a module only a federation container exposes', () => {
   test("its package's warning and its own, cold and warm", async () => {
     const counter = warningCounter([
@@ -298,7 +275,7 @@ describe('rsbuild build on the persistent cache, a module only a federation cont
         'src/ssr-entry.ts': `export const none = 1\n${callByIdExports}`,
       },
       packageJson: appManifest([exposedLib]),
-      entry: { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' },
+      entry,
       rsbuildConfig: {
         plugins: [counter.plugin],
         performance: { buildCache: true },

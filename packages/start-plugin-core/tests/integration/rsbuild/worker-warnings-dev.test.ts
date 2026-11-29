@@ -1,9 +1,7 @@
 /**
- * Start's Rsbuild dev server, the warnings of modules a child compiler
- * builds (a worker plugin's): a child's warnings are its owner's, printed
- * once per dev session (rule 4 of the Rsbuild host), whatever the worker
- * plugin does with the child's own warnings and whoever else imports the
- * module.
+ * Start's Rsbuild dev server prints each warning of a module a worker's
+ * child compiler builds once per session, whatever the worker plugin hands
+ * over and whoever else imports the module (rule 4 of the Rsbuild host).
  */
 import { describe, expect, test } from 'vitest'
 import { appManifest } from '../../package-layouts'
@@ -19,11 +17,6 @@ const handOvers = [
   ['hands its warnings over', 'as they are'],
 ] as const
 
-/**
- * A dev server on the worker app, saved once after it settled (a module only
- * the client imports): the counts of each warning in the reports before the
- * save and in those after it.
- */
 async function devWith(
   holders: Parameters<typeof workerApp>[0],
   worker: WorkerPluginOptions,
@@ -49,8 +42,7 @@ async function devWith(
   await server.write({ 'src/other.ts': `export const other = 1\n` })
   await server.settle({ accept: () => true })
   const split = (counts: Array<number>) => ({
-    // (Rsbuild prints an environment's last compilation again when another
-    // one compiles after it: once in a report)
+    // Rsbuild prints an environment's last compilation again when another compiles after it.
     start: Math.max(0, ...counts.slice(0, first)),
     afterSave: counts.slice(first).reduce((a, b) => a + b, 0),
   })
@@ -94,9 +86,6 @@ describe('rsbuild dev: the warnings of modules a worker imports', () => {
 })
 
 describe('rsbuild dev on the persistent cache: the warnings of modules only a worker imports', () => {
-  // The cold start's first client compilation is replaced before Rsbuild
-  // prints (the generator writes the route tree); the next child compilation
-  // restores the worker's modules from the cache, with their records.
   test.each(handOvers)(
     'a worker plugin that %s: each warning is printed at the cold start, after a restart on the cache, and not again after a save',
     async (_, handOver) => {

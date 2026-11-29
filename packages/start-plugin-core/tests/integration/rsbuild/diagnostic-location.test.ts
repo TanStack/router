@@ -1,10 +1,5 @@
-/**
- * A Start compile error or warning on Rsbuild names its position as the
- * compilation's own location (SPEC G5, §5.7): Rsbuild prints the file and
- * the location of a compilation error or warning (`File: ./src/fns.ts:3:5`,
- * in the terminal and the overlay) from its stats' `moduleName` and `loc`,
- * and `:1:1` when there is no `loc`. Columns are 1-based, as in the message.
- */
+// A Start compile error or warning on Rsbuild carries its position as the
+// stats' `moduleName` and `loc`, which Rsbuild prints (SPEC G5, §5.7).
 import { describe, expect, test } from 'vitest'
 import { diagnosticPosition } from '@tanstack/compiler-test-utils/diagnostics'
 import { StartBuildError } from '../../build-harness'
@@ -19,7 +14,6 @@ interface Located {
   message: string
 }
 
-/** Every compilation's errors and warnings, as Rsbuild reads them to print them. */
 function recordLocations(): { plugin: RsbuildPlugin; seen: Array<Located> } {
   const seen: Array<Located> = []
   return {
@@ -49,7 +43,6 @@ function recordLocations(): { plugin: RsbuildPlugin; seen: Array<Located> } {
   }
 }
 
-/** The location Rsbuild would print for `file`'s Start diagnostics. */
 function locationsOf(seen: Array<Located>, file: string, marker: RegExp) {
   return seen
     .filter(
@@ -124,10 +117,7 @@ describe('rsbuild build', () => {
     )
   })
 
-  // Rsbuild prints a loader's error or warning without the plugin's name,
-  // so a Start message that names no tool of its own gets Start's tag; one
-  // that does (a route's `[tanstack-router]`) keeps it alone.
-  // Source: diagnostics spike (2026-11-24), inventory flag 14 (one tag rule).
+  // Rsbuild prints a loader's message without the plugin's name.
   test("a compile error and a warning say they are Start's", async () => {
     const { plugin, seen } = recordLocations()
     await expect(

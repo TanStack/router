@@ -1,9 +1,7 @@
 /**
- * Start's Rsbuild build, a module an app plugin builds again in place after
- * Start's settlement began (Rspack's `rebuildModule` at `finishMake` stage
- * 50), which gains a server function without changing the module count: the
- * registry is derived again from what the compilation holds (rule 2 of the
- * Rsbuild host: a derivation runs when a loader ran since the last one).
+ * An Rsbuild build where an app plugin rebuilds a module at `finishMake`
+ * stage 50, gaining a server function with the module count unchanged: the
+ * registry is derived again (rule 2 of the Rsbuild host).
  */
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -12,10 +10,6 @@ import { buildStart } from '../../build-start'
 import type { RsbuildPlugin, Rspack } from '@rsbuild/core'
 
 describe('rsbuild build: a module an app plugin builds again late', () => {
-  // An app loader serves `late.ts` without its server function until the
-  // app's own plugin is ready, at `finishMake` stage 50, and builds the module
-  // again there. The compilation has as many modules as before; the module's
-  // record changed.
   test('the client module gains a server function at a late stage: its call answers', async () => {
     const state = globalThis as { __START_TEST_LATE_READY__?: boolean }
     state.__START_TEST_LATE_READY__ = false
@@ -64,8 +58,7 @@ describe('rsbuild build: a module an app plugin builds again late', () => {
         'src/late.ts': `import { createServerFn } from '@tanstack/react-start'
 export const lateAction = createServerFn().handler(async () => 'MARK_LATE')
 `,
-        // (the client already calls a server function: the late one adds
-        // no module to its compilation)
+        // So the late server function adds no module to the compilation.
         'src/other.ts': `import { createServerFn } from '@tanstack/react-start'
 export const otherAction = createServerFn().handler(async () => 'MARK_OTHER')
 `,

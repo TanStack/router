@@ -1,11 +1,7 @@
 /**
- * With RSC, Start turns Rsbuild's live reload off (its client then drops a
- * reload), so the route-set reload reaches the tab over the RSC client's
- * own channel, and only when the app's own config leaves live reload on: a
- * page turned into a handler reloads the tab into the handler's response;
- * with the app's `dev.liveReload: false` the tab keeps its document.
- * (`route-set-reload-app.ts`, the RSC app of `../rsc-warning-app.ts`)
- * Source: design-routeset-v5.1.md §6 step 3 (decision R = B).
+ * With RSC, Start turns Rsbuild's live reload off, so the route-set reload
+ * reaches the tab over the RSC client's channel, and only while the app's
+ * config leaves live reload on.
  */
 import { expect, test } from 'vitest'
 import { startRsbuildRscApp } from '../rsc-warning-app'
@@ -18,14 +14,12 @@ import {
 } from './route-set-reload-app'
 import type { RsbuildConfig } from '@rsbuild/core'
 
-/** The reload app as an RSC app: its router module is `src/router.tsx`. */
 async function startRscReloadServer(
   config: Pick<RsbuildConfig, 'dev' | 'environments'> = {},
 ) {
   const { 'src/router.ts': router, ...files } = reloadApp
   const server = await startRsbuildRscApp(
     { ...files, 'src/router.tsx': router! },
-    // (React Refresh as in an installed app)
     {
       dev: { ...config.dev, client: { logLevel: 'error' } },
       environments: config.environments,

@@ -1,16 +1,11 @@
-/**
- * Start's Rsbuild host, when a build's warnings are on its compilations:
- * as each compilation seals, before it emits (rule 4 of the Rsbuild host),
- * so an app's plugin that reads a compilation's warnings after the seal (a
- * "no warnings" policy) sees Start's.
- */
+// Rsbuild build: Start's warnings are on each compilation once it seals, before
+// it emits, so an app's "no warnings" policy plugin sees them.
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
 import { appManifest } from '../../package-layouts'
 import { uiKit, workerApp } from './worker-warning-apps'
 import type { Rspack } from '@rsbuild/core'
 
-/** An app's policy: a compilation with a warning once it sealed fails. */
 const noWarnings = {
   apply(compiler: Rspack.Compiler) {
     compiler.hooks.thisCompilation.tap('app:no-warnings', (compilation) => {
