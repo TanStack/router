@@ -491,7 +491,7 @@ function reachOf(
   return {
     importer,
     found: null,
-    cause: text !== null && !mayHavePatternImport(text) ? 'added' : 'pattern',
+    cause: text !== null && !mayHavePatternImport(text, importer) ? 'added' : 'pattern',
     loc: null,
     frame: null,
   }
@@ -559,7 +559,7 @@ function causeOf(
     return 'pattern'
   }
   const text = ctx.readSource(importer)
-  if (text === null || mayHavePatternImport(text)) {
+  if (text === null || mayHavePatternImport(text, importer)) {
     return 'pattern'
   }
   return namesFile(text, importer, denied) ? 'imported' : 'added'

@@ -366,3 +366,20 @@ export const lib = (name: string) => import(\`./lib/\${name}.ts\`)
     ).toBe(true)
   })
 })
+
+describe.each(startBundlers)('%s build', (bundler) => {
+  test('a pattern import after a regular expression holding a quote is located at its call', async () => {
+    const call = {
+      vite: `import.meta.glob('./lib/*.ts', { eager: true })`,
+      rsbuild: `import.meta.webpackContext('./lib', { recursive: false, regExp: /\\.ts$/ })`,
+    }[bundler]
+    const { importer } = await buildReport(bundler, {
+      'src/lib/secret.server.ts': `export const secret = () => 'secret'\n`,
+      'src/entry.ts': `const quote = /'/
+export const modules = ${call}
+;(globalThis as any).app = { quote, modules }
+`,
+    })
+    expect(isAt(importer, 'src/entry.ts:2:24'), importer).toBe(true)
+  })
+})

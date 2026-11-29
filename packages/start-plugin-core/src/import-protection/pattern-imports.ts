@@ -2,12 +2,21 @@
  * The pattern import that brought a denied file into an environment
  * (`import.meta.glob`, `import.meta.webpackContext`, `require.context`, an
  * `import()` with a variable path), or the `require()` of its path: the
- * compiler reads none of them, so a report finds the call in the importer's
- * raw text when it is printed (a rare path: nothing of it is computed while
- * compiling).
+ * compiler reads none of them, so a report finds the call in the parsed raw
+ * text of the importer when it is printed (a rare path: nothing of it is
+ * computed while compiling; a file that does not parse gets a file-level
+ * report).
  */
 import path from 'node:path'
 import picomatch from 'picomatch'
+import {
+  forEachChild,
+  langFromId,
+  parseModule,
+  staticPropertyKey,
+  unwrapExpression,
+} from '@tanstack/router-utils/compiler'
+import type { YukuNode as Node } from '@tanstack/router-utils/compiler'
 
 export type PatternImportKind =
   | 'import.meta.glob'
@@ -30,40 +39,6 @@ export interface PatternImport {
   specifier?: string
 }
 
-/** A comment or a string literal's comment-free form (`/*…*\/`, `//…`). */
-const COMMENT = String.raw`\/\*[\s\S]*?\*\/`
-/** `name`, or `name` in a TypeScript assertion (`(import.meta as any)`): the bundler reads the stripped code. */
-const asserted = (name: string) =>
-  String.raw`(?:${name}|\(\s*${name}\s*(?:!\s*)?(?:(?:as|satisfies)\s+[^()]*)?\))`
-/** A string literal (its text is group 1 or 2). */
-const LITERAL = String.raw`(?:'([^'\n]*)'|"([^"\n]*)")`
-/** The pattern imports whose arguments can name the file they reach. */
-const NAMING_SOURCE = [
-  String.raw`${asserted(String.raw`import\.meta`)}\s*\.\s*glob\b`,
-  String.raw`${asserted(String.raw`import\.meta`)}\s*\.\s*webpackContext\s*\(`,
-  String.raw`${asserted('require')}\s*\.\s*context\s*\(`,
-].join('|')
-const PATTERN_SOURCE = [
-  NAMING_SOURCE,
-  // an import() whose path has a variable part: a template literal or a concatenation
-  String.raw`import\s*\(\s*(?:${COMMENT}\s*)*(?:\x60|(?:'[^'\n]*'|"[^"\n]*")\s*\+)`,
-].join('|')
-/** Those pattern imports, and a require() of a literal path (not a member: `module.require`). */
-const CALL_RE = new RegExp(
-  String.raw`${NAMING_SOURCE}|(?<![.\w$])require\s*\(\s*${LITERAL}\s*\)`,
-  'g',
-)
-
-function kindOf(call: string): PatternImportKind {
-  return /\.\s*glob$/.test(call)
-    ? 'import.meta.glob'
-    : /\.\s*webpackContext\s*\($/.test(call)
-      ? 'import.meta.webpackContext'
-      : /\.\s*context\s*\($/.test(call)
-        ? 'require.context'
-        : 'require()'
-}
-
 /**
  * Whether `specifier`, required from `importer`, may be `file`: a relative
  * path naming it (with or without its extension, or its directory's index);
@@ -83,141 +58,169 @@ function mayRequire(specifier: string, importer: string, file: string) {
         !specifier.endsWith('/')
 }
 
+/** What a report reads of an importer's parsed text. */
+interface Scan {
+  /** The calls that name what they import, in source order. */
+  calls: Array<
+    | {
+        kind: 'import.meta.glob'
+        offset: number
+        patterns: Array<string> | null
+      }
+    | {
+        kind: 'import.meta.webpackContext' | 'require.context'
+        offset: number
+        /** The directory, when it is a string literal. */
+        dir: string | null
+      }
+    | { kind: 'require()'; offset: number; specifier: string }
+  >
+  /** A pattern import of any form: a call above but `require()`, an `import()` or `require()` with a variable path. */
+  pattern: boolean
+  /** The string literals (a specifier the importer may have written), by offset. */
+  literals: Array<{ offset: number; specifier: string }>
+}
+
+/** A string literal's value, or a template's without substitutions. */
+function stringOf(node: Node | null | undefined): string | null {
+  const n = node && unwrapExpression(node)
+  return !n
+    ? null
+    : n.type === 'Literal' && typeof n.value === 'string'
+      ? n.value
+      : n.type === 'TemplateLiteral' && n.expressions.length === 0
+        ? (n.quasis[0]!.value.cooked ?? null)
+        : null
+}
+
+/** A path with a variable part: a template literal with substitutions, a concatenation. */
+function isVariablePath(node: Node | null | undefined): boolean {
+  const n = node && unwrapExpression(node)
+  return (
+    !!n &&
+    ((n.type === 'TemplateLiteral' && n.expressions.length > 0) ||
+      (n.type === 'BinaryExpression' && n.operator === '+'))
+  )
+}
+
 /**
- * The ranges of the comments and string literals of `text` (template
- * literals whole): a call written in one is no call. Regular expression
- * literals are not told apart (a quote in one can shift the ranges).
+ * The literal patterns of a glob call (`'…'` or `['…', '…']`, with options
+ * written as an object without `base`); null when they are not plain.
  */
-function inertRanges(text: string): Array<[number, number]> {
-  const ranges: Array<[number, number]> = []
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]
-    let end = -1
-    if (c === '/' && text[i + 1] === '/') {
-      end = text.indexOf('\n', i)
-      end = end < 0 ? text.length : end
-    } else if (c === '/' && text[i + 1] === '*') {
-      end = text.indexOf('*/', i + 2)
-      end = end < 0 ? text.length : end + 2
-    } else if (c === "'" || c === '"' || c === '`') {
-      end = i + 1
-      while (end < text.length && text[end] !== c) {
-        end += text[end] === '\\' ? 2 : 1
-      }
-      end = Math.min(text.length, end + 1)
-    }
-    if (end > i) {
-      ranges.push([i, end])
-      i = end - 1
-    }
-  }
-  return ranges
+function globPatterns(
+  call: Extract<Node, { type: 'CallExpression' }>,
+): Array<string> | null {
+  const [first, options] = call.arguments
+  const list = first && unwrapExpression(first)
+  const out = (list?.type === 'ArrayExpression' ? list.elements : [first]).map(
+    (e) => (e && e.type !== 'SpreadElement' ? stringOf(e) : null),
+  )
+  const plainOptions =
+    options === undefined ||
+    (options.type === 'ObjectExpression' &&
+      options.properties.every(
+        (p) => p.type === 'Property' && staticPropertyKey(p) !== 'base',
+      ))
+  return plainOptions && out.every((p) => p !== null && relativePattern(p))
+    ? (out as Array<string>)
+    : null
 }
 
-const inside = (ranges: Array<[number, number]>, offset: number) =>
-  ranges.some(([start, end]) => offset >= start && offset < end)
+let last: { text: string; importer: string; scan: Scan | null } | null = null
 
-/** A JS string literal at `at` (quote included), or null. */
-function stringAt(
+/** `importer`'s JavaScript and where it starts: its text, or each `<script>` element of a markup file (`.vue`, `.svelte`). */
+function scriptsOf(
   text: string,
-  at: number,
-): { value: string; end: number } | null {
-  const quote = text[at]
-  if (quote !== "'" && quote !== '"' && quote !== '`') {
-    return null
+  importer: string,
+): Array<{
+  code: string
+  at: number
+  lang: NonNullable<ReturnType<typeof langFromId>>
+}> {
+  const lang = langFromId(importer)
+  if (lang) {
+    return [{ code: text, at: 0, lang }]
   }
-  let value = ''
-  for (let i = at + 1; i < text.length; i++) {
-    const c = text[i]!
-    if (c === '\\') {
-      // (an escape other than a quote or a backslash: not a plain pattern)
-      const next = text[i + 1] ?? ''
-      if (next !== quote && next !== '\\') {
-        return null
-      }
-      value += next
-      i++
-    } else if (c === quote) {
-      return { value, end: i + 1 }
-    } else if (quote === '`' && c === '$' && text[i + 1] === '{') {
-      return null
-    } else {
-      value += c
-    }
-  }
-  return null
+  return [...text.matchAll(/(<script\b([^>]*)>)([\s\S]*?)<\/script>/g)].flatMap(
+    (m) => {
+      const l = langFromId(`x.${/\blang=["']?(\w+)/.exec(m[2]!)?.[1] ?? 'js'}`)
+      return l ? [{ code: m[3]!, at: m.index + m[1]!.length, lang: l }] : []
+    },
+  )
 }
 
-const skipSpace = (text: string, at: number) => {
-  while (at < text.length && /\s/.test(text[at]!)) {
-    at++
+/** The calls and literals of `importer`'s JavaScript (null when none parses); the last text's are kept. */
+function scanOf(text: string, importer: string): Scan | null {
+  if (last?.text === text && last.importer === importer) {
+    return last.scan
   }
-  return at
-}
-
-/** Past a type argument list `<…>` at `at` (nested), or `at`. */
-function skipTypeArguments(text: string, at: number): number {
-  if (text[at] !== '<') {
-    return at
-  }
-  let depth = 0
-  for (let i = at; i < text.length; i++) {
-    if (text[i] === '<') {
-      depth++
-    } else if (text[i] === '>' && text[i - 1] !== '=') {
-      depth--
-      if (depth === 0) {
-        return i + 1
-      }
+  let scan: Scan | null = null
+  for (const { code, at, lang } of scriptsOf(text, importer)) {
+    const parsed = parseModule(code, { lang, path: importer, semantic: false })
+    if (!parsed.ok) {
+      continue
     }
+    const found: Scan = (scan ??= { calls: [], pattern: false, literals: [] })
+    const visit = (n: Node) => {
+      if (n.type === 'Literal' && typeof n.value === 'string') {
+        found.literals.push({ offset: at + n.start, specifier: n.value })
+      } else if (n.type === 'ImportExpression') {
+        found.pattern ||= isVariablePath(n.source)
+      } else if (n.type === 'CallExpression') {
+        const callee = unwrapExpression(n.callee)
+        const arg = n.arguments[0]
+        if (callee.type === 'Identifier' && callee.name === 'require') {
+          const specifier = stringOf(arg)
+          if (specifier !== null) {
+            found.calls.push({
+              kind: 'require()',
+              offset: at + callee.start,
+              specifier,
+            })
+          }
+          found.pattern ||= isVariablePath(arg)
+        } else if (
+          callee.type === 'MemberExpression' &&
+          !callee.computed &&
+          callee.property.type === 'Identifier'
+        ) {
+          const object = unwrapExpression(callee.object)
+          const meta =
+            object.type === 'MetaProperty' && object.meta.name === 'import'
+          const name = callee.property.name
+          const offset = at + object.start
+          if (meta && name === 'glob') {
+            found.calls.push({
+              kind: 'import.meta.glob',
+              offset,
+              patterns: globPatterns(n),
+            })
+          } else if (
+            (meta && name === 'webpackContext') ||
+            (object.type === 'Identifier' &&
+              object.name === 'require' &&
+              name === 'context')
+          ) {
+            found.calls.push({
+              kind: meta ? 'import.meta.webpackContext' : 'require.context',
+              offset,
+              dir: stringOf(arg),
+            })
+          }
+        }
+      }
+      forEachChild(n, visit)
+    }
+    visit(parsed.file.program)
+    found.pattern ||= found.calls.some((c) => c.kind !== 'require()')
   }
-  return at
+  last = { text, importer, scan }
+  return scan
 }
 
 /** Whether a pattern is one a negative pattern relative to the importer can extend. */
 const relativePattern = (p: string) =>
   /^!?(?:\.\.?\/|\/)/.test(p) && !p.includes('\\')
-
-/**
- * The literal patterns of a glob call whose `(` is at `at` (`'…'` or
- * `['…', '…']`, with no `base` option); null when they are not plain.
- */
-function globPatterns(text: string, at: number): Array<string> | null {
-  at = skipSpace(text, at + 1)
-  const out: Array<string> = []
-  const single = stringAt(text, at)
-  if (single) {
-    out.push(single.value)
-    at = single.end
-  } else if (text[at] === '[') {
-    at = skipSpace(text, at + 1)
-    while (text[at] !== ']') {
-      const s = stringAt(text, at)
-      if (!s) {
-        return null
-      }
-      out.push(s.value)
-      at = skipSpace(text, s.end)
-      if (text[at] === ',') {
-        at = skipSpace(text, at + 1)
-      } else if (text[at] !== ']') {
-        return null
-      }
-    }
-    at++
-  } else {
-    return null
-  }
-  // the options: a `base` makes the patterns relative to another directory
-  at = skipSpace(text, at)
-  if (text[at] === ',') {
-    const close = text.indexOf(')', at)
-    if (/\bbase\s*:/.test(text.slice(at, close < 0 ? undefined : close))) {
-      return null
-    }
-  }
-  return out.every(relativePattern) ? out : null
-}
 
 /**
  * Whether a glob's patterns (relative to the importer, `/` the root) match
@@ -248,23 +251,14 @@ function globMatches(
   )
 }
 
-/**
- * Whether the webpack context whose call's `(` ends at `at` reads a literal
- * relative directory (`'./locales'`, `'.'`, `'./?raw'`) that holds `file`.
- */
-function contextHolds(
-  text: string,
-  at: number,
-  importer: string,
-  file: string,
-): boolean {
-  const dir = stringAt(text, skipSpace(text, at))
-  if (!dir || !/^\.\.?(?:\/|\?|$)/.test(dir.value)) {
+/** Whether a webpack context's directory is a literal relative one (`'./locales'`, `'.'`, `'./?raw'`) that holds `file`. */
+function contextHolds(dir: string | null, importer: string, file: string) {
+  if (dir === null || !/^\.\.?(?:\/|\?|$)/.test(dir)) {
     return false
   }
   const resolved = path.posix.resolve(
     path.posix.dirname(importer),
-    dir.value.replace(/\?.*$/, ''),
+    dir.replace(/\?.*$/, ''),
   )
   return file.startsWith(`${resolved}/`)
 }
@@ -283,51 +277,34 @@ export function findPatternImport(
   file: string,
   root: string,
 ): PatternImport | null {
-  const inert = inertRanges(text)
-  const re = new RegExp(CALL_RE.source, 'g')
-  for (let m = re.exec(text); m !== null; m = re.exec(text)) {
-    if (inside(inert, m.index)) {
-      continue
-    }
-    const kind = kindOf(m[0])
-    // (at `import.meta` or `require` in an assertion, not at its parenthesis)
-    const offset = m.index + m[0].search(/[^\s(]/)
-    if (kind === 'require()') {
-      const specifier = m[1] ?? m[2]!
-      if (mayRequire(specifier, importer, file)) {
-        return { kind, offset, patterns: null, specifier }
+  for (const c of scanOf(text, importer)?.calls ?? []) {
+    if (c.kind === 'require()') {
+      if (mayRequire(c.specifier, importer, file)) {
+        return {
+          kind: c.kind,
+          offset: c.offset,
+          patterns: null,
+          specifier: c.specifier,
+        }
       }
-      continue
-    }
-    if (kind === 'import.meta.glob') {
-      const open = skipSpace(
-        text,
-        skipTypeArguments(text, skipSpace(text, m.index + m[0].length)),
-      )
-      const patterns = text[open] === '(' ? globPatterns(text, open) : null
-      if (patterns && globMatches(patterns, importer, file, root)) {
-        return { kind, offset, patterns }
+    } else if (c.kind === 'import.meta.glob') {
+      if (c.patterns && globMatches(c.patterns, importer, file, root)) {
+        return { kind: c.kind, offset: c.offset, patterns: c.patterns }
       }
-    } else if (contextHolds(text, m.index + m[0].length, importer, file)) {
-      return { kind, offset, patterns: null }
+    } else if (contextHolds(c.dir, importer, file)) {
+      return { kind: c.kind, offset: c.offset, patterns: null }
     }
   }
   return null
 }
 
-/** A `require()` whose path has a variable part (webpack and Rspack read it as a context). */
-const REQUIRE_VARIABLE_RE = new RegExp(
-  String.raw`\brequire\s*\(\s*(?:\x60|(?:'[^'\n]*'|"[^"\n]*")\s*\+)`,
-)
-
 /**
- * Whether `text` may hold a pattern import: any call text of one, comments
- * and strings included (a quote the tokenizer misreads, in a regular
- * expression or JSX text, hides nothing here). An importer without one
- * reached a file through an import another plugin's transform added to it.
+ * Whether `importer`'s text may hold a pattern import (one that does not
+ * parse may): an importer without one reached a file through an import
+ * another plugin's transform added to it.
  */
-export function mayHavePatternImport(text: string): boolean {
-  return new RegExp(PATTERN_SOURCE).test(text) || REQUIRE_VARIABLE_RE.test(text)
+export function mayHavePatternImport(text: string, importer: string): boolean {
+  return scanOf(text, importer)?.pattern ?? true
 }
 
 /**
@@ -353,30 +330,20 @@ export function literalNaming(
   importer: string,
   file: string,
 ): { offset: number; specifier: string } | null {
-  for (const { offset, specifier } of stringLiterals(text)) {
-    if (specifier.includes('/') && mayRequire(specifier, importer, file)) {
-      return { offset, specifier }
-    }
-  }
-  return null
+  return (
+    stringLiterals(text, importer).find(
+      ({ specifier }) =>
+        specifier.includes('/') && mayRequire(specifier, importer, file),
+    ) ?? null
+  )
 }
 
-/**
- * The quoted string literals of `text` (`'…'`, `"…"`) outside its comments
- * and template literals, by offset: the specifiers an importer may have
- * written (a resolver tells which one names a file).
- */
+/** The string literals of `importer`'s text, by offset: the specifiers it may have written (a resolver tells which one names a file). */
 export function stringLiterals(
   text: string,
+  importer: string,
 ): Array<{ offset: number; specifier: string }> {
-  const out: Array<{ offset: number; specifier: string }> = []
-  for (const [start, end] of inertRanges(text)) {
-    const quote = text[start]
-    if ((quote === "'" || quote === '"') && text[end - 1] === quote) {
-      out.push({ offset: start, specifier: text.slice(start + 1, end - 1) })
-    }
-  }
-  return out
+  return scanOf(text, importer)?.literals ?? []
 }
 
 /** `file` as a specifier relative to `importer` (`./x.ts`, `../lib/x.ts`). */
