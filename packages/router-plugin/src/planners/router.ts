@@ -9,10 +9,10 @@
  */
 import {
   reassignedServerCode,
-  staticPropertyKey,
   unwrapExpression,
   writePosition,
 } from '@tanstack/router-utils/compiler'
+import { propertyKeyName } from '@tanstack/router-generator'
 import {
   recognizeRoute,
   reportNotGenerated,
@@ -176,12 +176,13 @@ function reportReassignedServerOptions(
       for (const p of node.properties) {
         if (p.type === 'SpreadElement') {
           visit(p.argument, { ...at, keyed: false }, false)
-        } else if (!p.computed) {
-          const path = [...at.path, code.slice(p.key.start, p.key.end)]
+        } else {
+          const text = code.slice(p.key.start, p.key.end)
+          const path = [...at.path, p.computed ? `[${text}]` : text]
           visit(
             p.value,
             { ...at, path, keyed: true },
-            staticPropertyKey(p) === 'handlers',
+            propertyKeyName(p) === 'handlers',
           )
         }
       }

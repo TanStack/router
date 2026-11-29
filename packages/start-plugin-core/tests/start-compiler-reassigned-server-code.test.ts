@@ -589,6 +589,28 @@ export const Route = createFileRoute('/reassigned-quoted-handlers')({
 `,
     at: 'GET: get',
   },
+  // a computed key, static or not: the name is refused all the same
+  'src/routes/reassigned-computed-key.tsx': {
+    source: `${routeHead}let get = async () => new Response(db.y())
+get = async () => new Response(db.x())
+export const Route = createFileRoute('/reassigned-computed-key')({
+  server: { ['handlers']: { ['GET']: get } },
+  component: () => <p>page</p>,
+})
+`,
+    at: "['GET']: get",
+  },
+  'src/routes/reassigned-computed-name-key.tsx': {
+    source: `${routeHead}const method = 'GET'
+let get = async () => new Response(db.y())
+get = async () => new Response(db.x())
+export const Route = createFileRoute('/reassigned-computed-name-key')({
+  server: { handlers: { [method]: get } },
+  component: () => <p>page</p>,
+})
+`,
+    at: '[method]: get',
+  },
   'src/routes/reassigned-create-handlers-spread.tsx': {
     source: `${routeHead}let more: Record<string, () => Response> = { GET: () => new Response(db.y()) }
 more = { GET: () => new Response(db.x()) }
