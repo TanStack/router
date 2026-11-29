@@ -4,6 +4,7 @@
  * annotation comment directly before the first statement is the
  * statement's (F8, `itemStart`).
  */
+import { isLineTerminator } from './output-builder'
 import type { Node, SourceFile } from 'yuku'
 
 export interface Range {
@@ -54,34 +55,67 @@ export function rangeCover(ranges: Iterable<Range>): (at: number) => boolean {
 }
 
 /**
- * An annotation comment: it belongs to the item it directly precedes (F8),
- * wherever that item goes; every other comment stays where it stands.
+ * An annotation comment: a bundler reads it for the code after it, on
+ * whichever line (F8).
  */
 const ANNOTATION_RE = /[#@]__(?:PURE|NO_SIDE_EFFECTS)__/
 
 /**
- * Where the item of the statement `node` starts: at an annotation comment
- * directly before it (whitespace between), else at the node. `from`: the
- * index of a comment before the node (the file's comments are in source
- * order); returns the start and the index of the first comment after it.
+ * A file comment: a tool reads it for the module, not for the statement
+ * after it (a license, G12; a JSX pragma). It is no statement's (F8).
+ */
+const FILE_RE =
+  /^!|@(?:license|preserve|jsx(?:ImportSource|Runtime|Frag)?(?![\w$]))/
+
+/**
+ * Where the item of the statement `node` starts (F8). A comment between it
+ * and the statement before it (ending at `prevEnd`) is the statement's when
+ * it starts on a later line than that one ends: the item starts at the first
+ * such comment that no file comment follows (`FILE_RE`). A comment on that
+ * line trails it and stays, but for an annotation directly before `node`.
+ * The first statement (`prevEnd` null) has the header before it (F6): only
+ * that annotation is its own. `from`: the index of a comment before the node
+ * (the file's comments are in source order); returns the start and the
+ * index of the first comment after it.
  */
 export function itemStart(
   file: SourceFile,
   node: Node,
   from: number,
+  prevEnd: number | null,
 ): { start: number; next: number } {
   const comments = file.comments
+  const source = file.source
   const at = statementStart(node)
   let next = from
-  while (next < comments.length && comments[next]!.end <= at) {
-    next++
+  let start = at
+  let line = prevEnd ?? 0
+  let later = false
+  for (; next < comments.length && comments[next]!.end <= at; next++) {
+    const c = comments[next]!
+    if (prevEnd === null || c.start < prevEnd) {
+      continue
+    }
+    for (; !later && line < c.start; line++) {
+      later = isLineTerminator(source.charCodeAt(line))
+    }
+    if (!later || FILE_RE.test(c.value)) {
+      start = at
+    } else if (start === at) {
+      start = c.start
+    }
   }
   const c = next > from ? comments[next - 1]! : undefined
-  return c !== undefined &&
-    file.source.slice(c.end, at).trim() === '' &&
-    ANNOTATION_RE.test(c.value)
-    ? { start: c.start, next }
-    : { start: at, next }
+  if (
+    start === at &&
+    c !== undefined &&
+    source.slice(c.end, at).trim() === '' &&
+    ANNOTATION_RE.test(c.value) &&
+    !FILE_RE.test(c.value)
+  ) {
+    start = c.start
+  }
+  return { start, next }
 }
 
 /** Where a statement's text starts: an exported class's decorators may precede `export`, where Yuku's node starts. */
@@ -121,7 +155,9 @@ export function analyzeHeader(file: SourceFile): Header {
   }
   const first = body[directiveCount]
   const end =
-    first === undefined ? file.source.length : itemStart(file, first, 0).start
+    first === undefined
+      ? file.source.length
+      : itemStart(file, first, 0, null).start
   const latePragmas: Array<Range> = []
   if (file.source.includes('@jsx')) {
     let si = directiveCount

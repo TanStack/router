@@ -126,7 +126,12 @@ export function buildItems(
   let firstComment = 0
   for (let i = header.directiveCount; i < body.length; i++) {
     const node = body[i]!
-    const { start, next } = itemStart(file, node, firstComment)
+    const { start, next } = itemStart(
+      file,
+      node,
+      firstComment,
+      i === header.directiveCount ? null : body[i - 1]!.end,
+    )
     firstComment = next
     const end = node.end
     const nodeRange = { start: node.start, end: node.end }

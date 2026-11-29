@@ -49,6 +49,11 @@ const otherRoutes: Record<BundlerName, Record<string, string>> = {
       'MARK_ANNOTATED_UNUSED_CALL',
     ),
     plain: annotatedRoute('/plain', '', 'MARK_PLAIN_UNUSED_CALL'),
+    trailing: annotatedRoute(
+      '/trailing',
+      'const keep = 1; /* #__NO_SIDE_EFFECTS__ */\n',
+      'MARK_TRAILING_UNUSED_CALL',
+    ),
     exported: exportedAnnotatedRoute('exported', 'export function'),
     exportedDefault: exportedAnnotatedRoute(
       'exportedDefault',
@@ -72,6 +77,7 @@ const markers = [
   'MARK_PING_END',
   'MARK_ANNOTATED_UNUSED_CALL',
   'MARK_PLAIN_UNUSED_CALL',
+  'MARK_TRAILING_UNUSED_CALL',
   'MARK_exported_UNUSED_CALL',
   'MARK_exportedDefault_UNUSED_CALL',
 ]
@@ -184,6 +190,17 @@ describe('a function annotated #__NO_SIDE_EFFECTS__', () => {
       })
     },
   )
+
+  it('loses its unused call with the annotation trailing the statement before it (vite)', async () => {
+    const { where, html } = await appOf('vite')
+    expect({
+      unusedCall: where.MARK_TRAILING_UNUSED_CALL,
+      html: html.trailing,
+    }).toEqual({
+      unusedCall: 'nowhere',
+      html: '<div id="root"><p>USED</p></div>',
+    })
+  })
 
   it('keeps the unused call without the annotation (vite)', async () => {
     const { where, html } = await appOf('vite')

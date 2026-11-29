@@ -8,6 +8,8 @@ import type { RouterFixtures } from '../test'
 interface Comments {
   name: string
   header?: string
+  /** Before `function Page`, the split component. */
+  abovePage?: string
   aboveRoute?: string
   jsx?: string
   /** Inside the route's options, before `component`. */
@@ -15,11 +17,17 @@ interface Comments {
 }
 
 const counter = (
-  { header = '', aboveRoute = '', jsx = '', inOptions = '' }: Comments,
+  {
+    header = '',
+    abovePage = '',
+    aboveRoute = '',
+    jsx = '',
+    inOptions = '',
+  }: Comments,
   version: string,
 ) => `${header}import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
-function Page() {
+${abovePage}function Page() {
   const [count, setCount] = useState(0)
   return (
     <button onClick={() => setCount(count + 1)}>
@@ -90,6 +98,10 @@ const rows: Array<Comments> = [
   {
     name: 'trailing a declaration',
     aboveRoute: 'const sample = 1 /* @refresh reset */\n',
+  },
+  {
+    name: 'trailing a type alias above the split component',
+    abovePage: 'type T = number /* @refresh reset */\n',
   },
   {
     name: 'inside a type alias, leading its line',

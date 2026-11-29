@@ -296,10 +296,12 @@ Text never needs reading to be separated (rules F1, F6, F8 of the design):
 - **Header** (`header.ts`): the hashbang, the comments before the first statement and the directive prologue are one
   block, copied first into every output, less the directives a derived output's planner drops. A JSX pragma there is
   copied as written, and the host's JSX transform decides whether it is in effect as it does in the source.
-- **Comments**: an item (`units.ts`) is its statement, from an annotation comment (`@__PURE__`,
-  `@__NO_SIDE_EFFECTS__`) directly before it; it moves with it. Every other comment between items stays in the env
-  module where it stands (a license too); between the declarators of a list, the env module keeps them when the
-  list leaves, and a list joined anew keeps them after its declarators.
+- **Comments**: an item (`units.ts`, `itemStart`) is its statement, from the first comment before it that leads
+  its line (starts on a later line than the previous statement ends) when no file comment follows it; a comment
+  after a statement on its line stays there, but an annotation (`@__PURE__`, `@__NO_SIDE_EFFECTS__`) directly
+  before a statement is the statement's, on whichever line. A file comment (a license, a JSX pragma) is no
+  statement's: it stays in the env module where it stands. Between the declarators of a list, the env module keeps
+  the comments when the list leaves, and a list joined anew keeps them after its declarators.
   A comment between two statements that names a JSX pragma also goes into every derived module, on its own line
   after the seam of the piece that follows it in the source (after the last piece when none does); its names count
   for the classic factories' reads.
