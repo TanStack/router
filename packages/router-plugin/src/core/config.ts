@@ -122,8 +122,13 @@ export const configSchema = generatorConfigSchema.extend({
     .optional(),
 })
 
-export const getConfig = (inlineConfig: Partial<Config>, root: string) => {
-  const config = getGeneratorConfig(inlineConfig, root)
+export const getConfig = (
+  inlineConfig: Partial<Config>,
+  root: string,
+  /** Options under those of tsr.config.json and the inline ones. */
+  defaults?: Partial<Config>,
+) => {
+  const config = getGeneratorConfig(inlineConfig, root, defaults)
 
   const res = configSchema.safeParse({ ...inlineConfig, ...config })
   if (!res.success) {

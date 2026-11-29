@@ -85,32 +85,30 @@ export function parseStartConfig(
   const rawRouterOptions = rawOptions.router ?? {}
   const options = tanstackStartOptionsSchema.parse(opts)
 
-  const srcDirectory = options.srcDirectory
-
-  const routesDirectory = path.resolve(
-    root,
-    srcDirectory,
-    rawRouterOptions.routesDirectory ?? 'routes',
-  )
-
-  const generatedRouteTree = path.resolve(
-    root,
-    srcDirectory,
-    rawRouterOptions.generatedRouteTree ?? 'routeTree.gen.ts',
-  )
+  // (Start's paths are in `srcDirectory`)
+  const inSrc = (file: string) => path.resolve(root, options.srcDirectory, file)
+  const { routesDirectory, generatedRouteTree } = rawRouterOptions
 
   return {
     ...options,
     router: {
       ...options.router,
-      // (the options as written: tsr.config.json fills in what they leave out)
+      // (the options as written, over tsr.config.json, over Start's paths)
       ...getConfig(
         {
           ...rawRouterOptions,
-          routesDirectory,
-          generatedRouteTree,
+          ...(routesDirectory !== undefined && {
+            routesDirectory: inSrc(routesDirectory),
+          }),
+          ...(generatedRouteTree !== undefined && {
+            generatedRouteTree: inSrc(generatedRouteTree),
+          }),
         },
         root,
+        {
+          routesDirectory: inSrc('routes'),
+          generatedRouteTree: inSrc('routeTree.gen.ts'),
+        },
       ),
       target: corePluginOpts.framework,
     },

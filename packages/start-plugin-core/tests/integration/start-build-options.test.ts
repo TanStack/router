@@ -307,6 +307,30 @@ export const getRouter = async () => createRouter({ routeTree })
     },
   )
 
+  test('routesDirectory and generatedRouteTree of tsr.config.json: the app builds its route tree from there', async () => {
+    const { ssr } = await buildStart({
+      bundler,
+      files: {
+        'tsr.config.json': JSON.stringify({
+          routesDirectory: './src/pages',
+          generatedRouteTree: './src/routes.gen.ts',
+        }),
+        'src/pages/__root.tsx': rootRouteFile('@tanstack/react-router'),
+        'src/pages/about.tsx': `import { createFileRoute } from '@tanstack/react-router'
+export const Route = createFileRoute('/about')({ component: () => 'MARK_ABOUT' })
+`,
+        'src/router.ts': routerFile('@tanstack/react-router').replace(
+          './routeTree.gen',
+          './routes.gen',
+        ),
+      },
+      entry: 'src/router.ts',
+    })
+    expect(
+      await readFile(path.join(ssr.root, 'src/routes.gen.ts'), 'utf8'),
+    ).toContain("from './pages/about'")
+  })
+
   test('router.disableTypes: the app builds with its JavaScript route tree', async () => {
     const { ssr } = await buildStart({
       bundler,

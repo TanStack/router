@@ -94,6 +94,8 @@ export function resolveConfigPath({ configDirectory }: ResolveParams) {
 export function getConfig(
   inlineConfig: Partial<Config> = {},
   configDirectory?: string,
+  /** Options under those of the file and the inline ones. */
+  defaults: Partial<Config> = {},
 ): Config {
   if (configDirectory === undefined) {
     configDirectory = process.cwd()
@@ -101,9 +103,10 @@ export function getConfig(
   const configFilePathJson = resolveConfigPath({ configDirectory })
   const exists = existsSync(configFilePathJson)
 
-  // the inline options, over those of the file when there is one (parsed
-  // once, so a file's value is not overwritten by an inline default)
-  let raw: Record<string, unknown> = inlineConfig
+  // the inline options, over those of the file when there is one, over
+  // `defaults` (parsed once, so a file's value is not overwritten by an
+  // inline default)
+  let raw: Record<string, unknown> = { ...defaults, ...inlineConfig }
   if (exists) {
     // (the file allows the JSON regex-object form)
     // (a file that cannot be read fails with its read error)
@@ -125,7 +128,7 @@ export function getConfig(
         `[tanstack-router] ${configFilePathJson} must hold an object of options.`,
       )
     }
-    raw = { ...fileConfigRaw, ...inlineConfig }
+    raw = { ...defaults, ...fileConfigRaw, ...inlineConfig }
   }
   const parsed = configSchema.safeParse(raw)
   if (!parsed.success) {
