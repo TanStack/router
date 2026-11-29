@@ -218,6 +218,13 @@ function info not found` when one of them calls it, and the build says nothing, 
   another id (`greet_fixed_1`) and a call of the custom id answers "Server function info not found" until a restart.
   `start-plugin-core/tests/integration/start-build-settlement-ids.test.ts`: "the call of the id answers the function
   at its new place". Fix: the allocator releases the ids of definitions the rebuild no longer has.
+- **Vite in-memory client build: the server describes the bundle before another plugin's post-ordered asset move**
+  (main too): with client `build.write: false`, Start publishes the client output in its own post-ordered
+  `generateBundle`, which runs before another plugin's post-ordered one; a plugin that moves the stylesheet into
+  `static/` and updates the chunk's CSS metadata leaves the SSR document linking `/assets/…css`, which the bundle
+  `builder.build(client)` returns no longer holds. A written build is right (published at `writeBundle`). Source:
+  Astra's system review of the Start hosts (u7#5, 11-29). No test. Fix: an in-memory build publishes the completed
+  client output the build coordinator receives, coordinators supplied by adapters included.
 
 ## Known incorrect rejections (accepted, R89)
 
