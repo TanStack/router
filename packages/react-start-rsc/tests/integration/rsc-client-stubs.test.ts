@@ -1,9 +1,6 @@
 /**
- * The client entry of `@tanstack/react-start-rsc` (its `import` condition:
- * what the client and SSR environments resolve) exports stubs of the RSC
- * helpers, which only run when code escaped the compiler: each throws on
- * call, with an explanation in development and a short message in a
- * production build (the explanation is development-only).
+ * The client entry of `@tanstack/react-start-rsc` exports stubs of the RSC
+ * helpers that throw on call: explained in development, short in production.
  */
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import {
@@ -22,7 +19,7 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-/** The message `call` throws (synchronously or as a rejection) with `NODE_ENV` set to `env`. */
+/** The message `call` throws with `NODE_ENV` set to `env`. */
 async function thrown(call: () => unknown, env: string): Promise<string> {
   vi.stubEnv('NODE_ENV', env)
   try {

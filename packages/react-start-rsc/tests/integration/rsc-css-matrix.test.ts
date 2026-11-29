@@ -1,8 +1,6 @@
 /**
- * RSC CSS delivery (SPEC J7.2, J7.3) through the real transport on Vite
- * dev (`rsc-css-app.ts`): every RSC helper through every import form
- * (named, renamed, namespace) of both module names styles the server
- * component it renders.
+ * RSC CSS delivery (SPEC J7.2, J7.3) on Vite dev: every RSC helper through
+ * every import form styles the server component it renders.
  */
 import { aroundAll, describe, expect, test } from 'vitest'
 import { CARD_BACKGROUND, rscCssApp, stylesheetsOf } from './rsc-css-app'
@@ -56,7 +54,6 @@ const modules = [
   { from: '@tanstack/react-start-rsc', key: 'rsc' },
 ]
 
-/** Every API through every import form of both module names. */
 const matrix = importForms.flatMap((form) =>
   modules.flatMap(({ from, key }) =>
     apis.map((api) => ({
@@ -94,18 +91,14 @@ describe('RSC helpers by import form (Vite dev)', () => {
           timeout: 15_000,
         })
         .toBe(CARD_BACKGROUND)
-      // The server component renders unchanged; a composite's slot renders
-      // after it (J7.4: injection changes nothing else).
+      // J7.4: injection changes nothing else
       expect(await app.text(row)).toBe(
         consumer === 'composite' ? 'MARK_CARDMARK_SLOT' : 'MARK_CARD',
       )
     },
   )
 
-  // J4.12, and the control of the rows above: the client never loads a
-  // stylesheet of a row's module itself (the handler, and so the render
-  // call and the local component, are absent), so a styled section shows
-  // the CSS the RSC payload delivered.
+  // J4.12: the client never loads a row's stylesheet itself
   test.each(matrix)(
     "the client's module of $api through $form of $from loads no stylesheet",
     async ({ row }) => {

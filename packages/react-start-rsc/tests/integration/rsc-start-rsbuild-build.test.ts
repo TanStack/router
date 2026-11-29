@@ -1,11 +1,6 @@
 /**
- * A production build of a React Start app with RSC enabled on Rsbuild
- * (`rsc-app.ts`: `rsbuild build`, served by `rsbuild preview`) in a real
- * page: a server function only its route's component calls (SPEC J4.1, J2:
- * the component is split, the server fn's module renders on the server
- * with its SSR stub). The dev counterpart is rsc-start-rsbuild.test.ts.
- * Pinned in the same build: server fns only client-only code imports
- * (`client-only-reach-app.ts`).
+ * Production builds of RSC apps on Rsbuild in a real page: which server fns
+ * render on the server and which the browser may call (SPEC J4.1, J4.2).
  */
 import { aroundAll, expect, test } from 'vitest'
 import {
@@ -39,8 +34,6 @@ aroundAll(async (runSuite) => {
     files: {
       ...privateFnFiles,
       ...clientOnlyReachFiles,
-      // A server fn whose only importer is a `'use client'` component that
-      // a server component renders.
       ...publicCounterFiles,
       'src/routes/component-fn.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn, useServerFn } from '@tanstack/react-start'
@@ -70,8 +63,6 @@ function Page() {
   }
 })
 
-// Found by the react-start/rsc e2e app (rsbuild-ssr): the SSR output named
-// the server fn's SSR stub without importing it, so every page failed.
 test("a server fn only its route's component calls renders on the server and answers the browser", async () => {
   expect(server.errors).toEqual([])
   const page = await openRscPage(server, '/component-fn')
@@ -80,9 +71,7 @@ test("a server fn only its route's component calls renders on the server and ans
   await callFromPage(page, /called MARK_HANDLER/)
 })
 
-// SPEC J4.2: a server fn the client calls is callable by id (#7943): the
-// server compilation's last settlement run builds the resolver again once
-// the client compiled, from what it calls.
+// SPEC J4.2, #7943
 test("a server fn only a 'use client' component of a server component imports runs when clicked", async () => {
   const page = await openRscPage(server, '/client-ref')
   await page.locator('[data-testid=counter]').waitFor()
@@ -93,11 +82,7 @@ test("a server fn only a 'use client' component of a server component imports ru
   ).toBe('counter MARK_COUNTER')
 })
 
-// SPEC J4.2: a server fn only client-only code imports (`<ClientOnly>`
-// children, `createClientOnlyFn` bodies, `<Hydrate>` fallbacks, which the
-// SSR scan erases) is callable by id: the server compilation's last
-// settlement run builds the resolver again once the client compiled, from
-// what it calls.
+// SPEC J4.2: client-only code (erased by the SSR scan) still publishes its calls
 test.for(clientOnlyPositions)(
   'a server fn only $position of a $where imports runs when clicked',
   async ({ name }) => {
@@ -106,18 +91,12 @@ test.for(clientOnlyPositions)(
   },
 )
 
-// SPEC J4.2: in a production build only server functions client code
-// calls are callable over HTTP. `internal` and `sameFile` are called by `greet`'s
-// handler only (a server-origin call, which works); a request by its URL
-// from the browser is refused, while the same request to `greet` answers.
-// With a separate provider the provider builds before the client, so the
-// refusal is decided where the HTTP handler runs, after the client built.
+// SPEC J4.2: `internal` and `sameFile` are called only by `greet`'s handler
 test('a server function only server code calls is not callable from the browser', async () => {
   const page = await blankPage()
   await expectOnlyClientCalledFnsCallable(page, server)
 })
 
-/** A production build of `privateFnFiles` with `options`, for one test. */
 function privateFnServer(options: {
   start?: Record<string, unknown>
   tools?: Record<string, unknown>
@@ -125,10 +104,6 @@ function privateFnServer(options: {
   return startRscRsbuildPreviewServer({ ...options, files: privateFnFiles })
 }
 
-// The gate's ids are filled into the server's JS
-// assets after the client built; a server output whose chunks are `.mjs`
-// (the resolver sits in one) kept the placeholder, so every client call
-// was refused. The entry stays `index.js`, which preview loads.
 test('the browser calls a server fn of a server build whose chunks are .mjs', async () => {
   const page = await blankPage()
   const built = await privateFnServer({
@@ -148,10 +123,6 @@ test('the browser calls a server fn of a server build whose chunks are .mjs', as
   await expectOnlyClientCalledFnsCallable(page, built)
 })
 
-// Custom ids are text, not replacement patterns. With
-// `$$` read as `$` the gate held `rv$greet` instead of `rv$$greet`: `greet`
-// was refused and `internal`, a function only server code calls, answered;
-// with `$&` the server bundle did not parse.
 test('custom ids with $ patterns gate the same functions', async () => {
   const page = await blankPage()
   const ids: Record<string, string> = {
@@ -170,10 +141,7 @@ test('custom ids with $ patterns gate the same functions', async () => {
   await expectOnlyClientCalledFnsCallable(page, built)
 })
 
-// SPEC J4.2: an app whose client calls no server fn builds; its
-// server fns answer server code (the route's server-only loader) and the
-// browser's request by id is refused, as the resolver of the client's
-// empty publication gates it.
+// SPEC J4.2
 test('a client that calls no server fn: server code calls one, the browser is refused', async () => {
   const built = await startRscRsbuildPreviewServer({
     files: {

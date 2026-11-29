@@ -1,9 +1,6 @@
 import type { Page } from '@tanstack/compiler-test-utils/test'
 
-/**
- * A dependency whose entry differs by export condition: the environment a
- * handler runs in shows in what it imports.
- */
+/** A dependency whose entry differs by export condition. */
 export const envMarkerPackage = {
   'node_modules/env-marker/package.json': JSON.stringify({
     name: 'env-marker',
@@ -16,8 +13,7 @@ export const envMarkerPackage = {
       },
     },
   }),
-  // Counts its initialisations (all environments of a Vite dev server run
-  // in the test process).
+  // Counts its initialisations (Vite dev runs all environments in-process)
   'node_modules/env-marker/react-server.js': `globalThis.__envMarkerInits = (globalThis.__envMarkerInits ?? 0) + 1
 export const where = () => 'MARK_REACT_SERVER:' + globalThis.__envMarkerInits
 `,
@@ -25,12 +21,7 @@ export const where = () => 'MARK_REACT_SERVER:' + globalThis.__envMarkerInits
   'node_modules/env-marker/default.js': `export const where = () => 'MARK_DEFAULT'\n`,
 }
 
-/**
- * `envMarkerPackage`, a server fn returning its `where()` and `/env`, whose
- * loader shows SSR's own `where()` and the server fn's (`label`), and whose
- * buttons show the server fn's answer to the browser (`call`, `called`) and
- * the browser's own `where()` (`where`, `browser`).
- */
+/** `envMarkerPackage`, a server fn reporting `where()` to the loader and the browser. */
 export const envMarkerFiles = {
   ...envMarkerPackage,
   'src/fns.ts': `import { createServerFn } from '@tanstack/react-start'
@@ -62,7 +53,6 @@ function Page() {
 `,
 }
 
-/** Clicks the page's call button and waits for the answer. */
 export async function callFromPage(browser: Page, expected: RegExp) {
   await browser.locator('[data-testid=call]').click()
   await browser.locator('[data-testid=called]', { hasText: expected }).waitFor()

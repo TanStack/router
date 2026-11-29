@@ -1,9 +1,6 @@
 /**
- * RSC CSS hot updates (SPEC J7.5) on Vite dev (`rsc-app.ts`): editing the
- * CSS of a server component updates the open page's effective styles, the
- * last edit wins, and removing a rule or the import removes its effect, all
- * without a full reload. The Rsbuild counterpart is in
- * rsc-css-rsbuild.test.ts.
+ * RSC CSS hot updates (SPEC J7.5) on Vite dev: CSS edits of a server
+ * component update the open page's styles without a full reload.
  */
 import { expect, test } from 'vitest'
 import { errorsOf, visit, waitForHydration, waitForStyle } from './rsc-app'
@@ -48,7 +45,6 @@ test("editing a server component's CSS updates the page without a full reload", 
 
   await waitForHydration(page)
 
-  // A new value
   await server.write({ 'src/card.module.css': styles('#e0f2fe') })
   await background('rgb(224, 242, 254)')
 
@@ -57,11 +53,9 @@ test("editing a server component's CSS updates the page without a full reload", 
   await server.write({ 'src/card.module.css': styles('rgb(1, 2, 3)') })
   await background('rgb(1, 2, 3)')
 
-  // The rule removed
   await server.write({ 'src/card.module.css': `.other { color: red; }\n` })
   await background('rgba(0, 0, 0, 0)')
 
-  // The rule back, then the import removed
   await server.write({ 'src/card.module.css': styles('#fef3c7') })
   await background('rgb(254, 243, 199)')
   await server.write({ 'src/card.tsx': card(false) })

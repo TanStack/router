@@ -1,21 +1,11 @@
 import { test } from 'vitest'
 import { startRscRsbuildDevServer } from './rsc-serial'
 /**
- * The server-fn reach gate (`rsc-reach-app.ts`) on an Rsbuild dev server
- * with RSC and the persistent cache (`performance.buildCache`; without it:
- * rsc-reach-dev-rsbuild-no-cache.test.ts): every button clicked after a
- * fresh start, after a restart (`rsbuild dev` run again, the cache kept;
- * the route tree is up to date when its first compile runs) and after a
- * real edit of every server fn; each click answers 200 and shows its
- * server fn's value (SPEC J4.2: a server fn the client calls is callable by
- * id).
+ * The server-fn reach gate (`rsc-reach-app.ts`, SPEC J4.2) on Rsbuild dev
+ * with RSC and the persistent cache.
  */
 import { expectReachHistory, reachFiles } from './rsc-reach-app'
 
-// SPEC J4.2: a server fn the client calls is callable by id, whatever the
-// start history: a restart whose route tree is up to date answers too (the
-// server compilation's last settlement run builds the resolver again once
-// the client compiled, from what it calls).
 test('Rsbuild dev with RSC: every server fn the client calls answers after a fresh start, a restart and an edit of every server fn', async () => {
   const server = await startRscRsbuildDevServer({
     browser: true,

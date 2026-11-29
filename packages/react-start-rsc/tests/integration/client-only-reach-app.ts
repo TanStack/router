@@ -1,13 +1,7 @@
 /**
- * App files and rows of the RSC build pins for server fns reached only from
- * client-only code (KNOWN-BUGS, "RSC builds: a server fn only client-only
- * code imports is not registered"): each server fn's module is
- * imported only from its row's position, a `<ClientOnly>` child, a
- * `createClientOnlyFn` body or a `<Hydrate>` `fallback`, in a route file
- * or in a component file a route renders. Used by the Rsbuild build file,
- * in the app it already builds, and by the Vite build that fails on them
- * (`rsc-start-build-not-provided.test.ts`). Also: an installed package
- * defining a server fn (`installedServerFnFiles`).
+ * Server fns reached only from client-only code (`<ClientOnly>` child,
+ * `createClientOnlyFn` body, `<Hydrate>` fallback; in a route or a
+ * component file), and an installed package defining a server fn.
  */
 import { answeredText, visit, waitForHydration } from './rsc-app'
 import type { Page } from '@tanstack/compiler-test-utils/test'
@@ -29,7 +23,6 @@ export const clientOnlyReachFiles = {
       'hydrateComponent',
     ].map((name) => [`src/client-only/${name}.ts`, serverFn(name)]),
   ),
-  // A button calling `fn` and showing its outcome.
   'src/client-only/Call.tsx': `import { useState } from 'react'
 export function Call({ name, fn }: { name: string; fn: () => Promise<string> }) {
   const [result, setResult] = useState('')
@@ -40,8 +33,7 @@ export function Call({ name, fn }: { name: string; fn: () => Promise<string> }) 
   )
 }
 `,
-  // Children that never resolve keep a `<Hydrate>` fallback up after a
-  // client-side navigation (the server would never finish rendering them).
+  // Children that never resolve keep the `<Hydrate>` fallback up
   'src/client-only/Never.tsx': `import { use } from 'react'
 const never: Promise<never> = new Promise(() => {})
 export function Never() {
@@ -125,11 +117,7 @@ function Page() {
 `,
 }
 
-/**
- * An installed Start library (Start as its peer dependency, the app's
- * dependency, so Start bundles it as it does a real one) defining the
- * server fn `pkgPing`, which answers `MARK_PKGPING`.
- */
+/** An installed Start library defining `pkgPing`, which answers `MARK_PKGPING`. */
 export const installedServerFnFiles = {
   'package.json': JSON.stringify({
     name: 'app',
@@ -147,7 +135,6 @@ export const installedServerFnFiles = {
   'node_modules/pkg-fns/index.js': serverFn('pkgPing'),
 }
 
-/** The positions, by the test id of their button. */
 export const clientOnlyPositions = [
   { name: 'childRoute', position: 'a <ClientOnly> child', where: 'route file' },
   {
@@ -177,18 +164,14 @@ export const clientOnlyPositions = [
   },
 ]
 
-/** A click's outcome: the server fn's HTTP status and the button's text. */
 export interface ClickOutcome {
   status: number
   text: string
 }
 
 /**
- * Opens `server` in `page` and clicks `name`'s button (a client-only
- * position: the `<Hydrate>` fallbacks after a client-side navigation, the
- * only way they show; `counter`: the public #7943 counter of
- * `rsc-reach-app.ts`): the server fn's response status and the text the
- * button shows then.
+ * Opens `server` and clicks `name`'s button (the `<Hydrate>` fallbacks show
+ * only after a client-side navigation): the response status and the text.
  */
 export async function clickOutcome(
   page: Page,

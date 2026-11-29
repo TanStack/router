@@ -1,60 +1,13 @@
 /**
- * A server component's import of a `'use client'` file that a server rule
- * denies (`ClientBox.client.tsx`, `**\/*.client.*`), in Vite and Rsbuild
- * production builds with RSC: the import is an import like any other of
- * the `rsc` environment (SPEC J6.1, J6.3). `allowImport` is asked about it once
- * with the environment of the file that has it (`rsc`), its importer, its
- * specifier as written and its position; what it answers is what SSR,
- * which renders the file as a client component, gets. A denied one is
- * reported at that position, also when another importer needs the file as
- * it is. The server component a report names is the one importing the
- * file, also when it is not its chunk's entry or its chunk is shared (on
- * Vite, the file's importer in SSR is plugin-rsc's client-reference module).
+ * A server component's import of a denied `'use client'` file
+ * (`ClientBox.client.tsx`) in Vite and Rsbuild builds with RSC is an `rsc`
+ * import like any other (SPEC J6.1, J6.3): `allowImport` is asked once with
+ * its position, its answer is what SSR gets, and a denial is reported there.
  */
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { describe, expect, test } from 'vitest'
 import { serveRscBuild } from './rsc-serial'
-
-/** `ClientBox` rendered by the server component of `getUc`, and by the route `/uc` too with `route`. */
-function app(route: boolean): Record<string, string> {
-  return {
-    'src/utils/ClientBox.client.tsx': `'use client'
-export function ClientBox() {
-  return <span data-testid="client-box">{'client-only label'}</span>
-}
-`,
-    'src/utils/ucServer.tsx': `import { createServerFn } from '@tanstack/react-start'
-import { renderServerComponent } from '@tanstack/react-start/rsc'
-import { ClientBox } from './ClientBox.client'
-function ServerPart() {
-  return (
-    <section>
-      <ClientBox />
-    </section>
-  )
-}
-export const getUc = createServerFn({ method: 'GET' }).handler(async () =>
-  renderServerComponent(<ServerPart />),
-)
-`,
-    'src/routes/uc.tsx': `import { createFileRoute } from '@tanstack/react-router'
-${route ? `import { ClientBox } from '../utils/ClientBox.client'\n` : ''}import { getUc } from '../utils/ucServer'
-export const Route = createFileRoute('/uc')({
-  loader: async () => ({ Server: await getUc() }),
-  component: Uc,
-})
-function Uc() {
-  const { Server } = Route.useLoaderData()
-  return (
-    <main>
-      ${route ? '<ClientBox />' : ''}
-      {Server}
-    </main>
-  )
-}
-`,
-  }
-}
+import { clientBoxApp } from './rsc-use-client-app'
 
 interface Asked {
   env: string
@@ -63,7 +16,7 @@ interface Asked {
   importerLoc?: { line: number; column: number }
 }
 
-/** Each call of `allowImport` (`env`, the importer in the app, `specifier`, `line:column`), sorted. */
+/** Each `allowImport` call (`env`, importer, `specifier`, `line:column`), sorted. */
 const imports = (asked: Array<Asked>) =>
   asked
     .map(
@@ -77,7 +30,6 @@ const hosts = [
   { host: 'Rsbuild', bundler: 'rsbuild' },
 ] as const
 
-/** Builds and serves the app on `host` with `importProtection` over `behavior: 'error'`; the labels of `/uc`. */
 async function labels(
   bundler: 'vite' | 'rsbuild',
   files: Record<string, string>,
@@ -98,7 +50,7 @@ describe.each(hosts)('$host build with RSC', ({ bundler }) => {
   test("the route and the server component import a denied 'use client' file, allowImport allows both: each is asked once, the page renders", async () => {
     const asked: Array<Asked> = []
     expect(
-      await labels(bundler, app(true), {
+      await labels(bundler, clientBoxApp(true), {
         allowImport: (info: Asked) => {
           asked.push(info)
           return true
@@ -112,7 +64,7 @@ describe.each(hosts)('$host build with RSC', ({ bundler }) => {
   })
 
   test("allowImport allows the route's import only: the build fails at the server component's import", async () => {
-    const failed = await labels(bundler, app(true), {
+    const failed = await labels(bundler, clientBoxApp(true), {
       allowImport: (info: Asked) => info.importer.endsWith('/uc.tsx'),
     }).then(
       () => null,
@@ -129,7 +81,7 @@ describe.each(hosts)('$host build with RSC', ({ bundler }) => {
   test('the server component alone imports it, allowImport allows it: its import is asked about, the page renders', async () => {
     const asked: Array<Asked> = []
     expect(
-      await labels(bundler, app(false), {
+      await labels(bundler, clientBoxApp(false), {
         allowImport: (info: Asked) => {
           asked.push(info)
           return true
@@ -141,8 +93,7 @@ describe.each(hosts)('$host build with RSC', ({ bundler }) => {
     ])
   })
 
-  // each import statement is an edge with its own answer: the denied one
-  // fails the build whichever comes first.
+  // each import statement has its own answer: the denied one fails the build
   test.for([
     { order: 'allowed first', deniedFirst: false, line: 4 },
     { order: 'denied first', deniedFirst: true, line: 3 },
@@ -151,7 +102,7 @@ describe.each(hosts)('$host build with RSC', ({ bundler }) => {
     async ({ deniedFirst, line }) => {
       const allowed = `import { ClientBox } from './ClientBox.client'`
       const denied = `import { ClientBox as Another } from './ClientBox.client.tsx'`
-      const files = app(false)
+      const files = clientBoxApp(false)
       files['src/utils/ucServer.tsx'] = files[
         'src/utils/ucServer.tsx'
       ]!.replace(
@@ -176,7 +127,7 @@ describe.each(hosts)('$host build with RSC', ({ bundler }) => {
   test('an exempt server component alone imports it: the page renders, nothing is reported', async () => {
     const reported: Array<unknown> = []
     expect(
-      await labels(bundler, app(false), {
+      await labels(bundler, clientBoxApp(false), {
         exclude: ['**/ucServer.tsx'],
         onViolation: (info: unknown) => {
           reported.push(info)
@@ -187,14 +138,12 @@ describe.each(hosts)('$host build with RSC', ({ bundler }) => {
   })
 })
 
-/** A `'use client'` button. */
 const comp = `'use client'
 export function Comp() {
   return <button data-testid="comp">comp</button>
 }
 `
 
-/** A route `/${name}` whose server fn renders `ServerChart` (`src/n/ServerChart.tsx`), which renders `Comp` of `src/n/Comp.client.tsx`. */
 const nestedRoute = (name: string): Record<string, string> => ({
   [`src/${name}/page.tsx`]: `import { createServerFn } from '@tanstack/react-start'
 import { renderServerComponent } from '@tanstack/react-start/rsc'

@@ -1,13 +1,7 @@
 /**
- * A production build of a React Start app with RSC enabled on Vite
- * (`rsc-app.ts`) whose client calls server fns the provider's resolver does
- * not list (SPEC J4.2; the known bugs below): the provider builds before
- * the client, so these calls would answer "Server function info not
- * found". The build fails, naming each such function and its file, with the
- * way out for a file of the app and for one of an installed package. Those
- * ways out run in rsc-start-build-client-reach.test.ts ("the build error's
- * way out …"), whose build also shows that a server fn only development
- * code imports is named by no error.
+ * A Vite production build with RSC whose client calls server fns the
+ * provider's resolver does not list fails, naming each and the way out
+ * (SPEC J4.2).
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -19,7 +13,6 @@ import { failedRscBuild } from './rsc-app'
 
 const files = {
   ...clientOnlyReachFiles,
-  // A `'use client'` component that imports a server fn's module lazily.
   'src/guarded/lazy.ts': `import { createServerFn } from '@tanstack/react-start'
 export const lazyPing = createServerFn({ method: 'GET' }).handler(() => 'MARK_LAZY')
 `,
@@ -49,10 +42,7 @@ function Page() {
   return <main>{Route.useLoaderData().tree}</main>
 }
 `,
-  // A `'use client'` component calling an installed package's server fn,
-  // which a server fn's handler also uses (the way out for a file of the
-  // app, which does not apply to it). The package does not declare Start:
-  // the reach walk enters only packages that do.
+  // The package does not declare Start: the reach walk enters only packages that do.
   ...installedServerFnFiles,
   'node_modules/pkg-fns/package.json': JSON.stringify({
     name: 'pkg-fns',
@@ -90,7 +80,6 @@ function Page() {
 `,
 }
 
-/** The line of the build error naming `name` of `file`. */
 const named = (name: string, file: string) => `  - ${name} of ${file}`
 
 const wayOut = {
@@ -109,17 +98,7 @@ describe('Vite production build with RSC: server fns the client calls that the R
     }))
   })
 
-  // Known bug (KNOWN-BUGS, "Vite RSC build: a server fn only client-only
-  // code imports is not registered"; as `main`). SPEC J4.2: a server fn the
-  // client calls is callable by id. Bug: the SSR scan erases client-only
-  // code (`<ClientOnly>` children, `createClientOnlyFn` bodies, `<Hydrate>`
-  // fallbacks) and the imports only it reads, and the early compile of the
-  // provider's reach starts only from server fn modules, which none of these
-  // route or component files is, so the provider's manifest is written
-  // without these server fns. Impact: the build fails (the click would
-  // answer "Server function info not found"). Fix: every server fn the
-  // client references is callable by id, with no production dependency on
-  // modules only development code reaches.
+  // Known bug (KNOWN-BUGS, "Vite RSC build: a server fn only client-only code imports is not registered")
   test.for(clientOnlyPositions)(
     'a server fn only $position of a $where imports fails the build, naming it',
     ({ name }) => {
@@ -129,34 +108,20 @@ describe('Vite production build with RSC: server fns the client calls that the R
     },
   )
 
-  // Known bug (KNOWN-BUGS, "Vite RSC build: a server fn a `'use client'`
-  // component imports lazily is not registered"; as `main`, #7943). SPEC
-  // J4.2. Bug: the early compile follows no lazy import at or below a
-  // `'use client'` module (so a development-only one adds no production
-  // dependency), and nothing else compiles the lazily imported module in the
-  // provider before its manifest is written. Impact: the build fails. Fix:
-  // as above.
+  // Known bug (KNOWN-BUGS, "Vite RSC build: a server fn a `'use client'` component imports lazily is not registered"; #7943)
   test("a server fn a 'use client' component imports lazily fails the build, naming it", () => {
     expect(error.split('\n')).toContain(
       named('lazyPing', 'src/guarded/lazy.ts'),
     )
   })
 
-  // Known bug (KNOWN-BUGS, "Vite RSC build: a server fn a `'use client'`
-  // component imports from an installed package that does not declare
-  // Start … is not registered"; as `main`, #7943). SPEC J4.2. Bug: the early
-  // compile of the provider's reach skips the modules of a package that
-  // does not declare Start, also below a server fn's handler that uses the
-  // function. Impact: the build fails. Fix: as above.
+  // Known bug (KNOWN-BUGS, "Vite RSC build: a server fn a `'use client'` component imports from an installed package that does not declare Start … is not registered"; #7943)
   test("an installed package's server fn a 'use client' component and a server fn's handler import fails the build, naming it", () => {
     expect(error.split('\n')).toContain(
       named('pkgPing', 'node_modules/pkg-fns/index.js'),
     )
   })
 
-  // The error names no other server fn, states what is proven (the
-  // resolver's list against the client's calls) and gives the way out for
-  // each kind of file it names.
   test('the build error names only those server fns, with the way out for a file of the app and one of an installed package', () => {
     const lines = error.split('\n')
     expect({

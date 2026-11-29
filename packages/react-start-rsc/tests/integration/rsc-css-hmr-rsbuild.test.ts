@@ -3,8 +3,7 @@ import { errorsOf, waitForStyle } from './rsc-app'
 import { blankPage, startRscRsbuildDevServer } from './rsc-serial'
 import { CARD_BACKGROUND, appFiles, rows, show } from './rsc-css-rsbuild-app'
 
-// SPEC J7.5 on Rsbuild: editing a server component's CSS updates the open
-// page's effective styles without a full reload.
+// SPEC J7.5
 test("Rsbuild: editing a server component's CSS updates the page without a full reload", async () => {
   const page = await blankPage()
   const styles = (background: string) =>

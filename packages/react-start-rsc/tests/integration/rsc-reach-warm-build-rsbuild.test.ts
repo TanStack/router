@@ -1,10 +1,6 @@
 /**
- * The server-fn reach gate (`rsc-reach-app.ts`) on Rsbuild production
- * builds with RSC and the persistent cache (`performance.buildCache`):
- * `rsbuild build` run twice on the same source (the second restores from
- * the first's cache), the second build served; every button clicked
- * answers 200 and shows its server fn's value (SPEC J4.2). The fresh build
- * of the same graphs is rsc-start-rsbuild-build.test.ts.
+ * The server-fn reach gate (`rsc-reach-app.ts`, SPEC J4.2) on a second
+ * Rsbuild build restored from the first's persistent cache.
  */
 import { expect } from 'vitest'
 import { clickOutcome } from './client-only-reach-app'
@@ -35,9 +31,6 @@ test.aroundAll(async (runSuite, { fileRoot }) => {
   }
 }, 120_000)
 
-// SPEC J4.2: a server fn only client-only code imports is callable by id
-// (the server compilation's last settlement run builds the resolver again
-// once the client compiled, from what it calls).
 test.for(reachPositions)(
   'a warm build: a server fn only $position of a $where imports answers',
   async ({ name }, { page }) => {
@@ -45,7 +38,7 @@ test.for(reachPositions)(
   },
 )
 
-// SPEC J4.2 (#7943).
+// #7943
 test(`a warm build: ${counterTest}`, async ({ page }) => {
   expect(await clickOutcome(page, server, 'counter')).toEqual(answer('counter'))
 })

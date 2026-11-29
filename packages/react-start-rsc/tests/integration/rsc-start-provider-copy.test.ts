@@ -1,17 +1,14 @@
 /**
- * The provider's copy of a plain module (Vite's `rsc` environment, Rsbuild's
- * RSC layer) takes the load-time code that fills the state its server fn
- * reads, as `main`'s provider runs the whole file, and the server fn answers
- * the page; the SSR environment's copy (a caller: its handlers are stubs)
- * still renders with the state its own exports read. One row per module of
- * `src/rows/`, each a button of the page.
+ * The provider's copy of a plain module takes the load-time code that fills
+ * the state its server fn reads, as main's provider runs the whole file; the
+ * SSR copy still renders with the state its own exports read.
  */
 import { aroundAll, describe, expect, test } from 'vitest'
 import { openRscBuild, waitForHydration } from './rsc-app'
 import { openRscPage } from './rsc-serial'
 import type { RscPreviewServer } from './rsc-app'
 
-/** Each row: a module of `src/rows/`, what its server fn answers the page, and what its `ssr()` renders. */
+/** Each row: a module, its server fn's answer, and what its `ssr()` renders. */
 const rows: Array<{
   name: string
   source: string
@@ -212,7 +209,6 @@ describe.each(['vite', 'rsbuild'] as const)('a %s build', (bundler) => {
       await opened.locator(`[data-testid=call-${i}]`).click()
       await opened
         .locator(`[data-testid=called-${i}]`, {
-          // (exactly: the answers' JSON, escaped as a pattern)
           hasText: new RegExp(
             `^called ${JSON.stringify(answers).replace(/[[\]{}()*+?.\\^$|]/g, '\\$&')}$`,
           ),

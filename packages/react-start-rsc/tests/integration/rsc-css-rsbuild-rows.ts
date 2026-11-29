@@ -1,7 +1,4 @@
-/**
- * The suite of rsc-css-rsbuild.test.ts and rsc-css-rsbuild-build.test.ts
- * (serial files): the rows of `rsc-css-rsbuild-app.ts` on a shared server.
- */
+/** The rows of `rsc-css-rsbuild-app.ts` on a shared Rsbuild dev or build server. */
 import { aroundAll, describe, expect, test } from 'vitest'
 import {
   computedStyle,
@@ -25,11 +22,6 @@ import {
 import { blankPage } from './rsc-serial'
 import type { RsbuildDevServer } from '@tanstack/compiler-test-utils/rsbuild-dev-server'
 
-/**
- * The rows of rsc-css-rsbuild.test.ts (`dev`: an Rsbuild dev server) and
- * rsc-css-rsbuild-build.test.ts (`build`: a production build served by
- * `rsbuild preview`), one file per mode so the two run in parallel.
- */
 export function describeRscCssRows(mode: 'dev' | 'build') {
   describe(`RSC CSS through the real transport (Rsbuild ${mode})`, () => {
     let server: Pick<RsbuildDevServer, 'url' | 'errors' | 'close'>
@@ -122,14 +114,7 @@ export function describeRscCssRows(mode: 'dev' | 'build') {
       },
     )
 
-    // Bug on main: on Rsbuild, the RSC CSS transform only rewrote server function
-    // provider modules (`serverFnProviderOnly: true`, react-start
-    // src/plugin/rsbuild.ts; react-start-rsc src/plugin/rscCssTransform.ts), so
-    // a render call in a helper module that a server function calls gets no CSS.
-    // Impact: the server component renders unstyled; Vite styles it
-    // (rsc-css.test.ts, "two render helpers in one module each carry their
-    // component CSS").
-    // Source: SPEC J7.1, J7.2 (CSS is delivered wherever the render executes).
+    // On main, Rsbuild's CSS transform skipped helper modules (SPEC J7.1, J7.2).
     test('a render call in a helper module styles the server component', async () => {
       const page = await blankPage()
       expect(server.errors).toEqual([])

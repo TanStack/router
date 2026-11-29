@@ -1,11 +1,7 @@
 /**
- * With RSC the provider environment builds first and gives the server fns
- * their ids (SPEC J4.4), on Vite and on Rsbuild:
- * - an id a custom `generateFunctionId` returns that is not one URL path
- *   segment fails the production build there too, with an error naming the
- *   defining file;
- * - a custom id the browser calls reaches its handler, also a deprecated
- *   one (`:`, `'`), which builds with a warning naming the file.
+ * With RSC the provider builds first and gives the server fns their ids
+ * (SPEC J4.4), on Vite and on Rsbuild: invalid custom ids fail the build,
+ * valid and deprecated ones reach their handler.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -35,7 +31,6 @@ const start = {
   },
 }
 
-/** Two server fns of their own files, each called by a button of the page. */
 const calledFiles = {
   'src/greet.ts': `import { createServerFn } from '@tanstack/react-start'
 export const greet = createServerFn().handler(async () => 'MARK_GREET')
@@ -77,11 +72,7 @@ const calledStart = {
   },
 }
 
-/**
- * A route that shows the label `display`, calls `used` (custom id
- * `used-id`) and sends `used`'s own request to the URL of `display`, the
- * custom id of `unused`, a server fn no client code calls.
- */
+/** A route showing the label `display`, which is also `unused`'s custom id. */
 const labelFiles = {
   'src/label-fns.ts': `import { createServerFn } from '@tanstack/react-start'
 export const used = createServerFn().handler(async () => 'MARK_USED')
@@ -137,9 +128,7 @@ describe.each(['vite', 'rsbuild'] as const)('%s', (bundler) => {
     expectDiagnostic(failure, { severity: 'error', file: 'src/fns.ts' })
   })
 
-  // SPEC J4.2 with a custom generator: the server fn whose stub the
-  // client's emitted code holds answers the browser; `unused`, whose custom
-  // id is also a label the page shows, is refused
+  // SPEC J4.2
   test('a custom id that is also a label of the page admits nothing: the unused server fn is refused', async () => {
     const server = await serveRscBuild({
       bundler,
@@ -161,8 +150,6 @@ describe.each(['vite', 'rsbuild'] as const)('%s', (bundler) => {
     await page
       .locator('[data-testid=outcome]', { hasText: /display refused/ })
       .waitFor()
-    // (no report names the module: the server build provides what the
-    // client calls)
     expectNoDiagnostic(server.messages, {
       file: 'src/label-fns.ts',
       root: server.root,
@@ -185,7 +172,7 @@ describe.each(['vite', 'rsbuild'] as const)('%s', (bundler) => {
     await page
       .locator('[data-testid=called]', { hasText: /MARK_QUOTED/ })
       .waitFor()
-    // (the build succeeded: a report naming the file is a warning)
+    // the build succeeded: the report is a warning
     expect(
       findDiagnostics(server.messages, {
         file: 'src/quoted.ts',

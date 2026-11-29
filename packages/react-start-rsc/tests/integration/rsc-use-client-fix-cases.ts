@@ -1,32 +1,14 @@
 /**
  * The fixes an import-protection report suggests for a `'use client'`
- * component named `*.client.*` that a server component renders, for
- * rsc-use-client-fix-page*.test.ts. SSR renders a client component for the
- * page's HTML, so the server environment denies the browser-only file. The
- * report's fixes, read from the printed report (the paths and package it
- * gives, not its wording) and applied as written, build with import
- * protection's `error` behavior and work in a browser:
- * - renamed as the report gives it (without `.client`), SSR renders the
- *   component and its click works after hydration;
- * - rendered inside `<ClientOnly>` in another `'use client'` component,
- *   SSR renders the fallback and the browser the component, whose click
- *   works.
- * The report suggested `<ClientOnly>` at the server component's render
- * (which still fails the build) and, for a server component nested under
- * the chunk's entry (Vite), an import another plugin's transform added;
- * its Vite trace listed only framework and virtual modules, with NUL
- * bytes.
- *
- * Route `/c`: server fn `getC` renders `<Comp />` of `src/c/Comp.client.tsx`
- * itself. Route `/n`: server fn `getN` renders server component
- * `ServerChart`, which renders `<Comp />` of `src/n/Comp.client.tsx`.
+ * `*.client.*` component a server component renders, applied as the printed
+ * report gives them, build with `behavior: 'error'` and work in a browser:
+ * the rename, and `<ClientOnly>` in another `'use client'` component.
  */
 import { expect } from 'vitest'
 import { waitForHydration } from './rsc-app'
 import { recorder } from './rsc-use-client-app'
 import type { Page } from '@tanstack/compiler-test-utils/test'
 
-/** A `'use client'` button showing `MARK_OK` once clicked. */
 const comp = `'use client'
 import { useState } from 'react'
 export function Comp() {
@@ -58,7 +40,6 @@ function Page() {
 }
 `
 
-/** The app as written: both `Comp` files are `.client.tsx`. */
 const deniedApp: Record<string, string> = {
   'src/c/Comp.client.tsx': comp,
   'src/c/page.tsx': serverFn(
@@ -81,13 +62,11 @@ export function ServerChart() {
   'src/routes/n.tsx': route('n', 'getN'),
 }
 
-/** The importer of each denied file: the server component rendering it. */
 const renderedBy: Record<string, string> = {
   'src/c/Comp.client.tsx': 'src/c/page.tsx',
   'src/n/Comp.client.tsx': 'src/n/ServerChart.tsx',
 }
 
-/** The report's text: a failed Vite build's error, or each of a failed Rsbuild build's errors. */
 function reportOf(error: unknown): string {
   return error instanceof AggregateError
     ? error.errors
@@ -96,7 +75,6 @@ function reportOf(error: unknown): string {
     : String(error instanceof Error ? error.message : error)
 }
 
-/** The fixes the report prints: each rename (from → to), and the package of `<ClientOnly>` per denied file. */
 function printedFixes(report: string) {
   const renames = [
     ...report.matchAll(
@@ -111,7 +89,6 @@ function printedFixes(report: string) {
   return { renames, clientOnly }
 }
 
-/** `deniedApp` with each file renamed as the report gives it, and the imports of it. */
 function renamedApp(
   renames: ReadonlyArray<readonly [string, string]>,
 ): Record<string, string> {
@@ -134,7 +111,6 @@ function renamedApp(
   return files
 }
 
-/** `deniedApp` with each component rendered inside `<ClientOnly>` (of `pkg`) in a `'use client'` component its server component renders. */
 function clientOnlyApp(pkg: string): Record<string, string> {
   const files = { ...deniedApp }
   for (const [denied, importer] of Object.entries(renderedBy)) {
@@ -154,7 +130,6 @@ export function CompClientOnly() {
   return files
 }
 
-/** Each route's server-rendered HTML holds `ssr`, and after hydration its `Comp` responds to a click. */
 async function expectRoutesWork(
   url: string,
   open: (pathname: string) => Promise<Page>,
@@ -178,14 +153,8 @@ async function expectRoutesWork(
   }
 }
 
-/** The denied files, as the report names them. */
 const deniedFiles = Object.keys(renderedBy).sort()
 
-/**
- * The report's fixes, applied as written, build and work in the browser:
- * `build` is a production build of an app (rejecting when it fails), `open`
- * opens a path of it in a page.
- */
 export async function expectPrintedFixesWork<TServer extends { url: string }>(
   build: (options: {
     start: Record<string, unknown>

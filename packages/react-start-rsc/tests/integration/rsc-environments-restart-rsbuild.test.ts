@@ -1,11 +1,7 @@
 /**
- * Rsbuild dev with RSC on the persistent cache (`performance.buildCache`),
- * edits made while the server was stopped, of files both compile
- * environments of the server compiler (`ssr`, `rsc`) hold
- * (`rsc-environments-app.ts`): the restarted server restores each module
- * with the plan and the import-protection record of its own environment,
- * builds again the ones the edit made stale, and judges again what another
- * session reported, in each environment.
+ * Rsbuild dev with RSC on the persistent cache, edits made while stopped of
+ * files both `ssr` and `rsc` hold: the restarted server restores each
+ * module per environment and judges again what the edit made stale.
  */
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -19,7 +15,6 @@ import {
 } from './rsc-environments-app'
 import { startRscRsbuildDevServer } from './rsc-serial'
 
-/** `#where`'s files, with `marker` in their texts. */
 const whereFiles = (marker: string) => ({
   'src/where/server.ts': `export const where = () => 'MARK_WHERE_SERVER_${marker}'\n`,
   'src/where/plain.ts': `export const where = () => 'MARK_WHERE_PLAIN_${marker}'\n`,
@@ -37,7 +32,7 @@ test('Rsbuild dev with RSC, restarted on the persistent cache after offline edit
     'rsc server file label.ts -> ./secret.client',
     'ssr server file label.ts -> ./secret.client',
   ]
-  /** The page shows `marker`'s labels (`route`: exactly), and what was reported since `since`. */
+  /** The page shows `marker`'s labels, and what was reported since `since`. */
   const expectAt = async (
     checkpoint: string,
     marker: string,
@@ -63,7 +58,6 @@ test('Rsbuild dev with RSC, restarted on the persistent cache after offline edit
     }
     expect.soft(summary(violations.slice(since)), checkpoint).toEqual(reported)
   }
-  /** Stops the server, writes `files`, and starts it again on its cache. */
   const restartAfter = async (files: Record<string, string>) => {
     const since = violations.length
     await server.stop()
@@ -109,4 +103,4 @@ test('Rsbuild dev with RSC, restarted on the persistent cache after offline edit
     both,
     since,
   )
-}, 240_000) // a start and three restarts of an Rsbuild RSC dev server
+}, 240_000)

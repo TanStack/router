@@ -1,12 +1,8 @@
 /**
- * A package's `'use client'` widget that only a server component renders,
- * using a server-only-marked module of its package, on Rsbuild with RSC
- * (rsc-use-client-app.ts, `packageWidgetApp`). Rspack's RSC client
- * references are the widget's only importer: the widget is in the app
- * through them, as an entry's module is, so its import of the marked
- * module is judged like any import the app reaches: `allowImport` and an
- * exemption give the real module, a mock is reported at the widget (also
- * next to another importer of the same mock), in builds and in dev.
+ * A package's `'use client'` widget only a server component renders, using
+ * a server-only-marked module of its package, on Rsbuild with RSC: the
+ * widget's import is judged like any import the app reaches, in builds and
+ * in dev, though Rspack's RSC client references are its only importer.
  */
 import { describe, expect, test } from 'vitest'
 import { diagnosticPosition } from '@tanstack/compiler-test-utils/diagnostics'
@@ -22,7 +18,6 @@ import {
 } from './rsc-serial'
 import type { Violation } from './rsc-use-client-app'
 
-/** Start's import protection with `options` and a recorder of `onViolation`. */
 function protection(options: Record<string, unknown>) {
   const violations: Array<Violation> = []
   return {
@@ -86,9 +81,6 @@ describe('Rsbuild build with RSC', () => {
   })
 })
 
-// An exempt app module needs the marked file as it is, and the widget, a
-// checked importer the compiler does not compile, reaches it too: the
-// build fails, naming the widget at its import of the file.
 describe('Rsbuild build with RSC, importers that disagree', () => {
   test('the conflict names the widget at its import of the marked file', async () => {
     const { start } = protection({
@@ -147,8 +139,7 @@ describe('Rsbuild dev with RSC', () => {
     await page
       .locator('[data-testid=root]', { hasText: /SERVER_ROOT/ })
       .waitFor()
-    // (a dev server names the denied file of an importer it does not
-    // compile: it serves the file before it knows who imports it)
+    // dev names the denied file before it knows who imports it
     expect(summary(violations)).toEqual([
       'client marker secret.js -> node_modules/audit-lib/secret.js',
     ])

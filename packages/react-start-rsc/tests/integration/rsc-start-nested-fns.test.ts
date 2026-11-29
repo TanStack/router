@@ -1,10 +1,7 @@
 /**
- * A server fn hoisted from where its module creates it once (an object's
- * entry, SPEC J4.6) with a separate provider (Vite's `rsc`
- * environment, Rsbuild's RSC layer): hoisted into the provider, so the
- * object holds a server fn in every environment and the handler runs in the
- * provider; one created inside a function that captures a binding of it is
- * a compile error at the capture in every environment.
+ * With a separate provider, a server fn hoisted from an object's entry
+ * (SPEC J4.6) is a server fn in every environment; one capturing a binding
+ * of its enclosing function is a compile error at the capture.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -18,7 +15,6 @@ import {
   startRscRsbuildDevServer,
 } from './rsc-serial'
 
-/** `fns.make` is a server fn whose chain reads module bindings only. */
 const hoistable = `import { createServerFn } from '@tanstack/react-start'
 import { secret } from './secret'
 const METHOD = 'POST'
@@ -27,7 +23,6 @@ export const fns = {
 }
 `
 
-/** Chains capturing a binding of the enclosing function, and where. */
 const capturing = [
   {
     name: 'a parameter in the handler',
@@ -94,8 +89,6 @@ function positionOf(code: string, at: string) {
 describe('Vite dev with a separate RSC provider', () => {
   test('a hoisted server fn runs in every environment', async () => {
     const server = await startRscDevServer({ browser: true, files })
-    // the `rsc` environment evaluates the module (the factory, the options
-    // and the stub it reads stay with the chain)
     const inProvider = await server.import('/src/fns.ts', 'rsc')
     expect(typeof inProvider.fns.make).toBe('function')
     const inSsr = await server.import('/src/fns.ts', 'ssr')

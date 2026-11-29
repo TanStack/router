@@ -1,19 +1,8 @@
 /**
- * An Rsbuild production build with RSC: the server compiler builds two
- * compile environments, `ssr` (its SSR layer) and `rsc` (its RSC layer),
- * and a file both import is a module of each (`rsc-environments-app.ts`).
- * - `allowImport` is asked once per import and environment, `env` naming
- *   the environment (`rsc`, `ssr`), as on Vite;
- * - a denied import of the `rsc` environment is its edge module, a virtual
- *   file of the server compiler, which is written and resolves: the build
- *   serves the mock and reports each environment's import;
- * - the `rsc` environment's rules are the server rules, as when reports
- *   named it `ssr` (the name changed, the rules did not);
- * - a worker (a child compiler of the client) that imports a server fn the
- *   page calls compiles as the client: it gets the client stub, with the
- *   page's function id, and no handler code;
- * - a child compiler of the server maps its modules through their layer, as
- *   its parent does: a child entry in the RSC layer is of `rsc`.
+ * Rsbuild production builds with RSC: `ssr` and `rsc` environments of the
+ * server compiler. `allowImport`, denied-import mocks and server rules per
+ * environment, and child compilers (workers, RSC-layer entries) mapped to
+ * their environment.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -72,13 +61,7 @@ describe('Rsbuild build with RSC: a file in both compile environments', () => {
   })
 })
 
-/**
- * A server fn whose handler (the `rsc` environment's provider) reads a file
- * and a specifier each rule list names: the server's file pattern
- * (`*.client.*`), marker (`client-only`) and a user's server specifier
- * deny; the client's (`*.server.*`, `server-only`, a user's client
- * specifier) do not.
- */
+/** A server fn reading a file and a specifier each rule list names. */
 const rulesFiles = {
   'package.json': JSON.stringify({
     name: 'app',
@@ -142,7 +125,6 @@ describe('Rsbuild build with RSC: the rsc environment', () => {
   })
 })
 
-/** What the plugins use of Rspack's compiler (structural: the package has no `@rsbuild/core` types). */
 interface CompilerLike {
   context: string
   rspack: {
@@ -167,12 +149,7 @@ interface CompilerLike {
   }
 }
 
-/**
- * The app's own Rspack plugin: builds `src/<name>.ts` in a child compiler
- * of the compiler's compilation, emitted as `<name>.js` (what a worker or
- * service-worker plugin does): with `worker`, as a web worker; with
- * `layer`, its entry in that Rspack layer.
- */
+/** A child compiler building `src/<name>.ts` (a worker with `worker`). */
 const childCompilerPlugin = (
   name: string,
   { worker = false, layer }: { worker?: boolean; layer?: string },
@@ -200,7 +177,6 @@ const childCompilerPlugin = (
   },
 })
 
-/** Rsbuild's `tools.rspack` adding `plugin` to the compiler of `environment`. */
 const withPlugin = (environment: string, plugin: object) => ({
   rspack: (
     config: { plugins?: Array<unknown> },
@@ -266,8 +242,6 @@ export const Route = createFileRoute('/')({
 })
 
 describe('Rsbuild build with RSC: a child compiler of the server', () => {
-  // A15: a child's request maps through its issuer's layer, as its
-  // parent's modules do: a child entry in the RSC layer is of `rsc`
   test("a denied import of a child compiler's module in the RSC layer is reported in rsc and fails the build", async () => {
     const { violations, start } = recorder('error')
     const error = await startRscRsbuildPreviewServer({

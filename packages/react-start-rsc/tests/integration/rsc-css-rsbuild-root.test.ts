@@ -3,9 +3,7 @@ import { appFiles, rows, show } from './rsc-css-rsbuild-app'
 import { errorsOf } from './rsc-app'
 import { blankPage, startRscRsbuildDevServer } from './rsc-serial'
 
-// SPEC J4.16: discovery and wiring use the configured root, not the process
-// working directory.
-// On main, the dev server (and build) fails with "Module not found".
+// SPEC J4.16. On main, dev and build fail with "Module not found".
 test('Rsbuild: the app compiles when the process does not run in the app directory', async () => {
   const page = await blankPage()
   const server = await startRscRsbuildDevServer({

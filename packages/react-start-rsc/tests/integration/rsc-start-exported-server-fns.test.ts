@@ -1,12 +1,8 @@
 /**
- * A route file of an app with a separate provider (Vite's `rsc` environment,
- * Rsbuild's RSC layer) exporting two server fns only the split component
- * reads. Where the server fns are call stubs (the browser, the SSR
- * environment), each export's module imports the stub's runtime itself, as it
- * would an import the source wrote: an extracted module evaluates before the
- * route module's body, so it reads nothing of the route module then.
- * Learned from the server-functions e2e app (its `method-not-allowed/$method`
- * route), whose builds failed the compiler's self-checks.
+ * A route file of an app with a separate provider exporting two server fns
+ * only the split component reads: where they are call stubs, each extracted
+ * module imports the stub's runtime itself, since it evaluates before the
+ * route module's body.
  */
 import { aroundAll, describe, test } from 'vitest'
 import { openRscBuild, waitForHydration } from './rsc-app'

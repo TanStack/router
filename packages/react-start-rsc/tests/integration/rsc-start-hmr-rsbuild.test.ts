@@ -6,12 +6,7 @@ import { callFromPage } from './rsc-start-page'
 import { route } from './rsc-start-hmr-page'
 
 describe('Rsbuild dev: edits with a separate RSC provider (SPEC J3.6)', () => {
-  // The Vite test above on Start's Rsbuild RSC layer, with React Refresh
-  // from `@rsbuild/plugin-react`, in the same order in one session: editing
-  // the handler makes the next call run the new code and the client output
-  // never has it; editing the component then hot-updates the page, keeping
-  // its state; no full reload either way, and the server fn still answers.
-  // Source: #7618 (SPEC J3.6).
+  // #7618 (SPEC J3.6)
   test('a handler edit reaches the next call and a component edit hot-updates, keeping the state, without a full reload', async () => {
     const page = await blankPage()
     const server = await startRscRsbuildDevServer({
@@ -33,21 +28,19 @@ describe('Rsbuild dev: edits with a separate RSC provider (SPEC J3.6)', () => {
     await browser.locator('body', { hasText: /count 2/ }).waitFor()
     await callFromPage(browser, /called Page v1 MARK_HANDLER_V1/)
 
-    // The handler
     await server.edit({
       'src/routes/index.tsx': route('MARK_HANDLER_V2', 'Page v1'),
     })
     expect(server.errors).toEqual([])
     await callFromPage(browser, /called Page v1 MARK_HANDLER_V2/)
     expect(loads).toBe(1)
-    // The client's output of the route never has the handler (J4.12)
+    // SPEC J4.12
     const client = [
       ...Object.values(await server.outputs('client')),
       ...Object.values(await server.hotUpdates('client')),
     ].join('\n')
     expect(client).not.toContain('MARK_HANDLER_V2')
 
-    // The component
     await server.edit({
       'src/routes/index.tsx': route('MARK_HANDLER_V2', 'Page v2'),
     })
@@ -64,13 +57,7 @@ describe('Rsbuild dev: edits with a separate RSC provider (SPEC J3.6)', () => {
     expect(errorsOf(page)).toEqual([])
   })
 
-  // A module the route imports changes what the route reads of it: `base`
-  // becomes a server fn builder, so the route's `getLabel` becomes a server
-  // fn. The route is built again for the client (a stale dependent: no file
-  // event of its own), in the compilation that the RSC coordinator starts
-  // for the edit: the edit ends, the page takes the update without a full
-  // reload, the client output no longer has the handler, and the call
-  // reaches the server.
+  // `base` becomes a server fn builder: the route is a stale dependent with no file event
   test('an edit that makes the import of a client module a server fn builder hot-updates the page once built', async () => {
     const page = await blankPage()
     const plainBase = `export const base = { handler: (fn: () => string) => fn }
@@ -112,8 +99,7 @@ export const baseText = 'base: builder'
       ...Object.values(await server.hotUpdates('client')),
     ].join('\n')
     expect(client).not.toContain('MARK_HANDLER_V1')
-    // React Refresh re-renders 30 ms after the update applies, in one commit
-    // with the call button's new handler: click once the page shows the edit
+    // React Refresh re-renders 30 ms after the update: click once the edit shows
     await browser
       .locator('[data-testid=base]', { hasText: /base: builder/ })
       .waitFor()
@@ -122,12 +108,6 @@ export const baseText = 'base: builder'
     expect(errorsOf(page)).toEqual([])
   })
 
-  // A route file created while the dev server is idle: the generator
-  // publishes the new route list from its own watcher, before Rspack reports
-  // the file, and the new route is built again in each environment. The
-  // client's compilations are started by Rspack's RSC coordinator from the
-  // server's: the dev server keeps compiling, the tab is reloaded for the
-  // new route set, and each later edit of the page reaches it.
   test('edits after a route file is created reach the page', async () => {
     const page = await blankPage()
     const server = await startRscRsbuildDevServer({
@@ -149,10 +129,7 @@ export const Route = createFileRoute('/about')({ component: () => <p>about</p> }
 `,
     })
     expect(server.errors).toEqual([])
-    // The client's route set changed: Start reloads the tab (SPEC J3.10).
-    // The next edits are saved once it hydrated again: one saved while the
-    // reloading document renders on the server can meet a client that has
-    // it already (a hydration mismatch React recovers from)
+    // SPEC J3.10. Edit after hydrating again: an SSR mid-reload can mismatch
     await expect.poll(() => loads, { timeout: 15_000 }).toBe(2)
     await waitForHydration(browser)
     for (const text of ['Page v2', 'Page v3']) {

@@ -1,21 +1,8 @@
 /**
  * Import protection judges the file the bundle contains in Rsbuild's RSC
- * layer (SPEC J6.1, J6.3; J4.3: the provider resolves with the
- * `react-server` condition). Start's Rsbuild plugin gives the modules of
- * the layer `react-server` through rule `resolve` options; the file and
- * marker rules apply to the file Rspack resolved there, not to the file
- * another environment's conditions name.
- *
- * The app's `package.json` maps two specifiers by condition (`imports`):
- * - `#where`: `react-server` names an ordinary server file, `default` a
- *   `.client` file and a file marked client-only: nothing to report, the
- *   provider runs the server file;
- * - `#leak`: `react-server` names a `.client` file, `default` an ordinary
- *   one; `#leakMarked` the same with a file marked client-only: both are
- *   violations in the server environment.
- * A server function's handler imports them (its provider compiles in the
- * RSC layer), a route's loader calls it. Vite's provider environment
- * (`rsc`) is the dev twin.
+ * layer, which resolves with `react-server` (SPEC J6.1, J6.3, J4.3), not
+ * the file another environment's conditions name. `#where` maps
+ * `react-server` to a server file, `#leak`/`#leakMarked` to client files.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -24,7 +11,6 @@ import {
   startRscRsbuildPreviewServer,
 } from './rsc-serial'
 
-/** What the app's import protection reported (`onViolation`). */
 interface Violation {
   env: string
   type: string
@@ -71,7 +57,6 @@ const leakImports = {
   },
 }
 
-/** A server fn whose handler reads `specifiers`, and a route calling it. */
 const appFiles = (specifiers: Array<string>) => ({
   'src/fns.ts': `import { createServerFn } from '@tanstack/react-start'
 ${specifiers.map((specifier, index) => `import { ${specifier.startsWith('#where') ? 'where' : 'leak'} as read${index} } from '${specifier}'`).join('\n')}
@@ -103,7 +88,6 @@ const recorder = () => {
   }
 }
 
-/** The violations by environment, kind, specifier and resolved file. */
 const summary = (violations: Array<Violation>) =>
   [
     ...new Set(
@@ -114,7 +98,6 @@ const summary = (violations: Array<Violation>) =>
     ),
   ].sort()
 
-/** The violations of the leaking specifiers, in the provider's environment. */
 const leakViolations = (env: string) => [
   `${env} file #leak leak/leak.client.ts`,
   `${env} marker #leakMarked leak/marked.ts`,
@@ -127,12 +110,7 @@ const devFiles = {
   ...appFiles(['#where', '#whereMarked', '#leak', '#leakMarked']),
 }
 
-/**
- * The provider's environment and the page of a dev server, per host. Vite's
- * provider is an environment of its own (`rsc`, `react-server` among its
- * conditions); Rsbuild's is the server compiler's RSC layer, which reports
- * name `rsc` too.
- */
+/** The provider's environment and the page of a dev server, per host. */
 const devHosts = {
   'Rsbuild dev': async (start: Record<string, unknown>) => {
     const server = await startRscRsbuildDevServer({
@@ -159,7 +137,6 @@ describe.each(Object.keys(devHosts) as Array<keyof typeof devHosts>)(
     test('the provider judges the files its react-server condition resolves', async () => {
       const { violations, start } = recorder()
       const { env, page } = await devHosts[host](start)
-      // (the denied files are served as their mocks)
       expect(page).toContain('MARK_SERVER MARK_SERVER')
       expect(page).not.toMatch(/MARK_LEAK_|MARK_PLAIN|MARK_CLIENT_/)
       expect(summary(violations)).toEqual(leakViolations(env))

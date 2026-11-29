@@ -1,13 +1,7 @@
 /**
- * A production build of a React Start app with RSC enabled whose route
- * renders a label of a module that also exports a server fn nothing calls,
- * whose handler imports a package with a `development` export only (SPEC
- * J4.2: the server bundle provides the functions server code declares and
- * the client's emitted code calls). The label renders in the browser only
- * (`<ClientOnly>`), so no server compile holds the module: only the client
- * compile stubs the function, and the bundler drops the stub. The build
- * succeeds and its output holds no copy of the handler, on Vite and on
- * Rsbuild.
+ * A production build with RSC whose label module also exports a server fn
+ * nothing calls, whose handler imports a `development`-only package (SPEC
+ * J4.2): the build succeeds and holds no copy of the handler.
  */
 import path from 'node:path'
 import { readFile, readdir } from 'node:fs/promises'
@@ -48,7 +42,6 @@ export const Route = createFileRoute('/label')({
 `,
 }
 
-/** The page shows the label, and no built file holds the unused handler. */
 async function expectLabelOnly(page: Page, server: RscPreviewServer) {
   await visit(page, server, '/label')
   await waitForHydration(page)
@@ -76,8 +69,6 @@ describe('a server fn nothing calls, beside a label the browser renders', () => 
     await expectLabelOnly(page, await startRscPreviewServer({ files }))
   })
 
-  // (the provider of a function a client compile stubbed has a package
-  // export the production conditions do not match)
   test('Rsbuild: the build serves the label and holds no copy of the handler', async () => {
     const page = await blankPage()
     const server = await startRscRsbuildPreviewServer({ files })

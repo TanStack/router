@@ -1,11 +1,7 @@
 /**
  * Import protection and `'use client'` components a server component
- * renders, in an Rsbuild production build with RSC (SPEC J6.1, J6.3;
- * rsc-use-client-app.ts). In the RSC layer (the `rsc` environment) the
- * component is a client reference: none of its code runs there. The
- * server component's import of it brings it to the SSR layer, which
- * renders it: a denied one is reported at that import, in `rsc` (the
- * environment of the file that has it).
+ * renders, in an Rsbuild production build with RSC (SPEC J6.1, J6.3): a
+ * denied one is reported at the server component's import, in `rsc`.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -42,11 +38,7 @@ describe('Rsbuild build with RSC', () => {
     expect(summary(violations)).toEqual(['rsc marker page.tsx -> ./Comp'])
   })
 
-  // A package's `'use client'` widget that only a server component renders
-  // reaches the client through the RSC client reference alone (a module of
-  // Rspack's own, with no resource, that no module imports). The client
-  // keeps the widget's use of a server-only-marked module: the build must
-  // fail at the widget's import, as on Vite.
+  // The widget reaches the client through the RSC client reference alone
   test("a package 'use client' widget a server component renders, using a server-only module, fails the build at the widget (error)", async () => {
     const { violations, start } = recorder('error')
     const built = await startRscRsbuildPreviewServer({

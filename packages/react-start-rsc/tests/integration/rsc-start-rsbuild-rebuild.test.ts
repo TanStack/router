@@ -1,11 +1,7 @@
 /**
- * A second `build()` of one Rsbuild instance (the same plugins) of a React
- * Start app with RSC enabled, after an edit of a client module: the build
- * served is a build of its own (`rsbuild preview`). The documents its
- * server renders load the client files the second build emitted, and the
- * page shows the edit. Also the assumption test of the RSC manifest's
- * rebuild at `finishMake` stage 10, after Rspack's RSC ServerPlugin's
- * handoff (fails when the rebuild runs before it).
+ * A second `build()` of one Rsbuild instance after a client module edit: the
+ * served documents load the second build's client files and show the edit
+ * (the RSC manifest rebuilds after Rspack's RSC ServerPlugin handoff).
  */
 import { expect, test } from 'vitest'
 import { waitForHydration } from './rsc-app'

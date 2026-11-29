@@ -1,12 +1,7 @@
 /**
- * Start with RSC on Rsbuild (`rsc-app.ts`: Start's Rsbuild plugin, its RSC
- * layer and `react-server-dom-rspack`): which entry of a dependency each
- * environment runs (SPEC J4.3, J4.16), and an edit of a route module that
- * declares the server function its loader and page call (SPEC J3.6). The
- * Vite counterparts are rsc-start-dev.test.ts and rsc-start-hmr.test.ts.
- *
- * A component edit keeping state (the other half of J3.6, with React
- * Refresh from `@rsbuild/plugin-react`) is in rsc-start-hmr.test.ts.
+ * Start with RSC on Rsbuild: which entry of a dependency each environment
+ * runs (SPEC J4.3, J4.16), and a handler edit of a route module's server
+ * function (SPEC J3.6).
  */
 import { aroundAll, describe, expect, test } from 'vitest'
 import {
@@ -19,10 +14,7 @@ import { blankPage, openRscPage } from './rsc-serial'
 import { callFromPage, envMarkerFiles } from './rsc-start-page'
 import type { RsbuildDevServer } from '@tanstack/compiler-test-utils/rsbuild-dev-server'
 
-/**
- * `/edit`: a server fn whose handler returns `MARK_HANDLER_*`, the loader
- * and the page calling it, and the page's label `MARK_LABEL_*`.
- */
+/** `/edit`: a server fn returning `MARK_HANDLER_*`, called by loader and page. */
 const editRoute = (
   version: string,
 ) => `import { createFileRoute } from '@tanstack/react-router'
@@ -64,10 +56,7 @@ describe('Rsbuild dev with RSC', () => {
     }
   })
 
-  // J4.3, J4.16: the provider runs the handler with `react-server` and
-  // initialises the package once, whether SSR or the browser calls it; SSR's
-  // own code gets `default`, the browser `browser`, and the client output
-  // has no other environment's entry.
+  // SPEC J4.3, J4.16
   test('each environment runs its own entry of a dependency; the provider runs the handler', async () => {
     expect(server.errors).toEqual([])
     const page = await openRscPage(server, '/env')
@@ -90,10 +79,7 @@ describe('Rsbuild dev with RSC', () => {
     expect(errorsOf(page)).toEqual([])
   })
 
-  // J3.6 (#7618) on Rsbuild's RSC layer: after an edit of
-  // the handler of a route module's server fn, the page applies the hot
-  // update (its loader runs the new handler) and the next call runs it,
-  // without a full reload; the client's hot update never has the handler.
+  // SPEC J3.6 (#7618)
   test('a handler edit reaches the loader and the next call, without a full reload', async () => {
     const page = await blankPage()
     let loads = 0

@@ -1,9 +1,4 @@
-/**
- * The `test` of this package's concurrent files (`../concurrent-tests.json`):
- * the shared fixtures (`@tanstack/compiler-test-utils/test`), and
- * `openRscPage`, which opens a path of a server in the test's `page`. Serial
- * files use Vitest's `test` and the openers of `rsc-app.ts`.
- */
+/** The `test` of this package's concurrent files, with `openRscPage`. */
 import { test as base } from '@tanstack/compiler-test-utils/test'
 import { visit } from './rsc-app'
 

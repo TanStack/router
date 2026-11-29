@@ -1,14 +1,8 @@
 /**
- * An Rsbuild dev server (RSC on) whose server compiler puts a denied file,
- * `private.client.ts`, in a layer of the user's (`reports`), imported
- * statically by an exempt file the route renders on the server: the exempt
- * import is real in the module the bundler resolved it to, in the layer's
- * compile environment (SPEC J6.7), after an edit of the denied file too,
- * and nothing reports the file; once only a checked file reaches it, it is
- * mocked and reported: through a pattern import (the file is its own
- * violation), then through a static import. A module's own verdict is
- * reported once it is final, and a report that never happened leaves the
- * file's `log: 'once'` key for the pattern import's.
+ * An Rsbuild dev server (RSC on) whose server compiler puts a denied file in
+ * a user layer, imported by an exempt file: the import is real in the
+ * layer's environment (SPEC J6.7) and unreported; once only a checked file
+ * reaches it, it is mocked and reported.
  */
 import { findDiagnostics } from '@tanstack/compiler-test-utils/diagnostics'
 import { describe, expect, test } from 'vitest'
@@ -35,7 +29,7 @@ export function read() {
 }
 `
 
-/** A module reading the file through a context (`import.meta.webpackContext`: no import the compiler reads). */
+/** A module reading the file through `import.meta.webpackContext`. */
 const patternImporter = `const files = import.meta.webpackContext('./', {
   recursive: false,
   regExp: /^\\.\\/private\\.client\\.ts$/,
@@ -45,7 +39,6 @@ export function read() {
 }
 `
 
-/** The route's label in the page the server renders. */
 async function label(url: string): Promise<string | undefined> {
   const html = await (await fetch(new URL('/', url))).text()
   return /data-testid="label">([^<]*)</.exec(html)?.[1]
@@ -83,7 +76,6 @@ describe('Rsbuild dev with RSC, a denied file in a layer of the user', () => {
         'src/private.client.ts': `export const denied = () => 'EXPECTED_ROUTE_LABEL'\n`,
       },
     })
-    /** The warnings the server printed of the file. */
     const printed = () =>
       findDiagnostics(server.diagnostics, {
         severity: 'warning',

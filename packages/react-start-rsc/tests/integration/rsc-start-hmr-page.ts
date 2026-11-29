@@ -1,12 +1,7 @@
 /**
- * `/`: a server fn whose handler returns `handler`, the loader and the page
- * calling it, the page's text `text` and a counter (component state). The
- * call button shows `text` and the answer, so a call from an edited
- * component is told apart from the answer the kept state shows. With
- * `baseFrom`, the function is built on the `base` export of that module
- * instead of `createServerFn()`, and the page shows the module's `baseText`
- * (`[data-testid=base]`): an edit of that module alone shows in the page
- * once React Refresh re-rendered it.
+ * `/`: a server fn returning `handler`, called by loader and page, the
+ * page's `text` and a counter. With `baseFrom`, the fn is built on that
+ * module's `base` export and the page shows its `baseText`.
  */
 export const route = (
   handler: string,

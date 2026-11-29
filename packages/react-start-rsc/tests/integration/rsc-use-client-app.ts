@@ -1,20 +1,12 @@
 /**
  * Apps whose server component renders a `'use client'` component that
- * client-only code is restricted to (SPEC J6.1, J6.3), for
- * rsc-use-client-*.test.ts. Where server components render (Vite's `rsc`
- * environment, Rsbuild's RSC layer), the bundler replaces the
- * `'use client'` module by client references: none of its code runs there,
- * so import protection judges it where it runs (SSR, the client), not
- * there.
- *
- * Route `/c` has a loader calling server fn `getC`, which renders
- * `<div>SERVER_ROOT <Comp /></div>` with `renderServerComponent`. `Comp`
- * is a button that shows `MARK_OK` once clicked.
+ * client-only code is restricted to (SPEC J6.1, J6.3): import protection
+ * judges it where it runs (SSR, the client), not in the RSC environment,
+ * where the bundler replaces it by client references.
  */
 import { waitForHydration } from './rsc-app'
 import type { Page } from '@tanstack/compiler-test-utils/test'
 
-/** What the app's import protection reported (`onViolation`). */
 export interface Violation {
   env: string
   type: string
@@ -22,7 +14,6 @@ export interface Violation {
   specifier: string
 }
 
-/** Start's options with an `onViolation` recorder, and what it recorded. */
 export function recorder(behavior: 'mock' | 'error') {
   const violations: Array<Violation> = []
   return {
@@ -38,7 +29,6 @@ export function recorder(behavior: 'mock' | 'error') {
   }
 }
 
-/** The violations as `env type importer -> specifier` (importer by file name). */
 export const summary = (violations: Array<Violation>) =>
   [
     ...new Set(
@@ -49,7 +39,6 @@ export const summary = (violations: Array<Violation>) =>
     ),
   ].sort()
 
-/** The app with `Comp`'s module: its file name, its imports, and what its button reads on click. */
 export function appWithComp(comp: {
   name?: string
   imports: string
@@ -85,16 +74,11 @@ function Page() {
   }
 }
 
-/** `Comp` imports Start's client-only marker. */
 export const markedApp = appWithComp({
   imports: `import '@tanstack/react-start/client-only'`,
 })
 
-/**
- * `audit-lib`'s `'use client'` widget renders what its server-only-marked
- * `secret.js` gives; the server fn of `/c` renders the widget in a server
- * component, the only importer of the widget.
- */
+/** A package's `'use client'` widget using its server-only-marked `secret.js`. */
 export const packageWidgetApp = {
   'node_modules/audit-lib/package.json': JSON.stringify({
     name: 'audit-lib',
@@ -122,11 +106,7 @@ export const getC = createServerFn().handler(() =>
   'src/routes/c.tsx': appWithComp({ imports: '' })['src/routes/c.tsx'],
 }
 
-/**
- * `packageWidgetApp`, the route's component also reading the marked
- * module's value through the package's barrel `title.js`: two importers
- * of one mock, the widget held only by the RSC client reference.
- */
+/** `packageWidgetApp`, the route also reading the marked module through `title.js`. */
 export const packageWidgetMixedApp = {
   ...packageWidgetApp,
   'node_modules/audit-lib/package.json': JSON.stringify({
@@ -150,13 +130,9 @@ function Page() {
 `,
 }
 
-/** `Comp` is a `.client.tsx` file. */
 export const clientFileApp = appWithComp({ name: 'Comp.client', imports: '' })
 
-/**
- * `Comp` imports React's `client-only` package (its exports: `react-server`
- * throws, `default` is empty), as Next.js documents it for client modules.
- */
+/** `Comp` imports React's `client-only` package. */
 export const npmClientOnlyApp = {
   'node_modules/client-only/package.json': JSON.stringify({
     name: 'client-only',
@@ -170,7 +146,6 @@ export const npmClientOnlyApp = {
   ...appWithComp({ imports: `import 'client-only'` }),
 }
 
-/** `Comp` imports a `.client.ts` helper and reads it on click. */
 export const clientHelperApp = {
   'src/c/store.client.ts': `export const read = () => 'MARK_OK'\n`,
   ...appWithComp({
@@ -179,7 +154,6 @@ export const clientHelperApp = {
   }),
 }
 
-/** After hydration, `Comp` renders in the server component and its click updates it. */
 export async function expectCompClicks(page: Page): Promise<void> {
   await waitForHydration(page)
   await page
@@ -189,4 +163,45 @@ export async function expectCompClicks(page: Page): Promise<void> {
   await page
     .locator('[data-testid=comp]', { hasText: /comp MARK_OK/ })
     .waitFor()
+}
+
+/** `ClientBox.client.tsx` rendered by `getUc`'s server component (and by `/uc` with `route`). */
+export function clientBoxApp(route: boolean): Record<string, string> {
+  return {
+    'src/utils/ClientBox.client.tsx': `'use client'
+export function ClientBox() {
+  return <span data-testid="client-box">{'client-only label'}</span>
+}
+`,
+    'src/utils/ucServer.tsx': `import { createServerFn } from '@tanstack/react-start'
+import { renderServerComponent } from '@tanstack/react-start/rsc'
+import { ClientBox } from './ClientBox.client'
+function ServerPart() {
+  return (
+    <section>
+      <ClientBox />
+    </section>
+  )
+}
+export const getUc = createServerFn({ method: 'GET' }).handler(async () =>
+  renderServerComponent(<ServerPart />),
+)
+`,
+    'src/routes/uc.tsx': `import { createFileRoute } from '@tanstack/react-router'
+${route ? `import { ClientBox } from '../utils/ClientBox.client'\n` : ''}import { getUc } from '../utils/ucServer'
+export const Route = createFileRoute('/uc')({
+  loader: async () => ({ Server: await getUc() }),
+  component: Uc,
+})
+function Uc() {
+  const { Server } = Route.useLoaderData()
+  return (
+    <main>
+      ${route ? '<ClientBox />' : ''}
+      {Server}
+    </main>
+  )
+}
+`,
+  }
 }

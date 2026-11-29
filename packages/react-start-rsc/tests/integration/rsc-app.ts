@@ -1,28 +1,7 @@
 /**
- * Real React Start apps with RSC enabled, for tests of what the RSC CSS
- * transform and Start's RSC wiring do end to end: a Vite dev server
- * (`startRscDevServer`) runs the app the way `vite dev` does, with the built
- * `@tanstack/react-start` (`tanstackStart({ rsc: { enabled: true } })` of its
- * `plugin/vite` entry, linked into the app's `node_modules`), Vite's own RSC
- * plugin (`@vitejs/plugin-rsc`, the three environments `client`, `ssr` and
- * `rsc`) and `@vitejs/plugin-react`. With `browser`, a real page
- * (`@tanstack/compiler-test-utils/browser`) loads the app over HTTP through
- * Start's own dev server middleware (SSR), Vite's HMR client and React
- * Refresh; Vite's own watcher reports the test's file edits (`write()`).
- *
- * The temporary apps stand in for apps in this directory
- * (`@tanstack/compiler-test-utils/app-directory`): their bare imports (`react`,
- * `@tanstack/react-router`, `@vitejs/plugin-rsc`, ...) resolve to this
- * package's dependencies, as in an installed app. `@tanstack/react-start`
- * is not one of them (it depends on this package), so the built workspace
- * package is linked (`workspacePackageLinks`); the `test:integration` Nx
- * target depends on its `build`.
- *
- * The `open*` openers take the directory to make their app in (a file's
- * `fileRoot`; none: the run's directory) and return what they opened with
- * its `close()`, for a hook to close (`aroundAll`, a `beforeAll`'s returned
- * close) or a concurrent file's fixtures (`./test`). The openers of serial
- * tests are `rsc-serial.ts`'s.
+ * React Start apps with RSC enabled, on Vite (`@vitejs/plugin-rsc`) and
+ * Rsbuild: dev servers, production builds with preview servers, and page
+ * helpers. The built `@tanstack/react-start` is linked into each app.
  */
 import { writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -59,19 +38,12 @@ import type {
 
 const harnessDir = path.dirname(fileURLToPath(import.meta.url))
 
-/**
- * Node's own `import()`, outside Vitest's module runner (as
- * start-plugin-core's `start-compose-app.ts` uses it): a plugin loaded with
- * it imports the built server bundle as Node does.
- */
+/** Node's own `import()`, outside Vitest's module runner. */
 const nativeImport = createRequire(import.meta.url)(
   '../../../compiler-test-utils/src/native-import.cjs',
 ) as (specifier: string) => Promise<Record<string, any>>
 
-/**
- * Resolve the installed public export with Node, independent of dist
- * layout; with `native`, loaded by Node itself (`nativeImport`).
- */
+/** The installed `tanstackStart` export, resolved as an app resolves it. */
 async function tanstackStartPlugin(
   parent: string | undefined,
   bundler: 'vite' | 'rsbuild',
@@ -97,12 +69,7 @@ async function tanstackStartPlugin(
   }
 }
 
-/**
- * The files every app has unless it brings its own: Start's router entry
- * (the real router over the generated route tree) and a root route that
- * renders the document with Start's `HeadContent` and `Scripts`, so pages
- * hydrate and load the client.
- */
+/** The router entry and the document root route every app has. */
 export const rscAppFiles = {
   'src/router.tsx': `import { createRouter } from '@tanstack/react-router'
 import { routeTree } from './routeTree.gen'
@@ -134,17 +101,10 @@ export interface RscDevServerOptions extends Omit<
   DevServerOptions,
   'dir' | 'parent' | 'plugins'
 > {
-  /** Start's plugin options (`tanstackStart(options)`), `rsc` enabled. */
   start?: Record<string, unknown>
 }
 
-/**
- * Starts a Vite dev server on a React Start app with RSC enabled, of
- * `files` over `rscAppFiles`. Without `browser`, the server runs in
- * middleware mode (Vite's watcher still reports `write()`s, which
- * `settle()` waits for); the `rsc` environment is runnable
- * (`server.import(url, 'rsc')` runs a module in the provider).
- */
+/** A Vite dev server on an RSC app of `files` over `rscAppFiles`. */
 export async function openRscDevServer(
   options: RscDevServerOptions,
   parent?: string,
@@ -157,7 +117,6 @@ export async function openRscDevServer(
     prefix: '.rsc-dev-server-',
     ...devServerOptions,
     files: { ...rscAppFiles, ...files },
-    // An app may also import this package directly (`@tanstack/react-start-rsc`).
     symlinks: {
       ...workspacePackageLinks([
         '@tanstack/react-start',
@@ -167,14 +126,8 @@ export async function openRscDevServer(
     },
     config: mergeConfig(
       {
-        // Start serves the pages (SSR through its dev middleware), not
-        // Vite's SPA fallback.
         appType: 'custom',
-        // Pre-bundled up front, as Vite does once a page discovers them
-        // (the dependencies of Start's client RPC and of the Flight decoder,
-        // which the browser imports on the first server function call and
-        // the first decode): a discovery mid-test re-optimises and reloads
-        // the page.
+        // Pre-bundled up front: a discovery mid-test reloads the page.
         optimizeDeps: {
           include: [
             '@tanstack/react-router > @tanstack/router-core > seroval',
@@ -195,29 +148,19 @@ export async function openRscDevServer(
 }
 
 export interface RscPreviewServer {
-  /** The app root. */
   root: string
-  /** The URL Start's preview server listens on. */
   url: string
-  /** What the build logged (warnings and errors). */
   messages: Array<string>
-  /** Closes the server. */
   close: () => Promise<void>
 }
 
-/** What `buildRscApp` and its callers take. */
 export interface RscBuildOptions {
   files: Record<string, string>
   start?: Record<string, unknown>
   config?: Record<string, unknown>
 }
 
-/**
- * Builds a React Start app with RSC enabled, of `files` over `rscAppFiles`,
- * for production as `vite build` does (the `client`, `ssr` and `rsc`
- * environments, `buildApp()`). `built`: the build's rejection, if it
- * failed (null: it built).
- */
+/** A production `buildApp()`; `built` is its rejection, or null. */
 async function buildRscApp(options: RscBuildOptions, parent?: string) {
   const tanstackStart = await tanstackStartPlugin(parent, 'vite')
   const app = await createApp({
@@ -257,13 +200,8 @@ async function buildRscApp(options: RscBuildOptions, parent?: string) {
 }
 
 /**
- * Builds a React Start app with RSC enabled for production (`buildRscApp`)
- * and serves the build with `vite preview` (Start's own preview server
- * runs the built server entry). The test process runs with
- * `NODE_ENV=production`, as `vite preview` does, so the
- * server's React matches the client's until `close()`. No `vite build --watch`
- * counterpart: `@vitejs/plugin-rsc`'s watch build exits before its server
- * output exists (KNOWN-BUGS, "Upstream issues").
+ * A production build served by `vite preview`, with `NODE_ENV=production`
+ * until `close()`.
  */
 export async function openRscPreviewServer(
   options: RscBuildOptions,
@@ -274,16 +212,12 @@ export async function openRscPreviewServer(
     await app.dispose()
     throw built
   }
-  // (`vite preview` runs under it, for as long as the server serves)
   const nodeEnv = setNodeEnv('production')
   const server = await preview({
     ...config(),
-    // Vite's default port: the server binds the next free port itself
-    // (`port: 0` makes Vite 8 probe a port and bind it after, which
-    // another process can take meanwhile).
+    // Not `port: 0`: Vite 8 probes a port and binds it later.
     preview: { host: '127.0.0.1' },
   }).catch(async (error: unknown) => {
-    // (a plugin's preview hook threw: the app goes as the server would)
     setNodeEnv(nodeEnv)
     await app.dispose()
     throw error
@@ -304,11 +238,7 @@ export async function openRscPreviewServer(
   return { root: app.root, url, messages, close }
 }
 
-/**
- * Builds a React Start app with RSC enabled for production (`buildRscApp`)
- * that must fail: the message of the build's rejection, without colours
- * (throws if it built).
- */
+/** The colourless rejection message of a build that must fail. */
 export async function failedRscBuild(
   options: RscBuildOptions,
 ): Promise<{ error: string }> {
@@ -322,10 +252,6 @@ export async function failedRscBuild(
   }
 }
 
-/**
- * `openRscPreviewServer` with `bundler: 'vite'`,
- * `openRscRsbuildPreviewServer` with `'rsbuild'`.
- */
 export function openRscBuild(
   { bundler, ...options }: RscBuildOptions & { bundler: 'vite' | 'rsbuild' },
   parent?: string,
@@ -335,10 +261,8 @@ export function openRscBuild(
     : openRscRsbuildPreviewServer(options, parent)
 }
 
-/** The bound of a watch mode build's first build, and of an edit's rebuild. */
 const watchTimeout = 60_000
 
-/** What `openRscRsbuildPreviewServer` uses of Rsbuild's JavaScript API. */
 interface RsbuildApi {
   createRsbuild: (options: {
     cwd: string
@@ -354,11 +278,7 @@ interface RsbuildApi {
   }>
 }
 
-/**
- * Rsbuild's JavaScript API: the copy the shared Rsbuild harness runs
- * (a dependency of `@tanstack/compiler-test-utils`, which this package's
- * tests do not declare themselves).
- */
+/** The `@rsbuild/core` copy `@tanstack/compiler-test-utils` runs. */
 async function rsbuildApi(): Promise<RsbuildApi> {
   const harness = createRequire(import.meta.url).resolve(
     '@tanstack/compiler-test-utils/rsbuild-dev-server',
@@ -370,21 +290,15 @@ async function rsbuildApi(): Promise<RsbuildApi> {
 }
 
 /**
- * Builds a React Start app with RSC enabled, of `files` over `rscAppFiles`,
- * for production as `rsbuild build` does in the app's directory (the
- * built `@tanstack/react-start/plugin/rsbuild` and `@rsbuild/plugin-react`,
- * as for `startRscRsbuildDevServer`), and serves the build as `rsbuild
- * preview` does (Start's own middleware runs the built server entry). The
- * test process runs with `NODE_ENV=production` until `close()`, as for
- * `openRscPreviewServer`. `errors`: what the build reported as errors
- * (a failed build rejects with them, an `AggregateError`).
+ * An Rsbuild production build served as `rsbuild preview` does, from the
+ * app's directory, with `NODE_ENV=production` until `close()`. A failed
+ * build rejects with an `AggregateError` of its errors.
  */
 export async function openRscRsbuildPreviewServer(
   options: RscRsbuildBuildOptions,
   parent?: string,
 ): Promise<RscPreviewServer & { errors: Array<string> }> {
-  // Loaded by Node: Start's preview middleware imports the built server
-  // bundle, which Node runs, not Vitest's module runner
+  // Node-loaded: the preview middleware imports the built server with Node
   const tanstackStart = await tanstackStartPlugin(parent, 'rsbuild', true)
   const { createRsbuild } = await rsbuildApi()
   const app = await createApp({
@@ -398,10 +312,8 @@ export async function openRscRsbuildPreviewServer(
     ]),
   })
   const reported: Array<ChannelDiagnostic> = []
-  /** The compilations' errors and warnings (a silent Rsbuild prints none). */
   const compileErrors: Array<string> = []
   const compileWarnings: Array<string> = []
-  /** The compiles of a watch mode build (`watchWith`). */
   const compiles = trackCompiles()
   const compileErrorsPlugin = {
     name: 'rsc-preview-harness:compile-errors',
@@ -437,11 +349,8 @@ export async function openRscRsbuildPreviewServer(
     },
   }
   const cwd = process.cwd()
-  // In the app's directory, as `rsbuild build` and `rsbuild preview` run
   process.chdir(app.root)
   try {
-    // The app's `rsbuild.config.ts`, for `rsbuild build` and then for
-    // `rsbuild preview` (each command configures the app anew)
     const rsbuild = () =>
       createRsbuild({
         cwd: app.root,
@@ -455,13 +364,10 @@ export async function openRscRsbuildPreviewServer(
             }) as never,
             compileErrorsPlugin as never,
           ],
-          // Start serves the pages, not an HTML template
           tools: { ...options.tools, htmlPlugin: false },
           performance: options.performance,
           server: { host: '127.0.0.1' },
-          // Absolute: Start's preview middleware imports the server build
-          // from the output directory, which it resolves against the
-          // process's working directory when the first request comes
+          // Absolute: the preview middleware resolves it against the cwd
           output: { distPath: { root: path.join(app.root, 'dist') } },
         },
       })
@@ -471,7 +377,6 @@ export async function openRscRsbuildPreviewServer(
         const watching = await instance.build({ watch: true })
         try {
           await compiles.first(watchTimeout)
-          // (what the rebuild of the edit reports)
           compileErrors.length = 0
           compileWarnings.length = 0
           await compiles.edit(app.root, options.watchWith, watchTimeout)
@@ -500,8 +405,6 @@ export async function openRscRsbuildPreviewServer(
         await again.close()
       }
     }).catch((error: unknown) => {
-      // Rsbuild's error says only that the build failed: the errors are
-      // its compilations' and what it reported meanwhile
       throw new AggregateError(
         [
           ...compileErrors,
@@ -550,32 +453,16 @@ export async function openRscRsbuildPreviewServer(
   }
 }
 
-/** What `openRscRsbuildPreviewServer` takes. */
 export interface RscRsbuildBuildOptions {
   files: Record<string, string>
   start?: Record<string, unknown>
-  /** Rsbuild's `tools` (the harness's `htmlPlugin: false` stays). */
   tools?: Record<string, unknown>
-  /**
-   * Files written after a first build, which a second `build()` of the
-   * same Rsbuild instance (the same plugins) then builds: the build served
-   * is the second.
-   */
+  /** Written after the first build; a second `build()` is served. */
   rebuildWith?: Record<string, string>
-  /**
-   * Builds in watch mode (`rsbuild build --watch`) and writes these files
-   * once the first build is done: the build served is the rebuild of the
-   * edit (its errors reject).
-   */
+  /** Written once a `build --watch` built; the rebuild is served. */
   watchWith?: Record<string, string>
-  /**
-   * Files written after a first build, then `rsbuild build` runs again (a
-   * new Rsbuild instance and new plugins, what the first build left in the
-   * directory kept, e.g. its persistent cache): the build served is the
-   * second.
-   */
+  /** Written after the first build; a new Rsbuild instance builds again. */
   buildAgainWith?: Record<string, string>
-  /** Rsbuild's `performance` (e.g. `{ buildCache: true }`). */
   performance?: Record<string, unknown>
 }
 
@@ -583,25 +470,14 @@ export interface RscRsbuildDevServerOptions extends Omit<
   RsbuildDevServerOptions,
   'dir' | 'parent' | 'plugins' | 'entry'
 > {
-  /** Start's plugin options (`tanstackStart(options)`), `rsc` enabled. */
   start?: Record<string, unknown>
-  /**
-   * Runs the server with the app root as the working directory, as
-   * `rsbuild dev` in the app does (default `true`). With `false`, the test
-   * process's directory stays (`rsbuild dev --root <app>` from elsewhere).
-   */
+  /** The app root is the working directory, as `rsbuild dev` (default `true`). */
   inAppDirectory?: boolean
 }
 
 /**
- * Starts an Rsbuild dev server on a React Start app with RSC enabled, of
- * `files` over `rscAppFiles`, with the built `@tanstack/react-start/plugin/
- * rsbuild` (Start's client and SSR environments, its default entries, the
- * RSC layer and `react-server-dom-rspack`) and `@rsbuild/plugin-react`, as
- * an Rsbuild React app lists them (unless `config.plugins` has it, e.g.
- * with other options). With `browser`, Start's own dev middleware serves
- * the pages (SSR) and Rsbuild's HMR client runs in the page. Its `close()`
- * also closes the server its last `restart()` started.
+ * An Rsbuild dev server on an RSC app of `files` over `rscAppFiles`. Its
+ * `close()` also closes the server its last `restart()` started.
  */
 export async function openRscRsbuildDevServer(
   options: RscRsbuildDevServerOptions,
@@ -616,9 +492,7 @@ export async function openRscRsbuildDevServer(
   } = options
   const tanstackStart = await tanstackStartPlugin(parent, 'rsbuild')
   const cwd = process.cwd()
-  /** Closes the server the last `restart()` started. */
   let closeLatest = () => Promise.resolve()
-  /** In the test process's directory again once `open()` resolved. */
   const inTestDirectory = async (
     open: () => Promise<RsbuildDevServer>,
   ): Promise<RsbuildDevServer> => {
@@ -626,8 +500,6 @@ export async function openRscRsbuildDevServer(
       const server = await open()
       const { restart } = server
       closeLatest = server.close
-      // `rsbuild dev` run again in the app: new plugin instances (`plugins`
-      // is called again), the directory's caches kept
       return Object.assign(server, {
         restart: () => inTestDirectory(restart),
       })
@@ -641,8 +513,6 @@ export async function openRscRsbuildDevServer(
       parent,
       prefix: '.rsc-rsbuild-dev-server-',
       ...devServerOptions,
-      // Start's plugin defines the entries of its environments (the harness
-      // default is overridden by its client entry of the same name).
       entry: 'src/router.tsx',
       files: { ...rscAppFiles, ...files },
       symlinks: {
@@ -655,7 +525,6 @@ export async function openRscRsbuildDevServer(
       config: {
         ...config,
         tools: {
-          // Start serves the pages, not an HTML template
           htmlPlugin: false,
           ...config?.tools,
         },
@@ -678,7 +547,7 @@ export async function openRscRsbuildDevServer(
   )
   const { close } = server
   return Object.assign(server, {
-    // (the restarted server first: the first's close removes the app)
+    // the restarted server first: the first's close removes the app
     close: async () => {
       await closeLatest()
       await close()
@@ -686,13 +555,9 @@ export async function openRscRsbuildDevServer(
   })
 }
 
-/** A page's uncaught errors and `console.error` messages, from its first `visit` on (`errorsOf`). */
 const pageErrors = new WeakMap<Page, Array<string>>()
 
-/**
- * Opens `pathname` of a server (a dev server with `browser`, a preview) in
- * `page`; from its first visit on, the page's errors are recorded.
- */
+/** Opens `pathname` of a server in `page` and records the page's errors. */
 export async function visit(
   page: Page,
   server: { url?: string },
@@ -707,7 +572,6 @@ export async function visit(
       errors.push(error.stack ?? error.message)
     })
     page.on('console', (message) => {
-      // (the browser's own `/favicon.ico` request: no test app serves it)
       if (
         message.type() === 'error' &&
         !message.location().url.endsWith('/favicon.ico')
@@ -721,16 +585,9 @@ export async function visit(
   return page
 }
 
-/** The errors of a page since its first `visit`. */
 export const errorsOf = (page: Page) => pageErrors.get(page) ?? []
 
-/**
- * The text of `selector` once it matches `answered` (the outcome of a click
- * that sends a request): Playwright's locator wait, within 15 s. A click that
- * got no answer fails with Playwright's `TimeoutError`: a broken test, not
- * the value under test, so a known-bug pin does not read it as its bug
- * (`pins-setup.ts`).
- */
+/** The text of `selector` once it matches `answered`, within 15 s. */
 export async function answeredText(
   page: Page,
   selector: string,
@@ -741,18 +598,13 @@ export async function answeredText(
   return (await answer.textContent()) ?? ''
 }
 
-/**
- * Waits until the app hydrated in the page (the root route of `rscAppFiles`
- * shows it through the router's `useHydrated()`): only then does the page
- * run the client, e.g. its HMR listeners.
- */
+/** Waits until the app hydrated (the root route's `useHydrated()`). */
 export function waitForHydration(page: Page): Promise<void> {
   return page
     .locator('[data-testid=hydrated]', { hasText: /^hydrated$/ })
     .waitFor()
 }
 
-/** What Seroval's string literals escape, by the text after the backslash. */
 const stringEscapes: Record<string, string | undefined> = {
   n: '\n',
   r: '\r',
@@ -765,13 +617,9 @@ const stringEscapes: Record<string, string | undefined> = {
 }
 
 /**
- * The text of each RSC stream a server-rendered page carries, decoded as
- * the client decodes it. Start serializes a stream as Seroval records
- * `$R[id].next("…")`, one per chunk React Flight wrote (4096 bytes at
- * most), each a string literal of `'t' + text` or `'b' + base64`
- * (router-core's `rawStreamCodec.ts`). A word of the stream can straddle
- * two records, where its offset depends on the checkout's path (React's
- * development stacks name it): search the decoded text, not the HTML.
+ * The decoded text of each RSC stream in server-rendered HTML (Seroval
+ * `$R[id].next("…")` records). A word can straddle two records: search
+ * the decoded text, not the HTML.
  */
 export function rscStreams(html: string): Array<string> {
   const streams = new Map<string, Array<Buffer>>()
@@ -796,12 +644,7 @@ export function rscStreams(html: string): Array<string> {
   )
 }
 
-/**
- * Waits until Start's development-only stylesheet of the server-rendered
- * page (`/@tanstack-start/styles.css`, which prevents a flash of unstyled
- * content before hydration and which the client removes once it hydrated)
- * is gone, so that the computed styles come from what the client loaded.
- */
+/** Waits until Start's dev-only `/@tanstack-start/styles.css` link is gone. */
 export async function devStylesGone(page: Page): Promise<void> {
   await page.waitForFunction(
     () =>
@@ -812,11 +655,6 @@ export async function devStylesGone(page: Page): Promise<void> {
   )
 }
 
-/**
- * The computed value of a CSS `property` of the first element matching
- * `selector` in the page, as the browser resolves it (colours as
- * `rgb(r, g, b)`).
- */
 export function computedStyle(
   page: Page,
   selector: string,
@@ -831,10 +669,7 @@ export function computedStyle(
     )
 }
 
-/**
- * Waits until the computed `property` of `selector` is `expected`, for at
- * most `timeout` ms (default 15 000): a hot update applies asynchronously.
- */
+/** Waits up to `timeout` ms for the computed `property` to be `expected`. */
 export async function waitForStyle(
   page: Page,
   selector: string,

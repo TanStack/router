@@ -1,10 +1,7 @@
 /**
- * RSC CSS delivery (SPEC J7.2–J7.4) through the real transport on Vite dev
- * (`rsc-css-app.ts`): argument shapes of the RSC helpers, a render call in a
- * helper module, undocumented inputs that must not break, look-alikes that
- * must stay untouched (SPEC G15) and forms that are not recognised but must
- * still work. The import forms are in rsc-css-matrix.test.ts, CSS edits in
- * rsc-css-hmr.test.ts.
+ * RSC CSS delivery (SPEC J7.2–J7.4, G15) through the real transport on Vite
+ * dev: helper argument shapes, look-alikes that stay untouched, and forms
+ * that are not recognised but must still work.
  */
 import path from 'node:path'
 import { aroundAll, describe, expect, test } from 'vitest'
@@ -23,7 +20,6 @@ import { openRscPage } from './rsc-serial'
 import type { Row, RscCssApp } from './rsc-css-app'
 
 const rows = {
-  // Both calls in one helper module deliver CSS.
   helperA: {
     key: 'helper-a',
     imports: `import { renderA } from '../pair'\n`,
@@ -36,7 +32,6 @@ const rows = {
     body: 'return renderB()',
     consumer: 'renderable',
   },
-  // A .jsx provider is an equally supported input.
   javascript: {
     key: 'javascript',
     imports: renderableImport,
@@ -44,7 +39,6 @@ const rows = {
     consumer: 'renderable',
     jsx: true,
   },
-  // A fragment root with children from two components.
   fragmentRenderable: {
     key: 'fragment-renderable',
     imports: renderableImport,
@@ -63,8 +57,6 @@ const rows = {
     body: `return flight(renderToReadableStream(<><Card /><Badge /></>))`,
     consumer: 'flight',
   },
-  // A render call in a helper module the server function calls, with a
-  // global stylesheet.
   globalCss: {
     key: 'global-css',
     imports: `import { renderPlain } from '../plain'\n`,
@@ -115,7 +107,6 @@ const rows = {
     input: true,
     consumer: 'flight',
   },
-  // The JSX of a `||` left operand is the result.
   logicalOr: {
     key: 'logical-or',
     imports: streamImport,
@@ -187,9 +178,7 @@ const rows = {
     body: `return renderServerComponent(<Card />).then((value) => value)`,
     consumer: 'renderable',
   },
-  // Look-alikes (SPEC G15): a foreign package's helper of the same name, a
-  // local shadowing the import, and a local shadowing the namespace get
-  // exactly the user's arguments.
+  // Look-alikes (SPEC G15) get exactly the user's arguments.
   foreignNamespace: {
     key: 'foreign-namespace',
     imports: `import * as RSC from 'other-rsc'\n`,
@@ -240,8 +229,7 @@ const rows = {
   return RSC.renderServerComponent(<Card data-effects={effects} data-label={effects.push('element') && 'original'}>original-child</Card>, (effects.push('first'), 'first'), (effects.push('second'), 2), effects)`,
     consumer: 'value',
   },
-  // Not recognised forms (J7.2: variables, wrappers and project re-exports
-  // of the helpers): CSS is not required, but the call must still work.
+  // Not recognised forms (J7.2): CSS is not required, the call must work.
   reexported: {
     key: 'reexported',
     imports: `import { renderThing } from '../render'\n`,
@@ -306,7 +294,6 @@ export const wrap = (node: React.ReactNode) => renderServerComponent(node)
         }),
         'node_modules/other-rsc/index.js': `export const renderServerComponent = (...args) => ({ arity: args.length, label: args[0].props['data-label'], children: args[0].props.children, scalars: args.slice(1, 3), effects: [...args[0].props['data-effects']] })\n`,
       },
-      // The app's own package (a look-alike row), pre-bundled like the rest.
       config: { optimizeDeps: { include: ['other-rsc'] } },
     })
     try {
@@ -317,8 +304,7 @@ export const wrap = (node: React.ReactNode) => renderServerComponent(node)
   })
 
   test('two render helpers in one module each carry their component CSS', async () => {
-    // Separate browser contexts/results: renderA's stylesheet must not mask
-    // renderB missing its own delivery, even though both helpers share CSS.
+    // Separate contexts: renderA's stylesheet must not mask renderB's
     for (const [name, marker, selector, expected] of [
       ['a', /MARK_A/, '[data-testid=card]', CARD_BACKGROUND],
       ['b', /MARK_B/, '[data-testid=badge]', BADGE_BACKGROUND],
@@ -349,8 +335,6 @@ export const wrap = (node: React.ReactNode) => renderServerComponent(node)
   const cardBackground = (row: Row) =>
     app.style(row, '[data-testid=card]', 'background-color')
 
-  // A JSX fragment root must get the CSS of every child,
-  // like an element root.
   test.each([
     { name: 'renderServerComponent', row: rows.fragmentRenderable },
     { name: 'createCompositeComponent', row: rows.fragmentComposite },
@@ -389,8 +373,7 @@ export const wrap = (node: React.ReactNode) => renderServerComponent(node)
     expect(await app.text(row)).toBe('MARK_CARD')
   })
 
-  // Arguments the transform cannot see the JSX of are left as they are:
-  // the stream still renders (CSS not required; dev warnings below).
+  // CSS not required; dev warnings below.
   test.each([
     { name: 'an identifier', row: rows.identifier },
     { name: 'a spread', row: rows.spread },
@@ -398,9 +381,7 @@ export const wrap = (node: React.ReactNode) => renderServerComponent(node)
     expect(await app.text(row)).toBe('MARK_CARD')
   })
 
-  // On main, a stream of a conditionally chosen element has no CSS, so its
-  // styles never arrive.
-  // Source: SPEC J7.3.
+  // On main, a conditionally chosen element's stream has no CSS (SPEC J7.3).
   test.each([
     { argument: 'flag ? <Card /> : <Badge />', row: rows.ternary },
     { argument: 'flag && <Card />', row: rows.logicalAnd },
@@ -411,8 +392,7 @@ export const wrap = (node: React.ReactNode) => renderServerComponent(node)
       .toBe(CARD_BACKGROUND)
   })
 
-  // Selection/effects are separate from the known missing-CSS goal above:
-  // a false result must never become a card or hide a transport error.
+  // A false result must never become a card or hide a transport error.
   test.each([
     { row: rows.ternary, text: 'MARK_CARD' },
     { row: rows.ternaryFalse, text: 'MARK_BADGE' },
@@ -445,13 +425,7 @@ export const wrap = (node: React.ReactNode) => renderServerComponent(node)
     },
   )
 
-  // Bug on main: the alternate JSX branch had no CSS, just like the consequent
-  // (SPEC J7.3).
-  // Source: react-start-rsc src/plugin/rscCssTransform.ts:93: a conditional
-  // argument is not top-level JSX (`isTopLevelJsx`, 116-119, unwraps only
-  // parentheses and TS wrappers), so the transform skips the call and never
-  // wraps either branch with the CSS fragment (`createCssFragment`).
-  // Impact: choosing false renders the badge without its stylesheet.
+  // On main, the alternate branch had no CSS either (SPEC J7.3).
   test('a false ternary stream carries its selected badge CSS', async () => {
     await expect
       .poll(
@@ -466,11 +440,7 @@ export const wrap = (node: React.ReactNode) => renderServerComponent(node)
       .toBe(BADGE_BACKGROUND)
   })
 
-  // The second `options` argument is undocumented (React Start's public
-  // type is `renderToReadableStream(node)`; `options` is typed only under
-  // the react-server condition). It must not break: the options reach
-  // React's renderer (its `onError` runs and its digest is in the stream).
-  // CSS is not required (SPEC J7.3).
+  // Undocumented `options` must not break; CSS not required (SPEC J7.3).
   test('renderToReadableStream(<JSX />, options) renders with the options', async () => {
     expect(JSON.parse(await app.text(rows.options))).toEqual({
       digest: 'MARK_DIGEST:MARK_BOOM',
@@ -478,17 +448,12 @@ export const wrap = (node: React.ReactNode) => renderServerComponent(node)
     })
   })
 
-  // A plain-data model (`{ card: <Card /> }`) is undocumented too: it must
-  // not break, and the model reaches the client. Neither CSS for its
-  // elements nor a warning is required, nor their absence (SPEC §2.2,
-  // J7.3).
+  // Undocumented; CSS and warnings neither required nor forbidden (SPEC §2.2, J7.3).
   test('renderToReadableStream with a plain-data model streams the model', async () => {
     expect(await app.text(rows.plainModel)).toBe('MARK_MODELMARK_CARD')
   })
 
-  // On main, the stream has no CSS, so its styles never arrive, and nothing
-  // tells the developer.
-  // Source: SPEC J7.3: warn in dev only.
+  // On main, the stream has no CSS and nothing tells the developer (SPEC J7.3).
   test.each([
     { name: 'an identifier', row: rows.identifier },
     { name: 'a spread', row: rows.spread },
@@ -543,10 +508,7 @@ export const wrap = (node: React.ReactNode) => renderServerComponent(node)
     expect(await app.text(row)).toBe('MARK_CARD')
   })
 
-  // J4.12, and the control of the rows above: the client never loads a
-  // stylesheet of a row's module itself (the handler, and so the render
-  // call and the local components, are absent), so a styled section shows
-  // the CSS the RSC payload delivered.
+  // J4.12: the client never loads a row's stylesheet itself
   test.each(Object.values(rows))(
     "the client's module of row $key loads no stylesheet",
     async (row) => {
@@ -555,7 +517,7 @@ export const wrap = (node: React.ReactNode) => renderServerComponent(node)
   )
 
   describe('known bugs', () => {
-    // On main, the comment is rendered into the RSC payload as visible text.
+    // On main, the comment renders into the RSC payload as visible text.
     test.each([
       { name: 'a block comment', row: rows.blockComment },
       { name: 'a line comment', row: rows.lineComment },
@@ -569,9 +531,7 @@ export const wrap = (node: React.ReactNode) => renderServerComponent(node)
       },
     )
 
-    // Source: main's start-plugin-core/src/start-compiler/compiler.ts, candidate
-    // detection ("inner call in a chain").
-    // On main, the server component renders without its CSS.
+    // On main, a chained result renders without its CSS.
     test('renderServerComponent styles the server component when its result is chained', async () => {
       await expect
         .poll(() => cardBackground(rows.chained), { timeout: 15_000 })

@@ -1,12 +1,8 @@
 /**
- * A production build of a React Start app with RSC enabled on Rsbuild
- * (`rsc-app.ts`) whose server fn only client code calls (`<ClientOnly>`)
- * renders a `'use client'` component (`Inner`) that calls another server fn:
- * the nested chain of KNOWN-BUGS ("Rsbuild RSC build: a client component
- * only a late server fn renders is missing from the client manifest"). Its
- * workaround: a server fn the build reaches before the client build (a
- * route's loader calls it) renders `Inner` too, so the client manifest has
- * it and both clicks answer.
+ * An Rsbuild RSC build whose client-only server fn renders a `'use client'`
+ * `Inner` calling another server fn (KNOWN-BUGS, "Rsbuild RSC build: a client
+ * component only a late server fn renders is missing from the client
+ * manifest"): the workaround, a loader's server fn rendering `Inner` too.
  */
 import { expect, test } from 'vitest'
 import { answeredText, waitForHydration } from './rsc-app'

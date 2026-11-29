@@ -1,21 +1,8 @@
 /**
- * Rsbuild dev with RSC: the server compiler builds two compile environments,
- * `ssr` (its SSR layer) and `rsc` (its RSC layer), and a file both import is
- * a module of each (`rsc-environments-app.ts`). Each module is compiled,
- * resolved, judged by import protection and built again in its own
- * environment:
- * - a dependency only `rsc` resolves (`#where`'s `react-server` file) that
- *   gains a client-only marker makes the importer's `rsc` plan stale, not
- *   its SSR one: the server compiler builds the `rsc` module again, not the
- *   SSR one (the stale set of an environment builds its own module), and
- *   `rsc` reports the import and serves the mock;
- * - `allowImport` is asked once per import and environment, `env` naming
- *   the environment as on Vite (`rsc`, `ssr`; `envType: 'server'` for both);
- * - a denied import of the `rsc` environment is its edge module, a virtual
- *   file of the server compiler: it is written and resolves, and the page
- *   renders with the mock;
- * - each environment resolves with its own conditions: `#where` is the
- *   `react-server` file in `rsc`, the default one in SSR.
+ * Rsbuild dev with RSC: a file both the `ssr` and the `rsc` layer import is
+ * a module of each, compiled, resolved, judged by import protection and
+ * built again in its own environment; `allowImport` is asked once per
+ * import and environment, as on Vite.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -49,8 +36,7 @@ describe('Rsbuild dev with RSC: a file in both compile environments', () => {
       boxes: 2,
     }
     await expectPage(server.url!, real)
-    // (no event on `label.ts`, which both environments compile: only its
-    // `rsc` plan reads `where/server.ts`)
+    // no event on `label.ts`: only its `rsc` plan reads `where/server.ts`
     await server.edit({
       'src/where/server.ts': `import '@tanstack/react-start/client-only'
 export const where = () => 'MARK_WHERE_SERVER'
@@ -134,8 +120,6 @@ export const label = () => where()
   })
 })
 
-// The same import on Vite, whose provider is an environment of its own: one
-// call per environment too.
 describe('Vite dev with RSC: a file in both environments', () => {
   test('allowImport is asked once for each environment of an import a file of both makes', async () => {
     const { asked, start } = recorder('error', () => true)

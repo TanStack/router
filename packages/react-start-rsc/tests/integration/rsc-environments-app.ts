@@ -1,20 +1,10 @@
 /**
- * An RSC app whose shared files the route (SSR) and a server component (the
- * provider: Vite's `rsc` environment, Rsbuild's RSC layer of the server
- * compiler, the `rsc` compile environment) both import, so each is a module
- * of both environments, for rsc-environments-*.test.ts:
- * - `Box.tsx`, a `'use client'` component: the component in SSR, a client
- *   reference in `rsc`, which SSR renders again;
- * - `shared.tsx`, a plain component rendering `Box` and `label()`;
- * - `label.ts`, which reads `secretLabel` of `secret.client.ts` (denied on
- *   the server by default) and `where` of `#where` (`react-server`:
- *   `where/server.ts`, default: `where/plain.ts`).
- * The route `/` renders `<Shared from="route" />` and the server fn
- * `getServer`'s server component, which renders `<Shared from="server" />`.
+ * An RSC app whose shared files (`Box.tsx`, `shared.tsx`, `label.ts`) both
+ * the route (SSR) and a server component (`rsc`) import, so each is a module
+ * of both environments.
  */
 import { expect } from 'vitest'
 
-/** What `onViolation` and `allowImport` were told (`info`). */
 export interface ImportInfo {
   env: string
   envType: string
@@ -23,18 +13,16 @@ export interface ImportInfo {
   specifier: string
 }
 
-/** Each call as `env envType type importer -> specifier` (importer by file name), in call order. */
+/** Each call as `env envType type importer -> specifier`, in call order. */
 export const calls = (infos: Array<ImportInfo>) =>
   infos.map(
     ({ env, envType, type, importer, specifier }) =>
       `${env} ${envType} ${type} ${importer.split('/').pop()} -> ${specifier}`,
   )
 
-/** `calls`, deduplicated and sorted. */
 export const summary = (infos: Array<ImportInfo>) =>
   [...new Set(calls(infos))].sort()
 
-/** Start's options recording `onViolation` (and `allowImport`, answering `allow`), with `behavior`. */
 export function recorder(
   behavior: 'mock' | 'error',
   allow?: (info: ImportInfo) => boolean,
@@ -67,7 +55,6 @@ ${marked ? `import '@tanstack/react-start/client-only'\n` : ''}export function B
 }
 `
 
-/** `label.ts`: reads the denied helper (`withSecret`) and `#where`. */
 export const labelModule = (withSecret: boolean) =>
   `${withSecret ? `import { secretLabel } from './secret.client'\n` : ''}import { where } from '#where'
 export const label = () => ${withSecret ? `secretLabel() + ' ' + ` : ''}where()
@@ -131,7 +118,6 @@ function Page() {
 `,
 }
 
-/** What a server-rendered document of the app shows: each `Shared`'s label and how many boxes it renders. */
 export function rendered(html: string) {
   const label = (from: string) =>
     new RegExp(`data-testid="label-${from}">([^<]*)<`).exec(html)?.[1] ?? null
@@ -142,10 +128,7 @@ export function rendered(html: string) {
   }
 }
 
-/**
- * The document `/` at `url` answers 200 and shows `expected`; at a named
- * `checkpoint` of a history, the history goes on (a soft assertion).
- */
+/** `/` answers 200 and shows `expected`; at a `checkpoint`, a soft assertion. */
 export async function expectPage(
   url: string,
   expected: ReturnType<typeof rendered>,

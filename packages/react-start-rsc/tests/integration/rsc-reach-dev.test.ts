@@ -1,12 +1,6 @@
 import { test } from 'vitest'
 import { startRscDevServer } from './rsc-serial'
-/**
- * The server-fn reach gate (`rsc-reach-app.ts`) on a Vite dev server with
- * RSC: every button clicked after a fresh start, after a restart (`vite
- * dev` restarting in place, as on a config edit) and after a real edit of
- * every server fn; each click answers 200 and shows its server fn's value
- * (SPEC J4.2: a server fn the client calls is callable by id).
- */
+/** The server-fn reach gate (`rsc-reach-app.ts`, SPEC J4.2) on Vite dev with RSC. */
 import { expectReachHistory, reachFiles } from './rsc-reach-app'
 
 test('Vite dev with RSC: every server fn the client calls answers after a fresh start, a restart and an edit of every server fn', async () => {

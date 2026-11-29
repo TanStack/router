@@ -1,17 +1,8 @@
 /**
- * An Rsbuild RSC app whose server compiler puts `label.ts` in a layer of the
- * user's (`rsc-environments-app.ts`, a module rule `layer: 'reports'`): the
- * layer is a compile environment of its own, which import protection judges
- * and reports under the compiler's name (`ssr`), and which resolves what
- * Start reads with the compiler's base options (a rule's own `resolve` does
- * not reach the compiler's resolver: the documented limit, Rsbuild guide).
- * - dev on the persistent cache: the layer's denied import is served its
- *   mock on a first start, after a restart with no edit (the restored
- *   importer requests its edge module before any module of the layer
- *   compiled), and after an edit made while stopped;
- * - a build where the layer's rule resolves `#where` with a condition of its
- *   own: Rspack builds that file, and Start judges the import with the
- *   compiler's base resolution.
+ * An Rsbuild RSC app whose server compiler puts `label.ts` in a user layer
+ * (`layer: 'reports'`): import protection judges it under the compiler's
+ * name (`ssr`) and resolves with the compiler's base options (a rule's own
+ * `resolve` does not reach the compiler's resolver, as Rsbuild documents).
  */
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -28,7 +19,6 @@ import {
   startRscRsbuildPreviewServer,
 } from './rsc-serial'
 
-/** Rsbuild's `tools.rspack` adding `rule` to the server compiler's module rules. */
 const serverRule = (rule: Record<string, unknown>) => ({
   rspack: (
     config: { module: { rules?: Array<unknown> } },
@@ -40,11 +30,7 @@ const serverRule = (rule: Record<string, unknown>) => ({
   },
 })
 
-/**
- * `label.ts` in the user's layer for the route and the server component
- * (two modules: the server component's takes the RSC rules' `resolve`,
- * which reaches `#where`'s `react-server` file), one compile environment.
- */
+/** `label.ts` in the user's layer for the route and the server component. */
 const mocked = {
   route: '[import-protection mock] MARK_WHERE_PLAIN',
   server: '[import-protection mock] MARK_WHERE_SERVER',
@@ -95,7 +81,7 @@ test("Rsbuild dev with RSC and a user layer, on the persistent cache: the layer'
     },
     'a restart after an edit of another file the layer reads shows it',
   )
-}, 180_000) // a start and two restarts of an Rsbuild RSC dev server
+}, 180_000)
 
 describe('Rsbuild build with RSC and a user layer whose rule resolves with a condition of its own', () => {
   const files = {
@@ -129,8 +115,7 @@ describe('Rsbuild build with RSC and a user layer whose rule resolves with a con
     },
     {
       judged: true,
-      // the import Start judges is the one the compiler's base options
-      // resolve (allowed: its edge module re-exports that file)
+      // Start judges the import the compiler's base options resolve
       label: 'MARK_WHERE_PLAIN',
       resolved: [expect.stringMatching(/src\/where\/plain\.ts$/)],
     },

@@ -2,15 +2,10 @@ import { visit, waitForHydration } from './rsc-app'
 import type { RsbuildDevServer } from '@tanstack/compiler-test-utils/rsbuild-dev-server'
 import type { Page } from '@tanstack/compiler-test-utils/test'
 
-/** `card.module.css` background. */
 export const CARD_BACKGROUND = 'rgb(254, 243, 199)'
-/** `helperCard.module.css` background. */
 export const HELPER_CARD_BACKGROUND = 'rgb(224, 242, 254)'
 
-/**
- * A route whose server function renders a local server component with a
- * CSS module through `api`; `consumer` is how the page renders the result.
- */
+/** A route whose server fn renders a local server component through `api`. */
 const route = (
   path: string,
   imports: string,
@@ -85,12 +80,9 @@ import { useEffect, useState } from 'react'`,
 ]
 
 /**
- * A route whose unexported server function only the loader calls: the route
- * module keeps it, its handler replaced by the stub, and the split component
- * reads `Route`. What only the handler reads (`Card` and its CSS module) stays
- * out of the component's SSR chunk: there, Rsbuild's RSC plugin would hand the
- * CSS to the entry's stylesheet (every page loads it, the control row sees it)
- * and a Flight stream would get no stylesheet link.
+ * A route whose unexported server function only the loader calls: what only
+ * the handler reads (`Card` and its CSS) stays out of the component's SSR
+ * chunk, where Rsbuild's RSC plugin would hand the CSS to the entry.
  */
 export const unexportedRow = {
   path: '/unexported',
@@ -104,13 +96,7 @@ export const unexportedRow = {
   ).replace('export const render', 'const render'),
 }
 
-/**
- * The same route with exports that read each other (one extracted module when
- * split code needs them), read by the handler alone, by the handler and the
- * split component, and by an exported server function the cycle reads back. The
- * cycle changes nothing for what only the handler reads: `Card` and its CSS module
- * stay out of the component's SSR chunk.
- */
+/** The same route with exports that read each other, which changes nothing. */
 const cycle = `export class Base { sub() { return Sub } }
 export class Sub extends Base { static label = 'MARK_CYCLE' }`
 export const cycleRows = [
@@ -156,10 +142,7 @@ export class Sub extends Base { static label = 'MARK_CYCLE' }`,
   },
 ]
 
-/**
- * A route whose server function calls a helper module that renders a local
- * server component with its own CSS module through `renderServerComponent`.
- */
+/** A route whose server fn calls a helper module rendering a styled server component. */
 export const helperRow = {
   path: '/helper',
   marker: /MARK_HELPER/,
@@ -212,7 +195,6 @@ function Control() {
   ),
 }
 
-/** Opens `path` in `page` and waits for the server component (`marker`) and hydration. */
 export async function show(
   page: Page,
   server: Pick<RsbuildDevServer, 'url'>,

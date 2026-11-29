@@ -1,13 +1,7 @@
 /**
- * Vite dev with RSC: the twin of rsc-dual-layer-dev-rsbuild.test.ts. A
+ * Vite dev twin of rsc-dual-layer-dev-rsbuild.test.ts: an exempt
  * `'use client'` component the route and a server component both render
- * (`rsc-dual-layer-app.ts`: on Vite a module of the `ssr` environment and
- * one of the `rsc` environment), exempt from import protection, so its
- * `.client.ts` import is real in both (SPEC J6.7). Dev first: a route added
- * while the server runs (the generator writes the route tree), then one
- * consumer removed and restored; then a fresh start on the final source.
- * Each step reads the document (both spans and their labels) and the
- * errors reported since the edit.
+ * gets its real `.client.ts` import in `ssr` and `rsc` (SPEC J6.7).
  */
 import { describe, test } from 'vitest'
 import {
@@ -62,10 +56,7 @@ test("Vite dev with RSC: an exempt client component in the ssr and rsc environme
   )
 })
 
-// SPEC J6.6, J6.7: Vite names the environments `allowImport` answers for:
-// a positive answer for `rsc` and `ssr` gives the real module to the server
-// component's own import (the `rsc` environment) and to the client
-// component SSR renders, from both the route and the server component.
+// SPEC J6.6, J6.7
 describe('Vite dev with RSC: allowImport by environment name', () => {
   test('the denied helper is real for the server component and for the client component in SSR', async () => {
     const server = await startRscDevServer({

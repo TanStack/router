@@ -26,9 +26,7 @@ export const Route = createFileRoute('/')({
 `,
 }
 
-// J7.3, G5: the real RSC integration currently skips identifier and
-// spread arguments silently. Two calls in one file require one warning naming the file.
-// G5 requires positions on errors, not on this warning; wording/channel are free.
+// SPEC J7.3, G5: one warning naming the file for two calls; wording and channel are free.
 for (const bundler of ['vite', 'rsbuild'] as const) {
   test(`${bundler} dev warns about the CSS limitation once per source file, naming it`, async () => {
     const server = await (

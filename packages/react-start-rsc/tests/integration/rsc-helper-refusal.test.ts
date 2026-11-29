@@ -1,14 +1,7 @@
 /**
- * An RSC render outside a server fn (SPEC J4.12, G5): an exported helper of
- * a module the client loads (`renderServerComponent(<Part />)` in an arrow
- * function), whose module the client compiles, is refused at the call on
- * the dev server of Vite and of Rsbuild. The fix its message gives, the
- * helper wrapped in `createServerOnlyFn(…)` that only server code calls,
- * builds for production on both bundlers and renders the server component
- * on the page. A server fn in a module another plugin compiles from a file
- * that is no JavaScript (`.mdx`) is refused at its chain: with RSC the
- * provider is a module derived from the file, which such a module cannot
- * have.
+ * An RSC render outside a server fn (SPEC J4.12, G5) is refused at the call
+ * on Vite and Rsbuild dev; the fix its message gives builds and renders.
+ * A server fn in a module compiled from `.mdx` is refused at its chain.
  */
 import { expect, test } from 'vitest'
 import {
@@ -25,11 +18,7 @@ import {
   startRscRsbuildPreviewServer,
 } from './rsc-serial'
 
-/**
- * From the dev server's start to the refusal: on Vite, the server renders
- * the page first, and the client compiles `src/part.tsx` only once the page
- * hydrates and imports the route; under load that takes seconds.
- */
+// Vite compiles `src/part.tsx` only once the page hydrates: seconds under load
 const refusalTimeout = 30_000
 
 const partModule = (

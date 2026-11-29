@@ -1,22 +1,8 @@
 /**
- * The server-fn reach gate: one RSC app with two consumer graphs whose
- * server fns only client code calls, which restarts and caches affect in
- * opposite ways, so neither stands in for
- * the other:
- * - the public #7943 counter: a POST server fn whose only importer is a
- *   `'use client'` component a server component renders, with no route
- *   import of the component (`/client-ref`);
- * - the six client-only positions of `client-only-reach-app.ts`
- *   (`<ClientOnly>` child, `createClientOnlyFn` body, `<Hydrate>` fallback;
- *   route file and component file).
- * `everyOutcome` clicks each button of a running app (a dev server or a
- * served build), each in a page of its own, and records the server fn's
- * response and the value the page shows; `editedReach` is a real edit of
- * every server fn. Used by the
- * rsc-reach-* files (Vite dev, Rsbuild dev, Rsbuild warm builds); the
- * fresh production builds of the same graphs are rsc-start-build.test.ts
- * and rsc-start-rsbuild-build.test.ts (a Vite production build fails on
- * the client-only positions: rsc-start-build-not-provided.test.ts).
+ * The server-fn reach gate (#7943): an RSC app whose server fns only client
+ * code calls, through the public counter (a `'use client'` component a
+ * server component renders) and the client-only positions of
+ * `client-only-reach-app.ts`. Used by the rsc-reach-* files.
  */
 import { openPage } from '@tanstack/compiler-test-utils/browser'
 import { expect } from 'vitest'
@@ -70,7 +56,6 @@ export const Route = createFileRoute('/')({ component: () => <main>index</main> 
 `,
 }
 
-/** The server fn module of each button, by its test id. */
 const serverFnFiles: Record<string, string> = {
   counter: 'src/client-ref/update.ts',
   ...Object.fromEntries(
@@ -78,15 +63,11 @@ const serverFnFiles: Record<string, string> = {
   ),
 }
 
-/** What each server fn answers, by test id (`edited`: after `editedReach`). */
 export function marker(name: string, edited = false): string {
   return `MARK_${name.toUpperCase()}${edited ? '_EDITED' : ''}`
 }
 
-/**
- * A real edit of every server fn of `reachFiles`: each handler answers its
- * `marker(name, true)`.
- */
+/** A real edit of every server fn: each answers `marker(name, true)`. */
 export function editedReach(): Record<string, string> {
   const edits: Record<string, string> = {}
   for (const [name, file] of Object.entries(serverFnFiles)) {
@@ -100,14 +81,9 @@ export function editedReach(): Record<string, string> {
   return edits
 }
 
-/** The test ids of the buttons: the client-only positions and the counter. */
 const buttons = [...clientOnlyPositions.map(({ name }) => name), 'counter']
 
-/**
- * What every button's click gives (`clickOutcome`), each clicked in a page
- * of its own (a browser context closed once clicked), by test id; a click
- * that failed is recorded as its error.
- */
+/** Every button's click outcome by test id, each in a page of its own. */
 export async function everyOutcome(server: {
   url?: string
 }): Promise<Record<string, ClickOutcome | Error>> {
@@ -125,21 +101,12 @@ export async function everyOutcome(server: {
   return outcomes
 }
 
-/**
- * `name`'s expected outcome: its click answered 200 and the button shows
- * its server fn's value (`edited`: after `editedReach`).
- */
 export const answer = (name: string, edited = false): ClickOutcome => ({
   status: 200,
   text: `${name} ${marker(name, edited)}`,
 })
 
-/**
- * The reach gate across a dev server's history, one named checkpoint each:
- * a fresh start, a restart (`restart()`, giving the restarted server) and
- * a real edit of every server fn; every button answers at each
- * (`everyOutcome`).
- */
+/** The reach gate after a fresh start, a restart and a real edit. */
 export async function expectReachHistory(
   server: { url?: string; edit: (files: Record<string, string>) => unknown },
   restart: () => Promise<typeof server>,
@@ -155,19 +122,12 @@ export async function expectReachHistory(
     .toEqual(answers(true))
 }
 
-/** The client-only positions (rows of `test.for`: `$position`, `$where`). */
 export const reachPositions = clientOnlyPositions
 
-/** The public counter's test name. */
 export const counterTest =
   "a server fn only a 'use client' component of a server component imports answers (#7943)"
 
-/**
- * Server fns only server code calls (`internal` in another module and
- * `sameFile` in `greet`'s, both called by `greet`'s handler) next to one
- * the client references, and a page exposing their URLs and a caller that
- * sends the real request envelope to a URL.
- */
+/** Server fns only server code calls, next to one the client calls. */
 export const privateFnFiles = {
   'src/private/internal.ts': `import { createServerFn } from '@tanstack/react-start'
 export const internal = createServerFn().handler(() => 'MARK_INTERNAL')
@@ -216,11 +176,7 @@ function Page() {
 `,
 }
 
-/**
- * `/private` of `privateFnFiles`: `greet` (the client calls it) answers a
- * request from the browser by its URL, `internal` and `sameFile` (called by
- * `greet`'s handler only, a server-origin call, which works) are refused.
- */
+/** `greet` answers the browser by its URL, `internal` and `sameFile` are refused. */
 export async function expectOnlyClientCalledFnsCallable(
   page: Page,
   server: { url?: string },
@@ -246,8 +202,7 @@ export async function expectOnlyClientCalledFnsCallable(
       (functionUrl) => (window as any).callUrl(functionUrl),
       url,
     ) as Promise<{ ok?: boolean; value?: string; error?: string }>
-  // the same envelope reaches an exposed function, so a malformed request
-  // cannot masquerade as a refusal of `internal`
+  // the same envelope reaches an exposed function: not a malformed request
   expect(await call(urls.greet)).toMatchObject({
     ok: true,
     value: expect.stringContaining('MARK_GREET:MARK_INTERNAL'),
@@ -255,8 +210,6 @@ export async function expectOnlyClientCalledFnsCallable(
   const refused = await call(urls.internal)
   expect(refused.ok).toBe(false)
   expect(refused.value ?? '').not.toContain('MARK_INTERNAL')
-  // Also a server fn of a module the client imports, which no client
-  // code calls
   const refusedSameFile = await call(urls.sameFile)
   expect(refusedSameFile.ok).toBe(false)
   expect(refusedSameFile.value ?? '').not.toContain('MARK_SAME_FILE')

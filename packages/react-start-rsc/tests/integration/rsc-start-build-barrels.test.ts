@@ -1,11 +1,7 @@
 /**
- * With RSC, on Vite and on Rsbuild: server fns of several modules behind
- * one `export *` barrel (SPEC J4.2, J4.4), as API objects whose server fns
- * share property names across modules (their handlers reading module state
- * of the same name) and as unexported server fns of the
- * same name in two modules. The production build reports nothing about the
- * barrel, and each server fn answers its own call from the page and from
- * the route's loader on the server.
+ * With RSC on Vite and Rsbuild, server fns of several modules behind one
+ * `export *` barrel (SPEC J4.2, J4.4) with clashing names each answer their
+ * own call, and the build reports nothing.
  */
 import { describe, test } from 'vitest'
 import { expectNoDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
@@ -14,10 +10,7 @@ import { openRscPage, serveRscBuild } from './rsc-serial'
 
 const head = `import { createServerFn } from '@tanstack/react-start'\n`
 
-/**
- * An API object of server fns, as apps group them by resource, whose
- * handlers read module state (the same name in every such module).
- */
+/** An API object of server fns whose handlers read same-named module state. */
 const api = (
   resource: string,
 ) => `${head}const store = new Map([['get', 'MARK_${resource}_get'], ['list', 'MARK_${resource}_list']])
@@ -27,7 +20,6 @@ export const ${resource}Api = {
 }
 `
 
-/** A module whose exported loader calls an unexported server fn named `fetchData`. */
 const loader = (
   name: string,
 ) => `${head}const fetchData = createServerFn().handler(async () => 'MARK_${name}')

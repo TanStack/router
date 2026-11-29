@@ -1,26 +1,9 @@
 /**
  * An Rsbuild dev server (RSC on) serves, after each edit, what a fresh
- * server serves on the same source: a denied file is real exactly when an
- * exempt or allowed import arrives at it from a module the app reaches
- * without a denied module served as its mock (SPEC J6.7). Each app has
- * denied files (`*.client.ts`, denied on the server) that exempt files
- * import, and checked files reaching them through a pattern import
- * (`import.meta.webpackContext`).
- * - Re-entry: the route reaches `upper.client.ts` through exempt
- *   `feature.ts`, whose real module imports exempt `bridge.ts`, which
- *   imports `lower.client.ts`; the route switches to a pattern import of
- *   `upper.client.ts`, then back (each denied file in a layer of its own,
- *   both in none; with a pattern import of `lower.client.ts` beside it).
- * - Two flips in one compilation: in one edit, the route switches to the
- *   pattern import of `upper.client.ts` and `upper.client.ts` starts
- *   importing `bridge.ts`.
- * - A cycle: exempt barrel `kit/index.ts` re-exports `kit/a.client.ts`,
- *   which imports the barrel; the route switches from the barrel to a
- *   pattern import of `a.client.ts`. The same with a checked barrel whose
- *   import of `a.client.ts` `allowImport` allows.
- * - A late lowering: the real module of `upper.client.ts` imports
- *   exempt `ghost.ts`, which reads `lower.client.ts` through a pattern
- *   import and names it in an import the bundler drops (`if (false)`).
+ * server serves on the same source: a denied `*.client.ts` file is real
+ * exactly when an exempt or allowed import reaches it from a module the app
+ * reaches without a mock in between (SPEC J6.7). Checked files reach denied
+ * files through `import.meta.webpackContext` pattern imports.
  */
 import { describe, expect, test } from 'vitest'
 import { recorder, summary } from './rsc-environments-app'
@@ -29,7 +12,6 @@ import type { RsbuildDevServer } from '@tanstack/compiler-test-utils/rsbuild-dev
 
 const mock = '[import-protection mock]'
 
-/** The route: renders on the server what `from` reads (and `low` of `lowPattern.ts`: `mixed`), with a caption (`tag`). */
 const route = (
   from: string,
   tag: string,
@@ -51,7 +33,6 @@ function Home() {
 }
 `
 
-/** A module reading `value` of `<dir>/<name>.client.ts` through a context (no import the compiler reads). */
 const pattern = (
   name: string,
   dir = './',
@@ -79,7 +60,6 @@ export const read = () => value()
   'src/lower.client.ts': `export const value = () => 'LOW_REAL'\n`,
 }
 
-/** Rsbuild's `tools.rspack`: `rules` added to the server compiler's. */
 const serverRules = (rules: Array<Record<string, unknown>>) => ({
   rspack: (
     config: { module: { rules?: Array<unknown> } },
@@ -96,7 +76,6 @@ const layers = [
   { test: /lower\.client\.ts$/, layer: 'lower' },
 ]
 
-/** The route's label in the page the server renders, and whether the page is of `tag`. */
 async function page(server: RsbuildDevServer, tag: string) {
   const html = await (await fetch(new URL('/', server.url))).text()
   return {
@@ -105,13 +84,12 @@ async function page(server: RsbuildDevServer, tag: string) {
   }
 }
 
-/** Whether the server reported a conflict (a denied file served as it is that a checked importer reaches) since `since`. */
+/** Whether the server reported a conflict since `since`. */
 const conflict = (server: RsbuildDevServer, since: number) =>
   server.diagnostics
     .slice(since)
     .some(({ text }) => text.includes('Reached by checked importers'))
 
-/** Whether the server reported an internal error of the settlement since `since`. */
 const unsettled = (server: RsbuildDevServer, since: number) =>
   server.diagnostics
     .slice(since)
@@ -160,8 +138,7 @@ describe('Rsbuild dev with RSC, a denied file whose exempt importer only a real 
         conflict: boolean
         reported: Array<string>
       }> = [
-        // (with the pattern import of the lower file, its exempt importer
-        // and the pattern import disagree: a conflict)
+        // the lower file's exempt importer and pattern import disagree
         {
           tag: 'LIVE',
           from: 'feature',
@@ -259,11 +236,8 @@ describe('Rsbuild dev with RSC, one edit that flips two denied files', () => {
             '../lowerPattern',
           ),
         })
-        // (the watcher may split the flip's two writes into two
-        // compilations, and the first state, the bridge real with the
-        // pattern import of the lower file, has importers that disagree: the
-        // final state's conflict, if any, is reported again by the touch's
-        // compilation, as by every compilation holding it)
+        // the watcher may split the flip into two compilations: the touch's
+        // compilation reports the final state's conflict again
         expect({
           page: await page(server, tag),
           ...(tag === 'touch' && { conflict: conflict(server, before) }),

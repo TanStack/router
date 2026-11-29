@@ -1,10 +1,7 @@
 /**
- * A server fn created at module load but not as a top-level declarator's value
- * (a static field of an exported class only the split component reads, a call's
- * argument) in a route file with a separate provider (Vite's `rsc` environment,
- * Rsbuild's RSC layer): the hoisted chain's handler runs in the provider and
- * reads the class or the declaration there. Nothing may read an uninitialised
- * binding while the modules load, on the server or in the browser.
+ * A server fn created at module load but not as a top-level declarator's
+ * value, in a route file with a separate provider: its handler runs in the
+ * provider, and nothing reads an uninitialised binding while modules load.
  */
 import { aroundAll, describe, test } from 'vitest'
 import { openRscBuild, waitForHydration } from './rsc-app'
@@ -52,8 +49,7 @@ const files = {
 `,
     'K.fn',
   ),
-  // A chain nested in the statement right after the declaration
-  // it reads outside its handler (hoisted before that statement)
+  // a chain right after the declaration it reads outside its handler
   ...route(
     'after-declaration',
     `import { createMiddleware } from '@tanstack/react-start'

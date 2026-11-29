@@ -1,19 +1,12 @@
 /**
- * A package that gives the browser and the server different files through
- * export conditions, in a Vite production build with RSC (node_modules
- * policy, decision 13, option A; SPEC J4.2). The RSC environment builds
- * before the client and lists the server functions of the files it
- * resolves; the client calls the function of the file the browser
- * resolves. The supported contract: conditional entries re-export one
- * defining module. Then the build succeeds and the browser's call answers.
- * Two files that each define the function fail the build, naming the
- * browser's file (main built, and the call answered 500).
+ * A package giving the browser and the server different files through
+ * export conditions, in a Vite build with RSC (SPEC J4.2): entries that
+ * re-export one defining module build; two defining files fail the build.
  */
 import { describe, expect, test } from 'vitest'
 import { failedRscBuild } from './rsc-app'
 import { openRscPage, startRscPreviewServer } from './rsc-serial'
 
-/** `pkg-cond`, `.` exported as `browser.js` to the browser and `server.js` to the rest. */
 function conditionalPackage(files: Record<string, string>) {
   return {
     'package.json': JSON.stringify({
@@ -35,9 +28,7 @@ function conditionalPackage(files: Record<string, string>) {
         code,
       ]),
     ),
-    // A `'use client'` component a server component renders, calling the
-    // package's function; the route's loader calls it too (an installed
-    // package's function is listed when a route's loader calls it).
+    // the route's loader calls it too: an installed package's fn is listed then
     'src/cond/CondCall.tsx': `'use client'
 import { useState } from 'react'
 import { pkgPing } from 'pkg-cond'
@@ -66,7 +57,6 @@ function Page() {
   }
 }
 
-/** The build error's way out for a package that declares Start. */
 const conditionalWayOut =
   "For a file of an installed package that declares TanStack Start: the package's export conditions may give the browser another file than the server; each server function must be defined in one module that every condition re-exports."
 
@@ -107,7 +97,6 @@ describe('Vite production build with RSC: a package whose export conditions give
     })
     const lines = error.split('\n')
     expect(lines).toContain('  - pkgPing of node_modules/pkg-cond/browser.js')
-    // the way out for a package that declares Start: its conditions
     expect(lines).toContain(conditionalWayOut)
     expect(lines.some((line) => line.includes('must declare'))).toBe(false)
   })

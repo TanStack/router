@@ -1,21 +1,8 @@
 /**
- * The RSC CSS suites (SPEC J7) on a Vite dev server (`rsc-app.ts`): a React
- * Start app whose page shows one section per row. Each row is a module
- * (`src/rows/<key>.tsx`) with a server function that renders a server
- * component with an RSC helper; the page's loader calls the server
- * functions of the rows the page renders, and the page decodes the Flight
- * stream of the `renderToReadableStream` rows in the browser. A test reads
- * its row's section: the server component's content and the computed styles
- * of its CSS.
- *
- * Rows do not affect each other: each has its own CSS module (scoped class
- * names of its own, so a stylesheet one row receives does not style
- * another's component), its own error boundary, and its loader result is
- * settled on its own (a server function that throws shows in its section
- * only).
- *
- * Mechanism is free (SPEC §5): how the CSS travels (`loadCss`, envelopes,
- * link precedence) is never asserted, only that the component is styled.
+ * The RSC CSS suites (SPEC J7) on a Vite dev server: one page section per
+ * row, each a module whose server function renders a server component with
+ * an RSC helper. Rows have their own CSS module and error boundary. How the
+ * CSS travels is never asserted (SPEC §5), only that the component is styled.
  */
 import { openPage } from '@tanstack/compiler-test-utils/browser'
 import {
@@ -28,43 +15,25 @@ import {
 import type { DevServer } from '@tanstack/compiler-test-utils/dev-server'
 import type { Page } from '@tanstack/compiler-test-utils/test'
 
-/** A row's `Card` background (its CSS module). */
 export const CARD_BACKGROUND = 'rgb(254, 243, 199)'
-/** A row's `Badge` background (its CSS module). */
 export const BADGE_BACKGROUND = 'rgb(224, 242, 254)'
-/** `src/global.css` colour (`.plain`). */
 export const GLOBAL_COLOR = 'rgb(1, 2, 3)'
 
-/**
- * How the page consumes what the row's server function returns:
- * `renderable` renders it (`renderServerComponent`); `composite` renders it
- * through `CompositeComponent` with a `children` slot; `flight` decodes the
- * Flight stream the server function answers with
- * (`renderToReadableStream`) in the browser, and renders the decoded tree
- * (or its validated `card` and scalar sibling, for a plain-data model); `value` prints it as JSON.
- */
+/** How the page consumes the row's server function result. */
 export type Consumer = 'renderable' | 'composite' | 'flight' | 'model' | 'value'
 
 export interface Row {
-  /** Module name (`src/rows/<key>.tsx`) and section of the row. */
   key: string
-  /** Import declarations of the row's module. */
   imports: string
-  /** Body of the server function's handler (returns the value). */
   body: string
   consumer: Consumer
-  /** Exercise a JavaScript provider module instead of TypeScript. */
   jsx?: boolean
-  /** Runtime input sent through the real server-function protocol. */
   input?: boolean
 }
 
 /**
- * The local server components a row's module uses (`Card`, `Badge`), with
- * the row's own CSS module. Only those: a component nothing uses would stay
- * in the client's module with its stylesheet. Local, not exported: Vite's
- * RSC plugin delivers the CSS of an exported component by itself, so only a
- * local component shows what Start's transform does.
+ * The local server components a row uses, with its CSS module. Local, not
+ * exported: Vite's RSC plugin delivers an exported component's CSS itself.
  */
 function localComponents(row: Row): string {
   const card = row.body.includes('Card')
@@ -90,7 +59,6 @@ ${
   }`
 }
 
-/** The module of a row: `render`, its server function. */
 function rowModule(row: Row): string {
   return `import { createServerFn } from '@tanstack/react-start'
 ${row.imports}${localComponents(row)}
@@ -102,7 +70,6 @@ ${row.body}
 `
 }
 
-/** The section of a row in the page. */
 function section(row: Row, index: number): string {
   const result = `data.r${index}`
   const content = {
@@ -121,11 +88,7 @@ function section(row: Row, index: number): string {
       </section>`
 }
 
-/**
- * The page (`/`): the loader calls the server function of every row but
- * the `flight` ones (which the page calls from the browser), each result
- * settled on its own.
- */
+/** The page: its loader calls every row's server fn but the `flight` ones. */
 function pageRoute(rows: Array<Row>): string {
   const loaded = rows
     .map((row, index) => ({ row, index }))
@@ -212,38 +175,19 @@ ${rows.map(section).join('\n')}
 `
 }
 
-/** Import of `renderToReadableStream` (named, `@tanstack/react-start/rsc`). */
 export const streamImport = `import { renderToReadableStream } from '@tanstack/react-start/rsc'\n`
-/** Import of `renderServerComponent` (named, `@tanstack/react-start/rsc`). */
 export const renderableImport = `import { renderServerComponent } from '@tanstack/react-start/rsc'\n`
 
 export interface RscCssApp {
-  /** The shared dev server. */
   server: DevServer
-  /** The page, once every section shows something and the page hydrated. */
   page: Page
-  /** The text of a row's section. */
   text: (row: Row) => Promise<string>
-  /**
-   * The computed `property` of `selector` in a row's section now (a
-   * stylesheet loads asynchronously: poll it), `missing` if the section has
-   * no such element.
-   */
+  /** The computed style in a row's section, `missing` without the element. */
   style: (row: Row, selector: string, property: string) => Promise<string>
-  /**
-   * The URLs of the client environment's module of a row and of what it
-   * imports, outside `node_modules` and Vite's own modules.
-   */
   clientModules: (row: Row) => Promise<Array<string>>
-  /** Closes the page and the server. */
   close: () => Promise<void>
 }
 
-/**
- * Starts the dev server of an app with the page of `rows` (and `files`) and
- * opens the page, once every section shows something and the page hydrated:
- * for a file's hook, which closes both.
- */
 export async function rscCssApp(options: {
   rows: Array<Row>
   files?: Record<string, string>
@@ -266,8 +210,7 @@ export async function rscCssApp(options: {
             [`src/rows/${row.key}.${row.jsx ? 'jsx' : 'tsx'}`, rowModule(row)],
             [
               `src/rows/${row.key}.module.css`,
-              // The row in the content: Vite's scoped class names hash the
-              // stylesheet's content, not its path.
+              // Vite's scoped class names hash the content: keep rows distinct
               `/* ${row.key} */\n.card { background: #fef3c7; }\n.badge { background: #e0f2fe; }\n`,
             ],
           ]),
@@ -318,7 +261,6 @@ export async function rscCssApp(options: {
   }
 }
 
-/** The client module URLs that are stylesheets or `src/plain`. */
 export function stylesheetsOf(urls: Array<string>): Array<string> {
   return urls.filter((url) => /\.css\b|\/src\/plain/.test(url))
 }

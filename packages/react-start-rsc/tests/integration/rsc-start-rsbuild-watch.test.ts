@@ -1,8 +1,6 @@
 /**
- * `rsbuild build --watch` of a React Start app with RSC enabled
- * (`rsc-app.ts`, `watchWith`), served by `rsbuild preview` after the
- * rebuild of one edit: the rebuilt server follows the edited module as a
- * fresh build of the edited app does.
+ * `rsbuild build --watch` with RSC, served after one edit's rebuild: the
+ * rebuilt server follows the edited module as a fresh build does.
  */
 import path from 'node:path'
 import { readFile, readdir } from 'node:fs/promises'
@@ -18,9 +16,6 @@ export const old = createServerFn().handler(() => 'MARK_OLD')
     : `export const old = async () => 'MARK_PLAIN'
 `
 
-// The edit removes the module's only server fn: the module names no Start
-// API any more, and the rebuilt server provides nothing of it (its custom
-// id is in no output).
 test('a server fn an edit removes from its module leaves the rebuilt server', async () => {
   const server = await startRscRsbuildPreviewServer({
     start: {
@@ -45,8 +40,7 @@ function Page() {
 }
 `,
     },
-    // (each emit removes the files of the build before: what the output
-    // directory holds is the rebuild's)
+    // the output directory holds only the rebuild's files
     tools: { rspack: { output: { clean: true } } },
     watchWith: { 'src/watched/fns.ts': fns(false) },
   })
@@ -107,10 +101,7 @@ function Page() {
 }
 `
 
-// SPEC J4.2 in a watch rebuild: the edit moves the page's call from
-// one server fn to another; the rebuilt server answers the browser for the
-// one the rebuilt client calls and refuses the other (the resolver's gate
-// follows the client build of the rebuild).
+// SPEC J4.2
 test("an edit that moves the client's call to another server fn moves what the rebuilt server answers", async () => {
   const server = await startRscRsbuildPreviewServer({
     files: {

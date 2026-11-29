@@ -1,12 +1,7 @@
 /**
- * A production build of a React Start app with RSC enabled on Vite
- * (`rsc-app.ts`: `buildApp()` of the `client`, `ssr` and `rsc`
- * environments, served by Start's preview server) in a real page: which
- * entry of a dependency each environment runs (SPEC J4.3, J4.16, J4.12),
- * env-only fns a server fn handler calls (J4.10), and the CSS of server
- * components rendered with each RSC helper, in a server fn's module or in a
- * helper module it calls (SPEC J7.2, J7.3). The dev counterparts are
- * rsc-start-dev.test.ts and rsc-css-matrix.test.ts.
+ * Vite production builds with RSC in a real page: each environment's entry
+ * of a dependency (SPEC J4.3, J4.16, J4.12), env-only fns in handlers
+ * (J4.10), and server component CSS with each RSC helper (J7.2, J7.3).
  */
 import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
@@ -27,7 +22,6 @@ import { callFromPage, envMarkerFiles } from './rsc-start-page'
 import { test } from './test'
 import type { RscPreviewServer } from './rsc-app'
 
-/** A module whose server fn renders a local `Card` with `api`. */
 const cssRow = (key: string, imports: string, body: string) => ({
   [`src/rows/${key}.tsx`]: `import { createServerFn } from '@tanstack/react-start'
 ${imports}
@@ -39,7 +33,7 @@ export const render = createServerFn().handler(async () => {
   ${body}
 })
 `,
-  // The row in the content: scoped class names hash the content
+  // scoped class names hash the content: keep rows distinct
   [`src/rows/${key}.module.css`]: `/* ${key} */\n.card { background: #fef3c7; }\n`,
 })
 
@@ -47,8 +41,6 @@ const CARD_BACKGROUND = 'rgb(254, 243, 199)'
 
 const files = {
   ...envMarkerFiles,
-  // A server fn that calls a helper module rendering a server component
-  // with its own CSS module (rsc-css-rsbuild-app.ts)
   ...helperRow.files,
   ...cssRow(
     'renderable',
@@ -79,8 +71,7 @@ const files = {
     `const args = [<Card />] as const
   return new Response(renderToReadableStream(...args), { headers: { 'Content-Type': 'text/x-component' } })`,
   ),
-  // A route module that defines a server fn next to client-only module
-  // code (`createContext` is not in React's `react-server` build)
+  // `createContext` is not in React's `react-server` build
   'src/routes/context.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { createContext, useContext } from 'react'
@@ -96,8 +87,6 @@ function Page() {
   return <p data-testid="label">{theme} {data}</p>
 }
 `,
-  // A route module whose server fn is hoisted (an object's entry) and
-  // only the split component calls.
   'src/routes/nested.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { useState } from 'react'
@@ -113,11 +102,8 @@ function Page() {
   )
 }
 `,
-  // A server fn whose only importer is a `'use client'` component that a
-  // server component renders.
   ...publicCounterFiles,
-  // A server fn module whose source names only createServerFn: its handler
-  // calls env-only fns that a project module re-exports under other names.
+  // names only createServerFn: env-only fns come through renamed re-exports
   'src/aliased/env.ts': `export { createServerOnlyFn as makeServerOnly, createClientOnlyFn as makeClientOnly } from '@tanstack/react-start'
 `,
   'src/aliased/fns.ts': `import { createServerFn } from '@tanstack/react-start'
@@ -150,7 +136,6 @@ function Page() {
   )
 }
 `,
-  // Server fns whose handler is itself an env-only or isomorphic call
   'src/handler-fns/fns.ts': `import { createClientOnlyFn, createIsomorphicFn, createServerFn } from '@tanstack/react-start'
 export const clientOnly = createServerFn().handler(createClientOnlyFn(() => 'MARK_CLIENT_ONLY_IMPL'))
 export const isomorphic = createServerFn().handler(
@@ -233,7 +218,6 @@ function Page() {
 `,
 }
 
-/** The code of every file the build wrote in `dir` (of the app root). */
 async function codeOf(dir: string): Promise<Array<string>> {
   const entries = await readdir(path.join(server.root, dir), {
     recursive: true,
@@ -256,12 +240,8 @@ describe('Vite production build with RSC', () => {
       {
         files: { ...files, ...privateFnFiles },
         config: {
-          // Bundled into the provider like Start's own packages are: the
-          // `rsc` build otherwise leaves a dependency external, and Node
-          // imports it at run time with its own conditions, not
-          // `react-server` (@vitejs/plugin-rsc, upstream).
+          // Bundled: `rsc` leaves a dependency external, imported with Node's conditions
           environments: { rsc: { resolve: { noExternal: ['env-marker'] } } },
-          // Output size is not under test
           build: { minify: false },
         },
       },
@@ -274,10 +254,7 @@ describe('Vite production build with RSC', () => {
     }
   })
 
-  // J4.3, J4.16, J4.12: the provider runs the handler with `react-server`
-  // and initialises the package once, whether SSR or the browser calls it;
-  // SSR's own code gets `default`, the browser `browser`; no client file of
-  // the build has another environment's entry.
+  // SPEC J4.3, J4.16, J4.12
   test('each environment runs its own entry of a dependency; the provider runs the handler', async ({
     pageErrors,
     openRscPage,
@@ -304,9 +281,7 @@ describe('Vite production build with RSC', () => {
     expect(pageErrors).toEqual([])
   })
 
-  // SPEC J4.1, J4.14: the provider runs what the server fn needs, not the
-  // route module's client-only code beside it.
-  // Source: the react-start/rsc e2e app (rsc-context, Vite).
+  // SPEC J4.1, J4.14
   test("a server fn runs in the provider next to its route module's client-only code", async ({
     pageErrors,
     openRscPage,
@@ -318,14 +293,7 @@ describe('Vite production build with RSC', () => {
     expect(pageErrors).toEqual([])
   })
 
-  // SPEC J4.1, J4.12, J4.14: a server fn created inside a function only the
-  // split component calls runs in the provider when the browser calls it;
-  // the handler's body is in no client file. The rsc build holds the
-  // provider outputs the resolver reaches, not the route module or its
-  // split chunk (the chunk would import the provider module, see the
-  // `start-env` planner's claim of the nested chain for the provider
-  // output only): a route's component code
-  // is in no file of the rsc environment.
+  // SPEC J4.1, J4.12, J4.14: no route component code in any rsc file
   test('a hoisted server fn only the split component calls', async ({
     pageErrors,
     openRscPage,
@@ -344,12 +312,7 @@ describe('Vite production build with RSC', () => {
   })
 
   test.for([
-    // SPEC J4.10, J4.12, G11 (the Start compiler composed with the RSC CSS
-    // transform): in the provider, the handler's env-only fns, reached
-    // through renamed re-exports of a module whose source names only
-    // createServerFn, are compiled: the server-only one runs, the
-    // client-only one throws, whether SSR or the browser calls the server
-    // fn; the server-only body is not in any client file.
+    // SPEC J4.10, J4.12, G11
     {
       title:
         'a server fn handler compiles env-only fns of renamed re-exports in the provider',
@@ -358,10 +321,7 @@ describe('Vite production build with RSC', () => {
       dir: 'dist/client',
       absent: ['MARK_ALIASED_SERVER_ONLY'],
     },
-    // SPEC J4.9, J4.10: a handler that is itself a client-only fn throws in
-    // the provider, and one that is an isomorphic fn runs its server
-    // implementation, whether SSR or the browser calls it; the provider
-    // holds neither client implementation.
+    // SPEC J4.9, J4.10
     {
       title:
         'a server fn whose handler is an env-only or isomorphic call runs it compiled for the server',
@@ -392,11 +352,7 @@ describe('Vite production build with RSC', () => {
     },
   )
 
-  // SPEC J4.2: a server fn the client references is registered and runs
-  // when called by id, also when its only importer is a `'use client'`
-  // component that reaches the browser through a server component (the
-  // provider builds before the client: it compiles the reach of its
-  // handlers before its build, so its manifest lists the fn; #7943).
+  // SPEC J4.2, #7943
   test("a server fn only a 'use client' component of a server component imports runs when clicked", async ({
     openRscPage,
   }) => {
@@ -409,12 +365,7 @@ describe('Vite production build with RSC', () => {
     ).toBe('counter MARK_COUNTER')
   })
 
-  // SPEC J4.2: in a production build only server functions client code
-  // calls are callable over HTTP. `internal` and `sameFile` are called by `greet`'s
-  // handler only (a server-origin call, which works); a request by its URL
-  // from the browser is refused, while the same request to `greet` answers.
-  // With a separate provider the provider builds before the client, so the
-  // refusal is decided where the HTTP handler runs, after the client built.
+  // SPEC J4.2: `internal` and `sameFile` are called only by `greet`'s handler
   test('a server function only server code calls is not callable from the browser', async ({
     page,
   }) => {
@@ -461,8 +412,7 @@ describe('Vite production build with RSC', () => {
     },
   )
 
-  // SPEC J7.1, J7.2: the CSS is delivered wherever the render runs, also in
-  // a helper module the server fn calls (the dev twin: rsc-css.test.ts).
+  // SPEC J7.1, J7.2
   test.for([
     {
       title: 'a render call in a helper module styles the server component',

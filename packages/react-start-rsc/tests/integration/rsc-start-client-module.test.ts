@@ -3,11 +3,7 @@ import { answeredText, waitForHydration } from './rsc-app'
 import { openRscPage, startRscDevServer } from './rsc-serial'
 
 describe('Vite dev: a separate RSC provider', () => {
-  // SPEC J4.2 / #7943: a server function declared in a `'use client'`
-  // module runs on the server when the client calls it.
-  // On main, a server fn co-located with a client component cannot be called.
-  // Source: the compile-level pin in start-plugin-core
-  // tests/start-compiler-cases.test.ts.
+  // SPEC J4.2, #7943. On main, a server fn co-located with a client component cannot be called.
   test("a server function of a 'use client' module runs on the server", async () => {
     const server = await startRscDevServer({
       browser: true,
@@ -31,7 +27,6 @@ export const Route = createFileRoute('/')({ component: () => <main><Widget /></m
     await browser.locator('body', { hasText: /widget/ }).waitFor()
     await waitForHydration(browser)
     await browser.locator('[data-testid=widget]').click()
-    // The answer, or what the page shows once its requests are done
     expect(
       await answeredText(browser, '[data-testid=widget]', /MARK_WIDGET_DATA/),
     ).toBe('widget MARK_WIDGET_DATA')

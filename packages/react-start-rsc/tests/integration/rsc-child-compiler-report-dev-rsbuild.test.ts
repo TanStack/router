@@ -1,11 +1,7 @@
 /**
- * An Rsbuild dev server (RSC on) whose server compiler runs a child
- * compiler (a plugin's `createChildCompiler`, as a worker plugin does) with
- * a denied file in it: its entry, a module a pattern import of its entry
- * reaches (`import.meta.webpackContext`), or a static import of its entry.
- * `onViolation` hears about it once, under both behaviours: the child's
- * module is in the parent compilation's graph, reached from the child's
- * entry, though no module of the parent imports it.
+ * An Rsbuild dev server (RSC on) whose server compiler runs a child compiler
+ * with a denied file in it: `onViolation` hears about it once, though no
+ * module of the parent imports it.
  */
 import { describe, expect, test } from 'vitest'
 import { recorder, summary } from './rsc-environments-app'

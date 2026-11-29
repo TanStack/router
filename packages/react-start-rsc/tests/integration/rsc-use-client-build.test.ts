@@ -1,11 +1,7 @@
 /**
  * Import protection and `'use client'` components a server component
- * renders, in a Vite production build with RSC (SPEC J6.1, J6.3;
- * rsc-use-client-app.ts). In the `rsc` environment the component is a
- * client reference: none of its code runs there, and its own imports are
- * not judged there. The server component's import of it brings it to SSR,
- * which renders it: a denied one is reported at that import, in `rsc`
- * (the environment of the file that has it).
+ * renders, in a Vite build with RSC (SPEC J6.1, J6.3): a denied one is
+ * reported at the server component's import, in `rsc`.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -41,8 +37,7 @@ describe('Vite build with RSC', () => {
     await expectCompClicks(await openRscPage(server, '/c'))
   })
 
-  // SSR renders the component, which the server component's import brings
-  // (its importer there is plugin-rsc's client-reference module)
+  // its SSR importer is plugin-rsc's client-reference module
   test('a client-only-marked component a server component renders fails the build where SSR renders it (error)', async () => {
     const { violations, start } = recorder('error')
     const built = await startRscPreviewServer({

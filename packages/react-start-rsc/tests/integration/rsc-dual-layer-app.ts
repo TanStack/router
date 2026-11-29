@@ -1,18 +1,11 @@
 /**
- * An RSC app whose `'use client'` component `ClientBox` is rendered from two
- * places: the route `/uc` renders it (SSR renders the route) and a server
- * component renders it (in the provider: Vite's `rsc` environment,
- * Rsbuild's RSC layer of the server compiler, where it is a client
- * reference that SSR renders again). `ClientBox` imports a `.client.ts`
- * helper, denied on the server, and import protection exempts the
- * component (`exclude`), so its import is real in every environment: both
- * spans show the helper's label. For the dev servers of
- * rsc-dual-layer-dev.test.ts and rsc-dual-layer-dev-rsbuild.test.ts.
+ * An RSC app whose exempt `'use client'` `ClientBox` (importing a denied
+ * `.client.ts` helper) is rendered by the route `/uc` and by a server
+ * component: both spans show the helper's label.
  */
 import { expect } from 'vitest'
 import type { ChannelDiagnostic } from '@tanstack/compiler-test-utils/diagnostic-channel'
 
-/** Start's options: `behavior: 'error'`, the component exempt. */
 export const dualLayerStart = {
   importProtection: {
     behavior: 'error',
@@ -20,7 +13,6 @@ export const dualLayerStart = {
   },
 }
 
-/** The app without the `/uc` route (an index page). */
 export const dualLayerBase = {
   'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/')({ component: () => <main>index</main> })
@@ -37,10 +29,6 @@ export function ClientBox() {
 `,
 }
 
-/**
- * The server fn `getUc` renders a server component, which renders
- * `ClientBox` (`withClientBox`) or a plain element instead.
- */
 export const ucServer = (withClientBox: boolean) =>
   `import { createServerFn } from '@tanstack/react-start'
 import { renderServerComponent } from '@tanstack/react-start/rsc'
@@ -52,10 +40,7 @@ export const getUc = createServerFn({ method: 'GET' }).handler(async () =>
 )
 `
 
-/**
- * `ucServer(true)` whose server component also renders the helper's label
- * itself (an import of the denied file in the provider).
- */
+/** `ucServer(true)` whose server component also imports the denied helper. */
 export const ucServerWithLabel = `import { createServerFn } from '@tanstack/react-start'
 import { renderServerComponent } from '@tanstack/react-start/rsc'
 import { clientLabel } from './browser.client'
@@ -73,7 +58,6 @@ export const getUc = createServerFn({ method: 'GET' }).handler(async () =>
 )
 `
 
-/** The `/uc` route: `ClientBox` and the server fn's server component. */
 export const ucRoute = {
   'src/utils/ucServer.tsx': ucServer(true),
   'src/routes/uc.tsx': `import { createFileRoute } from '@tanstack/react-router'
@@ -95,18 +79,13 @@ function Uc() {
 `,
 }
 
-/** The labels of the `ClientBox` spans of a server-rendered document. */
 export function clientBoxLabels(html: string): Array<string> {
   return [
     ...html.matchAll(/<span data-testid="client-box">([^<]*)<\/span>/g),
   ].map((match) => match[1]!)
 }
 
-/**
- * The document `/uc` answers 200 with `count` real labels, and none of
- * `diagnostics` is an error; at a named `checkpoint` of a history, the
- * history goes on (a soft assertion).
- */
+/** `/uc` answers 200 with `count` real labels and no error; a soft assertion at a `checkpoint`. */
 export function expectRealLabels(
   page: { status: number; body: string },
   count: number,
