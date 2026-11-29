@@ -326,7 +326,8 @@ export function emittedSourcePath(
   file: string,
   root: string,
 ): string {
-  const webpack = /^webpack:\/\/[^/]*\/(.*)$/.exec(source)
+  // (the namespace: the package's name by default, scoped or not)
+  const webpack = /^webpack:\/\/(?:@[^/]*\/)?[^/]*\/(.*)$/.exec(source)
   if (webpack) {
     return path.resolve(root, webpack[1]!)
   }

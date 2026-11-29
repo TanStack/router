@@ -25,12 +25,17 @@ export interface EmittedSourceMap {
   sourceRoot?: string
 }
 
-/** The file a source of an emitted map names: `webpack://<namespace>/` names resolve from the compiler's context, other relative names from the map's directory. */
-function fileOf(source: string, context: string, mapDir: string): string {
+/** The file a source of an emitted map names: `webpack://<namespace>/` names (the bundler's `output.devtoolNamespace`) resolve from the compiler's context, other relative names from the map's directory. */
+function fileOf(
+  source: string,
+  context: string,
+  mapDir: string,
+  namespace: string,
+): string {
   const name = source.replace(/[?#].*$/, '')
-  const namespace = /^webpack:\/\/[^/]*\//.exec(name)
-  if (namespace) {
-    return path.resolve(context, name.slice(namespace[0].length))
+  const prefix = `webpack://${namespace}/`
+  if (name.startsWith(prefix)) {
+    return path.resolve(context, name.slice(prefix.length))
   }
   if (name.startsWith('file:')) {
     return fileURLToPath(name)
@@ -41,7 +46,8 @@ function fileOf(source: string, context: string, mapDir: string): string {
 /**
  * Whether the source the devtool names `file` (a normalized absolute path)
  * with `template` (an `output.devtool[Fallback]ModuleFilenameTemplate`;
- * none: the bundler's default) is a name `fileOf` turns back into it, from
+ * none: the bundler's default, `webpack://[namespace]/[resource-path]`
+ * and a query) is a name `fileOf` turns back into it, from
  * a map in the output directory and from one below it. A function gets the
  * paths the bundler gives it, a string its placeholders (an unknown one
  * stays, and the name names no file; `[relative-resource-path]` is relative
@@ -53,11 +59,9 @@ function namesRoundTrip(
   template: unknown,
   context: string,
   outDir: string,
+  namespace: string,
   file: string,
 ): boolean {
-  if (template === undefined) {
-    return true
-  }
   const posix = (p: string) => p.split(path.sep).join('/')
   // (as webpack shortens a path: `./` unless it leaves the context)
   const fromContext = posix(path.relative(context, file))
@@ -75,8 +79,9 @@ function namesRoundTrip(
     query: '',
     moduleId: '0',
     hash: '0',
-    namespace: 'app',
+    namespace,
   }
+  template ??= 'webpack://[namespace]/[resource-path]'
   return [outDir, path.join(outDir, 'js')].every((mapDir) => {
     const placeholders: Record<string, string> = {
       ...Object.fromEntries(
@@ -99,7 +104,7 @@ function namesRoundTrip(
             : null
       return (
         typeof name === 'string' &&
-        path.normalize(fileOf(name, context, mapDir)) === file
+        path.normalize(fileOf(name, context, mapDir, namespace)) === file
       )
     } catch {
       return false
@@ -116,6 +121,7 @@ export function fillSourcesContent(
   textOf: (file: string) => string | undefined,
   context: string,
   mapDir: string,
+  namespace: string,
 ): Array<string> {
   const filled: Array<string> = []
   if (map.sourceRoot) {
@@ -128,7 +134,7 @@ export function fillSourcesContent(
     if (!source || content?.[i]) {
       continue
     }
-    const file = path.normalize(fileOf(source, context, mapDir))
+    const file = path.normalize(fileOf(source, context, mapDir, namespace))
     const text = textOf(file)
     if (text === undefined) {
       continue
@@ -150,6 +156,7 @@ export interface EmittedMapsCompilerLike {
     devtool?: unknown
     output: {
       path?: string
+      devtoolNamespace?: string
       devtoolModuleFilenameTemplate?: unknown
       devtoolFallbackModuleFilenameTemplate?: unknown
     }
@@ -246,11 +253,15 @@ export function emittedMapTexts(
     return () => true
   }
   const { output } = compiler.options
+  // (as the devtool reads it, once the bundler's defaults are applied: none
+  // is the empty namespace)
+  const namespace = () => output.devtoolNamespace ?? ''
   const roundTrips = (template: unknown, file: string) =>
     namesRoundTrip(
       template,
       compiler.context,
       output.path ?? compiler.context,
+      namespace(),
       file,
     )
   /** By normalized path; null: not a file the host compiles. A deleted file's goes. */
@@ -373,6 +384,7 @@ export function emittedMapTexts(
               textOf,
               compiler.context,
               path.dirname(path.join(outDir, name)),
+              namespace(),
             )
             fill = {
               chunkHash,

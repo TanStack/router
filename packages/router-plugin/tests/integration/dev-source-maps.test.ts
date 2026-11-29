@@ -330,41 +330,52 @@ async function mapsOfFrames(
 }
 
 describe('webpack dev server', () => {
-  test('the route module and every module derived from it map a throw to its line in the route file', async () => {
-    const app = await openWebpackHmrPage({
-      devtool: 'source-map',
-      files: {
-        'main.ts': `import { throws } from './probe'
+  // (webpack's namespace is the package's name: none, and a scoped one)
+  test.each<{ name: string; packageJson: Record<string, string> }>([
+    { name: 'no package name', packageJson: {} },
+    {
+      name: 'a scoped package name',
+      packageJson: { 'package.json': `{ "name": "@scope/app" }` },
+    },
+  ])(
+    'the route module and every module derived from it map a throw to its line in the route file ($name)',
+    async ({ packageJson }) => {
+      const app = await openWebpackHmrPage({
+        devtool: 'source-map',
+        files: {
+          ...packageJson,
+          'main.ts': `import { throws } from './probe'
 void throws().then((stacks) => {
   ;(window as any).__throws = stacks
   document.getElementById('app')!.textContent = 'probe ready'
 })
 `,
-        'probe.ts': probe,
-        'page-label.ts': pageLabel,
-        'routes/index.tsx': route,
-      },
-      ready: 'probe ready',
-    })
-    const stacks = (await app.page.page.evaluate(
-      () => (window as any).__throws,
-    )) as Record<string, string | undefined>
-    // (webpack names a source `webpack://<namespace>/<path>`)
-    const maps = await mapsOfFrames(stacks, app.url)
-    for (const [location, map] of maps) {
-      const sources = (map as { sources?: Array<string | null> } | undefined)
-        ?.sources
-      if (sources) {
-        maps.set(location, {
-          ...(map as object),
-          sources: sources.map((source) =>
-            source === null
-              ? source
-              : emittedSourcePath(source, location, app.root),
-          ),
-        } as AnySourceMap)
+          'probe.ts': probe,
+          'page-label.ts': pageLabel,
+          'routes/index.tsx': route,
+        },
+        ready: 'probe ready',
+      })
+      const stacks = (await app.page.page.evaluate(
+        () => (window as any).__throws,
+      )) as Record<string, string | undefined>
+      // (webpack names a source `webpack://<namespace>/<path>`)
+      const maps = await mapsOfFrames(stacks, app.url)
+      for (const [location, map] of maps) {
+        const sources = (map as { sources?: Array<string | null> } | undefined)
+          ?.sources
+        if (sources) {
+          maps.set(location, {
+            ...(map as object),
+            sources: sources.map((source) =>
+              source === null
+                ? source
+                : emittedSourcePath(source, location, app.root),
+            ),
+          } as AnySourceMap)
+        }
       }
-    }
-    expectThrowsMapToRouteFile(stacks, maps, app.root, () => undefined)
-  })
+      expectThrowsMapToRouteFile(stacks, maps, app.root, () => undefined)
+    },
+  )
 })
