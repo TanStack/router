@@ -12,6 +12,7 @@ import { analyzeHeader } from './header'
 import { declaredNames, isExpressionWrapper, unwrapExpression } from './source'
 import { SymbolTable, hasRuntimeValue, valueBinding } from './symbols'
 import { buildItems, buildUnits } from './units'
+import { isCalled } from './expression'
 import { isTypeOnlyExport } from './declarations'
 import { MutationModel } from './mutation'
 import { ownEntry } from './strings'
@@ -1079,37 +1080,6 @@ function declarationAssigns(file: SourceFile, id: Node): boolean {
   return true
 }
 
-/**
- * Whether the value a reference reads is called by its parent (a call, a
- * tagged template), looking through the wrappers a value passes unchanged
- * (`isExpressionWrapper`): `callee`, else null.
- */
-function valueUse(
-  file: SourceFile,
-  node: Node,
-  parent: Node,
-): RefContext | null {
-  let child = node
-  let p: Node | null = parent
-  while (p !== null && isExpressionWrapper(p)) {
-    child = p
-    p = file.parentOf(p)
-  }
-  if (p === null) {
-    return null
-  }
-  switch (p.type) {
-    case 'CallExpression':
-      return p.callee === child ? 'callee' : null
-    case 'TaggedTemplateExpression':
-      return p.tag === child ? 'callee' : null
-    case 'Decorator':
-      return 'callee'
-    default:
-      return null
-  }
-}
-
 /** What metadata reads of a parameter: its decorators and type annotation. */
 interface MetadataParam {
   decorators?: Array<unknown>
@@ -1331,23 +1301,20 @@ function classify(
       }
       return { kind: ref.isWrite ? 'write' : 'value', ctx: 'plain' }
     }
-    case 'CallExpression':
-      return { kind: 'value', ctx: parent.callee === node ? 'callee' : 'plain' }
-    case 'TaggedTemplateExpression':
-      return { kind: 'value', ctx: parent.tag === node ? 'callee' : 'plain' }
-    case 'Decorator':
-      // (a decorator is called: as a member it would get a receiver)
-      return { kind: 'value', ctx: 'callee' }
     case 'AssignmentExpression':
       // `n += 1`, `n ||= x` read `n` too, as `n++` does
       return { kind: parent.left === node ? 'write' : 'value', ctx: 'plain' }
     case 'UpdateExpression':
       return { kind: 'write', ctx: 'plain' }
     default:
-      // (through the wrappers a value passes unchanged: `(f)()`, `f!()`, `f<T>()`)
-      if (!ref.isWrite && isExpressionWrapper(parent)) {
-        return { kind: 'value', ctx: valueUse(file, node, parent) ?? 'plain' }
-      }
-      return { kind: ref.isWrite ? 'write' : 'value', ctx: 'plain' }
+      // (a call, a tag or a decorator, through the wrappers a value passes
+      // unchanged: `(f)()`, `f!()`, `f<T>()`; a decorator as a member would
+      // get a receiver)
+      return ref.isWrite
+        ? { kind: 'write', ctx: 'plain' }
+        : {
+            kind: 'value',
+            ctx: isCalled(file, node, parent) ? 'callee' : 'plain',
+          }
   }
 }

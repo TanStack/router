@@ -170,25 +170,10 @@ export function destOf(
   if (parent === null) {
     return LEVEL_ANY
   }
-  let d = slotOf(parent, node)
-  // how the value is used: through groups and TypeScript wrappers
-  let n = node
-  let p: Node | null = parent
-  while (p !== null && isExpressionWrapper(p) && p.expression === n) {
-    n = p
-    p = file.parentOf(p)
-  }
-  if (p !== null) {
-    d |= useOf(p, n)
-    // (all of a statement once the lowering erases the wrappers around it,
-    // groups too: `<T>` stands before it, so the edge is no condition)
-    if (p.type === 'ExpressionStatement' && inDirectiveList(file, p)) {
-      d |= D_PROLOGUE
-    }
-  }
+  let d = slotOf(parent, node) | valueUseOf(file, node, parent)
   // what follows: through `!` only (a group stops a chain)
-  n = node
-  p = parent
+  let n = node
+  let p = parent
   while (p.type === 'TSNonNullExpression') {
     n = p
     const up = file.parentOf(p)
@@ -263,6 +248,34 @@ function slotOf(parent: Node, node: Node): Dest {
     default:
       return LEVEL_NO_COMMA
   }
+}
+
+/**
+ * How the value `node` gives is used, through groups and TypeScript
+ * wrappers (`(f)()`, `f!()`, `f<T>()`): the `USE_*` and `D_PROLOGUE` of
+ * its destination.
+ */
+function valueUseOf(file: File, node: Node, parent: Node): Dest {
+  let n = node
+  let p: Node | null = parent
+  while (p !== null && isExpressionWrapper(p) && p.expression === n) {
+    n = p
+    p = file.parentOf(p)
+  }
+  if (p === null) {
+    return 0
+  }
+  // (all of a statement once the lowering erases the wrappers around it,
+  // groups too: `<T>` stands before it, so the edge is no condition)
+  return p.type === 'ExpressionStatement' && inDirectiveList(file, p)
+    ? D_PROLOGUE
+    : useOf(p, n)
+}
+
+/** Whether the value `node` gives is called: a callee, a tag or a decorator (`valueUseOf`). */
+export function isCalled(file: File, node: Node, parent: Node): boolean {
+  const use = valueUseOf(file, node, parent) & USE_MASK
+  return use === USE_CALL || use === USE_TAG || use === USE_DECORATOR
 }
 
 /** How `p` uses its child `n` (the replaced expression, through its wrappers). */
