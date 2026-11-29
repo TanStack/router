@@ -18,6 +18,7 @@ import type { GeneratorEvent } from '@tanstack/router-generator'
 import type { FSWatcher } from 'chokidar'
 import type { UnpluginContextMeta, UnpluginFactory } from 'unplugin'
 import type { Config } from './config'
+import type { RouterGeneratorHostOptions } from './host-options'
 import type { RouterPluginContext } from './router-plugin-context'
 
 const PLUGIN_NAME = 'unplugin:router-generator'
@@ -25,11 +26,13 @@ const PLUGIN_NAME = 'unplugin:router-generator'
 export function createRouterGeneratorPlugin(
   options: Partial<Config | (() => Config)> | undefined = {},
   routerPluginContext: RouterPluginContext,
+  hostOptions?: RouterGeneratorHostOptions,
   framework?: UnpluginContextMeta['framework'],
 ): ReturnType<UnpluginFactory<Partial<Config | (() => Config)> | undefined>> {
   let ROOT: string = process.cwd()
   let userConfig: Config
-  let generator: Generator
+  let host: ReturnType<RouterGeneratorHostOptions> = {}
+  let generator: Generator | undefined
 
   const getRoutesDirectoryPath = () => {
     return isAbsolute(userConfig.routesDirectory)
@@ -46,15 +49,25 @@ export function createRouterGeneratorPlugin(
     } else {
       userConfig = getConfig(options, ROOT)
     }
+    host = hostOptions?.(userConfig) ?? {}
+    if (host.enabled === false) {
+      generator = undefined
+      return
+    }
     generator = new Generator({
       config: userConfig,
       root: ROOT,
+      writeRouteFiles: host.writeRouteFiles,
     })
   }
 
   const runGenerator = async (event?: GeneratorEvent) => {
-    await generator.run(event)
-    const routesByFile = generator.getRoutesByFileMap()
+    const activeGenerator = generator
+    if (!activeGenerator) {
+      return
+    }
+    await activeGenerator.run(event)
+    const routesByFile = activeGenerator.getRoutesByFileMap()
     // Bun resolves symlinks before invoking its module hooks.
     routerPluginContext.routesByFile =
       framework === 'bun'
@@ -76,6 +89,9 @@ export function createRouterGeneratorPlugin(
   }) => {
     let generatorEvent: GeneratorEvent | undefined = undefined
     if (opts) {
+      if (host.watch === false) {
+        return
+      }
       const filePath = normalize(opts.file)
       if (filePath === resolveConfigPath({ configDirectory: ROOT })) {
         initConfigAndGenerator()
@@ -103,6 +119,9 @@ export function createRouterGeneratorPlugin(
     bun: {
       setup(build) {
         initConfigAndGenerator()
+        if (!generator) {
+          return
+        }
         // Reject generation errors instead of bundling a stale route tree.
         build.onStart(() => runGenerator())
         if (
@@ -125,7 +144,11 @@ export function createRouterGeneratorPlugin(
               ),
             },
             async () => {
-              const dependencies = generator.getWatchDependencies()
+              const activeGenerator = generator
+              if (!activeGenerator) {
+                return
+              }
+              const dependencies = activeGenerator.getWatchDependencies()
               // Bun watches immediate directory entries. Include empty directories
               // so a route added there also triggers generation before bundling.
               const watchDirs = await Promise.all(
@@ -242,6 +265,7 @@ export const unpluginRouterGeneratorFactory: UnpluginFactory<
   return createRouterGeneratorPlugin(
     options,
     createRouterPluginContext(),
+    undefined,
     meta.framework,
   )
 }

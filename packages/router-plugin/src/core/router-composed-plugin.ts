@@ -53,7 +53,12 @@ export const unpluginRouterComposedFactory: UnpluginFactory<
   }
 
   const routerGenerator = getPlugin(
-    createRouterGeneratorPlugin(options, routerPluginContext, meta.framework),
+    createRouterGeneratorPlugin(
+      options,
+      routerPluginContext,
+      undefined,
+      meta.framework,
+    ),
   )
   const routerCodeSplitter = getPlugin(
     createRouterCodeSplitterPlugin(

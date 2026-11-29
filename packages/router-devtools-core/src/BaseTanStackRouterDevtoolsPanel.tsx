@@ -94,14 +94,7 @@ function NavigateLink(props: {
   right?: JSX.Element
 }) {
   return (
-    <div
-      class={props.class}
-      style={{
-        display: 'flex',
-        'align-items': 'center',
-        width: '100%',
-      }}
-    >
+    <div class={`tsrd-navigate-link ${props.class ?? ''}`}>
       {props.left}
       <div style={{ 'flex-grow': 1, 'min-width': 0 }}>{props.children}</div>
       {props.right}
@@ -417,36 +410,40 @@ export const BaseTanStackRouterDevtoolsPanel =
         {handleDragStart ? (
           <div class="tsrd-drag-handle" onMouseDown={handleDragStart}></div>
         ) : null}
-        <button
-          class="tsrd-panel-close-btn"
-          onClick={(e: any) => {
-            if (setIsOpen) {
-              setIsOpen(false)
-            }
-            onCloseClick(e)
-          }}
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="10"
-            height="6"
-            fill="none"
-            viewBox="0 0 10 6"
-            class="tsrd-panel-close-btn-icon"
+        {/* The close tab hangs above the panel's top edge, which only the
+            floating devtools position. An embedded panel closes via the logo. */}
+        {handleDragStart ? (
+          <button
+            class="tsrd-panel-close-btn"
+            onClick={(e: any) => {
+              if (setIsOpen) {
+                setIsOpen(false)
+              }
+              onCloseClick(e)
+            }}
           >
-            <path
-              stroke="currentColor"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="1.667"
-              d="M1 1l4 4 4-4"
-            ></path>
-          </svg>
-        </button>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="10"
+              height="6"
+              fill="none"
+              viewBox="0 0 10 6"
+              class="tsrd-panel-close-btn-icon"
+            >
+              <path
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.667"
+                d="M1 1l4 4 4-4"
+              ></path>
+            </svg>
+          </button>
+        ) : null}
         <div class="tsrd-first-container">
           <div class="tsrd-row">
             <Logo
-              aria-hidden
+              aria-label="Close TanStack Router Devtools"
               onClick={(e: any) => {
                 if (setIsOpen) {
                   setIsOpen(false)
@@ -812,7 +809,7 @@ function CopyButton({ getValue }: { getValue: () => string }) {
   return (
     <button
       type="button"
-      style="cursor: pointer;"
+      class="tsrd-copy-button"
       onClick={handleCopy}
       aria-label="Copy value to clipboard"
       title={copied() ? 'Copied!' : 'Copy'}
