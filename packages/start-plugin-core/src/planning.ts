@@ -148,3 +148,38 @@ export function resolveStartEntryPlan(opts: {
     },
   }
 }
+
+/**
+ * The `TSS_*` flags Start's runtime reads, each under `process.env` and
+ * `import.meta.env`. In dev, SPA mode answers the shell (`TSS_SHELL`); a
+ * build leaves it to the prerendered shell (#8543).
+ */
+export function createStartDefines(opts: {
+  dev: boolean
+  spaEnabled: boolean | undefined
+  serverFnBase: string
+  routerBasepath: string
+  devSsrStylesEnabled: boolean
+  devSsrStylesBasepath: string
+  inlineCssEnabled: boolean
+  disableCsrfMiddlewareWarning: boolean
+}): Record<string, string> {
+  const flags = {
+    TSS_SERVER_FN_BASE: opts.serverFnBase,
+    TSS_ROUTER_BASEPATH: opts.routerBasepath,
+    ...(opts.dev ? { TSS_SHELL: String(!!opts.spaEnabled) } : {}),
+    TSS_DEV_SERVER: String(opts.dev),
+    TSS_DEV_SSR_STYLES_ENABLED: String(opts.devSsrStylesEnabled),
+    TSS_DEV_SSR_STYLES_BASEPATH: opts.devSsrStylesBasepath,
+    TSS_INLINE_CSS_ENABLED: String(opts.inlineCssEnabled),
+    TSS_DISABLE_CSRF_MIDDLEWARE_WARNING: String(
+      opts.disableCsrfMiddlewareWarning,
+    ),
+  }
+  const define: Record<string, string> = {}
+  for (const [key, value] of Object.entries(flags)) {
+    define[`process.env.${key}`] = define[`import.meta.env.${key}`] =
+      JSON.stringify(value)
+  }
+  return define
+}

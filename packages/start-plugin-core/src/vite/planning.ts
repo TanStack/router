@@ -6,6 +6,7 @@ import {
   ENTRY_POINTS,
   START_ENVIRONMENT_NAMES,
 } from '../constants'
+import { createStartDefines } from '../planning'
 import { getBundlerOptions } from '../utils'
 import type { CompileStartFrameworkOptions } from '../types'
 import type { ResolvedStartEntryPlan } from '../planning'
@@ -181,44 +182,15 @@ function createNoExternal(opts: {
   ]
 }
 
-export function createViteDefineConfig(opts: {
-  command: 'serve' | 'build'
-  mode: string | undefined
-  serverFnBase: string
-  routerBasepath: string
-  spaEnabled: boolean | undefined
-  devSsrStylesEnabled: boolean
-  devSsrStylesBasepath: string
-  inlineCssEnabled: boolean
-  staticNodeEnv: boolean
-  disableCsrfMiddlewareWarning: boolean
-}) {
+export function createViteDefineConfig(
+  opts: Omit<Parameters<typeof createStartDefines>[0], 'dev'> & {
+    command: 'serve' | 'build'
+    mode: string | undefined
+    staticNodeEnv: boolean
+  },
+): Record<string, string> {
   return {
-    ...defineReplaceEnv('TSS_SERVER_FN_BASE', opts.serverFnBase),
-    ...defineReplaceEnv('TSS_ROUTER_BASEPATH', opts.routerBasepath),
-    ...(opts.command === 'serve'
-      ? defineReplaceEnv('TSS_SHELL', opts.spaEnabled ? 'true' : 'false')
-      : {}),
-    ...defineReplaceEnv(
-      'TSS_DEV_SERVER',
-      opts.command === 'serve' ? 'true' : 'false',
-    ),
-    ...defineReplaceEnv(
-      'TSS_DEV_SSR_STYLES_ENABLED',
-      opts.devSsrStylesEnabled ? 'true' : 'false',
-    ),
-    ...defineReplaceEnv(
-      'TSS_DEV_SSR_STYLES_BASEPATH',
-      opts.devSsrStylesBasepath,
-    ),
-    ...defineReplaceEnv(
-      'TSS_INLINE_CSS_ENABLED',
-      opts.inlineCssEnabled ? 'true' : 'false',
-    ),
-    ...defineReplaceEnv(
-      'TSS_DISABLE_CSRF_MIDDLEWARE_WARNING',
-      opts.disableCsrfMiddlewareWarning ? 'true' : 'false',
-    ),
+    ...createStartDefines({ ...opts, dev: opts.command === 'serve' }),
     ...(opts.command === 'build' && opts.staticNodeEnv
       ? {
           'process.env.NODE_ENV': JSON.stringify(
@@ -226,7 +198,7 @@ export function createViteDefineConfig(opts: {
           ),
         }
       : {}),
-  } satisfies NonNullable<vite.UserConfig['define']>
+  }
 }
 
 export async function buildStartViteEnvironments(opts: {
@@ -321,16 +293,6 @@ function firstBuildEnd(
 
 function escapeEntries(entries: Array<string>) {
   return entries.map((entry) => escapePath(entry))
-}
-
-function defineReplaceEnv<TKey extends string, TValue extends string>(
-  key: TKey,
-  value: TValue,
-): { [P in `process.env.${TKey}` | `import.meta.env.${TKey}`]: TValue } {
-  return {
-    [`process.env.${key}`]: JSON.stringify(value),
-    [`import.meta.env.${key}`]: JSON.stringify(value),
-  } as { [P in `process.env.${TKey}` | `import.meta.env.${TKey}`]: TValue }
 }
 
 function getRequiredBuilderEnvironment(

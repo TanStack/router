@@ -8,7 +8,11 @@ import {
   applyResolvedBaseAndOutput,
   applyResolvedRouterBasepath,
 } from '../config-context'
-import { createServerFnBasePath, normalizePublicBase } from '../planning'
+import {
+  createServerFnBasePath,
+  createStartDefines,
+  normalizePublicBase,
+} from '../planning'
 import {
   RSBUILD_ENVIRONMENT_NAMES,
   createRsbuildEnvironmentPlan,
@@ -135,56 +139,19 @@ export function modifyStartRsbuildConfig(
               ],
             }
           : {}),
-        define: {
-          'process.env.TSS_SERVER_FN_BASE': JSON.stringify(serverFnBase),
-          'import.meta.env.TSS_SERVER_FN_BASE': JSON.stringify(serverFnBase),
-          'process.env.TSS_ROUTER_BASEPATH': JSON.stringify(routerBasepath),
-          'import.meta.env.TSS_ROUTER_BASEPATH': JSON.stringify(routerBasepath),
-          // In dev, SPA mode answers the shell (as Vite's dev server);
-          // a build leaves it to the prerendered shell (#8543)
-          ...(isDev
-            ? {
-                'process.env.TSS_SHELL': JSON.stringify(
-                  startConfig.spa?.enabled ? 'true' : 'false',
-                ),
-                'import.meta.env.TSS_SHELL': JSON.stringify(
-                  startConfig.spa?.enabled ? 'true' : 'false',
-                ),
-              }
-            : {}),
-          'process.env.TSS_DEV_SERVER': JSON.stringify(
-            isDev ? 'true' : 'false',
-          ),
-          'import.meta.env.TSS_DEV_SERVER': JSON.stringify(
-            isDev ? 'true' : 'false',
-          ),
+        define: createStartDefines({
+          dev: isDev,
+          spaEnabled: startConfig.spa?.enabled,
+          serverFnBase,
+          routerBasepath,
           // Rsbuild dev already injects emitted CSS asset hrefs, so keep
           // Start's synthetic `/@tanstack-start/styles.css` path disabled.
-          'process.env.TSS_DEV_SSR_STYLES_ENABLED': JSON.stringify('false'),
-          'import.meta.env.TSS_DEV_SSR_STYLES_ENABLED': JSON.stringify('false'),
-          'process.env.TSS_DEV_SSR_STYLES_BASEPATH': JSON.stringify(
-            resolvedStartConfig.basePaths.publicBase,
-          ),
-          'import.meta.env.TSS_DEV_SSR_STYLES_BASEPATH': JSON.stringify(
-            resolvedStartConfig.basePaths.publicBase,
-          ),
-          'process.env.TSS_INLINE_CSS_ENABLED': JSON.stringify(
-            inlineCssEnabled ? 'true' : 'false',
-          ),
-          'import.meta.env.TSS_INLINE_CSS_ENABLED': JSON.stringify(
-            inlineCssEnabled ? 'true' : 'false',
-          ),
-          'process.env.TSS_DISABLE_CSRF_MIDDLEWARE_WARNING': JSON.stringify(
-            startConfig.serverFns.disableCsrfMiddlewareWarning
-              ? 'true'
-              : 'false',
-          ),
-          'import.meta.env.TSS_DISABLE_CSRF_MIDDLEWARE_WARNING': JSON.stringify(
-            startConfig.serverFns.disableCsrfMiddlewareWarning
-              ? 'true'
-              : 'false',
-          ),
-        },
+          devSsrStylesEnabled: false,
+          devSsrStylesBasepath: resolvedStartConfig.basePaths.publicBase,
+          inlineCssEnabled,
+          disableCsrfMiddlewareWarning:
+            startConfig.serverFns.disableCsrfMiddlewareWarning,
+        }),
       },
       server: {
         ...(rsbuildConfig.server?.printUrls === undefined ||
