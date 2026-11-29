@@ -219,10 +219,10 @@ export class RecipeWriter {
     return true
   }
 
-  /** The index of the last segment from `from` on that renders text (-1: none). */
-  lastRendered(from: number): number {
+  /** The index of the last segment in `[from, to)` that renders text (-1: none). */
+  lastRendered(from: number, to = this.segments.length): number {
     const segs = this.segments
-    for (let i = segs.length - 1; i >= from; i--) {
+    for (let i = to - 1; i >= from; i--) {
       const seg = segs[i]!
       if (seg.k === 'slice' ? seg.end > seg.start : seg.text !== '') {
         return i

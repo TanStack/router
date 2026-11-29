@@ -372,19 +372,33 @@ function renderEnv(
   // statement's text (its owner is a unit of it): it renders with what the
   // statement keeps, never with the text before it
   const rewrittenAt = new Set(rewritten.map((p) => p.start))
+  // (F1: the source's text after a generated piece starts a statement too,
+  // with its seam: `(globalThis).x = 1` after a generated `const a = f()`)
+  const out = renderer.out
+  let generated = false
+  const span = (end: number, includeEnd: boolean) => {
+    const seam = out.length
+    if (generated) {
+      out.push({ k: 'text', text: SEAM })
+    }
+    renderer.renderSpan(root, pos, end, null, null, { skipAt, includeEnd })
+    if (generated && out.lastRendered(seam + 1) === -1) {
+      out.segments.splice(seam, 1)
+    } else {
+      generated = false
+    }
+  }
   for (const p of pieces) {
-    renderer.renderSpan(root, pos, p.start, null, null, {
-      skipAt,
-      includeEnd: !rewrittenAt.has(p.start),
-    })
+    span(p.start, !rewrittenAt.has(p.start))
+    const from = out.length
     renderer.renderPiece(p.start, p.body, p.gen, p.end > p.start)
+    if (out.lastRendered(from) !== -1) {
+      generated = p.end === p.start
+    }
     pos = p.end
     skipAt = p.end === p.start ? pos : null
   }
-  renderer.renderSpan(root, pos, code.length, null, null, {
-    skipAt,
-    includeEnd: true,
-  })
+  span(code.length, true)
 }
 
 function anchoredGenerated(
@@ -1300,7 +1314,12 @@ class Renderer {
       seg.text.charCodeAt(0) === 40 /* ( */ &&
       this.startsListStatement(offset)
     ) {
-      out.insert(i, SEAM)
+      // (none where a seam renders just before: the env module's text after
+      // a generated piece starts with one)
+      const before = segs[out.lastRendered(0, i)]
+      if (before?.k !== 'text' || before.text !== SEAM) {
+        out.insert(i, SEAM)
+      }
     }
   }
 

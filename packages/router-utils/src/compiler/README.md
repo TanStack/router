@@ -305,7 +305,8 @@ Text never needs reading to be separated (rules F1, F6, F8 of the design):
   for the classic factories' reads.
 - **Seams** (`SEAM`, `\n0;\n`): a statement the env module removes renders it (`;` as a control statement's only
   body, nothing in a classic `for` init); every other piece of an output (a statement placement rewrites, a
-  generated unit, the glue) starts with it; a generated unit's body ends its statements with a line end. Generated
+  generated unit, the glue) starts with it, and so does the env module's text after a generated piece; a
+  generated unit's body ends its statements with a line end. Generated
   text starting with `(` at the start of a statement of a list gets it before it. Never the empty statement: a
   comment before a seam leads a statement and one after it has a statement before it, as in the file, and a seam
   ends a directive prologue.
