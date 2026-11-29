@@ -421,7 +421,10 @@ export function emittedMapTexts(
     const key = path.normalize(file)
     let finds = found.get(key)
     if (finds === undefined) {
+      // (a templated namespace, `app-[name]`, is expanded as the map is
+      // emitted, to names the fill does not predict)
       finds =
+        !/\[[\w-]+\]/.test(namespace()) &&
         roundTrips(output.devtoolModuleFilenameTemplate, key) &&
         roundTrips(output.devtoolFallbackModuleFilenameTemplate, key)
       found.set(key, finds)

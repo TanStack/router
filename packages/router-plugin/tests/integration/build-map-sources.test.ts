@@ -192,6 +192,26 @@ test.each(templateBuilds)(
 )
 
 test.each(['rspack', 'webpack'] as const)(
+  'a %s development build with a templated devtoolNamespace holds the route text in every map',
+  async (bundler) => {
+    const app = await build({
+      bundler,
+      env: 'client',
+      mode: 'development',
+      minify: false,
+      sourcemap: true,
+      files,
+      configure: (options) => {
+        ;(options.output as Record<string, unknown>).devtoolNamespace =
+          'app-[name]'
+      },
+    })
+    expect(app.where('MARK_PAGE ')).toBe('lazy')
+    expectRouteText(await emittedMaps(app.outDir), route)
+  },
+)
+
+test.each(['rspack', 'webpack'] as const)(
   'a %s development watch build whose source names differ per directory holds the edited route text in every map',
   async (bundler) => {
     const edited = route.replace("'MARK_PAGE '", "'MARK_PAGE_V2 '")
