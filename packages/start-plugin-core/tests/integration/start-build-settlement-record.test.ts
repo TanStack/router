@@ -155,6 +155,34 @@ ${app['src/client-entry.ts']}`,
     expect(scripts(served).missing).toEqual([])
   })
 
+  test.for(['client', 'ssr'])(
+    'cssCodeSplit: false on %s only: the document links the route’s styles, on disk',
+    async (environment) => {
+      const builds = watchedBuilds()
+      await buildStart({
+        bundler: 'vite',
+        files: {
+          ...app,
+          'src/index.css': `.probe { color: red; }\n`,
+          'src/routes/index.tsx': `import '../index.css'
+${app['src/routes/index.tsx']}`,
+        },
+        entry,
+        start,
+        viteConfig: {
+          plugins: [builds.plugin],
+          environments: { [environment]: { build: { cssCodeSplit: false } } },
+        },
+      })
+      const served = await builds.served()
+      const css = Object.entries(served.named).filter(([file]) =>
+        file.endsWith('.css'),
+      )
+      expect(css.length).toBeGreaterThan(0)
+      expect(css.every(([, code]) => code?.includes('.probe'))).toBe(true)
+    },
+  )
+
   test('a client with two entries: the build fails and writes no JavaScript', async () => {
     let clientDir = ''
     const outDir: Plugin = {

@@ -399,7 +399,7 @@ function clientBuildDigest(
 /** What the start manifest reads of the client's build (its capture, `start-manifest-plugin`). */
 export interface ClientManifest {
   clientBuild: NormalizedClientBuild
-  /** The `style.css` the client emits when `build.cssCodeSplit` is off. */
+  /** The `style.css` the client emits when its `build.cssCodeSplit` is off (every route links it). */
   cssCodeSplitDisabledFileName: string | undefined
 }
 

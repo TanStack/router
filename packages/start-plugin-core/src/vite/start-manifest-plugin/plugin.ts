@@ -38,13 +38,19 @@ export function startManifestPlugin(opts: {
   let devClientRuntime: string | undefined
 
   /** The client output of `bundle` (`ClientBuilds.setClientBuild`). */
-  const outputOf = (bundle: Rollup.OutputBundle): ClientOutput => ({
+  const outputOf = (
+    environment: { config: { build: { cssCodeSplit?: boolean } } },
+    bundle: Rollup.OutputBundle,
+  ): ClientOutput => ({
     manifest: {
       clientBuild: normalizeViteClientBuild(
         bundle,
         opts.getConfig().startConfig.server.build.inlineCss.enabled,
       ),
-      cssCodeSplitDisabledFileName: getAssetFileNameByName(bundle, 'style.css'),
+      cssCodeSplitDisabledFileName:
+        environment.config.build.cssCodeSplit === false
+          ? getAssetFileNameByName(bundle, 'style.css')
+          : undefined,
     },
     codes: Object.values(bundle).flatMap((output) =>
       output.type === 'chunk' ? [output.code] : [],
@@ -104,7 +110,10 @@ export function startManifestPlugin(opts: {
             // anything is written)
             clientEntryOf(bundle)
           } else if (disk === 'unchanged') {
-            opts.clientBuilds.setClientBuild(this.environment, outputOf(bundle))
+            opts.clientBuilds.setClientBuild(
+              this.environment,
+              outputOf(this.environment, bundle),
+            )
           }
         },
       },
@@ -114,7 +123,10 @@ export function startManifestPlugin(opts: {
           if (
             outputOnDisk(this.environment, this.meta.watchMode) === 'written'
           ) {
-            opts.clientBuilds.setClientBuild(this.environment, outputOf(bundle))
+            opts.clientBuilds.setClientBuild(
+              this.environment,
+              outputOf(this.environment, bundle),
+            )
           }
         },
       },
@@ -138,18 +150,14 @@ export function startManifestPlugin(opts: {
           return getEmptyStartManifestModule(clientEntry, devClientRuntime)
         }
 
-        const environment = this.environment
         return opts.clientBuilds
           .embedClientBuild(this)
-          .then((record) =>
-            manifestModule(environment, clientEntry, record?.manifest),
-          )
+          .then((record) => manifestModule(clientEntry, record?.manifest))
       },
     }),
   ]
 
   function manifestModule(
-    environment: { config: { build: { cssCodeSplit?: boolean } } },
     clientEntry: string,
     manifest: ClientManifest | undefined,
   ) {
@@ -169,36 +177,19 @@ export function startManifestPlugin(opts: {
       routeTreeRoutes,
       basePath: resolvedStartConfig.basePaths.publicBase,
       inlineCss: startConfig.server.build.inlineCss,
-      additionalRouteAssets: getViteAdditionalRouteAssets({
-        cssCodeSplitDisabledFileName,
-        basePath: resolvedStartConfig.basePaths.publicBase,
-        cssCodeSplit: environment.config.build.cssCodeSplit,
-      }),
+      additionalRouteAssets: cssCodeSplitDisabledFileName
+        ? {
+            [rootRouteId]: [
+              joinURL(
+                resolvedStartConfig.basePaths.publicBase,
+                cssCodeSplitDisabledFileName,
+              ),
+            ],
+          }
+        : undefined,
     })
 
     return `export const tsrStartManifest = () => (${serializeStartManifest(startManifest)})`
-  }
-}
-
-function getViteAdditionalRouteAssets(options: {
-  cssCodeSplitDisabledFileName: string | undefined
-  basePath: string
-  cssCodeSplit: boolean | undefined
-}) {
-  if (options.cssCodeSplit !== false) {
-    return undefined
-  }
-
-  if (!options.cssCodeSplitDisabledFileName) {
-    throw new Error(
-      "TanStack Start could not find Vite's generated `style.css` manifest entry while `build.cssCodeSplit` is disabled",
-    )
-  }
-
-  return {
-    [rootRouteId]: [
-      joinURL(options.basePath, options.cssCodeSplitDisabledFileName),
-    ],
   }
 }
 
