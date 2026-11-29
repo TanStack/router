@@ -208,6 +208,8 @@ export interface StartBuildOptions {
   viteConfig?: InlineConfig
   /** Vite builds: builds the builder's environments instead of `builder.buildApp()`. */
   viteBuild?: (builder: ViteBuilder) => Promise<void>
+  /** Rsbuild builds: builds these environments only (`rsbuild build --environment`). */
+  rsbuildEnvironments?: Array<string>
   /**
    * Builds in watch mode, applies these edits (`null` deletes) after the
    * first build and describes the rebuild they cause (its errors reject). A
@@ -450,6 +452,7 @@ async function createBuildApp(options: StartBuildOptions) {
     rsbuildConfig: options.rsbuildConfig,
     viteConfig: options.viteConfig,
     viteBuild: options.viteBuild,
+    rsbuildEnvironments: options.rsbuildEnvironments,
     watchEdits: options.watchEdits,
     samePlugins: options.samePlugins ?? false,
     rsbuildCompiler: options.rsbuildCompiler ?? false,
@@ -661,6 +664,7 @@ interface BuildTarget {
   rsbuildConfig: RsbuildConfig | undefined
   viteConfig?: InlineConfig
   viteBuild?: (builder: ViteBuilder) => Promise<void>
+  rsbuildEnvironments?: Array<string>
   watchEdits?: Record<string, string | null> | ReadonlyArray<WatchStep>
   samePlugins: boolean
   rsbuildCompiler: boolean
@@ -1251,6 +1255,7 @@ async function buildWithRsbuild(
       (await createRsbuild({
         cwd: target.root,
         loadEnv: false,
+        environment: target.rsbuildEnvironments,
         rsbuildConfig: mergeRsbuildConfig(
           {
             root: target.configuredRoot ?? target.root,

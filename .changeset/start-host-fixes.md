@@ -11,3 +11,4 @@ Start and router bundler hosts:
 - Vite: `build.cssCodeSplit: false` is read from the client environment, whose single stylesheet every document now links; set on the client only, no document linked it, and set on the server only, the build failed.
 - Rsbuild RSC: an app's SWC rule keeps its own conditions (`issuerLayer`, `resourceQuery`): Start replaced its `issuerLayer` with the RSC layer, so a rule meant for another layer compiled the app's ordinary server code too.
 - Rsbuild import protection: a denied non-code file (`*.server.json`, `*.server.css`) that client code reaches through a pattern (`import.meta.webpackContext`, a template `import()`) is mocked or refused, as on Vite; its text shipped to the client.
+- Rsbuild: building the server environment without the client (`rsbuild build --environment ssr`) fails, as on Vite; it built a server that answered no client call and failed every page request.

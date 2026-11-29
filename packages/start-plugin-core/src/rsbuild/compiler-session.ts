@@ -1448,18 +1448,16 @@ export class StartRsbuildCompilerSession {
   }
 
   /**
-   * The error of an RSC build's server compilation whose last settlement
-   * run finds no client publication (the client compilation it runs beside
-   * did not build): its resolver would refuse every client call. Null
-   * otherwise.
+   * The error of a build's server compilation whose last settlement run
+   * finds no client publication (the client compilation did not build,
+   * `rsbuild build --environment ssr`): its resolver would refuse every
+   * client call and its manifest name no client file. Null otherwise.
    */
   clientOutputMissing(): Error | null {
-    const { opts } = this.start
-    return opts.mode === 'build' &&
-      opts.rsc !== undefined &&
+    return this.start.opts.mode === 'build' &&
       this.start.clientPublication() === null
       ? new Error(
-          'TanStack Start could not gate the server functions of the rsbuild RSC server because the client build was unavailable',
+          'TanStack Start could not gate the server functions of the rsbuild server because the client build was unavailable',
         )
       : null
   }
