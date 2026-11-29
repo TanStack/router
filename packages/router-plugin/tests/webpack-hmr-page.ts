@@ -17,6 +17,7 @@ import { openPage } from '@tanstack/compiler-test-utils/browser'
 import { trackRequests } from '@tanstack/compiler-test-utils/hmr-sync'
 import { SettleTimeout } from '@tanstack/compiler-test-utils/run-node'
 import { tanstackRouter } from '../src/webpack'
+import { rootRouteOf } from './build-harness'
 import type { AddressInfo } from 'node:net'
 import type { BrowserPage } from '@tanstack/compiler-test-utils/browser'
 import type { Config } from '../src/webpack'
@@ -103,9 +104,7 @@ export async function openWebpackHmrPageAt(
     files: {
       'public/index.html': indexHtml,
       [entry]: mains[target],
-      'routes/__root.tsx': `import { createRootRoute } from '@tanstack/${target}-router'
-export const Route = createRootRoute({})
-`,
+      'routes/__root.tsx': rootRouteOf(target),
       ...options.files,
     },
   })

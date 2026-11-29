@@ -3,23 +3,14 @@
  * the page shows after an edit.
  */
 import { describe, it } from 'vitest'
-import { expectEditShownOrReportedFallback } from '../route-hmr-page'
+import {
+  expectEditShownOrReportedFallback,
+  loaderPage,
+} from '../route-hmr-page'
 import { openRouteHmrPage } from '../serial'
 import type { RouteHmrPageOptions } from '../route-hmr-page'
 
 const inPlace = { reloaded: false, errors: [] }
-
-const indexRoute = (target: 'react' | 'solid', version: string) =>
-  `import { createFileRoute } from '@tanstack/${target}-router'
-export const Route = createFileRoute('/')({
-  loader: () => 'data ${version}',
-  component: Page,
-})
-function Page() {
-  const data = Route.useLoaderData()
-  return <p>page ${version} {${target === 'solid' ? 'data()' : 'data'}}</p>
-}
-`
 
 const tsrConfig = (target: 'react' | 'solid') =>
   JSON.stringify({
@@ -75,13 +66,13 @@ describe('the router plugin configured with', () => {
         target,
         files: {
           ...options.files,
-          'routes/index.tsx': indexRoute(target, 'v1'),
+          'routes/index.tsx': loaderPage(target, 'v1'),
         },
         ready: 'page v1 data v1',
       })
       expect(
         await app.edit(
-          { 'routes/index.tsx': indexRoute(target, 'v2') },
+          { 'routes/index.tsx': loaderPage(target, 'v2') },
           'page v2 data v2',
         ),
       ).toEqual(inPlace)

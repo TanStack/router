@@ -41,6 +41,7 @@ import { tanstackRouter as tanstackRouterRspack } from '../src/rspack'
 import { tanstackRouter } from '../src/vite'
 import { tanstackRouter as tanstackRouterWebpack } from '../src/webpack'
 import { holdsMarker } from './route-app'
+import { indexHtml } from './route-hmr-page'
 import type { BrowserPage } from '@tanstack/compiler-test-utils/browser'
 import type { RsbuildDevServer } from '@tanstack/compiler-test-utils/rsbuild-dev-server'
 import type { Diagnostic } from '@tanstack/compiler-test-utils/diagnostics'
@@ -420,14 +421,7 @@ async function viteApp(
       browser: true,
       symlinks,
       files: {
-        'index.html': `<!doctype html>
-<html>
-  <body>
-    <div id="app"></div>
-    <script type="module" src="/main.tsx"></script>
-  </body>
-</html>
-`,
+        'index.html': indexHtml,
         ...files,
       },
       config: { optimizeDeps: { include: prebundled } },

@@ -6,6 +6,7 @@ import { runNodeProgram } from '@tanstack/compiler-test-utils/run-node'
 import { build } from 'vite'
 import { expect, it } from 'vitest'
 import { tanstackRouter } from '../../src/vite'
+import { rootRoute } from '../build-harness'
 import type { CodeSplitGroupings } from '../build-harness'
 
 const fixture = path.resolve(__dirname, '../test-files/shared-runtime.tsx')
@@ -49,11 +50,7 @@ async function assertRuntimeContracts({
         .replace('export default createSeed', '')
     }
     await writeFile(path.join(root, 'routes/shared-runtime.tsx'), source)
-    await writeFile(
-      path.join(root, 'routes/__root.tsx'),
-      `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({})`,
-    )
+    await writeFile(path.join(root, 'routes/__root.tsx'), rootRoute)
     await writeFile(
       path.join(root, 'entry.ts'),
       `import { createElement } from 'react'

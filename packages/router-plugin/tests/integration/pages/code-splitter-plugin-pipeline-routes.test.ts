@@ -9,15 +9,14 @@ import { findDiagnostics } from '@tanstack/compiler-test-utils/diagnostics'
 import { tanstackRouter } from '../../../src/vite'
 import { createReactDevPage, renderProbe } from '../../dev-page'
 import { expectValidModules, loadRoute, uncaughtErrors } from '../../route-app'
+import { rootRoute } from '../../build-harness'
 import type { RouteApp, RouteAppOptions } from '../../route-app'
 
 // Only route files the generator registers are the router plugin's; others
 // pass untouched and behave as written (SPEC J2.1, G15).
 describe('modules the router plugin does not own', () => {
   const files = {
-    'routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({})
-`,
+    'routes/__root.tsx': rootRoute,
     'routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/')({ component: () => <p>home</p> })
 `,

@@ -8,6 +8,7 @@ import { pluginReact } from '@rsbuild/plugin-react'
 import { describe, expect, it } from 'vitest'
 import { createRsbuildPluginHost } from '@tanstack/compiler-test-utils/rsbuild-plugin-host'
 import { tanstackRouter } from '../../src/rspack'
+import { rootRoute } from '../build-harness'
 import type { RsbuildConfig, RsbuildPlugin } from '@rsbuild/core'
 
 const posts = `function PostsComponent() {
@@ -122,9 +123,7 @@ async function host(options: { route: string; root: boolean; hmr: boolean }) {
         ...(options.root
           ? {}
           : {
-              '__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({})
-`,
+              '__root.tsx': rootRoute,
             }),
         'route.tsx': options.route,
         'environment.ts': environment,

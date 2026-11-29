@@ -11,7 +11,13 @@ import { viteVersions } from '@tanstack/compiler-vite-versions'
 import { createApp } from '@tanstack/compiler-test-utils/build-harness'
 import { runNodeProgram } from '@tanstack/compiler-test-utils/run-node'
 import { tanstackRouter } from '../../src/vite'
-import { build, buildWithRsbuild, head, rootRoute } from '../build-harness'
+import {
+  build,
+  buildWithRsbuild,
+  head,
+  rootRoute,
+  ssrRenderEntry,
+} from '../build-harness'
 
 const shapes = {
   'a base reading its subclass': {
@@ -87,18 +93,10 @@ const route = ({ source, base, sub }: Shape) =>
 })
 `
 
-const renderEntry = `import { createElement } from 'react'
-import { renderToString } from 'react-dom/server'
-export async function render(component: any) {
-  await component.preload?.()
-  return renderToString(createElement(component))
-}
-`
-
 const files = (shape: Shape) => ({
   'routes/__root.tsx': rootRoute,
   'routes/index.tsx': route(shape),
-  'entry.ts': `${renderEntry}export { Route, ${shape.names.join(', ')} } from './routes/index'\n`,
+  'entry.ts': `${ssrRenderEntry}export { ${shape.names.join(', ')} } from './routes/index'\n`,
 })
 
 describe.each(['vite', 'rspack', 'webpack', 'rsbuild'] as const)(

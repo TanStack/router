@@ -384,11 +384,13 @@ return seen()`),
     ).toEqual(['polyfill'])
   })
 
-  // the shared module has the bare import too, in source order
-  it('runs a bare import before the module a shared declaration reads, as written', async () => {
-    const route = await loadRoute(
-      `${head}import './polyfill'
-import { make } from './make'
+  const polyfill = `;(globalThis as any).__poly = 'poly'\nexport {}\n`
+  const seen = `const seen: string = (globalThis as any).__poly ?? 'none'\n`
+  for (const c of [
+    // the shared module has the bare import too, in source order
+    {
+      name: 'runs a bare import before the module a shared declaration reads, as written',
+      route: `import { make } from './make'
 const cfg = make()
 function Page() {
   return <p>{cfg.k}</p>
@@ -398,29 +400,18 @@ export const Route = createFileRoute('/')({
   component: Page,
 })
 `,
-      {
-        files: {
-          'polyfill.ts': `;(globalThis as any).__poly = 'poly'\nexport {}\n`,
-          'make.ts': `const seen: string = (globalThis as any).__poly ?? 'none'
-export function make() {
+      files: {
+        'make.ts': `${seen}export function make() {
   return { k: seen }
 }
 `,
-        },
       },
-    )
-    await expectValidModules(route)
-    expect(await route.isLazy('component')).toBe(true)
-    expect(
-      await route.run(`return [options.loader(), await render('component')]`),
-    ).toEqual(['poly', '<p>poly</p>'])
-  })
-
-  // the same when the route module only re-exports a shared name
-  it('runs a bare import before an import the route module keeps, when it only re-exports a shared name', async () => {
-    const route = await loadRoute(
-      `${head}import './polyfill'
-import { helper } from './helper'
+      shown: '<p>poly</p>',
+    },
+    // the same when the route module only re-exports a shared name
+    {
+      name: 'runs a bare import before an import the route module keeps, when it only re-exports a shared name',
+      route: `import { helper } from './helper'
 export const LIMIT = 10
 function Page() {
   return <p>{LIMIT}</p>
@@ -434,21 +425,24 @@ export const Route = createFileRoute('/')({
   errorComponent: Err,
 })
 `,
-      {
-        files: {
-          'polyfill.ts': `;(globalThis as any).__poly = 'poly'\nexport {}\n`,
-          'helper.ts': `const seen: string = (globalThis as any).__poly ?? 'none'
-export function helper() {
+      files: {
+        'helper.ts': `${seen}export function helper() {
   return seen
 }
 `,
-        },
       },
-    )
-    await expectValidModules(route)
-    expect(await route.isLazy('component')).toBe(true)
-    expect(
-      await route.run(`return [options.loader(), await render('component')]`),
-    ).toEqual(['poly', '<p>10</p>'])
-  })
+      shown: '<p>10</p>',
+    },
+  ]) {
+    it(c.name, async () => {
+      const route = await loadRoute(`${head}import './polyfill'\n${c.route}`, {
+        files: { 'polyfill.ts': polyfill, ...c.files },
+      })
+      await expectValidModules(route)
+      expect(await route.isLazy('component')).toBe(true)
+      expect(
+        await route.run(`return [options.loader(), await render('component')]`),
+      ).toEqual(['poly', c.shown])
+    })
+  }
 })

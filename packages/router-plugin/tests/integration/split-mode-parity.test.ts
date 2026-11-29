@@ -19,9 +19,12 @@ import { tanstackRouter as tanstackRouterRspack } from '../../src/rspack'
 import {
   buildShared,
   buildSharedWithRsbuild,
+  renderAtEntry,
+  rootRoute,
   routeHead,
 } from '../build-harness'
 import { startRouterDevServer } from '../dev-server'
+import { indexHtml } from '../route-hmr-page'
 import type { CodeSplitGroupings, RouterPluginOptions } from '../build-harness'
 import type { RsbuildPlugin } from '@rsbuild/core'
 import type { BuildResult } from '@tanstack/compiler-test-utils/build-harness'
@@ -88,36 +91,12 @@ const markOf = (id: string, option: string) =>
 
 function appFiles() {
   const files: Record<string, string> = {
-    'routes/__root.tsx': `import { Outlet, createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: () => <Outlet /> })
-`,
-    'app.tsx': `import { createElement } from 'react'
-import { flushSync } from 'react-dom'
-import { createRoot } from 'react-dom/client'
-import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export { routeTree }
+    'routes/__root.tsx': rootRoute,
+    'app.tsx': `${renderAtEntry}export { routeTree }
 export const router = createRouter({
   routeTree,
   history: createMemoryHistory(),
 })
-export async function renderAt(path: string, text: string) {
-  const router = createRouter({
-    routeTree,
-    history: createMemoryHistory({ initialEntries: [path] }),
-  })
-  const container = document.createElement('div')
-  document.body.appendChild(container)
-  const root = createRoot(container)
-  flushSync(() => root.render(createElement(RouterProvider, { router })))
-  for (let tries = 0; tries < 200 && !container.innerHTML.includes(text); tries++) {
-    await new Promise((resolve) => setTimeout(resolve, 10))
-  }
-  const html = container.innerHTML
-  root.unmount()
-  container.remove()
-  return html
-}
 `,
   }
   for (const { id, extra } of routes) {
@@ -245,14 +224,7 @@ async function observeBuild(app: {
 }
 
 const devPageFiles = {
-  'index.html': `<!doctype html>
-<html>
-  <body>
-    <div id="app"></div>
-    <script type="module" src="/main.tsx"></script>
-  </body>
-</html>
-`,
+  'index.html': indexHtml,
   'main.tsx': `import * as app from './app'
 ;(globalThis as any).__app = app
 document.getElementById('app')!.textContent = 'MARK_READY'

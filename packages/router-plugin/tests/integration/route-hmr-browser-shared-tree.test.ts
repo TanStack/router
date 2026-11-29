@@ -12,26 +12,18 @@ import {
   twoTrees,
   widgetTree,
 } from './route-hmr-two-routers-cases'
+import { rootRouteOf } from '../build-harness'
+import { mains } from '../route-hmr-page'
 
 const sharedMains = {
-  'a second router created last, never mounted': `import { createRoot } from 'react-dom/client'
-import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-const router = createRouter({ routeTree })
-;(window as any).__APP_ROUTER__ = router
+  'a second router created last, never mounted': `${mains.react}import { createMemoryHistory } from '@tanstack/react-router'
 ;(window as any).__SECOND__ = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: ['/'] }) })
-createRoot(document.getElementById('app')!).render(<RouterProvider router={router} />)
 `,
-  'a second router created last, mounted': `import { createRoot } from 'react-dom/client'
-import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-const router = createRouter({ routeTree })
-;(window as any).__APP_ROUTER__ = router
+  'a second router created last, mounted': `${mains.react}import { createMemoryHistory } from '@tanstack/react-router'
 const second = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: ['/'] }) })
 const element = document.createElement('div')
 element.id = 'widget'
 document.body.append(element)
-createRoot(document.getElementById('app')!).render(<RouterProvider router={router} />)
 createRoot(element).render(<RouterProvider router={second} />)
 `,
   // (React calls a state initializer twice in StrictMode)
@@ -84,11 +76,6 @@ describe.each(['vite', 'rsbuild'] as const)(
   },
 )
 
-const root = (target: string) =>
-  `import { createRootRoute } from '@tanstack/${target}-router'
-export const Route = createRootRoute({})
-`
-
 /** What both routers show and how often each tree's loader ran. */
 const state = `({
   app: document.querySelector('#app')?.textContent,
@@ -124,7 +111,7 @@ describe.each([
             'Page',
             '__appRuns',
           ),
-          'widget-routes/__root.tsx': root(target),
+          'widget-routes/__root.tsx': rootRouteOf(target),
           'widget-routes/index.tsx': loaderRoute(
             target,
             'widget v1',
@@ -198,7 +185,7 @@ describe.each([
           'main.tsx': twoTrees(target),
           'routes/index.tsx': emptyRoute(target),
           'routes/index.lazy.tsx': lazyFile(target, 'app v1'),
-          'widget-routes/__root.tsx': root(target),
+          'widget-routes/__root.tsx': rootRouteOf(target),
           'widget-routes/index.tsx': emptyRoute(target),
           'widget-routes/index.lazy.tsx': lazyFile(target, 'widget', 'Widget'),
         },

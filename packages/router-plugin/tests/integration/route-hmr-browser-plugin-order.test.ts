@@ -4,7 +4,7 @@
  * route HMR: an edit shows in place with its state, and nothing is reported.
  */
 import { describe, test } from 'vitest'
-import { countMounts, mountsOf } from '../route-hmr-page'
+import { countMounts, loaderPage, mountsOf } from '../route-hmr-page'
 import { openRouteHmrPage } from '../serial'
 
 const reactRoute = (version: string) =>
@@ -30,18 +30,6 @@ export const Route = createFileRoute('/')({
     return <p>inline ${version} count {count} <button onClick={() => setCount((c) => c + 1)}>+</button></p>
   },
 })
-`
-
-const solidRoute = (version: string) =>
-  `import { createFileRoute } from '@tanstack/solid-router'
-export const Route = createFileRoute('/')({
-  loader: () => 'data ${version}',
-  component: Page,
-})
-function Page() {
-  const data = Route.useLoaderData()
-  return <p>page ${version} {data()}</p>
-}
 `
 
 describe('the framework plugin before the router plugin', () => {
@@ -79,12 +67,12 @@ describe('the framework plugin before the router plugin', () => {
       target: 'solid',
       frameworkPluginFirst: true,
       pluginOptions: { autoCodeSplitting: false },
-      files: { 'routes/index.tsx': solidRoute('v1') },
+      files: { 'routes/index.tsx': loaderPage('solid', 'v1') },
       ready: 'page v1 data v1',
     })
     expect(
       await app.edit(
-        { 'routes/index.tsx': solidRoute('v2') },
+        { 'routes/index.tsx': loaderPage('solid', 'v2') },
         'page v2 data v2',
       ),
     ).toEqual({ reloaded: false, errors: [] })
@@ -101,7 +89,7 @@ describe('the framework plugin before the router plugin', () => {
           pluginOptions: { autoCodeSplitting: true },
           files: {
             'routes/index.tsx':
-              target === 'react' ? reactRoute('v1') : solidRoute('v1'),
+              target === 'react' ? reactRoute('v1') : loaderPage('solid', 'v1'),
           },
           ready: /./,
         }),

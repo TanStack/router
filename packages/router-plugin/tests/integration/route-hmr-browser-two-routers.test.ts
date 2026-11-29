@@ -3,11 +3,11 @@
  * in the app's route, whichever router is created last, and leaves the widget's route as it is.
  */
 import { describe } from 'vitest'
+import { read } from '../route-hmr-page'
 import { it } from '../test'
 import {
   hosts,
   mount,
-  read,
   loaderRoute as shownRoute,
   twoRouters,
 } from './route-hmr-two-routers-cases'

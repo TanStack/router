@@ -87,6 +87,31 @@ export async function mount(component: any) {
 }
 `
 
+/** Client entry: `renderAt(path, text)` renders the route tree at `path`, waiting for `text`. */
+export const renderAtEntry = `import { createElement } from 'react'
+import { flushSync } from 'react-dom'
+import { createRoot } from 'react-dom/client'
+import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router'
+import { routeTree } from './routeTree.gen'
+export async function renderAt(path: string, text: string) {
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: [path] }),
+  })
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const root = createRoot(container)
+  flushSync(() => root.render(createElement(RouterProvider, { router })))
+  for (let tries = 0; tries < 200 && !container.innerHTML.includes(text); tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  const html = container.innerHTML
+  root.unmount()
+  container.remove()
+  return html
+}
+`
+
 const entries: Record<Framework, Record<BuildEnv, string>> = {
   react: { ssr: ssrRenderEntry, client: clientMountEntry },
   solid: {

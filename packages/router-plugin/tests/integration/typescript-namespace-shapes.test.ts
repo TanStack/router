@@ -4,16 +4,7 @@
  * `R`. A split component reading them gets the binding on every bundler.
  */
 import { describe, expect, test } from 'vitest'
-import { build, head, rootRoute } from '../build-harness'
-
-const entry = `import { createElement } from 'react'
-import { renderToString } from 'react-dom/server'
-export { Route } from './routes/index'
-export async function render(component: any) {
-  await component.preload?.()
-  return renderToString(createElement(component))
-}
-`
+import { build, head, rootRoute, ssrRenderEntry } from '../build-harness'
 
 const component = (read: string) =>
   `export const Route = createFileRoute('/')({ component: () => <p title="MARK_PAGE">{${read}}</p> })\n`
@@ -81,7 +72,7 @@ describe.each(['vite', 'rspack', 'webpack'] as const)('on %s', (bundler) => {
         'routes/__root.tsx': rootRoute,
         'routes/index.tsx': `${head}${source}${component(read)}`,
         'types.ts': `export type T = string\n`,
-        'entry.ts': entry,
+        'entry.ts': ssrRenderEntry,
       },
     })
     try {
@@ -154,7 +145,7 @@ test('a namespace of types only stays out of every chunk', async () => {
       'routes/index.tsx': `${head}namespace T.U { export type X = 'MARK_NS_END' }
 const value: T.U.X = 'MARK_NS_END'
 ${component('value')}`,
-      'entry.ts': entry,
+      'entry.ts': ssrRenderEntry,
     },
   })
   try {

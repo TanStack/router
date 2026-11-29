@@ -14,6 +14,7 @@ import {
 } from '@tanstack/compiler-test-utils/hmr-sync'
 import { entryFile, loadRoute, probeFile } from '../route-app'
 import { routeShapes } from '../production-bundle'
+import { loaderPage } from '../route-hmr-page'
 import { openRouteHmrPage, openWebpackHmrPage } from '../serial'
 import type { TargetFramework } from '../route-app'
 
@@ -110,25 +111,17 @@ it('a dev server with addHmr: true applies the same edit in place (a split route
 
 // with route HMR it applies in place: route-hmr-browser-plugin.test.ts "the Rspack entry (rsbuild)"
 it('an Rsbuild dev server with addHmr: false applies no route HMR to an edit', async () => {
-  const route = (version: string) =>
-    `import { createFileRoute } from '@tanstack/react-router'
-export const Route = createFileRoute('/')({
-  loader: () => 'data ${version}',
-  component: Page,
-})
-function Page() {
-  const data = Route.useLoaderData()
-  return <p>page ${version} {data}</p>
-}
-`
   const app = await openRouteHmrPage({
     bundler: 'rsbuild',
     pluginOptions: { codeSplittingOptions: { addHmr: false } },
-    files: { 'routes/index.tsx': route('v1') },
+    files: { 'routes/index.tsx': loaderPage('react', 'v1') },
     ready: 'page v1 data v1',
   })
   expect(
-    await app.edit({ 'routes/index.tsx': route('v2') }, 'page v2 data v2'),
+    await app.edit(
+      { 'routes/index.tsx': loaderPage('react', 'v2') },
+      'page v2 data v2',
+    ),
   ).toEqual({ reloaded: true, errors: [] })
 })
 

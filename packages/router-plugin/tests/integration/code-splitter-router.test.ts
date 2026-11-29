@@ -4,12 +4,8 @@
  * render where the router needs them.
  */
 import { describe, expect, test } from 'vitest'
-import { build, head } from '../build-harness'
+import { build, head, renderAtEntry, rootRoute } from '../build-harness'
 import type { BuildEnv } from '@tanstack/compiler-test-utils/build-harness'
-
-const rootRoute = `import { createRootRoute, Outlet } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: () => <Outlet /> })
-`
 
 const routes = {
   'routes/__root.tsx': rootRoute,
@@ -40,29 +36,7 @@ export const Route = createFileRoute('/missing')({
 }
 
 const entries: Record<BuildEnv, string> = {
-  client: `import { createElement } from 'react'
-import { flushSync } from 'react-dom'
-import { createRoot } from 'react-dom/client'
-import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export async function renderAt(path: string, text: string) {
-  const router = createRouter({
-    routeTree,
-    history: createMemoryHistory({ initialEntries: [path] }),
-  })
-  const container = document.createElement('div')
-  document.body.appendChild(container)
-  const root = createRoot(container)
-  flushSync(() => root.render(createElement(RouterProvider, { router })))
-  for (let tries = 0; tries < 200 && !container.innerHTML.includes(text); tries++) {
-    await new Promise((resolve) => setTimeout(resolve, 10))
-  }
-  const html = container.innerHTML
-  root.unmount()
-  container.remove()
-  return html
-}
-`,
+  client: renderAtEntry,
   ssr: `import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router'

@@ -1,20 +1,9 @@
 /** Route HMR of route files the framework plugin gives no refresh boundary, and of a switch to the app's own helper. */
 import { describe, it } from 'vitest'
+import { loaderPage } from '../route-hmr-page'
 import { openRouteHmrPage } from '../serial'
 
 const inPlace = { reloaded: false, errors: [] }
-
-const indexRoute = (target: 'react' | 'solid', version: string) =>
-  `import { createFileRoute } from '@tanstack/${target}-router'
-export const Route = createFileRoute('/')({
-  loader: () => 'data ${version}',
-  component: Page,
-})
-function Page() {
-  const data = Route.useLoaderData()
-  return <p>page ${version} {${target === 'solid' ? 'data()' : 'data'}}</p>
-}
-`
 
 // main: every edit reloaded the page. Without a refresh runtime the new component may be mounted anew.
 describe('vite: an edit of', () => {
@@ -59,12 +48,12 @@ export const Route = createFileRoute('/')({ loader: () => 'data ${version}' })
       const app = await openRouteHmrPage({
         frameworkPlugin: false,
         pluginOptions: { autoCodeSplitting },
-        files: { 'routes/index.tsx': indexRoute('react', 'v1') },
+        files: { 'routes/index.tsx': loaderPage('react', 'v1') },
         ready: 'page v1 data v1',
       })
       expect(
         await app.edit(
-          { 'routes/index.tsx': indexRoute('react', 'v2') },
+          { 'routes/index.tsx': loaderPage('react', 'v2') },
           'page v2 data v2',
         ),
       ).toEqual(inPlace)

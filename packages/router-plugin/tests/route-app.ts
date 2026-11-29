@@ -18,6 +18,7 @@ import { readNames } from '@tanstack/compiler-test-utils/free-names'
 import { clientGlobals } from '@tanstack/compiler-test-utils/known-globals'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 import { tanstackRouter } from '../src/vite'
+import { rootRouteOf } from './build-harness'
 import type { ChannelDiagnostic } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import type {
   BrowserPage,
@@ -485,11 +486,6 @@ export async function renderRoute(at: string, routerOptions: Record<string, unkn
 `
 }
 
-const rootRoute = (target: TargetFramework) =>
-  `import { createRootRoute } from '@tanstack/${target}-router'
-export const Route = createRootRoute({})
-`
-
 const createsRootRoute = (code: string) =>
   /\bcreateRootRoute(?:WithContext)?\s*[(<]/.test(code)
 
@@ -637,7 +633,7 @@ async function startHost(
       'tsconfig.json': JSON.stringify({
         compilerOptions: { verbatimModuleSyntax: true, ...options.tsconfig },
       }),
-      ...(root ? {} : { '__root.tsx': rootRoute(target) }),
+      ...(root ? {} : { '__root.tsx': rootRouteOf(target) }),
       [probeFile]: probeSource(target),
       [entryFile]: entrySource(options.filename ?? 'route.tsx'),
       ...files,

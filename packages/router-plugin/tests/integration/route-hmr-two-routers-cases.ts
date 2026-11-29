@@ -1,4 +1,5 @@
 /** Apps with two routers on one page: the app's router in `#app` and a widget's in `#widget`, each with `/`. */
+import { read } from '../route-hmr-page'
 import type { TargetFramework } from '../route-app'
 
 export const hosts = [
@@ -9,13 +10,6 @@ export const hosts = [
   { bundler: 'rsbuild', target: 'solid' },
   { bundler: 'rsbuild', target: 'vue' },
 ] as const
-
-/** How a component reads a loader's data (`useLoaderData()` gives a value, an accessor or a ref). */
-export const read: Record<TargetFramework, string> = {
-  react: '',
-  solid: '()',
-  vue: '.value',
-}
 
 const frameworkImport: Record<TargetFramework, string> = {
   react: `import { createRoot } from 'react-dom/client'`,

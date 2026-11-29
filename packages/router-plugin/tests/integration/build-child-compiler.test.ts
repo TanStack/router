@@ -8,7 +8,7 @@ import path from 'node:path'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 import { describe, expect, test } from 'vitest'
 import { createAppDirectory } from '@tanstack/compiler-test-utils/app-directory'
-import { build, routeApp, routeHead } from '../build-harness'
+import { build, rootRoute, routeApp, routeHead } from '../build-harness'
 import { until } from '../generator-watch-session'
 
 /** Builds `worker` in a child compiler (`worker.js`, chunks `worker-*.js`), its files watched by the app. */
@@ -116,12 +116,7 @@ export const Route = createFileRoute('${id}')({ component: () => '${marker}' })
 self.onmessage = () => self.postMessage(Object.keys(routeTree.children ?? {}))
 `,
     )
-    await writeFile(
-      file('routes/__root.js'),
-      `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({})
-`,
-    )
+    await writeFile(file('routes/__root.js'), rootRoute)
     await writeFile(file('routes/page.js'), page('/page', 'MARK_PAGE'))
 
     const tanstackRouter =

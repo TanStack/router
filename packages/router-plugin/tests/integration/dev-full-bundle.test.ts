@@ -11,6 +11,7 @@ import { expect, test } from 'vitest'
 import { openPage } from '@tanstack/compiler-test-utils/browser'
 import { createDevServer } from '@tanstack/compiler-test-utils/dev-server'
 import { tanstackRouter } from '../../src/vite'
+import { indexHtml, mains } from '../route-hmr-page'
 
 const harnessDir = path.dirname(fileURLToPath(import.meta.url))
 
@@ -26,21 +27,8 @@ function About() {
 `
 
 const files = {
-  'index.html': `<!doctype html>
-<html>
-  <body>
-    <div id="app"></div>
-    <script type="module" src="/main.tsx"></script>
-  </body>
-</html>
-`,
-  'main.tsx': `import { createRoot } from 'react-dom/client'
-import { RouterProvider, createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-const router = createRouter({ routeTree })
-;(window as any).__router = router
-createRoot(document.getElementById('app')!).render(<RouterProvider router={router} />)
-`,
+  'index.html': indexHtml,
+  'main.tsx': mains.react,
   'routes/__root.tsx': `import { createRootRoute, Link, Outlet } from '@tanstack/react-router'
 export const Route = createRootRoute({
   component: () => (

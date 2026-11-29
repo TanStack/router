@@ -35,6 +35,7 @@ import {
   tanstackRouterGenerator,
 } from '../src/vite'
 import { emittedKey, observeEmitted } from './route-app'
+import { rootRouteOf } from './build-harness'
 import type { BrowserPage } from '@tanstack/compiler-test-utils/browser'
 import type { Diagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import type { RsbuildPlugin } from '@rsbuild/core'
@@ -46,8 +47,18 @@ import type { At } from './test'
 
 const harnessDir = path.dirname(fileURLToPath(import.meta.url))
 
+/** The app's page, loading `main.tsx`. */
+export const indexHtml = `<!doctype html>
+<html>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/main.tsx"></script>
+  </body>
+</html>
+`
+
 /** The app's entry; the router is `window.__APP_ROUTER__`. */
-const mains: Record<TargetFramework, string> = {
+export const mains: Record<TargetFramework, string> = {
   react: `import { createRoot } from 'react-dom/client'
 import { RouterProvider, createRouter } from '@tanstack/react-router'
 import { routeTree } from './routeTree.gen'
@@ -70,6 +81,26 @@ const router = createRouter({ routeTree })
 createApp({ setup: () => () => <RouterProvider router={router} /> }).mount('#app')
 `,
 }
+
+/** How a component reads a loader's data (`useLoaderData()` gives a value, an accessor or a ref). */
+export const read: Record<TargetFramework, string> = {
+  react: '',
+  solid: '()',
+  vue: '.value',
+}
+
+/** Route `/` showing `page <version> data <version>`, the second part from its loader. */
+export const loaderPage = (target: TargetFramework, version: string) =>
+  `import { createFileRoute } from '@tanstack/${target}-router'
+export const Route = createFileRoute('/')({
+  loader: () => 'data ${version}',
+  component: Page,
+})
+function Page() {
+  const data = Route.useLoaderData()
+  return <p>page ${version} {data${read[target]}}</p>
+}
+`
 
 const frameworkVitePlugins: Record<TargetFramework, () => PluginOption> = {
   react: () => react(),
@@ -199,9 +230,7 @@ export async function openRouteHmrPageAt(
   const bundler = options.bundler ?? 'vite'
   const files = {
     'main.tsx': mains[target],
-    'routes/__root.tsx': `import { createRootRoute } from '@tanstack/${target}-router'
-export const Route = createRootRoute({})
-`,
+    'routes/__root.tsx': rootRouteOf(target),
     ...options.files,
   }
   let serving: AppServer | undefined
@@ -394,14 +423,7 @@ async function viteServer(
     prefix: '.route-hmr-page-',
     browser: true,
     files: {
-      'index.html': `<!doctype html>
-<html>
-  <body>
-    <div id="app"></div>
-    <script type="module" src="/main.tsx"></script>
-  </body>
-</html>
-`,
+      'index.html': indexHtml,
       ...files,
     },
     config: { optimizeDeps: { include: prebundled[target] } },

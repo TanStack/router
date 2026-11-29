@@ -3,19 +3,8 @@
  * place, and a split route keeps the component the page rendered (SPEC J3.2).
  */
 import { describe } from 'vitest'
+import { loaderPage } from '../route-hmr-page'
 import { it } from '../test'
-
-const route = (target: 'solid' | 'vue', version: string) =>
-  `import { createFileRoute } from '@tanstack/${target}-router'
-export const Route = createFileRoute('/')({
-  loader: () => 'data ${version}',
-  component: Page,
-})
-function Page() {
-  const data = Route.useLoaderData()
-  return <p>page ${version} {${target === 'vue' ? 'data.value' : 'data()'}}</p>
-}
-`
 
 describe.each([
   { bundler: 'vite', target: 'solid' },
@@ -30,7 +19,7 @@ describe.each([
         bundler,
         target,
         pluginOptions: { autoCodeSplitting },
-        files: { 'routes/index.tsx': route(target, 'v1') },
+        files: { 'routes/index.tsx': loaderPage(target, 'v1') },
         ready: 'page v1 data v1',
       })
       if (bundler === 'vite') {
@@ -40,7 +29,7 @@ describe.each([
       await app.evaluate(`window.shownComponent = ${liveComponent}`)
       expect(
         await app.edit(
-          { 'routes/index.tsx': route(target, 'v2') },
+          { 'routes/index.tsx': loaderPage(target, 'v2') },
           'page v2 data v2',
         ),
       ).toEqual({ reloaded: false, errors: [] })
@@ -73,7 +62,7 @@ describe.each(['vite', 'rsbuild'] as const)('%s: a solid app', (bundler) => {
         pluginOptions: { autoCodeSplitting },
         files: {
           'routes/__root.tsx': solidRoot('v1'),
-          'routes/index.tsx': route('solid', 'v1'),
+          'routes/index.tsx': loaderPage('solid', 'v1'),
         },
         ready: /root v1[\s\S]*page v1 data v1/,
       })

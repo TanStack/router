@@ -1,20 +1,13 @@
 /**
  * What a route file edit does to the live router of a running app (SPEC J3.1, J3.3, G10, J3.11), read through
- * public router APIs on the app's own router (`window.__app.router`).
+ * public router APIs on the app's own router (`window.__APP_ROUTER__`).
  */
 import { describe } from 'vitest'
 import { test } from '../test'
+import { mains } from '../route-hmr-page'
 import type { RouteHmrPage } from '../route-hmr-page'
 
 const inPlace = { reloaded: false, errors: [] }
-
-const main = `import { createRoot } from 'react-dom/client'
-import { RouterProvider, createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-const router = createRouter({ routeTree })
-;(window as any).__app = { router }
-createRoot(document.getElementById('app')!).render(<RouterProvider router={router} />)
-`
 
 const fileRoute = (id: string, body: string, extra = '') =>
   `import { createFileRoute, Outlet } from '@tanstack/react-router'
@@ -39,7 +32,7 @@ async function visit(
 ) {
   const result = await app.evaluate<{ leaf: string; dest: Array<string> }>(
     `(async () => {
-  const router = window.__app.router
+  const router = window.__APP_ROUTER__
   await router.navigate(${JSON.stringify({ to, params })})
   return {
     leaf: router.state.matches.at(-1)?.routeId,
@@ -93,7 +86,6 @@ describe('vite: an edit of a route the live router matches, refreshes or preload
       )
     const app = await openRouteHmrPage({
       files: {
-        'main.tsx': main,
         'routes/index.tsx': home,
         'routes/livestock/$farmId/medicine.tsx': fileRoute(
           '/livestock/$farmId/medicine',
@@ -159,7 +151,7 @@ describe('vite: an edit of a route the live router matches, refreshes or preload
     ).toEqual(inPlace)
     expect(
       await app.evaluate(
-        `window.__app.router.state.matches.find((match) => match.routeId === '/livestock/$farmId/medicine/_form')?.staticData`,
+        `window.__APP_ROUTER__.state.matches.find((match) => match.routeId === '/livestock/$farmId/medicine/_form')?.staticData`,
       ),
     ).toEqual({ version: 'v2' })
     expect(await medicine('form v2')).toEqual([index, index, added, added])
@@ -231,7 +223,6 @@ export const Route = createRootRoute({
 `
     const app = await openRouteHmrPage({
       files: {
-        'main.tsx': main,
         'routes/__root.tsx': root(`() => {
     ${count('old')}
     const gate = (window as any).__gate
@@ -246,7 +237,7 @@ export const Route = createRootRoute({
   let resolve
   const promise = new Promise((done) => { resolve = done })
   window.__gate = { promise, resolve }
-  window.__refresh = window.__app.router.invalidate()
+  window.__refresh = window.__APP_ROUTER__.invalidate()
 })()`)
     await expect.poll(async () => (await calls(app)).old).toBe(2)
     expect(
@@ -270,7 +261,7 @@ export const Route = createRootRoute({
     expect({ old, hot: hot! >= 1 }).toEqual({ old: 2, hot: true })
     expect(
       await app.evaluate(
-        `window.__app.router.state.matches.map((match) => [match.routeId, match.loaderData ?? null])`,
+        `window.__APP_ROUTER__.state.matches.map((match) => [match.routeId, match.loaderData ?? null])`,
       ),
     ).toEqual([
       ['__root__', 'hot'],
@@ -305,7 +296,6 @@ export const Route = createRootRoute({
       )
     const app = await openRouteHmrPage({
       files: {
-        'main.tsx': main,
         'routes/index.tsx': home,
         'routes/other.tsx': fileRoute(
           '/other',
@@ -325,7 +315,7 @@ export const Route = createRootRoute({
   let resolve
   const promise = new Promise((done) => { resolve = done })
   window.__preGate = { promise, resolve }
-  window.__preload = window.__app.router.preloadRoute({ to: '/pre' })
+  window.__preload = window.__APP_ROUTER__.preloadRoute({ to: '/pre' })
 })()`)
     await expect.poll(async () => (await calls(app)).preOld).toBe(1)
     expect(
@@ -361,7 +351,7 @@ export const Route = createRootRoute({
     expect(await calls(app)).toMatchObject({ beforeLoad: 1, loader: 1 })
     expect(
       await app.evaluate(`(() => {
-  const match = window.__app.router.state.matches.find((match) => match.routeId === '/gone')
+  const match = window.__APP_ROUTER__.state.matches.find((match) => match.routeId === '/gone')
   return { loaderData: match?.loaderData ?? null, hotBeforeLoad: 'hotBeforeLoad' in (match?.context ?? {}) }
 })()`),
     ).toEqual({ loaderData: null, hotBeforeLoad: false })
@@ -405,7 +395,6 @@ describe.each(['vite', 'rsbuild'] as const)(
       const app = await openRouteHmrPage({
         bundler,
         files: {
-          'main.tsx': main,
           'routes/index.tsx': home,
           'routes/items.$id.tsx': items('v1'),
           'routes/items.$id.lazy.tsx': `import { createLazyFileRoute } from '@tanstack/react-router'
@@ -443,7 +432,7 @@ describe.each(['vite', 'rsbuild'] as const)(
       ).toEqual(inPlace)
       expect(
         await app.evaluate(
-          `window.__app.router.state.matches.map((match) => [match.routeId, match.loaderData ?? null])`,
+          `window.__APP_ROUTER__.state.matches.map((match) => [match.routeId, match.loaderData ?? null])`,
         ),
       ).toEqual([
         ['__root__', null],
@@ -484,11 +473,11 @@ describe.each(['vite', 'rsbuild'] as const)(
         )
       const errorComponent = () =>
         app.evaluate(
-          `typeof window.__app.router.routesById['/'].options.errorComponent`,
+          `typeof window.__APP_ROUTER__.routesById['/'].options.errorComponent`,
         )
       const app = await openRouteHmrPage({
         bundler,
-        files: { 'main.tsx': main, 'routes/index.tsx': page('v1', 'null') },
+        files: { 'routes/index.tsx': page('v1', 'null') },
         ready: 'home v1',
       })
       expect(
@@ -514,7 +503,7 @@ describe.each(['vite', 'rsbuild'] as const)(
         bundler,
         files: {
           // a second router of the page (e.g. an embedded widget's, code-based)
-          'main.tsx': `${main.replace('createRouter }', 'createRootRoute, createRouter }')}createRouter({ routeTree: createRootRoute() })\n`,
+          'main.tsx': `${mains.react.replace('createRouter }', 'createRootRoute, createRouter }')}createRouter({ routeTree: createRootRoute() })\n`,
           'routes/index.tsx': page('v1'),
           'routes/other.tsx': fileRoute(
             '/other',
