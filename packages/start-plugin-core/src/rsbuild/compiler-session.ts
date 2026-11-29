@@ -879,8 +879,7 @@ export class StartRsbuildCompilerSession {
    * The host services of the compiles and invalidations of a compile
    * environment's modules: its compiler's resolver (aliases and conditions
    * differ by compiler) with the environment's rule options (the RSC
-   * layer's add `RSBUILD_RSC_LAYER_RESOLVE`). The resolution memo is the
-   * environment's plan cache's.
+   * layer's add `RSBUILD_RSC_LAYER_RESOLVE`).
    */
   private hostFor(env: EnvState): HostServices {
     let host = this.hosts.get(env.name)
@@ -893,19 +892,19 @@ export class StartRsbuildCompilerSession {
         )
       }
       // Rspack's resolver is given the importer's directory (`resolve(_context, path, request)`,
-      // 2.3.1: the context never reaches the native resolver), so the memo keys answers by it.
-      // Options that depend on the issuer (a matched rule's `resolve`, `issuerLayer`) would
-      // join the key; an environment's are the same for each of its modules
-      const dirOf = (importer: string) => path.dirname(pathOfId(importer))
+      // 2.3.1: the context never reaches the native resolver)
       const options = env.resolve
       host = this.start.host(
         async (specifier, importer) => {
-          const id = await resolve(dirOf(importer), specifier, options)
+          const id = await resolve(
+            path.dirname(pathOfId(importer)),
+            specifier,
+            options,
+          )
           return id === null ? null : { id }
         },
         { importRewrite: this.importRewrite(env.compiler) },
       )
-      host.resolveKey = dirOf
       this.hosts.set(env.name, host)
     }
     return host

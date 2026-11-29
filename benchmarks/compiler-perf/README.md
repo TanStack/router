@@ -242,8 +242,7 @@ set; Node-side only, never in a bundle):
 - `TSR_COMPILER_NO_CACHE=<list>`: disables caches for on/off measurements:
   `plans` (no plan is published: every request, derived ids included,
   plans again), `facts` (summaries and target facts re-read and re-parsed
-  on every request), `resolution` (the resolution memo), `registry` (a route
-  file's `Route` read from the file, not the route registry), `all`. Outputs are
+  on every request), `registry` (a route file's `Route` read from the file, not the route registry), `all`. Outputs are
   identical with any knob (compare the runs' `outputHash`). Emitted outputs
   are not cached: nothing to switch off.
 - `scripts/cache-knobs.mjs --out <dir>`: runs the harness per (round, knob),

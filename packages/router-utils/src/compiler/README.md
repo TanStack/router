@@ -376,7 +376,7 @@ text compiles waits for it and emits its own output from the result.
     like the write before it).
   - **Every file event moves the file set** (`fileSetVersion`), a repeat included: any may hide a creation (chokidar
     folds a removal and a re-creation within its window into one change; Rspack lists a file back in its batch as
-    modified). So the resolution memo is dropped, a plan's resolutions are asked again at its next request, and a
+    modified). So a plan's resolutions are asked again at its next request, and a
     snapshot check asks its resolutions again once an event ran since they were checked (`stable`, below). The event also asks the failed resolutions of every published plan, and the resolutions the file may take
     (a file of the same name with another extension, or of a directory a resolution went into, looked up in the
     dependents index by directory and name, not scanned).
@@ -466,12 +466,10 @@ text compiles waits for it and emits its own output from the result.
 - Resolutions: each compile records its answers in its ledger; validation asks the module's resolver again (its
   host's: `invalidate` and `restorePlans` take the host of each plan's key) only once a file event was applied since
   the plan's resolutions were validated (`CompilerCaches.fileSetVersion`). An environment has one resolver (Rsbuild's
-  RSC layer, which resolves with `react-server` through rule options, is an environment of its own). The
-  environment's `PlanCache` memoises its answers per (importer, specifier) for one `fileSetVersion`
-  (the compiles of a build would otherwise ask for a barrel's re-exports once per importing module, and so would
-  those of a dev server's start); the same version bump drops the memo, and `releaseEnvironment` releases it with the
-  plans.
-- Not cached: emitted outputs (emission from a frozen recipe costs microseconds).
+  RSC layer, which resolves with `react-server` through rule options, is an environment of its own).
+- Not cached: resolutions across compiles (each compile asks the resolver, so a barrel's re-exports are asked once per
+  importing module; the bundler's resolver keeps its own cache) and emitted outputs (emission from a frozen recipe
+  costs microseconds).
 - Invariants: no Yuku object is reachable from any cache (measured by `benchmarks/compiler-perf`'s `memory` and `leak`
   scenarios); every cache is bounded by the live
   module set; derived outputs are pure functions of (env, source, config, summaries).
@@ -575,8 +573,7 @@ nothing per compile.
 
 - `TSR_COMPILER_NO_CACHE=<list>`: disables caches, comma-separated: `plans` (no plan is a hit, every request
   compiles again; a published plan is kept for all else, so an edit still reports the modules that read it, an event
-  of the text it was compiled from keeps it, and a request is compared with its text), `facts` (every raw-facts read of a file re-reads and re-analyses it), `resolution` (every resolution of
-  the analysis asks the host's resolver: no memo), `registry` (a route file's `Route` is read from the file instead of
+  of the text it was compiled from keeps it, and a request is compared with its text), `facts` (every raw-facts read of a file re-reads and re-analyses it), `registry` (a route file's `Route` is read from the file instead of
   answered from the route registry's `routerConstructor`), or `all`. Output must be identical with any combination; only speed
   changes. Use it on a report of stale or wrong output after an edit (HMR serving old code, a split that ignores a
   changed dependency, a dev/build mismatch): if `all` fixes it, an invalidation is missing; bisect with the single
@@ -596,7 +593,7 @@ nothing per compile.
   the module (an internal compiler error, please report it: the output may be wrong).
 - `TSR_COMPILER_STATS=1`: process-wide counters of the compiler's work (`stats.ts` lists them): parses (a compile's
   own, and of other files' raw facts), raw-facts reads and hits, file events' reads, plans published and plan hits
-  (validated, stale, lazy), resolver calls and resolution memo hits, the Rsbuild resolver's missed and linked paths
+  (validated, stale, lazy), resolver calls, the Rsbuild resolver's missed and linked paths
   with the `realpath` calls that found them, module records written, paths a restore asked again, the paths in the
   stale sets and the compiler caches alive. Counting starts when a compiler cache is created with the variable set;
   the counters are plain numbers on `globalThis[Symbol.for('tanstack.compiler.stats')]`, shared by the copies of the

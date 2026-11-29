@@ -6,11 +6,11 @@
  * - `TSR_COMPILER_STATS=1`: process-wide counters of the compiler's work
  *   (`compilerStats()`), plain numbers that retain nothing.
  * - `TSR_COMPILER_NO_CACHE=<list>`: disables caches for an on/off
- *   comparison (`plans`, `facts`, `resolution`, `registry`; `all`). Every
+ *   comparison (`plans`, `facts`, `registry`; `all`). Every
  *   cache stays correct when disabled (each request recomputes).
  */
 
-type CacheKnob = 'plans' | 'facts' | 'resolution' | 'registry'
+type CacheKnob = 'plans' | 'facts' | 'registry'
 
 /** Whether `TSR_COMPILER_NO_CACHE` disables a cache (read at cache creation). */
 export function cacheDisabled(knob: CacheKnob): boolean {
@@ -44,8 +44,6 @@ const COUNTERS = {
   lazyHits: 0,
   /** Resolutions the analysis asked the host's resolver. */
   resolverCalls: 0,
-  /** Resolutions the memo answered. */
-  resolutionHits: 0,
   /** Paths the resolver reported missing for the analysis' resolutions (Rsbuild). */
   missedPaths: 0,
   /** Of the resolver's other file dependencies, the paths whose real path is the file found's: linked paths (Rsbuild). */

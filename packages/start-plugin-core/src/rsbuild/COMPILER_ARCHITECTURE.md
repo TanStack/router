@@ -136,7 +136,7 @@ when their text names nothing the planners recognise (`compiler/scope.ts`, the r
 
 ## Compile environments and layers
 
-A Start plan belongs to a compile environment: its key names the state (plans, stale sets, the resolution memo,
+A Start plan belongs to a compile environment: its key names the state (plans, stale sets,
 import protection's edges, ledger and records, registry snapshots, edge keys, the configuration digest), its type is
 the Rsbuild environment's, and one host compiler builds its modules (its resolver, input file system, virtual files,
 watcher and drain entry stay the compiler's: `CompilerState`). Each Rsbuild environment is one: `client` and `ssr`;

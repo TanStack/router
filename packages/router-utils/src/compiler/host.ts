@@ -216,19 +216,6 @@ export interface HostServices {
     specifier: string,
     importerCanonicalId: string,
   ) => Promise<{ id: string; external?: boolean } | null>
-  /**
-   * The part of the importer `resolve` hands the bundler's resolver, when
-   * that is less than the importer: the resolution memo keys answers by it,
-   * so importers it does not tell apart share them. Rsbuild: the importer's
-   * directory (Rspack's resolver is given a directory and a request, no
-   * file). Absent: the importer itself; a resolver that sees the importer
-   * (a Vite plugin's `resolveId`, a tsconfig `include` per file) may answer
-   * two files of one directory differently. Whatever else of the importer
-   * reaches the resolver joins the key (per-issuer rule `resolve` options,
-   * `issuerLayer`), unless it is the same for every module of the
-   * environment (Rsbuild's RSC environment: the layer's rule options).
-   */
-  resolveKey?: (importerCanonicalId: string) => string
   rawFacts: RawFactsCache
   /** The project root: messages name a file relative to it (`displayPath`). */
   root?: string
@@ -379,8 +366,7 @@ export interface Planner<TName extends string = any> {
 }
 
 /**
- * The caches of a compiler session: plans per environment (with the
- * environment's resolution memo, `PlanCache.resolutionsAt`) and raw facts.
+ * The caches of a compiler session: plans per environment and raw facts.
  * A compile records each resolution it used in its ledger, and validation
  * asks the environment's resolver again once the file set may have changed
  * (`fileSetVersion`).
@@ -392,12 +378,11 @@ export interface CompilerCaches {
    * Bumped at every file event `invalidate` applies, a repeat included: any
    * may hide a creation (a removal and re-creation reported as one change),
    * and a resolver's answer from before it may name another file of the
-   * name, or none. A plan's recorded resolutions and an environment's
-   * resolution memo are current while the version they were validated or
-   * filled at is the current one. (So are a `package.json`'s `imports`,
-   * `exports` and a `tsconfig` / `jsconfig`'s `paths`, `baseUrl`, which
-   * vite-tsconfig-paths reloads: what a resolver's answers depend on for
-   * the life of a server. The bundler's own aliases need a restart of its
+   * name, or none. A plan's recorded resolutions are current while the
+   * version they were validated at is the current one. (So are a
+   * `package.json`'s `imports`, `exports` and a `tsconfig` / `jsconfig`'s
+   * `paths`, `baseUrl`, which vite-tsconfig-paths reloads: what a resolver's
+   * answers depend on for the life of a server. The bundler's own aliases need a restart of its
    * resolver.)
    */
   fileSetVersion: number
@@ -729,12 +714,11 @@ async function applyChange(
       )
     }
     if (kind !== 'registry' && !virtual) {
-      // failed resolutions have no path; re-resolve them all (a miss leaves
-      // the resolution memo once it settles: the plans, judged one after
-      // the other, ask the host once each, and each environment's event of
-      // the path asks again). Every file event asks them: one may hide a
-      // creation (a removal and re-creation reported as one change, or a
-      // file back reported as modified)
+      // failed resolutions have no path; re-resolve them all (the plans,
+      // judged one after the other, ask the host once each, and each
+      // environment's event of the path asks again). Every file event asks
+      // them: one may hide a creation (a removal and re-creation reported as
+      // one change, or a file back reported as modified)
       await revalidate(
         cache,
         UNRESOLVED_DEPENDENCY,
@@ -945,7 +929,7 @@ export function fingerprintSourceFor(
     marker: (id) => caches.rawFacts.marker(id, env),
     routeRegistryDigest: (path) => host.routes?.digestFor(path) ?? null,
     resolution: (importer, specifier) =>
-      resolveForAnalysis(caches, host, env, importer, specifier),
+      resolveForAnalysis(caches, host, importer, specifier),
   }
 }
 
@@ -969,72 +953,27 @@ export function isAnalyzableSpecifier(specifier: string): boolean {
  * Resolves a specifier for the analysis through the host's resolver (the
  * environment's own); returns the canonical id of the
  * target, `EXTERNAL_RESOLUTION` for an external, or null when nothing
- * readable is behind it. The environment's memo answers a pair that resolver
- * resolved before at the current file-set version, settling or settled (the
- * compiles of a build ask for a barrel's re-exports once per importing
- * module); unresolved pairs are not kept. The caller records the answer in
- * its ledger: an answer a file event overlapped is of the version before
- * it, which the caller's check asks again.
+ * readable is behind it. The caller records the answer in its ledger: an
+ * answer a file event overlapped is of the version before it, which the
+ * caller's check asks again.
  */
-export function resolveForAnalysis(
+export async function resolveForAnalysis(
   caches: CompilerCaches,
   host: HostServices,
-  env: string,
   importerCanonicalId: string,
   specifier: string,
 ): Promise<string | null> {
   if (caches.rawFacts.isKnownSpecifier(specifier)) {
     // known packages are recognised by specifier, never resolved
-    return Promise.resolve(specifier)
+    return specifier
   }
   if (!isAnalyzableSpecifier(specifier)) {
-    return Promise.resolve(null)
+    return null
   }
-  const ask = async (): Promise<string | null> => {
-    count('resolverCalls')
-    const r = await host.resolve(specifier, importerCanonicalId)
-    if (!r) {
-      return null
-    }
-    return r.external ? EXTERNAL_RESOLUTION : identify(r.id).canonicalId
+  count('resolverCalls')
+  const r = await host.resolve(specifier, importerCanonicalId)
+  if (!r) {
+    return null
   }
-  const memos = planCacheFor(caches, env).resolutionsAt(caches.fileSetVersion)
-  if (!memos) {
-    return ask()
-  }
-  const from =
-    host.resolveKey === undefined
-      ? importerCanonicalId
-      : host.resolveKey(importerCanonicalId)
-  let memo = memos.get(from)
-  if (!memo) {
-    memo = new Map()
-    memos.set(from, memo)
-  }
-  const hit = memo.get(specifier)
-  if (hit !== undefined) {
-    count('resolutionHits')
-    return typeof hit === 'string' ? Promise.resolve(hit) : hit
-  }
-  const asked: Promise<string | null> = ask().then((resolved) => {
-    if (memo.get(specifier) === asked) {
-      // the settled id replaces the promise; an unresolved specifier is
-      // asked again next time: the file may be about to appear (a file's
-      // `add` event re-resolves failed resolutions)
-      if (resolved === null) {
-        memo.delete(specifier)
-      } else {
-        memo.set(specifier, resolved)
-      }
-    }
-    return resolved
-  })
-  memo.set(specifier, asked)
-  // a rejected host call (the host's own error) is the caller's to report, and asked again next time
-  asked.catch(() => {
-    if (memo.get(specifier) === asked) {
-      memo.delete(specifier)
-    }
-  })
-  return asked
+  return r.external ? EXTERNAL_RESOLUTION : identify(r.id).canonicalId
 }

@@ -670,9 +670,6 @@ function indexKeysOf(
   return keys
 }
 
-/** One importer's resolutions: specifier → canonical id, or the resolver's pending answer. */
-type ResolutionMemo = Map<string, string | Promise<string | null>>
-
 export interface CacheEntry {
   key: PlanKey
   revision: string
@@ -757,35 +754,7 @@ export class PlanCache {
    * compared with), so only its reuse differs.
    */
   private readonly disabled = cacheDisabled('plans')
-  /**
-   * The environment's resolutions, importer (or the host's `resolveKey` of
-   * it) → specifier → the resolver's answer (settling, or the settled
-   * canonical id; unresolved pairs are not kept), shared by every compile
-   * and validation of the environment.
-   * The memo is good for one `fileSetVersion` (a file appearing or
-   * disappearing, a `package.json` changing) and dropped as one at the next
-   * (`resolutionsAt`): the plans' resolution fingerprints have the same
-   * authority and no other. A `tsconfig` edit moves it too
-   * (`fileSetVersion`); the bundler's own aliases need a restart.
-   */
-  private readonly resolutions = new Map<string, ResolutionMemo>()
-  private resolvedAt = -1
-  /** `TSR_COMPILER_NO_CACHE=resolution`: no memo, every resolution asks the host. */
-  private readonly noResolutions = cacheDisabled('resolution')
-
   constructor(readonly env: string) {}
-
-  /** The resolution memo at `fileSetVersion` (empty when the file set changed since it was filled); null when the knob disables it. */
-  resolutionsAt(fileSetVersion: number): Map<string, ResolutionMemo> | null {
-    if (this.noResolutions) {
-      return null
-    }
-    if (this.resolvedAt !== fileSetVersion) {
-      this.resolutions.clear()
-      this.resolvedAt = fileSetVersion
-    }
-    return this.resolutions
-  }
 
   /** The key's record, created live. */
   private recordOf(key: PlanKey): PlanRecord {

@@ -311,7 +311,6 @@ export interface MemoryHostOptions {
     importer: string,
     files: Record<string, string>,
   ) => string | { id: string; external: true } | null
-  resolveKey?: (importerCanonicalId: string) => string
   onRead?: (path: string) => Promise<void> | void
   onResolve?: (specifier: string, importer: string) => Promise<void> | void
   recognizer?: ConstructorParameters<typeof RawFactsCache>[0]['recognizer']
@@ -325,16 +324,12 @@ export class MemoryHost implements HostServices {
   readonly files: Record<string, string>
   readonly rawFacts: RawFactsCache
   readonly caches: CompilerCaches
-  readonly resolveCalls: Array<{ specifier: string; importer: string }> = []
   private readonly opts: MemoryHostOptions
   private readonly writtenAt = new Map<string, number>()
   private writes = 0
 
-  readonly resolveKey?: (importerCanonicalId: string) => string
-
   constructor(opts: MemoryHostOptions) {
     this.opts = opts
-    this.resolveKey = opts.resolveKey
     this.files = { ...opts.files }
     this.rawFacts = new RawFactsCache({
       readFile: (p) => this.readFile(p),
@@ -350,7 +345,6 @@ export class MemoryHost implements HostServices {
     specifier: string,
     importer: string,
   ): Promise<{ id: string; external?: boolean } | null> {
-    this.resolveCalls.push({ specifier, importer })
     await this.opts.onResolve?.(specifier, importer)
     if (this.opts.resolve) {
       const r = this.opts.resolve(specifier, importer, this.files)
