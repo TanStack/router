@@ -251,6 +251,14 @@ function info not found` when one of them calls it, and the build says nothing, 
   way. SPEC J2.2, G4. No pin (system review wave 1, u4#5, `/home/flo/compiler-rewrite-notes/sysreview-u4-astra.md`).
   Fix: the fingerprint is the restored route's effective groupings, or a callback-configured route is rebuilt at
   restore.
+- **An isomorphic fn continued from a namespace member or a helper's call renders as the namespace or the helper**
+  (`iso.base.server(f)` with `base = createIsomorphicFn().client(g)` in `./iso`, `makeIso('x').server(f)` with a
+  helper returning `createIsomorphicFn().client(…)`; main too: its compile leaves the chain, whose receiver it compiled
+  into a plain function, and the module throws `….server is not a function` when it loads): the environment that has
+  no implementation in the chain keeps `chain.head`, the namespace `iso` or the uncalled `makeIso`, so a call throws or
+  gives the helper's result. SPEC J4.9. No pin (rare; system review wave 1, Gemini u5#2,
+  `/home/flo/compiler-rewrite-notes/sysreview-u5-gemini.md`). Fix: keep the receiver of the first stripped link
+  (`chain.links[0].member.object`), as a server fn's site does.
 
 ## Known incorrect rejections (accepted, R89)
 
