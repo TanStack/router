@@ -145,10 +145,8 @@ function info not found` when one of them calls it, and the build says nothing, 
 - **Forms that reach a denied file's text past import protection, on a Vite client build, unreported, as on main**
   (asset queries themselves are covered: `importProtection/asset-query.test.ts`). A worker's imports, `?worker` or
   `new Worker(new URL('./w.ts', import.meta.url))` (Vite's worker build has no Start plugin: a denied or marked file
-  ships as it is; Rsbuild reports all four shapes); `new URL('./x.server.ts', import.meta.url)`; a marked `.mdx`/`.vue` with an asset
-  query (no language, no marker read); a marked file that does not parse with an asset query. Vite's
-  `vite:asset-import-meta-url` reads a `new URL` target from disk (no `resolveId` or `load`), so a fix needs the
-  reference as an edge of the compile. SPEC J6.1.
+  ships as it is; Rsbuild reports all four shapes); a marked `.mdx`/`.vue` with an asset query (no language, no marker
+  read); a marked file that does not parse with an asset query. SPEC J6.1.
   `start-plugin-core/tests/integration/importProtection/known-bugs-asset-forms.test.ts`.
 - **A top-level `using` that a split chunk or a `<Hydrate>` chunk reads is acquired twice** (`using v = acquire()`):
   the declaration table calls it a statement (it disposes what it declares), but its unit is a declaration, so the
@@ -2179,6 +2177,13 @@ Paths under `start-plugin-core/tests/integration/`; `ip/` means `integration/imp
   reaches it, as Vite's `load` does (a JSON module's mock is `{}`). SPEC J6.1.
   `ip/known-bugs-asset-forms.test.ts`: "rsbuild build: a denied JSON file, plain webpackContext, is mocked and
   reported".
+- **Vite: a denied file that `new URL('./x.server.ts', import.meta.url)` names shipped to the client** (`main` too; system
+  review u6#1): Vite's `vite:asset-import-meta-url` reads the file from disk (no `resolveId` or `load`) and inlines it
+  as a `data:` URL or emits it as an asset. The client inlines no file import protection may deny, and the build
+  judges every emitted asset by its source file: a denied one is reported at the module naming it, emptied in mock
+  mode, an error in error mode. SPEC J6.1. `ip/known-bugs-asset-forms.test.ts`: "vite build: a denied file, new URL,
+  is mocked and reported", "… a marked file, new URL, …", "vite build: a denied file, new URL, fails an error-mode
+  build at its importer".
 
 ### J7 RSC CSS injection
 

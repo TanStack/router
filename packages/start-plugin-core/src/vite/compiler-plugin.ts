@@ -17,6 +17,7 @@
  * (the RSC provider's handler reach), `late-pass-plugin.ts` and
  * `server-fn-plugins.ts` (dev lookup, forward, resolver).
  */
+import path from 'node:path'
 import {
   ASSET_QUERY_RE,
   OWNED_QUERY_RE,
@@ -64,7 +65,7 @@ import {
   resolverPlugin,
 } from './server-fn-plugins'
 import type { InvalidateChange } from '@tanstack/router-utils/compiler'
-import type { DevEnvironment, Plugin, PluginOption } from 'vite'
+import type { DevEnvironment, Plugin, PluginOption, Rollup } from 'vite'
 import type { ViteCompilerState, ViteStartEnvironment } from './compiler-state'
 
 /** Specifiers of import protection's edge modules. */
@@ -94,10 +95,28 @@ export function startCompilerPlugin(state: ViteCompilerState): PluginOption {
 function runPlugin(state: ViteCompilerState): Plugin {
   return {
     name: 'tanstack-start:compiler:run',
-    // `build --watch`: a server environment watches the sentinel
+    // `build --watch`: a server environment watches the sentinel; the client
+    // inlines no file import protection may deny (the user's limit for the
+    // others)
     configEnvironment(name, config) {
-      return state.envOf(name)?.type === 'server'
-        ? (watchesSentinel(config.build?.watch) ?? undefined)
+      const type = state.envOf(name)?.type
+      if (type === 'server') {
+        return watchesSentinel(config.build?.watch) ?? undefined
+      }
+      const limit = config.build?.assetsInlineLimit
+      return type === 'client'
+        ? {
+            build: {
+              assetsInlineLimit: (file: string, content: Buffer) =>
+                state.keepsAssetFile(file, content)
+                  ? false
+                  : typeof limit === 'function'
+                    ? limit(file, content)
+                    : limit === undefined
+                      ? undefined
+                      : content.length < Number(limit),
+            },
+          }
         : undefined
     },
     configResolved(config) {
@@ -473,6 +492,28 @@ function envCompilerPlugins(
       const live = ipEnv.hasMocks()
         ? rolldownMocksInChunks(bundle as never, ipEnv.mocks())
         : []
+      // no file import protection denies is in the output, however it got
+      // there (an asset another plugin read from disk: `new URL(…,
+      // import.meta.url)`); a mock's is empty
+      const assets = []
+      for (const asset of env.type === 'client' ? Object.values(bundle) : []) {
+        if (asset.type !== 'asset') {
+          continue
+        }
+        for (const file of asset.originalFileNames) {
+          const self = await ipEnv.ownViolation(
+            normalizePath(path.resolve(this.environment.config.root, file)),
+            (p) => s.start.rawFacts.marker(p, env.name),
+          )
+          if (self) {
+            const name = path.posix.basename(asset.fileName)
+            assets.push({ self, importers: modulesNaming(bundle, name) })
+            if (self.behavior === 'mock') {
+              asset.source = ''
+            }
+          }
+        }
+      }
       const reports = await ipEnv.surviving(
         live,
         rolldownNodeGraph(
@@ -489,6 +530,7 @@ function envCompilerPlugins(
             (r) => (r && !r.external ? r.id : null),
             () => null,
           ),
+        assets,
       )
       // every report first: the build fails once, with all of its errors
       const errors: Array<string> = []
@@ -537,6 +579,17 @@ function envCompilerPlugins(
       },
     },
   ]
+}
+
+/** The modules of the bundle's chunks whose rendered code names `name` (an asset's file name). */
+function modulesNaming(bundle: Rollup.OutputBundle, name: string) {
+  return Object.values(bundle).flatMap((c) =>
+    c.type === 'chunk'
+      ? Object.entries(c.modules)
+          .filter(([, m]) => m.code?.includes(name))
+          .map(([id]) => id)
+      : [],
+  )
 }
 
 /** Whether a module's code is in a chunk of the bundle (tree-shaking kept some of it). */

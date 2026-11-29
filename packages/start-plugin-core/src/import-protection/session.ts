@@ -1072,11 +1072,31 @@ class ImportProtectionEnv {
     id: string,
     marker: (path: string) => Promise<MarkerKind | 'conflict' | null>,
   ): Promise<CompiledOutputLike | null> {
-    const { path } = identify(id)
-    const { config } = this.ip
     if (this.type !== 'client' || id.startsWith('\0')) {
       return null
     }
+    const own = await this.ownViolation(id, marker)
+    return {
+      output: id,
+      facts: {
+        planners: {
+          [IMPORT_EDGES_PLANNER]: { violations: { [id]: own ? [own] : [] } },
+        },
+      },
+    }
+  }
+
+  /**
+   * The violation a file is of its own in this environment, as its text or
+   * URL reaches it (an asset query, an asset of the output): its file rule
+   * or its marker. Null when nothing denies it.
+   */
+  async ownViolation(
+    id: string,
+    marker: (path: string) => Promise<MarkerKind | 'conflict' | null>,
+  ): Promise<EdgeViolation | null> {
+    const { path } = identify(id)
+    const { config } = this.ip
     // (a dependency's file name is judged when the scope reaches it; its
     // marker, wherever it is)
     const rule = await fileOrMarkerRule(
@@ -1098,25 +1118,10 @@ class ImportProtectionEnv {
           this.ip.exempt(path),
       },
     )
-    return {
-      output: id,
-      facts: {
-        planners: {
-          [IMPORT_EDGES_PLANNER]: {
-            violations: {
-              [id]: rule
-                ? [
-                    selfViolationOf(config, this, id, rule, {
-                      names: [],
-                      hasDefault: true,
-                    }),
-                  ]
-                : [],
-            },
-          },
-        },
-      },
-    }
+    return (
+      rule &&
+      selfViolationOf(config, this, id, rule, { names: [], hasDefault: true })
+    )
   }
 
   /**
@@ -2591,6 +2596,15 @@ class ImportProtectionEnv {
      * name, an export map).
      */
     resolve?: (specifier: string, importer: string) => Promise<string | null>,
+    /**
+     * Vite: the denied files the output holds as assets (`ownViolation`),
+     * with the modules whose code references each: a file another plugin
+     * read from disk past every import (`new URL(…, import.meta.url)`).
+     */
+    assets: ReadonlyArray<{
+      self: EdgeViolation
+      importers: ReadonlyArray<string>
+    }> = [],
   ): Promise<
     Array<{
       severity: 'error' | 'warning'
@@ -2692,6 +2706,22 @@ class ImportProtectionEnv {
         ) {
           unaccounted.push(v)
         }
+      }
+    }
+    // a denied file in the output, at each module referencing it (located at
+    // the literal that names it), else as its own
+    for (const { self, importers } of assets) {
+      for (const id of importers) {
+        add(
+          await this.importOf(
+            self,
+            { importer: identify(id).path, importerId: id, env: this.name },
+            resolve,
+          ),
+        )
+      }
+      if (importers.length === 0) {
+        add(self)
       }
     }
     // an entry's own marker: the entry runs, whatever the form of its marker

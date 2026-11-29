@@ -43,6 +43,7 @@ import {
 } from '../compiler/scope'
 import { Locator } from '../import-protection/locate'
 import { resolveImportProtectionConfig } from '../import-protection/config'
+import { ownFileRule } from '../import-protection/rules'
 import { escapeRegExp, resolveViteId } from '../utils'
 import { providerModuleId } from '../server-fns/registry'
 import { invalidateRegistry, reloadMismatched } from './invalidation'
@@ -53,6 +54,7 @@ import type {
   StartPackageReach,
 } from '../compiler/session'
 import type { GenerateFunctionId } from '../server-fns/ids'
+import type { ImportProtectionConfig } from '../import-protection/config'
 import type { ServerFnEntry } from '../server-fns/registry'
 import type {
   CompileStartFrameworkOptions,
@@ -576,6 +578,8 @@ export class ViteCompilerState implements ClientBuilds {
    * the config hook, before any compile.
    */
   startPackageRoots: ReadonlySet<string> | null = null
+  /** Import protection's configuration of the resolved config (null: off). */
+  private ip: ImportProtectionConfig | null = null
   /** What the main transform leaves to `dependencyFilter` (the optimizer's bundles are added from the resolved config). */
   readonly ownExclude: Array<RegExp> = [SCRIPT_ASSET_QUERY_RE, DEPENDENCY_ID_RE]
   /** The environment whose plugin runs `watchChange` (bundled dev): one invalidation per change, applied to every environment. */
@@ -621,6 +625,7 @@ export class ViteCompilerState implements ClientBuilds {
       srcDirectory: resolvedStartConfig.srcDirectory,
       mode: config.command === 'build' ? 'build' : 'dev',
     })
+    this.ip = ip
     const untested = untestedDependencyIds(ip)
     // (an empty `include` would match every id)
     this.untestedDependencyFilter.id.include.splice(
@@ -635,6 +640,27 @@ export class ViteCompilerState implements ClientBuilds {
     } else {
       delete this.dependencyFilter.code
     }
+  }
+
+  /**
+   * Whether the client may not inline a file as a `data:` URL: import
+   * protection may deny it (its file rule, or a server-only marker its text
+   * names), so it stays an emitted asset, which the build judges
+   * (`generateBundle`).
+   */
+  keepsAssetFile(file: string, content: Uint8Array): boolean {
+    const ip = this.ip
+    if (!ip) {
+      return false
+    }
+    const text = Buffer.from(content).toString('latin1')
+    return (
+      ownFileRule(ip, 'client', normalizePath(file)) !== null ||
+      Object.entries(ip.markerSpecifiers).some(
+        ([specifier, kind]) =>
+          kind === 'server-only' && text.includes(specifier),
+      )
+    )
   }
 
   /** The session of a builder's run (Start's `buildApp`) or of a dev server (`configureServer`). */

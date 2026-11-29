@@ -1,24 +1,39 @@
-// Main bug: these forms emit a denied file's text in a mock-mode client build, unreported (KNOWN-BUGS.md); the Rsbuild
-// row is fixed (KNOWN-BUGS J6).
+// Main bug: these forms emit a denied file's text in a mock-mode client build, unreported (KNOWN-BUGS.md); the rows of
+// the last table are fixed (KNOWN-BUGS J6).
 import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
+import { rejection } from '../../importProtection/start-apps'
 import { importersIn } from './hosts'
 
 const CANARY = 'CANARY_DENIED_TEXT'
 
 const secrets = `export const s = '${CANARY}'\n`
 
+/** Whether an output file holds the canary, as text or inside a `data:` URL (base64 or URI-encoded). */
 async function emitsCanary(dir: string): Promise<boolean> {
   const entries = await readdir(dir, { recursive: true, withFileTypes: true })
   for (const entry of entries) {
-    if (
-      entry.isFile() &&
-      (
-        await readFile(path.join(entry.parentPath, entry.name), 'latin1')
-      ).includes(CANARY)
-    ) {
+    if (!entry.isFile()) {
+      continue
+    }
+    const text = await readFile(
+      path.join(entry.parentPath, entry.name),
+      'latin1',
+    )
+    const inlined = [...text.matchAll(/data:[^,"'`\s]*,[^"'`\s)]*/g)].map(
+      ([url]) => {
+        const [head, body] = [
+          url.slice(0, url.indexOf(',')),
+          url.slice(url.indexOf(',') + 1),
+        ]
+        return head.endsWith(';base64')
+          ? Buffer.from(body, 'base64').toString('latin1')
+          : decodeURIComponent(body)
+      },
+    )
+    if ([text, ...inlined].some((t) => t.includes(CANARY))) {
       return true
     }
   }
@@ -57,12 +72,6 @@ test.fails.each<['vite' | 'rsbuild', string, string, Record<string, string>]>([
   ],
   [
     'vite',
-    'a denied file, new URL',
-    `export const m = new URL('./secrets.server.ts', import.meta.url).href\n`,
-    { 'src/secrets.server.ts': secrets },
-  ],
-  [
-    'vite',
     'a marked file of no language, ?raw',
     `import t from './S.mdx?raw'\nexport const m = t\n`,
     {
@@ -88,4 +97,35 @@ test.each<['vite' | 'rsbuild', string, string, Record<string, string>]>([
 `,
     { 'src/a.server.json': `{"a":"${CANARY}"}` },
   ],
+  // (a file Vite reads from disk past every import; small enough to inline)
+  [
+    'vite',
+    'a denied file, new URL,',
+    `export const m = new URL('./secrets.server.ts', import.meta.url).href\n`,
+    { 'src/secrets.server.ts': secrets },
+  ],
+  [
+    'vite',
+    'a marked file, new URL,',
+    `export const m = new URL('./marked.ts', import.meta.url).href\n`,
+    {
+      'src/marked.ts': `import '@tanstack/react-start/server-only'\n${secrets}`,
+    },
+  ],
 ])('%s build: %s is mocked and reported', mockedAndReported)
+
+test('vite build: a denied file, new URL, fails an error-mode build at its importer', async () => {
+  const error = await rejection(
+    buildStart({
+      bundler: 'vite',
+      files: {
+        'src/secrets.server.ts': secrets,
+        'src/entry.ts': `export const m = new URL('./secrets.server.ts', import.meta.url).href\n`,
+        'src/router.ts': router,
+      },
+      entry: 'src/entry.ts',
+      start: { importProtection: { behavior: 'error' } },
+    }),
+  )
+  expect(importersIn(error, 'client')).toEqual(['src/entry.ts'])
+})
