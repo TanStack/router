@@ -631,7 +631,12 @@ async function startHost(
     files: {
       'index.html': pageHtml,
       'tsconfig.json': JSON.stringify({
-        compilerOptions: { verbatimModuleSyntax: true, ...options.tsconfig },
+        compilerOptions: {
+          verbatimModuleSyntax: true,
+          // (`.js` routes too: Vite watches a tsconfig it reads outside the root)
+          allowJs: true,
+          ...options.tsconfig,
+        },
       }),
       ...(root ? {} : { '__root.tsx': rootRouteOf(target) }),
       [probeFile]: probeSource(target),

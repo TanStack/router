@@ -213,6 +213,8 @@ export function startRouterDevServer(
     prefix: '.router-dev-server-',
     ...devServerOptions,
     files: {
+      // The app's own (Vite watches one it reads outside the root)
+      'tsconfig.json': JSON.stringify({ compilerOptions: { allowJs: true } }),
       'routes/__root.tsx': rootRouteOf(pluginOptions?.target),
       ...files,
     },
