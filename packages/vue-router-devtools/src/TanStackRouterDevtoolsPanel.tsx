@@ -111,6 +111,6 @@ export const TanStackRouterDevtoolsPanel = /* #__PURE__ */ defineComponent({
       }
     })
 
-    return () => h('div', { ref: devToolRef })
+    return () => h('div', { ref: devToolRef, style: { display: 'contents' } })
   },
 })

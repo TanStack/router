@@ -9,7 +9,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createLogger, createServer } from 'vite'
 import { expect, onTestFinished, test } from 'vitest'
-import { appFiles, createStartApp } from './start-app'
+import { appFiles, createStartApp, startViteTestServer } from './start-app'
 
 const timeout = 60_000
 
@@ -63,13 +63,28 @@ async function runClientDepScan(
     server: { port: 0 },
     plugins: [tanstackStart(startOptions)],
   })
-  onTestFinished(() => server.close())
+  let closed = false
+  const close = async () => {
+    if (closed) {
+      return
+    }
+    closed = true
+    const optimizer = server.environments.client.depsOptimizer
+    if (optimizer) {
+      await optimizer.scanProcessing
+      await Promise.all(
+        optimizer.metadata.depInfoList.map((dep) => dep.processing),
+      )
+    }
+    await server.close()
+  }
+  onTestFinished(close)
   await server.listen()
   await server.environments.client.depsOptimizer?.scanProcessing
 
   return {
     server,
-    close: () => server.close(),
+    close,
     errors,
     discovered: Object.keys(
       server.environments.client.depsOptimizer?.metadata.discovered ?? {},
@@ -278,7 +293,7 @@ export const Route = createFileRoute('/')({
       root: app.root,
       configFile: false,
       logLevel: 'error',
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false },
       plugins: [
         tanstackStart({ importProtection: { behavior: 'error' } }),
         {
@@ -303,6 +318,42 @@ export const Route = createFileRoute('/')({
       ),
     ).rejects.toThrow(/secret\.server\.ts/)
     await server.close()
+  },
+  timeout,
+)
+
+test(
+  'Vitest test runs skip the app route-tree dep-scan plugin and pre-bundle cleanly',
+  async () => {
+    const app = await createStartApp(
+      {
+        'src/runtime.ts': `import { createServerFn } from '@tanstack/react-start'
+export const ping = createServerFn().handler(() => 'pong')
+`,
+      },
+      { dependencies: ['react', 'react-dom'] },
+    )
+
+    const { server, warnings } = await startViteTestServer(app, {
+      browser: true,
+    })
+    expect(warnings).toEqual([])
+    const rolldownPlugins =
+      server.environments.client.config.optimizeDeps.rolldownOptions?.plugins
+    const pluginList = Array.isArray(rolldownPlugins)
+      ? rolldownPlugins
+      : rolldownPlugins
+        ? [rolldownPlugins]
+        : []
+    expect(
+      pluginList.some(
+        (plugin) =>
+          plugin &&
+          typeof plugin === 'object' &&
+          'name' in plugin &&
+          plugin.name === 'tanstack-start:route-tree-client-dep-scan',
+      ),
+    ).toBe(false)
   },
   timeout,
 )
