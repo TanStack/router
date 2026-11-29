@@ -7,6 +7,7 @@ import path from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { callByIdExports, callByIdPrelude } from '../build-harness'
 import { buildStart } from '../build-start'
+import { rejection, reportedImporters } from '../importProtection/start-apps'
 import {
   rootDocument,
   routerFile,
@@ -110,4 +111,34 @@ describe('Rsbuild build of an app with a configured root', () => {
       })
     },
   )
+})
+
+describe('Vite build with a relative root', () => {
+  test('a client.specifiers import of a package under src/node_modules is denied', async () => {
+    const error = await rejection(
+      buildStart({
+        viteConfig: { root: '.' },
+        files: {
+          'node_modules/secret-pkg/package.json': JSON.stringify({
+            name: 'secret-pkg',
+            type: 'module',
+            exports: './index.js',
+          }),
+          'node_modules/secret-pkg/index.js': `export const secret = () => 'MARK_SECRET'\n`,
+          'src/node_modules/local-lib/package.json': JSON.stringify({
+            name: 'local-lib',
+            type: 'module',
+            exports: './index.js',
+          }),
+          'src/node_modules/local-lib/index.js': `import { secret } from 'secret-pkg'\nexport const read = () => secret()\n`,
+          'src/entry.ts': `export { read } from 'local-lib'\n`,
+        },
+        entry: 'src/entry.ts',
+        start: { importProtection: { client: { specifiers: ['secret-pkg'] } } },
+      }),
+    )
+    expect(reportedImporters(error)).toContainEqual(
+      expect.stringMatching(/^client src\/node_modules\/local-lib\/index\.js/),
+    )
+  })
 })

@@ -1,5 +1,5 @@
 import { joinPaths } from '@tanstack/router-core/tooling'
-import { join } from 'pathe'
+import { resolve } from 'pathe'
 import { resolveEntry } from './resolve-entries'
 import type { TanStackStartOutputConfig } from './schema'
 import type {
@@ -99,7 +99,7 @@ export function resolveStartEntryPlan(opts: {
    */
   routerEntryOptional?: boolean
 }): ResolvedStartEntryPlan {
-  const srcDirectory = join(opts.root, opts.startConfig.srcDirectory)
+  const srcDirectory = resolve(opts.root, opts.startConfig.srcDirectory)
 
   const startFilePath = resolveEntry({
     type: 'start entry',

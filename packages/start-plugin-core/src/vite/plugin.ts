@@ -121,9 +121,11 @@ export function tanStackStartVite(
         const { command } = env
         testRun = isVitestRun(env)
         const publicBase = normalizePublicBase(viteConfig.base)
+        // (the configured root, which can be relative: resolved as Vite does)
+        const root = resolve(viteConfig.root ?? '')
         applyResolvedBaseAndOutput({
           resolvedStartConfig,
-          root: viteConfig.root || process.cwd(),
+          root,
           publicBase,
           clientOutputDirectory: getClientOutputDirectory(viteConfig),
           serverOutputDirectory: getServerOutputDirectory(viteConfig),
@@ -159,11 +161,8 @@ export function tanStackStartVite(
         // must transform their Start APIs (`crawlStartPackages`). Per config
         // resolution: a manifest edit or an install needs a restart.
         const startPackages = await crawlStartPackages(
-          // (the configured root, which can be relative: resolved as Vite does,
-          // then physical, as Vite resolves the app's imports from there)
-          realpathSync(
-            viteConfig.root ? resolve(viteConfig.root) : process.cwd(),
-          ),
+          // (physical, as Vite resolves the app's imports from there)
+          realpathSync(root),
           corePluginOpts.framework,
           { preserveSymlinks: viteConfig.resolve?.preserveSymlinks === true },
         )

@@ -85,11 +85,13 @@ describe('server entry planning', () => {
   })
 
   test.each([
-    ['vite', parseViteStartConfig],
-    ['rsbuild', parseRsbuildStartConfig],
+    ['vite', 'relative', parseViteStartConfig],
+    ['rsbuild', 'relative', parseRsbuildStartConfig],
+    ['vite', 'absolute', parseViteStartConfig],
+    ['rsbuild', 'absolute', parseRsbuildStartConfig],
   ])(
-    'resolves a custom server entry for %s from a custom srcDirectory',
-    (_, parse) => {
+    'resolves a custom server entry for %s from a custom %s srcDirectory',
+    (_, kind, parse) => {
       const root = createRoot()
       mkdirSync(join(root, 'app'))
       writeFileSync(join(root, 'app', 'router.ts'), 'export {}\n')
@@ -97,7 +99,7 @@ describe('server entry planning', () => {
       writeFileSync(serverEntry, 'export default {}\n')
       const startConfig = parse(
         {
-          srcDirectory: 'app',
+          srcDirectory: kind === 'absolute' ? join(root, 'app') : 'app',
           server: {
             entry: './server-entry.ts',
           },
