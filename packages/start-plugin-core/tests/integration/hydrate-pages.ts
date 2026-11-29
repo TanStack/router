@@ -132,6 +132,18 @@ export const updatesExpected = {
   picks: ['a:1:dark', 'a:2:dark', 'b:3:dark', 'a:3:dark'],
 }
 
+/** A prefetch still loading is not in the resource timeline yet. */
+export const prefetchScript = `const button = (label) => root.querySelector('button[data-label="' + label + '"]')
+const prefetched = await waitFor(() => requested().length > 0 && requested()).catch(() => [])
+const click = async (label) => {
+  const before = requested().length
+  await clickUntil(() => button(label), () => button(label).textContent === label + ':1')
+  return requested().slice(before)
+}
+const other = await click('other')
+const child = await click('child')
+return { prefetched: prefetched.length > 0, other: other.length > 0, child }`
+
 export const loadedOnInteraction = `const beforeClick = requested().length
 const button = () => root.querySelector('button[data-label="child"]')
 await clickUntil(button, () => button().textContent === 'child:1')

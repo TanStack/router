@@ -61,31 +61,46 @@ const app = {
 }
 
 describe('Vite dev, Start: a route file that stops parsing, then parses again', () => {
-  test('the root route: the page keeps what it shows, and the fix shows in place', async () => {
-    const server = await startDevServer({
-      start: {},
-      browser: true,
-      plugins: [react()],
-      files: app,
-    })
-    const page = await openTestPage(server.url!)
-    const inFlight = trackRequests(page)
-    await page.waitForText('hydrated', { selector: '[data-testid=hydrated]' })
-    await page.waitForText('root-v1', { selector: '[data-probe=root]' })
+  test.each([
+    { name: 'the root route', file: '__root', probe: 'root', route: rootRoute },
+    // Vite reloads when a failed update is within an import cycle, landing on
+    // the 500 page; the chunk does not import the route module.
+    {
+      name: 'the route on the page',
+      file: 'index',
+      probe: 'index',
+      route: indexRoute,
+    },
+  ])(
+    '$name: the page keeps what it shows, and the fix shows in place',
+    async ({ file, probe, route }) => {
+      const server = await startDevServer({
+        start: {},
+        browser: true,
+        plugins: [react()],
+        files: app,
+      })
+      const page = await openTestPage(server.url!)
+      const inFlight = trackRequests(page)
+      const selector = `[data-probe=${probe}]`
+      await page.waitForText('hydrated', { selector: '[data-testid=hydrated]' })
+      await page.waitForText(`${probe}-v1`, { selector })
 
-    await server.edit({ 'src/routes/__root.tsx': rootRoute('root-v2', true) })
-    await page.page.waitForSelector('vite-error-overlay', { timeout: 20_000 })
-    expect(page.loads(), 'the page reloaded while the file was broken').toBe(1)
-    await page.waitForText('root-v1', { selector: '[data-probe=root]' })
+      await server.edit({
+        [`src/routes/${file}.tsx`]: route(`${probe}-v2`, true),
+      })
+      await page.page.waitForSelector('vite-error-overlay', { timeout: 20_000 })
+      expect(page.loads(), 'the page reloaded while the file was broken').toBe(
+        1,
+      )
+      await page.waitForText(`${probe}-v1`, { selector })
 
-    await server.edit({ 'src/routes/__root.tsx': rootRoute('root-v3') })
-    await settlePage(server, page, inFlight)
-    await page.waitForText('root-v3', {
-      selector: '[data-probe=root]',
-      timeout: 20_000,
-    })
-    expect(page.loads()).toBe(1)
-  })
+      await server.edit({ [`src/routes/${file}.tsx`]: route(`${probe}-v3`) })
+      await settlePage(server, page, inFlight)
+      await page.waitForText(`${probe}-v3`, { selector, timeout: 20_000 })
+      expect(page.loads(), 'the page reloaded').toBe(1)
+    },
+  )
 
   test('another route: the page keeps what it shows, and the fixed route shows when navigated to', async () => {
     const server = await startDevServer({
@@ -117,34 +132,5 @@ describe('Vite dev, Start: a route file that stops parsing, then parses again', 
       timeout: 20_000,
     })
     expect(page.loads()).toBe(1)
-  })
-
-  // Vite reloads when a failed update is within an import cycle, landing on the
-  // 500 page; the chunk does not import the route module.
-  test('the route on the page: the page keeps what it shows, and the fix shows in place', async () => {
-    const server = await startDevServer({
-      start: {},
-      browser: true,
-      plugins: [react()],
-      files: app,
-    })
-    const page = await openTestPage(server.url!)
-    const inFlight = trackRequests(page)
-    await page.waitForText('hydrated', { selector: '[data-testid=hydrated]' })
-    await page.waitForText('index-v1', { selector: '[data-probe=index]' })
-
-    await server.edit({
-      'src/routes/index.tsx': indexRoute('index-v2', true),
-    })
-    await page.page.waitForSelector('vite-error-overlay', { timeout: 20_000 })
-    await page.waitForText('index-v1', { selector: '[data-probe=index]' })
-
-    await server.edit({ 'src/routes/index.tsx': indexRoute('index-v3') })
-    await settlePage(server, page, inFlight)
-    await page.waitForText('index-v3', {
-      selector: '[data-probe=index]',
-      timeout: 20_000,
-    })
-    expect(page.loads(), 'the page reloaded').toBe(1)
   })
 })

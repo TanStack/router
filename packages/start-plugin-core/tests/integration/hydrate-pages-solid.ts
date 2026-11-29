@@ -15,6 +15,7 @@ import {
   isomorphicServerWritePage,
   isomorphicServerWriteScript,
   loadedOnInteraction,
+  prefetchScript,
   updatesExpected,
   updatesScript,
 } from './hydrate-pages'
@@ -602,18 +603,7 @@ return button().textContent`,
 
     test('a prefetched boundary loads its own children before any interaction', async () => {
       const page = await app.hydrate('prefetch', {
-        script: `const button = (label) => root.querySelector('button[data-label="' + label + '"]')
-  // What the prefetch requested before any interaction (a prefetch still
-  // loading is not in the resource timeline yet)
-  const prefetched = await waitFor(() => requested().length > 0 && requested()).catch(() => [])
-  const click = async (label) => {
-    const before = requested().length
-    await clickUntil(() => button(label), () => button(label).textContent === label + ':1')
-    return requested().slice(before)
-  }
-  const other = await click('other')
-  const child = await click('child')
-  return { prefetched: prefetched.length > 0, other: other.length > 0, child }`,
+        script: prefetchScript,
       })
       expect(page.result).toEqual({
         prefetched: true,
