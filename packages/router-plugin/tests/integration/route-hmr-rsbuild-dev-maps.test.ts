@@ -23,7 +23,8 @@ function Page() {
 
 /** The file a source of a map served at `mapUrl` names (`webpack://<namespace>/` names resolve from `root`), without its query. */
 function sourceFile(source: string, mapUrl: string, root: string): string {
-  const webpack = /^webpack:\/\/[^/]*\/(.*)$/.exec(source)
+  // (the namespace: the package's name by default, scoped or not)
+  const webpack = /^webpack:\/\/(?:@[^/]*\/)?[^/]*\/(.*)$/.exec(source)
   const file = webpack
     ? path.resolve(root, webpack[1]!)
     : source.startsWith('/')
@@ -107,5 +108,27 @@ describe('rsbuild: the maps of a split route after an edit', () => {
       ),
     ).toEqual(inPlace)
     await expectCurrent('page v2 loader v2')
+  })
+
+  it('of a scoped namespace hold the route file as it is on disk', async ({
+    expect,
+    openRouteHmrPage,
+  }) => {
+    const app = await openRouteHmrPage({
+      bundler: 'rsbuild',
+      rspackOutput: {
+        devtoolNamespace: '@scope/app',
+        devtoolModuleFilenameTemplate: 'webpack://[namespace]/[resource-path]',
+      },
+      files: { 'routes/index.tsx': route('loader v1', 'page v1') },
+      ready: 'page v1 loader v1',
+    })
+    const file = path.join(app.root, 'routes/index.tsx')
+    const texts = await servedTexts(app, file, 'page v1 loader v1')
+    expect(texts.length, 'maps naming the route file').toBeGreaterThan(1)
+    const current = await readFile(file, 'utf8')
+    for (const { map, text } of texts) {
+      expect(text, map).toBe(current)
+    }
   })
 })

@@ -152,6 +152,8 @@ export interface RouteHmrPageOptions {
   frameworkPluginFirst?: boolean
   /** Rsbuild: `@rsbuild/plugin-react`'s `fastRefresh` (default `true`). */
   reactRefresh?: boolean
+  /** Rsbuild: Rspack `output` options over Rsbuild's. */
+  rspackOutput?: Record<string, unknown>
   /**
    * App files: routes in `routes/` (`__root.tsx` defaults to an empty root
    * route), `main.tsx` defaults to mounting the router into `#app`.
@@ -513,6 +515,7 @@ async function rsbuildServer(
         name: 'route-hmr-page',
         setup(api) {
           api.modifyRspackConfig((rspackConfig) => {
+            Object.assign(rspackConfig.output, options.rspackOutput)
             for (const config of routerPluginOptions(target, root, options)) {
               rspackConfig.plugins.push(tanstackRouterRspack(config))
             }

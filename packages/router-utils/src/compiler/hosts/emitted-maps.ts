@@ -32,7 +32,8 @@ function fileOf(
   mapDir: string,
   namespace: string,
 ): string {
-  const name = source.replace(/[?#].*$/, '')
+  // (the query is the devtool's, a `#` the file's: `src/routes/c#index.tsx`)
+  const name = source.replace(/\?.*$/, '')
   const prefix = `webpack://${namespace}/`
   if (name.startsWith(prefix)) {
     return path.resolve(context, name.slice(prefix.length))
