@@ -11,8 +11,8 @@ import {
 import {
   normalizeViteClientBuild,
   normalizeViteClientChunk,
-  routeMetadataOfModuleIds,
 } from '../../src/vite/start-manifest-plugin/normalized-client-build'
+import { routeMetadataOfModules } from '../../src/start-manifest-plugin/routeChunks'
 import type { StartManifest } from '../../src/start-manifest-plugin/manifestBuilder'
 import type { ManifestCssLink } from '@tanstack/router-core'
 import type { Rollup } from 'vite'
@@ -85,35 +85,40 @@ function getManifestCssHref(link: ManifestCssLink) {
   return typeof link === 'string' ? link : link.href
 }
 
-describe('routeMetadataOfModuleIds', () => {
+describe('routeMetadataOfModules', () => {
   test('returns unique route file paths only for tsr split modules', () => {
     expect(
-      routeMetadataOfModuleIds([
-        '/routes/posts.tsx?tsr-split=component',
-        '/routes/posts.tsx?tsr-split=loader',
-        '/routes/index.tsx?foo=bar',
-        '/routes/users.tsx?foo=bar&tsr-split=component',
-      ]).routeFilePaths,
+      routeMetadataOfModules(
+        [
+          '/routes/posts.tsx?tsr-split=component',
+          '/routes/posts.tsx?tsr-split=loader',
+          '/routes/index.tsx?foo=bar',
+          '/routes/users.tsx?foo=bar&tsr-split=component',
+        ],
+        (id) => id,
+      ).routeFilePaths,
     ).toEqual(['/routes/posts.tsx', '/routes/users.tsx'])
   })
 
   test('returns empty array for empty input', () => {
-    expect(routeMetadataOfModuleIds([]).routeFilePaths).toEqual([])
+    expect(routeMetadataOfModules([], (id) => id).routeFilePaths).toEqual([])
   })
 
   test('returns empty array when no module has query string', () => {
     expect(
-      routeMetadataOfModuleIds(['/routes/posts.tsx', '/routes/index.tsx'])
-        .routeFilePaths,
+      routeMetadataOfModules(
+        ['/routes/posts.tsx', '/routes/index.tsx'],
+        (id) => id,
+      ).routeFilePaths,
     ).toEqual([])
   })
 
   test('returns empty array when no module has tsr-split param', () => {
     expect(
-      routeMetadataOfModuleIds([
-        '/routes/posts.tsx?foo=bar',
-        '/routes/index.tsx?baz=qux',
-      ]).routeFilePaths,
+      routeMetadataOfModules(
+        ['/routes/posts.tsx?foo=bar', '/routes/index.tsx?baz=qux'],
+        (id) => id,
+      ).routeFilePaths,
     ).toEqual([])
   })
 })

@@ -1,6 +1,5 @@
-import { tssHydrate } from '../../hydration-constants'
 import { getCssAssetSource } from '../../start-manifest-plugin/inlineCss'
-import { isRouteSplitQuery } from '../../start-manifest-plugin/routeChunks'
+import { routeMetadataOfModules } from '../../start-manifest-plugin/routeChunks'
 import type { Rollup } from 'vite'
 import type { NormalizedClientBuild, NormalizedClientChunk } from '../../types'
 
@@ -13,7 +12,7 @@ export function normalizeViteClientChunk(
     imports: chunk.imports,
     dynamicImports: chunk.dynamicImports,
     css: Array.from(chunk.viteMetadata?.importedCss ?? []),
-    ...routeMetadataOfModuleIds(chunk.moduleIds),
+    ...routeMetadataOfModules(chunk.moduleIds, (id) => id),
   }
 }
 
@@ -90,34 +89,5 @@ export function normalizeViteClientBuild(
     entryChunkFileName,
     chunksByFileName,
     cssContentByFileName,
-  }
-}
-
-/**
- * The route files of a chunk's modules of a route's split groups
- * (`isRouteSplitQuery`) and the hydration ids of its modules, each once, in
- * first-seen order.
- */
-export function routeMetadataOfModuleIds(moduleIds: ReadonlyArray<string>) {
-  const routeFilePaths = new Set<string>()
-  const hydrationIds = new Set<string>()
-  for (const moduleId of moduleIds) {
-    const queryIndex = moduleId.indexOf('?')
-    if (queryIndex < 0) {
-      continue
-    }
-    const query = moduleId.slice(queryIndex + 1)
-    if (isRouteSplitQuery(query)) {
-      routeFilePaths.add(moduleId.slice(0, queryIndex))
-    }
-    const hydrationId =
-      query.includes(tssHydrate) && new URLSearchParams(query).get(tssHydrate)
-    if (hydrationId) {
-      hydrationIds.add(hydrationId)
-    }
-  }
-  return {
-    routeFilePaths: [...routeFilePaths],
-    hydrationIds: [...hydrationIds],
   }
 }

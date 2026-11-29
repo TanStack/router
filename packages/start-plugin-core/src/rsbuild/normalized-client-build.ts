@@ -1,6 +1,5 @@
-import { tssHydrate } from '../hydration-constants'
 import { getCssAssetSource } from '../start-manifest-plugin/inlineCss'
-import { isRouteSplitQuery } from '../start-manifest-plugin/routeChunks'
+import { routeMetadataOfModules } from '../start-manifest-plugin/routeChunks'
 import { assetType } from './compiler-session'
 import { RSBUILD_ENVIRONMENT_NAMES } from './planning'
 import type { RsbuildPluginAPI, Rspack } from '@rsbuild/core'
@@ -24,43 +23,6 @@ const backslashRegex = /\\/g
  */
 function toPosixPath(filePath: string): string {
   return filePath.replace(backslashRegex, '/')
-}
-
-/**
- * The route files of a chunk's modules of a route's split groups
- * (`isRouteSplitQuery`) and the hydration ids of its modules, each once, in
- * first-seen order, from the modules' identifiers: their loader prefixes end
- * at the last `!`, the resource with its query follows.
- */
-function routeMetadataOfModules(modules: Array<RspackModule>) {
-  const routeFilePaths = new Set<string>()
-  const hydrationIds = new Set<string>()
-  for (const mod of modules) {
-    const identifier = mod.identifier()
-    const resource = identifier.slice(identifier.lastIndexOf('!') + 1)
-    const queryIndex = resource.indexOf('?')
-    if (queryIndex < 0) {
-      continue
-    }
-    const query = resource.slice(queryIndex + 1)
-    if (isRouteSplitQuery(query)) {
-      // rspack reports module paths using the OS separator, while the
-      // generated route tree records every route `filePath` with POSIX
-      // separators: else no route matches its chunk on Windows
-      routeFilePaths.add(
-        toPosixPath(mod.nameForCondition() ?? resource.slice(0, queryIndex)),
-      )
-    }
-    const hydrationId =
-      query.includes(tssHydrate) && new URLSearchParams(query).get(tssHydrate)
-    if (hydrationId) {
-      hydrationIds.add(hydrationId)
-    }
-  }
-  return {
-    routeFilePaths: [...routeFilePaths],
-    hydrationIds: [...hydrationIds],
-  }
 }
 
 /**
@@ -393,7 +355,17 @@ export function normalizeRspackClientBuild(
     const modules = getModulesIncludingConcatenated(
       compilation.chunkGraph.getChunkModules(chunk),
     )
-    const { routeFilePaths, hydrationIds } = routeMetadataOfModules(modules)
+    // (a module's loader prefixes end at the last `!`; Rspack reports paths
+    // with the OS separator, the route tree's are POSIX: else no route
+    // matches its chunk on Windows)
+    const { routeFilePaths, hydrationIds } = routeMetadataOfModules(
+      modules,
+      (mod) => {
+        const identifier = mod.identifier()
+        return identifier.slice(identifier.lastIndexOf('!') + 1)
+      },
+      (mod, path) => toPosixPath(mod.nameForCondition() ?? path),
+    )
     const cssFiles = getChunkCssFiles(chunk)
 
     // The entry chunk is the one named 'index' in the 'index' entrypoint
