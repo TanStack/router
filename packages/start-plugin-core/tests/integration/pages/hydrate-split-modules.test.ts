@@ -30,14 +30,9 @@ import {
 import type { HydrateHost, SolidHost } from '../../render'
 import type { SourceMapInput } from '@tanstack/compiler-test-utils/source-maps'
 
-// On the client `<Hydrate>` children move into split code the page loads
-// on demand, and the parent renders it in their place; on the server the
-// children render inline and the client-only `fallback` is stripped. Both
-// must stay valid and behave like the original source: through the public
-// Start plugin on a dev server, the server render (React's server renderer
-// in the SSR environment) is compared with the uncompiled source, and the
-// client hydrates it in a real page (`render.ts`). Where the split code
-// lives (how many modules, under which ids) is free (SPEC §5.3).
+// `<Hydrate>` children move into split code the client loads on demand; the
+// server renders them inline without the client-only `fallback`. Both render
+// like the source. Where the split code lives is free (SPEC §5.3).
 
 let hosts: HydrateHost
 const openHosts = closeAfterAll()
@@ -50,14 +45,7 @@ beforeAll(async () => {
   solidHost = await openSolidHost(() => createSolidHost())
 })
 
-/**
- * The directives a served module carries from the user's file: the string
- * expression statements its code starts with, once what the dev server puts
- * in front of every module it serves is skipped (its HMR client setup, the
- * imports it hoists and the interop bindings of the dependencies it
- * rewrites: Vite's own output, which breaks a served module's prologue in
- * dev whatever the compilers do).
- */
+/** The directives a served module starts with, past what Vite's dev server prepends. */
 function sourceDirectives(code: string) {
   const { program } = parseSync('served.js', code, { sourceType: 'module' })
   const directives: Array<string> = []
@@ -107,9 +95,6 @@ export function Page() {
 }`,
   }
 
-  // Where the children's code ends up in the final bundle is the bundler's
-  // call (hydrate-build.test.ts); the parent must not need it before the
-  // split code loads.
   test('client: modules and bindings only the split children use are not needed before the chunk loads', async () => {
     const { client } = await expectRendersLikeSource(hosts, widgetPage, {
       files: widgetFiles,
@@ -120,13 +105,10 @@ export const cleanup = ['__formatCalls']`,
     expect(client.html).toContain('<figure>Revenue!</figure>')
     expect(client.loaded).not.toContain('./chart')
     expect(client.lazy).toContain('./chart')
-    // When the parent's own module-level code (`formatValue('Revenue')`) runs
-    // is left open; it runs once.
     expect(client.result).toBe(1)
   })
 
-  // Whether the client-only split chunk repeats 'use client' is free: the
-  // directive has no effect in a chunk only the client loads (SPEC J5.9).
+  // Their order, and whether the split chunk repeats them, is free (SPEC §5.5, J5.9).
   test('client: the directives stay in the prologue of the parent module', async () => {
     const client = await renderClient(
       hosts,
@@ -139,17 +121,11 @@ export function Page() {
       { files: { './chart': `export const Chart = () => <p>chart</p>` } },
     )
     expectHydratedCleanly(client)
-    // Both directives stay in the prologue (before any statement); their
-    // order is free (SPEC §5.5).
     expect(sourceDirectives(await client.case.served())).toEqual(
       expect.arrayContaining(['use client', 'use strict']),
     )
   })
 
-  // A boundary in a function a top-level statement holds (a member
-  // assignment, a call's argument, next to a default export) splits like
-  // any other: the page renders like the source, the children's module
-  // loading with the split code.
   test.each([
     {
       name: 'a member assignment',
@@ -198,10 +174,7 @@ export const register = (key: string, component: () => unknown) => { registry.se
     },
   )
 
-  // A boundary in code the client erases (a server-only fn, a component
-  // only server code renders, `<ClientOnly>` children on the server) is no
-  // boundary there: nothing of it loads, and the boundaries after it
-  // hydrate with the ids the server renders (SPEC J5.6).
+  // SPEC J5.6
   const erasedFiles = {
     './heavy': 'export const Heavy = () => <b>heavy</b>',
     './db.server.ts': `export const db = { ok: (v: string) => v }`,
@@ -260,9 +233,6 @@ export function Page() { return <Hydrate when={load()}><Chart c={getCache()} /><
     },
   )
 
-  // On the server, `<ClientOnly>` children are erased with the boundary
-  // they hold: the boundary after it hydrates with the id the server gave
-  // it.
   test('client: a boundary after one inside <ClientOnly> children hydrates cleanly', async () => {
     const client = await renderClient(
       hosts,
@@ -273,9 +243,6 @@ export const Page = () => <div><ClientOnly fallback={<i />}><Hydrate when={load(
     expect(client.html).toContain('<p>b</p>')
   })
 
-  // Its children are not judged where the code is erased: the client
-  // compiles a boundary whose children call a hook inside a server-only fn,
-  // which the server refuses.
   test('client: a boundary with unsafe children inside a server-only fn compiles; the server refuses it', async () => {
     const code = `${head}import { createServerOnlyFn } from '@tanstack/react-start'
 import { useThing } from './hooks'
@@ -305,9 +272,7 @@ export const Page = () => <div><Hydrate when={load()}><p>b</p></Hydrate></div>`
 
   test.each([
     {
-      // An object that may be observed elsewhere may keep its fallback on the
-      // server (SPEC J5.3, deferred-hydration docs: "the compiler may keep
-      // them").
+      // A shared object may keep its fallback on the server (SPEC J5.3).
       name: 'boundaries spreading an object shared by two boundaries render their children',
       code: `const opts = { fallback: <p>server-fallback</p> }
 export function Page() { return <><Hydrate when={load()} {...opts}><p>a</p></Hydrate><Hydrate when={load()} {...opts}><p>b</p></Hydrate></> }`,
@@ -369,15 +334,12 @@ export function Card(label, body) {
   for (const x of xs) out.push(<Hydrate when={load()} fallback={<p>{x}</p>}><p>child</p></Hydrate>)
   return out
 }`
-    // The SSR environment serves and evaluates it, and it renders.
     const server = await renderServer(hosts, code, {
       render: `h(m.List, { xs: ['a', 'b'] })`,
     })
     expect(server.html.match(/<p>child<\/p>/g)).toHaveLength(2)
   })
 
-  // Every boundary renders a hydration id (`idle()`): the client hydrates
-  // the ids the server rendered.
   test.each([
     { name: 'Page', props: { flag: true, items: ['x'] } },
     { name: 'Page', props: { flag: false, items: ['x'] } },
@@ -407,9 +369,6 @@ export function Other({ early }) {
     },
   )
 
-  // The route code splitter compiles a route's split component in its own
-  // module: the boundaries of a route component, split by the router plugin
-  // Start runs, keep the ids the server renders, and their split code loads.
   test('client: a module compiled under an id with another query keeps the server boundary ids', async () => {
     const started = await startEditHost()
     const file = 'hydrate-split-route.tsx'
@@ -434,9 +393,7 @@ function Page() {
       },
       file,
       render: 'h(m.Route.options.component)',
-      // The router loads a route's split component before it renders it:
-      // what loads once hydration starts is the boundaries' split code, not
-      // the route code splitter's module of the component
+      // As the router does before rendering a split route component.
       beforeRender: 'await m.Route.options.component.preload?.()',
       freshPage: true,
     })
@@ -471,9 +428,6 @@ export function Page() {
     expect(client.html).toContain('<p>12</p>')
   })
 
-  // The client never receives the server fn's handler code, however the
-  // split children reach the server fn (its own caller, or the parent's).
-  // Calling it from the children by the id the server runs needs a page.
   test.each([
     {
       name: 'an exported server fn also called by the parent',
@@ -510,7 +464,6 @@ export function Page() {
       for (const [url, output] of Object.entries(shipped)) {
         expect(output, url).not.toContain('greet-handler-marker')
       }
-      // Neither the parent nor what it imports, statically or on demand.
       expectNotLoaded(await client.case.loads(), [serverOnlyModule])
       expect(client.lazy).not.toContain(serverOnlyModule)
     },
@@ -518,8 +471,6 @@ export function Page() {
 })
 
 describe('the split chunk', () => {
-  // Both envs render the children as JSX text (text only is not split).
-  // Multi-line text is pinned in hydrate-ids-and-captures.test.ts.
   test.each([
     {
       name: 'entities',
@@ -545,7 +496,6 @@ describe('the split chunk', () => {
     },
   )
 
-  // Text only has nothing to hydrate: no chunk, whatever the spelling.
   test.each([
     {
       name: 'a text child',
@@ -575,8 +525,6 @@ describe('the split chunk', () => {
     expect(await startCase.served()).not.toContain('tss-hydrate')
   })
 
-  // A wrapper component forwarding its children through a boundary keeps
-  // them after hydration.
   test.each([
     {
       name: 'a captured prop',
@@ -604,8 +552,6 @@ describe('the split chunk', () => {
     },
   )
 
-  // Server code never reaches the client, the split code included. Where
-  // the split code lives and how many modules it takes is free (SPEC §5.3).
   test('client: the chunk does not import what only a server fn handler uses', async () => {
     const client = await renderClient(
       hosts,
@@ -620,14 +566,10 @@ export function Page() {
     )
     expectHydratedCleanly(client)
     expectRenderedThroughChunks(client)
-    // The parent and everything it imports, statically or on demand.
     expectNotLoaded(await client.case.loads(), ['./db'])
     expect(client.lazy).not.toContain('./db')
   })
 
-  // `null` children are valid (TypeScript accepts `children={null}` and
-  // `{null}`): both environments render the empty boundary the source
-  // renders.
   test('client: boundaries with null children render like the source', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,
@@ -640,22 +582,17 @@ export function Page() {
     expect(client.server.html.match(/data-ts-hydrate-id=/g)).toHaveLength(2)
   })
 
-  // Not a supported input (TypeScript rejects all three: `children` is a
-  // required prop), but a mistake a JavaScript user can make: a boundary
-  // without children renders nothing and keeps its props, or is rejected at
-  // its line. Leaving it unsplit is valid too.
+  // Invalid TypeScript (`children` is required), reachable from JavaScript.
   test('client: empty, self-closing and comment-only boundaries render nothing and keep their props, or are rejected at their line', async () => {
     const code = `${head}import { idle } from '@tanstack/react-start/hydration'
 export function Page() {
   return <div><Hydrate when={idle()}></Hydrate><Hydrate when={idle()} /><Hydrate when={idle()}>{/* nothing */}</Hydrate></div>
 }`
-    const started = hosts
-    const startCase = await started.start.case({ 'module.tsx': code })
+    const startCase = await hosts.start.case({ 'module.tsx': code })
     let rejected = false
     for (const environment of ['client', 'ssr'] as const) {
       const error = await compileError(startCase, environment)
       if (error !== undefined) {
-        // A rejection points at the boundaries' line
         expectCompileError(error, { source: code, at: '<Hydrate' })
         rejected = true
       }
@@ -663,15 +600,12 @@ export function Page() {
     if (rejected) {
       return
     }
-    // The strategy each boundary keeps shows in the markup it renders.
-    const { client } = await expectRendersLikeSource(started, code, {
+    const { client } = await expectRendersLikeSource(hosts, code, {
       split: false,
     })
     expect(client.server.html.match(/data-ts-hydrate-id=/g)).toHaveLength(3)
   })
 
-  // Goal: `<Hydrate children={…} />` defers its children like JSX children:
-  // the parent does not need their modules before the split code loads.
   test.each([
     { name: 'last', attributes: 'when={idle()} children={<Chart />}' },
     { name: 'first', attributes: 'children={<Chart />} when={idle()}' },
@@ -693,8 +627,6 @@ export function Page() {
     },
   )
 
-  // Deferring them is the goal above; either way they render, like on the
-  // server.
   test('client: the children prop of a self-closing boundary renders like on the server', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,
@@ -712,9 +644,6 @@ export function Page() {
     expect(client.server.html).toContain('data-ts-hydrate-id')
   })
 
-  // The dev server compiles a module again when it changes (here: written
-  // again with the same source): a fresh page then gets split code that
-  // renders the same children.
   test('client: a chunk id renders the same children when the same source is compiled again', async () => {
     const source = `${head}export function Page() {
   return <Hydrate when={load()}><p>chunk-marker</p></Hydrate>
@@ -736,11 +665,6 @@ export function Page() {
     expect(await render()).toBe(first)
   })
 
-  // Code in the split code and in the parent maps back to where the user
-  // wrote it: the throws of a handler in the parent and of one in the
-  // children, located by their parsed string tokens (whatever the printing),
-  // resolve through each served module's map to their line and column in
-  // the source file. Real stack traces of a built page: hydrate-build.test.ts.
   test('client: the source maps of the chunk and the parent point at the original code', async () => {
     const source = `${head}import { visible } from '@tanstack/react-start/hydration'
 export function Page() {
@@ -755,15 +679,12 @@ export function Page() {
     </main>
   )
 }`
-    const started = hosts
-    const client = await renderClient(started, source)
+    const client = await renderClient(hosts, source)
     expectRenderedThroughChunks(client)
-    const parent = await servedWithMap(started, client.case.url())
-    // The case's split code, whatever its URLs (SPEC §5.3)
+    const parent = await servedWithMap(hosts, client.case.url())
     const chunks = await Promise.all(
-      client.chunks.map((url) => servedWithMap(started, url)),
+      client.chunks.map((url) => servedWithMap(hosts, url)),
     )
-    /** Asserts every occurrence of `marker` in `output` maps to the source's. */
     const expectMarkersMapped = (
       output: { code: string; map?: unknown },
       marker: string,
@@ -783,8 +704,7 @@ export function Page() {
       }
       return offsets.length
     }
-    // The handler of the parent stays in the parent; the children's is in
-    // the split code (wherever else either is copied, it maps back too).
+    // Each handler stays in its side; any other copy maps back too.
     expect(expectMarkersMapped(parent, 'parent-throw')).toBeGreaterThan(0)
     expectMarkersMapped(parent, 'child-throw')
     let inChunks = 0
@@ -796,12 +716,11 @@ export function Page() {
   })
 
   test('client: the chunks of a module stay loadable after another module is compiled', async () => {
-    const started = hosts
     const sources = {
       A: `${head}export function A() { return <Hydrate when={load()}><p>first</p></Hydrate> }`,
       B: `${head}export function B() { return <Hydrate when={load()}><p>second</p></Hydrate> }`,
     }
-    const startCase = await started.start.case({
+    const startCase = await hosts.start.case({
       'setup.ts': 'export {}\n',
       'first.tsx': sources.A,
       'second.tsx': sources.B,
@@ -813,7 +732,7 @@ export function Page() {
       ['A', 'first.tsx', '<p>first</p>'],
       ['B', 'second.tsx', '<p>second</p>'],
     ] as const) {
-      const rendered = await renderClient(started, '', {
+      const rendered = await renderClient(hosts, '', {
         target: startCase,
         file,
         render: `h(m.${name})`,
@@ -824,11 +743,7 @@ export function Page() {
     }
   })
 
-  // SPEC J5.2: a boundary nested in another one has split code of its own,
-  // behind its own gate: once the outer gate opens, the outer children's
-  // modules load, and the nested children's modules wait for the nested
-  // gate (here `never()`, which stays shut). How many modules either split
-  // takes is free (SPEC §5.3).
+  // SPEC J5.2: `never()` keeps the nested gate shut.
   test('client: the children of a nested boundary wait for its own gate', async () => {
     const client = await renderClient(
       hosts,
@@ -854,9 +769,7 @@ export function Page() {
     expect(client.lazy).not.toContain('./inner')
   })
 
-  // SPEC J5.2: sibling boundaries have split code of their own, each behind
-  // its own gate: opening one gate loads that boundary's children only (how
-  // many modules either split takes is free, SPEC §5.3).
+  // SPEC J5.2
   test('client: opening one of two sibling boundaries loads its children only', async () => {
     const client = await renderClient(
       hosts,
@@ -884,10 +797,6 @@ export function Page() {
     expectRenderedThroughChunks(client)
   })
 
-  // The split code of a boundary, and of the nested boundary it contains,
-  // uses the packages of the module's framework only (a React module graph
-  // has no Solid packages, and the other way around). How many modules the
-  // split takes is free (SPEC §5.3).
   test('client: react split code of a boundary and a nested one renders with its own packages', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,
@@ -904,14 +813,9 @@ export function Page() {
     ).toEqual([])
   })
 
-  // A Solid app (`vite-plugin-solid`) mounts the boundary in its page: the
-  // split code of the boundary and of the nested one loads and renders,
-  // and needs no React package. How many modules the split takes is free
-  // (SPEC §5.3).
   test('client: solid split code of a boundary and a nested one is valid and uses the Solid packages only', async () => {
-    const solid = solidHost
     const mounted =
-      await solid.mount(`import { Hydrate } from '@tanstack/solid-start'
+      await solidHost.mount(`import { Hydrate } from '@tanstack/solid-start'
 import { load } from '@tanstack/solid-start/hydration'
 export function Page() {
   return <Hydrate when={load()}><section><Hydrate when={load()}><p>solid</p></Hydrate></section></Hydrate>
@@ -930,7 +834,6 @@ export function Page() {
 
   test.each([
     {
-      // What the click handler returns needs a page.
       name: 'children may contain return statements',
       code: `const letters = ['a', 'b']
 export function Page() {
@@ -957,7 +860,7 @@ export default 'dark'`,
       html: ['<figure>chart</figure><button>[dark]</button>', '#icon'],
     },
     {
-      // The markup comparison covers every attribute value.
+      // The markup comparison checks every attribute.
       name: 'string attributes keep their value',
       code: `export function Page() {
   return <Hydrate when={load()}><span title="Fish &amp; Chips &copy;" data-q='say "hi"' data-n="a
@@ -973,8 +876,6 @@ export default () => <Hydrate when={load()}><p>{label}</p></Hydrate>`,
       html: ['<p>default</p>'],
     },
     {
-      // Where the destructuring and the import end up is the bundler's call
-      // (hydrate-build.test.ts).
       name: 'the children read a module-level destructuring of an import',
       code: `import { source } from './lib'
 const fallback = 'd'
@@ -990,7 +891,6 @@ export function Page() {
       html: ['<p>A|d|{"extra":"x"}</p>'],
     },
     {
-      // A let the children only write is pinned in hydrate-ids-and-captures.test.ts.
       name: 'a module-level let only the children use stays mutable',
       code: `let renders = 0
 export function Page() {
@@ -1002,10 +902,7 @@ export function Page() {
       html: ['<p>1</p>', '<p>2</p>'],
     },
     {
-      // The split code declares its own copy of these declarations (KNOWN-BUGS,
-      // accepted limits: the chunk's second instance), so only the output is
-      // asserted; a default-exported function, enums and namespaces are
-      // pinned in hydrate-module-level.test.ts.
+      // The chunk holds its own copy (KNOWN-BUGS.md accepted limits): output only.
       name: 'exported declarations of every form used by the children render',
       code: `export const [a, { b }] = ['a', { b: 'b' }]
 const exp1 = 'e1'
@@ -1078,8 +975,6 @@ export function App() {
   })
 
   describe('a route file', () => {
-    // The children render a component the route file exports; the route is
-    // created once (`track` counts the creations).
     test('client: an exported component of a route file renders in the chunk, and the route is created once', async () => {
       const code = `import { createFileRoute } from '@tanstack/react-router'
 ${head}import { visible } from '@tanstack/react-start/hydration'
@@ -1117,8 +1012,6 @@ export function Page(props) {
   return <Hydrate when={load()}><Widget {...props} /></Hydrate>
 }`
 
-  // A component the children render moves into the split code with the
-  // module bindings it reads.
   test.each([
     {
       name: 'a catch parameter shadowing a module binding',
@@ -1192,9 +1085,6 @@ function Widget() {
   )
 
   describe('side effects of the component bodies it moves', () => {
-    // An unused local initialized by a hook call or another side effect must
-    // still run when the split code renders: once on the client.
-    // Each row resets a global of this process (the server realm)
     test.each([
       { name: 'a call', initializer: `useTracked('call')` },
       { name: 'an optional call', initializer: `useTracked?.('optional')` },

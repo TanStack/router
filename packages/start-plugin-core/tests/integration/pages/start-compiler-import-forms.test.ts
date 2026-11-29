@@ -1,13 +1,7 @@
-/**
- * Every Start construct is recognised however its factory is imported (a
- * renamed import, a member of a namespace import) or its result wrapped (a
- * TypeScript `as` or `satisfies`), in each framework: the client keeps no
- * server code or import, and each environment follows the runtime contract
- * of its environment (a server fn the client calls through the server, an
- * environment branch, a throwing env-only fn, a fallback), observed through
- * the public Start host (`./start-host`): the client in a real page, the
- * server in the SSR environment and in a real request.
- */
+// Every Start construct is recognised however its factory is imported
+// (renamed, a namespace member, re-exported) or wrapped (`as`, `satisfies`),
+// in each framework: the client keeps no server code, and each environment
+// follows the construct's runtime contract.
 import { beforeAll, describe, expect, test } from 'vitest'
 import { expectNotLoaded } from '@tanstack/compiler-test-utils/importers'
 import { closeAfterAll } from '../../file-end'
@@ -40,28 +34,13 @@ import type {
 
 const frameworks: Array<Framework> = ['react', 'solid', 'vue']
 
-// The hosts' defaults (`./start-host`): no import protection (its dev mock
-// would hide a leaked server import from the client's loads) and an app
-// tsconfig with `verbatimModuleSyntax` (without it, Vite's TypeScript
-// transform drops unreferenced imports after the compiler and hides leaks);
-// a Vue app's JSX is Vue's own runtime.
+// The hosts run without import protection and with `verbatimModuleSyntax`,
+// so a leaked import shows in the loads.
 
-/** The client does not load the server-only module. */
-async function expectClientFree(served: StartCase) {
-  expectNotLoaded(await served.loads(), ['./db.server'])
-}
-
-/** The SSR environment does not load the client-only module. */
-async function expectServerFree(served: StartCase) {
-  expectNotLoaded(await served.serverLoads(), ['./chart.client'])
-}
-
-/** What calling the function `fn` (a page expression) in the page gives (`settle`). */
 async function settleInPage(served: StartCase, fn: string) {
   return fromPage(await inPage<PageSettled>(served, `return settle(${fn})`))
 }
 
-/** A Start construct: the module creating it and the checks of each env. */
 interface Construct {
   name: string
   /** The export `fn` (or `mw`), created by calling `callee`. */
@@ -74,9 +53,8 @@ const constructs: Array<Construct> = [
     name: 'createServerFn',
     code: serverFnConstruct,
     check: async (served) => {
-      await expectClientFree(served)
-      // The callers keep the builder options (Start exposes `method`), and
-      // the client's server fn is Start's fetcher (its public `url`).
+      expectNotLoaded(await served.loads(), ['./db.server'])
+      // The client's fn is Start's fetcher (`url`) and keeps the options.
       expect(
         await inPage(
           served,
@@ -84,7 +62,6 @@ const constructs: Array<Construct> = [
         ),
       ).toEqual({ url: 'string', method: 'POST' })
       expect((await served.ssr()).fn.method, 'ssr').toBe('POST')
-      // Called from server code, and from the client through the server.
       expect(await callOnServer(served, 'module.fn')).toBe('x')
       expect(await callFromClient(served, 'module.fn')).toBe('x')
     },
@@ -97,7 +74,7 @@ const constructs: Array<Construct> = [
   return next()
 })`)}`,
     check: async (served) => {
-      await expectClientFree(served)
+      expectNotLoaded(await served.loads(), ['./db.server'])
       // The client drops `.server()`; the server keeps it.
       expect(
         await inPage(served, `return ${clientMiddlewareOf('module.mw')}`),
@@ -110,8 +87,8 @@ const constructs: Array<Construct> = [
     code: (callee, wrap) =>
       `export const fn = ${wrap(`${callee}().server(() => db.x()).client(() => chart())`)}`,
     check: async (served) => {
-      await expectClientFree(served)
-      await expectServerFree(served)
+      expectNotLoaded(await served.loads(), ['./db.server'])
+      expectNotLoaded(await served.serverLoads(), ['./chart.client'])
       expect(await inPage(served, 'return module.fn()')).toBe('chart')
       expect((await served.ssr()).fn()).toBe('x')
     },
@@ -121,7 +98,7 @@ const constructs: Array<Construct> = [
     code: (callee, wrap) =>
       `export const fn = ${wrap(`${callee}(() => db.x())`)}`,
     check: async (served) => {
-      await expectClientFree(served)
+      expectNotLoaded(await served.loads(), ['./db.server'])
       expect(await settleInPage(served, 'module.fn')).toEqual(throwsError)
       expect((await served.ssr()).fn()).toBe('x')
     },
@@ -131,7 +108,7 @@ const constructs: Array<Construct> = [
     code: (callee, wrap) =>
       `export const fn = ${wrap(`${callee}(() => chart())`)}`,
     check: async (served) => {
-      await expectServerFree(served)
+      expectNotLoaded(await served.serverLoads(), ['./chart.client'])
       expect(await inPage(served, 'return module.fn()')).toBe('chart')
       const ssr = await served.ssr()
       expect(settle(ssr.fn)).toEqual(throwsError)
@@ -139,12 +116,7 @@ const constructs: Array<Construct> = [
   },
 ]
 
-/**
- * What renders a module's `Page` with the framework's real renderers: on
- * the server to HTML (`html()`, in the SSR environment), and mounted in the
- * page (`mount()`, giving the container). The Vue app's JSX is
- * `@vitejs/plugin-vue-jsx`'s, as in a Vue Start app (the host's plugins).
- */
+/** Renders `Page` with each framework's renderers: `html()` on the server, `mount()` in the page. */
 const renderFiles: Record<Framework, Record<string, string>> = {
   react: {
     'render.server.tsx': `import { createElement } from 'react'
@@ -198,7 +170,6 @@ export function mount() {
 
 describe.each(frameworks)('%s', (framework) => {
   const pkg = `@tanstack/${framework}-start`
-  // The framework's host (dev server and page) starts before its tests.
   let host: StartHost
   const opening = closeAfterAll()
   beforeAll(async () => {
@@ -220,9 +191,6 @@ ${construct.code(form.callee(construct.name), form.wrap)}`
     })
   })
 
-  // A factory call under `as`, `satisfies` or `!` as another factory's
-  // implementation (`nestedUnderWrappers`): the wrapper stays around the
-  // inner implementation, and each environment runs what it keeps.
   test('a factory call under a TypeScript wrapper as another factory’s implementation', async () => {
     const served = await serveCase(host, {
       'module.tsx': nestedUnderWrappers(pkg),
@@ -239,10 +207,7 @@ ${construct.code(form.callee(construct.name), form.wrap)}`
     expect(await settleInPage(served, 'module.asserted')).toEqual(throwsError)
   })
 
-  // A factory a project module re-exports under a new name, called as a
-  // member of a namespace import of that module: renamed imports, namespace
-  // members and re-exports are all recognised forms (SPEC J4.5, §2.1). Each
-  // env-only factory, next to a server fn and alone in its module.
+  // SPEC J4.5, §2.1
   describe('a renamed env-only factory read through a namespace import of a project module', () => {
     const files = {
       'factory.ts': `export { createServerOnlyFn as serverOnly, createClientOnlyFn as clientOnly } from '${pkg}'\n`,
@@ -250,20 +215,13 @@ ${construct.code(form.callee(construct.name), form.wrap)}`
       'chart.client.ts': `export const chart = () => 'client-only-value'\n`,
     }
 
-    /** A call of the namespace member `factory.<member>`, and its checks. */
-    interface EnvOnlyCall {
-      name: string
-      code: string
-      check: (served: StartCase) => Promise<void>
-    }
-
-    const calls: Array<EnvOnlyCall> = [
+    const calls = [
       {
         name: 'createServerOnlyFn',
         code: `import * as factory from './factory'
 import { db } from './db.server'
 export const impl = factory.serverOnly(() => db.x())`,
-        check: async (served) => {
+        check: async (served: StartCase) => {
           expectNotLoaded(await served.loads(), ['./db.server'])
           expect(await settleInPage(served, 'module.impl')).toEqual(throwsError)
           expect((await served.ssr()).impl()).toBe('server-only-value')
@@ -274,7 +232,7 @@ export const impl = factory.serverOnly(() => db.x())`,
         code: `import * as factory from './factory'
 import { chart } from './chart.client'
 export const impl = factory.clientOnly(() => chart())`,
-        check: async (served) => {
+        check: async (served: StartCase) => {
           expectNotLoaded(await served.serverLoads(), ['./chart.client'])
           const ssr = await served.ssr()
           expect(settle(ssr.impl)).toEqual(throwsError)
@@ -285,45 +243,36 @@ export const impl = factory.clientOnly(() => chart())`,
       },
     ]
 
-    /** Serves `code` (both environments evaluate it) and checks `call`. */
-    async function expectEnvOnly(call: EnvOnlyCall, code: string) {
-      const served = await serveCase(host, {
-        'module.tsx': code,
-        ...files,
-      })
-      await call.check(served)
-    }
-
     test.each(calls)(
       '$name next to a server fn: the other environment neither loads nor runs the implementation',
-      async (call) => {
-        await expectEnvOnly(
-          call,
-          `import { createServerFn } from '${pkg}'
-${call.code}
+      async ({ code, check }) => {
+        await check(
+          await serveCase(host, {
+            'module.tsx': `import { createServerFn } from '${pkg}'
+${code}
 export const fn = createServerFn().handler(async () => 'fn')`,
+            ...files,
+          }),
         )
       },
     )
 
     test.each(calls)(
       '$name alone in its module: the other environment neither loads nor runs the implementation',
-      async (call) => {
-        await expectEnvOnly(call, call.code)
+      async ({ code, check }) => {
+        await check(await serveCase(host, { 'module.tsx': code, ...files }))
       },
     )
   })
 
-  // `<ClientOnly>` comes from the router package (SPEC J4.11): the server
-  // renders the fallback only, without loading the modules only the
-  // children use; the client keeps the children and renders them.
+  // SPEC J4.11: the server renders the fallback without loading the children's modules.
   describe('<ClientOnly>', () => {
     const router = `@tanstack/${framework}-router`
     const chartFile = {
       'chart.client.tsx': `export const Chart = () => '<chart>'\n`,
     }
 
-    /** Checks a `<ClientOnly>` boundary written as `tag`, imported by `imports`. */
+    /** A `<ClientOnly>` boundary written as `tag`, imported by `imports`. */
     async function checkBoundary(imports: string, tag: string) {
       const code = `${imports}
 import { Chart } from './chart.client'

@@ -1,17 +1,8 @@
-/**
- * What `<Hydrate>` children take from the component around them without a
- * name (`this`, `super`, `new.target`, `arguments`, `await`, `yield`, a
- * private name), and when their parts run, as the language scopes them
- * (SPEC J5.5): the children render in another component, so each such use
- * is a compile error, in the client and the server compile alike, and code
- * that owns what it uses (a function's own `this`, a class's own private
- * name, an async arrow's own `await`) splits and renders like the source.
- * A hook call is refused where it may run while the children render. On
- * React, children with a function reading a local the component
- * reassigns, or writing a captured local, stay in place with one warning.
- * Through the public Start plugin on a dev server
- * (`render.ts`); errors and warnings by severity and position.
- */
+// What `<Hydrate>` children take from the component without a name (`this`,
+// `super`, `new.target`, `arguments`, `await`, `yield`, a private name) or a
+// hook that may run while they render is a compile error in both environments
+// (SPEC J5.5); what they own splits like the source. Children a copy of a
+// local would change stay in place with one warning.
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from '../../file-end'
 import {
@@ -99,10 +90,7 @@ async function expectRejected(
 
 describe('a context the children take from around them is a compile error', () => {
   test.each([
-    // the class's `this` in code of the children that is no function of
-    // their own: a JSX member tag, a nested class's computed key, a
-    // parameter decorator of a nested class's method (it runs when the
-    // class is defined, with the `this` around the class), a cast
+    // The class's `this` in code that is no function of the children's own.
     {
       name: '<this.Body />',
       code: classPage('<this.Body />'),
@@ -126,8 +114,7 @@ describe('a context the children take from around them is a compile error', () =
       code: classPage('<p>{(this as any).k}</p>'),
       at: 'this as any).k',
     },
-    // first in the children's order: `this` before a later hook, the
-    // private name of `this.#x` before its `this`
+    // The first in the children's order is reported.
     {
       name: '`this` before a hook call',
       code: classPage('<p>{[this.k, useId()]}</p>'),
@@ -187,10 +174,6 @@ export const Page = () => el`,
     await expectRejected(code, at)
   })
 
-  // React's rules of hooks: a call that may run while the children render
-  // (in a class's computed key, at render, before a later `this`, in a
-  // function called in place, also an async one: it runs up to its first
-  // `await`), at the call
   test.each([
     {
       name: "in a nested class's computed key",
@@ -217,7 +200,7 @@ export const Page = () => el`,
       code: fnPage('<p>{String((async () => useId())())}</p>'),
       at: 'useId())()',
     },
-    // (a generator's parameters run at the call; its body waits for `.next()`)
+    // A generator's parameters run at the call.
     {
       name: 'in a default parameter of a generator called in place',
       code: fnPage('<p>{String((function* (arg = useId()) {})())}</p>'),
@@ -227,10 +210,6 @@ export const Page = () => el`,
     await expectRejected(code, at)
   })
 
-  // `arguments` of the component: the children cannot read it (the fix:
-  // a local before the boundary, or `split={false}`), at the `arguments`,
-  // also as a shorthand property, a JSX member tag, and in a nested
-  // boundary in a `function` callback (the callback's)
   test.each([
     {
       name: 'a read',
@@ -340,8 +319,6 @@ describe('what the children own splits and renders like the source', () => {
       props: { arguments: 'a:' },
       rendered: '<p>a:arguments</p>',
     },
-    // what the `arguments` refusal suggests: a local before the boundary,
-    // or `split={false}`
     {
       name: '`arguments` read into a local before the boundary',
       code: fnPage(
@@ -371,12 +348,8 @@ describe('what the children own splits and renders like the source', () => {
   })
 })
 
-// React passes a capture's value when the placeholder renders: a function
-// of the children reading a local the component reassigns would read that
-// snapshot, a write in the children would assign a copy, and a read of a
-// local whose declaration does not end before the boundary may run before
-// it is initialised. The client keeps such children in place, with one
-// warning, and they render like the source.
+// Split, these would read a snapshot of a local, write a copy, or read it
+// before it is initialised.
 describe('React: children the split would give a copy of a local', () => {
   const read = {
     setup: `globalThis.read = []\nexport const cleanup = ['read']`,
@@ -409,7 +382,6 @@ describe('React: children the split would give a copy of a local', () => {
       result: [1],
     },
     {
-      // the placeholder would read `save` before its declaration runs
       name: 'a function reading a const declared after the boundary',
       code: `${head}export function Page() {
   const view = <Hydrate when={load()}><button onClick={() => save()}>b</button></Hydrate>
@@ -422,7 +394,6 @@ describe('React: children the split would give a copy of a local', () => {
       props: {},
       result: ['saved'],
     },
-    // the runtime declaration, not a type of the same name before it
     {
       name: 'a const declared after the boundary, a type of its name before it',
       code: `${head}export function Page() {
@@ -435,8 +406,6 @@ describe('React: children the split would give a copy of a local', () => {
       props: {},
       result: ['after'],
     },
-    // the boundary in the initialiser of the local it reads: the
-    // declaration starts before the boundary and ends after it
     {
       name: 'a const holding the boundary',
       code: `${head}export function Page() {
@@ -500,7 +469,6 @@ describe('React: children the split would give a copy of a local', () => {
 
   test.each([
     {
-      // a directive reads its local like any capture
       name: 'Solid: a directive declared after the boundary: in place, warned at the directive',
       code: `${solidHead}export function Page() {
   const view = <Hydrate when={load()}><p use:tip>hi</p></Hydrate>

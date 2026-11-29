@@ -1,11 +1,5 @@
-/**
- * `<Hydrate>` splits of module-level code the split children use: the chunk
- * declares what the children read, under names that do not collide.
- *
- * Through the Start plugin on a dev server (`render.ts`): the server render
- * is compared with the uncompiled source, and a real page hydrates it with
- * every gate opened, without a hydration error.
- */
+// `<Hydrate>` splits of module-level code the children use: the chunk
+// declares what they read, under names that do not collide.
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from '../../file-end'
 import {
@@ -57,8 +51,6 @@ export function Page() {
   ${probe ? `const captured = 'c'\n  ` : ''}${names.map(local).join('\n  ')}
   return <><Hydrate when={load()} prefetch={idle()}><p>{[${[...(probe ? ['captured'] : []), ...names.map(read)].join(', ')}].join('|')}</p></Hydrate><Hydrate when={load()}><section><Hydrate when={load()}><b>nested</b></Hydrate></section></Hydrate></>
 }`
-      // Whichever names the compiler picks, captured values' included (none
-      // is a valid choice: then nothing can collide).
       const names = await generatedNames(hosts, page([], true))
       const { client } = await expectRendersLikeSource(hosts, page(names))
       expect(client.html).toContain(`<p>${names.map(value).join('|')}</p>`)
@@ -106,7 +98,7 @@ export function Page() {
         `${head}import { createFileRoute } from '@tanstack/react-router'
 ${code}`,
         {
-          // As the route tree does: the children read the exported route.
+          // As the route tree does.
           beforeRender: `m.Route.update({ id: '/posts' })`,
         },
       )

@@ -10,23 +10,15 @@ beforeAll(async () => {
   hosts = await openHosts(() => createHydrateHost())
 })
 
-// `<Hydrate>` moves its children into a lazily loaded chunk on the client.
-// What the children read from the enclosing scopes and the module stays the
-// value the original reads: once its split code has loaded, the hydrated
-// client page shows what the uncompiled source and the server output render
-// (`render.ts`). How the values reach the split code is left open. React keeps
-// the `key` and `ref` props for itself, so no captured local here is named
-// like them (pinned in hydrate-ids-and-captures.test.ts).
+// What split `<Hydrate>` children read from the enclosing scopes and the
+// module keeps the value the source reads. No captured local here is named
+// `key` or `ref` (React keeps those props).
 
 const head = `import { Hydrate } from '@tanstack/react-start'
 import { load } from '@tanstack/react-start/hydration'
 `
 
-/**
- * Renders `<Page {...props} />` of `code` (after `head`) from the source, the
- * server output and the client output (children through code loaded on
- * demand): all three render the same markup, which is returned.
- */
+/** The client markup of `<Page {...props} />`, rendered like the source. */
 async function renderPage(
   code: string,
   props?: Record<string, unknown>,
@@ -108,7 +100,6 @@ test.each<{
     expected: '<p>2</p>',
   },
   {
-    // The children read its latest value, not its initializer.
     name: 'through a let reassigned before the boundary',
     children: `{latest}`,
     expected: '<p>second</p>',
@@ -196,7 +187,6 @@ export function Page({ a: [b = 1], ...c }) {
     expected: '<p>1</p><b>X!</b>',
   },
   {
-    // Only runtime values may reach the split children.
     name: 'the children use local types',
     code: `import type { Shape } from './types'
 function format<T>(value: T) { return String(value) }
@@ -266,8 +256,6 @@ function Widget(props: { data: { field: string; value: string } }) {
     expected: '<p>AdaLovelace</p>',
   },
   {
-    // Optional members, method keys and other property names are pinned in
-    // hydrate-ids-and-captures.test.ts.
     name: 'member names and object keys are no reads of a local declared later',
     code: `export function Page({ obj }) {
   const el = <Hydrate when={load()}><p>{obj.later + ({ later: '!' }).later}</p></Hydrate>
@@ -289,8 +277,7 @@ function Widget(props: { data: { field: string; value: string } }) {
     expected: '<b>n</b><span>n</span>',
   },
   {
-    // A plain call of the local, as in the source: never a method call on
-    // what carries it to the split code.
+    // A plain call, never a method call on what carries it.
     name: 'the children call a captured local function with type arguments',
     code: `export function Page() {
   const who = function <T>(this: unknown): string {
@@ -301,7 +288,6 @@ function Widget(props: { data: { field: string; value: string } }) {
     expected: '<p>plain</p>',
   },
   {
-    // Hoisted within this render, it closes over the current props.
     name: 'rows.map captures a local function declared below the JSX',
     code: `export function Page({ rows, suffix }) {
   return <Hydrate when={load()}><ul>{rows.map(renderRow)}</ul></Hydrate>
@@ -326,7 +312,6 @@ export function Page() {
   expect(await renderPage(code, props, options)).toContain(expected)
 })
 
-// Its tests set globals of this process (the server realm)
 describe('a binding named like an intrinsic tag', () => {
   afterEach(() => {
     delete (globalThis as { sideEffect?: unknown }).sideEffect
@@ -373,12 +358,8 @@ export const cleanup = ['sideEffect', '__sideEffects']`,
   )
 })
 
-// Its tests set globals of this process (the server realm)
 describe('names the compiler generates', () => {
-  /**
-   * A page with a prefetched boundary and a nested one, whose children read
-   * `reads` (an array expression); `setup` runs first in the component.
-   */
+  /** A page with a prefetched and a nested boundary; the children read `reads`. */
   const page = (
     reads: string,
     setup = '',
@@ -386,11 +367,7 @@ describe('names the compiler generates', () => {
 export function Page() {
   ${setup}return <><Hydrate when={load()} prefetch={idle()}><p>{${reads}.join('|')}</p></Hydrate><Hydrate when={load()}><section><Hydrate when={load()}><b>nested</b></Hydrate></section></Hydrate></>
 }`
-  /**
-   * Names a compiler could give what it generates (the helpers and props of
-   * a lazy chunk component), declared by the fixtures below even when the
-   * compiler introduces no name at all (SPEC §5.1).
-   */
+  /** Names a compiler could generate, declared even when it introduces none (SPEC §5.1). */
   const fixedNames = [
     'lazy',
     'chunk',
@@ -402,12 +379,7 @@ export function Page() {
     'p',
     'h',
   ]
-  /**
-   * The names the compiler introduces for `page` (in any output), plus
-   * `fixedNames`: no test depends on which names the compiler picks. The
-   * probe's children read a local, so the names that pass captured values to
-   * a chunk are among them.
-   */
+  /** The names the compiler introduces for `page` (captured values included), plus `fixedNames`. */
   const introducedNames = async () => [
     ...new Set([
       ...(await generatedNames(
@@ -428,7 +400,6 @@ export function Page() {
 
   test('client: globals named like the generated bindings keep their values', async () => {
     globals = await introducedNames()
-    // In every realm (the server, the reference and the page)
     const { client } = await expectRendersLikeSource(
       hosts,
       `export const before = [${globals.join(', ')}]
@@ -447,8 +418,6 @@ export const cleanup = names`,
     expect(client.html).toContain('<b>nested</b>')
   })
 
-  // Module-level bindings with these names that the children read (or
-  // shadow) are pinned in hydrate-ids-and-captures.test.ts.
   test.each([
     { scope: 'module', reads: `['child']` },
     { scope: 'local', reads: 'names' },
@@ -470,7 +439,6 @@ export const Lazy = lazyRouteComponent(() => import('./other'))
 ${page(read, scope === 'local' ? `${declare}\n  ` : '')}`,
         {
           files: { './other': `export default () => <i>other</i>` },
-          // The user's own lazy component still loads its module.
           render: `[h(m.Page, { key: 'page' }), h(m.Lazy, { key: 'lazy' })]`,
           script: 'return m.fromModule',
         },
@@ -485,7 +453,6 @@ ${page(read, scope === 'local' ? `${declare}\n  ` : '')}`,
   )
 })
 
-// Its tests set globals of this process (the server realm)
 describe('globals', () => {
   afterEach(() => {
     delete (globalThis as { GlobalWidget?: unknown }).GlobalWidget
@@ -493,7 +460,6 @@ describe('globals', () => {
   })
 
   test('client: a boundary spreading a global splits children rendering a global component', async () => {
-    // The app's own hydration strategy, in every realm.
     expect(
       await renderPage(
         `export function Page() {

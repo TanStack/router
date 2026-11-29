@@ -1,16 +1,7 @@
-/**
- * The forms a `<Hydrate>` boundary is written in, and what each environment
- * makes of it: the server strips the client-only `fallback` however it is
- * passed, `split={false}` keeps the children in place, children that cannot
- * be split are rejected clearly or kept in place with a warning, nested
- * boundaries hydrate with the ids the server renders, and only the
- * `Hydrate` of a `@tanstack/*-start` package is a boundary.
- *
- * Through the Start plugin on a dev server (`render.ts`): the server render
- * is compared with the uncompiled source, and a real page hydrates it with
- * every gate opened. What only a whole app observes (the client receiving
- * the fallback, `prefetch`, `onHydrated`) is in hydrate-pages*.test.ts.
- */
+// The forms of a `<Hydrate>` boundary: the server strips the client-only
+// `fallback` however it is passed, `split={false}` keeps the children in place,
+// unsplittable children are rejected or kept with a warning, and only the
+// `Hydrate` of a `@tanstack/*-start` package is a boundary.
 import { beforeAll, describe, expect, test } from 'vitest'
 import {
   diagnosticPosition,
@@ -65,111 +56,100 @@ async function expectServerRendersLikeSource(
 }
 
 describe('the server strips the client-only fallback, and only it', () => {
+  /** A page whose boundary has `attributes`, between `before` and `after`. */
+  const page = (attributes: string, before = '', after = '') =>
+    `${before}export function Page() {
+  return <Hydrate ${attributes}><p>child</p></Hydrate>
+}${after}`
+  const propsDecl = `const props = { when: visible(), fallback: <p>fallback-marker</p> }`
   const forms = [
     {
       name: 'a direct fallback',
-      code: `export function Page() {
-  return <Hydrate when={visible()} fallback={<p>fallback-marker</p>}><p>child</p></Hydrate>
-}`,
+      code: page('when={visible()} fallback={<p>fallback-marker</p>}'),
     },
     {
       name: 'a direct fallback with split={false}',
-      code: `export function Page() {
-  return <Hydrate when={visible()} split={false} fallback={<p>fallback-marker</p>}><p>child</p></Hydrate>
-}`,
+      code: page(
+        'when={visible()} split={false} fallback={<p>fallback-marker</p>}',
+      ),
     },
     {
       name: 'a direct fallback next to prefetch and onHydrated',
-      code: `export function Page() {
-  return <Hydrate when={visible()} prefetch={() => {}} fallback={<p>fallback-marker</p>} onHydrated={() => 'hydrated'}><p>child</p></Hydrate>
-}`,
+      code: page(
+        `when={visible()} prefetch={() => {}} fallback={<p>fallback-marker</p>} onHydrated={() => 'hydrated'}`,
+      ),
     },
     {
       name: 'an inline spread',
-      code: `export function Page() {
-  return <Hydrate {...{ when: visible(), fallback: <p>fallback-marker</p> }}><p>child</p></Hydrate>
-}`,
+      code: page('{...{ when: visible(), fallback: <p>fallback-marker</p> }}'),
     },
     {
       name: 'a parenthesized inline spread',
-      code: `export function Page() {
-  return <Hydrate {...({ when: visible(), fallback: <p>fallback-marker</p> })}><p>child</p></Hydrate>
-}`,
+      code: page(
+        '{...({ when: visible(), fallback: <p>fallback-marker</p> })}',
+      ),
     },
     {
       name: 'a spread used once, declared before the component',
-      code: `const props = { when: visible(), fallback: <p>fallback-marker</p> }
-export function Page() {
-  return <Hydrate {...props}><p>child</p></Hydrate>
-}`,
+      code: page('{...props}', `${propsDecl}\n`),
     },
     {
       name: 'a spread used once, declared after the component',
-      code: `export function Page() {
-  return <Hydrate {...props}><p>child</p></Hydrate>
-}
-const props = { when: visible(), fallback: <p>fallback-marker</p> }`,
+      code: page('{...props}', '', `\n${propsDecl}`),
     },
     {
       name: 'a parenthesized spread used once',
-      code: `const props = ({ when: visible(), fallback: <p>fallback-marker</p> })
-export function Page() {
-  return <Hydrate {...(props)}><p>child</p></Hydrate>
-}`,
+      code: page(
+        '{...(props)}',
+        'const props = ({ when: visible(), fallback: <p>fallback-marker</p> })\n',
+      ),
     },
     {
       // Prettier's default trailing comma, on the only property
       name: 'a spread used once, holding only the fallback, with a trailing comma',
-      code: `const props = {
-  fallback: <p>fallback-marker</p>,
-}
-export function Page() {
-  return <Hydrate when={visible()} {...props}><p>child</p></Hydrate>
-}`,
+      code: page(
+        'when={visible()} {...props}',
+        'const props = {\n  fallback: <p>fallback-marker</p>,\n}\n',
+      ),
     },
     {
       name: 'a module-level element',
       moduleLevel: true,
-      code: `const fallback = <p>fallback-marker</p>
-export function Page() {
-  return <Hydrate when={visible()} fallback={fallback}><p>child</p></Hydrate>
-}`,
+      code: page(
+        'when={visible()} fallback={fallback}',
+        'const fallback = <p>fallback-marker</p>\n',
+      ),
     },
     {
       name: 'a module-level element with split={false}',
       moduleLevel: true,
-      code: `const fallback = <p>fallback-marker</p>
-export function Page() {
-  return <Hydrate when={visible()} split={false} fallback={fallback}><p>child</p></Hydrate>
-}`,
+      code: page(
+        'when={visible()} split={false} fallback={fallback}',
+        'const fallback = <p>fallback-marker</p>\n',
+      ),
     },
     {
       name: 'a computed fallback key',
-      code: `export function Page() {
-  return <Hydrate {...{ when: visible(), ['fallback']: <p>fallback-marker</p> }}><p>child</p></Hydrate>
-}`,
+      code: page(
+        "{...{ when: visible(), ['fallback']: <p>fallback-marker</p> }}",
+      ),
     },
     {
       name: 'an inline spread with quoted keys',
-      code: `export function Page() {
-  return <Hydrate {...{ 'when': visible(), 'fallback': <p>fallback-marker</p> }}><p>child</p></Hydrate>
-}`,
+      code: page(
+        "{...{ 'when': visible(), 'fallback': <p>fallback-marker</p> }}",
+      ),
     },
     {
       name: 'a spread used once with split={false}',
-      code: `const props = { when: visible(), fallback: <p>fallback-marker</p> }
-export function Page() {
-  return <Hydrate split={false} {...props}><p>child</p></Hydrate>
-}`,
+      code: page('split={false} {...props}', `${propsDecl}\n`),
     },
   ]
 
-  /** Every row passes `when={visible()}`, through a prop or a spread. */
   const formsHead = `${head}import { visible } from '@tanstack/react-start/hydration'
 `
 
-  // A module-level fallback element may stay declared: what is left of it
-  // is dead code (SPEC §5.9).
+  // A module-level fallback may stay declared, as dead code (SPEC §5.9).
   test.each(forms)(
     'server: $name is removed',
     async ({ code, moduleLevel }) => {
@@ -193,9 +173,6 @@ export function Page() {
     },
   )
 
-  // A client-only module the fallback renders (e.g. a spinner reading browser
-  // APIs) is not loaded by the server module, however the fallback reaches
-  // it; module bindings the children read stay.
   test.each([
     {
       name: 'an imported component',
@@ -272,15 +249,13 @@ export function Page() {
     expect(server.html).toContain('<p>B</p>')
   })
 
-  // Whatever expression `when` is, both environments pass its value to the
-  // boundary, and the server strips the fallback next to it.
   test.each([
     { name: 'a strategy call', when: 'idle()' },
     {
       name: 'a strategy call with options',
       when: `interaction({ events: 'focusin' })`,
     },
-    // A media strategy that does not match: nothing loads on demand.
+    // A media query that never matches: nothing loads.
     { name: 'a prop', when: 'props.when', closed: true },
     {
       name: 'a local',
@@ -303,7 +278,6 @@ export function Page(props) {
   ${setup}return <Hydrate when={${when}} fallback={<p>fallback-marker</p>}><p>child</p></Hydrate>
 }`
       const { server, client } = await expectRendersLikeSource(hosts, code, {
-        // A strategy of the app's own hydration package, in each realm.
         setup: `import { media } from '@tanstack/react-start/hydration'
 globalThis.__propsWhen = media('(max-width: 2px)')
 export const cleanup = ['__propsWhen']`,
@@ -319,17 +293,13 @@ export const cleanup = ['__propsWhen']`,
   )
 })
 
-/**
- * A page whose boundary, with the given `split` attribute (`''`: none), has
- * `children`; `setup` comes before the component.
- */
+/** A page whose boundary has the `split` attribute (`''`: none) and `children`. */
 const childrenPage = (
   children: string,
   split = '',
-  setup = '',
 ) => `${head}import { idle } from '@tanstack/react-start/hydration'
 import { useThing, use3D } from './hooks'
-${setup}export function Page({ flag }: { flag?: boolean }) {
+export function Page({ flag }: { flag?: boolean }) {
   return <Hydrate when={idle()}${split}>${children}</Hydrate>
 }`
 
@@ -361,13 +331,7 @@ export const useThing = () => useId()
 export const use3D = () => useId()`,
 }
 
-/**
- * The client environment, which extracts the children, rejects `code` with
- * an error (SPEC J5.5) reporting a line of the boundary (the frame marks
- * it, or a position). Wording and frame layout are free (SPEC §5.7). The
- * server renders the children in place: rejecting them there is neither
- * required nor forbidden.
- */
+/** The client rejects `code` at a line of the boundary (SPEC J5.5, wording free: §5.7). */
 async function expectExtractionRejected(host: HydrateHost, code: string) {
   const startCase = await host.start.case({
     'module.tsx': code,
@@ -375,7 +339,6 @@ async function expectExtractionRejected(host: HydrateHost, code: string) {
   })
   const failure = await compileError(startCase, 'client')
   expect(failure, 'a client compile error').toBeInstanceOf(Error)
-  // The thrown error and, when the helper returns them, the reports.
   const withReports = failure as { error?: unknown; reported?: Array<unknown> }
   const reported = Array.isArray(withReports.reported)
     ? [withReports.error, ...withReports.reported]
@@ -400,68 +363,51 @@ async function expectExtractionRejected(host: HydrateHost, code: string) {
 
 /** The unsafe children of SPEC J5.5. */
 const unsafeChildren = [
-  {
-    name: 'a function child (an arrow)',
-    code: (split = '') => childrenPage('{() => <p>child</p>}', split),
-  },
+  { name: 'a function child (an arrow)', children: '{() => <p>child</p>}' },
   {
     name: 'a function child (a parenthesized arrow)',
-    code: (split = '') => childrenPage('{(() => <p>child</p>)}', split),
+    children: '{(() => <p>child</p>)}',
   },
   {
     name: 'a function child (a function expression)',
-    code: (split = '') =>
-      childrenPage('{function () { return <p>child</p> }}', split),
+    children: '{function () { return <p>child</p> }}',
   },
-  {
-    name: 'a hook call',
-    code: (split = '') => childrenPage('<p>{useThing()}</p>', split),
-  },
-  {
-    // Digit-bearing hook names follow React's convention.
-    name: 'a hook call named use3D',
-    code: (split = '') => childrenPage('<p>{use3D()}</p>', split),
-  },
-  {
-    name: 'a parenthesized hook call',
-    code: (split = '') => childrenPage('<p>{(useThing)()}</p>', split),
-  },
-  // An immediately invoked function runs during render.
+  { name: 'a hook call', children: '<p>{useThing()}</p>' },
+  { name: 'a hook call named use3D', children: '<p>{use3D()}</p>' },
+  { name: 'a parenthesized hook call', children: '<p>{(useThing)()}</p>' },
   {
     name: 'a hook call in an immediately invoked arrow',
-    code: (split = '') => childrenPage('<p>{(() => useThing())()}</p>', split),
+    children: '<p>{(() => useThing())()}</p>',
   },
   {
     name: 'a hook call in an immediately invoked function expression',
-    code: (split = '') =>
-      childrenPage('<p>{(function () { return useThing() })()}</p>', split),
+    children: '<p>{(function () { return useThing() })()}</p>',
   },
 ]
 
 describe('children that cannot be split', () => {
   test.each(unsafeChildren)(
     'client: $name is rejected at the boundary',
-    async ({ code }) => {
-      await expectExtractionRejected(hosts, code())
+    async ({ children }) => {
+      await expectExtractionRejected(hosts, childrenPage(children))
     },
   )
 
-  // Only the literal `split={false}` opts out (docs): a dynamic `split`
-  // extracts, so it rejects the same children.
+  // Only a literal split={false} opts out.
   test.each(unsafeChildren)(
     'client: $name with a dynamic split={flag} is rejected at the boundary',
-    async ({ code }) => {
-      await expectExtractionRejected(hosts, code(' split={flag}'))
+    async ({ children }) => {
+      await expectExtractionRejected(
+        hosts,
+        childrenPage(children, ' split={flag}'),
+      )
     },
   )
 
-  // With the literal `split={false}` the compiler neither extracts nor
-  // rejects the children (SPEC J5.5): every output renders like the
-  // uncompiled source and nothing loads on demand.
   test.each([
-    ...unsafeChildren.map(({ name, code }) => ({
+    ...unsafeChildren.map(({ name, children }) => ({
       name,
-      code: code(' split={false}'),
+      code: childrenPage(children, ' split={false}'),
       render: undefined,
     })),
     {
@@ -491,8 +437,6 @@ describe('children that cannot be split', () => {
     },
   )
 
-  // The props of the boundary itself are not its children: they render in
-  // the parent on both sides, so a hook call there does not stop the split.
   test('a hook call in the props of the boundary runs in the parent render, and the children still split', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,
@@ -511,9 +455,6 @@ export const useThing = () => (useId(), idle())`,
     expect(client.html).toContain('<p>child</p>')
   })
 
-  // Only a literal opts out at compile time (docs): a dynamic value splits
-  // the children whatever its value, and they hydrate like the server
-  // renders them.
   test.each([true, false])(
     'a dynamic split={flag} (%s) still splits the children',
     async (flag) => {
@@ -528,7 +469,6 @@ export const useThing = () => (useId(), idle())`,
     },
   )
 
-  // Split, the hook would run in another component than on the server.
   test('client: a hook called through a namespace is rejected at the boundary', async () => {
     await expectExtractionRejected(
       hosts,
@@ -537,10 +477,7 @@ ${childrenPage('<p id={React.useId()}>x</p>')}`,
     )
   })
 
-  // React's `use` is a hook too: split, `use(Theme)` would move below the
-  // Provider the same return renders. `use(promise)` is refused the same way
-  // (the argument's kind is not known at compile time). Recognised by
-  // binding, like the other hooks.
+  // React's `use` is a hook, recognised by binding, whatever its argument.
   const theme = `import { createContext } from 'react'
 export const Theme = createContext('outside')
 `
@@ -604,9 +541,6 @@ export function Page(${props}) {
     },
   )
 
-  // What the message suggests works: `use` in a child component rendered
-  // inside the boundary reads the Provider on both sides, and with
-  // split={false} the call stays where it is written on both sides.
   test.each([
     {
       name: 'in a child component',
@@ -641,7 +575,6 @@ export function Page() {
     },
   )
 
-  // A function of the module named `use` is no hook: the children split.
   test('a local function named use in the children is no hook', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,
@@ -670,13 +603,7 @@ export function Page() {
     })
   })
 
-  // Children writing state the split code would hold a copy of (a local
-  // of the component, in a handler or in the client implementation of an
-  // isomorphic fn, warned at the write; a `var` a top-level statement
-  // declares, which the chunk imports; a Solid `ref` naming a module `let`
-  // the module reads), and a Solid `ref` of a `let` outside two nested
-  // boundaries: the client keeps them in place, with one warning (`at`,
-  // default the boundary).
+  // Writes the split code would apply to a copy: warned at `at` (default the boundary).
   const solidHead = `import { Hydrate } from '@tanstack/solid-start'
 import { load } from '@tanstack/solid-start/hydration'
 `
@@ -726,16 +653,14 @@ export const Page = () => <Hydrate><button onClick={() => { flag = 1 }}>{String(
     {
       name: 'with a ref of a let declared outside two nested boundaries (Solid)',
       framework: 'solid',
-      // (the nested boundary splits: its ref becomes a setter)
+      // The nested boundary splits.
       chunks: 1,
       code: `${solidHead}export function Page() {
   let input
   return <Hydrate when={load()}><section><Hydrate when={load()}><input ref={input} /></Hydrate></section></Hydrate>
 }`,
     },
-    // a module `let` only two boundaries use, one assigning it: each chunk
-    // would hold its own copy. The writer stays in place; the reader's chunk
-    // copies the `let` the module now assigns (KNOWN-BUGS)
+    // The reader still splits, copying the let (KNOWN-BUGS.md).
     {
       name: 'assigning a module let only another boundary reads',
       framework: 'react',
@@ -750,8 +675,6 @@ export function Page() {
 }`,
       chunks: 1,
     },
-    // Solid's `ref={box}` assigns `box`: the chunk would assign its own
-    // copy of a module `let` the module reads
     {
       name: 'with a Solid ref naming a module let in a helper only the children render',
       framework: 'solid',
@@ -763,8 +686,6 @@ export function Page() {
   return <><Hydrate when={load()}><Helper /></Hydrate><button onClick={() => console.log(box)} /></>
 }`,
     },
-    // a callback `let` the client's own code reassigns may hold an element
-    // ref target by then: the ref may assign it
     {
       name: 'with a Solid ref naming a module let holding a callback the module reassigns',
       framework: 'solid',
@@ -793,9 +714,6 @@ export function Page() {
     },
   )
 
-  // Solid's `ref={field}` assigns `field` (when it holds no callback): the
-  // children stay in place like for an explicit `field = el`, or the module
-  // reads the element.
   test('client: a Solid ref in the children naming a module let binds the let the module reads', async () => {
     const code = `${solidHead}import { createSignal, onMount } from 'solid-js'
 export let field: HTMLInputElement | undefined
@@ -824,11 +742,6 @@ export function Page() {
     expect(mounted.html).toContain('<output>typed</output>')
   })
 
-  // What a Solid ref may still name in split children: a module `let`
-  // holding a callback nothing assigns (Solid calls it, as a `const`
-  // callback), a module `let` only the children use (it moves with them),
-  // and a module `let` the module reads whose ref only the server's half of
-  // an isomorphic fn holds (the client erases it: no write there).
   test.each([
     {
       name: 'a module let holding a callback',
@@ -866,7 +779,6 @@ export function Page() {
 }`,
       shows: ['<p>client</p>'],
     },
-    // the client erases the reassignment: the ref can only call the callback
     {
       name: 'a module let holding a callback that only a server-only fn reassigns',
       code: `import { Hydrate, createServerOnlyFn } from '@tanstack/solid-start'
@@ -915,12 +827,7 @@ export function Page() {
     },
   )
 
-  // A render callback in the children reading a `let` the component
-  // reassigns: the split children receive its value when the boundary
-  // renders, so the callback would read that snapshot: the client keeps
-  // them in place. Through a nested boundary the callback renders that
-  // boundary's placeholder, which would pass the snapshot on: the same
-  // warning, at the same read.
+  // Split, the callback would read a snapshot of the let.
   test.each([
     { form: 'directly', read: '<b>{label}</b>', chunks: 0 },
     {
@@ -949,8 +856,6 @@ export function Page() {
 })
 
 describe('nested boundaries', () => {
-  // `idle()` boundaries render an id: the outermost boundaries' ids are
-  // compared.
   test('a nested boundary and a later sibling hydrate with the ids the server renders', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,
@@ -1002,13 +907,11 @@ export function Page() {
       { files: { './search': `export const SearchBox = () => <input />` } },
     )
     expect(client.html).toContain('<input>')
-    // The children's module loads with the split code, not with the parent.
     expect(client.loaded).not.toContain('./search')
     expect(client.lazy).toContain('./search')
   })
 
-  // SPEC J5.1: recognition by binding follows the app's re-exports of the
-  // Start `Hydrate`.
+  // SPEC J5.1
   test.each([
     {
       name: 'a named re-export',
@@ -1057,9 +960,7 @@ export function Page() {
     },
   )
 
-  // A package's re-export is not followed (a Vite server loads packages
-  // without the compiler, so only the client would follow it): both
-  // environments leave the boundary in place, and it hydrates like the source.
+  // Not followed: Vite loads packages without the compiler.
   test('a Hydrate a package re-exports hydrates like the source', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,
@@ -1090,11 +991,7 @@ export function Page() {
   })
 
   describe('elements that are not the Start Hydrate', () => {
-    /**
-     * A component of the app named `Hydrate`: renders the props it receives
-     * (functions as their type), its fallback and its children, with the
-     * app's React.
-     */
+    /** An app component named `Hydrate` rendering its props, fallback and children. */
     const foreign = `import { createElement } from 'react'
 export const Hydrate = ({ children, ...props }) =>
   createElement(
@@ -1122,9 +1019,6 @@ export const Hydrate = ({ children, ...props }) =>
       'node_modules/not-tanstack-start/index.js': foreign,
     }
 
-    // Both environments leave the element as written: it receives the props
-    // the uncompiled source passes (the fallback included) and renders like
-    // it, and the client loads nothing on demand.
     test.each([
       {
         name: 'a global Hydrate',
@@ -1156,8 +1050,7 @@ export function Page() {
         setup: undefined,
         render: undefined,
       },
-      // A namespace of another package and a binding shadowing the Start
-      // namespace are look-alikes (SPEC J5.1, G15).
+      // SPEC J5.1, G15
       {
         name: 'a Hydrate member of a namespace of another package',
         code: `import * as Start from 'not-tanstack-start'
@@ -1204,8 +1097,6 @@ export const cleanup = ['__foreign']`,
     })
   })
 
-  // A Solid app (`vite-plugin-solid`): nothing either side loads is a React
-  // package.
   test('Solid: a Hydrate of @tanstack/solid-start splits with the Solid packages', async () => {
     const mounted =
       await solidHost.mount(`import { Hydrate } from '@tanstack/solid-start'
@@ -1232,8 +1123,6 @@ function Widget(props: { title: string }) {
     expect(mounted.serverLoads.filter(isReact)).toEqual([])
   })
 
-  // A directive (`use:name`) of the component, used by the children: the
-  // split children get it, and it runs on their element.
   test('Solid: a directive of the component the children use runs in the split children', async () => {
     const mounted =
       await solidHost.mount(`import { Hydrate } from '@tanstack/solid-start'
@@ -1272,8 +1161,6 @@ export function Page() {
   })
 })
 
-// When a module changes, the split code that loads afterwards renders the
-// edited children, whichever module the dev server compiles first.
 test('client: a chunk loaded with the edited source before the parent is compiled again renders the new children', async () => {
   const source = (text: string) => `${head}export function Page() {
   return <Hydrate when={load()}><p>${text}</p></Hydrate>
@@ -1293,7 +1180,6 @@ test('client: a chunk loaded with the edited source before the parent is compile
   expect(await render()).toContain('<p>New</p>')
 })
 
-// Removing the fallback must not mutate an options object rendered elsewhere.
 test('a fallback spread shared with an aside keeps the aside on server and client', async () => {
   const { server, client } = await expectRendersLikeSource(
     hosts,

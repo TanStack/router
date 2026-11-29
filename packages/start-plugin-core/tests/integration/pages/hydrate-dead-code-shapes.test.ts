@@ -9,14 +9,9 @@ import { closeAfterAll } from '../../file-end'
 import { createHydrateHost, expectRendersLikeSource } from '../../render'
 import type { HydrateHost } from '../../render'
 
-// On the client `<Hydrate>` children move out of the parent module into
-// split code the page loads on demand (SPEC J5.2). The move takes with it,
-// in the parent, what only the children used, whatever the shape of the code
-// in between (G16, J5.6): importing the parent does not load the module
-// only the children import. Kept code keeps what it reads, and code already
-// dead before the transform keeps running (G3). The server renders the
-// children inline, like the uncompiled source, and the client hydrates it
-// in a real page (`render.ts`).
+// Split `<Hydrate>` children take what only they used out of the parent,
+// whatever the code's shape (SPEC J5.2, J5.6, G16); kept code keeps what it
+// reads, and code already dead keeps running (G3).
 
 let hosts: HydrateHost
 const openHosts = closeAfterAll()

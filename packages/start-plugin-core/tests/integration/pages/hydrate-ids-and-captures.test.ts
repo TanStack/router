@@ -1,14 +1,5 @@
-/**
- * `<Hydrate>` boundary ids, children forms, captured values and source maps
- * of split code (regressions of oracle/KNOWN-BUGS.md).
- *
- * The modules are compiled by the public Start plugin on a dev server and
- * rendered through it (`render.ts`): the server render (React's server
- * renderer in the SSR environment) is compared with the uncompiled source
- * (a plain Vite host), and a real page hydrates it with every gate opened;
- * the hydrated page must show the markup the server rendered, without a
- * hydration error.
- */
+// `<Hydrate>` boundary ids, children forms, captured values and source maps
+// of split code: each renders and hydrates like the source.
 import { beforeAll, describe, expect, test } from 'vitest'
 import {
   expectMapsTo,
@@ -39,22 +30,12 @@ const head = `import { Hydrate } from '@tanstack/react-start'
 import { load } from '@tanstack/react-start/hydration'
 `
 
-/**
- * Like `head`, with the `idle()` strategy, whose boundaries render their
- * hydration id (`load()` boundaries render none): fixtures about which id a
- * boundary hydrates with use it.
- */
+/** `idle()` boundaries render their hydration id (`load()` ones do not). */
 const idleHead = `import { Hydrate } from '@tanstack/react-start'
 import { idle } from '@tanstack/react-start/hydration'
 `
 
-/**
- * Every module of the case's own code reachable from the client module
- * (static and lazy imports, up to packages and Vite's client) is requested
- * while the page hydrates with every gate open: no split code ships that the
- * page never loads. How many modules the split takes, their ids and how the
- * client imports them are free (SPEC §5.3).
- */
+/** The page requests every module of the case's own code the client module reaches. */
 async function expectNoUnusedChunks(client: ClientRender) {
   const reachable = Object.keys(
     await hosts.start.host.dev.load(client.case.url(), {
@@ -73,11 +54,7 @@ async function expectNoUnusedChunks(client: ClientRender) {
   expect(unloaded, 'split code the page never loaded').toEqual([])
 }
 
-/**
- * The markup of the boundary element (the one the runtime renders with a
- * hydration id) whose whole content is `children`, if the (normalized)
- * markup `html` has one: its element and id, whatever else the page has.
- */
+/** The boundary element (with its hydration id) whose whole content is `children`. */
 function boundaryRendering(html: string, children: string) {
   return html.match(
     new RegExp(
@@ -178,8 +155,7 @@ export function Page() {
     await expectNoUnusedChunks(client)
   })
 
-  // JSX passed as the `children` prop is split like JSX children; a spread or
-  // plain text has no code to load lazily and may stay in place.
+  // A spread or plain text may stay in place.
   test.each([
     {
       name: 'a spread on a self-closing element',
@@ -217,7 +193,6 @@ export function Page() {
         hosts,
         `${head}${code}`,
         {
-          // A strategy of the app's own hydration package, in each realm.
           setup: `import { load } from '@tanstack/react-start/hydration'
 globalThis.__spreadWhen = load()
 export const cleanup = ['__spreadWhen']`,
@@ -243,8 +218,6 @@ export const cleanup = ['__spreadWhen']`,
     expect(client.html).toContain('<p>inner</p>')
   })
 
-  // Plain text is not split. (`idleHead`: `boundaryRendering` finds the
-  // boundary by the hydration id it renders.)
   test.each([
     {
       name: 'multi-line text with entities',
@@ -266,7 +239,6 @@ export const cleanup = ['__spreadWhen']`,
 }`,
         { split: false },
       )
-      // The reference renders the text alone in the boundary.
       expect(boundaryRendering(source.html, rendered)).toBeDefined()
     },
   )
@@ -282,12 +254,18 @@ export const cleanup = ['__spreadWhen']`,
     expect(boundaryRendering(source.html, ' <p>x</p> ')).toBeDefined()
   })
 
-  // A boundary one environment removes must not shift the id or chunk of a
-  // later boundary.
+  /** A page with a later boundary next to `panel`, made with `factory`. */
+  const panelPage = (
+    factory: string,
+    panel: string,
+  ) => `import { Hydrate, ${factory} } from '@tanstack/react-start'
+import { idle } from '@tanstack/react-start/hydration'
+${panel}
+export function Page() {
+  return <div><Hydrate when={idle()}><p>b</p></Hydrate></div>
+}`
   test.each([
     {
-      // `<ClientOnly>` renders its fallback on the server and, before
-      // hydration, on the client.
       name: 'a boundary in <ClientOnly> children (removed on the server)',
       code: `import { Hydrate } from '@tanstack/react-start'
 import { idle } from '@tanstack/react-start/hydration'
@@ -300,77 +278,59 @@ export function Page() {
 }`,
     },
     {
-      // (`panel` is exported, not rendered: its two implementations render
-      // different trees, a hydration mismatch React reports whatever the
-      // compiler does)
+      // `panel` is not rendered: its two implementations would mismatch.
       name: 'a boundary in an isomorphic .server() (removed on the client)',
-      code: `import { Hydrate, createIsomorphicFn } from '@tanstack/react-start'
-import { idle } from '@tanstack/react-start/hydration'
-export const panel = createIsomorphicFn()
+      code: panelPage(
+        'createIsomorphicFn',
+        `export const panel = createIsomorphicFn()
   .server(() => <Hydrate when={idle()}><p>a</p></Hydrate>)
-  .client(() => <i>client</i>)
-export function Page() {
-  return <div><Hydrate when={idle()}><p>b</p></Hydrate></div>
-}`,
+  .client(() => <i>client</i>)`,
+      ),
     },
     {
       name: 'a boundary in a createServerOnlyFn (removed on the client)',
-      code: `import { Hydrate, createServerOnlyFn } from '@tanstack/react-start'
-import { idle } from '@tanstack/react-start/hydration'
-export const panel = createServerOnlyFn(() => <Hydrate when={idle()}><p>a</p></Hydrate>)
-export function Page() {
-  return <div><Hydrate when={idle()}><p>b</p></Hydrate></div>
-}`,
+      code: panelPage(
+        'createServerOnlyFn',
+        'export const panel = createServerOnlyFn(() => <Hydrate when={idle()}><p>a</p></Hydrate>)',
+      ),
     },
     {
       name: 'a boundary in a server fn handler (removed on the client)',
-      code: `import { Hydrate, createServerFn } from '@tanstack/react-start'
-import { idle } from '@tanstack/react-start/hydration'
-export const panel = createServerFn().handler(async () => <Hydrate when={idle()}><p>a</p></Hydrate>)
-export function Page() {
-  return <div><Hydrate when={idle()}><p>b</p></Hydrate></div>
-}`,
+      code: panelPage(
+        'createServerFn',
+        'export const panel = createServerFn().handler(async () => <Hydrate when={idle()}><p>a</p></Hydrate>)',
+      ),
     },
     {
-      // (`panel` exported, not rendered: see the `.server()` row)
       name: 'a boundary in an isomorphic .client() (removed on the server)',
-      code: `import { Hydrate, createIsomorphicFn } from '@tanstack/react-start'
-import { idle } from '@tanstack/react-start/hydration'
-export const panel = createIsomorphicFn()
+      code: panelPage(
+        'createIsomorphicFn',
+        `export const panel = createIsomorphicFn()
   .server(() => <i>server</i>)
-  .client(() => <Hydrate when={idle()}><p>a</p></Hydrate>)
-export function Page() {
-  return <div><Hydrate when={idle()}><p>b</p></Hydrate></div>
-}`,
+  .client(() => <Hydrate when={idle()}><p>a</p></Hydrate>)`,
+      ),
     },
     {
-      // The component is only referenced from the removed handler, so the
-      // client drops it too.
       name: 'a component with a boundary that only a server fn handler renders (removed on the client)',
-      code: `import { Hydrate, createServerFn } from '@tanstack/react-start'
-import { idle } from '@tanstack/react-start/hydration'
-function ServerPanel() {
+      code: panelPage(
+        'createServerFn',
+        `function ServerPanel() {
   return <Hydrate when={idle()}><p>a</p></Hydrate>
 }
-export const panel = createServerFn().handler(async () => <ServerPanel />)
-export function Page() {
-  return <div><Hydrate when={idle()}><p>b</p></Hydrate></div>
-}`,
+export const panel = createServerFn().handler(async () => <ServerPanel />)`,
+      ),
     },
     {
       name: 'a boundary in a createClientOnlyFn (a stub on the server)',
-      code: `import { Hydrate, createClientOnlyFn } from '@tanstack/react-start'
-import { idle } from '@tanstack/react-start/hydration'
-export const panel = createClientOnlyFn(() => <Hydrate when={idle()}><p>a</p></Hydrate>)
-export function Page() {
-  return <div><Hydrate when={idle()}><p>b</p></Hydrate></div>
-}`,
+      code: panelPage(
+        'createClientOnlyFn',
+        'export const panel = createClientOnlyFn(() => <Hydrate when={idle()}><p>a</p></Hydrate>)',
+      ),
     },
   ])(
     'a later boundary keeps its id and its children next to $name',
     async ({ code }) => {
-      // The rest of the page may differ between the environments: the later
-      // boundary renders the same markup, id included, through split code.
+      // The rest of the page may differ between the environments.
       const client = await renderClient(hosts, code)
       expectHydratedCleanly(client)
       const later = boundaryRendering(client.server.html, '<p>b</p>')
@@ -440,20 +400,10 @@ export function Page() {
     },
   )
 
-  /** `icons` maps ids to components. */
-  const iconFiles = {
-    './icons': `export const icons = { a: () => <i>a</i>, b: () => <i>b</i> }`,
-  }
-  const renderIcons = {
-    files: iconFiles,
-    render: `h(m.Icons, { ids: ['a', 'b'] })`,
-  }
-
-  test('client: the split children render a component bound outside the boundary', async () => {
-    const { client } = await expectRendersLikeSource(
-      hosts,
-      `${head}import { icons } from './icons'
-export function Icons({ ids }) {
+  test.each([
+    {
+      name: 'outside the boundary',
+      code: `export function Icons({ ids }) {
   const Icon = icons[ids[0]]
   return (
     <Hydrate when={load()}>
@@ -461,16 +411,11 @@ export function Icons({ ids }) {
     </Hydrate>
   )
 }`,
-      renderIcons,
-    )
-    expect(client.html).toContain('<ul><li><i>a</i></li><li><i>a</i></li></ul>')
-  })
-
-  test('client: the split children render a component bound inside them', async () => {
-    const { client } = await expectRendersLikeSource(
-      hosts,
-      `${head}import { icons } from './icons'
-export function Icons({ ids }) {
+      rendered: '<ul><li><i>a</i></li><li><i>a</i></li></ul>',
+    },
+    {
+      name: 'inside them',
+      code: `export function Icons({ ids }) {
   return (
     <Hydrate when={load()}>
       <ul>
@@ -482,10 +427,25 @@ export function Icons({ ids }) {
     </Hydrate>
   )
 }`,
-      renderIcons,
-    )
-    expect(client.html).toContain('<ul><li><i>a</i></li><li><i>b</i></li></ul>')
-  })
+      rendered: '<ul><li><i>a</i></li><li><i>b</i></li></ul>',
+    },
+  ])(
+    'client: the split children render a component bound $name',
+    async ({ code, rendered }) => {
+      const { client } = await expectRendersLikeSource(
+        hosts,
+        `${head}import { icons } from './icons'
+${code}`,
+        {
+          files: {
+            './icons': `export const icons = { a: () => <i>a</i>, b: () => <i>b</i> }`,
+          },
+          render: `h(m.Icons, { ids: ['a', 'b'] })`,
+        },
+      )
+      expect(client.html).toContain(rendered)
+    },
+  )
 
   test('client: property names, method keys and optional members are no reads of a local', async () => {
     const { client } = await expectRendersLikeSource(
@@ -571,12 +531,7 @@ export async function Page() {
 })
 
 describe('source maps of the split code', () => {
-  /**
-   * Asserts that the case's split code holds `marker` (a string token) and
-   * that every occurrence maps, through the map the dev server serves with
-   * it, to the marker's line and column in `source` (SPEC G6: Hydrate
-   * chunks map to the user's original line and column).
-   */
+  /** The split code holds `marker`, every copy mapping to its place in `source` (SPEC G6). */
   async function expectSplitTextMapped(source: string, marker: string) {
     const client = await renderClient(hosts, source)
     expectRenderedThroughChunks(client)
