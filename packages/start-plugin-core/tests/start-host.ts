@@ -55,6 +55,8 @@ export interface StartHostOptions {
   react?: Parameters<typeof react>[0]
   /** Lists Start's plugin after the framework's and the app's others (default: first). */
   startLast?: boolean
+  /** Listed before every other plugin, the framework's and Start's included. */
+  first?: Array<PluginOption>
   /**
    * React only: an RSC app as `@tanstack/react-start-rsc`'s guide configures
    * it; its `rsc` environment is the server-fn provider (`StartCase.rsc`).
@@ -368,7 +370,10 @@ export async function createStartHost(
       startFactory(startOptions),
       ...(rscFactory ? [rscFactory()] : []),
     ]
-    return options.startLast ? [...others, ...start] : [...start, ...others]
+    return [
+      ...(options.first ?? []),
+      ...(options.startLast ? [...others, ...start] : [...start, ...others]),
+    ]
   }
   const serve = options.serve ?? true
   // a rebuild writes elsewhere: the process keeps the server build it imported
