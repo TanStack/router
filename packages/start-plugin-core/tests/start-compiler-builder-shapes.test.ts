@@ -19,13 +19,27 @@ import {
   expectCompileError,
   serveCase,
 } from './regression-helpers'
+import type { Plugin } from 'vite'
 import type { StartHost } from './start-host'
 import type { StartCase } from './regression-helpers'
+
+/**
+ * A Vite plugin's virtual module, by the convention of a `\0` id
+ * (`virtual:kit` resolves to `\0virtual:kit`), exporting a builder.
+ */
+const virtualKit: Plugin = {
+  name: 'test:virtual-kit',
+  resolveId: (id) => (id === 'virtual:kit' ? '\0virtual:kit' : null),
+  load: (id) =>
+    id === '\0virtual:kit'
+      ? `import { createServerFn } from '@tanstack/react-start'\nexport const base = createServerFn()\n`
+      : null,
+}
 
 let host: StartHost
 const openHost = closeAfterAll()
 beforeAll(async () => {
-  host = await openHost(() => createStartHost())
+  host = await openHost(() => createStartHost({ plugins: [virtualKit] }))
 }, 60_000)
 
 const DB = `export const db = { x: () => 'from the server', y: () => 'more from the server' }\n`
@@ -643,6 +657,11 @@ const refused: Array<Refused> = [
     name: 'the package namespace passed to a function',
     code: `import * as S from '@tanstack/react-start'\nimport { db } from './db.server'\nconst pick = (s: any) => s.createServerFn\nexport const fn = pick(S)().handler(async () => db.x())`,
     at: 'S)()',
+  },
+  {
+    name: "a `\\0` virtual module's namespace passed to a function",
+    code: `import * as kit from 'virtual:kit'\nimport { db } from './db.server'\nconst attach = (k: any) => k.base.handler(async () => db.x())\nexport const fn = attach(kit)`,
+    at: 'kit)',
   },
   {
     name: 'a factory destructured with a default from the package namespace',

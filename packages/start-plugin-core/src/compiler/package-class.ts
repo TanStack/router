@@ -167,14 +167,11 @@ export class PackageClasses {
   }
 
   /**
-   * Whether a module is read on demand like the app's: the app's, a
-   * workspace package's, a Start package's (not a virtual module's, not an
+   * Whether a module is read on demand like the app's: the app's (a
+   * virtual module's too), a workspace package's, a Start package's (not an
    * ordinary package's).
    */
   readsOnDemand(file: string): boolean {
-    if (file.startsWith('\0')) {
-      return false
-    }
     const root = packageRootOf(normalizePath(pathOf(file)))
     return root === null || this.declares(root)
   }
