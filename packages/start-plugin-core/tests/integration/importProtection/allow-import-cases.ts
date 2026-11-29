@@ -113,6 +113,22 @@ export function describeAllowImport(bundler: StartBundler) {
     )
   })
 
+  test('true for a CommonJS `.js` file read whole: the real module, its default included', async () => {
+    const { client } = await buildStart({
+      bundler,
+      files: {
+        'src/legacy.server.js': `module.exports = { secret: () => 'MARK_SECRET' }\n`,
+        'src/entry.ts': `import * as legacy from './legacy.server.js'
+const pick = (module: any) => module.default.secret()
+export const read = () => String(pick(legacy))
+`,
+      },
+      entry: 'src/entry.ts',
+      start: { importProtection: { allowImport: () => true } },
+    })
+    expect((await client.run(`return entry.read()`)).result).toBe('MARK_SECRET')
+  })
+
   test('allowImport also sees an import tree-shaking removes; onViolation does not hear about it', async () => {
     const allowed: Array<string> = []
     const told: Array<string> = []

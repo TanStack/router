@@ -156,28 +156,43 @@ const MISSING_TARGET: Omit<TargetFacts, 'digest'> = {
   useClient: false,
 }
 
-/** The target facts of a module that does not parse: it exists, nothing else is known. */
-const UNREADABLE_TARGET: TargetFacts = (() => {
-  const tf: Omit<TargetFacts, 'digest'> = {
-    exists: true,
-    marker: null,
-    exportNames: [],
-    stars: [],
-    imports: [],
-    lazyImports: [],
-    esm: false,
-    useClient: false,
-  }
-  return { ...tf, digest: digestOf(tf) }
-})()
+/** The target facts of a module that does not parse: it exists, nothing else is known (an empty CommonJS file's too). */
+const UNREADABLE_FACTS: Omit<TargetFacts, 'digest'> = {
+  exists: true,
+  marker: null,
+  exportNames: [],
+  stars: [],
+  imports: [],
+  lazyImports: [],
+  esm: false,
+  useClient: false,
+}
+const UNREADABLE_TARGET: TargetFacts = {
+  ...UNREADABLE_FACTS,
+  digest: digestOf(UNREADABLE_FACTS),
+}
+/** The target facts' digest of an empty file parsed as a module (`heldModule`). */
+const EMPTY_MODULE_DIGEST = digestOf({ ...UNREADABLE_FACTS, esm: true })
 
 /** (computed once: an opaque module's read is on every pre-bundled module's path) */
 const OPAQUE_DIGEST = digestOf(OPAQUE_TARGET)
 const MISSING_DIGEST = digestOf(MISSING_TARGET)
 
-/** How often, and how far apart, an empty read of a file that held a module is repeated (`readSaved`: Vite's `readModifiedFile` waits as long). */
-const SAVE_RETRIES = 10
-const SAVE_RETRY_MS = 10
+/**
+ * `read` again for a moment while it finds the file empty: an in-place save
+ * reported between the truncation and the write (Vite's `readModifiedFile`
+ * waits as long).
+ */
+async function readNonEmpty<T extends Text>(
+  read: () => Promise<T>,
+): Promise<T | ''> {
+  let text: T | '' = ''
+  for (let n = 0; n < 10 && text === ''; n++) {
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    text = await read()
+  }
+  return text
+}
 
 const EMPTY_REVISION = revision('')
 /**
@@ -352,10 +367,7 @@ export class RawFactsCache {
           this.emptyAt.get(path) !== at ||
           seen() !== EMPTY_REVISION
         ) {
-          for (let n = 0; n < SAVE_RETRIES && text === ''; n++) {
-            await new Promise((resolve) => setTimeout(resolve, SAVE_RETRY_MS))
-            text = await this.readEvent(path)
-          }
+          text = await readNonEmpty(() => this.readEvent(path))
           if (text === '') {
             this.emptyAt.set(path, at)
             waitedInVain = true
@@ -882,15 +894,11 @@ export class RawFactsCache {
     prior: RawFacts | null,
     first: Promise<Text>,
   ): Promise<Text> {
-    let text = await first
+    const text = await first
     if (text !== '' || !this.maySave(canonicalId, prior)) {
       return text
     }
-    for (let n = 0; n < SAVE_RETRIES && text === ''; n++) {
-      await new Promise((resolve) => setTimeout(resolve, SAVE_RETRY_MS))
-      text = await this.read(canonicalId, env)
-    }
-    return text
+    return readNonEmpty(() => this.read(canonicalId, env))
   }
 
   /**
@@ -921,7 +929,9 @@ export class RawFactsCache {
     return (
       !facts.opaque &&
       facts.targetFacts.digest !==
-        this.build(canonicalId, '').targetFacts.digest
+        (summaryParse(canonicalId)?.sourceType === 'commonjs'
+          ? UNREADABLE_TARGET.digest
+          : EMPTY_MODULE_DIGEST)
     )
   }
 
@@ -997,7 +1007,7 @@ export class RawFactsCache {
       stars: [...summary.stars],
       imports,
       lazyImports,
-      esm: analysis.sourceType === 'module',
+      esm: analysis.sourceType === 'module' && !commonJs(analysis),
       useClient: analysis.header.directives.some(
         (d) => d.value === 'use client',
       ),
@@ -1007,4 +1017,18 @@ export class RawFactsCache {
       targetFacts: { ...tf, digest: digestOf(tf) },
     }
   }
+}
+
+/**
+ * Whether a file parsed as a module is CommonJS: no import or export, and
+ * it reads `module` or `exports` (a `.js` file parses as a module).
+ */
+function commonJs(analysis: ModuleAnalysis): boolean {
+  const flags = analysis.file.moduleFlags
+  return (
+    (flags.usesModule || flags.usesExports) &&
+    !flags.usesImportMeta &&
+    analysis.imports.length === 0 &&
+    analysis.exports.length === 0
+  )
 }
