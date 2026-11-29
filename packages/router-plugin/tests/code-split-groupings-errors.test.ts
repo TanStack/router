@@ -83,6 +83,21 @@ export const Route = createFileRoute('/')({
     expect(await route.isLazy('loader')).toBe(true)
     expectNoProblems(await route.diagnostics())
   })
+
+  it('are read through a parenthesized group', async () => {
+    const route = await loadRoute(
+      `${head}export const Route = createFileRoute('/')({
+  codeSplitGroupings: [(['loader']), ['component']],
+  loader: () => 'data',
+  component: () => <p>page</p>,
+})
+`,
+      { fresh: true },
+    )
+    expect(await route.isLazy('loader')).toBe(true)
+    expect(await route.run(`return options.loader()`)).toBe('data')
+    expectNoProblems(await route.diagnostics())
+  })
 })
 
 describe('codeSplitGroupings the compiler does not read', () => {

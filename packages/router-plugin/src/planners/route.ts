@@ -237,7 +237,8 @@ function readGroupings(
     return { problem: shape }
   }
   const groups: CodeSplitGroupings = []
-  for (const group of node.elements) {
+  for (const item of node.elements) {
+    const group = item ? unwrapExpression(item) : null
     if (!group || group.type !== 'ArrayExpression') {
       return { problem: shape }
     }
