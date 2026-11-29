@@ -16,8 +16,12 @@ const TABLE: RecognizerTable = {
       createStart: 'start',
     },
   },
-  builderKinds: new Set(['serverFn', 'isoFn', 'middleware']),
   terminal: { serverFn: 'serverFn', isoFn: 'isoFn', middleware: 'middleware' },
+  builderLinks: {
+    serverFn: { middleware: 'both', validator: 'server', handler: 'server' },
+    middleware: { middleware: 'both', server: 'server', client: 'both' },
+    isoFn: { server: 'server', client: 'client' },
+  },
   envOnlyKinds: { serverOnly: 'server' },
   startKind: 'start',
   startMembers: { createMiddleware: 'middleware' },

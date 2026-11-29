@@ -13,6 +13,7 @@ import { declaredNames, isExpressionWrapper, unwrapExpression } from './source'
 import { SymbolTable, hasRuntimeValue, valueBinding } from './symbols'
 import { buildItems, buildUnits } from './units'
 import { isCalled } from './expression'
+import { staticPropertyKey } from './values'
 import {
   classify as classifyDeclaration,
   isTypeOnlyExport,
@@ -633,17 +634,8 @@ export class ModuleAnalysis {
         for (const prop of id.properties) {
           if (prop.type === 'RestElement') {
             add('*')
-          } else if (!prop.computed) {
-            add(
-              prop.key.type === 'Identifier'
-                ? prop.key.name
-                : prop.key.type === 'Literal' &&
-                    typeof prop.key.value === 'string'
-                  ? prop.key.value
-                  : '*',
-            )
           } else {
-            add('*')
+            add(staticPropertyKey(prop) ?? '*')
           }
         }
         return names

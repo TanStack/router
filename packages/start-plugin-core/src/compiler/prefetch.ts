@@ -14,6 +14,7 @@ import {
   applyMember,
   buildSummary,
   identify,
+  isBuilderKind,
   isExpressionWrapper,
   isKnownSpecifier,
   joinValues,
@@ -130,7 +131,7 @@ export function takesServerCode(
   switch (v.t) {
     case 'factory':
       return (
-        table.builderKinds.has(v.kind) ||
+        isBuilderKind(table, v.kind) ||
         table.envOnlyKinds[v.kind] === 'server' ||
         v.kind === table.startKind ||
         v.kind.startsWith('rsc:')

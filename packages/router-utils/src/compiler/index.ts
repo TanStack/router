@@ -98,6 +98,7 @@ export {
   applyCall,
   applyMember,
   EMPTY_RECOGNIZER,
+  isBuilderKind,
   isKnownSpecifier,
   joinValues,
   recognizeImport,

@@ -164,7 +164,7 @@ export function serverCodeArgs(
   for (const chain of analysis.chains) {
     for (const { receiver, method, arg } of chain.links) {
       const kind = receiver.t === 'builder' ? receiver.kind : receiver.t
-      const links = ownEntry(table.builderLinks ?? {}, kind)
+      const links = ownEntry(table.builderLinks, kind)
       if (arg !== null && links && ownEntry(links, method) === 'server') {
         args.push({
           arg,

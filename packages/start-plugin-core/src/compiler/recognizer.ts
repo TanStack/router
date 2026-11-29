@@ -90,11 +90,6 @@ export function startRecognizer(): RecognizerTable {
     START_KINDS.hydrateSolid
   table = {
     factories,
-    builderKinds: new Set([
-      START_KINDS.serverFn,
-      START_KINDS.middleware,
-      START_KINDS.isoFn,
-    ]),
     terminal: {
       [START_KINDS.serverFn]: 'serverFn',
       [START_KINDS.middleware]: 'middleware',

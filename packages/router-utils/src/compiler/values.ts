@@ -24,16 +24,9 @@ interface LinkSite {
   canonicalId: string | null
 }
 
-type LinkMethod =
-  | 'middleware'
-  | 'validator'
-  | 'handler'
-  | 'server'
-  | 'client'
-  | 'call'
-
 interface Link {
-  method: LinkMethod
+  /** A method of the builder (`RecognizerTable.builderLinks`), or `call`: the builder called. */
+  method: string
   site: LinkSite
 }
 
@@ -67,9 +60,7 @@ export const UNKNOWN: AbstractValue = { t: 'unknown' }
 export interface RecognizerTable {
   /** specifier → exported name → factory kind. */
   factories: Record<string, Record<string, Kind>>
-  /** Kinds whose call yields a configurable builder. */
-  builderKinds: ReadonlySet<Kind>
-  /** The terminal value a builder kind reaches (`handler` → serverFn; `server`/`client` → isoFn; value use → middleware). */
+  /** The kinds whose call yields a configurable builder, and the terminal value each reaches (`handler` → serverFn; `server`/`client` → isoFn; value use → middleware). */
   terminal: Record<Kind, 'serverFn' | 'middleware' | 'isoFn'>
   /** Kinds whose call site is an env-only candidate. */
   envOnlyKinds: Record<Kind, 'server' | 'client'>
@@ -78,19 +69,25 @@ export interface RecognizerTable {
   /** Members of a start instance that are factories. */
   startMembers?: Record<string, Kind>
   /**
-   * Builder kind → the link methods of its runtime builder → the
-   * environment whose compile keeps the method's argument (`both`: every
-   * one; a planner erases it from the other). Read by the planners that
-   * tell server-only arguments (`serverCodeArgs`).
+   * Builder kind → the link methods of its runtime builder (the only
+   * methods a builder value follows) → the environment whose compile keeps
+   * the method's argument (`both`: every one; a planner erases it from the
+   * other). Read by the planners that tell server-only arguments
+   * (`serverCodeArgs`).
    */
-  builderLinks?: Record<Kind, Record<string, 'client' | 'server' | 'both'>>
+  builderLinks: Record<Kind, Record<string, 'client' | 'server' | 'both'>>
 }
 
 export const EMPTY_RECOGNIZER: RecognizerTable = {
   factories: {},
-  builderKinds: new Set(),
   terminal: {},
   envOnlyKinds: {},
+  builderLinks: {},
+}
+
+/** Whether calling a factory of `kind` yields a configurable builder. */
+export function isBuilderKind(table: RecognizerTable, kind: Kind): boolean {
+  return ownEntry(table.terminal, kind) !== undefined
 }
 
 export function recognizeImport(
@@ -149,7 +146,7 @@ export function applyMember(
     }
     case 'factory':
       // `createServerFn.call(thisArg, options)`: its call is the factory's
-      return name === 'call' && table.builderKinds.has(obj.kind) ? obj : UNKNOWN
+      return name === 'call' && isBuilderKind(table, obj.kind) ? obj : UNKNOWN
     case 'builder':
     case 'isoFn':
     case 'importRef':
@@ -170,7 +167,7 @@ export function applyMember(
 function isoFnLink(
   links: Array<Link>,
   previous: AbstractValue | undefined,
-  method: 'server' | 'client',
+  method: string,
   implementation: AbstractValue | null | undefined,
 ): AbstractValue {
   const returned =
@@ -202,41 +199,18 @@ export function applyCall(
       const recv = fn.object
       const method = fn.name
       if (recv.t === 'builder') {
-        const terminal = table.terminal[recv.kind] ?? 'serverFn'
-        switch (method) {
-          case 'middleware':
-          case 'validator':
-            return {
-              t: 'builder',
-              kind: recv.kind,
-              links: [...recv.links, { method, site }],
-            }
-          case 'handler':
-            return terminal === 'serverFn'
-              ? { t: 'serverFn', links: [...recv.links, { method, site }] }
-              : {
-                  t: 'builder',
-                  kind: recv.kind,
-                  links: [...recv.links, { method, site }],
-                }
-          case 'server':
-          case 'client':
-            if (terminal === 'isoFn') {
-              return isoFnLink(
-                [...recv.links, { method, site }],
-                undefined,
-                method,
-                args()[0],
-              )
-            }
-            return {
-              t: 'builder',
-              kind: recv.kind,
-              links: [...recv.links, { method, site }],
-            }
-          default:
-            return UNKNOWN
+        const methods = ownEntry(table.builderLinks, recv.kind)
+        if (!methods || ownEntry(methods, method) === undefined) {
+          return UNKNOWN
         }
+        const links = [...recv.links, { method, site }]
+        const terminal = table.terminal[recv.kind]
+        if (terminal === 'isoFn') {
+          return isoFnLink(links, undefined, method, args()[0])
+        }
+        return terminal === 'serverFn' && method === 'handler'
+          ? { t: 'serverFn', links }
+          : { t: 'builder', kind: recv.kind, links }
       }
       if (recv.t === 'isoFn' && (method === 'server' || method === 'client')) {
         return isoFnLink(
@@ -255,7 +229,7 @@ export function applyCall(
       if (table.startKind !== undefined && fn.kind === table.startKind) {
         return { t: 'startInstance' }
       }
-      if (table.builderKinds.has(fn.kind)) {
+      if (isBuilderKind(table, fn.kind)) {
         return { t: 'builder', kind: fn.kind, links: [] }
       }
       const envOnly = table.envOnlyKinds[fn.kind]

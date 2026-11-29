@@ -9,12 +9,12 @@ export const RECOGNIZER = {
       createClientOnlyFn: 'clientOnly',
     },
   },
-  builderKinds: new Set<string>(),
   terminal: {},
   envOnlyKinds: {
     serverOnly: 'server' as const,
     clientOnly: 'client' as const,
   },
+  builderLinks: {},
 }
 
 export function gate() {
