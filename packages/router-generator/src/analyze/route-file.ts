@@ -1,6 +1,8 @@
 import { parse } from 'yuku'
-import { unwrap } from 'yuku/utils'
-import { propertyKeyName } from '@tanstack/router-utils/syntax'
+import {
+  propertyKeyName,
+  unwrapExpression,
+} from '@tanstack/router-utils/syntax'
 import { lit } from '../print/style'
 import { routeCallOf, routeIdLiteralOf } from './route-call'
 import type {
@@ -144,7 +146,7 @@ function propsOf(options: Node | undefined): RouteProps {
   if (!options) {
     return { known: new Set(), unknown: false }
   }
-  const object = unwrap(options as Expression)
+  const object = unwrapExpression(options as Expression)
   if (object.type !== 'ObjectExpression') {
     return unknownProps
   }
@@ -292,7 +294,8 @@ export function analyzeRouteFile(
     call.constructor !== 'createRootRouteWithContext'
   ) {
     // (parentheses and TypeScript assertions around the id stay as written)
-    const idArg = unwrap(idCall.arguments[0])
+    const first = idCall.arguments[0]
+    const idArg = first && unwrapExpression(first)
     const literal = routeIdLiteralOf(idArg)
     if (!idArg) {
       // `createFileRoute()`: the id goes between the parentheses

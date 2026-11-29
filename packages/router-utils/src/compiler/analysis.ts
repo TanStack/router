@@ -8,9 +8,9 @@
  * for the compile attempt only (nothing cached may reach a Yuku object).
  */
 import { BindingFlags, walk } from 'yuku'
-import { propertyKeyName, staticMemberName } from '../syntax'
+import { propertyKeyName, staticMemberName, wrappedParent } from '../syntax'
 import { analyzeHeader } from './header'
-import { declaredNames, isExpressionWrapper, unwrapExpression } from './source'
+import { declaredNames, unwrapExpression } from './source'
 import { SymbolTable, hasRuntimeValue, valueBinding } from './symbols'
 import { buildItems, buildUnits } from './units'
 import { isCalled } from './expression'
@@ -1205,10 +1205,7 @@ function jsxFactories(
 
 /** Whether `node` is the value of a JSX `ref` attribute (`ref={x}`, through parentheses and casts). */
 function isRefAttributeValue(file: SourceFile, node: Node): boolean {
-  let p = file.parentOf(node)
-  while (p !== null && isExpressionWrapper(p)) {
-    p = file.parentOf(p)
-  }
+  const [, p] = wrappedParent(file, node)
   if (p?.type !== 'JSXExpressionContainer') {
     return false
   }

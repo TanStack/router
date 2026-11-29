@@ -4,8 +4,11 @@
  * constructor from it (`routerConstructor`), and the router plugin's planner
  * splits a listed file only when it is `ours` with nothing to repair.
  */
-import { staticMemberName } from '@tanstack/router-utils/syntax'
-import { unwrap } from 'yuku/utils'
+import {
+  staticMemberName,
+  unwrapExpression,
+  wrappedParent,
+} from '@tanstack/router-utils/syntax'
 import type {
   CallExpression,
   Expression,
@@ -165,7 +168,7 @@ function constructorOf(
       : null
   }
   if (callee.type === 'MemberExpression' && !callee.computed) {
-    const object = unwrap(callee.object)
+    const object = unwrapExpression(callee.object)
     const property = callee.property
     if (
       object.type !== 'Identifier' ||
@@ -197,7 +200,7 @@ function constructorOf(
 export function stringLiteralOf(
   node: Node | undefined,
 ): (Node & { type: 'Literal'; value: string }) | null {
-  const inner = node ? unwrap(node) : null
+  const inner = node ? unwrapExpression(node) : null
   return inner?.type === 'Literal' && typeof inner.value === 'string'
     ? (inner as Node & { type: 'Literal'; value: string })
     : null
@@ -215,7 +218,7 @@ export function routeIdLiteralOf(
   if (literal) {
     return { node: literal, value: literal.value }
   }
-  const inner = node ? unwrap(node) : null
+  const inner = node ? unwrapExpression(node) : null
   if (inner?.type !== 'TemplateLiteral' || inner.expressions.length !== 0) {
     return null
   }
@@ -237,14 +240,6 @@ const functionOrClass: ReadonlySet<string> = new Set([
   'FunctionDeclaration',
   'TSDeclareFunction',
   'ClassDeclaration',
-])
-
-const wrappers: ReadonlySet<string> = new Set([
-  'ParenthesizedExpression',
-  'TSAsExpression',
-  'TSSatisfiesExpression',
-  'TSNonNullExpression',
-  'TSTypeAssertion',
 ])
 
 /**
@@ -275,12 +270,7 @@ function constructorUses(file: SourceFile, routerPackage: string): Array<Node> {
         uses.push(reference.node)
         continue
       }
-      let node: Node = reference.node
-      let parent = file.parentOf(node)
-      while (parent && wrappers.has(parent.type)) {
-        node = parent
-        parent = file.parentOf(node)
-      }
+      const [node, parent] = wrappedParent(file, reference.node)
       if (
         parent?.type === 'MemberExpression' &&
         parent.object.start === node.start &&
@@ -409,7 +399,7 @@ export function routeCallOf(
     // re-exported, imported, destructured, declared twice...
     return notTheCall()
   }
-  const init = declarator.init ? unwrap(declarator.init) : null
+  const init = declarator.init ? unwrapExpression(declarator.init) : null
   if (init?.type !== 'CallExpression') {
     return notTheCall()
   }
@@ -417,10 +407,10 @@ export function routeCallOf(
   // `createFileRoute('/id')(options)`, `createRootRoute(options)`, or the
   // malformed `createFileRoute(options)` and `createFileRoute('/id')`
   const outer = init
-  const innerCallee = unwrap(outer.callee)
+  const innerCallee = unwrapExpression(outer.callee)
   const curried = innerCallee.type === 'CallExpression'
   const idCall = curried ? innerCallee : null
-  const callee = curried ? unwrap(innerCallee.callee) : innerCallee
+  const callee = curried ? unwrapExpression(innerCallee.callee) : innerCallee
   const found = constructorOf(file, callee, expected.routerPackage)
   if (!found) {
     return notTheCall()
@@ -436,7 +426,7 @@ export function routeCallOf(
     !curried &&
     first !== undefined &&
     (routeIdLiteralOf(first) !== null ||
-      unwrap(first as Expression).type === 'TemplateLiteral')
+      unwrapExpression(first as Expression).type === 'TemplateLiteral')
   if (found.typeOnly) {
     return foreign({
       kind: 'type-only',

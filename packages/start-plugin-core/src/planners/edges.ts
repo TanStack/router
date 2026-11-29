@@ -46,8 +46,8 @@
 import {
   identify,
   isAssetId,
-  isExpressionWrapper,
   ownEntry,
+  wrappedParent,
 } from '@tanstack/router-utils/compiler'
 import { originalPositions } from '../compiler/reprinted'
 import { clientOnlyElementsOf } from '../compiler/start-analysis'
@@ -248,10 +248,10 @@ function renderedUse(
         }
         // through what passes the value on unchanged (`Chart as any`,
         // `Chart<Props>`, the optional chain of `UI?.Chart`)
-        while (parent && isExpressionWrapper(parent as never)) {
-          outer = parent
-          parent = parentOf(parent)
-        }
+        ;[outer, parent] = wrappedParent(file, outer as never) as unknown as [
+          NodeLike,
+          NodeLike | null,
+        ]
         const key = parent?.key as NodeLike | undefined
         if (
           parent?.type === 'Property' &&

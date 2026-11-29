@@ -36,6 +36,7 @@ import {
   unwrapExpression,
   walk,
   walkMoved,
+  wrappedParent,
   writePosition,
 } from '@tanstack/router-utils/compiler'
 import { relative } from 'pathe'
@@ -297,12 +298,7 @@ function describeServerFn(
   let node: Node = chain.wrapped
   let p = chain.parent
   const hop = () => {
-    node = p!
-    p = file.parentOf(node)
-    while (p && isExpressionWrapper(p)) {
-      node = p
-      p = file.parentOf(p)
-    }
+    ;[node, p] = wrappedParent(file, p!)
   }
   let direct = true
   for (;;) {
@@ -1589,12 +1585,7 @@ function assignedTo(
   file: PlanContext['analysis']['file'],
   node: Node,
 ): string | null {
-  let child = node
-  let a = file.parentOf(node)
-  while (a && isExpressionWrapper(a)) {
-    child = a
-    a = file.parentOf(a)
-  }
+  const [child, a] = wrappedParent(file, node)
   if (
     a?.type !== 'AssignmentExpression' ||
     file.parentOf(a)?.type !== 'ExpressionStatement' ||

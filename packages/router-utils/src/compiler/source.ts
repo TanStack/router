@@ -12,6 +12,7 @@ import type { Range } from './header'
 
 export { SourceText } from './output-builder'
 export { langFromId } from './identity'
+export { isExpressionWrapper, unwrapExpression } from '../syntax'
 
 type ParsedModule =
   | { ok: true; file: SourceFile; source: SourceText }
@@ -55,42 +56,6 @@ export function parseModule(
   return { ok: true, file, source }
 }
 
-/** The node types `isExpressionWrapper` accepts. */
-type ExpressionWrapper = Extract<
-  Node,
-  {
-    type:
-      | 'ParenthesizedExpression'
-      | 'TSAsExpression'
-      | 'TSSatisfiesExpression'
-      | 'TSNonNullExpression'
-      | 'TSTypeAssertion'
-      | 'TSInstantiationExpression'
-      | 'ChainExpression'
-  }
->
-
-/**
- * Whether `node` is transparent to the value it wraps: parentheses, the
- * TypeScript expression wrappers (`x as T`, `x satisfies T`, `x!`, `<T>x`,
- * `f<T>`) and the `ChainExpression` around an optional chain. Yuku's own
- * `unwrap` stops at instantiation expressions and chains.
- */
-export function isExpressionWrapper(node: Node): node is ExpressionWrapper {
-  switch (node.type) {
-    case 'ParenthesizedExpression':
-    case 'TSAsExpression':
-    case 'TSSatisfiesExpression':
-    case 'TSNonNullExpression':
-    case 'TSTypeAssertion':
-    case 'TSInstantiationExpression':
-    case 'ChainExpression':
-      return true
-    default:
-      return false
-  }
-}
-
 /** Calls `fn` on each child node of `node` (Yuku's `CHILD_KEYS`, in source order). */
 export function forEachChild(node: Node, fn: (child: Node) => void): void {
   const fields = node as unknown as Record<string, unknown>
@@ -106,15 +71,6 @@ export function forEachChild(node: Node, fn: (child: Node) => void): void {
       fn(value as Node)
     }
   }
-}
-
-/** The expression inside every wrapper (`isExpressionWrapper`) around `node`, or `node` itself. */
-export function unwrapExpression(node: Node): Node {
-  let n = node
-  while (isExpressionWrapper(n)) {
-    n = n.expression
-  }
-  return n
 }
 
 /** The identifiers a binding pattern declares, in source order. */

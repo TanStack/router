@@ -20,6 +20,7 @@ import {
   propertyKeyName,
   recognizeImport,
   staticMemberName,
+  wrappedParent,
 } from '@tanstack/router-utils/compiler'
 import { START_KINDS } from './recognizer'
 import {
@@ -303,17 +304,6 @@ export function startAnalysisOf(
     )
   }
 
-  /** `n` with the wrappers around it, and their parent. */
-  const unwrapUp = (n: Node): [Node, Node | null] => {
-    let outer = n
-    let p = parentOf(n)
-    while (p && isExpressionWrapper(p)) {
-      outer = p
-      p = parentOf(p)
-    }
-    return [outer, p]
-  }
-
   /** Whether `target` (with its wrappers) is written in `p`, its parent: assigned, updated, deleted, a destructuring target. */
   const isWritten = (p: Node | null, target: Node): boolean => {
     switch (p?.type) {
@@ -353,10 +343,10 @@ export function startAnalysisOf(
     ) {
       return false
     }
-    const [outer, p] = unwrapUp(member)
+    const [outer, p] = wrappedParent(file, member)
     if (p?.type === 'MemberExpression' && p.object === outer) {
       const name = staticMemberName(p)
-      const [read, q] = unwrapUp(p)
+      const [read, q] = wrappedParent(file, p)
       return name !== null && name !== 'middleware' && !isWritten(q, read)
     }
     return (
@@ -671,12 +661,7 @@ export function startAnalysisOf(
     let outer: Node = node
     let p: Node | null = null
     for (;;) {
-      outer = node
-      p = parentOf(outer)
-      while (p && isExpressionWrapper(p)) {
-        outer = p
-        p = parentOf(p)
-      }
+      ;[outer, p] = wrappedParent(file, node)
       if (!p) {
         break
       }
@@ -749,12 +734,7 @@ export function startAnalysisOf(
           escape(member, value, 'member')
           return
         }
-        let mOuter: Node = member
-        let pp = parentOf(member)
-        while (pp && isExpressionWrapper(pp)) {
-          mOuter = pp
-          pp = parentOf(pp)
-        }
+        const [mOuter, pp] = wrappedParent(file, member)
         if (pp && pp.type === 'CallExpression' && pp.callee === mOuter) {
           const call = pp
           if (value.t === 'builder' || value.t === 'isoFn') {

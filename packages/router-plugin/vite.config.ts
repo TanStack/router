@@ -3,7 +3,6 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { configDefaults, defineConfig, mergeConfig } from 'vitest/config'
-import type { TestProjectInlineConfiguration } from 'vitest/config'
 import { tanstackViteConfig } from '@tanstack/vite-config'
 import packageJson from './package.json'
 import {
@@ -11,6 +10,7 @@ import {
   moreConcurrentTests,
   serialHmrTests,
 } from './concurrent-tests.js'
+import type { TestProjectInlineConfiguration } from 'vitest/config'
 
 const testsDir = path.join(
   path.dirname(fileURLToPath(import.meta.url)),

@@ -3,7 +3,7 @@
  * compiler core, its planners and the route generator. Yuku only: nothing
  * here imports the compiler.
  */
-import type { Node } from 'yuku'
+import type { Node, SourceFile } from 'yuku'
 
 /**
  * The name of an object property's or class member's key as written (`a`,
@@ -58,4 +58,63 @@ export function staticMemberName(member: Node, quoted = false): string | null {
   return quoted && p.type === 'Literal' && typeof p.value === 'string'
     ? p.value
     : null
+}
+
+/** The node types `isExpressionWrapper` accepts. */
+type ExpressionWrapper = Extract<
+  Node,
+  {
+    type:
+      | 'ParenthesizedExpression'
+      | 'TSAsExpression'
+      | 'TSSatisfiesExpression'
+      | 'TSNonNullExpression'
+      | 'TSTypeAssertion'
+      | 'TSInstantiationExpression'
+      | 'ChainExpression'
+  }
+>
+
+/**
+ * Whether `node` is transparent to the value it wraps: parentheses, the
+ * TypeScript expression wrappers (`x as T`, `x satisfies T`, `x!`, `<T>x`,
+ * `f<T>`) and the `ChainExpression` around an optional chain. Yuku's own
+ * `unwrap` stops at instantiation expressions and chains.
+ */
+export function isExpressionWrapper(node: Node): node is ExpressionWrapper {
+  switch (node.type) {
+    case 'ParenthesizedExpression':
+    case 'TSAsExpression':
+    case 'TSSatisfiesExpression':
+    case 'TSNonNullExpression':
+    case 'TSTypeAssertion':
+    case 'TSInstantiationExpression':
+    case 'ChainExpression':
+      return true
+    default:
+      return false
+  }
+}
+
+/** The expression inside every wrapper (`isExpressionWrapper`) around `node`, or `node` itself. */
+export function unwrapExpression(node: Node): Node {
+  let n = node
+  while (isExpressionWrapper(n)) {
+    n = n.expression
+  }
+  return n
+}
+
+/** `node` with the wrappers around it (`isExpressionWrapper`), and the node above them (null: none). */
+export function wrappedParent(
+  file: Pick<SourceFile, 'parentOf'>,
+  node: Node,
+): [outer: Node, parent: Node | null] {
+  let outer = node
+  let p = file.parentOf(node)
+  while (p !== null && isExpressionWrapper(p)) {
+    outer = p
+    p = file.parentOf(p)
+  }
+  return [outer, p]
 }

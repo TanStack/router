@@ -15,7 +15,6 @@ import {
   buildSummary,
   identify,
   isBuilderKind,
-  isExpressionWrapper,
   isKnownSpecifier,
   joinValues,
   ownEntry,
@@ -24,6 +23,7 @@ import {
   stampSites,
   staticMemberName,
   unwrapExpression,
+  wrappedParent,
 } from '@tanstack/router-utils/compiler'
 import { HYDRATE_KINDS } from './recognizer'
 import type { PackageClasses } from './package-class'
@@ -476,12 +476,7 @@ export async function prefetchStartValues(
     }
     const reads: Array<Promise<void>> = []
     for (const node of nodes) {
-      let outer = node
-      let parent = file.parentOf(outer)
-      while (parent && isExpressionWrapper(parent)) {
-        outer = parent
-        parent = file.parentOf(outer)
-      }
+      const [outer, parent] = wrappedParent(file, node)
       if (!parent) {
         continue
       }
