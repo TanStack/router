@@ -202,20 +202,20 @@ export function createRouterCompilerWebpackPlugin(
     apply(compiler) {
       const userConfig = getConfig(
         (typeof options === 'function' ? options() : options) ?? {},
-        process.cwd(),
+        compiler.context,
       )
       // (read before webpack and Rspack fill in their defaults: a
-      // configuration without `mode` builds for production)
-      const mode =
-        (compiler.options.mode ?? 'production') === 'production'
-          ? 'build'
-          : 'dev'
+      // configuration without `mode` builds for production; `none` too)
+      const mode = compiler.options.mode === 'development' ? 'dev' : 'build'
       const session = new RouterCompiler({
         context: routerPluginContext,
         config: userConfig,
         root: compiler.context,
-        // (as the generator resolves it: from the working directory)
-        routesDirectory: path.resolve(userConfig.routesDirectory),
+        // (as the generator resolves it: from the compiler's context)
+        routesDirectory: path.resolve(
+          compiler.context,
+          userConfig.routesDirectory,
+        ),
         bundler,
         mode,
       })

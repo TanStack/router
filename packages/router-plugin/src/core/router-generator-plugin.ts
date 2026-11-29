@@ -325,7 +325,7 @@ export function createRouterGeneratorPlugin(
       },
     },
     rspack(compiler) {
-      initConfigAndGenerator()
+      initConfigAndGenerator({ root: compiler.context })
       compiler.hooks.beforeRun.tapPromise(PLUGIN_NAME, () => session.build())
       // The compiler's watcher sees the files of the bundle only: route files
       // created, or outside the bundle (unparsable, `physical()` mounts), come
@@ -356,7 +356,7 @@ export function createRouterGeneratorPlugin(
       })
     },
     webpack(compiler) {
-      initConfigAndGenerator()
+      initConfigAndGenerator({ root: compiler.context })
       compiler.hooks.beforeRun.tapPromise(PLUGIN_NAME, () => session.build())
       // See rspack above
       /** The files the generator wrote for the compilation the last `watchRun` started (`fileOf` spelling). */

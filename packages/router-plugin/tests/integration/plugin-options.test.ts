@@ -13,7 +13,13 @@ import {
   TanStackRouterCodeSplitterRspack,
   TanStackRouterGeneratorRspack,
 } from '../../src/rspack'
-import { build, clientMountEntry, routeApp, routeHead } from '../build-harness'
+import {
+  build,
+  buildWithRsbuild,
+  clientMountEntry,
+  routeApp,
+  routeHead,
+} from '../build-harness'
 import type {
   BuildResult,
   Bundler,
@@ -163,4 +169,38 @@ test('an options callback returning some options splits the route (rspack)', asy
   )
   expect(app.where('MARK_COMPONENT')).toBe('lazy')
   expect(html).toContain('MARK_COMPONENT')
+})
+
+// Relative paths resolve against the compiler's `context`, as Vite's resolve
+// against its `root`: the app builds from another working directory.
+test.each(['rspack', 'webpack'] as const)(
+  'relative routes paths resolve against the compiler context (%s)',
+  async (bundler) => {
+    const { tanstackRouter } = await import(`../../src/${bundler}`)
+    const { app, html } = await buildRoute(
+      bundler,
+      {},
+      {
+        routes: (config) => [
+          tanstackRouter({
+            ...config,
+            routesDirectory: './routes',
+            generatedRouteTree: './routeTree.gen.ts',
+          }),
+        ],
+      },
+    )
+    expect(app.where('MARK_COMPONENT')).toBe('lazy')
+    expect(html).toContain('MARK_COMPONENT')
+  },
+)
+
+// `mode: 'none'` builds without a dev server: no route HMR code
+test("an Rsbuild build with mode: 'none' ships no route HMR", async () => {
+  const app = await buildWithRsbuild({
+    files: routeApp(route(), { env: 'client' }),
+    rsbuildConfig: { mode: 'none' },
+  })
+  expect(app.where('MARK_COMPONENT')).toBe('lazy')
+  expect(app.where('__tsrRouteHmr')).toBe('nowhere')
 })
