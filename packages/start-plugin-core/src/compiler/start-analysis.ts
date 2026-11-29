@@ -13,7 +13,6 @@
  * One analysis per plan, shared by the `start-env` and `rsc-css` planners.
  */
 import {
-  UNKNOWN,
   ValueAnalysis,
   isExpressionWrapper,
   isKnownSpecifier,
@@ -590,12 +589,10 @@ export function startAnalysisOf(
           fn.type === 'FunctionDeclaration' && fn.id
             ? file.bindingOf(fn.id)
             : null
-        const fv =
-          fn.type === 'FunctionDeclaration'
-            ? binding
-              ? values.valueOfBinding(binding.id)
-              : UNKNOWN
-            : values.valueOf(fn)
+        // (a named function's value is its name's: the first declaration with a value decides it)
+        const fv = binding
+          ? values.valueOfBinding(binding.id)
+          : values.valueOf(fn)
         if (
           fv.t !== 'function' ||
           !isStartValue(table, fv.returns) ||

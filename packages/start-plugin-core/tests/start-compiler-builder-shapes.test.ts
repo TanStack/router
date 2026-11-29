@@ -257,6 +257,13 @@ const supported: Array<Shape> = [
     code: `import { make } from './b'\nimport { db } from './db.server'\nexport const fn = make().handler(async () => db.x())`,
   },
   {
+    name: 'an anonymous default-exported factory function of another module',
+    files: {
+      'b.ts': `import { createServerFn } from '@tanstack/react-start'\nexport default function () {\n  return createServerFn()\n}\n`,
+    },
+    code: `import make from './b'\nimport { db } from './db.server'\nexport const fn = make().handler(async () => db.x())`,
+  },
+  {
     name: 'a generic arrow factory',
     code: `${P}const make = <T,>(_?: T) => createServerFn()\nexport const fn = make<string>().handler(async () => db.x())`,
   },

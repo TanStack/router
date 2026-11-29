@@ -565,6 +565,7 @@ export class ValueAnalysis {
       }
       case 'ArrowFunctionExpression':
       case 'FunctionExpression':
+      case 'FunctionDeclaration': // `export default function () {}`
         return this.functionValue(node)
       case 'SequenceExpression':
         return this.valueOf(node.expressions[node.expressions.length - 1]!)
