@@ -985,12 +985,12 @@ export class StartCompilerSession {
   /**
    * A current answer's writes (`transform`): served, mock, or failed by
    * import protection (its judged record: the importer's edges hold), the
-   * module's server functions (each output's own, as it compiled: a mock's
-   * too), import protection's record, and the module enters the
-   * committed-id set; passthrough retires both and it leaves the set. Only
-   * the env module and a provider output (`provider`, `handler`: what it
-   * provides) write the registry; a split, shared or hydrate output never
-   * does. (A compile error commits nothing: `transform`.)
+   * server functions a served module declares (each output's own, as it
+   * compiled; a mock or a failure declares none), import protection's
+   * record, and the module enters the committed-id set; passthrough
+   * retires both and it leaves the set. Only the env module and a provider
+   * output (`provider`, `handler`: what it provides) write the registry; a
+   * split, shared or hydrate output never does. (A compile error commits nothing: `transform`.)
    */
   private commit(
     req: ScriptRequest,
@@ -1009,7 +1009,7 @@ export class StartCompilerSession {
       this.registry.set(
         req.env,
         identity.canonicalId,
-        kept && outcome.output ? serverFnFactsOf(outcome.output) : null,
+        outcome.kind === 'served' ? serverFnFactsOf(outcome.output) : null,
       )
     }
     const ipEnv = this.ip?.env(req.env.name)

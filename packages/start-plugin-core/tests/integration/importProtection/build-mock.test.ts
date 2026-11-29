@@ -440,3 +440,44 @@ export const getRouter = () => ({ routeTree })
     ])
   })
 })
+
+describe.each(startBundlers)('%s build, mock mode, custom ids', (bundler) => {
+  // the client gets a mock of a server-only module a pattern import reaches:
+  // it holds none of the module's server fns, so they take no client id
+  // before the client's own (the generator gives every server fn one id)
+  test("a server fn of a mocked module takes no id before the client's own", async () => {
+    const reach = {
+      vite: `export const mods = Object.values(import.meta.glob('./lib/*.ts', { eager: true }))\n`,
+      rsbuild: `const ctx = (import.meta as any).webpackContext('./lib', { recursive: false, regExp: /\\.ts$/ })
+export const mods = ctx.keys().map((key: string) => ctx(key))
+`,
+    }
+    const build = await buildStart({
+      bundler,
+      files: {
+        // (sorted before `src/public.ts`: the first id of a rank)
+        'src/lib/a-secret.ts': `import '@tanstack/react-start/server-only'
+import { createServerFn } from '@tanstack/react-start'
+export const secretFn = createServerFn().handler(async () => 'secret')
+`,
+        'src/public.ts': `import { createServerFn } from '@tanstack/react-start'
+export const publicFn = createServerFn().handler(async () => 'public')
+`,
+        'src/glob.ts': reach[bundler],
+        'src/entry.ts': `import { publicFn } from './public'
+import { mods } from './glob'
+export const read = () => [publicFn.url, mods.length]
+`,
+      },
+      entry: 'src/entry.ts',
+      start: {
+        importProtection: { behavior: 'mock', mockAccess: 'off' },
+        serverFns: { generateFunctionId: () => 'one' },
+      },
+    })
+    expect((await build.client.run('return entry.read()')).result).toEqual([
+      '/_serverFn/one',
+      1,
+    ])
+  })
+})
