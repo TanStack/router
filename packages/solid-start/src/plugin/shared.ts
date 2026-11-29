@@ -11,7 +11,7 @@ const defaultEntryDir = path.resolve(
 )
 
 export const solidStartDefaultEntryPaths = {
-  client: path.resolve(defaultEntryDir, 'client.tsx'),
+  client: path.resolve(defaultEntryDir, 'client.ts'),
   server: path.resolve(defaultEntryDir, 'server.ts'),
   start: path.resolve(defaultEntryDir, 'start.ts'),
 }
