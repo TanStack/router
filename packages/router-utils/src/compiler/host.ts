@@ -16,6 +16,7 @@ import {
   stable,
 } from './cache'
 import { isVirtualId } from './facts'
+import { count, counting } from './stats'
 import type {
   DependencyFingerprint,
   DependencyLedger,
@@ -866,8 +867,16 @@ export async function restorePlans(
 ): Promise<Array<PlanKey>> {
   const hostOf = typeof hosts === 'function' ? hosts : () => hosts
   const stale: Array<PlanKey> = []
+  const all = [...plans]
+  if (counting()) {
+    const paths = new Set<string>()
+    for (const plan of all) {
+      dependencyPaths(plan.dependencies, caches, paths)
+    }
+    count('restorePaths', paths.size)
+  }
   await Promise.all(
-    [...plans].map(async (plan) => {
+    all.map(async (plan) => {
       const env = plan.key.env
       // installed in the accepting turn (`PlanCache.restore`: a key with a
       // published plan or a request in progress keeps its own)
@@ -982,6 +991,7 @@ export function resolveForAnalysis(
     return Promise.resolve(null)
   }
   const ask = async (): Promise<string | null> => {
+    count('resolverCalls')
     const r = await host.resolve(specifier, importerCanonicalId)
     if (!r) {
       return null
@@ -1003,6 +1013,7 @@ export function resolveForAnalysis(
   }
   const hit = memo.get(specifier)
   if (hit !== undefined) {
+    count('resolutionHits')
     return typeof hit === 'string' ? Promise.resolve(hit) : hit
   }
   const asked: Promise<string | null> = ask().then((resolved) => {

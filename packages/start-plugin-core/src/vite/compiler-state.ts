@@ -22,7 +22,6 @@ import {
   identify,
   isVirtualId,
   normalizePath,
-  registerCompilerStats,
   viteLog,
 } from '@tanstack/router-utils/compiler'
 import {
@@ -119,8 +118,6 @@ export function cacheDirRe(cacheDir: string, script = false): RegExp {
     script ? `^${dir}/[^?]*\\.[cm]?[tj]sx?(?:$|\\?)` : `^${dir}/`,
   )
 }
-
-const readEntries = (entries: Set<string>) => ({ size: entries.size })
 
 /**
  * The source entry of a pre-bundled dependency, when `id` is the dependency
@@ -740,7 +737,6 @@ export class ViteCompilerState implements ClientBuilds {
         // optimizer metadata maps back to a source entry is read there
         // (`unoptimizedDependency`)
         opaque: (p) => cached.test(normalizePath(p)),
-        label: 'start:vite',
       }),
       bundledDev: !!config.experimental.bundledDev,
       entries: new Set(),
@@ -757,7 +753,6 @@ export class ViteCompilerState implements ClientBuilds {
       devWarned: new Set(),
       disposers: [],
     }
-    registerCompilerStats('start:vite:entries', s.entries, readEntries)
     if (server) {
       // a registry change (the generator published new route ids) re-plans
       // the route modules concerned: the server's own listener

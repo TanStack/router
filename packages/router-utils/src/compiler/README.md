@@ -411,8 +411,8 @@ text compiles waits for it and emits its own output from the result.
     Vite dev environment, a webpack-family compiler from its first drain), a plan hit that fails validation (the file,
     so its other outputs follow; when no invalidation runs, counted as `staleHits` when a fact failed, a defect:
     `invalidate()` checks every fact, and as `lazyHits` when only a resolution or a route-registry digest did, which
-    the next request asks again by design; the compiler test suites fail a file whose compilers count a stale hit or
-    leave a stale path), and a compile every attempt of which was overtaken.
+    the next request asks again by design: `TSR_COMPILER_STATS`), and a compile every attempt of which was
+    overtaken.
   - **Takers.** The webpack-family hosts take their environments' sets at `finishMake` (`StaleSetDrain`: a compiler
     takes the sets of the environments it builds, and builds a module again when its own environment's set holds its
     file), the Vite
@@ -594,18 +594,15 @@ nothing per compile.
   one switch of the compiler's self-checks (`self-checks.ts`): set, the internal asserts run and a violated invariant
   throws; unset (users' dev servers, builds and their own tests), a violation is one `internal-invariant` warning for
   the module (an internal compiler error, please report it: the output may be wrong).
-- `TSR_COMPILER_STATS=1`: every cache owner (the compiler caches, the router and Start host sessions with their
-  import-protection and server-function state, the route generator) registers a reader of its entry counts and
-  approximate bytes in a process-global registry, held through a `WeakRef` and read by a function outside the owner's
-  scope, so it retains nothing. Read it in the same
-  process with `compilerStats()` from `@tanstack/router-utils/compiler` (e.g. a temporary
-  `setInterval(() => console.log(compilerStats()), 10_000)` in the bundler config); the raw registry is
-  `globalThis[Symbol.for('tanstack.compiler.stats')]` when the package is not importable from the app. Use it on a
-  report of dev-server memory growth: counts that grow with edits rather than with the module set point at the leaking
-  cache. `TSR_COMPILER_STATS_BYTES=0` skips the byte estimates (structured-clone sizes, slow on large caches).
-  Test contract: the owner names `start:<bundler>` / `start:<bundler>:session` and their `plans` / `ip.envs` counts
-  are the only observable of the per-environment release in a production build
-  (`start-plugin-core/tests/integration/perf-guards/start-build-environment-release.test.ts`); rename them there too.
+- `TSR_COMPILER_STATS=1`: process-wide counters of the compiler's work (`stats.ts` lists them): parses (a compile's
+  own, and of other files' raw facts), raw-facts reads and hits, file events' reads, plans published and plan hits
+  (validated, stale, lazy), resolver calls and resolution memo hits, the Rsbuild resolver's missed and linked paths
+  with the `realpath` calls that found them, module records written, paths a restore asked again, the paths in the
+  stale sets and the compiler caches alive. Counting starts when a compiler cache is created with the variable set;
+  the counters are plain numbers on `globalThis[Symbol.for('tanstack.compiler.stats')]`, shared by the copies of the
+  package in one process, and retain nothing. Read them in the same process with `compilerStats()` from
+  `@tanstack/router-utils/compiler` (e.g. a temporary `setInterval(() => console.log(compilerStats()), 10_000)` in
+  the bundler config). Every test run sets it, and the `perf-guards` tests read it.
 
 ## Performance and bytes
 

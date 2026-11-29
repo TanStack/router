@@ -5,10 +5,10 @@
 //   <- { type: 'stats' }                   -> { type: 'stats', result }
 //   <- { type: 'heap-snapshot', file }     -> { type: 'heap-snapshot', file, ms }
 //
-// `stats` reads the compiler's cache sizes from the process-global registry
-// the TanStack packages fill when TSR_COMPILER_STATS=1 (see
-// `compilerStats()` in @tanstack/router-utils/compiler); a checkout without
-// it reports `{}`.
+// `stats` reads what the TanStack packages count when TSR_COMPILER_STATS=1
+// (see `compilerStats()` in @tanstack/router-utils/compiler): the counters
+// (one object, label `compiler`), or an older checkout's registry of cache
+// sizes per label; a checkout without either reports `{}`.
 
 import { performance } from 'node:perf_hooks'
 import v8 from 'node:v8'
@@ -16,10 +16,14 @@ import { memorySnapshot } from './memory.mjs'
 
 const REGISTRY = Symbol.for('tanstack.compiler.stats')
 
-/** Cache sizes per label (summed over live instances). */
+/** The counters, or an older checkout's cache sizes per label (summed over live instances). */
 export function compilerStatsSnapshot() {
+  const registry = globalThis[REGISTRY]
+  if (registry && !Array.isArray(registry)) {
+    return { compiler: { ...registry } }
+  }
   const out = {}
-  for (const s of globalThis[REGISTRY] ?? []) {
+  for (const s of registry ?? []) {
     const owner = s.owner.deref()
     if (!owner) {
       continue

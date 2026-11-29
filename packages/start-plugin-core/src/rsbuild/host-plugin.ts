@@ -11,10 +11,13 @@
  * the custom server-fn id patching, and the client route tree rebuild when
  * its pruned routes change without the tree file changing.
  */
+import { realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import {
   compilerCacheKey,
+  count,
+  counting,
   emittedMapTexts,
   identify,
   invariantViolated,
@@ -511,13 +514,26 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
               const resolving = options
                 ? resolver.withOptions(options)
                 : resolver
-              resolving.resolve({}, dir, request, {}, (error, result) => {
-                resolve(
-                  !error && typeof result === 'string'
-                    ? canonicalResource(result)
-                    : null,
-                )
-              })
+              const account = counting() ? resolverAccount() : null
+              resolving.resolve(
+                {},
+                dir,
+                request,
+                account ?? {},
+                (error, result) => {
+                  if (account) {
+                    countAccount(
+                      account,
+                      !error && typeof result === 'string' ? result : null,
+                    )
+                  }
+                  resolve(
+                    !error && typeof result === 'string'
+                      ? canonicalResource(result)
+                      : null,
+                  )
+                },
+              )
             } catch {
               resolve(null)
             }
@@ -1888,5 +1904,46 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
           ),
       )
     },
+  }
+}
+
+/** What the resolver reports of a resolution of the analysis: asked only while counting (`TSR_COMPILER_STATS=1`). */
+interface ResolverAccount {
+  fileDependencies: Set<string>
+  missingDependencies: Set<string>
+}
+
+function resolverAccount(): ResolverAccount {
+  return { fileDependencies: new Set(), missingDependencies: new Set() }
+}
+
+/**
+ * Counts what the resolver reported: the paths it missed, and its linked
+ * paths (a file dependency other than the file found and a manifest, whose
+ * real path is the file found's), with the `realpath` calls that found them.
+ */
+function countAccount(account: ResolverAccount, found: string | null): void {
+  count('missedPaths', account.missingDependencies.size)
+  if (found === null) {
+    return
+  }
+  const file = found.replace(/[?#].*$/s, '')
+  const real = (p: string): string | null => {
+    count('realpathCalls')
+    try {
+      return realpathSync(p)
+    } catch {
+      return null
+    }
+  }
+  let target: string | null | undefined
+  for (const dep of account.fileDependencies) {
+    if (dep === file || path.basename(dep) === 'package.json') {
+      continue
+    }
+    target ??= real(file)
+    if (target !== null && real(dep) === target) {
+      count('linkedPaths')
+    }
   }
 }

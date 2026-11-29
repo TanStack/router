@@ -5,8 +5,7 @@
  * every finished build's compiler session. Counted through the documented
  * stats knob (TSR_COMPILER_STATS=1), with forced garbage collections; this
  * file runs in a process of its own (project `perf-guards`). Rsbuild only:
- * a Vite 8 build's plugins are never released (see
- * start-build-environment-release.test.ts).
+ * a Vite 8 build's plugins are never released.
  */
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
@@ -62,9 +61,7 @@ test.each([
     expect(kept).toHaveLength(builds)
     // (at most one is left: the schema library memoises the last value it
     // parsed, here the last build's options)
-    expect(
-      compilerStats()['start:rsbuild:session']?.instances ?? 0,
-    ).toBeLessThan(builds)
+    expect(compilerStats().liveCaches).toBeLessThan(builds)
     // the events still name the chain that brought the import
     for (const event of kept) {
       expect(event.trace.at(-1)?.file).toMatch(/src\/entry\.ts$/)

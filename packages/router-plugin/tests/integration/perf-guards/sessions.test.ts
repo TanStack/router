@@ -39,7 +39,6 @@ describe.each(['webpack', 'rspack'] as const)('%s', (bundler) => {
       vi.unstubAllEnvs()
     })
     const builds = 3
-    const label = `router-plugin:${bundler}:session`
     const whileBuilding: Array<number> = []
     for (let n = 0; n < builds; n++) {
       const app = await build({
@@ -53,7 +52,7 @@ describe.each(['webpack', 'rspack'] as const)('%s', (bundler) => {
               hooks: { done: { tap: (name: string, fn: () => void) => void } }
             }) {
               compiler.hooks.done.tap('test:sessions', () => {
-                whileBuilding.push(compilerStats()[label]?.instances ?? 0)
+                whileBuilding.push(compilerStats().liveCaches)
               })
             },
           },
@@ -71,6 +70,6 @@ describe.each(['webpack', 'rspack'] as const)('%s', (bundler) => {
       await new Promise((resolve) => setTimeout(resolve, 10))
       gc()
     }
-    expect(compilerStats()[label]?.instances ?? 0).toBeLessThan(builds)
+    expect(compilerStats().liveCaches).toBeLessThan(builds)
   })
 })

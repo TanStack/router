@@ -4,7 +4,7 @@
  * of Start is no module of the compiler's, whether the cache is Vite's
  * default (`node_modules/.vite`), a directory of the app (`.vite-cache`) or
  * one outside it. Measured through the documented stats knob
- * (TSR_COMPILER_STATS=1: the plans the dev server's compiler holds) around a
+ * (TSR_COMPILER_STATS=1: the plans the dev server's compiler publishes) around a
  * page import of the dependency, against the same import of an app module;
  * a dependency whose text names a Start API is read in every layout.
  * This file runs in a process of its own (project `integration-alone`).
@@ -33,7 +33,7 @@ const plainLibrary = {
   'node_modules/named-lib/index.js': `export const named = () => 'MARK_NAMED works with createIsomorphicFn'\n`,
 }
 
-const plans = () => compilerStats()['start:vite']?.plans ?? 0
+const plans = () => compilerStats().plans
 
 /** The plans a page import of a new case adds, and what the page read. */
 async function importCase(host: StartHost, module: string) {

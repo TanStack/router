@@ -17,8 +17,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {
   StaleSetDrain,
-  collectionSizes,
   composeLoaderMap,
+  count,
   displayPath,
   identify,
   invalidate,
@@ -30,7 +30,6 @@ import {
   pathsOf,
   planDependencyFiles,
   planKeyString,
-  registerCompilerStats,
   restorePlans,
   webpackResourceId,
 } from '@tanstack/router-utils/compiler'
@@ -343,11 +342,6 @@ export class StartRsbuildCompilerSession {
     }
     this.begin()
     this.started = true
-    registerCompilerStats(
-      'start:rsbuild:host',
-      this,
-      StartRsbuildCompilerSession.readStats,
-    )
   }
 
   /**
@@ -385,7 +379,6 @@ export class StartRsbuildCompilerSession {
       readFile: (file) => this.readFile(file),
       // our virtual modules go through `readFile`
       loadVirtual: () => Promise.resolve(null),
-      label: 'start:rsbuild',
     })
     // the environment compilers build their stale paths again at
     // `finishMake`: a stale importer explains a marked module (ruling B)
@@ -435,10 +428,6 @@ export class StartRsbuildCompilerSession {
   onEdgeModule(listener: EdgeModuleListener): void {
     this.edgeModuleListeners.push(listener)
     this.start.ip?.onEdgeModule(listener)
-  }
-
-  private static readStats(o: StartRsbuildCompilerSession) {
-    return collectionSizes({ envs: o.envs, missing: o.missing }, 4)
   }
 
   /** A compile environment of `compiler`, known from here on (the session's, the drain's). */
@@ -702,6 +691,7 @@ export class StartRsbuildCompilerSession {
       return
     }
     index(this.recorded, any)
+    count('recordWrites')
     if (errors.length > 0) {
       buildInfo[LOCATED_DIAGNOSTICS.field] = errors
     } else {

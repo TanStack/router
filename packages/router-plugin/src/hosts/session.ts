@@ -9,7 +9,6 @@ import fs from 'node:fs'
 import {
   EMPTY_RECOGNIZER,
   RawFactsCache,
-  collectionSizes,
   compileModule,
   createCompilerCaches,
   digestOf,
@@ -19,7 +18,6 @@ import {
   identify,
   invalidate,
   normalizePath,
-  registerCompilerStats,
   reportCompileDiagnostics,
 } from '@tanstack/router-utils/compiler'
 import {
@@ -187,16 +185,8 @@ export class RouterCompiler {
       recognizer: EMPTY_RECOGNIZER,
       jsx: opts.config.target,
     })
-    this.caches = createCompilerCaches(
-      rawFacts,
-      `router-plugin:${opts.bundler}`,
-    )
+    this.caches = createCompilerCaches(rawFacts)
     this.registry = new RouteRegistryView(opts.context)
-    registerCompilerStats(
-      `router-plugin:${opts.bundler}:session`,
-      this,
-      RouterCompiler.readStats,
-    )
     this.host = {
       // the router planner resolves nothing: route options are read from the module itself
       resolve: () => Promise.resolve(null),
@@ -206,10 +196,6 @@ export class RouterCompiler {
       routes: this.registry,
       modifiedAt: fileModifiedAt,
     }
-  }
-
-  private static readStats(o: RouterCompiler) {
-    return collectionSizes({ warnings: o.warnings, registry: o.registry }, 3)
   }
 
   /** The registry entry of a file (the scanned path or the real path of a symlink). */

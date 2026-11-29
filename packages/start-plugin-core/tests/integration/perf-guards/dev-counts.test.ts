@@ -91,7 +91,7 @@ describe('Vite dev: an empty save of a file nothing reads', () => {
       },
     })
     await server.transform('/src/a.ts')
-    const reads = () => compilerStats()['start:vite']?.eventReads ?? 0
+    const reads = () => compilerStats().eventReads
     const readsOf = async (text: string) => {
       const before = reads()
       await server.edit({ 'src/notes.ts': text })
@@ -115,6 +115,7 @@ describe('Vite dev: a module removed with the module it imports', () => {
   // Windows x64: `createServerFn.test.ts`, a shared package removed after
   // its test).
   test('leaves no stale path', async () => {
+    const stale = staleSince()
     let importerRemoved!: () => void
     const removed = new Promise<void>((resolve) => {
       importerRemoved = resolve
@@ -161,7 +162,7 @@ export const fn = createServerFn().handler(async () => db.x())
     await server.write({ 'src/db.server.ts': null })
     await server.write({ 'src/fn.ts': null })
     await server.settle()
-    expect(compilerStats()['start:vite']?.stalePaths ?? 0).toBe(0)
+    expect(stale()).toBe(0)
   })
 })
 
@@ -174,14 +175,12 @@ export const tag = 'MARK_${name}'
 `
 const reExport = (from: string) => `export { fn, tag } from './${from}'\n`
 /**
- * A stale-set count of the label's sessions since the call: a closed dev
- * server's session stays in `compilerStats()` until it is collected, with
- * what its stale sets held.
+ * The stale paths added since the call: a closed dev server's stale sets
+ * keep what they held, counted in `compilerStats()`.
  */
-const staleSince = (label: 'start:vite' | 'start:rsbuild') => {
-  const count = () => compilerStats()[label]?.stalePaths ?? 0
-  const before = count()
-  return () => count() - before
+const staleSince = () => {
+  const before = compilerStats().stalePaths
+  return () => compilerStats().stalePaths - before
 }
 
 /**
@@ -191,7 +190,7 @@ const staleSince = (label: 'start:vite' | 'start:rsbuild') => {
  * the module only when the app asks for it (`ssrTag`).
  */
 const startLeft = async () => {
-  const stale = staleSince('start:vite')
+  const stale = staleSince()
   const server = await startDevServer({
     files: {
       'src/left.ts': serverFnFile('left'),
@@ -366,7 +365,7 @@ describe('Vite dev: a module whose removed import its client output does not imp
   // `page.ts` waited for the file); the file's return builds `page.ts` again
   // (its failed import resolves).
   test('the removal updates it, a file created later updates nothing, the file back updates it', async () => {
-    const stale = staleSince('start:vite')
+    const stale = staleSince()
     const server = await startDevServer({
       files: {
         'src/left.ts': `export const left = 'MARK_left'\n`,
@@ -400,7 +399,7 @@ export const fn = createServerFn().handler(async () => left)
  * event cannot compare the file's text with its plan's.
  */
 const startLeftMdx = async () => {
-  const stale = staleSince('start:vite')
+  const stale = staleSince()
   const server = await startDevServer({
     plugins: [{ enforce: 'pre', ...mdx() }],
     files: {
@@ -465,7 +464,7 @@ describe('A module saved with the same text, then its import edited', () => {
   })
 
   test('Rsbuild: serves the edited import', async () => {
-    const stale = staleSince('start:rsbuild')
+    const stale = staleSince()
     const server = await startRsbuildStartDevServer({
       compileTimeout: 10_000,
       files: {
@@ -489,7 +488,7 @@ describe('Rsbuild dev: a module whose import moves to another file, the old one 
   // The importer's own event ends its plan of the old text; the compile of
   // the edit builds it once, and a later compile does not build it again.
   test('builds the importer once, and no later compile builds it', async () => {
-    const stale = staleSince('start:rsbuild')
+    const stale = staleSince()
     const server = await startRsbuildStartDevServer({
       compileTimeout: 10_000,
       files: {

@@ -1,16 +1,14 @@
 /**
- * Measurement and debugging aids for the compiler's caches (see "Debugging
- * knobs" in README.md), inert unless their environment variables are set.
- * They run in the bundler's Node process only and never reach a bundle.
+ * Measurement and debugging aids for the compiler (see "Debugging knobs" in
+ * README.md), inert unless their environment variables are set. They run in
+ * the bundler's Node process only and never reach a bundle.
  *
- * - `TSR_COMPILER_STATS=1`: every cache owner registers a reader of its entry
- *   counts in a process-global registry (`compilerStats()`), held through a
- *   `WeakRef` so introspection never retains a cache.
+ * - `TSR_COMPILER_STATS=1`: process-wide counters of the compiler's work
+ *   (`compilerStats()`), plain numbers that retain nothing.
  * - `TSR_COMPILER_NO_CACHE=<list>`: disables caches for an on/off
- *   comparison (`plans`, `facts`, `resolution`, `registry`; `all`). Every cache
- *   stays correct when disabled (each request recomputes).
+ *   comparison (`plans`, `facts`, `resolution`, `registry`; `all`). Every
+ *   cache stays correct when disabled (each request recomputes).
  */
-import v8 from 'node:v8'
 
 type CacheKnob = 'plans' | 'facts' | 'resolution' | 'registry'
 
@@ -24,110 +22,91 @@ export function cacheDisabled(knob: CacheKnob): boolean {
   return names.includes(knob) || names.includes('all')
 }
 
-/** Entry counts (and approximate bytes, `*Bytes`) of one cache owner. */
-type CacheCounts = Record<string, number>
-
-interface StatsSource {
-  label: string
-  owner: WeakRef<object>
-  read: (owner: any) => CacheCounts
+/** What the counters count, all since the process started counting. */
+const COUNTERS = {
+  /** Compiles' parses of their own module. */
+  parses: 0,
+  /** Raw-facts parses of another file (its summary and target facts). */
+  factsParses: 0,
+  /** Raw-facts texts read (a file, a virtual module's load). */
+  factsReads: 0,
+  /** Raw-facts requests answered from the cache. */
+  factsHits: 0,
+  /** File texts a file event read. */
+  eventReads: 0,
+  /** Plans published. */
+  plans: 0,
+  /** Validated plan hits. */
+  planHits: 0,
+  /** Plan hits that failed validation on a fact: an invalidation missed it, a defect. */
+  staleHits: 0,
+  /** Plan hits that failed on a resolution or a route-registry digest, asked again by design. */
+  lazyHits: 0,
+  /** Resolutions the analysis asked the host's resolver. */
+  resolverCalls: 0,
+  /** Resolutions the memo answered. */
+  resolutionHits: 0,
+  /** Paths the resolver reported missing for the analysis' resolutions (Rsbuild). */
+  missedPaths: 0,
+  /** Of the resolver's other file dependencies, the paths whose real path is the file found's: linked paths (Rsbuild). */
+  linkedPaths: 0,
+  /** `realpath` calls made to find linked paths. */
+  realpathCalls: 0,
+  /** Module records written (`buildInfo`, webpack family). */
+  recordWrites: 0,
+  /** Paths a restore asked again (`restorePlans`: the distinct paths its plans read). */
+  restorePaths: 0,
+  /** Paths in the stale sets now. */
+  stalePaths: 0,
+  /** Compiler caches alive now (`createCompilerCaches`; counted down when collected). */
+  liveCaches: 0,
 }
 
-const REGISTRY = Symbol.for('tanstack.compiler.stats')
+export type CompilerCounter = keyof typeof COUNTERS
+
+const KEY = Symbol.for('tanstack.compiler.stats')
 
 /**
- * Registers a reader of `owner`'s cache sizes when `TSR_COMPILER_STATS=1`.
- * `read` receives the owner and must not capture it: pass a module-level
- * function or a static method. A closure written next to other closures holds
- * their whole scope, the owner included, and the owner would never be released.
+ * The process's counters while `TSR_COMPILER_STATS=1` was set when a
+ * compiler cache was created; null before. Shared through `globalThis`, so
+ * two copies of the package in one process count together.
  */
-export function registerCompilerStats<T extends object>(
-  label: string,
-  owner: T,
-  read: (owner: T) => CacheCounts,
-): void {
-  if (process.env.TSR_COMPILER_STATS !== '1') {
-    return
-  }
-  const g = globalThis as { [REGISTRY]?: Array<StatsSource> }
-  ;(g[REGISTRY] ??= []).push({ label, owner: new WeakRef(owner), read })
-}
+let active: Record<CompilerCounter, number> | null = null
 
-/** Current counts of every live registered owner, summed per label. */
-export function compilerStats(): Record<
-  string,
-  CacheCounts & { instances: number }
-> {
-  const g = globalThis as { [REGISTRY]?: Array<StatsSource> }
-  const out: Record<string, CacheCounts & { instances: number }> = {}
-  const live: Array<StatsSource> = []
-  for (const s of g[REGISTRY] ?? []) {
-    const owner = s.owner.deref()
-    if (!owner) {
-      continue
-    }
-    live.push(s)
-    const sum = (out[s.label] ??= { instances: 0 })
-    sum.instances++
-    for (const [k, v] of Object.entries(s.read(owner))) {
-      sum[k] = (sum[k] ?? 0) + v
-    }
-  }
-  if (g[REGISTRY]) {
-    g[REGISTRY] = live
-  }
-  return out
-}
-
-/** Approximate retained bytes of plain data (its structured-clone size). */
-export function approxBytes(value: unknown): number {
-  try {
-    return v8.serialize(value).length
-  } catch {
-    return -1
+/** Starts counting when `TSR_COMPILER_STATS=1` (one environment read, where a cache is created). */
+export function countFromEnv(): void {
+  if (active === null && process.env.TSR_COMPILER_STATS === '1') {
+    const g = globalThis as { [KEY]?: Record<CompilerCounter, number> }
+    active = g[KEY] ??= { ...COUNTERS }
   }
 }
 
-/**
- * Sizes of the `Map`/`Set`/array fields of a host object, descending into
- * nested objects (and the values of maps) up to `depth` levels; values of
- * one map are summed under `field[*].`. For hosts whose state is spread
- * over plain fields (import protection, server-fn registries, sessions).
- */
-export function collectionSizes(owner: object, depth = 2): CacheCounts {
-  const out: CacheCounts = {}
-  const seen = new WeakSet<object>()
-  const isWalkable = (v: unknown): v is object =>
-    typeof v === 'object' &&
-    v !== null &&
-    !(v instanceof Promise) &&
-    !ArrayBuffer.isView(v) &&
-    !(v instanceof WeakMap) &&
-    !(v instanceof WeakSet) &&
-    !(v instanceof WeakRef)
-  const visit = (obj: object, prefix: string, left: number): void => {
-    if (seen.has(obj)) {
-      return
-    }
-    seen.add(obj)
-    for (const [key, v] of Object.entries(obj)) {
-      const name = prefix + key
-      if (v instanceof Map || v instanceof Set) {
-        out[name] = (out[name] ?? 0) + v.size
-        if (left > 0) {
-          for (const item of v.values()) {
-            if (isWalkable(item) && !Array.isArray(item)) {
-              visit(item, `${name}[*].`, left - 1)
-            }
-          }
-        }
-      } else if (Array.isArray(v)) {
-        out[name] = (out[name] ?? 0) + v.length
-      } else if (isWalkable(v) && left > 0) {
-        visit(v, `${name}.`, left - 1)
-      }
-    }
+/** Adds `n` to a counter (nothing unless counting). */
+export function count(counter: CompilerCounter, n = 1): void {
+  if (active !== null) {
+    active[counter] += n
   }
-  visit(owner, '', depth)
-  return out
+}
+
+/** Whether the counters count (a host computes a count only then). */
+export function counting(): boolean {
+  return active !== null
+}
+
+const collected = new FinalizationRegistry<number>(() => {
+  count('liveCaches', -1)
+})
+
+/** Counts `owner` alive until it is collected. */
+export function countLive(owner: object): void {
+  if (active !== null) {
+    active.liveCaches++
+    collected.register(owner, 0)
+  }
+}
+
+/** The counters now (all zero when nothing counted). */
+export function compilerStats(): Readonly<Record<CompilerCounter, number>> {
+  const g = globalThis as { [KEY]?: Record<CompilerCounter, number> }
+  return { ...(g[KEY] ?? COUNTERS) }
 }

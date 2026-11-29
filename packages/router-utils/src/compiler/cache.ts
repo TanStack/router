@@ -7,7 +7,7 @@
 import { pathOfId, planKeyString } from './identity'
 import { exportKeyOf } from './summary'
 import { namesKey, shapeKey } from './facts'
-import { approxBytes, cacheDisabled } from './stats'
+import { cacheDisabled, count } from './stats'
 import type { OutputId } from './rewrite'
 import type { PlanKey } from './identity'
 import type { EmitPlan } from './plan'
@@ -544,27 +544,6 @@ class DependentsIndex {
       }
     }
   }
-
-  /** Sizes for `compilerStats()`. */
-  stats(): {
-    paths: number
-    entries: number
-    keys: number
-    stems: number
-    dirs: number
-  } {
-    let entries = 0
-    for (const m of this.byPath.values()) {
-      entries += m.size
-    }
-    return {
-      paths: this.byPath.size,
-      entries,
-      keys: this.byKey.size,
-      stems: this.byStem.size,
-      dirs: this.byDir.size,
-    }
-  }
 }
 
 /** The directory of a path (null: none, the root's parent). */
@@ -779,13 +758,6 @@ export class PlanCache {
    */
   private readonly disabled = cacheDisabled('plans')
   /**
-   * Use counts for `compilerStats()`: validated plan hits; `staleHits`:
-   * plan hits that failed validation on a fact (an invalidation missed it:
-   * a defect); `lazyHits`: on a resolution or a route-registry digest, which
-   * the next request asks again by design (a tsconfig edit).
-   */
-  readonly counters = { planHits: 0, staleHits: 0, lazyHits: 0 }
-  /**
    * The environment's resolutions, importer (or the host's `resolveKey` of
    * it) → specifier → the resolver's answer (settling, or the settled
    * canonical id; unresolved pairs are not kept), shared by every compile
@@ -999,6 +971,7 @@ export class PlanCache {
     }
     r.entry = entry
     r.restored = null
+    count('plans')
     // its rows replace the key's previous plan's
     this.dependents.publish(entry.key, indexKeysOf(entry.plan.dependencies))
     // the compile is no longer in flight once it published: a request of its
@@ -1081,50 +1054,6 @@ export class PlanCache {
   keysAt(path: string): Array<PlanKey> {
     return [...(this.byPath.get(path)?.values() ?? [])].map((r) => r.key)
   }
-
-  /** Sizes for `compilerStats()` (bytes: plans, approximate). */
-  stats(withBytes: boolean): Record<string, number> {
-    let plans = 0
-    let restored = 0
-    let active = 0
-    let inFlight = 0
-    let dependencies = 0
-    let planBytes = 0
-    for (const r of this.records.values()) {
-      if (r.entry) {
-        plans++
-        dependencies += r.entry.plan.dependencies.length
-        if (withBytes) {
-          planBytes += approxBytes(r.entry.plan)
-        }
-      }
-      restored += r.restored ? 1 : 0
-      active += r.active > 0 ? 1 : 0
-      inFlight += r.flight ? 1 : 0
-    }
-    const d = this.dependents.stats()
-    let resolutions = 0
-    for (const m of this.resolutions.values()) {
-      resolutions += m.size
-    }
-    return {
-      plans,
-      restored,
-      resolutions,
-      dependencies,
-      records: this.records.size,
-      inFlight,
-      active,
-      keyPaths: this.byPath.size,
-      ...this.counters,
-      dependentPaths: d.paths,
-      dependentKeys: d.keys,
-      dependentEntries: d.entries,
-      dependentStems: d.stems,
-      dependentDirs: d.dirs,
-      ...(withBytes && { planBytes }),
-    }
-  }
 }
 
 /**
@@ -1160,7 +1089,10 @@ export class StaleSets {
       set = new Set()
       this.byEnv.set(env, set)
     }
-    set.add(path)
+    if (!set.has(path)) {
+      set.add(path)
+      count('stalePaths')
+    }
   }
 
   /** Reads and empties the environment's set. */
@@ -1170,6 +1102,7 @@ export class StaleSets {
       return []
     }
     this.byEnv.delete(env)
+    count('stalePaths', -set.size)
     return [...set]
   }
 
@@ -1198,7 +1131,9 @@ export class StaleSets {
       return
     }
     for (const path of paths) {
-      set.delete(path)
+      if (set.delete(path)) {
+        count('stalePaths', -1)
+      }
     }
     if (set.size === 0) {
       this.byEnv.delete(env)
@@ -1208,7 +1143,9 @@ export class StaleSets {
   /** A removed file: no environment builds its modules again. */
   remove(path: string): void {
     for (const [env, set] of this.byEnv) {
-      set.delete(path)
+      if (set.delete(path)) {
+        count('stalePaths', -1)
+      }
       if (set.size === 0) {
         this.byEnv.delete(env)
       }
@@ -1217,16 +1154,8 @@ export class StaleSets {
 
   /** An environment that compiles nothing more (`releaseEnvironment`). */
   release(env: string): void {
+    count('stalePaths', -(this.byEnv.get(env)?.size ?? 0))
     this.byEnv.delete(env)
     this.tracked.delete(env)
-  }
-
-  /** Sizes for `compilerStats()`. */
-  stats(): { stalePaths: number } {
-    let stalePaths = 0
-    for (const set of this.byEnv.values()) {
-      stalePaths += set.size
-    }
-    return { stalePaths }
   }
 }

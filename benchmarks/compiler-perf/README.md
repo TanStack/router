@@ -235,22 +235,17 @@ app with splitting and HMR off: nothing reaches the compiler).
 Environment variables read by `@tanstack/router-utils/compiler` (inert unless
 set; Node-side only, never in a bundle):
 
-- `TSR_COMPILER_STATS=1`: the compiler caches (`PlanCache`, dependents index,
-  `RawFactsCache`, resolution caches, with approximate bytes and hit/miss
-  counters), the hosts' sessions (import protection, server-fn registries,
-  Rsbuild per-resource records) and the route generator register size
-  readers in a process-global registry (`compilerStats()`; the dev driver
-  and `scripts/ipc-agent.mjs` answer `{ type: 'stats' }`).
-  `TSR_COMPILER_STATS_BYTES=0` skips the byte estimates.
+- `TSR_COMPILER_STATS=1`: process-wide counters of the compiler's work
+  (parses, reads, plans and hits, resolver calls, stale paths, live caches:
+  `compilerStats()`; the dev driver and `scripts/ipc-agent.mjs` answer
+  `{ type: 'stats' }` with them under the label `compiler`).
 - `TSR_COMPILER_NO_CACHE=<list>`: disables caches for on/off measurements:
   `plans` (no plan is published: every request, derived ids included,
   plans again), `facts` (summaries and target facts re-read and re-parsed
-  on every request), `targets` (target facts only), `registry` (a route
+  on every request), `resolution` (the resolution memo), `registry` (a route
   file's `Route` read from the file, not the route registry), `all`. Outputs are
-  identical with any knob (compare the runs' `outputHash`). Resolutions are memoized per
-  environment until the file set changes (`resolutionsAt` in
-  `router-utils/src/compiler/cache.ts`), with no knob; emitted outputs are
-  not cached: nothing to switch off.
+  identical with any knob (compare the runs' `outputHash`). Emitted outputs
+  are not cached: nothing to switch off.
 - `scripts/cache-knobs.mjs --out <dir>`: runs the harness per (round, knob),
   interleaved, and tabulates medians per knob against "all on".
 

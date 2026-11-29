@@ -12,7 +12,6 @@ import {
   RawFactsCache,
   SourceText,
   WarningLedger,
-  collectionSizes,
   createCompilerCaches,
   digestOf,
   displayPath,
@@ -23,7 +22,6 @@ import {
   liveKey,
   parseModule,
   pathOfId,
-  registerCompilerStats,
   releaseEnvironment,
   reportCompileDiagnostics,
   settleModule,
@@ -168,8 +166,6 @@ export interface StartCompilerSessionOptions {
    * (pre-bundled dependencies).
    */
   opaque?: (path: string) => boolean
-  /** The caches' label (`TSR_COMPILER_STATS`). */
-  label: string
 }
 
 /** One compile of a module (`StartCompilerSession.compile`). */
@@ -437,14 +433,9 @@ export class StartCompilerSession {
     // a removed file's server functions and import protection's records go
     // where the core applies the removal (a removal of a file that reads
     // back is a change and keeps them)
-    this.caches = createCompilerCaches(this.rawFacts, opts.label, {
+    this.caches = createCompilerCaches(this.rawFacts, {
       removed: (path) => this.forget(path),
     })
-    registerCompilerStats(
-      `${opts.label}:session`,
-      this,
-      StartCompilerSession.readStats,
-    )
   }
 
   /** A compile environment the host found (an Rsbuild layer's): its import protection's state. */
@@ -456,18 +447,6 @@ export class StartCompilerSession {
       env.clientReferencesInto,
     )
     this.ip?.env(env.name)
-  }
-
-  private static readStats(o: StartCompilerSession) {
-    return collectionSizes(
-      {
-        registry: o.registry,
-        warnings: o.warnings,
-        ip: o.ip,
-        routes: o.opts.routes,
-      },
-      4,
-    )
   }
 
   /**

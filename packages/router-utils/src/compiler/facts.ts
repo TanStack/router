@@ -37,7 +37,7 @@ import { DEFAULT_MARKERS, ModuleAnalysis } from './analysis'
 import { buildSummary, exportKeysOf } from './summary'
 import { ownEntry } from './strings'
 import { EMPTY_RECOGNIZER, isKnownSpecifier } from './values'
-import { approxBytes, cacheDisabled } from './stats'
+import { cacheDisabled, count, countFromEnv } from './stats'
 import type { JsxDialect } from './analysis'
 import type { ModuleSummary } from './summary'
 import type { ParseModuleOptions } from './source'
@@ -257,11 +257,11 @@ export class RawFactsCache {
    * repeat of that one, and a reader does not wait again (`maySave`).
    */
   private readonly emptyAt = new Map<string, number | null>()
-  /** Use counts for `compilerStats()`: requests served from the cache, and reads. */
-  private readonly counters = { factsHits: 0, factsReads: 0, eventReads: 0 }
   private changes = 0
 
-  constructor(private readonly opts: RawFactsOptions) {}
+  constructor(private readonly opts: RawFactsOptions) {
+    countFromEnv()
+  }
 
   /**
    * Moves whenever a fact this cache answers may change: an entry marked
@@ -393,7 +393,7 @@ export class RawFactsCache {
   }
 
   private readEvent(path: string): Promise<string | null> {
-    this.counters.eventReads++
+    count('eventReads')
     return this.opts.readFile(path)
   }
 
@@ -521,7 +521,7 @@ export class RawFactsCache {
     // (`noFacts`: the entry is kept for all but its reuse: a file that stops
     // parsing keeps the facts it last parsed to, as with the cache on)
     if (e && e.facts && !e.stale && !this.noFacts) {
-      this.counters.factsHits++
+      count('factsHits')
       return e.facts
     }
     if (this.isKnownSpecifier(canonicalId)) {
@@ -738,40 +738,6 @@ export class RawFactsCache {
     return full
   }
 
-  /** Sizes for `compilerStats()`. */
-  stats(withBytes: boolean): Record<string, number> {
-    let stale = 0
-    let pending = 0
-    let empty = 0
-    let markerless = 0
-    let opaque = 0
-    let bytes = 0
-    for (const e of this.entries.values()) {
-      // (an entry without facts holds no stale answer: its scan is current)
-      stale += e.stale && e.facts ? 1 : 0
-      pending += e.pending ? 1 : 0
-      empty += e.facts ? 0 : 1
-      markerless += !e.facts && e.markerless ? 1 : 0
-      opaque += e.facts?.opaque ? 1 : 0
-      if (withBytes && e.facts) {
-        bytes += approxBytes(e.facts)
-      }
-    }
-    return {
-      rawFacts: this.entries.size,
-      rawFactPaths: this.byPath.size,
-      rawFactsStale: stale,
-      rawFactsPending: pending,
-      rawFactsEmpty: empty,
-      rawFactsMarkerless: markerless,
-      rawFactsOpaque: opaque,
-      seenPaths: this.seen.size,
-      emptyReadPaths: this.emptyAt.size,
-      ...this.counters,
-      ...(withBytes && { rawFactsBytes: bytes }),
-    }
-  }
-
   /** The synthetic facts of a known package specifier: its factory exports, side-effect free. */
   private knownFacts(specifier: string): RawFacts {
     const table = this.opts.recognizer ?? EMPTY_RECOGNIZER
@@ -811,7 +777,7 @@ export class RawFactsCache {
    */
   private async read(canonicalId: string, env: string): Promise<Text> {
     if (isVirtualId(canonicalId)) {
-      this.counters.factsReads++
+      count('factsReads')
       try {
         return await this.opts.loadVirtual(canonicalId, env)
       } catch {
@@ -822,7 +788,7 @@ export class RawFactsCache {
     if (id.lang === null) {
       return ''
     }
-    this.counters.factsReads++
+    count('factsReads')
     const path = id.path
     this.reads.set(path, (this.reads.get(path) ?? 0) + 1)
     let text: string | null
@@ -939,6 +905,9 @@ export class RawFactsCache {
     // the value analysis' recursion, is read as one that does not parse:
     // its importer's compile is not its to fail)
     try {
+      if (parse !== null) {
+        count('factsParses')
+      }
       const parsed = parse === null ? null : parseModule(text, parse)
       if (parsed?.ok) {
         const analysis = new ModuleAnalysis(parsed.file, parsed.source, {

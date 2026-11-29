@@ -22,7 +22,7 @@ import type { RsbuildPlugin, Rspack } from '@rsbuild/core'
 import type { Plugin } from 'vite'
 
 interface Counts {
-  /** Plans of the client build. */
+  /** Plans published during the client build. */
   plans: number
   /** Files the compiler read. */
   reads: number
@@ -35,9 +35,9 @@ interface Probe {
   modules: ParsedModules
 }
 
-function counts(bundler: StartBundler): Counts {
-  const stats = compilerStats()[`start:${bundler}`]
-  return { plans: stats?.plans ?? 0, reads: stats?.factsReads ?? 0 }
+function counts(): Counts {
+  const stats = compilerStats()
+  return { plans: stats.plans, reads: stats.factsReads }
 }
 
 function viteProbe(probe: Probe): Array<Plugin> {
@@ -47,12 +47,12 @@ function viteProbe(probe: Probe): Array<Plugin> {
       apply: 'build',
       buildStart() {
         if (this.environment.name === 'client') {
-          probe.start = counts('vite')
+          probe.start = counts()
         }
       },
       generateBundle() {
         if (this.environment.name === 'client') {
-          probe.end = counts('vite')
+          probe.end = counts()
         }
       },
     },
@@ -73,11 +73,11 @@ function rsbuildProbe(probe: Probe): RsbuildPlugin {
             compiler.hooks.make.tap(
               { name: 'test-probe-compiler-state', stage: -100 },
               () => {
-                probe.start = counts('rsbuild')
+                probe.start = counts()
               },
             )
             compiler.hooks.afterEmit.tap('test-probe-compiler-state', () => {
-              probe.end = counts('rsbuild')
+              probe.end = counts()
             })
           },
         })
@@ -141,7 +141,7 @@ async function build(bundler: StartBundler, dep: string) {
   const { start, end } = probe as Required<Probe>
   return {
     ...result,
-    counts: { plans: end.plans, reads: end.reads - start.reads },
+    counts: { plans: end.plans - start.plans, reads: end.reads - start.reads },
     modules: probe.modules,
   }
 }

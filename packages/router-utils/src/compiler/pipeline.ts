@@ -33,7 +33,7 @@ import {
   resolveForAnalysis,
 } from './host'
 import { isVirtualId, namesKey, shapeKey } from './facts'
-import { registerCompilerStats } from './stats'
+import { count, countFromEnv, countLive } from './stats'
 import { exportKeyOf } from './summary'
 import { ownEntry } from './strings'
 import {
@@ -75,12 +75,12 @@ import type {
 
 const MAX_ATTEMPTS = 3
 
-/** The caches of one compiler session; `label` names them in `compilerStats()`. */
+/** The caches of one compiler session. */
 export function createCompilerCaches(
   rawFacts: HostServices['rawFacts'],
-  label = 'compiler',
   opts: { removed?: (path: string) => void } = {},
 ): CompilerCaches {
+  countFromEnv()
   const invalidations = new Map<string, Promise<unknown>>()
   const caches: CompilerCaches = {
     plans: new Map(),
@@ -95,23 +95,8 @@ export function createCompilerCaches(
       }
     },
   }
-  registerCompilerStats(label, caches, readCacheStats)
+  countLive(caches)
   return caches
-}
-
-function readCacheStats(c: CompilerCaches) {
-  const withBytes = process.env.TSR_COMPILER_STATS_BYTES !== '0'
-  const out: Record<string, number> = {
-    ...c.rawFacts.stats(withBytes),
-    ...c.stale.stats(),
-    invalidationsRunning: c.invalidations.size,
-  }
-  for (const plans of c.plans.values()) {
-    for (const [k, v] of Object.entries(plans.stats(withBytes))) {
-      out[k] = (out[k] ?? 0) + v
-    }
-  }
-  return out
 }
 
 type AttemptResult =
@@ -331,7 +316,7 @@ async function answer(
           accept: (at) => {
             hit.resolvedAt = at.resolvedAt
             hit.factsAt = at.factsAt
-            cache.counters.planHits++
+            count('planHits')
             return {
               out: noted(emitFrom(hit, requested, input, caches)),
               generation: cache.generation(key),
@@ -345,7 +330,7 @@ async function answer(
             if (caches.invalidations.size === 0) {
               // `invalidate()` checks every fact again, and leaves
               // resolutions and route-registry digests to the next request
-              cache.counters[fact ? 'staleHits' : 'lazyHits']++
+              count(fact ? 'staleHits' : 'lazyHits')
             }
           },
         },
@@ -607,6 +592,7 @@ async function runAttempt(
   rev: string,
 ): Promise<AttemptResult> {
   const env = input.env
+  count('parses')
   const parsed = parseModule(input.code, {
     lang: identity.lang!,
     path: identity.path,
