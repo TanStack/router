@@ -31,6 +31,7 @@ import {
   reassignedServerCode,
   revision,
   sameFileSpecifier,
+  staticMemberName,
   stringLiteral,
   unwrapExpression,
   walk,
@@ -361,15 +362,10 @@ function describeServerFn(
         base = 'default'
         break
       case 'AssignmentExpression':
-        if (p.left.type === 'Identifier') {
-          base = p.left.name
-        } else if (
-          p.left.type === 'MemberExpression' &&
-          !p.left.computed &&
-          p.left.property.type === 'Identifier'
-        ) {
-          base = p.left.property.name
-        }
+        base =
+          p.left.type === 'Identifier'
+            ? p.left.name
+            : (staticMemberName(p.left) ?? '')
         break
       default:
         break
@@ -1540,10 +1536,7 @@ function isOptionsMember(
   node: Node,
 ): node is Extract<Node, { type: 'MemberExpression' }> {
   return (
-    node.type === 'MemberExpression' &&
-    !node.computed &&
-    node.property.type === 'Identifier' &&
-    node.property.name === 'options'
+    node.type === 'MemberExpression' && staticMemberName(node) === 'options'
   )
 }
 
@@ -1701,9 +1694,7 @@ function flowMessage(e: Escape): string {
 function inputValidatorRead({ reason, node, value }: Escape): Node | null {
   return reason === 'member' &&
     node.type === 'MemberExpression' &&
-    !node.computed &&
-    node.property.type === 'Identifier' &&
-    node.property.name === 'inputValidator' &&
+    staticMemberName(node) === 'inputValidator' &&
     value.t === 'builder' &&
     (value.kind === START_KINDS.serverFn ||
       value.kind === START_KINDS.middleware)

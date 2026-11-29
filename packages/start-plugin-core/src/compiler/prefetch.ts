@@ -22,6 +22,7 @@ import {
   propertyKeyName,
   recognizeImport,
   stampSites,
+  staticMemberName,
   unwrapExpression,
 } from '@tanstack/router-utils/compiler'
 import { HYDRATE_KINDS } from './recognizer'
@@ -484,18 +485,14 @@ export async function prefetchStartValues(
       if (!parent) {
         continue
       }
-      if (
-        parent.type === 'MemberExpression' &&
-        parent.object === outer &&
-        !parent.computed &&
-        parent.property.type === 'Identifier'
-      ) {
-        reads.push(member(parent.property.name, parent))
-      } else if (
-        parent.type === 'JSXMemberExpression' &&
+      const name =
+        (parent.type === 'MemberExpression' ||
+          parent.type === 'JSXMemberExpression') &&
         parent.object === outer
-      ) {
-        reads.push(member(parent.property.name, parent))
+          ? staticMemberName(parent)
+          : null
+      if (name !== null) {
+        reads.push(member(name, parent))
       } else if (
         parent.type === 'VariableDeclarator' &&
         parent.init === outer &&

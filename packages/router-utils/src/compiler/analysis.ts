@@ -8,7 +8,7 @@
  * for the compile attempt only (nothing cached may reach a Yuku object).
  */
 import { BindingFlags, walk } from 'yuku'
-import { propertyKeyName } from '../syntax'
+import { propertyKeyName, staticMemberName } from '../syntax'
 import { analyzeHeader } from './header'
 import { declaredNames, isExpressionWrapper, unwrapExpression } from './source'
 import { SymbolTable, hasRuntimeValue, valueBinding } from './symbols'
@@ -631,7 +631,7 @@ export class ModuleAnalysis {
       parent.type === 'MemberExpression' &&
       parent.object === call
     ) {
-      add(staticMemberName(parent))
+      add(staticMemberName(parent, true))
       return { names, opaque }
     }
     if (
@@ -659,7 +659,7 @@ export class ModuleAnalysis {
               parent &&
                 parent.type === 'MemberExpression' &&
                 parent.object === node
-                ? staticMemberName(parent)
+                ? staticMemberName(parent, true)
                 : null,
             )
           }
@@ -708,7 +708,7 @@ export class ModuleAnalysis {
         (parent.type === 'MemberExpression' ||
           parent.type === 'JSXMemberExpression') &&
         parent.object === node
-          ? staticMemberName(parent)
+          ? staticMemberName(parent, true)
           : null
       if (member === null) {
         uses.opaque = true
@@ -1025,20 +1025,6 @@ interface ImportUses {
   members: Array<string>
   /** Used other than through a static member read. */
   opaque: boolean
-}
-
-function staticMemberName(member: Node): string | null {
-  if (member.type === 'JSXMemberExpression') {
-    return member.property.name
-  }
-  if (member.type !== 'MemberExpression') {
-    return null
-  }
-  const p = member.property
-  if (!member.computed) {
-    return p.type === 'Identifier' ? p.name : null
-  }
-  return p.type === 'Literal' && typeof p.value === 'string' ? p.value : null
 }
 
 function moduleExportNameOf(n: Node): string {

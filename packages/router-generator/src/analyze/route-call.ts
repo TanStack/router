@@ -4,6 +4,7 @@
  * constructor from it (`routerConstructor`), and the router plugin's planner
  * splits a listed file only when it is `ours` with nothing to repair.
  */
+import { staticMemberName } from '@tanstack/router-utils/syntax'
 import { unwrap } from 'yuku/utils'
 import type {
   CallExpression,
@@ -282,10 +283,8 @@ function constructorUses(file: SourceFile, routerPackage: string): Array<Node> {
       }
       if (
         parent?.type === 'MemberExpression' &&
-        !parent.computed &&
         parent.object.start === node.start &&
-        parent.property.type === 'Identifier' &&
-        routeConstructors.has(parent.property.name)
+        routeConstructors.has(staticMemberName(parent) ?? '')
       ) {
         uses.push(reference.node)
       }

@@ -39,3 +39,23 @@ export function propertyKeyName(prop: Node): string | null {
   }
   return null
 }
+
+/**
+ * The property a member expression reads by name (`a.b`, `<A.b>`), or null;
+ * with `quoted`, also a computed string (`a['b']`).
+ */
+export function staticMemberName(member: Node, quoted = false): string | null {
+  if (member.type === 'JSXMemberExpression') {
+    return member.property.name
+  }
+  if (member.type !== 'MemberExpression') {
+    return null
+  }
+  const p = member.property
+  if (!member.computed) {
+    return p.type === 'Identifier' ? p.name : null
+  }
+  return quoted && p.type === 'Literal' && typeof p.value === 'string'
+    ? p.value
+    : null
+}

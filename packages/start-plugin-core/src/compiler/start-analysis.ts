@@ -19,6 +19,7 @@ import {
   ownEntry,
   propertyKeyName,
   recognizeImport,
+  staticMemberName,
 } from '@tanstack/router-utils/compiler'
 import { START_KINDS } from './recognizer'
 import {
@@ -253,9 +254,6 @@ export function startAnalysisOf(
     queue.push(bindingId)
   }
 
-  const memberName = (m: MemberNode): string | null =>
-    !m.computed && m.property.type === 'Identifier' ? m.property.name : null
-
   /** Values a segment hands on to a new segment (a join, a function expression returning it). */
   const handoffs: Array<[Node, AbstractValue]> = []
   const handedOff = new Set<Node>()
@@ -357,7 +355,7 @@ export function startAnalysisOf(
     }
     const [outer, p] = unwrapUp(member)
     if (p?.type === 'MemberExpression' && p.object === outer) {
-      const name = memberName(p)
+      const name = staticMemberName(p)
       const [read, q] = unwrapUp(p)
       return name !== null && name !== 'middleware' && !isWritten(q, read)
     }
@@ -746,7 +744,7 @@ export function startAnalysisOf(
           escape(member, value, 'computed')
           break
         }
-        const name = memberName(member)
+        const name = staticMemberName(member)
         if (name === null) {
           escape(member, value, 'member')
           return

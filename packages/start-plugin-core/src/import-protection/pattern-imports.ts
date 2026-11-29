@@ -14,6 +14,7 @@ import {
   langFromId,
   parseModule,
   propertyKeyName,
+  staticMemberName,
   unwrapExpression,
 } from '@tanstack/router-utils/compiler'
 import type { YukuNode as Node } from '@tanstack/router-utils/compiler'
@@ -181,13 +182,12 @@ function scanOf(text: string, importer: string): Scan | null {
           found.pattern ||= isVariablePath(arg)
         } else if (
           callee.type === 'MemberExpression' &&
-          !callee.computed &&
-          callee.property.type === 'Identifier'
+          staticMemberName(callee) !== null
         ) {
           const object = unwrapExpression(callee.object)
           const meta =
             object.type === 'MetaProperty' && object.meta.name === 'import'
-          const name = callee.property.name
+          const name = staticMemberName(callee)
           const offset = at + object.start
           if (meta && name === 'glob') {
             found.calls.push({

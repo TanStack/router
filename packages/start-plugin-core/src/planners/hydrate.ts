@@ -43,6 +43,7 @@ import {
   recognizeImport,
   removeListItems,
   sameFileSpecifier,
+  staticMemberName,
   unwrapExpression,
   walkMoved,
 } from '@tanstack/router-utils/compiler'
@@ -797,10 +798,7 @@ function validate(
   const reactUseName = (callee: Node): string | null => {
     const c = unwrapExpression(callee)
     const member =
-      c.type === 'MemberExpression' &&
-      !c.computed &&
-      c.property.type === 'Identifier' &&
-      c.property.name === 'use'
+      c.type === 'MemberExpression' && staticMemberName(c) === 'use'
     const root = member ? c.object : c
     if (root.type !== 'Identifier') {
       return null
@@ -967,13 +965,9 @@ function hookName(callee: Node): string | null {
   if (c.type === 'Identifier') {
     return HOOK_RE.test(c.name) ? c.name : null
   }
-  if (
-    c.type === 'MemberExpression' &&
-    !c.computed &&
-    c.property.type === 'Identifier' &&
-    HOOK_RE.test(c.property.name)
-  ) {
-    return c.property.name
+  const name = staticMemberName(c)
+  if (name !== null && c.type === 'MemberExpression' && HOOK_RE.test(name)) {
+    return name
   }
   return null
 }

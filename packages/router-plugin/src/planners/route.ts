@@ -8,6 +8,7 @@
  */
 import {
   propertyKeyName,
+  staticMemberName,
   unwrapExpression,
 } from '@tanstack/router-utils/compiler'
 import { routeCallOf } from '@tanstack/router-generator'
@@ -330,10 +331,8 @@ export function recognizeRoute(
     const parent = access ? file.parentOf(access) : null
     if (
       access?.type === 'MemberExpression' &&
-      !access.computed &&
       access.object.start === r.range.start &&
-      access.property.type === 'Identifier' &&
-      access.property.name === member.name &&
+      staticMemberName(access) === member.name &&
       parent?.type === 'CallExpression' &&
       parent.callee.start === access.start &&
       parent.callee.end === access.end

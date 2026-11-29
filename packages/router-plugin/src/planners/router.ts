@@ -10,6 +10,7 @@
 import {
   propertyKeyName,
   reassignedServerCode,
+  staticMemberName,
   unwrapExpression,
   writePosition,
 } from '@tanstack/router-utils/compiler'
@@ -259,13 +260,7 @@ function createHandlersArgument(node: Node): Node | null {
   }
   const callee = unwrapExpression(call.callee)
   const name =
-    callee.type === 'Identifier'
-      ? callee.name
-      : callee.type === 'MemberExpression' &&
-          !callee.computed &&
-          callee.property.type === 'Identifier'
-        ? callee.property.name
-        : null
+    callee.type === 'Identifier' ? callee.name : staticMemberName(callee)
   const first = call.arguments[0]
   return name === 'createHandlers' && first && first.type !== 'SpreadElement'
     ? first

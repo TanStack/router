@@ -12,6 +12,7 @@
  * definitions below the units and the closure read it.
  */
 import { BindingFlags } from 'yuku'
+import { staticMemberName } from '../syntax'
 import { rangeCover } from './header'
 import { declaredNames, namespaceName } from './source'
 import type { Binding, Node, Reference, Scope, SourceFile } from 'yuku'
@@ -635,15 +636,14 @@ export class Declarations {
       q !== null;
       n = q, q = this.file.parentOf(q)
     ) {
+      const name =
+        q.type === 'MemberExpression' && q.object === n
+          ? staticMemberName(q)
+          : null
       if (q.type === 'TSQualifiedName' && q.left === n) {
         path.push(q.right.name)
-      } else if (
-        q.type === 'MemberExpression' &&
-        !q.computed &&
-        q.object === n &&
-        q.property.type === 'Identifier'
-      ) {
-        path.push(q.property.name)
+      } else if (name !== null) {
+        path.push(name)
       } else {
         break
       }
