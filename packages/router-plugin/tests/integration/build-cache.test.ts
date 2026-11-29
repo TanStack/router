@@ -205,3 +205,59 @@ test('with Rsbuild build cache on, a cached rebuild and a rebuild after an unrel
   )
   await expectOneSharedInstance(await bundle('dist-edited'))
 })
+
+// A file the cache holds as no route, listed as a route in a later build
+describe.each(['rspack', 'webpack'] as const)('%s', (bundler) => {
+  test('with a persistent filesystem cache, a module that became a route is split', async () => {
+    const app = await closeAtEnd(
+      () =>
+        createApp({
+          dir: appsDir,
+          prefix: `.build-cache-new-route-${bundler}-`,
+          files: {
+            'routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
+import '../pages/about'
+export const Route = createRootRoute()
+`,
+            'pages/about.tsx': `${routeHead()}export const Route = createFileRoute('/about')({
+  component: () => <p>MARK_ABOUT</p>,
+})
+`,
+            'entry.ts': `export { routeTree } from './routeTree.gen'\n`,
+          },
+        }),
+      (opened) => opened.dispose(),
+    )
+    const cacheDirectory = path.join(app.root, '.bundler-cache')
+    const { tanstackRouter } = await import(`../../src/${bundler}`)
+    const bundle = (outDir: string, children: Array<unknown>) =>
+      app.bundle({
+        bundler,
+        env: 'client',
+        outDir,
+        plugin: ({ root }) =>
+          tanstackRouter({
+            target: 'react',
+            autoCodeSplitting: true,
+            routesDirectory: path.join(root, 'routes'),
+            generatedRouteTree: path.join(root, 'routeTree.gen.ts'),
+            virtualRouteConfig: { type: 'root', file: '__root.tsx', children },
+            codeSplittingOptions: { addHmr: false },
+          }),
+        configure: (options) => {
+          options.cache =
+            bundler === 'webpack'
+              ? { type: 'filesystem', cacheDirectory }
+              : {
+                  type: 'persistent',
+                  storage: { type: 'filesystem', directory: cacheDirectory },
+                }
+        },
+      })
+    expect((await bundle('dist-cold', [])).where('MARK_ABOUT')).toBe('eager')
+    const listed = [
+      { type: 'route', path: '/about', file: '../pages/about.tsx' },
+    ]
+    expect((await bundle('dist-warm', listed)).where('MARK_ABOUT')).toBe('lazy')
+  })
+})

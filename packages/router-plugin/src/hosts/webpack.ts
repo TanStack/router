@@ -414,18 +414,22 @@ export function createRouterCompilerWebpackPlugin(
       // a plan compiled under another configuration (an edit the bundler's
       // cache does not see: `tsr.config.json`, options computed from the
       // environment, a bundler config outside its `buildDependencies`) is
-      // stale: its module is built again
+      // stale: its module is built again, as is a module restored without a
+      // plan whose file is a route now
       const restoreRoutePlans = async (modules: Iterable<ModuleLike>) => {
         // (each persisted string parsed once: modules of one file share it)
         const plans = new Map<string, PersistedPlan>()
         for (const m of modules) {
+          if (!m.resource || persisted!.compiled.has(m.resource)) {
+            continue
+          }
           const text = m.buildInfo?.[PLAN_BUILD_INFO_FIELD]
-          if (
-            typeof text === 'string' &&
-            m.resource &&
-            !persisted!.compiled.has(m.resource) &&
-            !plans.has(text)
-          ) {
+          if (typeof text !== 'string') {
+            const file = resourcePath(m.resource)
+            if (isRouteFile(file)) {
+              session.caches.stale.add(envName, file)
+            }
+          } else if (!plans.has(text)) {
             plans.set(text, JSON.parse(text) as PersistedPlan)
           }
         }
