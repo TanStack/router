@@ -40,6 +40,7 @@ import { COMPONENT_KEYS, methodPrefixOf, ownThisOf } from './decisions'
 import { ROUTER_PLANNER } from './config'
 import type { HmrStyle } from './config'
 import type { RouterRound } from './router'
+import type { SplitGroups } from './split'
 import type {
   GenFrag,
   PlanContext,
@@ -217,6 +218,7 @@ export function planHmrBlock(
   ctx: PlanContext,
   round: RouterRound,
   style: HmrStyle,
+  groups: SplitGroups,
 ): void {
   const { cfg, route } = round
   // options the compiler can't read may be one object shared across
@@ -342,32 +344,11 @@ export function planHmrBlock(
       },
     ],
   })
-  const groups = splitGroups(round)
   refreshStatements(ctx, groups)
   if (!vite) {
     chunkHmr(ctx, round, groups)
     keptReaderHmr(ctx, round)
   }
-}
-
-/** Per split group (its key): whether it holds a component option, and a non-component one. */
-type SplitGroups = Map<string, { component: boolean; nonComponent: boolean }>
-
-function splitGroups(round: RouterRound): SplitGroups {
-  const groups: SplitGroups = new Map()
-  for (const d of round.plan.decisions) {
-    let g = groups.get(d.groupKey)
-    if (!g) {
-      g = { component: false, nonComponent: false }
-      groups.set(d.groupKey, g)
-    }
-    if (HMR_COMPONENT_KEYS.includes(d.key)) {
-      g.component = true
-    } else {
-      g.nonComponent = true
-    }
-  }
-  return groups
 }
 
 /**
@@ -443,15 +424,10 @@ function refreshStatements(ctx: PlanContext, groups: SplitGroups): void {
       leadsItsLine(file.source, comment, bounds) ? `${text}\n` : `;${text}\n`,
     )
   }
-  for (const [groupKey, g] of groups) {
-    if (!g.component) {
+  for (const { component, output } of groups.values()) {
+    if (!component) {
       continue
     }
-    const output = ctx.declareOutput({
-      kind: 'split',
-      key: groupKey,
-      derived: { kind: 'split', value: groupKey },
-    })
     for (const unit of erased) {
       ctx.addRoot(output, { t: 'unit', id: unit })
     }
@@ -536,15 +512,10 @@ function chunkHmr(
   groups: SplitGroups,
 ): void {
   const solid = round.cfg.framework === 'solid'
-  for (const [groupKey, { nonComponent }] of groups) {
-    if (!nonComponent && !solid) {
+  for (const [groupKey, { loader, output }] of groups) {
+    if (!loader && !solid) {
       continue
     }
-    const output = ctx.declareOutput({
-      kind: 'split',
-      key: groupKey,
-      derived: { kind: 'split', value: groupKey },
-    })
     const helper = ctx.names.alloc('tsrChunkHmr')
     const hmrSpecifier = `${round.route.routerPackage}/hmr`
     ctx.rewrites.addGenerated({
@@ -554,7 +525,7 @@ function chunkHmr(
           parts: [
             'if (import.meta.webpackHot) {\n  ',
             { sym: helper.sym, ctx: 'callee' },
-            `(${stringLiteral(ctx.identity.canonicalId, '"')}, ${stringLiteral(groupKey, '"')}${solid ? `, __webpack_module__.exports, ${nonComponent}` : ''})\n}\n`,
+            `(${stringLiteral(ctx.identity.canonicalId, '"')}, ${stringLiteral(groupKey, '"')}${solid ? `, __webpack_module__.exports, ${loader}` : ''})\n}\n`,
           ],
         },
       ],

@@ -36,8 +36,14 @@ import type {
 } from '@tanstack/router-utils/compiler'
 import type { Node } from 'yuku'
 
-/** Applies the round's split plan: `deleteNodes`, split options. */
-export function planSplit(ctx: PlanContext, round: RouterRound): void {
+/** Per split group (its key): its output, and whether it holds a component option and the loader. */
+export type SplitGroups = ReadonlyMap<
+  string,
+  { output: OutputId; component: boolean; loader: boolean }
+>
+
+/** Applies the round's split plan: `deleteNodes`, split options. Returns the split groups. */
+export function planSplit(ctx: PlanContext, round: RouterRound): SplitGroups {
   const { plan } = round
   const { route } = plan
   ctx.setRouteModule({
@@ -82,8 +88,18 @@ export function planSplit(ctx: PlanContext, round: RouterRound): void {
     )
   }
 
+  // one importer and one output per group
+  const groups = new Map<
+    string,
+    {
+      output: OutputId
+      importer: Array<PlaceFrag>
+      component: boolean
+      loader: boolean
+    }
+  >()
   if (plan.decisions.length === 0) {
-    return
+    return groups
   }
 
   const { names, symbols } = ctx
@@ -130,11 +146,6 @@ export function planSplit(ctx: PlanContext, round: RouterRound): void {
     readers.set(d.groupKey, (readers.get(d.groupKey) ?? 0) + 1)
   }
 
-  // one importer and one output per group
-  const groups = new Map<
-    string,
-    { output: OutputId; importer: Array<PlaceFrag> }
-  >()
   const groupOf = (d: SplitDecision) => {
     let g = groups.get(d.groupKey)
     if (g) {
@@ -177,7 +188,7 @@ export function planSplit(ctx: PlanContext, round: RouterRound): void {
       })
       importer = [{ k: 'text', parts: [{ sym: named.sym }] }]
     }
-    g = { output, importer }
+    g = { output, importer, component: false, loader: false }
     groups.set(d.groupKey, g)
     return g
   }
@@ -185,6 +196,11 @@ export function planSplit(ctx: PlanContext, round: RouterRound): void {
   for (const d of plan.decisions) {
     const g = groupOf(d)
     const isComponent = d.key !== 'loader'
+    if (isComponent) {
+      g.component = true
+    } else {
+      g.loader = true
+    }
     const helperSym = helper(isComponent ? 'lazyRouteComponent' : 'lazyFn')
     // a component's binding is capitalised for the refresh runtimes; a
     // non-component option's is not, so a chunk holding only such options
@@ -314,6 +330,7 @@ export function planSplit(ctx: PlanContext, round: RouterRound): void {
       imports: helperImports,
     })
   }
+  return groups
 }
 
 /**

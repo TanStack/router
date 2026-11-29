@@ -108,11 +108,12 @@ export function routerPlanner(): Planner<typeof ROUTER_PLANNER> {
       if (cfg.hmr) {
         planHmrHoists(ctx, round)
       }
-      if (cfg.split || cfg.deleteNodes.length > 0) {
-        planSplit(ctx, round)
-      }
+      const groups =
+        cfg.split || cfg.deleteNodes.length > 0
+          ? planSplit(ctx, round)
+          : new Map()
       if (cfg.hmr) {
-        planHmrBlock(ctx, round, cfg.hmr.style)
+        planHmrBlock(ctx, round, cfg.hmr.style, groups)
       }
     },
     serverCode: routeServerCode,
