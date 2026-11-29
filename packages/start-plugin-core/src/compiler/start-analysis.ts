@@ -113,6 +113,12 @@ export interface StartAnalysis {
 
 const cache = new WeakMap<ModuleAnalysis, StartAnalysis>()
 
+/** The `<ClientOnly>` elements start-env erases the children of in the compile of `analysis` (none when it planned nothing). */
+export const clientOnlyElementsOf = (
+  analysis: ModuleAnalysis,
+): ReadonlyArray<JsxElementNode> =>
+  cache.get(analysis)?.clientOnlyElements ?? []
+
 function isRscKind(kind: string): kind is RscCall['kind'] {
   return (
     kind === START_KINDS.rscRender ||

@@ -50,6 +50,7 @@ import {
   ownEntry,
 } from '@tanstack/router-utils/compiler'
 import { originalPositions } from '../compiler/reprinted'
+import { clientOnlyElementsOf } from '../compiler/start-analysis'
 import { NODE_MODULES_RE } from '../compiler/scope'
 import { edgeModuleKey } from '../import-protection/edge-modules'
 import {
@@ -168,7 +169,7 @@ type NodeLike = { type: string; start: number; end: number } & Record<
 /**
  * How the module renders a binding of the imports whose specifiers start at
  * `offsets` (one logical edge, possibly several statements), outside the
- * `<ClientOnly>` elements (the server erases their children) and in the
+ * `<ClientOnly>` elements start-env erases the children of, and in the
  * source the output keeps (`segments`: its recipe; the server output drops
  * the body of `createClientOnlyFn`, a `.client()` branch, …): its first use
  * as a JSX element (`<Widget />`, `<UI.Chart />`), else as a route's
@@ -190,25 +191,9 @@ function renderedUse(
   const { file } = analysis
   const parentOf = (n: NodeLike) =>
     file.parentOf(n as never) as unknown as NodeLike | null
-  // the names the module imports the router's <ClientOnly> under
-  const clientOnly = new Set(
-    analysis.imports.flatMap((i) =>
-      i.specifiers
-        .filter((spec) => spec.imported === 'ClientOnly')
-        .map((spec) => spec.localName),
-    ),
-  )
-  const insideClientOnly = (n: NodeLike) => {
-    for (let p = parentOf(n); clientOnly.size > 0 && p; p = parentOf(p)) {
-      const opening =
-        p.type === 'JSXElement' ? (p.openingElement as NodeLike) : null
-      const name = opening?.name as NodeLike | undefined
-      if (name && clientOnly.has(code.slice(name.start, name.end))) {
-        return true
-      }
-    }
-    return false
-  }
+  const clientOnly = clientOnlyElementsOf(analysis)
+  const insideClientOnly = (n: NodeLike) =>
+    clientOnly.some((el) => el.start <= n.start && n.end <= el.end)
   const kept = (n: NodeLike) =>
     !segments ||
     segments.some(

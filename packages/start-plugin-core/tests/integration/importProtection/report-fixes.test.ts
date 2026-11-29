@@ -439,6 +439,37 @@ ${page}
   })
 
   // React only below: the analysis choosing the suggestion is the same for every framework.
+  test("rendered inside the app's own ClientOnly component, the report suggests the router's <ClientOnly>", async () => {
+    const entry = `import { ClientOnly } from './ClientOnly'
+import { Widget } from './widget.client'
+export const Page = () => <div><ClientOnly><Widget /></ClientOnly></div>
+`
+    const error = await rejection(
+      buildStart({
+        bundler,
+        files: {
+          'src/widget.client.tsx': widget,
+          'src/ClientOnly.tsx': `import { useEffect, useState } from 'react'
+export function ClientOnly(props: { children: React.ReactNode }) {
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => setMounted(true), [])
+  return mounted ? props.children : null
+}
+`,
+          'src/entry.tsx': entry,
+        },
+        entry: 'src/entry.tsx',
+      }),
+    )
+    const { line, column } = diagnosticPosition(
+      entry,
+      entry.indexOf('Widget />'),
+    )
+    expect(error.diagnostics.map((d) => d.text).join('\n')).toContain(
+      `<Widget> renders it on the server (src/entry.tsx:${line}:${column}): render it inside <ClientOnly fallback={...}><Widget /></ClientOnly> (ClientOnly from @tanstack/react-router)`,
+    )
+  })
+
   test.each([
     {
       value: 'an instantiation expression',
