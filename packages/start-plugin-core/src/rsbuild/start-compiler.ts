@@ -236,9 +236,10 @@ export function registerStartCompiler(
       ]
       rules.push(
         { resourceQuery: ASSET_QUERY_RE, resource, enforce: 'pre', use },
-        // `new URL('./x.txt', import.meta.url)`
+        // a file of no compile, whatever reaches it (`new URL('./x.txt',
+        // import.meta.url)`, a pattern import), as Vite's `load` sees it
         {
-          dependency: 'url',
+          resourceQuery: { not: ASSET_QUERY_RE },
           exclude: JS_FILE_RE,
           resource,
           enforce: 'pre',

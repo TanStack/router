@@ -1,4 +1,5 @@
-// Main bug: these forms emit a denied file's text in a mock-mode client build, unreported (KNOWN-BUGS.md).
+// Main bug: these forms emit a denied file's text in a mock-mode client build, unreported (KNOWN-BUGS.md); the Rsbuild
+// row is fixed (KNOWN-BUGS J6).
 import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { expect, test } from 'vitest'
@@ -27,6 +28,22 @@ async function emitsCanary(dir: string): Promise<boolean> {
 const router = `import './entry'
 export const getRouter = () => undefined
 `
+
+async function mockedAndReported(
+  bundler: 'vite' | 'rsbuild',
+  _name: string,
+  entry: string,
+  files: Record<string, string>,
+) {
+  const result = await buildStart({
+    bundler,
+    files: { ...files, 'src/entry.ts': entry, 'src/router.ts': router },
+    entry: 'src/entry.ts',
+    start: { importProtection: { behavior: 'mock', mockAccess: 'off' } },
+  })
+  expect(await emitsCanary(result.client.outDir)).toBe(false)
+  expect(importersIn(result, 'client')).toEqual(['src/entry.ts'])
+}
 
 test.fails.each<['vite' | 'rsbuild', string, string, Record<string, string>]>([
   [
@@ -60,6 +77,9 @@ test.fails.each<['vite' | 'rsbuild', string, string, Record<string, string>]>([
       'src/bad.ts': `import '@tanstack/react-start/server-only'\nconst = {{ ${CANARY}\n`,
     },
   ],
+])('%s build: %s is mocked and reported', mockedAndReported)
+
+test.each<['vite' | 'rsbuild', string, string, Record<string, string>]>([
   [
     'rsbuild',
     'a denied JSON file, plain webpackContext,',
@@ -68,16 +88,4 @@ test.fails.each<['vite' | 'rsbuild', string, string, Record<string, string>]>([
 `,
     { 'src/a.server.json': `{"a":"${CANARY}"}` },
   ],
-])(
-  '%s build: %s is mocked and reported',
-  async (bundler, _name, entry, files) => {
-    const result = await buildStart({
-      bundler,
-      files: { ...files, 'src/entry.ts': entry, 'src/router.ts': router },
-      entry: 'src/entry.ts',
-      start: { importProtection: { behavior: 'mock', mockAccess: 'off' } },
-    })
-    expect(await emitsCanary(result.client.outDir)).toBe(false)
-    expect(importersIn(result, 'client')).toEqual(['src/entry.ts'])
-  },
-)
+])('%s build: %s is mocked and reported', mockedAndReported)

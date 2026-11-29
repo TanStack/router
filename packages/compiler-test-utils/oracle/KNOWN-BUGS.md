@@ -146,8 +146,9 @@ function info not found` when one of them calls it, and the build says nothing, 
   (asset queries themselves are covered: `importProtection/asset-query.test.ts`). A worker's imports, `?worker` or
   `new Worker(new URL('./w.ts', import.meta.url))` (Vite's worker build has no Start plugin: a denied or marked file
   ships as it is; Rsbuild reports all four shapes); `new URL('./x.server.ts', import.meta.url)`; a marked `.mdx`/`.vue` with an asset
-  query (no language, no marker read); a marked file that does not parse with an asset query. Rsbuild, the same: a plain
-  `import.meta.webpackContext` of a non-code file (`*.server.json`). SPEC J6.1.
+  query (no language, no marker read); a marked file that does not parse with an asset query. Vite's
+  `vite:asset-import-meta-url` reads a `new URL` target from disk (no `resolveId` or `load`), so a fix needs the
+  reference as an edge of the compile. SPEC J6.1.
   `start-plugin-core/tests/integration/importProtection/known-bugs-asset-forms.test.ts`.
 - **A top-level `using` that a split chunk or a `<Hydrate>` chunk reads is acquired twice** (`using v = acquire()`):
   the declaration table calls it a statement (it disposes what it declares), but its unit is a declaration, so the
@@ -2139,6 +2140,12 @@ Paths under `start-plugin-core/tests/integration/`; `ip/` means `integration/imp
   shows both real labels once the generator rebuilt the tree", "then removing the server component's use keeps the
   route's real label", "then restoring the server component's use shows both real labels", "after the fresh start,
   removing …", "after the fresh start, restoring …".
+- **Rsbuild: a denied non-code file a pattern reached shipped to the client** (`main` too; system review u6#1): Start's
+  loader met a denied `*.server.json` or `*.server.css` only through an asset query or `new URL`, so
+  `import.meta.webpackContext` or a template `import()` emitted its text. Its rule now takes such a file whatever
+  reaches it, as Vite's `load` does (a JSON module's mock is `{}`). SPEC J6.1.
+  `ip/known-bugs-asset-forms.test.ts`: "rsbuild build: a denied JSON file, plain webpackContext, is mocked and
+  reported".
 
 ### J7 RSC CSS injection
 

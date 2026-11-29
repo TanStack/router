@@ -1210,7 +1210,11 @@ export class StartRsbuildCompilerSession {
         () => this.hostFor(env),
         { sink: this.sinkOf(ctx, env, key, identity) },
       )
-      return this.served(ctx, outcome) ?? { code: '', map: null }
+      const mock = this.served(ctx, outcome)
+      // (Rspack parses what a `json` module loads as, as Vite's JSON plugin)
+      return mock && ctx._module?.type === 'json'
+        ? { code: '{}', map: null }
+        : (mock ?? { code: '', map: null })
     }
     const late = options.pass === 'late'
     if (
