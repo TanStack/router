@@ -13,8 +13,7 @@ export function normalizeViteClientChunk(
     imports: chunk.imports,
     dynamicImports: chunk.dynamicImports,
     css: Array.from(chunk.viteMetadata?.importedCss ?? []),
-    routeFilePaths: getRouteFilePathsFromModuleIds(chunk.moduleIds),
-    hydrationIds: getHydrationIdsFromModuleIds(chunk.moduleIds),
+    ...routeMetadataOfModuleIds(chunk.moduleIds),
   }
 }
 
@@ -94,70 +93,31 @@ export function normalizeViteClientBuild(
   }
 }
 
-export function getRouteFilePathsFromModuleIds(moduleIds: Array<string>) {
-  let routeFilePaths: Array<string> | undefined
-  let seenRouteFilePaths: Set<string> | undefined
-
+/**
+ * The route files of a chunk's modules of a route's split groups
+ * (`isRouteSplitQuery`) and the hydration ids of its modules, each once, in
+ * first-seen order.
+ */
+export function routeMetadataOfModuleIds(moduleIds: ReadonlyArray<string>) {
+  const routeFilePaths = new Set<string>()
+  const hydrationIds = new Set<string>()
   for (const moduleId of moduleIds) {
     const queryIndex = moduleId.indexOf('?')
-
     if (queryIndex < 0) {
       continue
     }
-
-    if (!isRouteSplitQuery(moduleId.slice(queryIndex + 1))) {
-      continue
-    }
-
-    const routeFilePath = moduleId.slice(0, queryIndex)
-
-    if (seenRouteFilePaths?.has(routeFilePath)) {
-      continue
-    }
-
-    if (routeFilePaths === undefined || seenRouteFilePaths === undefined) {
-      routeFilePaths = []
-      seenRouteFilePaths = new Set<string>()
-    }
-
-    routeFilePaths.push(routeFilePath)
-    seenRouteFilePaths.add(routeFilePath)
-  }
-
-  return routeFilePaths ?? []
-}
-
-export function getHydrationIdsFromModuleIds(moduleIds: Array<string>) {
-  let hydrationIds: Array<string> | undefined
-  let seen: Set<string> | undefined
-
-  for (const moduleId of moduleIds) {
-    const queryIndex = moduleId.indexOf('?')
-
-    if (queryIndex < 0) {
-      continue
-    }
-
     const query = moduleId.slice(queryIndex + 1)
-
-    if (!query.includes(tssHydrate)) {
-      continue
+    if (isRouteSplitQuery(query)) {
+      routeFilePaths.add(moduleId.slice(0, queryIndex))
     }
-
-    const hydrationId = new URLSearchParams(query).get(tssHydrate)
-
-    if (!hydrationId || seen?.has(hydrationId)) {
-      continue
+    const hydrationId =
+      query.includes(tssHydrate) && new URLSearchParams(query).get(tssHydrate)
+    if (hydrationId) {
+      hydrationIds.add(hydrationId)
     }
-
-    if (hydrationIds === undefined || seen === undefined) {
-      hydrationIds = []
-      seen = new Set<string>()
-    }
-
-    hydrationIds.push(hydrationId)
-    seen.add(hydrationId)
   }
-
-  return hydrationIds ?? []
+  return {
+    routeFilePaths: [...routeFilePaths],
+    hydrationIds: [...hydrationIds],
+  }
 }

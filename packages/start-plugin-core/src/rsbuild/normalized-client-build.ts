@@ -26,89 +26,40 @@ function toPosixPath(filePath: string): string {
 }
 
 /**
- * Extract route file paths from rspack module identifiers.
- *
- * In rspack, module identifiers contain query params similar to Vite's moduleIds.
- * A route's chunks hold one of its split groups (`isRouteSplitQuery`).
+ * The route files of a chunk's modules of a route's split groups
+ * (`isRouteSplitQuery`) and the hydration ids of its modules, each once, in
+ * first-seen order, from the modules' identifiers: their loader prefixes end
+ * at the last `!`, the resource with its query follows.
  */
-function getRouteFilePathsFromModules(
-  modules: Array<RspackModule>,
-): Array<string> {
-  let routeFilePaths: Array<string> | undefined
-  let seen: Set<string> | undefined
-
+function routeMetadataOfModules(modules: Array<RspackModule>) {
+  const routeFilePaths = new Set<string>()
+  const hydrationIds = new Set<string>()
   for (const mod of modules) {
     const identifier = mod.identifier()
-
-    // rspack module identifiers include loader prefixes separated by '!'.
-    // The actual file path (with query string) is after the last '!'.
-    // Example: "builtin:swc-loader??ruleSet[...]!.../transform.js??...!.../rsc-basic.tsx?tsr-split=component"
-    const lastBangIndex = identifier.lastIndexOf('!')
-    const resourcePart =
-      lastBangIndex >= 0 ? identifier.slice(lastBangIndex + 1) : identifier
-
-    const queryIndex = resourcePart.indexOf('?')
-    if (queryIndex < 0) continue
-
-    if (!isRouteSplitQuery(resourcePart.slice(queryIndex + 1))) {
+    const resource = identifier.slice(identifier.lastIndexOf('!') + 1)
+    const queryIndex = resource.indexOf('?')
+    if (queryIndex < 0) {
       continue
     }
-
-    const nameForCondition = mod.nameForCondition()
-
-    // rspack reports module paths using the OS separator, while the generated route
-    // tree records every route `filePath` with POSIX separators. Normalize before the
-    // path becomes a manifest key, otherwise no route matches its chunk on Windows and
-    // every route loses its stylesheets and preloads.
-    const routeFilePath = toPosixPath(
-      nameForCondition ?? resourcePart.slice(0, queryIndex),
-    )
-
-    if (seen?.has(routeFilePath)) continue
-
-    if (!routeFilePaths || !seen) {
-      routeFilePaths = []
-      seen = new Set()
+    const query = resource.slice(queryIndex + 1)
+    if (isRouteSplitQuery(query)) {
+      // rspack reports module paths using the OS separator, while the
+      // generated route tree records every route `filePath` with POSIX
+      // separators: else no route matches its chunk on Windows
+      routeFilePaths.add(
+        toPosixPath(mod.nameForCondition() ?? resource.slice(0, queryIndex)),
+      )
     }
-
-    routeFilePaths.push(routeFilePath)
-    seen.add(routeFilePath)
-  }
-
-  return routeFilePaths ?? []
-}
-
-function getHydrationIdsFromModules(
-  modules: Array<RspackModule>,
-): Array<string> {
-  let hydrationIds: Array<string> | undefined
-  let seen: Set<string> | undefined
-
-  for (const mod of modules) {
-    const identifier = mod.identifier()
-    const lastBangIndex = identifier.lastIndexOf('!')
-    const resourcePart =
-      lastBangIndex >= 0 ? identifier.slice(lastBangIndex + 1) : identifier
-
-    const queryIndex = resourcePart.indexOf('?')
-    if (queryIndex < 0) continue
-
-    const query = resourcePart.slice(queryIndex + 1)
-    if (!query.includes(tssHydrate)) continue
-
-    const hydrationId = new URLSearchParams(query).get(tssHydrate)
-    if (!hydrationId || seen?.has(hydrationId)) continue
-
-    if (!hydrationIds || !seen) {
-      hydrationIds = []
-      seen = new Set()
+    const hydrationId =
+      query.includes(tssHydrate) && new URLSearchParams(query).get(tssHydrate)
+    if (hydrationId) {
+      hydrationIds.add(hydrationId)
     }
-
-    hydrationIds.push(hydrationId)
-    seen.add(hydrationId)
   }
-
-  return hydrationIds ?? []
+  return {
+    routeFilePaths: [...routeFilePaths],
+    hydrationIds: [...hydrationIds],
+  }
 }
 
 /**
@@ -445,8 +396,7 @@ export function normalizeRspackClientBuild(
     const modules = getModulesIncludingConcatenated(
       compilation.chunkGraph.getChunkModules(chunk),
     )
-    const routeFilePaths = getRouteFilePathsFromModules(modules)
-    const hydrationIds = getHydrationIdsFromModules(modules)
+    const { routeFilePaths, hydrationIds } = routeMetadataOfModules(modules)
     const cssFiles = getChunkCssFiles(chunk)
 
     // The entry chunk is the one named 'index' in the 'index' entrypoint

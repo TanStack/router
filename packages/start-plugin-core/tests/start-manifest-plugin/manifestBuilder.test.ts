@@ -9,9 +9,9 @@ import {
   serializeStartManifest,
 } from '../../src/start-manifest-plugin/manifestBuilder'
 import {
-  getRouteFilePathsFromModuleIds,
   normalizeViteClientBuild,
   normalizeViteClientChunk,
+  routeMetadataOfModuleIds,
 } from '../../src/vite/start-manifest-plugin/normalized-client-build'
 import type { StartManifest } from '../../src/start-manifest-plugin/manifestBuilder'
 import type { ManifestCssLink } from '@tanstack/router-core'
@@ -85,37 +85,35 @@ function getManifestCssHref(link: ManifestCssLink) {
   return typeof link === 'string' ? link : link.href
 }
 
-describe('getRouteFilePathsFromModuleIds', () => {
+describe('routeMetadataOfModuleIds', () => {
   test('returns unique route file paths only for tsr split modules', () => {
     expect(
-      getRouteFilePathsFromModuleIds([
+      routeMetadataOfModuleIds([
         '/routes/posts.tsx?tsr-split=component',
         '/routes/posts.tsx?tsr-split=loader',
         '/routes/index.tsx?foo=bar',
         '/routes/users.tsx?foo=bar&tsr-split=component',
-      ]),
+      ]).routeFilePaths,
     ).toEqual(['/routes/posts.tsx', '/routes/users.tsx'])
   })
 
   test('returns empty array for empty input', () => {
-    expect(getRouteFilePathsFromModuleIds([])).toEqual([])
+    expect(routeMetadataOfModuleIds([]).routeFilePaths).toEqual([])
   })
 
   test('returns empty array when no module has query string', () => {
     expect(
-      getRouteFilePathsFromModuleIds([
-        '/routes/posts.tsx',
-        '/routes/index.tsx',
-      ]),
+      routeMetadataOfModuleIds(['/routes/posts.tsx', '/routes/index.tsx'])
+        .routeFilePaths,
     ).toEqual([])
   })
 
   test('returns empty array when no module has tsr-split param', () => {
     expect(
-      getRouteFilePathsFromModuleIds([
+      routeMetadataOfModuleIds([
         '/routes/posts.tsx?foo=bar',
         '/routes/index.tsx?baz=qux',
-      ]),
+      ]).routeFilePaths,
     ).toEqual([])
   })
 })
