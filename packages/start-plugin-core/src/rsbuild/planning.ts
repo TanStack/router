@@ -208,6 +208,8 @@ export function createRsbuildEnvironmentPlan(opts: {
   scriptFormat?: ScriptFormat
   rsc?: boolean | undefined
   dev?: boolean | undefined
+  /** `server.build.staticNodeEnv`: `false` leaves the server's `process.env.NODE_ENV` to runtime. */
+  staticNodeEnv?: boolean | undefined
 }): RsbuildEnvironmentPlanResult {
   const alias = {
     ...opts.entryAliases.alias,
@@ -294,6 +296,9 @@ export function createRsbuildEnvironmentPlan(opts: {
           splitChunks: opts.rsc
             ? { preset: 'single-vendor' }
             : serverSplitChunks(opts.root, opts.dev === true),
+          ...(opts.staticNodeEnv === false && {
+            tools: { rspack: { optimization: { nodeEnv: false } } },
+          }),
         },
         environmentOverrides.all,
         environmentOverrides.server,

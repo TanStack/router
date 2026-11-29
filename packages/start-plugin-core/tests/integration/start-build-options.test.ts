@@ -229,6 +229,19 @@ export const getRouter = async () =>
     },
   )
 
+  test('server.build.staticNodeEnv: false leaves process.env.NODE_ENV to the server at runtime', async () => {
+    const { ssr } = await buildStart({
+      bundler,
+      files: {
+        'src/client-entry.ts': `export {}\n`,
+        'src/ssr-entry.ts': `export const env = () => process.env.NODE_ENV\n`,
+      },
+      entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
+      start: { server: { build: { staticNodeEnv: false } } },
+    })
+    expect(ssr.where('process.env.NODE_ENV')).not.toBe('nowhere')
+  })
+
   // #8437: a route tree the project's formatter would rewrite.
   test('the route tree, Start footer included, follows router.quoteStyle and router.semicolons', async () => {
     const { ssr } = await buildStart({

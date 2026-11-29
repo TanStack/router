@@ -9,14 +9,22 @@ import { runNodeProgram } from '@tanstack/compiler-test-utils/run-node'
 import { documentRootFile, routerFile } from '../../request-probe'
 import { startRuntimeLinks } from '../../build-harness'
 
-const program = `import { createRsbuild, loadConfig } from '@rsbuild/core'
-const { content } = await loadConfig({ cwd: process.cwd() })
-const rsbuild = await createRsbuild({ cwd: process.cwd(), rsbuildConfig: content })
+/** Builds the app in directory `root`. */
+const program = (
+  root: string,
+) => `import { createRsbuild, loadConfig } from '@rsbuild/core'
+const { content } = await loadConfig({ cwd: ${JSON.stringify(root)} })
+const rsbuild = await createRsbuild({ cwd: ${JSON.stringify(root)}, rsbuildConfig: content })
 const result = await rsbuild.build()
 await result.close()
 `
 
-test('a build started from module-mode input prerenders the page', async () => {
+// The second builds the app from its parent directory: Start reads its output
+// directories from the app's root, not the working directory.
+test.each([
+  { name: 'started from module-mode input', parent: false },
+  { name: 'from another working directory', parent: true },
+])('a build $name prerenders the page', async ({ parent }) => {
   const app = await closeAtEnd(
     () =>
       createApp({
@@ -53,8 +61,8 @@ function Home() {
       }),
     (opened) => opened.dispose(),
   )
-  await runNodeProgram(program, {
-    cwd: app.root,
+  await runNodeProgram(program(app.root), {
+    cwd: parent ? path.dirname(app.root) : app.root,
     env: { ...process.env, NODE_ENV: 'production' },
     timeout: 60_000,
   })

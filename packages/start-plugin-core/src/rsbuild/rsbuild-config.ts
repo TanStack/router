@@ -76,18 +76,24 @@ export function modifyStartRsbuildConfig(
       resolvedStartConfig,
       root,
       publicBase,
-      clientOutputDirectory: resolveRsbuildOutputDirectory({
-        distPath: clientDistPath,
-        rootDistPath,
-        fallback: 'dist/client',
-        subdirectory: 'client',
-      }),
-      serverOutputDirectory: resolveRsbuildOutputDirectory({
-        distPath: serverDistPath,
-        rootDistPath,
-        fallback: 'dist/server',
-        subdirectory: 'server',
-      }),
+      clientOutputDirectory: resolve(
+        root,
+        resolveRsbuildOutputDirectory({
+          distPath: clientDistPath,
+          rootDistPath,
+          fallback: 'dist/client',
+          subdirectory: 'client',
+        }),
+      ),
+      serverOutputDirectory: resolve(
+        root,
+        resolveRsbuildOutputDirectory({
+          distPath: serverDistPath,
+          rootDistPath,
+          fallback: 'dist/server',
+          subdirectory: 'server',
+        }),
+      ),
     })
 
     const { startConfig } = getConfig()
@@ -114,6 +120,7 @@ export function modifyStartRsbuildConfig(
       scriptFormat,
       rsc: rscEnabled,
       dev: isDev,
+      staticNodeEnv: startConfig.server.build.staticNodeEnv,
     })
     const serverFnBase = createServerFnBasePath({
       routerBasepath,
