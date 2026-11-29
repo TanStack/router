@@ -28,6 +28,25 @@ describe('vite build --watch: a client rebuild that fails', () => {
     expectRecovered(after, build)
   })
 
+  test("emptyOutDir: false, another plugin's generateBundle fails: the document names the last client files, on disk", async () => {
+    const { first, during, after, build } = await failedRebuild(
+      { 'src/client-only.ts': clientOnly('MARK_EDIT') },
+      'generateBundle',
+      {
+        viteConfig: {
+          environments: { client: { build: { emptyOutDir: false } } },
+        },
+      },
+    )
+    const { status, rendered, named } = during.served
+    expect({ status, rendered, named }).toEqual({
+      status: 200,
+      rendered: true,
+      named: first.named,
+    })
+    expectRecovered(after, build)
+  })
+
   test("another plugin's writeBundle fails: the document names the new client files, on disk", async () => {
     const { during, after, build } = await failedRebuild(
       { 'src/client-only.ts': clientOnly('MARK_EDIT') },

@@ -1,7 +1,7 @@
 /**
- * The Vite client-build record the server embeds: none once a written build
- * starts rendering, the written output at `writeBundle`. The in-memory build
- * without watch: `tests/start-manifest-plugin.test.ts`.
+ * The Vite client-build record the server embeds: none once a build that empties the output directory starts
+ * rendering, the written output at `writeBundle`. The in-memory build without watch:
+ * `tests/start-manifest-plugin.test.ts`.
  */
 import { existsSync, readdirSync } from 'node:fs'
 import path from 'node:path'
@@ -20,40 +20,42 @@ import {
 import type { Plugin } from 'vite'
 
 describe('vite build --watch: the client-build record follows the output on disk', () => {
-  test.for([
-    {
-      name: "Start's own generateBundle fails (a denied import): the document names no client file, then recovers",
-      edit: {
+  test("Start's own generateBundle fails (a denied import): the document names no client file, then recovers", async () => {
+    const { during, after, build } = await failedRebuild(
+      {
         'src/secret.server.ts': `export const secret = 'MARK_SECRET'\n`,
         'src/client-only.ts': `import { secret } from './secret.server'
 export const label = secret
 `,
       },
-      fail: null,
-      options: {
+      null,
+      {
         start: { importProtection: { behavior: 'error' } },
         fix: { 'src/secret.server.ts': null },
       },
-    },
-    {
-      name: "write: false in watch mode: another plugin's generateBundle fails, the document names no client file",
-      edit: { 'src/client-only.ts': clientOnly('MARK_EDIT') },
-      fail: 'generateBundle' as const,
-      options: {
-        viteConfig: { environments: { client: { build: { write: false } } } },
-      },
-    },
-  ])('$name', async ({ edit, fail, options }) => {
-    const { during, after, build } = await failedRebuild(
-      edit as Record<string, string>,
-      fail,
-      options,
     )
     const { status, rendered, named } = during.served
     expect({ status, rendered, named }).toEqual({
       status: 200,
       rendered: true,
       named: {},
+    })
+    expectRecovered(after, build)
+  })
+
+  test("write: false in watch mode: another plugin's generateBundle fails, the document names the last client files, on disk", async () => {
+    const { first, during, after, build } = await failedRebuild(
+      { 'src/client-only.ts': clientOnly('MARK_EDIT') },
+      'generateBundle',
+      {
+        viteConfig: { environments: { client: { build: { write: false } } } },
+      },
+    )
+    const { status, rendered, named } = during.served
+    expect({ status, rendered, named }).toEqual({
+      status: 200,
+      rendered: true,
+      named: first.named,
     })
     expectRecovered(after, build)
   })

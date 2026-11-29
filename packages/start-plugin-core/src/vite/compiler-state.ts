@@ -316,12 +316,11 @@ export function watchesSentinel(
  * What an environment's production build does to its output directory, which
  * its record follows: `written` (a build that writes: `build.write`, or a
  * watch build unless `build.watch.skipWrite`, whatever `build.write` says),
- * `emptied` (a watch build with `skipWrite` and `build.write` on: Vite
- * empties the directory at `renderStart` and writes nothing) or `unchanged`
- * (`build.write: false` without watch, or with `skipWrite`; a dev server).
- * None from `renderStart` unless `unchanged`, the written output at
- * `writeBundle`, an `unchanged` build's output at `generateBundle`
- * (`ClientBuilds.setClientBuild`).
+ * `skipped` (a watch build with `skipWrite` and `build.write` on: it writes
+ * nothing) or `unchanged` (`build.write: false` without watch, or with
+ * `skipWrite`; a dev server). None once the directory is emptied
+ * (`emptiesOutDir`), the written output at `writeBundle`, an `unchanged`
+ * build's output at `generateBundle` (`ClientBuilds.setClientBuild`).
  */
 export function outputOnDisk(
   environment: {
@@ -334,7 +333,7 @@ export function outputOnDisk(
     }
   },
   watchMode: boolean,
-): 'written' | 'emptied' | 'unchanged' {
+): 'written' | 'skipped' | 'unchanged' {
   if (environment.mode !== 'build') {
     return 'unchanged'
   }
@@ -342,7 +341,29 @@ export function outputOnDisk(
   if (watchMode ? build.watch?.skipWrite !== true : build.write !== false) {
     return 'written'
   }
-  return build.write === false ? 'unchanged' : 'emptied'
+  return build.write === false ? 'unchanged' : 'skipped'
+}
+
+/**
+ * Whether Vite empties an environment's output directory when its build
+ * starts rendering (`renderStart`, `vite:prepare-out-dir`): a production
+ * build with `build.write` on, unless `build.emptyOutDir` is `false` or,
+ * unset, the directory is outside the root. Else the previous output stays.
+ */
+export function emptiesOutDir(environment: {
+  mode: string
+  config: {
+    root: string
+    build: { write?: boolean; emptyOutDir?: boolean | null; outDir: string }
+  }
+}): boolean {
+  const { root, build } = environment.config
+  return (
+    environment.mode === 'build' &&
+    build.write !== false &&
+    (build.emptyOutDir ??
+      !path.relative(root, path.resolve(root, build.outDir)).startsWith('..'))
+  )
 }
 
 /**
@@ -411,8 +432,8 @@ export interface ClientOutput {
 export interface ClientBuilds {
   /**
    * The one setter of the record (`Session.clientBuild`): none when a
-   * build that writes or empties its output directory (`outputOnDisk`)
-   * starts rendering (`renderStart`: Vite empties the directory then), the
+   * build that empties its output directory (`emptiesOutDir`) starts
+   * rendering (`renderStart`: Vite empties the directory then), the
    * written output at `writeBundle`, the output of a build that leaves the
    * directory unchanged at `generateBundle`. Production builds only.
    */

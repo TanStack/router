@@ -21,7 +21,7 @@ import {
   unreferencedWarning,
 } from '../server-fns/resolver'
 import { createVirtualModule, resolvedVirtualId } from './createVirtualModule'
-import { outputOnDisk } from './compiler-state'
+import { emptiesOutDir, outputOnDisk } from './compiler-state'
 import type { PackageClasses } from '../compiler/package-class'
 import type { Environment, Plugin } from 'vite'
 import type { ClientBuildRecord, ViteCompilerState } from './compiler-state'
@@ -244,8 +244,8 @@ const PROVIDER_LIST_META = 'tanstack-start:provider-list'
 /**
  * A separate provider's list (RSC, `Session.providerListed`) follows its
  * output on disk, as the client-build record does (`outputOnDisk`): none
- * when a build that writes or empties the directory starts rendering (Vite
- * empties it then), the ids the resolver module of the bundle lists (its
+ * when a build that empties the directory starts rendering
+ * (`emptiesOutDir`), the ids the resolver module of the bundle lists (its
  * `meta`, set by its `load`) once the build is written, or generated when it
  * leaves the directory unchanged. A bundle without the resolver module lists
  * none.
@@ -269,9 +269,7 @@ export function providerListPlugin(state: ViteCompilerState): Plugin {
     renderStart: {
       order: 'pre',
       handler() {
-        if (
-          outputOnDisk(this.environment, this.meta.watchMode) !== 'unchanged'
-        ) {
+        if (emptiesOutDir(this.environment)) {
           state.sessionOf(this.environment).providerListed = null
         }
       },

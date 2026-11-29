@@ -7,7 +7,7 @@ import {
   serializeStartManifest,
 } from '../../start-manifest-plugin/manifestBuilder'
 import { createVirtualModule } from '../createVirtualModule'
-import { outputOnDisk } from '../compiler-state'
+import { emptiesOutDir, outputOnDisk } from '../compiler-state'
 import {
   clientEntryOf,
   normalizeViteClientBuild,
@@ -68,10 +68,11 @@ export function startManifestPlugin(opts: {
     },
     {
       // The client-build record follows the client output on disk
-      // (`outputOnDisk`): none once a build that writes or empties the
-      // directory starts rendering (first of the `renderStart` handlers:
-      // Vite empties the output directory in that phase; a watch build with
-      // `skipWrite` writes nothing after, so its record stays none), the
+      // (`outputOnDisk`): none once a build that empties the directory
+      // starts rendering (`emptiesOutDir`, first of the `renderStart`
+      // handlers: Vite empties the output directory in that phase; a watch
+      // build with `skipWrite` writes nothing after, so its record stays
+      // none; a directory Vite keeps keeps its record until the next write), the
       // written output at `writeBundle` (first of its handlers: the files
       // are on disk; the bundle is the written one, after every plugin's
       // `generateBundle`), and the output of a build that leaves the
@@ -85,9 +86,7 @@ export function startManifestPlugin(opts: {
       renderStart: {
         order: 'pre',
         handler() {
-          if (
-            outputOnDisk(this.environment, this.meta.watchMode) !== 'unchanged'
-          ) {
+          if (emptiesOutDir(this.environment)) {
             opts.clientBuilds.setClientBuild(this.environment, null)
           }
         },

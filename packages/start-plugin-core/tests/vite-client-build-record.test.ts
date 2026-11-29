@@ -1,7 +1,7 @@
 /**
- * When the Vite host sets its client-build record: none when a writing build starts rendering, the written output at
- * `writeBundle`, an unwritten build's at `generateBundle`, never a dev server's; the RSC provider list likewise.
- * Watch rows: `tests/integration/start-build-settlement-record.test.ts`.
+ * When the Vite host sets its client-build record: none when a build that empties its output directory starts
+ * rendering, the written output at `writeBundle`, an unwritten build's at `generateBundle`, never a dev server's; the
+ * RSC provider list likewise. Watch rows: `tests/integration/start-build-settlement-record.test.ts`.
  */
 import { describe, expect, test, vi } from 'vitest'
 import { START_ENVIRONMENT_NAMES } from '../src/constants'
@@ -53,13 +53,32 @@ describe('the Vite client-build record', () => {
       writes: false,
       calls: ['output'],
     },
+    // (Vite empties the directory only with `build.write`)
     {
-      name: 'write: false in watch mode writes: as a written build',
+      name: 'write: false in watch mode writes: the output at writeBundle, nothing withdrawn',
       mode: 'build',
       write: false,
       watch: {},
       writes: true,
-      calls: ['none', 'output'],
+      calls: ['output'],
+    },
+    {
+      name: 'emptyOutDir: false: nothing withdrawn, the output at writeBundle',
+      mode: 'build',
+      write: true,
+      emptyOutDir: false,
+      watch: null,
+      writes: true,
+      calls: ['output'],
+    },
+    {
+      name: 'an output directory outside the root is not emptied: nothing withdrawn',
+      mode: 'build',
+      write: true,
+      outDir: '../dist',
+      watch: null,
+      writes: true,
+      calls: ['output'],
     },
     // Vite empties the directory at `renderStart` and writes nothing
     {
@@ -86,7 +105,8 @@ describe('the Vite client-build record', () => {
       writes: true,
       calls: [],
     },
-  ])('$name', ({ mode, write, watch, writes, calls: expected }) => {
+  ])('$name', (row) => {
+    const { mode, write, watch, writes, calls: expected } = row
     const calls: Array<string> = []
     const clientBuilds = {
       setClientBuild: (_environment: unknown, output: ClientOutput | null) => {
@@ -109,7 +129,15 @@ describe('the Vite client-build record', () => {
       environment: {
         name: START_ENVIRONMENT_NAMES.client,
         mode,
-        config: { build: { write, watch } },
+        config: {
+          root: '/app',
+          build: {
+            write,
+            watch,
+            outDir: 'outDir' in row ? row.outDir : 'dist',
+            emptyOutDir: 'emptyOutDir' in row ? row.emptyOutDir : null,
+          },
+        },
       },
       meta: { watchMode: watch !== null },
     }
@@ -137,7 +165,10 @@ describe("a separate provider's list (RSC)", () => {
       environment: {
         name: 'rsc',
         mode: 'build',
-        config: { build: { write, watch: watch ? {} : null } },
+        config: {
+          root: '/app',
+          build: { write, watch: watch ? {} : null, outDir: 'dist' },
+        },
       },
       meta: { watchMode: watch },
       getModuleInfo: (id: string) =>
