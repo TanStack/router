@@ -233,6 +233,12 @@ function info not found` when one of them calls it, and the build says nothing, 
   (rare; system review wave 1, u1#1, `/home/flo/compiler-rewrite-notes/sysreview-u1-astra.md`). Fix: a call follows
   the implementation of the environment it compiles (both carried through joins, summary digests and cross-module
   resolution).
+- **A split chunk's anonymous default-exported class wrapped in `satisfies` gets an empty `.name`**
+  (`export default (class { static { registry.set(this.name, 1) } }) satisfies Function`, `loader` split): the
+  default-export recipe sees through parentheses only, so the chunk evaluates a bare class expression and its static
+  block registers `''`; main's chunk names the class, as the unsplit module does. SPEC J2.3. No pin (rare; system review wave 1,
+  u2#1, `/home/flo/compiler-rewrite-notes/sysreview-u2-astra.md`). Fix: classify with `unwrapExpression`, so the
+  name-preserving emission applies.
 
 ## Known incorrect rejections (accepted, R89)
 
