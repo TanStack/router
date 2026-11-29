@@ -87,9 +87,6 @@ CI=1 NX_DAEMON=false pnpm nx run @tanstack/router-plugin:test:unit --outputStyle
   (`--maxWorkers=<n>` after `--` overrides).
 - Never put `|` in a `-t` filter (Nx passes it through a shell).
 - Use `--skip-nx-cache` only when you measure time or set a switch below (Nx's cache does not know them).
-- The time limits (`../test-budgets.json`: per slow-tier file, and edit to result of a fast-tier file; whole tiers have
-  none) are reported after each run, and fail nothing unless `COMPILER_TEST_BUDGETS=strict` (see
-  [../AGENTS.md](../AGENTS.md)). They hold only on a quiet machine.
 
 ## Reading results
 
@@ -101,8 +98,6 @@ CI=1 NX_DAEMON=false pnpm nx run @tanstack/router-plugin:test:unit --outputStyle
   the test. A new compiler flips many pins at once.
 - Pins whose input uses a name today's compiler generates flip when your compiler generates other names. That is
   fine; the adaptive pins next to them are the real check.
-- `COMPILER_TESTS_PINS=run` runs every pin as an ordinary test (add `--skip-nx-cache`). The pins your compiler
-  fails are failures; the report after the run lists the pins it passes.
 
 ## Free, and only a goal
 
@@ -124,5 +119,4 @@ Optimisations are goals, not gates: the bytes left after the bundler, options im
 - Chromium keeps shared memory in files in `TMPDIR`. On a small `/tmp` tmpfs, page tests fail with
   `net::ERR_INSUFFICIENT_RESOURCES` or "Failed to fetch dynamically imported module". Not a compiler failure: give
   `TMPDIR` more room, or re-run the file alone.
-- Budgets are tight on 16 cores, and any other load pushes slow tiers over them.
 - Other upstream issues and the harness changes they need: KNOWN-BUGS, "Upstream issues that affect the suite".

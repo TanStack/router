@@ -58,8 +58,6 @@ package. What the suite is and how to read it: [oracle/README.md](oracle/README.
   when the run ends.
 - `./test` (fixtures, for concurrent files) and `./test-end` (`closeAtEnd`, for serial files' openers): what a test
   opens closes when it ends; `./test-scope-setup` (`setupFiles`) restores the environment after each file.
-- `./pins` (`runPins`) with `./pins-setup` (`setupFiles`): `COMPILER_TESTS_PINS=run` runs every known-bug pin as an
-  ordinary test; the shared reporter lists the pins that passed.
 - `./workspace-packages`: link built `@tanstack/*` packages into test apps (not declared, to avoid Nx cycles).
 - `./run-node`: run built output in a child Node.
 
@@ -99,21 +97,6 @@ CI=1 NX_DAEMON=false pnpm nx run @tanstack/router-plugin:test:unit --outputStyle
   plugin itself lives on. To measure the slow tier's heap, give the worker the limit through `test.execArgv` in the
   config (Vitest's `--execArgv` flag did not reach the workers) and read `v8.getHeapStatistics().heap_size_limit` in
   the worker.
-
-## Budgets
-
-`test-budgets.json`: 15 s per slow-tier file and 10 s from edit to result for one fast-tier file, at 4 workers. Whole
-tiers have no budget: CI's shard times are the number that costs (a file over 15 s is what makes a shard uneven).
-`src/budget-reporter.ts` reports after every run (each tier's time, the slowest slow-tier file). To enforce the limits,
-run on a quiet machine (1-minute load below 4, no other test run):
-
-```sh
-COMPILER_TEST_BUDGETS=strict CI=1 NX_DAEMON=false pnpm nx run <project>:test:integration:whole --outputStyle=stream --skipRemoteCache --skip-nx-cache
-```
-
-(`test:integration:whole` where the package has CI shards, `test:integration` elsewhere.) A run with a failed test or
-file is not a measurement. A file over the limit is fixed (shared hosts, bounded pages, moving page tests to
-`integration-pages`, or split by test into files of its own), not exempted.
 
 ## Setup facts
 

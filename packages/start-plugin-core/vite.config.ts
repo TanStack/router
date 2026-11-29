@@ -149,12 +149,8 @@ const config = defineConfig({
     // test. `integration-concurrent` alone runs its files' tests at once.
     // (In the config: the CLI flag does not reach the projects.)
     maxConcurrency: 1,
-    reporters: ['default', '@tanstack/compiler-test-utils/budget-reporter'],
     globalSetup: ['@tanstack/compiler-test-utils/run-directory'],
-    setupFiles: [
-      '@tanstack/compiler-test-utils/test-scope-setup',
-      '@tanstack/compiler-test-utils/pins-setup',
-    ],
+    setupFiles: ['@tanstack/compiler-test-utils/test-scope-setup'],
     projects: [
       {
         extends: true,

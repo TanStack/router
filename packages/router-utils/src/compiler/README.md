@@ -554,8 +554,7 @@ builder (`routerPlannerConfigFrom`) are exported from `@tanstack/router-plugin/p
 - Behaviour: the oracle in `packages/compiler-test-utils/oracle/` ([README](../../../compiler-test-utils/oracle/README.md),
   [SPEC](../../../compiler-test-utils/oracle/SPEC.md), [KNOWN-BUGS](../../../compiler-test-utils/oracle/KNOWN-BUGS.md)):
   `test:unit` and `test:integration` of router-generator, router-plugin, start-plugin-core and react-start-rsc. Real
-  bundlers, dev servers and browsers, public entry points only, no output snapshots. Known bugs are `.fails` pins;
-  `COMPILER_TESTS_PINS=run` runs them as ordinary tests. Harness rules: [AGENTS.md](../../../compiler-test-utils/AGENTS.md).
+  bundlers, dev servers and browsers, public entry points only, no output snapshots. Known bugs are `.fails` pins. Harness rules: [AGENTS.md](../../../compiler-test-utils/AGENTS.md).
 - Planners have no tests of their own: they are tested through their plugins, in the oracle above (the fast tiers of
   router-plugin and start-plugin-core included).
 

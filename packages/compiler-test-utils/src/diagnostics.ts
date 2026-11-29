@@ -339,19 +339,16 @@ export async function captureThrow(
   )
 }
 
-/** Why `diagnostic`'s severity, file or position do not meet `expected`. */
-export function mismatches(
+/** Whether `diagnostic`'s severity, file and position meet `expected`. */
+function meets(
   diagnostic: Diagnostic,
   expected: DiagnosticExpectation,
-): Array<string> {
-  const reasons: Array<string> = []
+): boolean {
   const severities = ([] as Array<Severity>).concat(
     expected.severity ?? ['warning', 'error'],
   )
   if (!severities.includes(diagnostic.severity)) {
-    reasons.push(
-      `severity ${diagnostic.severity}, expected ${severities.join(' or ')}`,
-    )
+    return false
   }
   const reader =
     expected.file === undefined
@@ -371,16 +368,10 @@ export function mismatches(
   )
   if (located.some(({ own, line }) => own && line !== undefined)) {
     // The tool's own fields name the file: they give its positions
-    if (line !== undefined && !atPosition) {
-      reasons.push(
-        `reports ${located.map((location) => `${location.line}${location.column === undefined ? '' : `:${location.column}`}`).join(', ')} in its locations`,
-      )
-    }
-    return reasons
+    return line === undefined || atPosition
   }
-  // The text: a line that prints a field naming another file names that
-  // file (it ends the file's part), whatever its spelling reads as (an
-  // expectation of no file reads all of it)
+  // The text: a line that prints a field naming another file ends the file's
+  // part (an expectation of no file reads all of it)
   const elsewhere = new Set(
     reader
       ? locations
@@ -398,10 +389,6 @@ export function mismatches(
       text += line
     }
   }
-  /**
-   * The parts of the text that are about the file: each from where it names
-   * the file to where it names another (all of it without `file`).
-   */
   const { mentions, lead } =
     expected.file === undefined
       ? fileMentionsOfAll(text)
@@ -412,19 +399,13 @@ export function mismatches(
           boundaries,
         )
   if (mentions.length === 0 && located.length === 0) {
-    reasons.push(`does not name ${expected.file}`)
+    return false
   }
-  if (
-    expected.position !== undefined &&
-    !atPosition &&
-    !reportsPosition(mentions, lead, expected.position)
-  ) {
-    const { line, column } = expected.position
-    reasons.push(
-      `does not report ${line}${column === undefined ? '' : `:${column}`}`,
-    )
-  }
-  return reasons
+  return (
+    expected.position === undefined ||
+    atPosition ||
+    reportsPosition(mentions, lead, expected.position)
+  )
 }
 
 /**
@@ -435,8 +416,8 @@ export function findDiagnostics(
   captured: unknown,
   expected: DiagnosticExpectation,
 ): Array<Diagnostic> {
-  return toDiagnostics(captured).filter(
-    (diagnostic) => mismatches(diagnostic, expected).length === 0,
+  return toDiagnostics(captured).filter((diagnostic) =>
+    meets(diagnostic, expected),
   )
 }
 
@@ -494,8 +475,7 @@ export function everyChannelOf(captured: unknown): Array<Diagnostic> {
 /**
  * Asserts that at least one diagnostic of `captured` (diagnostics, or any
  * value `diagnosticsOf` reads; exactly `times`, when given) meets
- * `expected`, and returns the first that does. The failure lists every
- * diagnostic with the reasons it does not match.
+ * `expected`, and returns the first that does.
  */
 export function expectDiagnostic(
   captured: unknown,
@@ -508,45 +488,40 @@ export function expectDiagnostic(
       ? matching.length > 0
       : matching.length === expected.times
   if (!ok) {
-    const report = all
-      .map((diagnostic, index) => {
-        const reasons = mismatches(diagnostic, expected)
-        return `#${index} [${diagnostic.severity}] ${reasons.length ? reasons.join('; ') : 'matches'}\n${indent(diagnostic.text)}`
-      })
-      .join('\n')
     const wanted =
       expected.times === undefined
         ? 'at least one diagnostic'
         : `exactly ${expected.times} diagnostic(s)`
     expect.fail(
-      `expected ${wanted} meeting ${inspect(expected, { depth: 2 })}, ${matching.length} of ${all.length} do:\n${report}`,
+      `expected ${wanted} meeting ${inspect(expected, { depth: 2 })}, ${matching.length} of ${all.length} do:\n${list(all)}`,
     )
   }
   return matching[0]!
 }
 
 /**
- * Asserts that no diagnostic of `captured` meets `expected` (the "is not
- * reported" check), and fails with the ones that do. A build's result or error is read on every channel (`everyChannelOf`).
+ * Asserts that no diagnostic of `captured` meets `expected`, read on every
+ * channel (`everyChannelOf`).
  */
 export function expectNoDiagnostic(
   captured: unknown,
   expected: Omit<DiagnosticExpectation, 'times'>,
   message = 'expected no diagnostic',
 ) {
-  const matching = everyChannelOf(captured).filter(
-    (diagnostic) => mismatches(diagnostic, expected).length === 0,
+  const matching = everyChannelOf(captured).filter((diagnostic) =>
+    meets(diagnostic, expected),
   )
   if (matching.length > 0) {
     expect.fail(
-      `${message} meeting ${inspect(expected, { depth: 2 })}, ${matching.length} do:\n${matching
-        .map(
-          (diagnostic) =>
-            `[${diagnostic.severity}]\n${indent(diagnostic.text)}`,
-        )
-        .join('\n')}`,
+      `${message} meeting ${inspect(expected, { depth: 2 })}, ${matching.length} do:\n${list(matching)}`,
     )
   }
+}
+
+function list(diagnostics: Array<Diagnostic>) {
+  return diagnostics
+    .map((diagnostic) => `[${diagnostic.severity}]\n${indent(diagnostic.text)}`)
+    .join('\n')
 }
 
 function indent(text: string) {

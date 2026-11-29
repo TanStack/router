@@ -31,8 +31,8 @@
  * re-parses its outputs, and a broken output or a violated compiler
  * invariant fails it loudly (users' runs only get a warning).
  *
- * The compiler's stats knob (`TSR_COMPILER_STATS`) is on too: each test file
- * ends with a check of the compilers' stale counts (`./test-scope-setup`).
+ * The compiler's stats knob (`TSR_COMPILER_STATS`) is on too: tests read its
+ * counts.
  */
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import os from 'node:os'

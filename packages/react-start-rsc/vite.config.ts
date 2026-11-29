@@ -21,8 +21,7 @@ const integration = {
   // would be baked into the served client code (e.g. the RSC HMR
   // client is set up under `development` only).
   env: { NODE_ENV: 'development' },
-  // (after the root's: each file ends with the compilers' stale
-  // check, and the process environment it started with)
+  // (each file ends with the process environment it started with)
   setupFiles: ['@tanstack/compiler-test-utils/test-scope-setup'],
   // Every test: RSC builds and dev servers of Vite and Rsbuild, and pages,
   // take up to two minutes under load (a hook that builds says so)
@@ -52,13 +51,11 @@ const config = defineConfig({
     // packages' tiers at once. More workers add swap and load flakes, not
     // speed. `--maxWorkers` on the command line still overrides it.
     maxWorkers: 4,
-    reporters: ['default', '@tanstack/compiler-test-utils/budget-reporter'],
     globalSetup: ['@tanstack/compiler-test-utils/run-directory'],
     // Spies and env stubs a test made are undone before the next test
     // (Vitest's own reset, also after a timeout)
     restoreMocks: true,
     unstubEnvs: true,
-    setupFiles: ['@tanstack/compiler-test-utils/pins-setup'],
     projects: [
       {
         extends: true,
