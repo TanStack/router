@@ -71,7 +71,7 @@ export function itemStart(
   from: number,
 ): { start: number; next: number } {
   const comments = file.comments
-  const at = node.start
+  const at = statementStart(node)
   let next = from
   while (next < comments.length && comments[next]!.end <= at) {
     next++
@@ -82,6 +82,19 @@ export function itemStart(
     ANNOTATION_RE.test(c.value)
     ? { start: c.start, next }
     : { start: at, next }
+}
+
+/** Where a statement's text starts: an exported class's decorators may precede `export`, where Yuku's node starts. */
+function statementStart(node: Node): number {
+  const d =
+    node.type === 'ExportNamedDeclaration' ||
+    node.type === 'ExportDefaultDeclaration'
+      ? node.declaration
+      : null
+  const first = d?.type === 'ClassDeclaration' ? d.decorators[0] : undefined
+  return first !== undefined && first.start < node.start
+    ? first.start
+    : node.start
 }
 
 /** A JSX pragma's name (F8). */
@@ -120,7 +133,7 @@ export function analyzeHeader(file: SourceFile): Header {
         si++
       }
       if (
-        (si === body.length || c.end <= body[si]!.start) &&
+        (si === body.length || c.end <= statementStart(body[si]!)) &&
         PRAGMA_RE.test(c.value)
       ) {
         latePragmas.push({ start: c.start, end: c.end })
