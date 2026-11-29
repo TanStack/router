@@ -852,7 +852,7 @@ export class StartRsbuildCompilerSession {
    */
   private importRewrite(compiler: CompilerState): ImportRewrite {
     const rules = compiler.transformImport
-    return (specifier, names) => {
+    return (specifier, { names, opaque }) => {
       const bang = specifier.lastIndexOf('!')
       if (bang !== -1) {
         return [specifier.slice(bang + 1)]
@@ -861,8 +861,8 @@ export class StartRsbuildCompilerSession {
       if (!rule) {
         return null
       }
-      const members = names.filter((n) => n !== 'default' && n !== '*')
-      if (members.length === 0 || names.includes('*')) {
+      const members = names.filter((n) => n !== 'default')
+      if (members.length === 0 || opaque) {
         return null
       }
       const out: Array<string> = []

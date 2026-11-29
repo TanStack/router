@@ -83,6 +83,8 @@ export interface EdgeRecord {
   /** The source literals of this specifier; a generated specifier has none. */
   locations: Array<{ range: Range }>
   names: Array<string>
+  /** A namespace or `require()` result used other than by static member reads: it may read any name. */
+  opaque?: true
   provenance: EdgeProvenance
 }
 

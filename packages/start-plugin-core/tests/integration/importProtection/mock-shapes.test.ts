@@ -26,6 +26,7 @@ const oddNames = [
   'a:b',
   '|x',
   'a^b',
+  '*',
   'default',
 ]
 

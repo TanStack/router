@@ -86,14 +86,14 @@ import type {
 
 /**
  * A host's import rewrite (`PlannerServices.importRewrite`): the
- * specifiers the bundler turns an import of `specifier` with `names` into
- * (Rsbuild: `source.transformImport`, a request's inline loaders), or null
- * when it leaves it alone. The rules judge the raw specifier, then the
- * rewritten ones and their targets.
+ * specifiers the bundler turns an import of `specifier` reading what `edge`
+ * reads into (Rsbuild: `source.transformImport`, a request's inline
+ * loaders), or null when it leaves it alone. The rules judge the raw
+ * specifier, then the rewritten ones and their targets.
  */
 export type ImportRewrite = (
   specifier: string,
-  names: ReadonlyArray<string>,
+  edge: Pick<EdgeRecord, 'names' | 'opaque'>,
 ) => Array<string> | null
 
 /**
@@ -462,7 +462,7 @@ export function importEdgesPlanner(
         if (rule === null && !exempt) {
           // a bundler rewrite of the import (Rsbuild `source.transformImport`,
           // inline loaders) makes the rules judge what the bundler loads
-          const rewritten = rewriter?.(raw, e.names) ?? null
+          const rewritten = rewriter?.(raw, e) ?? null
           for (const spec of rewritten ?? [raw]) {
             const target =
               spec === raw ? resolved : await ctx.resolve(spec, from)
@@ -752,7 +752,6 @@ export function importEdgesPlanner(
     }
     const importsDefault = names.has('default')
     names.delete('default')
-    names.delete('*')
     return {
       env: ctx.env.name,
       edgeKey: j.edge.edgeKey,

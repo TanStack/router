@@ -49,6 +49,7 @@ export function sourceEdges(
     kind: EdgeRecord['kind'],
     range: { start: number; end: number },
     names: Array<string>,
+    opaque = false,
   ) => {
     into.push({
       importerId,
@@ -58,6 +59,7 @@ export function sourceEdges(
       specifier,
       locations: [{ range }],
       names,
+      ...(opaque && { opaque: true }),
       provenance: SOURCE,
     })
   }
@@ -74,7 +76,7 @@ export function sourceEdges(
     }
     // binding edge iff a specifier is used as a value (an import whose
     // bindings are unused, or only used as types, is an evaluation edge)
-    const names = analysis.importEdgeNames(
+    const { names, opaque } = analysis.importEdgeNames(
       imp,
       (start) => !view.erasedAt(start),
       (spec) => locals.has(spec.local),
@@ -82,9 +84,10 @@ export function sourceEdges(
     edge(
       imp.specifier,
       imp.bare ? 'bare' : 'static',
-      names.length > 0 ? 'binding' : 'evaluation',
+      names.length > 0 || opaque ? 'binding' : 'evaluation',
       imp.specifierRange,
       names,
+      opaque,
     )
   }
   for (const re of analysis.reexports) {
@@ -107,7 +110,14 @@ export function sourceEdges(
     // only where its source text renders: not an output whose code left
     // the call out (another output's code, erased code)
     if (view.dynamic(dyn.specifierRange)) {
-      edge(dyn.specifier, dyn.form, 'evaluation', dyn.specifierRange, dyn.names)
+      edge(
+        dyn.specifier,
+        dyn.form,
+        'evaluation',
+        dyn.specifierRange,
+        dyn.names,
+        dyn.opaque,
+      )
     }
   }
   return into
@@ -136,6 +146,9 @@ export function dedupeEdges(edges: Array<EdgeRecord>): Array<EdgeRecord> {
       if (!prev.names.includes(n)) {
         prev.names.push(n)
       }
+    }
+    if (e.opaque) {
+      prev.opaque = true
     }
   }
   return [...byKey.values()]

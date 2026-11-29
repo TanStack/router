@@ -27,11 +27,14 @@ function edgeRecorder(
 
 const byspec = (edges: Array<EdgeRecord>) =>
   Object.fromEntries(
-    edges.map((e) => [`${e.form} ${e.specifier}`, [e.kind, e.names]]),
+    edges.map((e) => [
+      `${e.form} ${e.specifier}`,
+      [e.kind, e.names, ...(e.opaque ? ['opaque'] : [])],
+    ]),
   )
 
 describe('require edge names (J6.3)', () => {
-  // `'*'` when the result escapes
+  // opaque when the result escapes
   it('records the names a require() result is read by', async () => {
     const host = new MemoryHost({
       files: {
@@ -55,9 +58,9 @@ describe('require edge names (J6.3)', () => {
       ['secret', 'token'],
     ])
     expect(edges['require ./b.server']).toEqual(['evaluation', ['one', 'two']])
-    expect(edges['require ./c.server']).toEqual(['evaluation', ['*']])
+    expect(edges['require ./c.server']).toEqual(['evaluation', [], 'opaque'])
     expect(edges['require ./d.server']).toEqual(['evaluation', ['only']])
-    expect(edges['require ./e.server']).toEqual(['evaluation', ['*']])
+    expect(edges['require ./e.server']).toEqual(['evaluation', [], 'opaque'])
     expect(edges['dynamic ./f.server']).toEqual(['evaluation', []])
   })
 })

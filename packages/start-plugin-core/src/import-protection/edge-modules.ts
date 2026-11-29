@@ -243,7 +243,6 @@ export function edgeModuleKey(content: EdgeModuleContent): string {
 function exportable(name: string): boolean {
   return (
     name !== 'default' &&
-    name !== '*' &&
     (name as string & { isWellFormed?: () => boolean }).isWellFormed?.() !==
       false
   )

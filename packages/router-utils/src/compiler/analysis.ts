@@ -89,7 +89,8 @@ interface ReexportEntry {
   /**
    * The names a named re-export reads of its target (`a` of `a as b`), as an
    * import's edge names; its type-only specifiers are left out. A namespace
-   * re-export reads the whole module (`'*'`).
+   * re-export reads the whole module: no name (the mock exports the
+   * target's), not the name it is re-exported as.
    */
   names: Array<string>
   typeOnly: boolean
@@ -102,10 +103,12 @@ interface DynamicEdge {
   /**
    * The names a `require()` edge reads of its result (J6 edge names): the
    * keys of a destructuring pattern, the static member reads of the binding
-   * holding it or of the call itself; `'*'` when it escapes any other way.
-   * Empty for `import()` (a promise of the namespace).
+   * holding it or of the call itself. Empty for `import()` (a promise of
+   * the namespace).
    */
   names: Array<string>
+  /** The `require()` result escapes any other way: it reads any name. */
+  opaque: boolean
 }
 
 type Marker = 'server-only' | 'client-only' | 'conflict' | null
@@ -418,7 +421,7 @@ export class ModuleAnalysis {
               },
               statementRange: { start: stmt.start, end: stmt.end },
               kind: 'namespace',
-              names: ['*'],
+              names: [],
               typeOnly,
             })
           } else {
@@ -585,7 +588,9 @@ export class ModuleAnalysis {
         specifier: imp.specifier,
         specifierRange: { start: specNode.start, end: specNode.end },
         form: imp.kind === 'dynamic' ? 'dynamic' : 'require',
-        names: imp.kind === 'require' ? this.requireNames(node) : [],
+        ...(imp.kind === 'require'
+          ? this.requireNames(node)
+          : { names: [], opaque: false }),
       })
     }
     this.imports = imports
@@ -605,14 +610,18 @@ export class ModuleAnalysis {
   /**
    * The names a `require(...)` call's result is read by: `const { a, b } =
    * require(…)` its pattern keys, `const m = require(…)` the static member
-   * reads of `m` (`'*'` when `m` escapes), `require(…).a` the member; any
-   * other use is opaque (`'*'`). A mock of a denied CommonJS or unknown
-   * target then owns the names the importer reads (J6.3).
+   * reads of `m` (opaque when `m` escapes), `require(…).a` the member; any
+   * other use is opaque. A mock of a denied CommonJS or unknown target then
+   * owns the names the importer reads (J6.3).
    */
-  private requireNames(call: Node): Array<string> {
+  private requireNames(call: Node): { names: Array<string>; opaque: boolean } {
     const names: Array<string> = []
+    let opaque = false
+    // (null: a use that may read any name)
     const add = (n: string | null) => {
-      if (n !== null && !names.includes(n)) {
+      if (n === null) {
+        opaque = true
+      } else if (!names.includes(n)) {
         names.push(n)
       }
     }
@@ -622,8 +631,8 @@ export class ModuleAnalysis {
       parent.type === 'MemberExpression' &&
       parent.object === call
     ) {
-      add(staticMemberName(parent) ?? '*')
-      return names
+      add(staticMemberName(parent))
+      return { names, opaque }
     }
     if (
       parent &&
@@ -633,13 +642,9 @@ export class ModuleAnalysis {
       const id = parent.id
       if (id.type === 'ObjectPattern') {
         for (const prop of id.properties) {
-          if (prop.type === 'RestElement') {
-            add('*')
-          } else {
-            add(staticPropertyKey(prop) ?? '*')
-          }
+          add(prop.type === 'RestElement' ? null : staticPropertyKey(prop))
         }
-        return names
+        return { names, opaque }
       }
       if (id.type === 'Identifier') {
         const binding = this.file.bindingOf(id)
@@ -654,16 +659,16 @@ export class ModuleAnalysis {
               parent &&
                 parent.type === 'MemberExpression' &&
                 parent.object === node
-                ? (staticMemberName(parent) ?? '*')
-                : '*',
+                ? staticMemberName(parent)
+                : null,
             )
           }
-          return names
+          return { names, opaque }
         }
       }
     }
-    add('*')
-    return names
+    add(null)
+    return { names, opaque }
   }
 
   /**
@@ -717,15 +722,16 @@ export class ModuleAnalysis {
   /**
    * The names an import edge binds and reads (J6): each live
    * named/default specifier by its imported name; a live namespace by its
-   * static member reads, plus '*' when opaque. Type-only specifiers and
-   * specifiers `include` rejects are skipped.
+   * static member reads, `opaque` when it is used any other way. Type-only
+   * specifiers and specifiers `include` rejects are skipped.
    */
   importEdgeNames(
     imp: ImportEntry,
     keep: (start: number) => boolean = () => true,
     include: (spec: ImportSpecifierEntry) => boolean = () => true,
-  ): Array<string> {
+  ): { names: Array<string>; opaque: boolean } {
     const names: Array<string> = []
+    let opaque = false
     const add = (n: string) => {
       if (!names.includes(n)) {
         names.push(n)
@@ -746,11 +752,9 @@ export class ModuleAnalysis {
       for (const m of uses.members) {
         add(m)
       }
-      if (uses.opaque) {
-        add('*')
-      }
+      opaque ||= uses.opaque
     }
-    return names
+    return { names, opaque }
   }
 
   t1(): Tier1 {
