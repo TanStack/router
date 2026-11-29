@@ -123,32 +123,6 @@ export function reactStartRscVitePlugin(): PluginOption {
       },
     },
 
-    {
-      name: 'tanstack-react-start:rsc-scan-virtual-fallback',
-      apply: 'build',
-      applyToEnvironment(env) {
-        return env.name === RSC_ENV_NAME
-      },
-      load: {
-        filter: {
-          id: /^(virtual:tanstack-rsc-runtime|virtual:vite-rsc\/encryption-key)$/,
-        },
-        handler(id) {
-          if (this.environment.config.build.write !== false) return
-
-          if (id === RSC_RUNTIME_VIRTUAL_ID) {
-            return `export { renderToReadableStream, createFromReadableStream, createTemporaryReferenceSet, decodeReply, loadServerAction, decodeAction, decodeFormState } from '@vitejs/plugin-rsc/rsc'`
-          }
-
-          if (id === 'virtual:vite-rsc/encryption-key') {
-            return `export default () => ''`
-          }
-
-          return undefined
-        },
-      },
-    },
-
     // Runtime bridge into the Vite RSC environment.
     createVirtualModule({
       name: 'tanstack-react-start:rsc-runtime-virtual',
