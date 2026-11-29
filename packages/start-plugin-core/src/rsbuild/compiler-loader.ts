@@ -6,7 +6,8 @@
  * the package (one module instance of the session, whichever `dist` entry
  * Rspack loads this from), and nothing of the package imports this file.
  * Raw: its rule matches every JavaScript file, and a module the compiler
- * does not compile goes on as the bytes it came as.
+ * does not compile goes on as the bytes it came as, with the metadata an
+ * earlier loader handed on (`meta`).
  */
 import { loaderImplOf } from './loader-registry'
 import type { Rspack } from '@rsbuild/core'
@@ -25,15 +26,22 @@ const tanstackStartCompilerLoader = function (
   this: Rspack.LoaderContext<LoaderOptions>,
   source: Buffer,
   inputMap?: string | Rspack.sources.RawSourceMap,
+  meta?: Parameters<Rspack.LoaderContext['callback']>[3],
 ) {
   const callback = this.async()
   const impl = loaderImplOf(this._compiler)
   if (!impl) {
-    callback(null, source, inputMap)
+    callback(null, source, inputMap, meta)
     return
   }
   impl(this, source, inputMap, this.getOptions()).then(
-    (result) => callback(null, result.code, result.map as never),
+    (result) =>
+      callback(
+        null,
+        result.code,
+        result.map as never,
+        result.code === source ? meta : undefined,
+      ),
     (error: Error) => callback(error),
   )
 }

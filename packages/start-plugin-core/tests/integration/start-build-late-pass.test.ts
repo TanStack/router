@@ -695,3 +695,50 @@ export { default as clean } from '!!./clean-loader.cjs!./page.foo'
     })
   })
 })
+
+// A Markdown module using no Start API, whose loader hands the next loader
+// its title as loader metadata (the callback's fourth argument): the late
+// pass runs between them and passes the module on with it.
+describe('rsbuild build, a loader’s metadata of a module the late pass reads', () => {
+  test('reaches the next loader', async () => {
+    const build = await buildStart({
+      bundler: 'rsbuild',
+      files: {
+        'src/about.md': `# About\n`,
+        'src/md-loader.cjs': `module.exports = function (source) {
+  const title = /^# (.*)$/m.exec(source)[1]
+  this.callback(null, 'export default ' + JSON.stringify(source), undefined, { title })
+}
+`,
+        'src/title-loader.cjs': `module.exports = function (source, map, meta) {
+  this.callback(null, source + '\\nexport const title = ' + JSON.stringify(meta?.title) + '\\n', map)
+}
+`,
+        'src/entry.ts': `// @ts-expect-error (a Markdown module)
+export { title } from './about.md'
+`,
+      },
+      entry: 'src/entry.ts',
+      rsbuildConfig: {
+        tools: {
+          rspack: (config) => {
+            // (first: its post loader runs after the late pass's)
+            config.module.rules!.unshift(
+              {
+                test: /\.md$/,
+                type: 'javascript/auto',
+                use: [{ loader: './src/md-loader.cjs' }],
+              },
+              {
+                test: /\.md$/,
+                enforce: 'post',
+                use: [{ loader: './src/title-loader.cjs' }],
+              },
+            )
+          },
+        },
+      },
+    })
+    expect((await build.client.run('return entry.title')).result).toBe('About')
+  })
+})
