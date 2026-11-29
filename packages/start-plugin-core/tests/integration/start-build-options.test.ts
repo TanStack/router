@@ -243,48 +243,86 @@ export const getRouter = async () =>
   })
 
   // #8437: a route tree the project's formatter would rewrite.
-  test('the route tree, Start footer included, follows router.quoteStyle and router.semicolons', async () => {
+  test.each([
+    {
+      from: 'the router options',
+      files: {} as Record<string, string>,
+      start: { router: { quoteStyle: 'double', semicolons: true } } as const,
+    },
+    {
+      from: 'tsr.config.json',
+      files: {
+        'tsr.config.json': JSON.stringify({
+          quoteStyle: 'double',
+          semicolons: true,
+        }),
+      },
+      start: {},
+    },
+  ])(
+    'the route tree, Start footer included, follows quoteStyle and semicolons of $from',
+    async ({ files, start }) => {
+      const { ssr } = await buildStart({
+        bundler,
+        files: {
+          ...files,
+          'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
+export const Route = createFileRoute('/')({ component: () => null })
+`,
+          'src/router.ts': `import { createRouter } from '@tanstack/react-router'
+import { routeTree } from './routeTree.gen'
+export const getRouter = async () => createRouter({ routeTree })
+`,
+          'src/start.ts': `export const startInstance = { getOptions: async () => ({}) }
+`,
+        },
+        entry: 'src/router.ts',
+        start,
+      })
+      const code = await readFile(
+        path.join(ssr.root, 'src/routeTree.gen.ts'),
+        'utf8',
+      )
+      const source = ts.createSourceFile(
+        'routeTree.gen.ts',
+        code,
+        ts.ScriptTarget.Latest,
+        true,
+      )
+      const quotes = new Set<string>()
+      const statements: Array<string> = []
+      const visit = (node: ts.Node) => {
+        if (ts.isStringLiteral(node) && !/["']/.test(node.text)) {
+          quotes.add(node.getText(source)[0]!)
+        }
+        if (ts.isImportDeclaration(node) || ts.isVariableStatement(node)) {
+          statements.push(node.getText(source))
+        }
+        ts.forEachChild(node, visit)
+      }
+      visit(source)
+      expect([...quotes]).toEqual(['"'])
+      expect(statements.length).toBeGreaterThan(0)
+      expect(statements.filter((text) => !text.endsWith(';'))).toEqual([])
+    },
+  )
+
+  test('router.disableTypes: the app builds with its JavaScript route tree', async () => {
     const { ssr } = await buildStart({
       bundler,
       files: {
         'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
-export const Route = createFileRoute('/')({ component: () => null })
+export const Route = createFileRoute('/')({ component: () => 'MARK_INDEX' })
 `,
-        'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = async () => createRouter({ routeTree })
-`,
-        'src/start.ts': `export const startInstance = { getOptions: async () => ({}) }
-`,
+        'src/entry.ts': routerFile('@tanstack/react-router'),
       },
-      entry: 'src/router.ts',
-      start: { router: { quoteStyle: 'double', semicolons: true } },
+      entry: 'src/entry.ts',
+      start: { router: { disableTypes: true } },
     })
-    const code = await readFile(
-      path.join(ssr.root, 'src/routeTree.gen.ts'),
-      'utf8',
-    )
-    const source = ts.createSourceFile(
-      'routeTree.gen.ts',
-      code,
-      ts.ScriptTarget.Latest,
-      true,
-    )
-    const quotes = new Set<string>()
-    const statements: Array<string> = []
-    const visit = (node: ts.Node) => {
-      if (ts.isStringLiteral(node) && !/["']/.test(node.text)) {
-        quotes.add(node.getText(source)[0]!)
-      }
-      if (ts.isImportDeclaration(node) || ts.isVariableStatement(node)) {
-        statements.push(node.getText(source))
-      }
-      ts.forEachChild(node, visit)
-    }
-    visit(source)
-    expect([...quotes]).toEqual(['"'])
-    expect(statements.length).toBeGreaterThan(0)
-    expect(statements.filter((text) => !text.endsWith(';'))).toEqual([])
+    expect(
+      (await ssr.run(`return Object.keys(entry.getRouter().routesById)`))
+        .result,
+    ).toContain('/')
   })
 
   // #7768

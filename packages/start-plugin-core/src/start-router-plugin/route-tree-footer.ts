@@ -9,6 +9,7 @@ function buildRouteTreeFileFooter(opts: {
   userFooter?: Array<string> | (() => Array<string>)
   quoteStyle: 'single' | 'double'
   semicolons: boolean
+  disableTypes: boolean
 }): Array<string> {
   // (in the route tree's code style, like the generator's own output)
   const q = opts.quoteStyle === 'double' ? '"' : "'"
@@ -29,8 +30,9 @@ function buildRouteTreeFileFooter(opts: {
     return relativePath.split(path.sep).join('/')
   }
 
+  // (every block is a type: a JavaScript route tree has none)
   function appendFooterBlock(lines: Array<string>, block: string) {
-    if (!block) {
+    if (!block || opts.disableTypes) {
       return
     }
 
@@ -105,5 +107,6 @@ export function buildRouteTreeFileFooterFromConfig(opts: {
     userFooter: startConfig.router.routeTreeFileFooter,
     quoteStyle: startConfig.router.quoteStyle,
     semicolons: startConfig.router.semicolons,
+    disableTypes: startConfig.router.disableTypes,
   })
 }

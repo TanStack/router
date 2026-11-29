@@ -103,9 +103,10 @@ export function parseStartConfig(
     ...options,
     router: {
       ...options.router,
+      // (the options as written: tsr.config.json fills in what they leave out)
       ...getConfig(
         {
-          ...options.router,
+          ...rawRouterOptions,
           routesDirectory,
           generatedRouteTree,
         },
