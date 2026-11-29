@@ -1,15 +1,12 @@
 /**
  * The RSC steps of `tanStackStartRsbuild`'s setup: Rspack's layer rules and
- * native RSC plugins (step 7), and the RSC build's manifest placeholder
- * replacement in the server assets (step 8b).
+ * native RSC plugins (step 7).
  */
-import { isJsAsset } from './compiler-session'
 import {
   RSBUILD_ENVIRONMENT_NAMES,
   RSBUILD_RSC_LAYERS,
   RSBUILD_RSC_LAYER_RESOLVE,
 } from './planning'
-import { START_MANIFEST_PLACEHOLDER } from './virtual-modules'
 import { tapManifestRebuild } from './manifest-rebuild'
 import { enableSwcReactServerComponents } from './swc-rsc'
 import type { registerClientBuildCapture } from './normalized-client-build'
@@ -30,8 +27,6 @@ type RscPluginPair = ReturnType<
 >
 type RspackConfig = Parameters<ModifyRspackConfigFn>[0]
 type RspackCompiler = Rspack.Compiler
-type RspackCompilationExtended = Rspack.Compilation
-type RspackAsset = ReturnType<RspackCompilationExtended['getAssets']>[number]
 
 /** What the RSC steps keep for the plugin's life: the native plugin pair (created once) and the dev server. */
 export interface RscState {
@@ -173,100 +168,6 @@ export function registerRsc(
       state.devServer = server
     })
   }
-}
-
-/** Step 8b (RSC build): the server assets' manifest placeholder, once the client build is known. */
-export function registerRscManifestReplacement(
-  api: RsbuildPluginAPI,
-  opts: {
-    virtualModuleState: VirtualModuleState
-    getClientBuild: ReturnType<
-      typeof registerClientBuildCapture
-    >['getClientBuild']
-  },
-): void {
-  const { virtualModuleState, getClientBuild } = opts
-  // ---------------------------------------------------------------
-  // 8b. Manifest asset replacement fallback (RSC build only)
-  //     Rsbuild's native RSC coordinator interleaves server and client
-  //     compilers, so the server manifest module can compile before Start's
-  //     normalized client build stats exist. Keep final replacement in the
-  //     server asset pipeline, after the client processAssets capture has a
-  //     chance to run.
-  // ---------------------------------------------------------------
-  const manifestPlaceholderLiteral = JSON.stringify(START_MANIFEST_PLACEHOLDER)
-  api.modifyRspackConfig((config, utils) => {
-    if (utils.environment.name !== RSBUILD_ENVIRONMENT_NAMES.server) return
-
-    config.plugins.push({
-      apply(compiler: RspackCompiler) {
-        compiler.hooks.compilation.tap(
-          'TanStackStartManifestReplace',
-          (compilation: RspackCompilationExtended) => {
-            compilation.hooks.processAssets.tap(
-              {
-                name: 'TanStackStartManifestReplace',
-                stage:
-                  utils.rspack.Compilation.PROCESS_ASSETS_STAGE_OPTIMIZE_SIZE,
-              },
-              () => {
-                let assetsWithPlaceholder:
-                  | Array<{ asset: RspackAsset; sourceStr: string }>
-                  | undefined
-
-                for (const asset of compilation.getAssets()) {
-                  if (!isJsAsset(asset.name)) {
-                    continue
-                  }
-
-                  const sourceStr = String(asset.source.source())
-                  if (!sourceStr.includes(manifestPlaceholderLiteral)) {
-                    continue
-                  }
-
-                  if (!assetsWithPlaceholder) {
-                    assetsWithPlaceholder = []
-                  }
-                  assetsWithPlaceholder.push({
-                    asset,
-                    sourceStr,
-                  })
-                }
-
-                if (!assetsWithPlaceholder) {
-                  return
-                }
-
-                const clientBuild = getClientBuild()
-                if (!clientBuild) {
-                  throw new Error(
-                    'TanStack Start could not replace the rsbuild RSC server manifest placeholder because the client build was unavailable',
-                  )
-                }
-
-                const manifestValueLiteral =
-                  virtualModuleState.generateManifestValueLiteral(clientBuild)
-
-                for (const { asset, sourceStr } of assetsWithPlaceholder) {
-                  compilation.updateAsset(
-                    asset.name,
-                    new utils.rspack.sources.RawSource(
-                      // a replacement function: paths are text, not `$`
-                      // patterns
-                      sourceStr.replace(
-                        manifestPlaceholderLiteral,
-                        () => manifestValueLiteral,
-                      ),
-                    ),
-                  )
-                }
-              },
-            )
-          },
-        )
-      },
-    })
-  })
 }
 
 function seedResolveModules(

@@ -16,7 +16,7 @@ import { registerClientBuildCapture } from './normalized-client-build'
 import { tapManifestRebuild } from './manifest-rebuild'
 import { postBuildWithRsbuild } from './post-build'
 import { modifyStartRsbuildConfig } from './rsbuild-config'
-import { registerRsc, registerRscManifestReplacement } from './rsc'
+import { registerRsc } from './rsc'
 import type { TanStackStartRsbuildPluginCoreOptions } from './types'
 import type { RsbuildPlugin, RsbuildPluginAPI, Rspack } from '@rsbuild/core'
 import type { TanStackStartRsbuildInputConfig } from './schema'
@@ -251,16 +251,6 @@ export function tanStackStartRsbuild(
               ])
             }
           }
-        })
-      }
-
-      // ---------------------------------------------------------------
-      // 8b. Manifest asset replacement fallback (RSC build only, `rsc.ts`)
-      // ---------------------------------------------------------------
-      if (api.context.action !== 'dev' && rscEnabled) {
-        registerRscManifestReplacement(api, {
-          virtualModuleState,
-          getClientBuild,
         })
       }
 

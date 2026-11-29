@@ -25,7 +25,6 @@ const RSC_RUNTIME_VIRTUAL_ID = 'virtual:tanstack-rsc-runtime'
 const RSC_HMR_VIRTUAL_ID = 'virtual:tanstack-rsc-hmr'
 const RSC_BROWSER_DECODE_VIRTUAL_ID = 'virtual:tanstack-rsc-browser-decode'
 const RSC_SSR_DECODE_VIRTUAL_ID = 'virtual:tanstack-rsc-ssr-decode'
-export const START_MANIFEST_PLACEHOLDER = '__TSS_START_MANIFEST_PLACEHOLDER__'
 /**
  * VirtualModulesPlugin resolves module paths relative to compiler.context.
  * Prefix them under the app root so they are unique and watcher-friendly.
@@ -53,8 +52,6 @@ export interface VirtualModuleState {
   serverFnResolverPath: string
   /** The absolute virtual path of the manifest module */
   manifestPath: string
-  /** Generate the serialized manifest value literal for asset patching */
-  generateManifestValueLiteral: (clientBuild: NormalizedClientBuild) => string
   /** VirtualModulesPlugin instances keyed by environment name */
   vmPlugins: Record<string, RspackVirtualModulesPlugin>
 }
@@ -131,8 +128,9 @@ function generateManifestModuleBuild(
   scriptFormat: ScriptFormat,
 ): string {
   if (!clientBuild) {
-    return `const tsrStartManifestData = ${JSON.stringify(START_MANIFEST_PLACEHOLDER)}
-export const tsrStartManifest = () => tsrStartManifestData`
+    // (none yet: the server compiles it again from the client build before
+    // its output, or the build fails, `clientOutputMissing`)
+    return `export const tsrStartManifest = () => undefined`
   }
 
   return `export const tsrStartManifest = () => (${serializeStartManifestData(clientBuild, publicBase, inlineCss, scriptFormat)})`
@@ -570,20 +568,6 @@ export function createFromReadableStream() { throw new Error('RSC SSR decode is 
 
     writeModule(environmentName, filePath, content) {
       tryWriteModule(environmentName, filePath, content)
-    },
-
-    generateManifestValueLiteral(
-      newClientBuild: NormalizedClientBuild,
-    ): string {
-      const { resolvedStartConfig, startConfig } = opts.getConfig()
-      return serializeStartManifestData(
-        newClientBuild,
-        resolvedStartConfig.basePaths.publicBase,
-        !isDev
-          ? startConfig.server.build.inlineCss
-          : { enabled: false, transformAssets: false },
-        opts.scriptFormat,
-      )
     },
 
     updateManifest(newClientBuild: NormalizedClientBuild) {
