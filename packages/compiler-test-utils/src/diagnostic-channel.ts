@@ -1,27 +1,9 @@
 /**
  * One diagnostic channel (SPEC §5.7, G5): everything a user would see
- * reported while a piece of work runs, merged, in order:
- * - Vite's logger (`viteLogger()`: `warn`/`warnOnce` as `warning`, `error`
- *   with the error object it carries, `info` as `info`);
- * - a bundler compilation's errors and warnings (`reportCompilation()`:
- *   Rspack, webpack, Rsbuild), each recorded once, from the compilation;
- * - a tool's own logger (`reportLogged()`, e.g. Rsbuild's: source
- *   `rsbuild`), except what only prints a compilation report again;
- * - anything else a harness reads (`report()`), e.g. a page's console;
- * - with `capturePrinted(channel)`, what the process prints meanwhile:
- *   `console.*` (`error`, `warn`; `log`, `info`, `debug` as `info`) and
- *   direct writes to `process.stderr` (`warning`) and `process.stdout`
- *   (`info`), read through Vitest's spies and silenced. The spies are the
- *   process's: captures open at once each receive everything. Serial files
- *   capture per build and per dev server; a concurrent file's dev servers
- *   leave it to the file's own capture (`captureFilePrinted`).
- *
- * SPEC §5.7 frees the channel: a compiler may warn through `console.warn`,
- * Vite's logger or the bundler's compilation. So "nothing reported" is
- * `expectNoProblems(channel.diagnostics)` (no `warning` and no `error`;
- * `info` is not a problem). `mark()` / `since(mark)` slice what a step
- * reported. Every entry is a `Diagnostic` of `./diagnostics` with its
- * `source`, so the content matchers read it as any other diagnostic.
+ * reported while work runs, merged in order: Vite's logger, bundler
+ * compilations, a tool's logger (minus repeated compilation reports), other
+ * reports, and with `capturePrinted` what the process prints (Vitest spies,
+ * silenced). "Nothing reported" is `expectNoProblems`.
  */
 import { formatWithOptions, stripVTControlCharacters } from 'node:util'
 import { createLogger } from 'vite'
@@ -41,38 +23,22 @@ export type { DiagnosticSource } from './diagnostics'
 export type ChannelDiagnostic = Diagnostic & { source: DiagnosticSource }
 
 export interface DiagnosticChannel {
-  /** Everything reported while the channel was open, in order. */
   readonly diagnostics: Array<ChannelDiagnostic>
-  /** The position after the last diagnostic, for `since()`. */
   mark: () => number
   /** What was reported after `mark` (a value of `mark()`). */
   since: (mark: number) => Array<ChannelDiagnostic>
-  /**
-   * A Vite `customLogger` feeding the channel (source `vite`). Vite's own
-   * informational output (`info`) is recorded with severity `info`.
-   */
   viteLogger: () => Logger
   /**
-   * Records a bundler compilation's errors and warnings (Rspack, webpack;
-   * a compilation, its stats JSON, or any `{ errors, warnings }`), source
-   * `bundler`. Call it when the compile ends, before the tool prints its
-   * own summary of it (Rspack: a `done` tap of an early stage), so that
-   * `reportLogged()` recognises the summary. It replaces the previous report
-   * of the same `compiler` (a compilation's own; default: one compiler per
-   * channel): a summary repeats each compiler's latest compilation.
+   * Records a compilation's errors and warnings (source `bundler`), replacing
+   * the same `compiler`'s previous report. Call it before the tool prints its
+   * own summary, so `reportLogged()` recognises the summary.
    */
   reportCompilation: (compilation: {
     errors?: Iterable<unknown>
     warnings?: Iterable<unknown>
     compiler?: object
   }) => void
-  /**
-   * Records what a tool's logger printed (e.g. Rsbuild's `customLogger`)
-   * under `source`, unless it only prints again the latest compilation
-   * report of a compiler this channel recorded (Rsbuild's "Build errors: …")
-   * or is Rsbuild's status line of a failed compile ("build failed in
-   * 0.12s", while a compiler's latest compile failed).
-   */
+  /** Records a tool's logger output under `source`, unless it repeats a recorded compilation report or is Rsbuild's failed-compile status line. */
   reportLogged: (
     message: unknown,
     args: Array<unknown>,
@@ -95,7 +61,6 @@ const consoleSeverities = {
   debug: 'info',
 } as const
 
-/** The text of `console.*` arguments, as the console would print them. */
 function consoleText(args: Array<unknown>) {
   return stripVTControlCharacters(
     args
@@ -117,7 +82,6 @@ type Printer = readonly [
   read: (args: Array<unknown>) => Printed,
 ]
 
-/** What the process prints through: `console.*` and the two streams. */
 const printers: ReadonlyArray<Printer> = [
   ...Object.entries(consoleSeverities).map(
     ([method, severity]): Printer => [
@@ -155,15 +119,9 @@ const printers: ReadonlyArray<Printer> = [
 
 /** The open captures; each receives what is printed while it is open. */
 const captures = new Set<DiagnosticChannel>()
-/**
- * A concurrent file's capture (`captureFilePrinted`): it receives what is
- * printed while no other capture is open.
- */
+/** A concurrent file's capture: it receives what is printed while no other capture is open. */
 let fileCapture: DiagnosticChannel | undefined
-/**
- * The spy of each printer, the implementation it had before, and whether a
- * test made it (`kept`: it stays a spy).
- */
+/** Each printer's spy, its previous implementation, and whether a test made it (`kept`). */
 const spies = new Map<
   Printer,
   { spy: Mock; previous?: Procedure; kept: boolean }
@@ -171,12 +129,7 @@ const spies = new Map<
 type Procedure = (...args: Array<unknown>) => unknown
 type Mock = ReturnType<typeof vi.fn<Procedure>>
 
-/**
- * Puts the spies in place while a capture is open: at its start, and again
- * when Vitest restored them (`vi.restoreAllMocks` after each test in the
- * setup file, `restoreMocks`). A spy the test made itself is kept: it
- * records the calls too.
- */
+/** Puts the spies in place while a capture is open, also after Vitest restored them; a test's own spy is kept. */
 export function spyOnPrinting() {
   if (captures.size === 0) {
     return
@@ -209,10 +162,8 @@ export function spyOnPrinting() {
 }
 
 /**
- * Records in `channel` what the process prints until the returned stop is
- * called, silenced (see the module comment): as long as what opened it (a
- * dev server a file shares included). Captures that are open at once each
- * receive everything; stopping one leaves the others'. Serial files only.
+ * Records what the process prints in `channel`, silenced, until the returned
+ * stop. Captures open at once each receive everything. Serial files only.
  */
 export function capturePrinted(channel: DiagnosticChannel): () => void {
   captures.add(channel)
@@ -239,19 +190,12 @@ function unspyPrinting() {
   spies.clear()
 }
 
-/**
- * A dev server's capture (`capturePrinted`), but in a concurrent file,
- * whose own capture (`captureFilePrinted`) reads what is printed: output
- * there belongs to no one test.
- */
+/** A dev server's capture, but in a concurrent file, whose own capture reads what is printed. */
 export function captureServerPrinted(channel: DiagnosticChannel) {
   return fileCapture ? () => {} : capturePrinted(channel)
 }
 
-/**
- * The capture of a concurrent file, from its `beforeAll` to its `afterAll`
- * (`./concurrent-setup`): what is printed while no other capture is open.
- */
+/** The capture of a concurrent file, from `beforeAll` to `afterAll`. */
 export function captureFilePrinted(): () => Array<ChannelDiagnostic> {
   const channel = openDiagnosticChannel()
   fileCapture = channel
@@ -273,11 +217,7 @@ function contentOf(text: string) {
     .join('\n')
 }
 
-/**
- * What a tool printing a compilation's error or warning again would quote:
- * its message (a tool may leave out the nested errors after webpack's
- * `-- inner error --`).
- */
+/** What a tool printing a compilation's error again would quote (inner errors may be left out). */
 function quotedOf(item: unknown) {
   const message =
     typeof item === 'string'
@@ -290,11 +230,7 @@ function quotedOf(item: unknown) {
     : contentOf(message.split('-- inner error --')[0]!)
 }
 
-/**
- * Rsbuild's status line of a compile that failed, as Rsbuild prints it
- * (`build failed in 0.12s`, `1m 2.5s`, with the environment's name when it
- * builds several): it names nothing the compilation's report does not.
- */
+/** Rsbuild's status line of a failed compile (`build failed in 0.12s`): it adds nothing. */
 const rsbuildFailedStatus =
   /^build failed in (?:\d+(?:\.\d+)?s|\d+m(?: \d+(?:\.\d+)?s)?)(?: \([^()\n]+\))?$/
 
@@ -312,11 +248,7 @@ export function openDiagnosticChannel(): DiagnosticChannel {
       listener(diagnostic)
     }
   }
-  /**
-   * Each compiler's latest compilation report: its messages (`quotedOf`),
-   * what a tool's summary of the compile repeats, and whether it failed
-   * (what the tool's status line of a failed compile follows).
-   */
+  /** Each compiler's latest report: its messages and whether it failed. */
   const compiled = new Map<
     object,
     { messages: Array<string>; failed: boolean }
@@ -412,12 +344,7 @@ export function openDiagnosticChannel(): DiagnosticChannel {
   }
 }
 
-/**
- * Runs `run` with a channel open and capturing what the process prints
- * (`capturePrinted`; serial tests only), and returns its result and
- * everything reported meanwhile. `run` receives the channel, e.g. to give a
- * dev server its Vite logger.
- */
+/** Runs `run` with a channel open and capturing what is printed; returns its result and the reports. */
 export async function captureDiagnostics<T>(
   run: (channel: DiagnosticChannel) => T | Promise<T>,
 ): Promise<{ result: T; diagnostics: Array<ChannelDiagnostic> }> {
@@ -440,13 +367,7 @@ export function problems<T extends Diagnostic>(diagnostics: Array<T>) {
   )
 }
 
-/**
- * Asserts that no channel reported a problem (a `warning` or an `error`):
- * the "nothing reported" check. `info` output is allowed. Takes the
- * diagnostics a scope recorded, or a whole build (`BuildResult`,
- * `BuildError`): its reports and what it printed. The failure lists every
- * problem with its source.
- */
+/** Asserts that no channel reported a `warning` or an `error` (`info` allowed). */
 export function expectNoProblems(
   diagnostics: Array<Diagnostic> | BuildReports,
   message = 'nothing reported',

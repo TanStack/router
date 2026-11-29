@@ -1,17 +1,7 @@
 /**
- * Built workspace packages for the test apps: the real `@tanstack/*`
- * packages of this repository (`packages/<dir>`), as an installed app gets
- * them. A test app under a package's `tests/` directory resolves that
- * package's own dependencies through Node resolution (e.g. the routers,
- * which are dependencies of the compiler packages); a package the owner
- * cannot depend on (e.g. `@tanstack/react-start`, which depends on
- * `@tanstack/start-plugin-core`) is linked into the app's `node_modules`
- * instead (`workspacePackageLinks`, `linkWorkspacePackages`).
- *
- * Every function checks that the package is built (its entry exists in
- * `dist`): the tests run through Nx, whose targets build the packages the
- * project depends on (`^build`); a package outside the project's
- * dependencies needs a task-level `dependsOn` on its `build` target.
+ * Built `@tanstack/*` workspace packages for test apps: a package the owner
+ * cannot depend on is linked into the app's `node_modules`. Each function
+ * checks the package is built (Nx builds `^build`; others need `dependsOn`).
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { mkdir, symlink } from 'node:fs/promises'
@@ -70,11 +60,7 @@ function entryFile(manifest: Record<string, unknown>): string | undefined {
   )
 }
 
-/**
- * Absolute root of the built workspace package `name` (e.g.
- * `@tanstack/react-start` -> `packages/react-start`). Throws when the
- * package does not exist or is not built.
- */
+/** Absolute root of the built workspace package `name`; throws when missing or not built. */
 export function workspacePackage(name: string): string {
   const root = workspacePackages().get(name)
   if (!root) {
@@ -94,13 +80,7 @@ export function workspacePackage(name: string): string {
   return root
 }
 
-/**
- * Symbolic links (`AppOptions.symlinks` of the build and dev-server
- * harnesses) that give an app the built workspace packages `names`:
- * `node_modules/<name>` is the workspace package, so the app bundles and
- * runs the built package with its own export conditions, and the package's
- * dependencies resolve from its real path, as in an installed app.
- */
+/** Links that give an app the built workspace packages `names` at `node_modules/<name>`. */
 export function workspacePackageLinks(
   names: ReadonlyArray<string>,
 ): Record<string, string> {

@@ -1,17 +1,8 @@
 /**
- * Real-build harness for goal tests whose outcome the bundler decides: which
- * chunk code ends up in, what tree-shaking drops, what side-effect hints
- * change. Writes a small app to disk, builds it with one of the bundlers the
+ * Real-build harness: writes a small app, builds it with any bundler the
  * router plugin supports, describes the emitted chunks (entry, eager, lazy)
- * and runs the output where it runs in an app: SSR output in a separate
- * Node process, client output in a page of a real browser (headless
- * Chromium). Describing a production client build of Vite, Rspack or
- * webpack rejects emitted chunks that read a name that is neither declared,
- * imported nor a browser global (`DanglingNameError`).
- *
- * Plugin-agnostic: the caller supplies the plugin of each build, and the
- * directory its apps stand in for (where their imports resolve: see
- * `./app-directory`).
+ * and runs the output (SSR in a child Node process, client in Chromium).
+ * Production client builds fail on dangling names (`DanglingNameError`).
  */
 import { readFileSync, rmSync } from 'node:fs'
 import {
@@ -88,31 +79,15 @@ export interface SourceMap {
 }
 
 export interface AppOptions {
-  /**
-   * Directory the temporary app stands in for: the app's bare imports
-   * resolve as from there (e.g. to the workspace packages of the package
-   * that owns it). The app itself is created in the system's temporary
-   * directory (`./app-directory`).
-   */
+  /** Directory the temp app stands in for: its bare imports resolve as from there. */
   dir: string
-  /**
-   * The directory the app is created in (a test's `appRoot`, `./test`): the
-   * app, and everything the tool writes for it, goes with that directory.
-   * Without it, the app is in the run's shared directory of `dir`.
-   */
+  /** The directory the app is created in (a test's `appRoot`); default: the run's shared directory of `dir`. */
   parent?: string
-  /**
-   * The test's signal: once it aborted (the test timed out), the start goes
-   * no further than its next step, and closes what it started.
-   */
+  /** The test's signal: an aborted start stops at its next step and closes what it started. */
   signal?: AbortSignal
   /** App files by path relative to the app root (bytes for a binary file). */
   files: Record<string, string | Uint8Array>
-  /**
-   * The app's `package.json`. The default declares no `sideEffects`, so the
-   * app's own modules count as side-effectful. `null` writes none: the app
-   * then has no package.json (none above it either).
-   */
+  /** The app's `package.json` (default: no `sideEffects`); `null` writes none. */
   packageJson?: Record<string, unknown> | null
   /** Shorthand for `packageJson.sideEffects`. */
   sideEffects?: boolean | Array<string>
@@ -122,7 +97,6 @@ export interface AppOptions {
    * an absolute path (e.g. a workspace package linked into `node_modules`).
    */
   symlinks?: Record<string, string>
-  /** Directory name prefix of the temporary app. */
   prefix?: string
 }
 
@@ -140,20 +114,13 @@ export interface BundleTarget {
    */
   env?: BuildEnv
   /**
-   * Defaults to `mode === 'production'`, like a real app build, except for
-   * Vite SSR builds, which Vite does not minify by default. webpack and
-   * Rspack only drop unused code inside a kept module when minifying: an
-   * unminified production client build ships that code, and the
-   * dangling-name check reads it (see `checkDanglingNames`).
+   * Default `mode === 'production'`, except Vite SSR builds. webpack and
+   * Rspack drop unused code inside a kept module only when minifying.
    */
   minify?: boolean
   /** Output directory relative to the app root (default `dist`). */
   outDir?: string
-  /**
-   * `NODE_ENV` of the build process: the mode by default, like a build
-   * command; `null` unsets it, like a shell that exports none (webpack and
-   * Rspack only set it inside the bundle).
-   */
+  /** `NODE_ENV` of the build process (default: the mode; `null` unsets it). */
   nodeEnv?: string | null
   /** Emits a source map for each chunk (`Chunk.map`). Default `false`. */
   sourcemap?: boolean
@@ -197,25 +164,15 @@ export interface RunResult {
 
 export interface BuildResult {
   env: BuildEnv
-  /** App root on disk. */
   root: string
   outDir: string
   chunks: Array<Chunk>
   entry: Chunk
   /** Chunks loaded only on demand. */
   lazy: Array<string>
-  /**
-   * What the bundler reported about the build it finished, its own reports
-   * and its plugins' (warnings, and errors logged without failing the
-   * build), each with its severity, as a dev server's channel records them
-   * (`./diagnostic-channel`): read with the matchers of `./diagnostics`.
-   */
+  /** What the bundler and its plugins reported (warnings, errors logged without failing). */
   warnings: Array<ChannelDiagnostic>
-  /**
-   * What the build printed as a warning or an error on the console or the
-   * process streams (`console.warn`/`console.error`, ...), each with its
-   * severity (`./diagnostic-channel`; informational output is not kept).
-   */
+  /** What the build printed as a warning or an error (`console.*`, the process streams). */
   consoleMessages: Array<ChannelDiagnostic>
   /** Chunks whose code contains `marker`, split into eager and lazy. */
   locate: (marker: string | RegExp) => {
@@ -224,22 +181,16 @@ export interface BuildResult {
   }
   where: (marker: string | RegExp) => Placement
   /**
-   * Loads the entry and returns the JSON value `script` returns. `script` is
-   * an async function body with the entry's exports in scope as `entry`.
-   * SSR builds run in a separate Node process; client builds in a page of
-   * headless Chromium that serves the output directory over HTTP (the page
-   * is `/`, with a `<div id="root">`).
+   * Loads the entry and returns the JSON value `script` (an async function
+   * body, the entry's exports as `entry`) returns: SSR in a child Node
+   * process, client in a Chromium page at `/` with a `<div id="root">`.
    */
   run: (script?: string) => Promise<RunResult>
   /** Removes the app directory. */
   dispose: () => Promise<void>
 }
 
-/**
- * A production client build emitted code that reads names no chunk declares
- * or imports and that are no global of a browser: that code throws a
- * ReferenceError when it runs in a browser. `names` lists them by chunk.
- */
+/** A production client build emitted code that reads names nothing declares (`names`, by chunk). */
 export class DanglingNameError extends Error {
   constructor(
     readonly bundler: Bundler,
@@ -256,13 +207,7 @@ export class DanglingNameError extends Error {
   }
 }
 
-/**
- * A build failed; `errors` are the bundler's error messages, `warnings`
- * what it reported before (see `BuildResult.warnings`), `consoleMessages`
- * what it printed before (`BuildResult.consoleMessages`). A wait that ran out
- * of time is no failed build: its `SettleTimeout` (`./run-node`) is thrown as
- * it is.
- */
+/** A build failed. A `SettleTimeout` is thrown as it is, not as a failed build. */
 export class BuildError extends Error {
   constructor(
     readonly bundler: Bundler,
@@ -279,7 +224,6 @@ export interface App {
   root: string
   /** Builds the app; builds of one app need distinct `outDir`s. */
   bundle: (target: BundleTarget) => Promise<BuildResult>
-  /** Removes the app directory. */
   dispose: () => Promise<void>
 }
 
@@ -302,11 +246,8 @@ const defaultPackageJson = { name: 'app', private: true, type: 'module' }
 const ssrExternal = /^(react|react-dom)(\/.*)?$/
 
 /**
- * The apps of this process in the shared directories not disposed of yet. A
- * host kept for the whole test process (shared by the test files of a
- * worker) is never disposed of by a test: its directory is removed when the
- * process exits, or with a run directory by the run's teardown (its one
- * owner: `./app-directory`). An app in a `parent` goes with that directory.
+ * The apps of this process in the shared directories not disposed of yet;
+ * the rest goes with the process or the run's teardown (`./app-directory`).
  */
 const liveApps = new Set<string>()
 if (process.env[runDirectoryVariable] === undefined) {
@@ -318,11 +259,7 @@ if (process.env[runDirectoryVariable] === undefined) {
   })
 }
 
-/**
- * Writes an app to a temporary directory that stands in for `options.dir`
- * (`./app-directory`), so that its imports resolve as from there. The
- * directory is removed by `dispose()`.
- */
+/** Writes an app to a temp directory that stands in for `options.dir`; `dispose()` removes it. */
 export async function createApp(options: AppOptions): Promise<App> {
   const root = await createAppDirectory(
     options.dir,
@@ -335,7 +272,6 @@ export async function createApp(options: AppOptions): Promise<App> {
   const dispose = async () => {
     liveApps.delete(root)
     await rm(root, { recursive: true, force: true })
-    // What the dev-server harnesses saved the app's files through
     await rm(savingDirectory(root), { recursive: true, force: true })
   }
   try {
@@ -422,7 +358,6 @@ interface BundlerConfig {
   conditions: Array<string>
   rebuildAfter: Record<string, string> | undefined
   configure: ((options: Record<string, unknown>) => void) | undefined
-  /** Production client builds: records `describeBuild`'s `parsedModules`. */
   parsedModules: ParsedModules | undefined
 }
 
@@ -527,7 +462,6 @@ async function buildWithVite(
         warnOnce: (message) =>
           warnings.push(...bundlerReports([message], 'warning', 'vite')),
         error: (message) => {
-          // The thrown error carries the message; skip the summary line
           if (!/Build failed in/.test(message)) {
             errors.push(stripAnsi(message))
           }
@@ -560,9 +494,7 @@ async function buildWithVite(
             preserveEntrySignatures: 'exports-only',
           }),
           onwarn(warning, warn) {
-            // Vite silences these for node_modules; the workspace packages
-            // are linked, so it would report every "use client" of theirs.
-            // A virtual module (a compiler's, no file on disk) still counts.
+            // Vite silences these for node_modules; the workspace packages are linked
             if (
               warning.code === 'MODULE_LEVEL_DIRECTIVE' &&
               warning.id !== undefined &&
@@ -601,13 +533,10 @@ async function buildWithVite(
 }
 
 /**
- * The plugin option of a Vite build, each hook recording the promise it
- * returns in `hooks`. Vite runs the `configResolved` hooks of its plugins
- * with `Promise.all`, so a build that fails in one of them rejects while
- * the others still run: the route generator's then renames the route tree
- * into the app after the build returned, which raced `dispose()` (ENOTEMPTY)
- * and printed into the next build's console messages. A build is over once
- * every hook it started has settled (see `settled`).
+ * The plugin option of a Vite build, recording each hook's promise: a build
+ * that fails in one `configResolved` rejects while the others still run (the
+ * route generator then writes after `dispose()`). A build is over once every
+ * hook settled.
  */
 function trackingHooks(
   option: unknown,
@@ -693,7 +622,6 @@ export function chunksOfBundle(
   return chunks
 }
 
-/** webpack and Rspack share the configuration and the stats format. */
 async function buildWithWebpackApi(
   bundler: 'webpack' | 'rspack',
   config: BundlerConfig,
@@ -777,7 +705,6 @@ async function buildWithWebpackApi(
     infrastructureLogging: { level: 'none' },
     plugins: [
       ...(config.plugin ? [config.plugin()] : []),
-      // The evidence of the dangling-name check (`checkDanglingNames`)
       ...(config.parsedModules
         ? [recordParsedModules(config.parsedModules)]
         : []),
@@ -838,14 +765,9 @@ async function createCompiler(
 }
 
 /**
- * Builds in the compiler's watch mode (`compiler.watch`, with `options`'
- * cache), writes `files` (paths relative to `root`) once the first build
- * ended, and describes the build that took the edit: the first one the
- * compiler reports after its builds started with every written file among
- * their changes (`compiler.modifiedFiles` at `watchRun`). A build that ran
- * while the files were written ends with what it read before (or is not
- * reported: an invalidated build starts again). A `SettleTimeout` after
- * 30 s without it.
+ * Builds in watch mode, writes `files` after the first build, and describes
+ * the first build started with every written file among its changes
+ * (`compiler.modifiedFiles`); `SettleTimeout` after 30 s.
  */
 async function watchAndRebuild(
   bundler: 'webpack' | 'rspack',
@@ -868,7 +790,6 @@ async function watchAndRebuild(
   const watching = compiler.watch({ aggregateTimeout: 50 }, (error, stats) => {
     reported = true
     if (unseen?.length === 0) {
-      // (now: a later build reuses what Rspack's stats read)
       outcome ??= {
         error: buildFailure(error, stats),
         json: stats?.toJson(statsOptions),
@@ -929,11 +850,7 @@ export const statsOptions = {
   warnings: true,
 } as const
 
-/**
- * The chunks of a webpack or Rspack compilation
- * (`stats.toJson(statsOptions)`): the files ending with `extension` of each
- * chunk, the chunks of the `entry` entrypoint being loaded eagerly.
- */
+/** The chunks of a webpack or Rspack compilation; the `entry` entrypoint's are eager. */
 export function chunksOfStats(
   json: StatsJson,
   options: { entry: string; extension: string },
@@ -1046,10 +963,6 @@ export function statsMessages(
   return (items ?? []).map(statsMessage)
 }
 
-/**
- * A compilation's errors or warnings (`severity`) as the diagnostics of a
- * `BuildResult` (source `bundler`).
- */
 export function statsDiagnostics(
   items:
     | Array<{ message: string; moduleName?: string; loc?: string }>
@@ -1064,10 +977,6 @@ export function statsDiagnostics(
   }))
 }
 
-/**
- * What a bundler or its logger printed (`texts`, colours removed) as the
- * diagnostics of a `BuildResult`, with `severity`.
- */
 export function bundlerReports(
   texts: Array<string>,
   severity: Severity,
@@ -1085,29 +994,16 @@ export interface DescribeBuildInput {
   bundler: Bundler
   env: BuildEnv
   mode: BuildMode
-  /**
-   * Whether the chunks are ES modules (the bundler's `output.module`).
-   * Default `true`, as Vite and esbuild always emit and the harness
-   * configures webpack and Rspack. A client run loads an ES module entry
-   * with `import()`, and a classic script entry with the chunks of its group
-   * with `<script>` tags.
-   */
+  /** Whether the chunks are ES modules (default `true`); a classic entry loads with its group's `<script>` tags. */
   esModules?: boolean
   /** App root on disk. */
   root: string
   /** Absolute output directory the chunk file names are relative to. */
   outDir: string
   chunks: Array<EmittedChunk>
-  /**
-   * Reads the source map of each chunk (`<file>.map`), where the build
-   * emitted one (`Chunk.map` stays unset for a chunk without).
-   */
+  /** Reads each chunk's `<file>.map`, where one was emitted. */
   sourcemap?: boolean
-  /**
-   * webpack and Rspack: the modules of the output (`recordParsedModules`),
-   * the evidence of which modules the check covers (see
-   * `checkDanglingNames`).
-   */
+  /** webpack and Rspack: the modules of the output (`recordParsedModules`), for `checkDanglingNames`. */
   parsedModules?: ParsedModules
   warnings: Array<ChannelDiagnostic>
   consoleMessages: Array<ChannelDiagnostic>
@@ -1119,12 +1015,7 @@ export interface DescribeBuildInput {
   entryGlobal?: string
 }
 
-/**
- * A chunk's source map file, or `undefined` when the build emitted none for
- * it: a bundler may emit a chunk without a map (e.g. a chunk holding only
- * generated code), and whether a map is required is the test's question,
- * not the description's.
- */
+/** A chunk's source map, or `undefined` when none was emitted (whether one is required is the test's question). */
 async function readSourceMap(file: string): Promise<SourceMap | undefined> {
   let text: string
   try {
@@ -1138,12 +1029,7 @@ async function readSourceMap(file: string): Promise<SourceMap | undefined> {
   return JSON.parse(text) as SourceMap
 }
 
-/**
- * Describes what a build emitted (one entry chunk, the chunks loaded with it
- * and the ones loaded on demand) and how to run it. Also for builds the
- * harness did not run, e.g. one environment of a framework's
- * multi-environment build.
- */
+/** Describes what a build emitted and how to run it, also for a build the harness did not run. */
 export async function describeBuild(
   input: DescribeBuildInput,
 ): Promise<BuildResult> {
@@ -1170,8 +1056,7 @@ export async function describeBuild(
       root: input.root,
       parsedModules: input.parsedModules,
     })
-    // The evidence ends with the check, and the recording plugin may outlive
-    // the build (Vite 8 keeps every plugin it was given)
+    // The recording plugin may outlive the build (Vite 8 keeps every plugin)
     input.parsedModules?.modules.clear()
     input.parsedModules?.transformed.clear()
     input.parsedModules?.rendered?.clear()
@@ -1236,8 +1121,7 @@ export async function describeBuild(
         ? runInBrowser({
             outDir: input.outDir,
             entry,
-            // A classic script entry needs the chunks of its group loaded
-            // with it, as the bundler's HTML page would load them.
+            // A classic script entry needs its group's chunks, as the HTML page loads them
             scripts: [...entry.imports, entry.fileName],
             esModules: input.esModules ?? true,
             script,
@@ -1255,52 +1139,13 @@ export async function describeBuild(
 
 /**
  * Throws a `DanglingNameError` when production client chunks read a name
- * that is neither declared, imported nor a global of the browser
- * (`clientGlobals` of `known-globals.ts`: no Node-only global such as
- * `process` or `Buffer`) (SPEC G8: a dangling name that survives into a
- * production client bundle is a bug; one in code the bundler deletes is
- * fine). Free names are Yuku's
- * unresolved references (`free-names.ts`): a name a module probes with
- * `typeof` is not free in that module, which each module decides (below),
- * not the chunk. A chunk Yuku cannot read (a parse error) fails the check.
- * esbuild is not checked: it is no supported production bundler (SPEC
- * §1.3).
- *
- * Every chunk is checked as the build emitted it, minified or not: that is
- * the artifact the configuration ships (SPEC G8).
- *
- * Which modules are checked (SPEC G8): the ones the compilers under
- * test produced or changed in that build, attributed from the build's own
- * public evidence (`ParsedModules`: every module's code after the build's
- * transforms, recorded through the bundler's hooks), never from the
- * printed layout of the output (module headers, which minified output has
- * not) and never from who transformed a module (a compiler may be a
- * built-in transform). A name the chunk reads free is attributed to the
- * modules whose code after the transforms reads it free:
- * - a module of the app (a file of the build's root) or one without a file
- *   (virtual and support modules): it counts;
- * - a dependency's module the build changed (its code after the
- *   transforms differs from its file on disk): it counts when the module
- *   reads the name free while its original source does not (the
- *   transforms lost a binding or added a read); a name the original
- *   already reads free and binds nowhere is valid third-party JavaScript
- *   (e.g. seroval's `const RETURN = () => T`, used through
- *   `RETURN.toString()`);
- * - a dependency's module the build did not change: out of scope.
- * A name no module reads free is the bundler's when a module binds it at
- * its top level (it dropped a binding the transforms left in place, e.g.
- * Rspack 2.2.7 and the import bindings the kept unused code of a
- * concatenated module reads: out of scope), whatever wraps the read in the
- * chunk (a module factory of any id layout, a module's top-level-await
- * function, a function the chunk calls where it is written); a binding inside
- * a function, a parameter, explains no read elsewhere. Reads in code that
- * never runs are no reads (`free-names.ts`: a minifier keeps them after a
- * function's `return` whose declarations it dropped). And it is a module's
- * own guarded read when a module probes it
- * with `typeof` (e.g. seroval's `typeof Buffer`); when no module binds or
- * probes it either, code outside the modules
- * (a bundle-level hook) introduced it, and it counts. Nothing is excepted
- * per package or by name. Without evidence, every free read counts.
+ * that is neither declared, imported nor a browser global (SPEC G8). Free
+ * names are Yuku's (`free-names.ts`), decided per module. A free read counts
+ * when a module whose code after the transforms reads it free is the app's,
+ * virtual, or a dependency the build changed and whose original does not
+ * read it free. It does not count when a module binds it at top level (the
+ * bundler dropped the binding) or probes it with `typeof`. Without evidence,
+ * every free read counts.
  */
 async function checkDanglingNames(
   bundler: Exclude<Bundler, 'esbuild'>,
@@ -1321,7 +1166,7 @@ async function checkDanglingNames(
     }
     return original
   }
-  /** What each source reads, by source: one read per source per build. */
+  /** What each source reads: one read per source per build. */
   const reads = new Map<string, ModuleNames | undefined>()
   const scope: ScopeEvidence = {
     root: evidence.root,
@@ -1378,11 +1223,7 @@ async function checkDanglingNames(
   }
 }
 
-/**
- * Whether a name a chunk reads free is a defect (see `checkDanglingNames`):
- * attributed to the modules whose code after the build's transforms reads
- * it free.
- */
+/** Whether a free read of `name` in a chunk is a defect (see `checkDanglingNames`). */
 async function nameCounts(name: string, scope: ScopeEvidence) {
   const parsed = scope.parsedModules
   if (!parsed) {
@@ -1406,9 +1247,7 @@ async function nameCounts(name: string, scope: ScopeEvidence) {
     if (!reads || reads.free.has(name)) {
       readers.push(resource)
     }
-    // (a module that probes the name with `typeof` reads it knowingly; a
-    // bundler drops only the bindings it places in the chunk's scope, a
-    // module's top-level ones)
+    // (a `typeof` probe is a knowing read; a bundler drops only top-level bindings)
     if (reads?.probed.has(name) || reads?.topLevel.has(name)) {
       bound = true
     }
@@ -1438,10 +1277,7 @@ interface ScopeEvidence extends ModuleEvidence {
   readsOf: (source: string) => ModuleNames | undefined
 }
 
-/**
- * Whether a free read of `name` in the code of the module `resource` is a
- * defect (see `checkDanglingNames`).
- */
+/** Whether a free read of `name` in module `resource` is a defect. */
 async function countsAsDangling(
   name: string,
   resource: string,
@@ -1474,26 +1310,13 @@ async function countsAsDangling(
   )
 }
 
-/**
- * The modules of a webpack or Rspack build's output, recorded by
- * `recordParsedModules`: the evidence the dangling-name check of
- * `describeBuild` reads (`parsedModules`).
- */
+/** The modules of a build's output: the evidence `checkDanglingNames` reads. */
 export interface ParsedModules {
   /** Every module of the build, by resource path (or id, without a file). */
   modules: Set<string>
-  /**
-   * The code of each module whose code after the build's transforms (every
-   * loader or transform hook, the bundler's built-in ones included) differs
-   * from its file on disk, by resource path: the build changed it. (The
-   * code of the others is their file.)
-   */
+  /** The code after the transforms of each module that differs from its file on disk. */
   transformed: Map<string, string>
-  /**
-   * Vite (Rolldown): the code each module has in the output, by module id
-   * (`OutputChunk.modules`: what tree-shaking kept). A module whose rendered
-   * code lost a name kept none of its reads of it.
-   */
+  /** Vite (Rolldown): each module's code in the output (`OutputChunk.modules`), by id. */
   rendered?: Map<string, string>
 }
 
@@ -1524,10 +1347,7 @@ interface RecordingCompiler {
   }
 }
 
-/**
- * Records a module's code after the build's transforms into `parsed`: every
- * module, and the code of the ones that differ from their file on disk.
- */
+/** Records a module's code after the transforms into `parsed`. */
 function recordModule(parsed: ParsedModules, resource: string, code: string) {
   parsed.modules.add(resource)
   let original: string | undefined
@@ -1541,13 +1361,7 @@ function recordModule(parsed: ParsedModules, resource: string, code: string) {
   }
 }
 
-/**
- * A webpack or Rspack plugin recording the evidence of a production client
- * build's dangling-name check into `parsed` (`ParsedModules`), through the
- * bundler's public hooks: each module's code after its loaders, the
- * bundler's built-in ones included (`finishModules`). It changes nothing
- * in the build.
- */
+/** A webpack or Rspack plugin recording each module's code after its loaders (`finishModules`) into `parsed`. */
 export function recordParsedModules(parsed: ParsedModules) {
   const name = 'test:record-parsed-modules'
   return {
@@ -1567,12 +1381,7 @@ export function recordParsedModules(parsed: ParsedModules) {
   }
 }
 
-/**
- * A Vite plugin recording the evidence of a production client build's
- * dangling-name check into `parsed` (`ParsedModules`), through Vite's public
- * hooks: each module's code after every other transform hook. It changes
- * nothing in the build.
- */
+/** A Vite plugin recording each module's code after every other transform into `parsed`. */
 export function recordViteModules(
   parsed: ParsedModules,
   options: { environment?: string } = {},
@@ -1586,10 +1395,7 @@ export function recordViteModules(
     transform: {
       order: 'post' as const,
       handler(code: string, id: string) {
-        // By the module's id, query included: one file served as several
-        // modules (a split route, `file.tsx?tsr-split=...`) is several
-        // modules, each with its own code (a module with a query has no
-        // file of its own: it counts as virtual)
+        // By id, query included: a split route is several modules, each virtual
         recordModule(parsed, id, code)
         return null
       },
@@ -1618,10 +1424,7 @@ export function parsedModules(): ParsedModules {
 
 /** A position in an original source file, according to a source map. */
 export interface OriginalPosition {
-  /**
-   * The source file relative to the app root, without the query of a
-   * virtual module id.
-   */
+  /** Relative to the app root, without a virtual id's query. */
   file: string
   /** 1-based. */
   line: number
@@ -1632,11 +1435,8 @@ export interface OriginalPosition {
 }
 
 /**
- * Where the innermost frame of `stack` (an error stack of the build's
- * output, e.g. returned by a `run()` script) that lies in a chunk of `build`
- * comes from, according to the chunk's emitted source map (`sourcemap`
- * builds). `undefined` when no frame lies in a chunk, or the map maps none
- * of that frame's line.
+ * Where the innermost frame of `stack` in a chunk of `build` comes from,
+ * per the chunk's source map (`sourcemap` builds); `undefined` if unmapped.
  */
 export function originalFrameOf(
   build: Pick<BuildResult, 'root' | 'outDir' | 'chunks'>,
@@ -1794,13 +1594,7 @@ async function serveOutput(directory: string) {
   }
 }
 
-/**
- * Runs a client entry in a page of a real browser (headless Chromium,
- * `browser.ts`): the output directory is served over HTTP, the page loads
- * the entry (an ES module with `import()`, a classic script and the chunks
- * of its group with `<script>` tags), then runs the script. Errors the page
- * does not catch fail the run.
- */
+/** Runs a client entry in a Chromium page serving the output directory; uncaught page errors fail the run. */
 async function runInBrowser(input: {
   outDir: string
   entry: Chunk
@@ -1892,10 +1686,8 @@ function writeNodeEnv(value: string | null | undefined) {
 const devServers = { running: 0, before: undefined as string | undefined }
 
 /**
- * `NODE_ENV=development` for a dev server (as `vite dev` sets it) for as long
- * as it runs, whatever its lifetime (a file's host a test opens included):
- * written directly; the last one's release puts back the value from before
- * the first.
+ * `NODE_ENV=development` for as long as a dev server runs; the last one's
+ * release puts back the value from before the first.
  */
 export function holdDevNodeEnv(): () => void {
   if (devServers.running++ === 0) {
@@ -1910,12 +1702,9 @@ export function holdDevNodeEnv(): () => void {
 }
 
 /**
- * Sets the process's `NODE_ENV` (`null` or `undefined`: unset), as the
- * command a test reproduces does, and returns what it was. In a test through `vi.stubEnv`: Vitest puts the value back before the
- * next test (`unstubEnvs`), also after a timeout. In a file hook, or while a
- * dev server runs (`holdDevNodeEnv`), directly: the caller puts it back, and
- * the setup file puts the environment back when the file ends. One value per
- * process: serial files only.
+ * Sets `NODE_ENV` (`null`/`undefined` unsets) and returns what it was: in a
+ * test through `vi.stubEnv`, elsewhere directly (the caller puts it back).
+ * One value per process: serial files only.
  */
 export function setNodeEnv(value: string | null | undefined) {
   const found = process.env.NODE_ENV
@@ -1928,16 +1717,10 @@ export function setNodeEnv(value: string | null | undefined) {
 }
 
 /**
- * Runs a build the way a build command does (`NODE_ENV` set to the mode by
- * default, which decides e.g. the JSX runtime and the `development` export
- * condition; `null` unsets it; put back when it ends) and records in
- * `messages` the warnings and errors of its channel (`run` receives it),
- * what it printed included (`capturePrinted`), with their severity; a `BuildError` it lets through keeps them
- * (`consoleMessages`). An error no one handles while the build runs fails
- * the build: a bundler that loses a plugin's error (e.g. a throw in a hook
- * Rspack calls without catching it) would otherwise never finish the build,
- * and the test would wait for its timeout. Builds touch the process's state:
- * a test runs them one at a time.
+ * Runs a build as a build command does (`NODE_ENV` the mode by default) and
+ * records its channel's warnings and errors, printed ones included. An
+ * unhandled error during the build fails it: a bundler that loses a plugin's
+ * error would otherwise never finish.
  */
 export async function withBuildEnvironment<T>(
   buildNodeEnv: string | null,
@@ -1968,7 +1751,6 @@ export async function withBuildEnvironment<T>(
       Promise.race([run(channel), unhandled]),
     )
   } catch (error) {
-    // What the build printed before it failed
     if (error instanceof BuildError) {
       error.consoleMessages.push(...messages)
     }
@@ -1980,11 +1762,7 @@ export async function withBuildEnvironment<T>(
   }
 }
 
-/**
- * Runs `run` as a build command runs: under `NODE_ENV=nodeEnv` (`null`:
- * unset; put back when it ends), what the process prints meanwhile recorded
- * in `channel` (`capturePrinted`).
- */
+/** Runs `run` under `NODE_ENV=nodeEnv`, recording what the process prints in `channel`. */
 export async function asBuildCommand<T>(
   nodeEnv: string | null,
   channel: DiagnosticChannel,
@@ -2000,7 +1778,6 @@ export async function asBuildCommand<T>(
   }
 }
 
-/** What the harness reads of a webpack or Rspack stats JSON. */
 export interface StatsJson {
   chunks?: Array<{
     id?: string | number
@@ -2019,10 +1796,7 @@ interface WebpackStats {
   compilation: { errors: Array<unknown> }
 }
 
-/**
- * The error a build reported (`error`) or a `SettleTimeout` one of its
- * compilation errors carries: the stats' JSON keeps only their messages.
- */
+/** The error a build reported, or a `SettleTimeout` one of its errors carries. */
 function buildFailure(error: Error | null, stats: WebpackStats | undefined) {
   return error ?? settleTimeoutIn({ errors: stats?.compilation.errors }) ?? null
 }
@@ -2071,7 +1845,6 @@ function errorMessage(error: unknown) {
   return stripAnsi(error instanceof Error ? error.message : String(error))
 }
 
-/** The names of plugins (nested arrays of Vite plugins included). */
 export function pluginNames(
   plugins: ReadonlyArray<unknown> | undefined,
 ): Array<string> {
@@ -2084,7 +1857,6 @@ export function pluginNames(
     )
 }
 
-/** `text` without its terminal colour codes. */
 export function stripAnsi(text: string) {
   // eslint-disable-next-line no-control-regex
   return text.replace(/\u001b\[[0-9;]*m/g, '')

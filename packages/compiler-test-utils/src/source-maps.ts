@@ -1,37 +1,9 @@
 /**
- * Source-map assertions through a standard consumer (SPEC G6, §5.14): maps
- * are read with `@jridgewell/trace-mapping`, never a hand decoder, and
- * tests locate code by parsed tokens or executed throws, never by printed
- * syntax. Only "this generated position resolves to the user's
- * file, line (and column)" and "the map holds the user's file as written"
- * (its `sourcesContent`, what a debugger shows) are asserted: map layout,
- * `names`, granularity and mappings of generated support code are free.
- *
- * Positions follow the source-map convention: `line` 1-based, `column`
- * 0-based. Lines are counted with every JavaScript line terminator (`\n`,
- * `\r\n`, a lone `\r`, U+2028, U+2029), so CRLF sources work.
- *
- * API:
- * - `inlineSourceMap(code)`: the map of a `//# sourceMappingURL=data:`
- *   comment (what dev servers serve), or `undefined`.
- * - `positionAt(code, offset)`.
- * - `findNodes(code, predicate, options?)` and `tokenOffsets(code, query,
- *   options?)`: offsets of parsed syntax (identifiers, string values, a
- *   `throw`), whatever the printing.
- * - `originalPositionOf(map, generated)`: the original `{ source, line,
- *   column }` of a generated position, or `undefined` when unmapped.
- * - `traceStack(stack, mapOf)`: the frames of an executed throw's stack,
- *   each resolved through the map `mapOf` gives for its file.
- * - `emittedMaps(outDir)`: every emitted JavaScript file of a build with the
- *   map next to it (`<file>.map`); `emittedSourcePath(source, file, root)`:
- *   where a source of such a map points, query kept.
- * - `expectNamesFileOnce(maps, root, file, text)`: every source of the maps
- *   naming `file` names its path alone (no query) and holds `text`.
- * - `expectMapsTo(map, generated, expected)`: asserts a generated position
- *   resolves to `expected.file` (any spelling `mentionsFile` accepts, a
- *   relative source resolved against `expected.mapUrl`, the module the map
- *   belongs to), `expected.line` and, when given, `expected.column` and
- *   the file's text `expected.text`.
+ * Source-map assertions through `@jridgewell/trace-mapping` (SPEC G6,
+ * §5.14): only "this generated position resolves to the user's file and
+ * line (and column)" and "the map holds the file as written". Code is
+ * located by parsed tokens or executed throws. `line` 1-based, `column`
+ * 0-based; every JavaScript line terminator counts.
  */
 import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
@@ -63,11 +35,7 @@ export interface OriginalPosition extends Position {
 /** A map, in any form trace-mapping reads, or a map it already read. */
 export type AnySourceMap = SourceMapInput | TraceMap | LooseSourceMap
 
-/**
- * A version 3 map as tools type it (Vite, Babel, the build harness: a
- * `number` version, possibly `null` sources; Rolldown's `transformWithOxc`
- * types them `undefined` too).
- */
+/** A version 3 map as tools type it (`number` version, nullable sources). */
 export interface LooseSourceMap {
   version: number
   mappings: string
@@ -82,10 +50,7 @@ function traceMap(map: AnySourceMap) {
   return map instanceof TraceMap ? map : new TraceMap(map as SourceMapInput)
 }
 
-/**
- * The source map of a `//# sourceMappingURL=data:…` comment in `code`, or
- * `undefined` when there is none (an external map is fetched by the test).
- */
+/** The map of a `//# sourceMappingURL=data:` comment in `code`, or `undefined`. */
 export function inlineSourceMap(code: string): SourceMapInput | undefined {
   const comments = [
     ...code.matchAll(
@@ -132,10 +97,7 @@ function isNode(value: unknown): value is SyntaxNode {
   )
 }
 
-/**
- * The nodes of `code` (parsed as `filename`, default `module.tsx`) that
- * `predicate` accepts, in source order.
- */
+/** The nodes of `code` (parsed as `filename`, default `module.tsx`) `predicate` accepts, in order. */
 export function findNodes(
   code: string,
   predicate: (node: SyntaxNode) => boolean,
@@ -211,10 +173,7 @@ export function tokenOffsets(
   return findNodes(code, matches, options).map((node) => node.start)
 }
 
-/**
- * The original position a generated position maps to, or `undefined` when
- * the map has no mapping for it.
- */
+/** The original position a generated position maps to, or `undefined`. */
 export function originalPositionOf(
   map: AnySourceMap,
   generated: Position,
@@ -240,11 +199,7 @@ export interface TracedFrame {
   original?: OriginalPosition
 }
 
-/**
- * The frames of `stack` (V8, SpiderMonkey and JavaScriptCore formats),
- * each resolved through the map `mapOf(location)` returns for its file
- * (`undefined`: no map, the frame stays unresolved).
- */
+/** The frames of `stack` (V8, SpiderMonkey, JSC), each resolved through `mapOf(location)`. */
 export function traceStack(
   stack: string,
   mapOf: (location: string) => AnySourceMap | undefined,
@@ -273,39 +228,23 @@ export function traceStack(
 
 /** What `expectMapsTo` requires of an original position. */
 export interface ExpectedOriginal {
-  /**
-   * The user's file, absolute or relative to `root`, named as
-   * `mentionsFile` accepts (SPEC §5.7).
-   */
+  /** The user's file, absolute or relative to `root`, as `mentionsFile` accepts. */
   file: string
   root?: string
-  /**
-   * Where the map belongs: the URL (`file:`, `http:`) or absolute path of
-   * the generated module it maps (with its query, if any). A relative
-   * source is resolved against it first, as the source map specification
-   * resolves sources (a dev server's `fail.ts` for its module
-   * `/src/fail.ts`).
-   */
+  /** The URL or path of the generated module: a relative source is resolved against it first. */
   mapUrl?: string
   /** 1-based line. */
   line: number
   /** 0-based column; checked only when given. */
   column?: number
-  /**
-   * The file as written, which the map holds for the source
-   * (`sourcesContent`: what a debugger shows); checked only when given.
-   */
+  /** The file as written (`sourcesContent`); checked only when given. */
   text?: string
 }
 
 /** A URL scheme (`file:`, `webpack:`), not a Windows drive letter. */
 const urlScheme = /^[A-Za-z][\w+.-]+:/
 
-/**
- * `source` resolved against `mapUrl` (the URL or absolute path of the
- * module the map belongs to) when it is relative; as the map names it
- * otherwise.
- */
+/** `source` resolved against `mapUrl` when relative. */
 function resolvedSource(source: string, mapUrl: string | undefined) {
   const absolute =
     urlScheme.test(source) ||
@@ -321,10 +260,7 @@ function resolvedSource(source: string, mapUrl: string | undefined) {
   return resolved.protocol === 'file:' ? fileURLToPath(resolved) : resolved.href
 }
 
-/**
- * Asserts that `generated` resolves through `map` (of the module at
- * `expected.mapUrl`) to `expected`, and returns the original position.
- */
+/** Asserts that `generated` resolves through `map` to `expected`; returns the original position. */
 export function expectMapsTo(
   map: AnySourceMap,
   generated: Position,
@@ -384,12 +320,7 @@ export async function emittedMaps(outDir: string): Promise<Array<EmittedMap>> {
   return out
 }
 
-/**
- * Where a source of the map of the emitted `file` points, as a debugger
- * resolves it (the map's `sourceRoot` applied by the caller): webpack and
- * Rspack name it `webpack://<namespace>/<path from the root>`, the others
- * relative to the map, absolute, or as a file URL. A query stays.
- */
+/** Where a source of `file`'s map points (webpack's `webpack://<ns>/` stripped); a query stays. */
 export function emittedSourcePath(
   source: string,
   file: string,
@@ -406,11 +337,7 @@ export function emittedSourcePath(
   return path.resolve(path.dirname(file), source)
 }
 
-/**
- * Asserts that the sources of `maps` naming `file` (absolute; whatever
- * query a source adds) name it by its path alone, so a debugger shows one
- * file, and hold `text` for it; at least one source names it.
- */
+/** Asserts that the sources naming `file` name its path alone and hold `text`; at least one does. */
 export function expectNamesFileOnce(
   maps: ReadonlyArray<EmittedMap>,
   root: string,

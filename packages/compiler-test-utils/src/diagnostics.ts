@@ -1,32 +1,8 @@
 /**
- * What a user is told about a problem (SPEC G5, J2.8, §5.7: diagnostics are
- * checked by file and position only).
- *
- * Tests capture what the user sees (a thrown or rejected error, a bundler's
- * errors and warnings, console output; every channel at once:
- * `./diagnostic-channel`) and assert only that a problem was reported, with
- * its severity where the spec gives one, naming the file and the position.
- * Never the wording, the code frame, the channel or the path spelling
- * beyond "absolute or project-relative".
- *
- * - `diagnosticsOf(value, severity?)`: the diagnostics a captured value
- *   carries: an error (one diagnostic, including the errors it aggregates,
- *   plus one per warning it carries), a build result or stats object without
- *   a message (one per error and per warning), a message object, a string,
- *   or an array.
- * - `captureThrow(run)`: the diagnostics of what `run` throws or rejects
- *   with; fails when it completes.
- * - `findDiagnostics(diagnostics, expectation)` and
- *   `expectDiagnostic(diagnostics, expectation)`: the diagnostics meeting
- *   an expectation; the latter fails unless one (or exactly `times`) does.
- *   An absence is `expectNoDiagnostic`, which reads every channel a
- *   build's result or error carries (`everyChannelOf`).
- *   Unless an expectation asks for `info`, only a `warning` or an `error`
- *   meets it (SPEC G5, §5.7).
- * - `mentionsFile(text, file, { root })`: the text holds the file's absolute
- *   path, or its project-relative path as a whole path.
- * - `diagnosticPosition(source, needle)`: the 1-based line and column of
- *   the first occurrence of `needle` in `source`.
+ * What a user is told about a problem (SPEC G5, J2.8, §5.7): tests capture
+ * what the user sees (errors, bundler reports, console output) and check
+ * that a problem was reported, by severity, file and position only, never
+ * by wording, code frame, channel or path spelling.
  */
 import path from 'node:path'
 import { realpathSync } from 'node:fs'
@@ -49,22 +25,15 @@ export type DiagnosticSource =
 /** One message a user sees. */
 export interface Diagnostic {
   severity: Severity
-  /**
-   * Everything the user reads, ANSI colours removed: the message, a code
-   * frame, and the structured fields some tools carry (Rollup's `id`,
-   * `loc`, `frame`), printed as `file:line:column` (1-based column).
-   */
+  /** Everything the user reads (colours removed): message, code frame, structured fields as `file:line:column`. */
   text: string
-  /** The captured value this diagnostic comes from. */
   raw: unknown
   /** The channel it was reported on, when a channel recorded it. */
   source?: DiagnosticSource
   /**
-   * The files and positions the tool gave as fields (Rollup's `id`/`loc`,
-   * webpack's `moduleName`/`loc`): the object's own (`own`) and those of the
-   * errors it aggregates and its cause, column as the tool prints it, and how
-   * the text prints each (`printed`). Its own location in a file decides the
-   * position there, with the others; without one, the text does, with them.
+   * The files and positions the tool gave as fields (its own: `own`; and its
+   * aggregated errors' and cause's), and how the text prints each. Its own
+   * location decides the position; without one, the text does.
    */
   locations?: Array<{
     file: string
@@ -88,12 +57,9 @@ export interface DiagnosticExpectation {
   /** The project root `file` is relative to. */
   root?: string
   /**
-   * The position the diagnostic must report, in the original source:
-   * 1-based line and, when given, column (`line:column`, with a 1-based or
-   * 0-based column); without a column, `file:line`, `line:column` or a code
-   * frame's highlighted line. With `file`, a `line:column` or `:line` must
-   * come after the text names the file and before it names another one (a
-   * code frame's line anywhere).
+   * The position in the original source: 1-based line and optional column
+   * (1- or 0-based). With `file`, it must come after the text names the file
+   * and before it names another (a code frame's line anywhere).
    */
   position?: { line: number; column?: number }
   /** How many diagnostics must match (default: at least one). */
@@ -148,10 +114,7 @@ export function diagnosticsOf(
   ]
 }
 
-/**
- * The located positions of an error object, its aggregated errors and its
- * cause (as `describe` prints them, to the same depth).
- */
+/** The located positions of an error object, its aggregated errors and cause. */
 function locationsOf(
   record: Record<string, unknown>,
   depth = 0,
@@ -183,10 +146,6 @@ function locationsOf(
   ]
 }
 
-/**
- * The text a user reads of an error object: its message, frame, structured
- * location (1-based column), aggregated errors and cause (see `Diagnostic`).
- */
 export function describeError(error: object): string {
   return describe(error as Record<string, unknown>)
 }
@@ -196,11 +155,9 @@ function hasMessage(record: Record<string, unknown>) {
 }
 
 /**
- * The file and position an error or a warning object gives as fields, and
- * how its text prints them: Rollup, Vite, Babel and esbuild `loc` (0-based
- * column, printed 1-based: `file:3:8`); webpack and Rspack `loc.start`
- * (`DependencyLocation`) and `line:column-column` strings, printed as given
- * (`./src/a.tsx 3:7`).
+ * The file and position an error or warning gives as fields, and how its
+ * text prints them: Rollup/Vite/Babel/esbuild `loc` (0-based column, printed
+ * 1-based); webpack/Rspack `loc.start` and `line:column-column`, as given.
  */
 function locationOf(record: Record<string, unknown>): {
   file?: string
@@ -238,7 +195,6 @@ function locationOf(record: Record<string, unknown>): {
   return request ? { ...located, request } : located
 }
 
-/** `locationOf` of a tool's `loc` field and the file it is in. */
 function locationParts(
   loc:
     | {
@@ -281,12 +237,7 @@ function locationParts(
   return { file, printed: file ?? '' }
 }
 
-/**
- * The text of an error or a warning object: its message, its frame, the
- * file and location fields tools add (Rollup/Vite `id`/`loc`/`frame`,
- * esbuild `text`/`location`, Oxc `codeframe`, webpack `moduleName`/`loc`),
- * the errors it aggregates and its cause.
- */
+/** The text of an error or warning object: message, frame, location fields, aggregated errors and cause. */
 function describe(record: Record<string, unknown>, depth = 0): string {
   const lines: Array<string> = []
   const message = [record.message, record.text].find(
@@ -453,11 +404,7 @@ export interface BuildReports {
   consoleMessages: Array<Diagnostic>
 }
 
-/**
- * The diagnostics of `captured` (`toDiagnostics`) and, for a build's result
- * or error, what it printed (`consoleMessages`): every channel, which an
- * absence check reads.
- */
+/** The diagnostics of `captured` and, for a build's result or error, what it printed: every channel. */
 export function everyChannelOf(captured: unknown): Array<Diagnostic> {
   const printed =
     typeof captured === 'object' &&
@@ -530,16 +477,8 @@ function indent(text: string) {
 
 /**
  * Whether `text` names `file` (SPEC §5.7, "absolute or project-relative"):
- * its absolute path (or its real path), or its project-relative path
- * (`file` itself when relative, else relative to `root`) as a whole path.
- * With a root, a longer path ending with it must be the end of the absolute
- * path (a path relative to the working directory names it, `/other/src/a.ts`
- * does not); what follows `./`, `../` or a leading `/` counts on its own.
- * Source-map sources and other texts name an absolute file only by its
- * absolute path when no root is given. A path is the whole of its spelling:
- * `src/a.ts` does not name `src/a.tsx`, and route groups and parameters
- * (`(auth)/`, `[id]/`) are segments of it; a `(` or `[` that opens the path
- * (a stack frame's) is not.
+ * its absolute or real path, or its project-relative path as a whole path
+ * (`src/a.ts` does not name `src/a.tsx`; `(auth)/` and `[id]/` are segments).
  */
 export function mentionsFile(
   text: string,
@@ -552,10 +491,7 @@ export function mentionsFile(
 /** What a path can be spelled with in a message (`\\` read as `/`), but a space. */
 const pathCharacter = /[\w.@$~+%#/()[\]-]/
 
-/**
- * The extensions of a file a message names without a directory
- * (`imported from index.ts:8:1`).
- */
+/** The extensions of a file a message names without a directory. */
 const sourceExtension =
   /\.(?:[cm]?[jt]sx?|vue|svelte|astro|mdx?|json|css|scss|sass|less|html)$/
 
@@ -567,11 +503,7 @@ const frameLine = /^[^\w\n]*(?:>\s*)?\d+\s*[|│]|^\s*[|│·]\s*[\^~─]/
 /** A code frame's highlighted line (`> 3 |`). */
 const highlightedLine = /^[^\w\n]*>\s*(\d+)\s*[|│]/
 
-/**
- * Whether a path spelled in `said` up to `end` ends there: no further path
- * character follows (`src/a.ts` in `src/a.tsx`), nor an extension
- * (`src/a.ts.map`); a sentence's full stop may.
- */
+/** Whether a path spelled in `said` ends at `end` (no path character or extension follows). */
 function endsPath(said: string, end: number) {
   const next = said[end] ?? ''
   return (
@@ -579,7 +511,6 @@ function endsPath(said: string, end: number) {
   )
 }
 
-/** How often `character` occurs in `text`. */
 const count = (text: string, character: string) =>
   text.split(character).length - 1
 
@@ -589,13 +520,9 @@ const posix = (value: string) => value.replaceAll('\\', '/')
 const bundlerSchemes = new Set(['webpack', 'webpack-internal'])
 
 /**
- * The path a spelled path names, or `undefined` for none (a web URL's path,
- * which names no file but through Vite's `/@fs`). `scheme` is the URL's it
- * is spelled in (`webpack://app/./src/a.ts`: `webpack`). Read: without an
- * opening `(` or `[` that does not close in it (a stack frame's); a bundler
- * URL's path from its `./` on (or without its namespace); a `file:` URL's
- * without its host; from after a `/@fs` (Vite's path of a file outside the
- * root); with `.` and `..` segments and `//` read (`path.posix.normalize`).
+ * The path a spelled path names, or `undefined` (a web URL's path, except
+ * Vite's `/@fs`): without an unclosed `(`/`[` (a stack frame's), a bundler
+ * URL from its `./`, a `file:` URL without host, normalised.
  */
 function normalizedPath(token: string, scheme?: string) {
   let spelled = token
@@ -622,10 +549,7 @@ function normalizedPath(token: string, scheme?: string) {
   return path.posix.normalize(spelled)
 }
 
-/**
- * How spelled paths name `file` (`file` absolute, or relative to `root`):
- * each is read (`normalizedPath`) and so is `file`.
- */
+/** How spelled paths name `file`; both read by `normalizedPath`. */
 function pathReader(file: string, options: { root?: string; tail?: boolean }) {
   const absolute = path.isAbsolute(file)
     ? path.posix.normalize(posix(file))
@@ -645,7 +569,6 @@ function pathReader(file: string, options: { root?: string; tail?: boolean }) {
         .map((spelling) => path.posix.normalize(posix(spelling))),
     ),
   ]
-  /** How a spelled path names `file`, if it does. */
   const names = (
     token: string,
     scheme?: string,
@@ -672,7 +595,6 @@ function pathReader(file: string, options: { root?: string; tail?: boolean }) {
       ? 'relative'
       : undefined
   }
-  /** The file's spellings, to find as written (with their spaces). */
   const needles = [...absolutes]
   if (relative !== undefined) {
     needles.push(relative)
@@ -690,17 +612,9 @@ function pathReader(file: string, options: { root?: string; tail?: boolean }) {
 }
 
 /**
- * Whether a tool's field holding a file names the one `reader` reads, read
- * as a path of the text is (`pathReader`), whole: without a virtual id's
- * `\0` and prefixes (`virtual:split:`) and its query; a webpack or Rspack
- * request (`request`) from its resource on (after its loaders' `!`, the
- * `+ 2 modules` of a concatenated module aside). In a URL (`file:`,
- * `webpack:`), `#` starts a fragment; in a plain path, it is part of the
- * name (`C# project #2/`, `a.ts#copy.ts`).
- *
- * Limit: an id or resource of a request with a fragment (`./a.ts#x`) is a
- * plain path whose `#x` reads as part of the name: webpack's
- * `module.resource`, and Vite's module id (`/app/src/a.ts#x`).
+ * Whether a tool's file field names the file `reader` reads: without a
+ * virtual id's `\0`, prefixes and query; a webpack/Rspack request from its
+ * resource on. `#` starts a fragment in a URL only.
  */
 function fieldNames(
   field: string,
@@ -726,40 +640,24 @@ function fieldNames(
   )
 }
 
-/** A naming of a file in a text (`fileMentions`). */
 interface FileMention {
   /** Where the naming starts in the text (ANSI colours removed, `\\` as `/`). */
   start: number
-  /** Where it ends. */
   end: number
   /** Whether it is the file's absolute path (or its real path). */
   absolute: boolean
-  /**
-   * The text from the naming to where the text names another file, but its
-   * code frames' lines.
-   */
+  /** The text from the naming to where another file is named, code frame lines aside. */
   about: string
   /** The highlighted lines of the code frames in that part. */
   highlighted: Array<number>
 }
 
 /**
- * Where `text` names `file` (`mentionsFile`), in order, and the highlighted
- * lines of the code frames before any file is named when `file` is the first
- * it names (`lead`: a frame printed before its location). Code frames name
- * nothing: what their source spells is source (`import … from './b.ts'`, a
- * string `'src/b.ts:8:1'`). With `tail` (diagnostics), an absolute `file`
- * without a root is also named by the end of its path from one of its
- * directories on (`src/a.ts`, as messages name files relative to the project
- * root). Every spelled path, and `file`, is read the same way
- * (`pathReader`): a path is the run of path characters around it (with a
- * drive letter), ending at a `#` or a `(` after its file name.
- *
- * Limits: a percent-encoded path (`/@fs/C%3A/…`) is not decoded; a symlink
- * printed for a real path asked (or a real path for a link) is not resolved
- * but through `realpath` of the asked file, and `..` is read lexically
- * (`node_modules/<link>/..` is not the link's parent); a query value that
- * spells a file (`b.ts?from=src/a.ts`) names it in text.
+ * Where `text` names `file`, in order, and the highlighted code-frame lines
+ * before the first naming (`lead`). Code frames name nothing. With `tail`,
+ * an absolute `file` without a root is also named by the end of its path.
+ * Limits: no percent-decoding, symlinks not resolved but through `realpath`
+ * of `file`, `..` read lexically.
  */
 function fileMentions(
   text: string,
@@ -784,7 +682,6 @@ function fileMentions(
     }
   }
   const { names, needles } = pathReader(file, options)
-  /** The start of the path spelled up to `at`, with its drive letter. */
   const pathStart = (at: number) => {
     let start = at
     while (start > 0 && pathCharacter.test(prose[start - 1]!)) {
@@ -800,12 +697,10 @@ function fileMentions(
     }
     return start
   }
-  /** The scheme of the URL a path spelled from `start` is in, if any. */
   const schemeAt = (start: number) => {
     const word = prose.slice(0, start + 2).match(/\S*$/)![0]
     return /([A-Za-z][\w+.-]*):\/\//.exec(word)?.[1]?.toLowerCase()
   }
-  /** The namings found, by where they end. */
   const found = new Map<number, { start: number; absolute: boolean }>()
   const record = (start: number, end: number, token: string) => {
     const how = names(token, schemeAt(start))
@@ -835,12 +730,7 @@ function fileMentions(
   }
   const within = (index: number) =>
     [...found].some(([end, { start }]) => start <= index && index < end)
-  /**
-   * Where the text names some other file: a path with a directory and an
-   * extension or a position after it, a file of a source extension, a URL's
-   * path only with a position after it. Every path token that reads as
-   * `file` is a naming of it (`src/temp/../a.ts`).
-   */
+  /** Where the text names some other file: a path with a directory and an extension or a position. */
   const others: Array<number> = [...boundaries]
   for (const match of prose.matchAll(/[\w.@$~+%#/()[\]-]+/g)) {
     const start = pathStart(match.index)
@@ -940,12 +830,7 @@ function fileMentionsOfAll(text: string) {
   }
 }
 
-/**
- * Whether one of `mentions` reports `position`: `line:column` (the column
- * 1-based or 0-based, as tools differ) in its part of the text; without a
- * column, also `:line` there, or a code frame's highlighted line (`> line |`)
- * there or in `lead`.
- */
+/** Whether one of `mentions` reports `position` in its part of the text, or `lead`'s frame line does. */
 function reportsPosition(
   mentions: Array<{ about: string; highlighted: Array<number> }>,
   lead: Array<number>,
@@ -969,10 +854,7 @@ function reportsPosition(
 /** Line terminators of JavaScript (and of editors). */
 const lineTerminator = /\r\n|[\n\r\u2028\u2029]/
 
-/**
- * The 1-based line and column of the first occurrence of `needle` (or of
- * an offset) in `source`, counting every JavaScript line terminator.
- */
+/** The 1-based line and column of the first `needle` (or an offset) in `source`. */
 export function diagnosticPosition(source: string, needle: string | number) {
   const offset = typeof needle === 'number' ? needle : source.indexOf(needle)
   if (offset < 0) {

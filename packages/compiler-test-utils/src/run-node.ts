@@ -1,34 +1,22 @@
 /**
- * Runs an ES module program in a child Node process (`node --eval`), for
- * tests that execute built output outside the test worker. The child never
- * outlives the test worker:
- * - it is killed when it runs longer than `timeout` (the run then fails with
- *   a clear error instead of hanging the test until its timeout): the error
- *   says how far the program got (the steps it marked with `runNodeStep`,
- *   whether it wrote to stdout, whether the process exited);
- * - a watchdog thread inside the child kills it as soon as the process that
- *   started it is gone (e.g. a vitest worker killed on a timeout), even
- *   while the program's own thread is stuck in a synchronous loop.
+ * Runs an ES module program in a child Node process that never outlives the
+ * test worker: killed after `timeout` (the error names the last step marked
+ * with `runNodeStep`), and by a watchdog thread once its parent is gone.
  */
 import { execFile } from 'node:child_process'
 
 /**
- * A wait that ran out of time (for an edit, a build, a page, a
- * program): not the outcome it waited for. Every wait of the harness throws
- * it at its bound, and a host that turns build failures into its own error
- * lets it through (`settleTimeoutIn`), so a row that expects a failure cannot
- * pass on something that never settled.
+ * A wait of the harness that ran out of time: not the outcome it waited for.
+ * Hosts let it through (`settleTimeoutIn`), so a row expecting a failure
+ * cannot pass on something that never settled.
  */
 export class SettleTimeout extends Error {
   override name = 'SettleTimeout'
 }
 
 /**
- * The `SettleTimeout` that `error` is or carries, if any: as its `cause`, or
- * as a bundler wraps a plugin's error (Rolldown's `errors`, webpack's
- * `error`, esbuild's `errors[].detail`). Rspack passes on an error thrown in
- * a hook it calls from native code (`make`, ...) as its message only: none
- * is found there.
+ * The `SettleTimeout` that `error` is or carries (`cause`, Rolldown's
+ * `errors`, webpack's `error`, esbuild's `errors[].detail`).
  */
 export function settleTimeoutIn(
   error: unknown,
@@ -56,12 +44,7 @@ export interface RunNodeOptions {
   nodeArgs?: Array<string>
   cwd?: string
   env?: NodeJS.ProcessEnv
-  /**
-   * How long the program may run, in milliseconds. Default 25 000: below
-   * the `testTimeout` of the tiers that run programs (30 s or more), so
-   * that a stuck run fails with what it was waiting for, not with the
-   * test's timeout.
-   */
+  /** Default 25 000 ms: below the tiers' `testTimeout`, so a stuck run fails with what it waited for. */
   timeout?: number
 }
 
@@ -87,11 +70,7 @@ const stepPrefix = '[run-node step] '
 export const runNodeStep = (name: string) =>
   `globalThis[Symbol.for(${JSON.stringify(stepKey)})]?.(${JSON.stringify(name)})\n`
 
-/**
- * A module run before the program (`--import`): a thread that kills the
- * process once its parent process (`parentPid`) is gone, and the step
- * marker (`runNodeStep`), whose first step says Node has started.
- */
+/** Run before the program (`--import`): the parent watchdog and the step marker. */
 function watchdog(parentPid: number) {
   const thread = `const parent = ${parentPid}
 setInterval(() => {

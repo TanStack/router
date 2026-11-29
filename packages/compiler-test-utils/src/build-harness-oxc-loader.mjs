@@ -1,9 +1,5 @@
-// webpack loader of the build harness (build-harness.ts): compiles
-// TypeScript and JSX with Vite's Oxc transformer, as webpack has no built-in
-// transform. Options: `{ development: boolean }`.
-// Like a real loader, it emits a source map, composed with the map of the
-// loaders before it (e.g. a plugin's transform), so that webpack's source
-// maps point at the original source.
+// webpack loader of the build harness: Vite's Oxc transformer for TypeScript
+// and JSX, emitting a map composed with the previous loaders'.
 import { transformWithOxc } from 'vite'
 
 /**

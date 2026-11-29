@@ -1,29 +1,9 @@
 /**
- * A trap on names of a page's global object, for behavioural checks that a
- * page never touches a development global (SPEC G7: dev support shipped
- * without its guard fails even where no text of it is left to find).
- *
- * `globalTrapSource` gives the source of a JavaScript expression to run in
- * the page before any of the page's own code (an init script, or the first
- * module of the app). It defines each trapped name on the global object as
- * an accessor and records every way code touches it:
- * - a read or a write (also through a bare identifier: `$RefreshReg$(…)`,
- *   `typeof $RefreshSig$`);
- * - an own-property probe of the global object (`hasOwnProperty`,
- *   `Object.hasOwn`, `propertyIsEnumerable`, `getOwnPropertyDescriptor`,
- *   `Reflect.has`);
- * - a definition on it (`Object.defineProperty`, `defineProperties`,
- *   `Reflect.defineProperty`), and a deletion or redefinition found later.
- *
- * An `in` probe (`'$RefreshReg$' in window`) cannot be recorded itself: a
- * browser's global object is no proxy, and every object of its prototype
- * chain has an immutable prototype (HTML), so no code sees the lookup. The
- * accessor makes such a probe true, so the code it guards runs, and what
- * that code then reads or writes is recorded (the controls in
- * `tests/integration/global-trap.test.ts`).
- *
- * The expression evaluates to a function that returns the touches so far,
- * each `<kind> <name>` (with the stack that made it when `stacks` is set).
+ * A trap on a page's global names (SPEC G7): `globalTrapSource` is an
+ * expression to run before the page's code that defines each name as an
+ * accessor and records reads, writes, own-property probes and definitions
+ * (`<kind> <name>`). An `in` probe cannot be recorded; the accessor makes it
+ * true, so what the guarded code then touches is recorded.
  */
 export function globalTrapSource(options: {
   /** A JavaScript expression that evaluates to the names (an array). */

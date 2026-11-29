@@ -1,14 +1,8 @@
 /**
- * The Rsbuild counterpart of `./plugin-host`: the Rsbuild plugins a user
- * configures, given as they are, on an app written to disk, on an Rsbuild dev
- * server (`./rsbuild-dev-server`, Rspack in watch mode):
- * - server code: an entry of a server environment loaded by Rsbuild's own
- *   `environments.<name>.loadBundle(entry)` (`loadServer`);
- * - client code: the page Rsbuild serves for the entry, in the shared
- *   Chromium page of `./browser` (`runClient`: a bundler bundles client
- *   modules, so the page is the unit, not a module URL).
- * Nothing of a compiler is assumed: no loader name, module id or hook
- * placement.
+ * The Rsbuild counterpart of `./plugin-host`: a user's Rsbuild plugins on an
+ * Rsbuild dev server (`./rsbuild-dev-server`). Server code loads through
+ * `loadBundle` (`loadServer`), client code runs as the entry's page in
+ * Chromium (`runClient`).
  */
 import { runInPage } from './browser'
 import { createRsbuildDevServer } from './rsbuild-dev-server'
@@ -21,22 +15,12 @@ export interface RsbuildPluginHostOptions extends RsbuildDevServerOptions {
 }
 
 export interface RsbuildPluginHost {
-  /**
-   * Loads an entry (`source.entry` name, default `index`) of a server
-   * environment through Rsbuild's `loadBundle` (its own runner, fresh after
-   * each compile). An ES module bundle needs Node's
-   * `--experimental-vm-modules` in the test process (Vitest `execArgv`);
-   * a CommonJS one (`output.module: false`) runs as is.
-   */
+  /** Loads an entry of a server environment through `loadBundle` (ES modules need `--experimental-vm-modules`). */
   loadServer: <T = Record<string, any>>(
     environment: string,
     entryName?: string,
   ) => Promise<T>
-  /**
-   * Loads the page Rsbuild serves for the entry in the shared Chromium
-   * page and runs `script` (an async function body; its JSON value is the
-   * result). Needs `client: true`.
-   */
+  /** Loads the entry's page and runs `script` (JSON result). Needs `client: true`. */
   runClient: <T = unknown>(script?: string) => Promise<PageRun<T>>
   close: () => Promise<void>
 }

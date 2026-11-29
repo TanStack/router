@@ -1,9 +1,7 @@
 /**
- * The serial openers' close: `close`
- * (default: the opened resource's `close()`) is registered with Vitest's
- * global `onTestFinished` before the start begins, so what a test began to
- * open closes with it; called outside a test, it throws before anything
- * starts. Concurrent files use the fixtures of `./test` instead.
+ * The serial openers' close, registered with `onTestFinished` before the
+ * start begins (outside a test it throws first). Concurrent files use the
+ * fixtures of `./test`.
  */
 import { onTestFinished } from 'vitest'
 

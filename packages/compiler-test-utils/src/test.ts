@@ -1,16 +1,8 @@
 /**
- * The compiler tests' `test`: Vitest's own, with the fixtures every package
- * shares (each package extends it once, in its `tests/test.ts`, with its own
- * openers). A test names what it uses, and what a fixture opened closes when
- * the test ends, also when it fails or times out:
- *
- * - `browser` (worker): Chromium, launched on a worker's first use;
- * - `workerRoot` (worker), `fileRoot` (file), `appRoot` (test): directories
- *   nested in the run's directory (`./run-directory`), each removed when its
- *   worker, file or test ended;
- * - `context`, `page` (test): a browser context of the test's own and a page
- *   in it, closed first when the test ends; `pageErrors`: the page's uncaught
- *   errors and `console.error` messages, from before its first navigation.
+ * The compiler tests' `test`: Vitest's own with the shared fixtures (each
+ * package extends it in `tests/test.ts`); what a fixture opened closes when
+ * the test ends: `browser` (worker), `workerRoot`/`fileRoot`/`appRoot`,
+ * `context`, `page` and `pageErrors` (test).
  */
 import { mkdtemp, rm } from 'node:fs/promises'
 import path from 'node:path'
@@ -21,11 +13,7 @@ import type { ConsoleMessage } from '@playwright/test'
 /** The page of the `page` fixture (for helpers that take it). */
 export type { Page } from '@playwright/test'
 
-/**
- * Whether a console error is the 404 of the browser's own `/favicon.ico`
- * request, which no test app serves (full Chromium requests it, e.g.
- * Alpine's; Playwright's headless shell does not): not the page's error.
- */
+/** The 404 of the browser's own `/favicon.ico` request: not the page's error. */
 function faviconMiss(message: ConsoleMessage) {
   try {
     return new URL(message.location().url).pathname === '/favicon.ico'
@@ -38,8 +26,6 @@ export const test = base
   // (Vitest reads what a fixture uses from its first parameter's pattern)
   // eslint-disable-next-line no-empty-pattern
   .extend('browser', { scope: 'worker' }, async ({}, { onCleanup }) => {
-    // (the CI job of a platform Playwright ships no Chromium for names the
-    // distribution's)
     const executablePath = process.env.TANSTACK_COMPILER_TESTS_CHROMIUM
     const { chromium } = await import('@playwright/test')
     const browser = await chromium.launch({

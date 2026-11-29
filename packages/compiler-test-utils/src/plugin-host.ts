@@ -1,32 +1,9 @@
 /**
- * The public in-process plugin host: the plugins a user configures, given
- * as they are (the public plugin array of a `vite.config.ts`), on an app
- * written to disk, driven through real Vite. Nothing of a compiler is assumed: no hook
- * placement (no recorder before or after a plugin), no module id or query,
- * no route or module registration. What a test reads is what the host
- * hands a user:
- * - server code: a module of a server environment evaluated by that
- *   environment's own module runner (`importServer`); Vite resolves, loads
- *   and transforms every module by its resolved id;
- * - client code: the module as the dev server serves it to a browser,
- *   imported and run in a real Chromium page (`runClient`: a run page of
- *   `./browser`, from the test process's bounded pool, so fast-tier client
- *   checks stay fast without Node stubs);
- * - served code (`transform`), for checks of what an environment serves;
- * - edits (`edit`): written to disk, reported by Vite's own watcher,
- *   settled on a bounded outcome (`./dev-server`);
- * - a production build (`build`): `vite build` as its CLI runs it
- *   (`createBuilder` + `buildApp`: every environment a plugin configures,
- *   else the client), with each environment's emitted chunks;
- * - diagnostics: one merged channel per dev server and per build
- *   (`./diagnostic-channel`).
- *
- * The dev server runs in middleware mode (no port) unless `client` is set:
- * then it listens, as `vite dev` does, for the page. The app's bare
- * imports resolve as from `dir` (`./app-directory`), as for every harness
- * of this package.
- *
- * The Rsbuild counterpart is `./rsbuild-plugin-host`.
+ * The public in-process plugin host: a user's Vite plugins on an app on
+ * disk, driven through real Vite (no compiler internals). Server code runs
+ * in the environment's module runner, client code in a Chromium run page
+ * (`runClient`), edits settle through `./dev-server`, and `build` runs `vite
+ * build` as the CLI does. Rsbuild counterpart: `./rsbuild-plugin-host`.
  */
 import path from 'node:path'
 import { createBuilder, mergeConfig } from 'vite'
@@ -53,34 +30,18 @@ import type { DevServer, HmrMessage } from './dev-server'
 import type { ChannelDiagnostic } from './diagnostic-channel'
 import type { InlineConfig, Plugin, PluginOption } from 'vite'
 
-/** The app the plugins are created for. */
 export interface PluginHostApp {
   root: string
 }
 
 export interface PluginHostOptions extends AppOptions {
-  /**
-   * The plugins a user configures, as public entry points give them (e.g.
-   * `[tanstackRouter({ ... }), react()]`), or a function of the app
-   * returning them (called once per dev server and per build, as Vite
-   * loads a config file once per command).
-   */
+  /** The user's plugins, or a function of the app returning them (called per dev server and per build). */
   plugins: Array<PluginOption> | ((app: PluginHostApp) => Array<PluginOption>)
   /** Vite configuration merged over the host's, as a `vite.config` sets it. */
   config?: InlineConfig
-  /**
-   * Starts a dev server on the app (default `true`). A host for production
-   * builds only sets `false`: building while a dev server watches the app
-   * makes the watcher report the output.
-   */
+  /** Starts a dev server (default `true`); build-only hosts set `false`, as a watcher would report the output. */
   serve?: boolean
-  /**
-   * Serves client modules to the run pages of `./browser` (`runClient`): the dev
-   * server listens and pre-bundles dependencies, as `vite dev`, and an idle
-   * HMR client stays connected for the host's lifetime, so that a full
-   * reload sent between runs is not handed to the next run's page (see
-   * `connectIdleHmrClient`). Default `false` (middleware mode).
-   */
+  /** Serves client modules to `./browser` run pages (`runClient`), with an idle HMR client connected (`connectIdleHmrClient`). Default `false`. */
   client?: boolean
 }
 
@@ -96,7 +57,6 @@ export interface HostChunk extends EmittedChunk {
 }
 
 export interface HostBuildEnvironment {
-  /** Absolute output directory. */
   outDir: string
   chunks: Array<HostChunk>
 }
@@ -106,19 +66,11 @@ export interface HostBuild {
   environments: Record<string, HostBuildEnvironment>
   /** Everything the build reported, on every channel. */
   diagnostics: Array<ChannelDiagnostic>
-  /**
-   * The output of one environment as `describeBuild` describes it (chunk
-   * placement, `run()` in Node or Chromium, and, for a production client
-   * build, the dangling-name check).
-   */
+  /** The output of one environment as `describeBuild` describes it. */
   describe: (environment: string) => Promise<BuildResult>
 }
 
-/**
- * A build that failed: its error, with what it reported meanwhile. A wait
- * that ran out of time during the build is no failed build: its
- * `SettleTimeout` (`./run-node`) is thrown as it is.
- */
+/** A build that failed, with what it reported. A `SettleTimeout` is thrown as it is. */
 export class HostBuildError extends Error {
   constructor(
     readonly cause: unknown,
@@ -133,47 +85,29 @@ export class HostBuildError extends Error {
 }
 
 export interface PluginHost {
-  /** App root on disk. */
   root: string
   /** Absolute path of an app file. */
   file: (relative: string) => string
   /** The dev server (`serve` hosts). */
   dev: DevServer
-  /**
-   * Imports a module (a URL of the dev server, e.g. `/src/server.ts`, or an
-   * app path) in a server environment (default `ssr`) through its module
-   * runner.
-   */
+  /** Imports a module in a server environment (default `ssr`) through its module runner. */
   importServer: (
     url: string,
     environment?: string,
   ) => Promise<Record<string, any>>
   /** The code an environment (default `client`) serves for a URL. */
   transform: (url: string, environment?: string) => Promise<string>
-  /**
-   * Imports a client module as the browser loads it from the dev server,
-   * in a run page of the test process (`runInPage`), and runs `script` (an async function body
-   * with the module's namespace as `module`; its JSON value is the result).
-   * Needs `client: true`.
-   */
+  /** Imports a client module in a run page and runs `script` (`module` in scope; JSON result). Needs `client: true`. */
   runClient: <T = unknown>(url: string, script?: string) => Promise<PageRun<T>>
-  /**
-   * Writes app files (`null` deletes one) and waits for the dev server's
-   * bounded outcome (`DevServer.edit`).
-   */
+  /** Writes app files (`null` deletes) and waits for the dev server's bounded outcome. */
   edit: (files: Record<string, string | null>) => Promise<Array<HmrMessage>>
-  /**
-   * Everything the dev server reported since it started, on every channel
-   * (`serve` hosts). Mark a point with `diagnostics.length`.
-   */
+  /** Everything the dev server reported since it started (`serve` hosts). */
   diagnostics: Array<ChannelDiagnostic>
-  /** Runs `vite build` on the app (see the module comment). */
   build: (options?: { config?: InlineConfig }) => Promise<HostBuild>
   /** Closes the dev server and removes the app. */
   close: () => Promise<void>
 }
 
-/** The page the host serves for `runClient`. */
 const hostPagePath = '/__plugin-host__/page.html'
 
 const hostPageHtml = `<!doctype html>
@@ -183,11 +117,7 @@ const hostPageHtml = `<!doctype html>
 </html>
 `
 
-/**
- * Serves `hostPagePath`: an empty document that the plugins transform as
- * they transform any page of the app (`transformIndexHtml`: Vite's client,
- * a framework's refresh preamble), for client modules to run in.
- */
+/** Serves `hostPagePath`: an empty document the plugins transform (`transformIndexHtml`). */
 function hostPagePlugin(): Plugin {
   return {
     name: 'plugin-host:page',
@@ -213,13 +143,8 @@ function hostPagePlugin(): Plugin {
 }
 
 /**
- * Connects an idle HMR client to a listening Vite dev server (as a second
- * tab of the app would be) and resolves once Vite greeted it; the returned
- * function disconnects it. Vite keeps a full reload (or an error) sent while
- * no client is connected and hands it to the next client that connects:
- * with `runClient` that is the page of the next run, which would then reload
- * under the run. With this client connected for the host's lifetime, what
- * the server sends while no page runs reaches it, and it ignores it.
+ * Connects an idle HMR client: Vite hands a full reload sent while no client
+ * is connected to the next one, which would be the next run's page.
  */
 async function connectIdleHmrClient(server: DevServer): Promise<() => void> {
   const url = new URL(server.url!)
@@ -247,10 +172,7 @@ async function connectIdleHmrClient(server: DevServer): Promise<() => void> {
   return () => socket.close()
 }
 
-/**
- * Records each environment's emitted chunks (code, imports, modules, source
- * map) as the bundle is written: an observer of the final output only.
- */
+/** Records each environment's emitted chunks as the bundle is written. */
 function outputRecorder(outputs: Record<string, HostBuildEnvironment>): Plugin {
   return {
     name: 'plugin-host:output',
@@ -284,11 +206,7 @@ function outputRecorder(outputs: Record<string, HostBuildEnvironment>): Plugin {
   }
 }
 
-/**
- * Writes an app (`files`, standing in for `dir`) and hosts `plugins` on it: starts the
- * dev server (unless `serve: false`) and resolves once it watches the app.
- * `close()` closes it and removes the app.
- */
+/** Writes an app and hosts `plugins` on it; resolves once the dev server watches it. */
 export async function createPluginHost(
   options: PluginHostOptions,
 ): Promise<PluginHost> {

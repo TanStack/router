@@ -1,46 +1,24 @@
 /**
  * The dependency shapes of code a transform removes (SPEC G16): each shape
- * declares, at module level, what the removed code (`root`) needs, reading
- * a module (`DEP` in `setup`) that only that code imports. Whatever removes
- * `root` must take the shape's declarations and the import with it in that
- * module, keep what kept code still reads (`kept`) and keep code that was
- * already dead before the transform (`alreadyDead`: its initializer still
- * runs). Every removal runs every shape: start-plugin-core
- * `tests/start-compiler-dead-code-shapes.test.ts` (server fns, environment
- * functions) and `tests/integration/pages/hydrate-dead-code-shapes.test.ts`
- * (`<Hydrate>` children); router-plugin
- * `tests/integration/pages/code-splitter-dead-code-shapes.test.ts` (split
- * options, `deleteNodes`).
+ * declares at module level what the removed code (`root`) needs, through a
+ * module (`DEP`) only that code imports. A removal takes the declarations and
+ * the import with it, keeps what kept code reads (`kept`), and keeps code
+ * that was already dead (`alreadyDead`).
  */
 
 export interface DeadCodeShape {
   name: string
-  /**
-   * Module-level code: imports `dep` (`{ value: 'dep' }`) from `'DEP'`, the
-   * module only the removed code needs, and declares what `root` reads.
-   */
+  /** Module-level code: imports `dep` from `'DEP'` and declares what `root` reads. */
   setup: string
   /** The expression the removed code evaluates. */
   root: string
   /** What `root` gives where it runs. */
   expected: unknown
-  /**
-   * Kept code reads the shared declaration (`binding`) too: it stays, with
-   * its import. `expression` is the kept reader (an export of the module
-   * gives its value, `expected`); the module also exports `binding` as
-   * `aliased`, read through `export { binding as aliased }`.
-   */
+  /** Kept code (`expression`, exported value `expected`) reads `binding` too, also as `export { binding as aliased }`. */
   kept?: { expression: string; binding: string; expected: unknown }
-  /**
-   * A declaration nothing read before the transform, whose initializer
-   * records `'dead'` (`./record`): it is not the transform's to remove, so
-   * it still runs where the removal happens.
-   */
+  /** A declaration nothing read before the transform; its initializer records `'dead'` and still runs. */
   alreadyDead?: true
-  /**
-   * `setup` declares a class: route splitting keeps it in the route module,
-   * with what it reads (main never removes one); erasure removes it.
-   */
+  /** `setup` declares a class: route splitting keeps it (as main), erasure removes it. */
   declaresClass?: true
 }
 

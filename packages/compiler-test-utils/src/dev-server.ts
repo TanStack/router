@@ -1,48 +1,10 @@
 /**
- * Dev-server harness for tests of what a dev server serves after edits:
- * starts a real Vite dev server (JS API, unbundled dev) on a temporary app,
- * lets the test create, edit, rename and delete files, which Vite's own file
- * watcher (chokidar) reports, waits until the server has handled what the
- * watcher reported (plugin `watchChange` and `hotUpdate` hooks, HMR), and
- * then requests modules per environment and reports the HMR payloads sent to
- * each environment.
- *
- * Nothing replays file events: `write()` saves files atomically, as editors
- * do (`./save-file`: the watcher never sees a half-written file), the
- * watcher reports them, and `settle()` waits for the server, by events only:
- * - each file the test wrote is reported by the watcher (a test writes like
- *   a user, a moment after the last change the watcher reported: chokidar
- *   drops a second change of a file within that moment);
- * - each reported event is handled: Vite calls `hotUpdateEnvironments` at
- *   the end of its handling of a file event, or logs the error that stopped
- *   it (`AsyncLocalStorage` ties both to the event);
- * - files plugins wrote meanwhile (e.g. a generated route tree): the harness
- *   changes a barrier file, which the watcher reports after the writes made
- *   before it, once the server handled everything, and checks that every
- *   app file is as the watcher last saw it (when the server finished
- *   handling its event, or when chokidar dropped a change of it); until a
- *   round sees no new event.
- * The outcome is bounded, not counted: `settle()` ends once a round of
- * events brings no new one, and fails when the app's files still change
- * after 60 s (a plugin that keeps writing files on each event never
- * settles). How many events, rounds or hot updates an edit causes is the
- * plugins' business.
- *
- * Diagnostics: one channel (`./diagnostic-channel`) records, from the start
- * until `stop()`, what Vite's logger reports and what the process prints
- * (`diagnostics`; `captureServerPrinted`: in a concurrent file, the file's
- * capture reads what is printed); `logs` holds its warnings and errors as
- * text. A check that nothing is reported reads them all (SPEC §5.7: a
- * compiler may warn on any of them).
- *
- * In Vite's full-bundle dev (`bundledDev`), Rolldown's dev engine watches
- * the modules it bundled and Vite's watcher watches what plugins add to it:
- * `settle()` waits for each watcher that watches a written file, for the
- * plugins' `watchChange` hooks of each environment (Vite sends no hot update
- * there), and for the dev engine's output.
- *
- * Plugin-agnostic: the caller supplies the plugins and the directory the apps
- * stand in for (where their imports resolve: see `./app-directory`).
+ * Vite dev-server harness: a real Vite dev server on a temp app. Files are
+ * saved atomically and reported by Vite's own watcher; `settle()` waits, by
+ * events only, until every write (the test's and plugins') was reported and
+ * handled, bounded at 60 s. Then modules are requested per environment and
+ * the HMR payloads sent are read. In `bundledDev`, it also waits for
+ * Rolldown's dev engine.
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -92,42 +54,21 @@ interface BundledDevEngine {
 }
 
 export interface DevServerOptions extends AppOptions {
-  /** Plugins of the dev server, or a function of the app root returning them. */
   plugins?:
     | Array<PluginOption>
     | ((app: { root: string }) => Array<PluginOption>)
-  /** Vite configuration merged over the harness defaults. */
   config?: InlineConfig
-  /** Serves over HTTP on a free port, for `fetch()`. Default `false`. */
   listen?: boolean
-  /**
-   * Serves the client environment in Vite's full-bundle dev mode
-   * (`experimental.bundledDev`: Rolldown's dev engine bundles it) from
-   * `entry` (relative to the app root), eagerly (no lazy chunks).
-   * `clientBundle()` returns the output; the other environments are served
-   * as usual. `settle()` covers files the dev engine or Vite's watcher
-   * watches (see the module comment).
-   */
+  /** Serve the client in full-bundle dev (`experimental.bundledDev`) from `entry`; `clientBundle()` returns the output. */
   bundledDev?: { entry: string }
-  /**
-   * Serves the app to a real browser page (`./browser`) as `vite dev` does:
-   * listens on a free port (`url`) with Vite's HMR WebSocket, dependencies
-   * are pre-bundled by Vite's dependency optimizer (discovery on, cache in
-   * the app directory), and `index.html` is served (`appType: 'spa'`).
-   * Default `false`.
-   */
+  /** Serve the app to a browser page on `url`, as `vite dev` does (optimizer on, `appType: 'spa'`). */
   browser?: boolean
 }
 
 export interface HmrMessage {
-  /** Environment the payload was sent to (`client`, `ssr`, ...). */
   environment: string
-  /** `update`, `full-reload`, `prune`, `error` or `custom`. */
   type: HotPayload['type']
-  /**
-   * `update`: the URL of each module that accepts an update (the HMR
-   * boundaries); `full-reload`: the reloaded path (`*` for every page).
-   */
+  /** `update`: the accepting modules' URLs; `full-reload`: the path (`*` for every page). */
   paths: Array<string>
   payload: HotPayload
 }
@@ -135,117 +76,51 @@ export interface HmrMessage {
 export type FileEvent = 'add' | 'change' | 'unlink'
 
 export interface DevServer {
-  /** App root on disk. */
   root: string
-  /** The Vite dev server. */
   vite: ViteDevServer
-  /** Absolute path of a file given relative to the app root. */
   file: (relative: string) => string
-  /**
-   * URL of the server on 127.0.0.1 (`listen` or `browser` only), read at
-   * each access: a restart binds its port again with `strictPort` off, so
-   * when another server takes the port meanwhile, Vite binds the next one.
-   */
+  /** Read at each access: a restart can bind the next port. */
   readonly url: string | undefined
-  /** Content of an app file (relative to the app root). */
   read: (relative: string) => Promise<string>
-  /**
-   * Writes app files (relative to the app root); `null` deletes a file.
-   * Vite's file watcher reports them; `settle()` waits until the server has
-   * handled them.
-   */
+  /** Writes files (`null` deletes); `settle()` waits for the server. */
   write: (files: Record<string, string | null>) => Promise<void>
-  /** Moves an app file (the watcher reports it; see `write`). */
   rename: (from: string, to: string) => Promise<void>
   /**
-   * Waits until the watcher has reported every file written since the last
-   * call (by the test or by plugins) and the server has handled each event
-   * (see the module comment). Rejects with the error that stopped the
-   * handling of an event. Returns the HMR payloads sent since the first
-   * write since the last call (or since the call). Not
-   * available with `server.hmr: false` (then nothing tells when Vite handled
-   * an event, and the server runs without a watcher).
+   * Waits until the watcher reported every file written since the last call
+   * and the server handled each event; returns the HMR payloads sent since.
+   * Not available with `server.hmr: false` (no signal of a handled event).
    */
   settle: () => Promise<Array<HmrMessage>>
-  /** `write(files)`, then `settle()`. */
   edit: (files: Record<string, string | null>) => Promise<Array<HmrMessage>>
-  /**
-   * File events the watcher reported, in order (paths relative to the root;
-   * the harness's own barrier file left out).
-   */
+  /** File events the watcher reported (the barrier files left out). */
   events: Array<{ event: FileEvent; file: string }>
-  /**
-   * Transformed code of a module in an environment (default `client`), as
-   * the environment serves it. `url` is a URL of the dev server, e.g.
-   * `/src/a.ts`.
-   */
   transform: (url: string, environment?: string) => Promise<string>
   /**
-   * Transforms `url` and every module it imports, transitively, as the
-   * environment's module graph records them (Vite's import analysis of the
-   * served code: static imports and re-exports, dynamic `import()` of a
-   * literal specifier, `import.meta.glob`): every module a page loading
-   * `url` can request from it, also the ones it loads lazily. Returns their
-   * code by URL (the module graph's URL, without the HMR timestamp).
-   * Modules whose URL matches `skip` (default: dependencies in
-   * `node_modules` and Vite's client) are not loaded.
+   * Transforms `url` and every module the environment's graph records it
+   * imports, lazily ones too; code by URL. `skip` defaults to `node_modules`
+   * and Vite's client.
    */
   load: (
     url: string,
     options?: { environment?: string; skip?: RegExp },
   ) => Promise<Record<string, string>>
-  /**
-   * Waits until no environment has a module transform in flight, including
-   * the ones Vite starts in the background: with its default
-   * `server.preTransformRequests`, the client environment transforms the
-   * static imports of each module it serves before anything requests them.
-   * What those transforms log is in `logs` afterwards.
-   */
+  /** Waits until no environment has a transform in flight, `preTransformRequests` included. */
   idle: () => Promise<void>
-  /** Requests a URL over HTTP (`listen: true` only). */
   fetch: (url: string) => Promise<{ status: number; body: string }>
-  /**
-   * Imports a module in a runnable environment (default `ssr`) through
-   * Vite's own module runner of that environment: Vite resolves, loads and
-   * transforms every module by its resolved id.
-   */
+  /** Imports a module through the environment's module runner (default `ssr`). */
   import: (url: string, environment?: string) => Promise<Record<string, any>>
-  /**
-   * `bundledDev` servers only: the latest client bundle (code of each chunk
-   * by file name), once the dev engine has bundled the current files.
-   * Rejects with the bundling error when bundling fails.
-   */
   clientBundle: () => Promise<Record<string, string>>
-  /** HMR payloads sent to every environment since the server started. */
   hmr: Array<HmrMessage>
-  /**
-   * Warnings and errors reported since the server started, as
-   * `warn: <text>` / `error: <text>`: Vite's logger, `console.warn`/
-   * `console.error`, and direct writes to `process.stderr` (as `warn`). For the reports since a point, mark it (`const since = logs.length`).
-   */
+  /** Warnings and errors as `warn: <text>` / `error: <text>` (stderr writes as `warn`). */
   logs: Array<string>
-  /**
-   * Everything reported since the server started (Vite's logger, what the
-   * process printed), as diagnostics (`./diagnostic-channel`; `info` included): read with
-   * `expectDiagnostic`/`findDiagnostics`, and "nothing reported" with
-   * `expectNoProblems`. Mark a point with `diagnostics.length`.
-   */
+  /** Everything reported since the start, as diagnostics (`info` included). */
   diagnostics: Array<ChannelDiagnostic>
-  /**
-   * Closes the server (and its watcher) but keeps the app directory, e.g. to
-   * edit the app afterwards and observe that nothing reacts; `close()`
-   * removes the directory later.
-   */
+  /** Closes the server but keeps the app directory (`close()` removes it). */
   stop: () => Promise<void>
-  /** Closes the server and removes the app directory. */
   close: () => Promise<void>
 }
 
-/**
- * Directories the harness does not expect the watcher to report: the ones
- * Vite's watcher ignores (`node_modules`, which holds the dependency
- * optimizer's cache, `.git`, `test-results`), and the harness's own.
- */
+/** Directories the watcher is not expected to report (Vite's ignored ones, and the harness's). */
 const unwatchedDirectories = new Set([
   'node_modules',
   '.git',
@@ -254,10 +129,8 @@ const unwatchedDirectories = new Set([
 ])
 
 /**
- * The harness's barrier files: a change of one, which the watcher reports
- * like any file change, follows every write made before it. Several, as the
- * watcher does not report a second change of a file within a moment of the
- * first (see `changeThrottled`).
+ * Barrier files: a change of one is reported after every write before it.
+ * Several, as the watcher drops a second change of a file within a moment.
  */
 const barrierFiles = [0, 1, 2, 3].map(
   (index) => `.dev-server-harness/barrier-${index}`,
@@ -271,26 +144,16 @@ interface AppFile {
 
 /** A file event the watcher reported, and how the server handled it. */
 interface ReportedEvent {
-  /** Order of the report. */
   seq: number
   event: FileEvent
-  /** Absolute path. */
   file: string
-  /** The watcher that reported it (a restart replaces the watcher). */
+  /** (A restart replaces the watcher.) */
   watcher: FSWatcher
   barrier: boolean
   handled: boolean
-  /** The `watchChange` hooks of each environment running for it. */
   watchChanges: Array<Promise<unknown>>
 }
 
-/**
- * Writes an app (`createApp`: it stands in for `options.dir`) and starts a Vite
- * dev server on it with its file watcher, and resolves once the watcher
- * watches the app. `close()` closes the server and removes the directory.
- * The server runs under `NODE_ENV=development`, as `vite dev` does
- * (`holdDevNodeEnv`), and its client code keeps that value.
- */
 export async function createDevServer(
   options: DevServerOptions,
 ): Promise<DevServer> {
@@ -315,15 +178,10 @@ async function startServer(
 ): Promise<DevServer> {
   const { plugins = [], config = {}, bundledDev, browser = false } = options
   const listen = options.listen ?? browser
-  // How long `settle()` waits for one step (the watcher reporting a file,
-  // the server handling a file event): only a guard against an event that
-  // never comes
+  // Bound of one `settle()` step
   const eventTimeout = 20_000
   const settleTimeout = 60_000
-  // Vite handles file events with HMR only: without it, nothing tells when
-  // the server has handled one, so the server runs without a watcher. In
-  // full-bundle dev, Vite's watcher watches only what plugins add to it, and
-  // Rolldown's dev engine watches the modules it bundled.
+  // Without HMR nothing tells when an event was handled: no watcher then
   const watching = !bundledDev && config.server?.hmr !== false
   const devEngineWatching = !!bundledDev && config.server?.hmr !== false
   const app = await createApp({
@@ -339,7 +197,6 @@ async function startServer(
   const file = (relative: string) => path.join(root, relative)
   const logs: Array<string> = []
   channel.onDiagnostic((diagnostic) => {
-    // Vite's logger writes its own lines (below)
     if (diagnostic.source !== 'vite' && diagnostic.severity !== 'info') {
       logs.push(
         `${diagnostic.severity === 'warning' ? 'warn' : 'error'}: ${diagnostic.text}`,
@@ -350,26 +207,15 @@ async function startServer(
   const hmr: Array<HmrMessage> = []
   const events: Array<{ event: FileEvent; file: string }> = []
 
-  /** Every file event the watcher reported, in order. */
   const reported: Array<ReportedEvent> = []
-  /** The file event whose handling runs in the current async context. */
   const handling = new AsyncLocalStorage<ReportedEvent>()
-  /** Errors that stopped the handling of an event, for the next `settle()`. */
   const failures: Array<Error> = []
   /**
-   * Each app file (relative path) as the watcher last saw it: its contents,
-   * and the modification time of the stats chokidar took (it reports a
-   * later write of the file when its modification time changed), updated
-   * when the server finished handling the file's event (writes during the
-   * handling are served) and when chokidar drops a change. A file that
-   * differs from it is owed an event: the harness waits for that event,
-   * never takes a timestamp for one.
+   * Each app file as the watcher last saw it (contents, mtime of chokidar's
+   * stats), updated when its event was handled or chokidar dropped a change:
+   * a file that differs is owed an event.
    */
   const known = new Map<string, AppFile>()
-  /**
-   * Files written by `write()` whose event the watcher has to report: the
-   * event must come after `seq`.
-   */
   const expected: Array<{ file: string; seq: number; devEngineSeq: number }> =
     []
   const expect = (absolute: string) =>
@@ -380,7 +226,6 @@ async function startServer(
     })
   let barrierCount = 0
 
-  /** Wakes up the waits whenever something they wait for may have happened. */
   let wake = () => {}
   let woken = new Promise<void>((resolve) => {
     wake = resolve
@@ -395,9 +240,7 @@ async function startServer(
   const handled = (event: ReportedEvent, error?: unknown) => {
     if (!event.handled) {
       event.handled = true
-      // The server has seen the file as it is now: writes of it while the
-      // server handled its event (before Vite invalidated its modules) are
-      // served, whether or not the watcher reports them again.
+      // Writes during the handling (before Vite invalidated) are served
       if (!event.barrier && event.event !== 'unlink') {
         see(event.event, event.file, undefined)
       }
@@ -427,7 +270,6 @@ async function startServer(
         level === 'error' ? 'error' : 'warning',
         'vite',
       )
-      // An error that stopped the handling of a file event
       const event = handling.getStore()
       if (level === 'error' && event) {
         handled(
@@ -441,11 +283,9 @@ async function startServer(
       }
       notify()
     }
-  // Vite's own logger (its `warnOnce` too), printing to the harness
   const logger = createLogger('info', {
     allowClearScreen: false,
     console: {
-      // e.g. "server restarted."
       log: (message: unknown) => {
         channel.report(message, 'info', 'vite')
         notify()
@@ -462,11 +302,8 @@ async function startServer(
     viteError(message, errorOptions)
   }
 
-  /** Code of each chunk of the latest client bundle (`bundledDev`). */
   let clientOutput: Record<string, string> = {}
-  /** The modules of the latest client bundle (`bundledDev`). */
   const bundledModules = new Set<string>()
-  /** Files the dev engine's watcher reported (`bundledDev`), in order. */
   const devEngineReports: Array<string> = []
   const clientBundlePlugin: Plugin = {
     name: 'dev-server-harness:client-bundle',
@@ -512,11 +349,7 @@ async function startServer(
   const relativeOf = (absolute: string) =>
     path.relative(root, absolute).split(path.sep).join('/')
 
-  /**
-   * The files a watcher reported a change of a moment ago: chokidar drops
-   * another change of one of them until the moment passed (its private
-   * per-file throttle, `_throttled`).
-   */
+  /** Files chokidar reported a moment ago: it drops another change until then (`_throttled`). */
   const changeThrottled = (watcher: FSWatcher = vite.watcher) => {
     const throttled = (watcher as unknown as { _throttled?: unknown })
       ._throttled
@@ -529,10 +362,6 @@ async function startServer(
     return [...(changes?.keys() ?? [])] as Array<string>
   }
 
-  /**
-   * Records an app file as the watcher saw it (reported, or dropped): its
-   * contents now, and the modification time of the stats the watcher took.
-   */
   const see = (name: string, absolute: string, stats: unknown) => {
     const relative = relativeOf(absolute)
     if (name === 'unlink') {
@@ -553,7 +382,6 @@ async function startServer(
   }
 
   const followed = new WeakSet<object>()
-  /** Records what `hot` sends (`hmr`), once per channel. */
   const recordSends = (name: string, hot: { send: (...args: any) => void }) => {
     if (followed.has(hot.send)) {
       return
@@ -566,10 +394,6 @@ async function startServer(
     followed.add(recordingSend)
     hot.send = recordingSend
   }
-  /**
-   * Follows a server (the first one, and the one each restart creates):
-   * the file events its watcher reports, and the HMR payloads it sends.
-   */
   const follow = (server: ViteDevServer) => {
     const watcher = server.watcher
     if ((watching || devEngineWatching) && !followed.has(watcher)) {
@@ -604,19 +428,15 @@ async function startServer(
         // Vite's listeners start handling the event in this context
         const result = handling.run(event, () => emit(name, ...args))
         if (devEngineWatching) {
-          // In full-bundle dev, Vite's handling of a file event ends with
-          // the plugins' `watchChange` hooks of each environment (and the
-          // invalidation of the file's modules right after): it sends no
-          // hot update.
+          // In full-bundle dev, handling ends with each environment's `watchChange`
+          // hooks: no hot update is sent
           void Promise.allSettled(event.watchChanges).then(() => {
             setImmediate(() => handled(event))
           })
         }
         return result
       }
-      // chokidar drops a change of a file within a moment of the last one
-      // it reported (`_throttled`, see `changeThrottled`): the watcher saw
-      // that write too, and will not report it.
+      // chokidar dropped this change (`changeThrottled`): it will not report it
       const internals = watcher as unknown as {
         _emit: (name: string, file: string, ...rest: Array<unknown>) => unknown
       }
@@ -654,10 +474,9 @@ async function startServer(
     recordSends('client', server.ws)
   }
   /**
-   * The `NODE_ENV` the server started under, for its client code from then
-   * on: Vite reads the process's at each client transform, and a build of
-   * the process runs under its own (`setNodeEnv`). A `define` of it the
-   * test's config or a plugin gives wins (the hook runs after theirs).
+   * The server's start `NODE_ENV` for its client code (Vite reads the
+   * process's per transform; a build in the process sets its own). A
+   * `define` of the config or a plugin wins.
    */
   const clientNodeEnv = JSON.stringify(process.env.NODE_ENV)
   const clientNodeEnvPlugin: Plugin = {
@@ -694,37 +513,19 @@ async function startServer(
           appType: browser ? 'spa' : 'custom',
           clearScreen: false,
           customLogger: logger,
-          // The app's own dependency cache: never the `node_modules/.vite`
-          // of the packages its imports resolve to (`./app-directory`)
           cacheDir: path.join(root, 'node_modules/.vite'),
-          // Dependencies are served as they are, so that a first request
-          // never waits for the dependency optimizer or triggers a reload.
-          // A browser page needs them pre-bundled (CommonJS dependencies).
+          // Dependencies served as they are: no optimizer wait or reload. A browser
+          // page needs them pre-bundled (CommonJS)
           ...(!browser && { optimizeDeps: { noDiscovery: true, include: [] } }),
           server: {
             middlewareMode: !listen,
-            // What Vite serves for an app in `dir` (`./app-directory`)
             fs: { allow: await servedDirectories(root) },
-            // One address, as the harness's other servers (Rsbuild, static,
-            // preview): Vite's default `localhost` names `::1` and
-            // `127.0.0.1` while the server listens on only the first. A
-            // client in this process (the idle HMR client, `fetch()`) then
-            // goes through Node's address-family selection, which gives the
-            // first address 500 ms on the event loop's clock: a loop blocked
-            // past that (other tests' synchronous work under load) abandons
-            // the connection the kernel made, and the other address refuses
-            // it. So every harness server listens on `127.0.0.1`.
+            // `127.0.0.1`, not `localhost`: Node's address-family selection gives the
+            // first address 500 ms, which a blocked loop under load misses
             ...(listen && { host: '127.0.0.1' }),
-            // Vite's default `preTransformRequests` stays on, as in an app:
-            // the client environment transforms the static imports of each
-            // module it serves in the background, before the browser
-            // requests them.
-            // Without a page, no HMR WebSocket (and no port to share).
             ...(!browser && { ws: false as const }),
-            // A page's console stays the page's (`./browser` records it):
-            // Vite's default forwards it to the server's log when it detects
-            // a coding agent running it, which would make `logs` depend on
-            // who runs the tests.
+            // Not forwarded to the server's log (Vite does so when it detects a
+            // coding agent)
             forwardConsole: false,
             ...(!watching && !devEngineWatching && { watch: null }),
             // Called at the end of Vite's handling of each file event
@@ -761,14 +562,9 @@ async function startServer(
   }
 
   /**
-   * Workaround (oracle/KNOWN-BUGS.md, "Upstream issues"): in full-bundle
-   * dev, Vite ends its initial build with a `getBundleState()` call that
-   * nothing awaits (`waitForInitialBuildFinish()`). Closing the server while it is in
-   * flight makes Rolldown reject it, and Vite leaves the rejection unhandled
-   * ("Failed to get bundle state"). So `close()` first waits, one turn at a
-   * time, for the flag Vite sets once that call chain has ended. The flag is
-   * internal: Vite has no public API for it (vitejs/vite#22991). Remove this
-   * wait once Vite handles the `waitForInitialBuildFinish()` rejection.
+   * Workaround (KNOWN-BUGS.md, "Upstream issues", vitejs/vite#22991): close
+   * after Vite's unawaited initial `getBundleState()`, or its rejection is
+   * unhandled. Remove once Vite handles it.
    */
   const initialBuildFinished = async () => {
     const internals = (
@@ -832,14 +628,6 @@ async function startServer(
     return closed
   }
 
-  /**
-   * Waits until `check` holds, checking again whenever something happened
-   * (a reported or handled event, a log), and at least every 25 ms (e.g. for
-   * a restart). `describe` says what did not happen within `eventTimeout`.
-   * Its own, not `vi.waitFor`: what it waits for can hold for a moment only
-   * (no event unhandled, between two events of a plugin that writes on each
-   * one), which a check at each event sees and a poll misses.
-   */
   async function until(
     check: () => boolean | Promise<boolean>,
     describe: () => string | Promise<string>,
@@ -863,10 +651,7 @@ async function startServer(
     }
   }
 
-  /**
-   * Events whose handling has not ended. Those of a watcher a restart
-   * replaced are abandoned with the server that handled them.
-   */
+  /** Events whose handling has not ended (a restart abandons its watcher's). */
   const unhandled = () =>
     reported.filter((event) => !event.handled && event.watcher === vite.watcher)
 
@@ -881,11 +666,7 @@ async function startServer(
 
   const barrierPaths = barrierFiles.map((relative) => path.join(root, relative))
 
-  /**
-   * Waits until the watcher would report a change of any app file: a user's
-   * edits come a moment after the changes the last one caused (e.g. a route
-   * tree a plugin wrote), which the watcher would otherwise drop.
-   */
+  /** Waits until the watcher would report a change of any app file (chokidar's throttle passed). */
   const userPace = () =>
     until(
       () =>
@@ -896,11 +677,7 @@ async function startServer(
         `the file watcher still drops changes of ${changeThrottled().join(', ')}`,
     )
 
-  /**
-   * Waits until the current watcher watches the app (its initial scan),
-   * read from chokidar's private `_readyEmitted` (Vite's watcher offers no
-   * ready promise; no upstream issue).
-   */
+  /** Waits for the watcher's initial scan (chokidar's private `_readyEmitted`). */
   const watcherReady = () =>
     until(
       () =>
@@ -909,7 +686,6 @@ async function startServer(
       () => 'the file watcher did not finish its initial scan',
     )
 
-  /** The app files the watcher reports, with their contents. */
   async function appFiles() {
     const files = new Map<string, AppFile>()
     const visit = async (directory: string) => {
@@ -936,7 +712,6 @@ async function startServer(
     return files
   }
 
-  /** App files whose current state the watcher has not reported yet. */
   async function unreportedFiles() {
     const current = await appFiles()
     return [
@@ -950,7 +725,6 @@ async function startServer(
     ]
   }
 
-  /** Waits for the event of each file `write()` wrote, and its handling. */
   const waitForExpected = async () => {
     const missing = () =>
       expected.filter(
@@ -969,10 +743,7 @@ async function startServer(
     expected.length = 0
   }
 
-  /**
-   * Changes a barrier file and waits until the server handled its event and
-   * everything reported before.
-   */
+  /** Changes a barrier file and waits until its event and everything before it was handled. */
   async function barrier() {
     await watcherReady()
     let barrierFile: string | undefined
@@ -1006,11 +777,7 @@ async function startServer(
     }
   }
 
-  /**
-   * `bundledDev`: waits until the dev engine's watcher reported each file
-   * `write()` wrote that the last bundle includes (it watches only those),
-   * and until the dev engine bundled the current files.
-   */
+  /** `bundledDev`: waits for the dev engine's watcher on the written files it bundles, and its bundle. */
   async function settleBundle() {
     const from = writtenFrom ?? hmr.length
     writtenFrom = undefined
@@ -1084,11 +851,7 @@ async function startServer(
     return hmr.slice(from)
   }
 
-  /**
-   * `hmr.length` when the first write since the last `settle()` began: the
-   * server may handle (and send the payloads of) a write before `settle()`
-   * is called.
-   */
+  /** `hmr.length` at the first write since the last `settle()` (a write may be handled before it). */
   let writtenFrom: number | undefined
 
   async function write(files: Record<string, string | null>) {
@@ -1139,8 +902,7 @@ async function startServer(
 
   async function idle() {
     const deadline = Date.now() + eventTimeout
-    // Quiet for two turns of the event loop: a transform that ends may
-    // start the pre-transforms of its imports right after.
+    // Quiet for two turns: an ending transform may start its imports' pre-transforms
     for (let quiet = 0; quiet < 2; ) {
       await new Promise((resolve) => setImmediate(resolve))
       const pending = pendingTransforms()
@@ -1174,10 +936,7 @@ async function startServer(
     return result.code
   }
 
-  /**
-   * Rolldown's dev engine, which bundles the client (`bundledDev`). Vite has
-   * no public API to await the bundled output (vitejs/vite#22991).
-   */
+  /** Rolldown's dev engine (`bundledDev`); no public API awaits its output (vitejs/vite#22991). */
   const devEngine = () => {
     const client = vite.environments.client as
       | { bundledDev?: { devEngine: BundledDevEngine } }
@@ -1191,11 +950,8 @@ async function startServer(
   try {
     options.signal?.throwIfAborted()
     if (listen) {
-      // Vite's default port (`strictPort` off): the server binds a port
-      // itself, trying the next one while a port is in use, and `url` reads
-      // the port it bound. (`listen(0)` would make Vite 8 probe a free port,
-      // close it and bind it after: another process can take it meanwhile,
-      // and the server fails with "Port … is already in use".)
+      // Not `listen(0)`: Vite 8 would probe a free port, close it and bind it
+      // later, and another process can take it meanwhile
       await vite.listen()
       options.signal?.throwIfAborted()
     }
@@ -1250,10 +1006,6 @@ async function startServer(
           continue
         }
         loaded[next] = await transform(next, environmentName)
-        // The modules it imports, as the environment's own module graph
-        // records them for the code it just served (statically or lazily,
-        // `import.meta.glob` included): Vite's import analysis, not a parse
-        // of the served code here.
         const node =
           await environment(environmentName).moduleGraph.getModuleByUrl(next)
         for (const imported of node?.importedModules ?? []) {
@@ -1315,7 +1067,6 @@ function hmrMessage(environment: string, args: Array<unknown>): HmrMessage {
   return { environment, type: payload.type, paths, payload }
 }
 
-/** One line per HMR message (`client: update /a.ts, /b.ts`), for assertions. */
 export function describeHmr(messages: Array<HmrMessage>): Array<string> {
   return messages.map((message) =>
     `${message.environment}: ${message.type} ${message.paths.join(', ')}`.trimEnd(),
@@ -1324,25 +1075,10 @@ export function describeHmr(messages: Array<HmrMessage>): Array<string> {
 
 /**
  * Closes a Vite dev server once its dependency optimizer has nothing in
- * flight, so that nothing writes into the app after `close()` resolved
- * (authorized wait: oracle/KNOWN-BUGS.md, "Upstream issues").
- *
- * Vite 8.3.4's optimizer does not await all of its own work on close: a
- * cancelled run's Rolldown build keeps writing its `deps_temp_*` directory
- * (`runOptimizeDeps().cancel()` only sets a flag the build reads before it
- * writes), the run a scan starts as `close()` awaits that scan is never
- * cancelled, and a commit removes the previous cache directory (renamed
- * `deps_temp_*`) without awaiting it. Removing the app then fails
- * (`ENOTEMPTY`), or the build fails to write into the removed app (an unhandled "Error during dependency
- * optimization"). So before `close()` this waits, per environment, for the
- * optimizer's initialization and scan (`depsOptimizer.initState`,
- * `scanProcessing`: Vite's own state, public in its types) and until no
- * `deps*_temp_*` directory is left in the cache directory: Vite creates one
- * before each run starts writing and renames or removes it once the run is
- * committed or cancelled, and the previous cache directory it removes after
- * a commit carries that name too. A run Vite has not started by then never
- * starts: `close()` clears its timer. Remove the wait once Vite awaits its
- * optimizer's work on close.
+ * flight (`initState`, `scanProcessing`, no `deps*_temp_*` directory left):
+ * Vite 8.3.4 does not await that work on close, so removing the app fails
+ * (`ENOTEMPTY`). Workaround, KNOWN-BUGS.md "Upstream issues"; remove once
+ * Vite awaits it.
  */
 export async function closeViteServer(
   server: ViteDevServer,

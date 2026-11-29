@@ -1,24 +1,8 @@
 /**
- * A real browser page (Playwright's headless Chromium) for tests of what a
- * dev server serves to a page: the page runs the dev server's own HMR client
- * over its WebSocket, so hot updates, refresh runtimes and full reloads
- * happen as in an app. The test reads the page's DOM and how many times it
- * loaded.
- *
- * One browser per test process, launched on first use, and kept for the
- * process (also across test files when the project does not isolate them).
- * What one process opens in it is bounded (under heavy load,
- * an unbounded number of pages and in-flight module requests made Chromium
- * fail requests with `ERR_INSUFFICIENT_RESOURCES`):
- * - `runInPage` runs on a pool of at most `runPageLimit` pages, which runs
- *   of concurrent tests share; a run beyond that waits for a free page. The
- *   pool and its browser context are the test file's: they close when the
- *   file ended (`closeRunPages`, `./test-scope-setup`), so that a later file
- *   inherits none of their memory (renderers and HTTP cache grew with every
- *   module a page loaded), cache or page state;
- * - `openPage` keeps at most `openPageLimit` pages (each with its own
- *   browser context) open at once; a test asking for more waits until one
- *   closes.
+ * A real Chromium page (Playwright) running the dev server's own HMR client.
+ * One browser per process; pages are bounded (unbounded pages made Chromium
+ * fail with `ERR_INSUFFICIENT_RESOURCES`): `runInPage` uses a per-file pool
+ * of `runPageLimit` pages, `openPage` at most `openPageLimit` open at once.
  */
 import { SettleTimeout } from './run-node'
 import type {
@@ -32,23 +16,14 @@ import type {
 export interface BrowserPage {
   /** The Playwright page. */
   page: Page
-  /**
-   * How many times the page loaded (its first load included): a full reload
-   * of the page loads it again.
-   */
+  /** How many times the page loaded (a full reload counts). */
   loads: () => number
   /** Uncaught errors of the page and what it logged with `console.error`. */
   errors: Array<string>
-  /** Every console message of the page, as `type: text`, in order. */
   console: Array<string>
   /** Text content of the first element matching `selector` (default `body`). */
   text: (selector?: string) => Promise<string>
-  /**
-   * Waits until the text of the first element matching `selector` (default
-   * `body`) holds `expected` (case-sensitive), or matches it (a pattern), for
-   * at most `timeout` ms (default 15 000): Playwright's locator wait, whose
-   * `TimeoutError` also gives the page's text, errors and console.
-   */
+  /** Waits until the element's text holds or matches `expected` (Playwright's locator wait, default 15 s). */
   waitForText: (
     expected: string | RegExp,
     options?: { selector?: string; timeout?: number },
@@ -71,11 +46,7 @@ const chromiumExecutable = process.env.TANSTACK_COMPILER_TESTS_CHROMIUM
 
 let browser: Promise<Browser> | undefined
 
-/**
- * The process's browser, launched on first use (Playwright loads then too:
- * every file's setup imports this module); a launch that failed is tried
- * again on the next use.
- */
+/** The process's browser, launched on first use; a failed launch is retried on the next use. */
 function launch() {
   if (!browser) {
     const launching = import('@playwright/test').then(({ chromium }) =>
@@ -94,10 +65,7 @@ function launch() {
   return browser
 }
 
-/**
- * A counting semaphore: `acquire()` resolves once fewer than `limit` holders
- * hold it (first come, first served), with the function that releases it.
- */
+/** A counting semaphore (first come, first served). */
 function semaphore(limit: number) {
   let held = 0
   const waiting: Array<() => void> = []
@@ -123,11 +91,7 @@ function semaphore(limit: number) {
   }
 }
 
-/**
- * Whether a console error is the 404 of the browser's own `/favicon.ico`
- * request, which no test app serves (full Chromium requests it, e.g.
- * Alpine's; Playwright's headless shell does not): not the page's error.
- */
+/** The 404 of the browser's own `/favicon.ico` request (full Chromium only): not the page's error. */
 function faviconMiss(message: ConsoleMessage) {
   try {
     return new URL(message.location().url).pathname === '/favicon.ico'
@@ -164,10 +128,6 @@ async function takeRunPage(): Promise<Page> {
   return (await runContext).newPage()
 }
 
-/**
- * Closes the file's run pages and their context, once no run holds a page
- * (it takes every run slot first); the browser stays for the next file.
- */
 export async function closeRunPages() {
   const context = runContext
   if (!context) {
@@ -190,15 +150,9 @@ export async function closeRunPages() {
 }
 
 /**
- * Takes a run page off the run's document before the run returns: a page
- * still on an app's document follows its dev server, whose HMR client
- * reloads the page when the server sends a full reload (e.g. after the
- * edit a test makes right after the run). A reload starting while the page
- * leaves the document outlives the navigation to `about:blank`, and then
- * interrupts the next run's navigation (seen under load when this happened
- * after the run returned). A page that
- * cannot leave its document (a script holds it, the renderer crashed) is
- * closed instead.
+ * Takes a run page off the run's document before the run returns: its HMR
+ * client would otherwise reload it on the next full reload and interrupt the
+ * next run. A page that cannot leave is closed.
  */
 async function leaveRunDocument(page: Page): Promise<boolean> {
   try {
@@ -220,22 +174,10 @@ export interface PageRun<T = unknown> {
 }
 
 /**
- * Runs client code in a real browser, fast: a page of the process's run
- * pages, held by this run alone. The page loads
- * `pageUrl` fresh (a new document: no module or global state of an earlier
- * run survives), then, when `moduleUrl` is given, imports that module as
- * the browser imports a module of the page (real ES module linking: a
- * missing export throws), and runs `script`: the body of an async function
- * with the module's namespace as `module` in scope (and the page's
- * `window`, `document`), whose JSON value is the result. A throw of the
- * import or of the script rejects, with the page's errors and console.
- * Runs of concurrent tests run on different pages at once (at most
- * `runPageLimit`); the run returns once its page left the run's document,
- * so it no longer follows the dev server, and another run gets it.
- *
- * Use it for fast-tier client checks on a dev server's served modules
- * (`./plugin-host`); a test of a whole page across reloads opens its own
- * page (`openPage`).
+ * Runs client code in a pooled page held by this run alone: loads `pageUrl`
+ * fresh, imports `moduleUrl` (real ES module linking), and runs `script` (an
+ * async function body with the namespace as `module`), returning its JSON
+ * value. A throw rejects, with the page's errors and console.
  */
 export async function runInPage<T = unknown>(
   input: PageRunInput,
@@ -259,17 +201,10 @@ export interface PageRunInput {
   pageUrl: string
   moduleUrl?: string
   script?: string
-  /**
-   * Bounds the page's load, and then the import and the script together,
-   * each to this long (default 15 000 ms).
-   */
   timeout?: number
 }
 
-/**
- * A run of `runInPage` on a page the caller holds, which leaves the run's
- * document itself.
- */
+/** A run of `runInPage` on a page the caller holds. */
 export async function runOnPage<T = unknown>(
   page: Page,
   input: PageRunInput,
@@ -287,11 +222,7 @@ export async function runOnPage<T = unknown>(
   }
   const timeout = input.timeout ?? 15_000
   let timer: ReturnType<typeof setTimeout> | undefined
-  /**
-   * Vite's HMR client of the run's document: `connected` once its socket is
-   * open, then a `full-reload` that Vite kept while no page was connected
-   * (an edit made meanwhile), which reloads the document.
-   */
+  /** Vite's HMR client: `connected`, then a `full-reload` Vite kept while no page was connected. */
   let viteSocket = false as boolean
   let connected!: () => void
   const connecting = new Promise<void>((resolve) => (connected = resolve))
@@ -402,10 +333,7 @@ export async function runOnPage<T = unknown>(
   }
 }
 
-/**
- * Navigates `page` to `url`; a load that runs out of time (Playwright's
- * `timeout`, its default without one) is a `SettleTimeout`.
- */
+/** Navigates `page` to `url`; a load timeout is a `SettleTimeout`. */
 async function load(page: Page, url: string, timeout?: number) {
   try {
     await page.goto(url, { timeout })
@@ -418,30 +346,15 @@ async function load(page: Page, url: string, timeout?: number) {
   }
 }
 
-/**
- * Opens `url` in a new page of a headless Chromium and resolves once it
- * loaded (after `initScript`, when given, ran first in the page). `close()`
- * closes the page. A page that fails
- * to open is closed before the call rejects.
- */
+/** Opens `url` in a new Chromium page and resolves once it loaded. */
 export async function openPage(
   url: string,
   options: {
-    /**
-     * Script the page runs before any of its own, on every load (Playwright's
-     * `addInitScript`), e.g. to record what the page's code does from its
-     * first statement on.
-     */
+    /** Runs before any of the page's own scripts, on every load (`addInitScript`). */
     initScript?: string
     /**
-     * The document of `url`, instead of what its server answers (e.g. a page
-     * of a dev server that serves no HTML, which loads the client code the
-     * dev server serves); the page's other requests reach the server. Not
-     * for a check that involves HMR: the given document is
-     * none the dev server transformed (no HMR client or refresh preamble it
-     * injects), and a dev server's HMR client may not connect from it. Open
-     * a document the dev server serves instead (`index.html` of a `browser`
-     * dev server, the plugin host's page).
+     * The document of `url` instead of the server's answer. Not for HMR checks:
+     * the dev server's HMR client and refresh preamble are not in it.
      */
     html?: string
   } = {},
@@ -486,9 +399,7 @@ export async function openPage(
         errors.push(message.text())
       }
     })
-    // How many of the page's requests have not finished yet, for page code that
-    // waits for the code it requested. A new document ends the old one's
-    // requests, whether or not the browser reports them as finished or failed.
+    // The page's requests not finished yet (a new document ends the old one's)
     const inFlight = new Set<unknown>()
     page.on('request', (request) => inFlight.add(request))
     page.on('requestfinished', (request) => inFlight.delete(request))

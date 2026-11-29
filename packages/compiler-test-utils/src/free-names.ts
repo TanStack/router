@@ -1,19 +1,10 @@
 /**
- * The names a module reads free, from Yuku's semantic model: its references
- * that resolve to no binding of the module. Globals count: the caller takes
- * away the globals of where the module runs (`known-globals.ts`). A name in
- * a type position is no read. A name the module probes with `typeof`
- * anywhere is not free: the module reads it knowing it may not exist (e.g.
- * `typeof process !== 'undefined' && process.env` in client code). The
- * rule is the module's: code of several modules (a chunk) is read with
- * `keepProbed`, and each module decides for itself. A read in code that
- * never runs (after a statement that always leaves its block: `return`,
- * `throw`, `break`, `continue`, a `try` that does; in the branch of a
- * constant test, `if (false)`, `!0 || …`) is no read: a minifier drops a
- * function's unused declarations there and may keep their reads (Vue's
- * dev-only `initCustomFormatter` after its `return` in a production
- * build). But a function declared there that code that runs calls runs
- * (`unreachable`), and a `case` test runs before its consequent.
+ * The names a module reads free (Yuku's semantic model): references that
+ * resolve to no binding; type positions excluded. A name probed with
+ * `typeof` anywhere in the module is not free (per module: a chunk is read
+ * with `keepProbed`). A read in code that never runs (after an exit, in a
+ * constant test's dead branch) is no read, except in a function that code
+ * that runs calls.
  */
 import { parse } from 'yuku'
 import type { Node, Scope, SourceFile } from 'yuku'
@@ -25,21 +16,13 @@ export interface ModuleNames {
   free: Set<string>
   /** Names of which some read resolves to a binding of the module. */
   bound: Set<string>
-  /**
-   * Names of which some read resolves to a binding of the module's top
-   * scope (an import, a top-level declaration): the bindings a bundler
-   * places in the chunk's scope.
-   */
+  /** Names of which some read resolves to a top-scope binding (what a bundler places in the chunk's scope). */
   topLevel: Set<string>
   /** Names the module probes with `typeof` (not in `free`, without `keepProbed`). */
   probed: Set<string>
 }
 
-/**
- * Reads `code` as the language `path` implies (default JavaScript). With
- * `keepProbed`, `free` keeps the names read outside `typeof` that are also
- * probed with it.
- */
+/** Reads `code` as `path`'s language implies; with `keepProbed`, `free` keeps probed names read outside `typeof`. */
 export function readNames(
   code: string,
   path = 'module.js',
@@ -54,7 +37,6 @@ export function readNames(
   const free = new Set<string>()
   const bound = new Set<string>()
   const topLevel = new Set<string>()
-  /** Names the module probes with `typeof`: it reads them knowing they may not exist. */
   const probed = new Set<string>()
   for (const reference of file.references) {
     if (reference.inTypePosition) {
@@ -93,7 +75,6 @@ export function readNames(
   }
 }
 
-/** The statements of a node that holds a list of them. */
 function statementsOf(node: Node): ReadonlyArray<Node> | undefined {
   switch (node.type) {
     case 'Program':
@@ -112,11 +93,7 @@ const statementLists = new WeakMap<
   { index: Map<Node, number>; firstExit: number } | null
 >()
 
-/**
- * The statements of a node that holds a list of them, by node, and the
- * index of the first that always leaves the list (`Infinity`: none), once
- * per list.
- */
+/** Each statement list's first statement that always leaves it (`Infinity`: none), once per list. */
 function statementListOf(node: Node) {
   let list = statementLists.get(node)
   if (list === undefined) {
@@ -186,24 +163,15 @@ function exits(node: Node): boolean {
 }
 
 /**
- * Whether `node` is in code that never runs: after a statement that always
- * leaves its block, or in the branch a constant test never takes. A function
- * declared there runs when code that runs calls it (declarations are
- * hoisted): see `liveDeclarations`.
- *
- * Limits: a hoisted function that code replaces before calling it
- * (`f = other; f()`) still counts as called (a false red in unminified
- * output, which keeps the declaration); a labeled function declaration
- * (`l: function f() {}`, sloppy scripts only) is not seen as one.
+ * Whether `node` is in code that never runs (see `liveDeclarations` for
+ * hoisted functions). Limits: `f = other; f()` still counts `f` as called; a
+ * labeled function declaration is not seen as one.
  */
 function unreachable(node: Node, file: SourceFile) {
   return deadAt(node, file, () => liveDeclarations(file))
 }
 
-/**
- * `unreachable`, with the functions declared in dead code that run
- * (`live`, asked only for a function declared after an exit).
- */
+/** `unreachable`, with the dead-code functions that run (`live`). */
 function deadAt(node: Node, file: SourceFile, live: () => ReadonlySet<Node>) {
   let child = node
   for (
@@ -248,14 +216,10 @@ function deadAt(node: Node, file: SourceFile, live: () => ReadonlySet<Node>) {
 const liveOf = new WeakMap<SourceFile, ReadonlySet<Node>>()
 
 /**
- * The functions declared in code that never runs that run all the same,
- * once per module (built when a read is after an exit in a function's
- * declaration): a function is live when a reference to it outside itself is
- * in code that runs (with the live ones so far), until no more become live
- * (a cycle of such functions none of them reaches stays dead). Each
- * declaration of a name counts (a second one, one beside a parameter). A
- * direct `eval` in code that runs may call any function its code sees:
- * every function declared in a scope around it is live.
+ * The functions declared in dead code that run all the same, once per
+ * module: live when referenced outside themselves from code that runs, to a
+ * fixed point. A direct `eval` in live code makes every function in its
+ * scopes live.
  */
 function liveDeclarations(file: SourceFile): ReadonlySet<Node> {
   const known = liveOf.get(file)
@@ -332,11 +296,7 @@ function liveDeclarations(file: SourceFile): ReadonlySet<Node> {
   return live
 }
 
-/**
- * Whether `arguments` read in `scope` is a function's implicit `arguments`:
- * Yuku's binder resolves it to no binding when the first barrier around it
- * is a non-arrow function (`isArgumentsBarrier`, src/parser/semantic/binder.zig).
- */
+/** Whether `arguments` in `scope` is a function's implicit one (Yuku resolves it to no binding). */
 function inArgumentsScope(scope: Scope) {
   for (const ancestor of scope.ancestors()) {
     if (ancestor.kind === 'staticBlock') {

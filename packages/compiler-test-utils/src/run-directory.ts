@@ -1,38 +1,10 @@
 /**
- * Vitest global setup: this run's directory in the system's temporary
- * directory, removed when the run ends, with what a test run writes outside
- * its test files' own temporary directories:
- * - the test apps (`./app-directory`; also what a tool still writes into an
- *   app after the test removed it);
- * - the route generator's temporary files (`TSR_TMP_DIR`, the generator's
- *   documented environment variable; a test that gives the generator a
- *   `tmpDir` of its own keeps it). On the apps' filesystem: the generator
- *   renames them into the app (across filesystems it falls back to a
- *   temporary file beside the destination, SPEC J1.16). Not the generator's default
- *   (`.tanstack/tmp` in the working directory: the package's own directory).
- * - Node's compile cache (`NODE_COMPILE_CACHE`): on for the test workers
- *   and every Node process they start (dev servers, builds, `./run-node`),
- *   and where Vite's and Rsbuild's bins put it (`module.enableCompileCache()`
- *   without a directory). Its entries are per compiled file, and the apps of
- *   a run are new files: in the shared default
- *   (`<tmpdir>/node-compile-cache`) every run would add to it for good.
- *
- * The run directory is the native real path (Windows: long names, not the
- * 8.3 short names `os.tmpdir()` can return, so that paths the tools report
- * for files in it compare equal to paths built from it).
- *
- * The test processes inherit the directories through their environment
- * (`runDirectoryVariable`). Without this setup, the apps go to the system's
- * temporary directory itself.
- *
- * The compiler's self-checks (`TSR_COMPILER_VERIFY`, see
- * `router-utils/src/compiler/self-checks.ts`) are on for every test run
- * unless the environment says otherwise: every compile of the suite
- * re-parses its outputs, and a broken output or a violated compiler
- * invariant fails it loudly (users' runs only get a warning).
- *
- * The compiler's stats knob (`TSR_COMPILER_STATS`) is on too: tests read its
- * counts.
+ * Vitest global setup: this run's directory in the system's temp directory
+ * (native real path), removed when the run ends. It holds the test apps,
+ * the route generator's temp files (`TSR_TMP_DIR`) and Node's compile cache
+ * (`NODE_COMPILE_CACHE`). The compiler's self-checks (`TSR_COMPILER_VERIFY`)
+ * and stats knob (`TSR_COMPILER_STATS`) are on unless the environment says
+ * otherwise.
  */
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import os from 'node:os'
@@ -64,18 +36,14 @@ export default function setup() {
     Object.keys(variables).map((name) => [name, process.env[name]]),
   )
   Object.assign(process.env, variables)
-  // Best effort: at the teardown, workers still running write their compile
-  // cache into the directory, and on macOS and Windows removing it then
-  // fails (ENOTEMPTY). That is not the run's failure: the removal at exit,
-  // once every worker is gone, gets what is left.
+  // Best effort: workers still running write their compile cache into it
+  // (ENOTEMPTY on macOS and Windows); the removal at exit gets the rest
   const remove = () => {
     try {
       rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
     } catch {}
   }
-  // Vitest stops its workers after the global teardown, and a stopped
-  // worker writes its compile cache: the directory goes again once they
-  // all exited, when this process exits
+  // Stopped workers write their compile cache after the teardown: again at exit
   process.once('exit', remove)
   return () => {
     for (const [name, value] of Object.entries(previous)) {
