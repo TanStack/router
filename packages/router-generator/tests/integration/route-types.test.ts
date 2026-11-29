@@ -172,3 +172,33 @@ export type Check = Expect<Equal<RouteByPath<typeof routeTree, '/'>['id'], '/'>>
     ).toEqual([])
   })
 })
+
+// (The import of the other constructor a route file also uses in a type
+// keeps its binding: the generator adds the constructor it wants.)
+describe('route files the generator keeps up', () => {
+  test('a constructor import also used by `typeof` stays imported', async ({
+    createApp,
+  }) => {
+    const root = await createApp({
+      'src/routes/__root.tsx': rootRoute(),
+      'src/routes/about.ts': `import { createRootRoute } from '@tanstack/react-router'
+
+export type Factory = typeof createRootRoute
+
+export const Route = createRootRoute({})
+`,
+    })
+    await generate(root)
+
+    expect(
+      await typeErrorsOf(
+        root,
+        'src/checks.ts',
+        `import type { Factory } from './routes/about'
+import type { routeTree } from './routeTree.gen'
+export type Checked = [Factory, typeof routeTree]
+`,
+      ),
+    ).toEqual([])
+  })
+})

@@ -473,8 +473,7 @@ function bindConstructor(
       imported: Node & { type: string }
       local: Node & { name: string }
     }
-    const binding = file.referenceOf(callee)?.binding
-    const uses = binding?.references.filter((r) => !r.inTypePosition) ?? []
+    const uses = file.referenceOf(callee)?.binding?.references ?? []
     if (
       specifier.type === 'ImportSpecifier' &&
       specifier.imported.type === 'Identifier' &&
