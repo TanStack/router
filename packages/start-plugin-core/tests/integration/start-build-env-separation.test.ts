@@ -190,8 +190,14 @@ export const setTheme = createServerFn({ method: 'POST' })
       'src/iso-builders.ts': `import { createIsomorphicFn } from '@tanstack/react-start'
 const serverBase = createIsomorphicFn().server(() => 'iso-var-server')
 export const isoServerVar = serverBase.client(() => 'iso-var-client')
-const clientBase = createIsomorphicFn().client(() => 'iso-var-client')
+export const clientBase = createIsomorphicFn().client(() => 'iso-var-client')
 export const isoClientVar = clientBase.server(() => 'iso-var-server')
+`,
+      'src/iso-receivers.ts': `import { createIsomorphicFn } from '@tanstack/react-start'
+import * as iso from './iso-builders'
+const makeIso = (label: string) => createIsomorphicFn().client(() => label)
+export const isoNamespace = iso.clientBase.server(() => 'iso-var-server')
+export const isoHelper = makeIso('iso-var-client').server(() => 'iso-var-server')
 `,
       'src/middleware.ts': `import { createMiddleware } from '@tanstack/react-start'
 import { middlewareServer } from './deps/middlewareServer'
@@ -355,6 +361,7 @@ export const Route = createFileRoute('/api')({
       'src/entry.ts': `export { fn, fromBase, isomorphic, serverOnly } from './fns'
 export { setTheme, validatedFn } from './builders'
 export { isoClientVar, isoServerVar } from './iso-builders'
+export { isoHelper, isoNamespace } from './iso-receivers'
 export { serverMiddleware, validatedMiddleware } from './builder-middleware'
 export { fnMiddleware } from './middleware'
 export {
@@ -560,6 +567,19 @@ const get = async (path) =>
       { name: '.client() link', run: `return entry.isoClientVar()` },
     ])(
       'an isomorphic fn whose $name is stored in a variable runs its implementation in each build',
+      async ({ run }) => {
+        expect(await callInBoth(run)).toEqual({
+          client: 'iso-var-client',
+          ssr: 'iso-var-server',
+        })
+      },
+    )
+
+    test.each([
+      { name: 'a namespace member', run: `return entry.isoNamespace()` },
+      { name: "a helper's call", run: `return entry.isoHelper()` },
+    ])(
+      'an isomorphic fn continued from $name runs its implementation in each build',
       async ({ run }) => {
         expect(await callInBoth(run)).toEqual({
           client: 'iso-var-client',

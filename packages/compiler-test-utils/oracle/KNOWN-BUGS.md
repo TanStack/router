@@ -249,14 +249,6 @@ function info not found` when one of them calls it, and the build says nothing, 
   way. SPEC J2.2, G4. No pin (system review wave 1, u4#5, `/home/flo/compiler-rewrite-notes/sysreview-u4-astra.md`).
   Fix: the fingerprint is the restored route's effective groupings, or a callback-configured route is rebuilt at
   restore.
-- **An isomorphic fn continued from a namespace member or a helper's call renders as the namespace or the helper**
-  (`iso.base.server(f)` with `base = createIsomorphicFn().client(g)` in `./iso`, `makeIso('x').server(f)` with a
-  helper returning `createIsomorphicFn().client(…)`; main too: its compile leaves the chain, whose receiver it compiled
-  into a plain function, and the module throws `….server is not a function` when it loads): the environment that has
-  no implementation in the chain keeps `chain.head`, the namespace `iso` or the uncalled `makeIso`, so a call throws or
-  gives the helper's result. SPEC J4.9. No pin (rare; system review wave 1, Gemini u5#2,
-  `/home/flo/compiler-rewrite-notes/sysreview-u5-gemini.md`). Fix: keep the receiver of the first stripped link
-  (`chain.links[0].member.object`), as a server fn's site does.
 
 ## Known incorrect rejections (accepted, R89)
 
@@ -1850,6 +1842,10 @@ Paths under `start-plugin-core/tests/` unless noted.
   isomorphic fn whose $name is stored in a variable"; "each output keeps its implementation of an isomorphic fn with a
   wrapped chain link: %s"; `start-compiler-cases.test.ts`: "each output keeps its implementation of an isomorphic
   fn whose chain passes through a helper function".
+- **An isomorphic fn continued from a namespace member or a helper's call renders as the namespace or the helper**
+  (main too; `iso.base.server(f)`, `makeIso('x').server(f)`): the output without the implementation keeps the first
+  link's receiver. SPEC J4.9. `integration/start-build-env-separation.test.ts`: "an isomorphic fn continued from $name
+  runs its implementation in each build".
 - **A factory callee wrapped in `as any` is not resolved.** SPEC J4.5. `start-compiler-factories.test.ts`: "each output
   keeps its implementation of $shape with the callee in $name".
 - **Builders are traced through identifiers and member expressions only**: namespace members, a re-exported Start

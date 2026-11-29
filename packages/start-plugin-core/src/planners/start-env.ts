@@ -841,10 +841,10 @@ function planStartEnv(
       continue
     }
     if (chain.links.length > 0) {
-      // the implementation lives on the stored receiver (this module or another): strip this segment's links
+      // the implementation lives on the stored receiver (this module or another): keep the first link's receiver (`iso.base`, `makeIso('x')`)
       ctx.replaceExpression({
         node: X,
-        with: { k: 'kept', node: chain.head },
+        with: { k: 'kept', node: chain.links[0]!.member.object },
         by,
       })
     }
