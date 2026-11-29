@@ -206,6 +206,23 @@ export const fn = base.handler(async () => 'MARK_HANDLER')
   })
 })
 
+// `./b.v2` first finds `b.v2/index.ts`; `b.v2.ts` takes it when it appears
+// (a name with a dot, as `./b` above). Main serves the old resolution until
+// a restart.
+test('Vite: a file created beside a dotted folder takes its resolution', async () => {
+  const server = await startDevServer({
+    files: {
+      'src/b.v2/index.ts': plain,
+      'src/a.ts': `import { base } from './b.v2'
+export const fn = base.handler(async () => 'MARK_HANDLER')
+`,
+    },
+  })
+  expect(await server.transform('/src/a.ts')).toContain('MARK_HANDLER')
+  await server.edit({ 'src/b.v2.ts': builder })
+  expect(await server.transform('/src/a.ts')).not.toContain('MARK_HANDLER')
+})
+
 describe('a file turned into a folder', () => {
   const files = {
     'src/b.ts': builder,

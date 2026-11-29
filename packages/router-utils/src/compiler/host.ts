@@ -461,7 +461,7 @@ type InvalidationHosts = HostServices | ((key: PlanKey) => HostServices)
  * resolution of every env (one may hide a creation: a removal and a
  * re-creation the watcher folded into one change): a plan whose unresolved
  * specifier now resolves is a dependent; an add or a change also
- * re-resolves the resolutions the file may take (`shadowTest`). A registry change stales the file in every environment
+ * re-resolves the resolutions the file may take (`DependentsIndex.shadowedBy`). A registry change stales the file in every environment
  * that has compiled or whose bundler holds modules. Restored plans (`restorePlans`) are checked like
  * published ones. Each plan's fingerprints are checked with its host
  * (`hosts` of its key: the resolver its module resolves with). A removal
@@ -692,8 +692,6 @@ async function applyChange(
     ((change.kind === 'unlink' && manifestAt) ||
       change.kind === 'add' ||
       (change.kind === 'change' && (!manifestAt || manifest)))
-      ? shadowTest(change.path)
-      : null
   for (const cache of caches.plans.values()) {
     // (a repeat of a change moved no fact of the file: only failed
     // resolutions may have moved, below)
@@ -733,9 +731,8 @@ async function applyChange(
     if (shadows) {
       // a new file may take a resolution that found another file of its
       // name (`./x` found `x/index.ts`, and `x.ts` appeared)
-      const shadowed = cache.dependents
-        .shadowedBy(change.path)
-        .filter((path) => path !== change.path)
+      const shadowed = new Set(cache.dependents.shadowedBy(change.path))
+      shadowed.delete(change.path)
       // only those resolutions are asked again, once per plan under many of
       // those paths: the plan's others found files the new one can't take.
       // A `package.json` decides more than the files it is next to (its
@@ -754,7 +751,7 @@ async function applyChange(
               return true
             }
             const found = fingerprintPath(fp)
-            return found !== null && found !== change.path && shadows(found)
+            return found !== null && shadowed.has(found)
           },
           seen,
         )
@@ -830,36 +827,6 @@ export function planDependencyFiles(
     }
   }
   return out
-}
-
-/**
- * Whether a file created at `added` can change a resolution that found
- * `resolved`: a file of the same name with another extension (`x.tsx`,
- * `x.web.ts` next to `x.ts`), a file or directory of the name of a
- * directory a resolution went into (`x.ts` next to `x/index.ts`), or a
- * `package.json` of such a directory (its `main`/`exports`). A resolver's
- * other candidates (alias targets elsewhere, a nearer `node_modules`) are not
- * looked at.
- */
-function shadowTest(added: string): (resolved: string) => boolean {
-  const slash = added.lastIndexOf('/')
-  const dir = added.slice(0, slash + 1)
-  const base = added.slice(slash + 1)
-  if (base === 'package.json') {
-    return (resolved) => resolved.startsWith(dir)
-  }
-  const stem = dir + base.split('.')[0]!
-  const end = stem.length
-  // (the dependency paths it holds for are looked up: `shadowedBy`; this
-  // asks it of their plans' resolutions)
-  return (resolved) => {
-    const next = resolved.charCodeAt(end)
-    return (
-      (next === 47 /* / */ ||
-        (next === 46 /* . */ && !resolved.includes('/', end))) &&
-      resolved.startsWith(stem)
-    )
-  }
 }
 
 /**

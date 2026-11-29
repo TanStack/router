@@ -388,10 +388,10 @@ class DependentsIndex {
 
   /**
    * The dependency paths whose resolution a file created at `added` may
-   * take (`shadowTest` in the invalidation): a file of its directory and
-   * first name segment (`x.ts` beside `x.web.ts`), any file under a
-   * directory of its stem (`x.ts` beside `x/index.ts`), or any file under a
-   * `package.json`'s directory. Looked up, not scanned: a checkout creates
+   * take: a file of its directory and first name segment (`x.ts` beside
+   * `x.web.ts`), any file under a directory of a name it completes (`x.ts`
+   * or `x.v2.ts` beside `x/index.ts` or `x.v2/index.ts`), or any file under
+   * a `package.json`'s directory. Looked up, not scanned: a checkout creates
    * thousands of files.
    */
   shadowedBy(added: string): Array<string> {
@@ -401,15 +401,14 @@ class DependentsIndex {
     if (base === 'package.json') {
       return this.under(dir)
     }
-    const dot = base.indexOf('.')
-    const stem = `${dir}/${dot < 0 ? base : base.slice(0, dot)}`
-    const named = this.byStem.get(stem)
-    const under = this.under(stem)
-    return named === undefined
-      ? under
-      : typeof named === 'string'
-        ? [named, ...under]
-        : [...named, ...under]
+    const named = this.byStem.get(`${dir}/${base.split('.')[0]}`) ?? []
+    const out = typeof named === 'string' ? [named] : [...named]
+    for (let dot = base.indexOf('.'); ; dot = base.indexOf('.', dot + 1)) {
+      out.push(...this.under(`${dir}/${dot < 0 ? base : base.slice(0, dot)}`))
+      if (dot < 0) {
+        return out
+      }
+    }
   }
 
   /** Every dependency path under directory `dir`, at any depth. */
