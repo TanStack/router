@@ -1,10 +1,6 @@
 /**
- * What the generator answers about the bytes it has of the files the
- * published route tree imports (`sourceDigest`) and of the tree it published
- * (`treeDigest`), in the form `contentDigest` gives for any text: a bundler
- * plugin compares them with the bytes its compiler was handed (Start's
- * Rsbuild dev reload, SPEC J3.10). And the order of a route's children when
- * a pathless layout owns no URL through its own pathless children.
+ * `sourceDigest` of the files the published route tree imports and
+ * `treeDigest` of the tree, as `contentDigest` gives them (SPEC J3.10).
  */
 import { readFile, symlink } from 'node:fs/promises'
 import path from 'node:path'
@@ -20,7 +16,6 @@ const app = {
   'src/routes/about.tsx': fileRoute('/about'),
 }
 
-/** A generator that ran once on a new app of `files`. */
 async function generated(
   createApp: Fixtures['createApp'],
   files: Record<string, string>,
@@ -47,7 +42,6 @@ describe('sourceDigest', () => {
     await save(root, 'src/routes/about.tsx', edited)
     await generator.run({ type: 'update', path: about })
     expect(generator.sourceDigest(about)).toBe(contentDigest(edited))
-    // (other bytes, another digest: a plugin comparing them sees the edit)
     expect(generator.sourceDigest(about)).not.toBe(before)
   })
 
@@ -82,8 +76,6 @@ describe('sourceDigest', () => {
     expect(generator.sourceDigest(replaceBackslash(real))).toBe(digest)
   })
 
-  // (the real path answered the first scanned file linked to it, which the
-  // tree does not import)
   test('a real path two scanned files link to answers the one the route tree imports', async ({
     createApp,
   }) => {
@@ -93,7 +85,7 @@ describe('sourceDigest', () => {
       'src/shared/target.tsx': fileRoute('/z'),
     })
     const real = path.join(root, 'src/shared/target.tsx')
-    // (`__root.lazy.tsx` is scanned before `z.tsx`, and the tree imports no root lazy file)
+    // `__root.lazy.tsx` is scanned first, and the tree imports no root lazy file
     await symlink(real, path.join(root, 'src/routes/__root.lazy.tsx'))
     await symlink(real, path.join(root, 'src/routes/z.tsx'))
     const generator = new Generator({ config: configOf(root), root })
@@ -148,11 +140,6 @@ describe('treeDigest', () => {
   })
 })
 
-// A pathless layout whose only descendants are pathless layouts without
-// children owns no URL, like a childless one: the index route beside it is
-// the page at `/`. The order was decided by a layout's own children only,
-// so `_a` was declared after the index route and the router matched the
-// layouts at `/`.
 test('a pathless layout whose children are childless pathless layouts does not take `/` from the index route', async ({
   createApp,
   matchesOf,

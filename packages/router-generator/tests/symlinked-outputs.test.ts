@@ -1,13 +1,7 @@
 /**
- * Symlinked route files and route trees the generator rewrites, read back
- * from disk after a run. A route file's link is what the user made, and the
- * file it names (shared with other consumers) is what gets the new content
- * (SPEC J1.6). A file two route files of the tree link to can't hold both
- * routes: a link whose route its target doesn't hold becomes a file of its
- * own, as on `main`, and the router loads both routes.
- * The route tree gets a file of its own, as on `main`: its imports are
- * relative to where it is configured. `onWrite` is told
- * of each file replaced, and a run settles after all its writes.
+ * Symlinked route files and route trees the generator rewrites: the link
+ * stays and its target gets the new content (SPEC J1.6); a linked route tree
+ * becomes a file of its own, as on `main`.
  */
 import {
   chmod,
@@ -25,7 +19,7 @@ import { Generator } from '../src'
 import { configOf, fileRoute, generate, linked, rootRoute } from './app'
 import { test } from './test'
 
-const wrongId = `import { createFileRoute } from '@tanstack/react-router'\nexport const Route = createFileRoute('/wrong')({})\n`
+const wrongId = fileRoute('/wrong')
 
 async function expectLink(root: string, link: string, linkText: string) {
   const file = path.join(root, link)
@@ -130,8 +124,6 @@ describe('symlinked files the generator rewrites', () => {
       '// old\n',
     )
     await generate(root)
-    // Its imports are printed from where it is configured: a bundler
-    // resolving them from the link's target would not find the routes
     expect(
       (await lstat(path.join(root, 'src/routeTree.gen.ts'))).isSymbolicLink(),
     ).toBe(false)
@@ -152,7 +144,7 @@ describe('symlinked files the generator rewrites', () => {
   }) => {
     const root = await createApp({
       'src/routes/__root.tsx': rootRoute(),
-      'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'\nexport const Route = createFileRoute('/')({})\n`,
+      'src/routes/index.tsx': fileRoute('/'),
     })
     await mkdir(path.join(root, 'shared'), { recursive: true })
     await symlink(path.join(root, 'shared'), path.join(root, 'src/generated'))
@@ -185,8 +177,6 @@ describe('symlinked files the generator rewrites', () => {
     },
   )
 
-  // The hosts whose compilation already took its changed files build the
-  // reported files again (the router plugin's webpack and Rspack watch mode).
   test('onWrite reports each replaced file as the generator names it and as it replaced it, once replaced', async ({
     createApp,
   }) => {
@@ -226,13 +216,10 @@ describe('symlinked files the generator rewrites', () => {
       expect(text).toBe(await readFile(path.join(root, file), 'utf8'))
     }
 
-    // (a run that leaves every file as it is replaces none)
     await generator.run()
     expect(reported).toHaveLength(2)
   })
 
-  // A run settles once its writes have: an observer that throws fails the
-  // run, after every route file it kept up got its upkeep.
   test('a throwing onWrite observer fails the run once every write is done', async ({
     createApp,
   }) => {
@@ -254,7 +241,6 @@ describe('symlinked files the generator rewrites', () => {
         }
       },
     })
-    /** The route files not kept up yet and the files reported, read as the run settles. */
     const settled = () => ({
       notKeptUp: names.filter(
         (name) =>

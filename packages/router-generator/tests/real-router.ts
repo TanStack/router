@@ -1,9 +1,4 @@
-/**
- * Shared helper of the real-router tests: generates an app, loads its route
- * tree with the real router (route-tree.ts) and checks ids, full paths,
- * parents, matching, rendered pages and the tree's types against literal
- * expectations.
- */
+/** Generates an app and checks its route tree through the real router and its types. */
 import { expect } from 'vitest'
 import { createApp, fileRoute, generate, lazyFileRoute } from './app'
 import { createClientConsumer } from './consumer-client'
@@ -13,16 +8,12 @@ import type { ClientPages } from './consumer-client'
 import type { RouteTreeHost } from './route-tree'
 import type { Config } from '../src'
 
-/** What the checks use of a test's fixtures (tests/test.ts). */
 export interface CheckContext {
-  /** Where the case's app is created. */
   appRoot: string
   routeTreeHost: RouteTreeHost
-  /** The browser page, for the checks in Chromium. */
   client?: ClientPages
 }
 
-/** Route files whose ids the generator fixes. */
 export const routes = (
   files: Array<string>,
   target: Config['target'] = 'react',
@@ -36,7 +27,6 @@ export const routes = (
     ]),
   )
 
-/** A Vue single-file component rendering `text`, and its child routes. */
 export const sfc = (text: string) => `<script setup lang="ts">
 import { Outlet } from '@tanstack/vue-router'
 </script>
@@ -47,12 +37,7 @@ import { Outlet } from '@tanstack/vue-router'
 </template>
 `
 
-/**
- * A route file for `target` (React or Solid) whose component renders
- * `<p>text</p>` and, with `outlet`, its child routes; `constructor` is
- * `createRootRoute`, `createFileRoute` or `createLazyFileRoute` (whose id
- * the generator fixes).
- */
+/** A React or Solid route file rendering `<p>text</p>` (and its outlet). */
 export const page = (
   target: 'react' | 'solid',
   constructor: string,
@@ -70,11 +55,6 @@ export const Route = ${constructor === 'createRootRoute' ? constructor : `${cons
 })
 `
 
-/**
- * An app for `target` whose routes render pages: a root layout, an index, a
- * route with a lazy component, a lazy-only route, a route with a child, and
- * a pathless layout with a child.
- */
 export const pagesApp = (target: 'react' | 'solid'): Case => ({
   name: `a ${target} app rendering its pages`,
   config: { target },
@@ -117,8 +97,6 @@ export const pagesApp = (target: 'react' | 'solid'): Case => ({
     '/posts/1': ['root', 'posts', 'post'],
     '/login': ['root', 'auth', 'login'],
   },
-  // (React: the types of the same routes are checked by the first case of
-  // integration/route-types.test.ts)
   types: target === 'solid',
 })
 
@@ -136,21 +114,15 @@ export interface Case {
   types?: boolean
 }
 
-/** Types for Vue single-file component imports, as in a Vue app. */
 const vueShim = `declare module '*.vue' {
   const component: unknown
   export default component
 }
 `
 
-/** The texts of the `<p>` elements of server-rendered `html`, in order. */
 const paragraphs = (html: string) =>
   [...html.matchAll(/<p[^>]*>([^<]*)<\/p>/g)].map((match) => match[1])
 
-/**
- * Generates the app of a case and checks the router over its route tree
- * (`runtime`) and the tree's types (`types`) against the expected routes.
- */
 export async function checkApp(
   { appRoot, routeTreeHost, client }: CheckContext,
   { files, config, expected, visits, pages }: Case,
@@ -178,11 +150,7 @@ export async function checkApp(
   }
 }
 
-/**
- * Generates the app of a case and renders each of its pages in Chromium only
- * (its routes, matching and server-rendered pages: `checkApp`'s, in the unit
- * tier).
- */
+/** Renders each page of a case in Chromium only. */
 export async function checkClientPages(
   { appRoot, client }: Pick<CheckContext, 'appRoot' | 'client'>,
   { files, config, pages }: Case,
@@ -209,7 +177,6 @@ export async function checkClientPages(
   }
 }
 
-/** Checks the router over the route tree at `treeFile`. */
 async function checkRouter(
   routeTreeHost: RouteTreeHost,
   treeFile: string,
@@ -250,10 +217,6 @@ async function checkRouter(
   )
 }
 
-/**
- * Checks the types of the route tree of the app at `root`: the same route
- * ids, and for each route the same full path and parent as `expected`.
- */
 async function checkTypes(root: string, expected: Case['expected']) {
   expect(
     await typeErrorsOf(
@@ -266,12 +229,8 @@ ${routeTypeChecks('./routeTree.gen', expected)}`,
 }
 
 /**
- * A module that type-checks only if the route tree `tree` (an import
- * specifier) types the routes of `expected` (route id to full path and
- * parent id) alike: the same route ids, and for each route the same full
- * path and parent. The routes are read through the router's public type
- * API on `typeof routeTree` (`RouteIds`, `RouteById`), not through the
- * names of the types the tree declares (free, SPEC §5.1).
+ * A module that type-checks only if the tree `tree` types the ids, full paths
+ * and parents of `expected`, read through `RouteIds`/`RouteById` (SPEC §5.1).
  */
 export function routeTypeChecks(
   tree: string,
@@ -283,7 +242,6 @@ export function routeTypeChecks(
     const route = `RouteById<Tree, ${JSON.stringify(id)}>`
     const actual = `[${JSON.stringify(id)}, ${route}['fullPath'], ${parent === null ? 'null' : `${route}['parentRoute']['id']`}]`
     const wanted = JSON.stringify([id, fullPath, parent])
-    // (the assignment names the types of a route that differ)
     return `export type Check${i} = Expect<Equal<${actual}, ${wanted}>>
 export const check${i}: ${wanted} = null as unknown as ${actual}`
   })

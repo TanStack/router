@@ -11,35 +11,22 @@ import type { PluginOption, ViteDevServer } from 'vite'
 
 const nodeModules = path.resolve(import.meta.dirname, '../node_modules')
 
-/** The packages a framework's page imports, pre-bundled once per server. */
 const prebundled: Record<string, Array<string>> = {
   react: ['react', 'react/jsx-dev-runtime', 'react-dom/client', 'react-dom'],
   solid: ['solid-js', 'solid-js/web'],
   vue: ['vue'],
 }
 
-/**
- * The dev server of a framework shared by the apps of one test file
- * (`clientHost` of tests/test.ts): the packages are pre-bundled once. Each
- * app is served from its own directory (`/@fs/`), each render is a new
- * document.
- */
+/** A framework's dev server shared by one test file's apps; each render is a new document. */
 export type ClientHost = (framework: string) => Promise<ViteDevServer>
 
-/** What a render in the browser uses: the file's servers, the test's page. */
 export interface ClientPages {
   host: ClientHost
   page: Page
-  /** The page's errors (`pageErrors` of the shared fixtures). */
   pageErrors: Array<string>
 }
 
-/**
- * Starts the dev server of `framework` in a new directory of `dir` (a test
- * file's `fileRoot`, which it goes with); the caller closes it.
- */
 export async function createClientServer(dir: string, framework: string) {
-  // (the packages every app links: pre-bundled from this root)
   const root = await mkdtemp(path.join(dir, 'tsr-client-'))
   await linkDirectory(nodeModules, path.join(root, 'node_modules'))
   const plugins: Array<PluginOption> = [
@@ -81,7 +68,6 @@ export async function createClientServer(dir: string, framework: string) {
     appType: 'custom',
     plugins,
     customLogger: createLogger('silent'),
-    // (the apps are outside the root, in their own directories)
     server: {
       host: '127.0.0.1',
       port: 0,
@@ -102,7 +88,6 @@ export async function createClientConsumer(
   treeFile: string,
   framework: string,
 ) {
-  // (the app's imports resolve from its own directory, as the server's do)
   const { root } = inputsOf(treeFile)
   await linkDirectory(nodeModules, path.join(root, 'node_modules')).catch(
     (error: NodeJS.ErrnoException) => {
@@ -142,11 +127,9 @@ export async function renderAt(url) {
 `,
   )
   const server = await host(framework)
-  // (the app's files as they are now)
   forgetApp(server.environments.client, root)
   const base = server.resolvedUrls!.local[0]!
   return {
-    /** Renders `url` in a new document of the page. */
     async renderAt(url: string, expectedParagraphs: Array<string>) {
       const moduleUrl = new URL(
         '/@fs/' + entry.replaceAll(path.sep, '/').replace(/^\/+/, ''),
@@ -154,8 +137,7 @@ export async function renderAt(url) {
       ).href
       const errors = pageErrors.length
       await page.goto(new URL('/__consumer.html', base).href)
-      // (a string, run as the page's own code: a function would be
-      // serialised as the test runner transformed it)
+      // (a string: a function would be serialised as the test runner transformed it)
       await page.evaluate(
         `import(${JSON.stringify(moduleUrl)}).then((module) => module.renderAt(${JSON.stringify(url)}))`,
       )

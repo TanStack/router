@@ -1,15 +1,7 @@
 /**
- * The `test` of this package's tests: the shared fixtures
- * (`@tanstack/compiler-test-utils/test`) and the servers a test file's
- * loads share, one per framework, each started on the first load of its
- * apps and closed when the file ends:
- * - `routeTreeHost`: the Vite server that evaluates the route trees
- *   (route-tree.ts);
- * - `clientHost`: the Vite server that serves them to the browser page
- *   (consumer-client.ts).
- *
- * And the helpers most tests call, bound to the test's `appRoot` and the
- * file's `routeTreeHost` (app.ts, generator-fixture.ts, route-tree.ts).
+ * The `test` of this package: per-file Vite servers, one per framework, that
+ * evaluate route trees (`routeTreeHost`) and serve them to a browser
+ * (`clientHost`), and the helpers bound to `appRoot` and `routeTreeHost`.
  */
 import { test as base } from '@tanstack/compiler-test-utils/test'
 import * as app from './app'
@@ -29,7 +21,6 @@ export const test = base
     ({ fileRoot }, { onCleanup }): RouteTreeHost => {
       const hosts = new Map<string, Promise<Host>>()
       onCleanup(async () => {
-        // (a host that failed to start failed its test, and has nothing to close)
         await Promise.all(
           [...hosts.values()].map((host) =>
             host.then(
@@ -70,8 +61,7 @@ export const test = base
       }
     },
   )
-  // (one `extend` for the bound helpers: TypeScript before 5.9 loses the
-  // context's types along a longer chain of `extend` calls)
+  // one `extend`: TypeScript before 5.9 loses the types along a longer chain
   .extend<{
     createApp: Bound<typeof app.createApp>
     appWithRoutes: Bound<typeof app.appWithRoutes>
@@ -116,7 +106,6 @@ export const test = base
       use((treeFile) => tree.observeRouteTree(routeTreeHost, treeFile)),
   })
 
-/** A helper with its first parameter (the directory or the host) given. */
 type Bound<TFunction> = TFunction extends (
   first: any,
   ...rest: infer A
@@ -124,6 +113,5 @@ type Bound<TFunction> = TFunction extends (
   ? (...rest: A) => R
   : never
 
-/** The fixtures of this package's tests, for the helpers a file builds on them. */
 export type Fixtures =
   typeof test extends TestAPI<infer Context> ? Context : never

@@ -1,8 +1,6 @@
 /**
- * A watch session (`createGeneratorSession().watch()`, the generator's own
- * chokidar watcher, as Rspack, webpack and the CLI run it) under file
- * operations that replace several files at once: a git operation, a deleted
- * `.tanstack/` directory. The outcome is the route tree on disk, loaded by the
+ * A watch session (`createGeneratorSession().watch()`, as Rspack, webpack and
+ * the CLI run it) under file operations: the route tree on disk, loaded by the
  * real router, and the routes the session hands over.
  */
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -37,7 +35,6 @@ async function watchApp(
   await session.watch()
   return {
     reported,
-    /** The route files of the routes the session handed over last. */
     routeFiles: () =>
       [...routes.keys()].map((file) =>
         path.relative(root, file).split(path.sep).join('/'),
@@ -45,10 +42,7 @@ async function watchApp(
   }
 }
 
-/**
- * Waits until `holds()`, with nothing in `problems()` meanwhile (one
- * assertion: its diff shows both), for at most 10 s.
- */
+/** Waits until `holds()`, with nothing in `problems()` meanwhile. */
 const until = (
   holds: () => boolean | Promise<boolean>,
   problems: () => Array<string> = () => [],
@@ -70,16 +64,8 @@ const appRoutes = {
   '/a': 'routes/a.tsx',
 }
 
-// Bug: a git operation that deletes a route file and writes the committed
-// route tree (`git stash push -u` of a new route, `reset --hard`, a branch
-// switch back) makes the generator write a route tree that imports the
-// deleted file, until the delete's event comes.
-// Source: src/generator.ts `processBatch()`: the route tree event comes
-// first (chokidar reports a delete ~100 ms after the other events of the
-// operation); the tree on disk is not the one published, and the batch,
-// which has no structural event, prints the routes of its last scan.
-// Impact: in dev, SSR fails to load the deleted file for that window, and
-// every tab reloaded in it stays on an error page until reloaded by hand.
+// A git operation (`git stash push -u` of a new route, `reset --hard`): the
+// route tree event comes ~100 ms before the delete's.
 test('a route tree written as a route file is deleted is never replaced by one that imports the deleted file', async ({
   createApp,
   routesOf,
@@ -89,9 +75,6 @@ test('a route tree written as a route file is deleted is never replaced by one t
   await new Generator({ config, root }).run()
   const committed = await readFile(config.generatedRouteTree, 'utf8')
   const extra = await save(root, 'src/routes/extra.tsx', fileRoute('/extra'))
-  // Every content the generator publishes as the route tree file from the
-  // operation on, read as each write lands (`onWrite`: once it is renamed
-  // in place, before anything else runs)
   const published = new Set<string>()
   let recording = false
   const session = await watchApp(
@@ -112,7 +95,6 @@ test('a route tree written as a route file is deleted is never replaced by one t
     '/extra': 'routes/extra.tsx',
   })
 
-  // One operation, as git makes it
   recording = true
   writeFileSync(config.generatedRouteTree, committed)
   rmSync(extra)
@@ -124,8 +106,6 @@ test('a route tree written as a route file is deleted is never replaced by one t
     () => session.reported,
   )
 
-  // Each tree the generator published loads with the app's files (the
-  // deleted one gone)
   const observed = path.join(path.dirname(config.generatedRouteTree), 'seen')
   let index = 0
   for (const content of published) {
@@ -136,13 +116,6 @@ test('a route tree written as a route file is deleted is never replaced by one t
   expect(await routesOf(config.generatedRouteTree)).toEqual(appRoutes)
 })
 
-// Bug: once `.tanstack/` (the default temporary directory) is deleted under
-// a watch session (`git stash -u` or `git clean -fd` in a repository that
-// does not ignore it, `rm -rf .tanstack`), every route tree write fails
-// with ENOENT until the session restarts.
-// Source: src/publish/atomic.ts `write()`: the temporary directory is
-// created once, and its creation remembered.
-// Impact: added routes 404, deleted routes stay imported, until restart.
 test('after the temporary directory is deleted, an added route reaches the route tree', async ({
   createApp,
   routesOf,
@@ -173,13 +146,6 @@ test('after the temporary directory is deleted, an added route reaches the route
   })
 })
 
-// Bug: an edit of a route file a virtual route config names outside the
-// routes directory and every `physical()` mount
-// (`route('/item', '../external/item.tsx')`) never reached the generator
-// under its own watcher (`tsr watch`, Rspack, webpack).
-// Source: src/generator.ts `watchTargets()` listed directories only.
-// Impact: the route keeps the file's content of the last scan until another
-// event rescans or the session restarts.
 test('an edit of a route file the virtual route config names outside the routes directory is handled', async ({
   createApp,
 }) => {
@@ -200,11 +166,7 @@ test('an edit of a route file the virtual route config names outside the routes 
   )
 })
 
-/**
- * Saves an app file in place, as an editor that writes the file itself does:
- * its content never empty in between (an empty route file is one the
- * generator scaffolds).
- */
+/** Saves a file in place, never empty in between (an empty route file is scaffolded). */
 async function saveInPlace(file: string, content: string) {
   const handle = await open(file, 'r+')
   try {
@@ -215,19 +177,7 @@ async function saveInPlace(file: string, content: string) {
   }
 }
 
-// Bug: a save of a route file right after the generator handled the
-// previous one, within 50 ms of it (a tool or a script writing the file
-// twice, a format-on-save after the save), could never reach the generator:
-// it kept the content of the first save.
-// Source: chokidar 5 dropped a change within 50 ms of the previous one of
-// the file (fixed in chokidar 6, which reports it at the end of the window,
-// or as a change of its own after it).
-// Impact: under `tsr watch`, Rspack and webpack watch mode, Rsbuild dev and
-// `vite build --watch`, the route stays as the first save left it until the
-// file is saved again or the session restarts.
-// (With chokidar 5 the second save lands in the window only when the run of
-// the first one and the event loop take less than 50 ms: the test fails on
-// it on a quick machine, not on every one.)
+// chokidar 5 dropped a change within 50 ms of the previous one (fixed in 6).
 test('a save of a route file right after the generator handled the previous one is handled', async ({
   createApp,
   routesOf,
@@ -239,8 +189,7 @@ test('a save of a route file right after the generator handled the previous one 
   const config = configOf(root)
   const generator = new Generator({ config, root })
   const b = path.join(root, 'src/routes/b.tsx')
-  // The second save, as soon as the run of the first one's event ended (the
-  // generator read the first save)
+  // The second save, as soon as the run of the first one's event ended
   const run = generator.run.bind(generator)
   const saveFailures: Array<string> = []
   let secondSave: Promise<void> | undefined
@@ -275,21 +224,13 @@ test('a save of a route file right after the generator handled the previous one 
   })
 })
 
-// Bug: once the routes directory was deleted and created again (a branch
-// switch or `git stash -u` that removes it, a scaffolding tool that rewrites
-// it), no event of its files reached the generator.
-// Source: chokidar 5 stopped watching a deleted directory it was given
-// (fixed in chokidar 6, which watches it again once it exists).
-// Impact: under `tsr watch`, Rspack and webpack watch mode, Rsbuild dev and
-// `vite build --watch`, added, edited and deleted routes never reach the
-// route tree until the session restarts.
+// chokidar 5 stopped watching a deleted directory it was given (fixed in 6).
 test('after the routes directory is deleted and created again, its routes reach the route tree', async ({
   createApp,
   routesOf,
 }) => {
   const root = await createApp(app)
   const config = configOf(root)
-  // (an app whose route tree was generated before)
   await new Generator({ config, root }).run()
   const session = await watchApp(root, config)
 
@@ -298,8 +239,6 @@ test('after the routes directory is deleted and created again, its routes reach 
     force: true,
     maxRetries: 5,
   })
-  // The generator notices the lost route files: its run fails (no root
-  // route, no routes directory)
   await until(() => session.reported.length > 0)
 
   for (const [file, content] of Object.entries(app)) {
@@ -307,7 +246,7 @@ test('after the routes directory is deleted and created again, its routes reach 
   }
   await save(root, 'src/routes/b.tsx', fileRoute('/b'))
 
-  // (runs of the deletion's events may still fail meanwhile)
+  // runs of the deletion's events may still fail meanwhile
   await until(() => session.routeFiles().includes('src/routes/b.tsx'))
   expect(await routesOf(config.generatedRouteTree)).toEqual({
     ...appRoutes,
@@ -315,11 +254,7 @@ test('after the routes directory is deleted and created again, its routes reach 
   })
 })
 
-// A session closed while a run of its watcher is in flight, a run that
-// finds a `physical()` mount to watch (`tsr watch` closes its session when
-// `tsr.config.json` changes, the bundler plugins when their config does):
-// the run ends and hands over its routes, and nothing is added to the
-// closed watcher (chokidar 6 throws then).
+// Nothing is added to the closed watcher (chokidar 6 throws then).
 test('a session closed while a run that adds a physical() mount is in flight lets the run end', async ({
   createApp,
   routesOf,
@@ -351,9 +286,7 @@ export const routes = rootRoute('__root.tsx', [route('/a', 'a.tsx')${mounts}])
       path.relative(root, file).split(path.sep).join('/'),
     )
 
-  // The runs from the config edit's event on, as the session gets them: they
-  // end once the session is closed (`release`), so none refreshes the
-  // watcher before
+  // The runs from the config edit's event on end once the session is closed
   const run = generator.run.bind(generator)
   let release = () => {}
   const closed = new Promise<void>((resolve) => {
@@ -390,8 +323,6 @@ export const routes = rootRoute('__root.tsx', [route('/a', 'a.tsx')${mounts}])
   release()
 
   await inFlight
-  // The session hands over the routes of the run (after it refreshed the
-  // watcher's targets, which a closed session does not)
   await until(() => routeFiles().includes('src/legacy/b.tsx'))
   expect(await routesOf(config.generatedRouteTree)).toEqual({
     __root__: 'routes/__root.tsx',
@@ -400,14 +331,8 @@ export const routes = rootRoute('__root.tsx', [route('/a', 'a.tsx')${mounts}])
   })
 })
 
-// Bug: an error of the watcher (a path it cannot watch) ended the process
-// of `tsr watch`, Rspack and webpack watch mode, Rsbuild dev and
-// `vite build --watch`.
-// Source: src/watch/chokidar.ts had no `error` listener.
-// Case: a route file linked to a file in a directory that can be searched
-// but not read, which chokidar 6 cannot watch (Linux, not as root: root
-// reads every directory).
-// Impact: the dev server or `tsr watch` exits at start.
+// A link into a directory that can be searched but not read, which chokidar 6
+// cannot watch (root reads every directory).
 test.runIf(process.platform === 'linux' && process.getuid?.() !== 0)(
   'a path the watcher cannot watch is reported, and the session keeps watching the others',
   async ({ createApp, routesOf }) => {
@@ -430,18 +355,12 @@ test.runIf(process.platform === 'linux' && process.getuid?.() !== 0)(
     await until(() => session.routeFiles().includes('src/routes/c.tsx'))
     expect(await routesOf(config.generatedRouteTree)).toEqual({
       ...appRoutes,
-      // (the module loaded from the link's target)
       '/b': '../outside/b.tsx',
       '/c': 'routes/c.tsx',
     })
   },
 )
 
-// Bug: a session closed before its watcher finished its initial scan left
-// `watch()` pending for ever: it waited for the watcher's `ready` event,
-// which a closed watcher never emits.
-// Impact: a host that closes the session early (a dev server stopped while
-// it starts, a config change) never sees its `watch()` end.
 test('a session closed before its watcher is ready ends its watch() without a run, and watches again on the next', async ({
   createApp,
   routesOf,
@@ -470,9 +389,7 @@ test('a session closed before its watcher is ready ends its watch() without a ru
   expect(ended).toBe('ended')
   expect(published).toBe(0)
 
-  // (by what it hands over, not by how often: the platform's watcher may
-  // report the app's earlier writes after it is ready, macOS's FSEvents
-  // backend among them, and every event is a run)
+  // by what it hands over, not how often: FSEvents may report earlier writes
   await session.watch()
   expect(handedOver('src/routes/a.tsx')).toBe(true)
   expect(await routesOf(config.generatedRouteTree)).toEqual(appRoutes)
@@ -485,12 +402,7 @@ test('a session closed before its watcher is ready ends its watch() without a ru
   await session.close()
 })
 
-// A host replaces its generator when its config changes, and the session
-// reads the current one. The session's watcher kept the generator it was
-// started with: once that one was retired, an edit was not repaired and a
-// created route was not listed until the host watched again.
-// The host's getter may be a method of its own (`generator()` reading
-// `this`): the session calls it on the options object.
+// The host's getter reads `this`: the session calls it on the options object.
 test('after the host replaces the generator, the watcher hands each event to the current one', async ({
   createApp,
 }) => {
@@ -526,9 +438,6 @@ test('after the host replaces the generator, the watcher hands each event to the
   )
 })
 
-// The session handed a replacement generator's registry over with the error
-// of the generator it replaced: the planners then failed every route module
-// with that error until the new generator's first run.
 test('a generator that replaces a failed one is handed over without its failure', async ({
   createApp,
 }) => {
@@ -548,7 +457,6 @@ test('a generator that replaces a failed one is handed over without its failure'
   expect(failures).toEqual([expect.any(Error)])
 
   const a = await save(root, 'src/routes/a.tsx', fileRoute('/a'))
-  // (the host replaces the generator while a run of the retired one settles)
   const settling = session.run({ type: 'update', path: a })
   generator.retire()
   generator = new Generator({ config, root })

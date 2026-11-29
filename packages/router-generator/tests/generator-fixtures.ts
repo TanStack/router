@@ -1,13 +1,7 @@
 /**
- * The routes each generator fixture (tests/generator/<name>) gives the real
- * router (SPEC J1.4): route id to its full path, its parent route's id
- * (null for the root route), the file whose `Route` it is (relative to the
- * route tree; null for a route the tree creates, e.g. for a lazy-only
- * route file) and then the app files that load only with the route (its
- * lazy route file and lazy components). Checked against the file naming
- * conventions and virtual route docs (routing/file-naming-conventions.md,
- * routing/file-based-routing.md, routing/virtual-file-routes.md,
- * guide/code-splitting.md:222-224), not against an emitted tree.
+ * The routes each generator fixture gives the real router (SPEC J1.4): route
+ * id to full path, parent id, the file whose `Route` it is (null for a route
+ * the tree creates) and the app files that load only with the route.
  */
 export type FixtureRoute = [
   fullPath: string,
@@ -650,8 +644,6 @@ export const fixtureRoutes: Record<string, Record<string, FixtureRoute>> = {
       '__root__',
       'routes/(foo)/asdf/(bar)/$id.tsx',
     ],
-    // (the pathless layout of the `(bar)` group's `_layout.*` files; the
-    // other groups have `_layout` layouts of their own)
     '/(foo)/asdf/(bar)/_layout': [
       '/asdf',
       '__root__',

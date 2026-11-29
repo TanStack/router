@@ -3,12 +3,7 @@ import { existsSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import type { EnvironmentModuleGraph } from 'vite'
 
-/**
- * The canonical form of a path: the native real path (Windows: long names
- * for 8.3 short names such as `RUNNER~1`, the drive letter's case; symlinks
- * resolved everywhere), as the generator and the module loader report files.
- * A path that does not exist yet is resolved as given.
- */
+/** The native real path (Windows: no 8.3 short names), or the path as given if missing. */
 function canonical(file: string) {
   const resolved = path.resolve(file)
   try {
@@ -55,11 +50,7 @@ export function inputsOf(file: string) {
   }
 }
 
-/**
- * Makes a server shared by several apps forget the modules of the app at
- * `root`: an earlier load of the same app (a tree generated again, an
- * edited route file) left its transforms, and the server watches no file.
- */
+/** Invalidates the app's modules: the shared server watches no file. */
 export function forgetApp(
   environment: { moduleGraph: EnvironmentModuleGraph },
   root: string,

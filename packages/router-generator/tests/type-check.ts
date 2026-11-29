@@ -1,25 +1,15 @@
-/**
- * Shared test helper: type-checks an app with the real TypeScript compiler
- * and the real router package types, like `tsc --noEmit` in a project.
- */
+/** Type-checks an app with the real TypeScript compiler and router types. */
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import ts from 'typescript'
 import { linkDirectory } from '@tanstack/compiler-test-utils/app-directory'
 import { runDirectory } from '@tanstack/compiler-test-utils/run-directory'
 
-/** The packages this package's tests may use (the router packages, React). */
 const nodeModules = path.resolve(import.meta.dirname, '../node_modules')
 
-/** The program of the last check. */
 let previousProgram: ts.Program | undefined
 
-/**
- * Parsed declarations outside the run directory (TypeScript's libraries and
- * the packages', at their real paths): no test writes them, so every program
- * shares them. The apps' own files, in the run directory, are read anew.
- * (The programs have other root files, so `oldProgram` alone reuses none.)
- */
+/** Declarations outside the run directory, which no test writes, are parsed once. */
 const sharedSourceFiles = new Map<string, ts.SourceFile | undefined>()
 
 function compilerHost(options: ts.CompilerOptions) {
@@ -46,11 +36,6 @@ function compilerHost(options: ts.CompilerOptions) {
   return host
 }
 
-/**
- * A strict program over `rootNames` and the modules they import, resolving
- * packages from the nearest `node_modules` (in a test app: this package's
- * dependencies).
- */
 function createProgram(
   rootNames: Array<string>,
   lib = ['lib.es2022.d.ts', 'lib.dom.d.ts'],
@@ -70,7 +55,6 @@ function createProgram(
     rootNames,
     options,
     host: compilerHost(options),
-    // (the package type definitions of the previous check are reused)
     oldProgram: previousProgram,
   })
   previousProgram = program
@@ -81,12 +65,7 @@ function messageOf(diagnostic: ts.Diagnostic) {
   return ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')
 }
 
-/**
- * Writes `code` to `file` (path relative to the app root) and type-checks it,
- * with the modules it imports (such as the route tree and the route files),
- * in a strict project resolving packages from this package's dependencies.
- * Returns the type errors, each as `<file>: <message>`.
- */
+/** Writes `code` to `file` and returns the program's type errors as `<file>: <message>`. */
 export async function typeErrorsOf(root: string, file: string, code: string) {
   await linkDirectory(nodeModules, path.join(root, 'node_modules')).catch(
     (error: NodeJS.ErrnoException) => {
@@ -106,11 +85,7 @@ export async function typeErrorsOf(root: string, file: string, code: string) {
     )
 }
 
-/**
- * Type-checks the given modules (absolute paths) in one program, with the
- * modules they import, like `typeErrorsOf`, but reports only the errors in
- * the given modules themselves (not in the modules they import), by module.
- */
+/** The type errors of each of `files` itself, checked in one program. */
 export function typeErrorsOfModules(files: Array<string>, lib?: Array<string>) {
   const program = createProgram(files, lib)
   const errors = new Map<string, Array<string>>()
@@ -129,10 +104,6 @@ export function typeErrorsOfModules(files: Array<string>, lib?: Array<string>) {
   return errors
 }
 
-/**
- * Type-level assertions for checked code: `Expect<Equal<A, B>>` is a type
- * error unless A and B are the same type.
- */
 export const typeAssertions = `type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
     ? true

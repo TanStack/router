@@ -1,11 +1,7 @@
 /**
- * What a generator publishes after a run: the registry
- * (`getRoutesByFileMap`), the digests of the files the route tree imports
- * (`sourceDigest`), and what a generator plugin is told
- * (`onRouteTreeChanged`). Each run publishes one generation, after the route
- * files' upkeep is written: a reader sees the registry, the digests and the
- * route files of that one generation, whichever path the run took (a
- * rescan, an edit, a failed batch).
+ * What a generator publishes after a run: the registry (`getRoutesByFileMap`),
+ * the digests (`sourceDigest`) and `onRouteTreeChanged`, all of one generation,
+ * after the route files' upkeep is written.
  */
 import { readFileSync } from 'node:fs'
 import { readFile, rm, symlink, writeFile } from 'node:fs/promises'
@@ -21,18 +17,12 @@ import { test } from './test'
 import type { Fixtures } from './test'
 import type { GeneratorPlugin, GetRoutesByFileMapResult } from '../src'
 
-/** A registry as plain data, for comparison. */
 function entriesOf(routes: GetRoutesByFileMapResult) {
   return Object.fromEntries(routes)
 }
 
 describe('the registry', () => {
-  // A route file replaced by a link to the file another route's link names:
-  // that file can't hold both routes, so the run makes the replaced file a
-  // file of its own again. The registry still listed the shared file under
-  // the replaced route (`/a`), as it was computed before that write: the
-  // router plugin compiled `/b`'s module with `/a`'s HMR id, and an edit of
-  // `/b`'s loader reached the page only after a reload.
+  // The run makes the replaced file a file of its own again.
   test('a route file replaced by a link to the file of another route lists that file under the other route', async ({
     createApp,
   }) => {
@@ -64,10 +54,6 @@ describe('the registry', () => {
     )
   })
 
-  // The registry is a snapshot replaced only when an entry changed: the same
-  // object again is the same registry (the router plugin's context skips its
-  // listeners for it). A run that scanned the routes again replaced it with
-  // an equal one.
   test('a run that changes no entry keeps the same registry, and one that adds a route replaces it', async ({
     createApp,
   }) => {
@@ -102,9 +88,6 @@ describe('the registry', () => {
     )
   })
 
-  // The same under a linked routes directory: the replaced file, made a file of
-  // its own, still has a real path (the directory's link resolves), which is
-  // the module id a bundler gives it. The registry dropped it.
   test('a route file made a file of its own under a linked routes directory keeps its real path', async ({
     createApp,
   }) => {
@@ -137,10 +120,6 @@ describe('the registry', () => {
     )
   })
 
-  // An `onWrite` observer that throws fails the run, but the write it was
-  // told of is done: the registry and the digests follow the file on disk.
-  // The run published the facts from before the write (the shared file
-  // under `/a`, the old digest of `a.tsx`).
   test('a write an onWrite observer throws on is published as written', async ({
     createApp,
   }) => {
@@ -181,9 +160,6 @@ describe('the registry', () => {
     )
   })
 
-  // A generator retired during its run (the host replaced it) publishes
-  // nothing more: it installed the model of that run beside the tree it
-  // did not write.
   test('a generator retired during its run publishes nothing from it', async ({
     createApp,
   }) => {
@@ -195,7 +171,6 @@ describe('the registry', () => {
     const generator: Generator = new Generator({
       config,
       root,
-      // (told of the route file's upkeep, written before the tree)
       onWrite: () => generator.retire(),
     })
     await generator.run()
@@ -208,10 +183,7 @@ describe('the registry', () => {
   })
 })
 
-/**
- * Asserts that `run` fails on the route conflict of `files` (paths relative
- * to the app root), naming each (its wording is free).
- */
+/** Asserts that `run` fails on the route conflict of `files`, naming each. */
 async function expectConflict(
   run: Promise<void>,
   root: string,
@@ -228,8 +200,7 @@ async function expectConflict(
 }
 
 describe('a batch that fails', () => {
-  // A second file for route `/b` fails every batch until it goes; the
-  // registry keeps the published routes, with what their files say now.
+  // A second file for route `/b` fails every batch until it goes.
   const conflicting = ['src/routes/b.tsx', 'src/routes/(g)/b.tsx']
   async function failing(
     createApp: Fixtures['createApp'],
@@ -243,7 +214,6 @@ describe('a batch that fails', () => {
     })
     return {
       root,
-      /** Publishes the app, then makes every batch fail. */
       async start(generator: Generator) {
         await generator.run()
         const conflict = await save(
@@ -260,8 +230,6 @@ describe('a batch that fails', () => {
     }
   }
 
-  // The registry kept `routerConstructor: true` for a file whose `Route` was
-  // gone.
   test('a route file that lost its Route is no route constructor in the registry', async ({
     createApp,
   }) => {
@@ -281,10 +249,7 @@ describe('a batch that fails', () => {
     })
   })
 
-  // While batches fail: `a.tsx` replaced by a link to the file `b.tsx`
-  // links to. Its upkeep (a file of its own) waits for a batch that
-  // succeeds, so the shared file is still `/b`'s, as its text says; the
-  // registry gave it to `/a`, the first link.
+  // Its upkeep waits for a batch that succeeds, so the shared file is still `/b`'s.
   test('a route file replaced by a link to the file of another route leaves that file to the other route', async ({
     createApp,
   }) => {
@@ -326,9 +291,6 @@ describe('a batch that fails', () => {
     expect(generator.getRoutesByFileMap().get(shared)?.routeId).toBe('/b')
   })
 
-  // A route file linked out of the routes directory, pointed at another
-  // file while batches fail: the registry listed both files, and the digest
-  // of the new one was unknown though the generator had read it.
   test('a link pointed at another file lists the new file only, with its digest', async ({
     createApp,
   }) => {
@@ -341,7 +303,6 @@ describe('a batch that fails', () => {
     await symlink(targetA, link)
     const generator = new Generator({ config: configOf(root), root })
     await start(generator)
-    // (asked once, as a bundler plugin asks)
     expect(generator.sourceDigest(replaceBackslash(targetA))).toBe(
       contentDigest(fileRoute('/ext')),
     )
@@ -369,11 +330,6 @@ describe('a batch that fails', () => {
 })
 
 describe('onRouteTreeChanged', () => {
-  // A plugin told of a generation reads the generator: the registry and the
-  // route files must be the ones the run leaves. After an edit that changed
-  // a route's options, plugins were told before the run wrote the file's
-  // upkeep (its route id fixed) and before the registry followed the file
-  // (its `Route` now the app's own factory).
   test("a plugin reads the registry and the route files of the generation it's told of", async ({
     createApp,
   }) => {

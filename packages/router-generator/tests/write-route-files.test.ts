@@ -6,7 +6,6 @@ import { Generator } from '../src'
 import { configOf, fileRoute, read, rootRoute } from './app'
 import { test } from './test'
 
-/** Runs a generator that writes the route tree and no route file on the app at `root`. */
 const generate = (root: string) =>
   captureDiagnostics(() =>
     new Generator({
@@ -29,7 +28,6 @@ describe('generator that does not write route files', () => {
     const { diagnostics } = await generate(root)
 
     expect(await read(root, 'src/routes/moved.tsx')).toBe(moved)
-    // The route tree has the route by the location of its file.
     const routeTree = await read(root, 'src/routeTree.gen.ts')
     expect(routeTree).toContain(`'/moved'`)
     expect(routeTree).not.toContain('moved-from')
@@ -65,7 +63,6 @@ describe('generator that does not write route files', () => {
     const root = await createApp({ 'src/routes/__root.tsx': '' })
 
     await expect(generate(root)).rejects.toThrow(
-      // (the generator names route files with forward slashes on every system)
       path.join(root, 'src/routes/__root.tsx').replaceAll('\\', '/'),
     )
     expect(await read(root, 'src/routes/__root.tsx')).toBe('')

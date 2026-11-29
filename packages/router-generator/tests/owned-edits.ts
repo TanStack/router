@@ -1,37 +1,15 @@
 /**
- * Shared test helper: what the generator may change in a route file it
- * keeps up (SPEC J1.1, J1.2).
- *
- * The generator owns the route id argument of the `Route` constructor call
- * and the constructor's callee (`createFileRoute` / `createLazyFileRoute`),
- * and it may add, move or drop the constructor's binding. How it does that
- * to the import statements is free (SPEC J1.2): it may write a new import
- * or edit, merge, split, reorder or reprint any import statement. What the
- * imports bind is the user's: every binding keeps its imported name, local
- * name, source module, type/value meaning and import attributes, and every
- * side-effect import stays. A value import of a route constructor under its
- * own name from a router package may stay or go (the edit may have made it
- * unused, J1.2); an aliased one, or one from another module, is the user's.
- * Everything outside the import statements keeps its exact bytes: other
- * statements, comments, formatting and line endings. The quote character and
- * printing of the edited argument are free.
- *
- * `expectOnlyOwnedEdits(before, after)` asserts exactly that; the caller
- * checks the outcome of the edit itself (`routeCallOf`: the constructor and
- * the id the file now has) and that the file still evaluates.
+ * What the generator may change in a route file it keeps up (SPEC J1.1, J1.2):
+ * the id argument, the constructor callee, and the import statements as long
+ * as every binding and side-effect import stays (an own-named router
+ * constructor import may go). Everything else keeps its bytes.
  */
 import { parseSync } from 'vite'
 import { expect } from 'vitest'
 import { routeCallSpansOf } from './route-id'
 
-/** The router packages route files import their constructors from. */
 const routerPackages = /^@tanstack\/(?:react|solid|vue)-router$/
 
-/**
- * The route constructors the generator may add, switch or drop (a
- * root constructor in a route file and a file route constructor in the root
- * route file are switched to the one of the file's kind).
- */
 const constructors = new Set([
   'createFileRoute',
   'createLazyFileRoute',
@@ -41,7 +19,6 @@ const constructors = new Set([
 
 type Node = Record<string, any>
 
-/** A marker that occurs in no source. */
 const owned = '\u0000'
 
 function importsOf(code: string, fileName: string) {
@@ -55,14 +32,7 @@ function nameOf(node: Node) {
   return (node.type === 'Identifier' ? node.name : node.value) as string
 }
 
-/**
- * What the import statements of `code` bind, one entry per binding
- * (`<imported> as <local> from <source>`, `* as <local>` for a namespace,
- * `type ` in front of type-only ones) and per side-effect import
- * (`import <source>`), each with the statement's import attributes; without
- * value imports of a route constructor under its own name from a router
- * package. Sorted, without duplicates.
- */
+/** What the imports of `code` bind, minus own-named router constructors. */
 function bindingsOf(code: string, fileName: string) {
   const bindings = new Set<string>()
   for (const statement of importsOf(code, fileName)) {
@@ -103,12 +73,8 @@ function bindingsOf(code: string, fileName: string) {
 }
 
 /**
- * `code` with the spans the generator owns replaced by markers, and without
- * the lines that held nothing but import statements (the import statements
- * are compared by what they bind). Blank lines next to those lines, or at
- * the start of the file, go too: a generator that deletes exactly an import
- * statement leaves its line break and the blanks around it (J1.2 pins the
- * bytes outside the import statements, not the blank lines between them).
+ * `code` with owned spans marked, without import-only lines and the blank
+ * lines next to them (J1.2 pins bytes outside imports, not blank lines).
  */
 function unownedText(code: string, fileName: string) {
   const spans: Array<[number, number, string]> = importsOf(code, fileName).map(
@@ -135,7 +101,6 @@ function unownedText(code: string, fileName: string) {
       kept += lines[index++]
       continue
     }
-    // A run of blank lines and lines holding import statements only
     const start = index
     while (index < lines.length && blank(lines[index]!)) {
       index++
@@ -148,10 +113,6 @@ function unownedText(code: string, fileName: string) {
   return kept
 }
 
-/**
- * Asserts that `after` (a route file as the generator left it) differs from
- * `before` only where the generator may edit it: see the module comment.
- */
 export function expectOnlyOwnedEdits(
   before: string,
   after: string,

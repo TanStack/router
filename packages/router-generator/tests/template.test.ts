@@ -1,30 +1,22 @@
 /**
- * Scaffolds of new, empty route files (SPEC J1.3): each becomes a working
- * route of its target, checked through the real router and the target's own
- * server renderer (route-tree.ts): the root route renders its child routes,
- * every route renders something (what is free), and the files follow
- * `quoteStyle` and `semicolons`.
+ * Scaffolds of new, empty route files (SPEC J1.3): each becomes a route of its
+ * target that renders through the real router, following `quoteStyle` and
+ * `semicolons`.
  */
 import { describe, expect } from 'vitest'
 import { generate, read } from './app'
 import { codeStyle, routeCallOf, routeCallSpansOf } from './route-id'
 import { test } from './test'
 
-/** The text of server-rendered `html`: its text nodes, joined. */
 const textOf = (html: string) =>
   html
     .replace(/<!--.*?-->/gs, '')
     .replace(/<[^>]*>/g, '')
     .trim()
 
-// A new, empty route, lazy route or root route file is scaffolded into a
-// working route for each target: the file creates its Route with the right
-// constructor and id, its component renders something, and the root
-// route's component renders the child route's.
 describe.each(['react', 'solid', 'vue'] as const)(
   'scaffolded %s routes',
   (target) => {
-    // 30 s: three scaffolded routes, each rendered by the real router in a Vite server
     test('empty root, route and lazy route files become routes whose components render', async ({
       createApp,
       withRouteTree,
@@ -73,17 +65,12 @@ describe.each(['react', 'solid', 'vue'] as const)(
           await tree.router.loadRouteChunk(route)
           const page = textOf(await tree.render(route.options.component))
           expect(page, id).not.toBe('')
-          // (the root route's component renders its child route's)
           expect(textOf(await tree.renderAt(url)), url).toContain(page)
         }
       })
     }, 30_000)
 
-    // The docs (file-based-routing.md, `quoteStyle` and `semicolons`): "when
-    // you first create a new route, those files will be formatted with the
-    // quote style you specify" / "with semicolons". The route id argument
-    // is the generator's edit of the file (SPEC J1.2: its quote character
-    // is free), so it is left out.
+    // The route id argument's quote is free (SPEC J1.2).
     test.for([
       { quoteStyle: 'single', semicolons: false },
       { quoteStyle: 'double', semicolons: true },

@@ -1,10 +1,8 @@
 /**
  * Route piece files: Vue single-file components named after a route and a
- * component option (`posts.component.vue`, `__root.errorComponent.vue`, …)
- * become that option of the route, loaded lazily from the file's default
- * export. The generator never writes to them. Checked with the real router
- * and real Vue: each option, once the router loaded the route, renders the
- * single-file component (compiled by the Vue plugin of a real Vite server).
+ * component option (`posts.component.vue`, …) become that option of the route,
+ * loaded lazily from the file's default export, rendered by the real router.
+ * The generator never writes to them.
  */
 import { describe, expect } from 'vitest'
 import { createSSRApp } from 'vue'
@@ -14,7 +12,6 @@ import { routeIdOf } from './route-id'
 import { test } from './test'
 import type { Fixtures } from './test'
 
-/** A Vue single-file component rendering `text`. */
 const sfc = (text: string) => `<script setup lang="ts">
 const label = '${text}'
 </script>
@@ -24,11 +21,9 @@ const label = '${text}'
 </template>
 `
 
-/** The texts of the `<p>` elements of server-rendered `html`, joined. */
 const textOf = (html: string) =>
   [...html.matchAll(/<p>([^<]*)<\/p>/g)].map((match) => match[1]).join(' ')
 
-/** The component options a route may have. */
 const componentOptions = [
   'component',
   'pendingComponent',
@@ -36,14 +31,7 @@ const componentOptions = [
   'notFoundComponent',
 ] as const
 
-/**
- * What one load of the route tree at `treeFile` shows, by route id: each
- * route's file (`files`, relative to the tree) and full path (`urls`), and
- * the text each of its component options renders once the router loaded the
- * route (`pieces`: its lazy route file and components); and the text of the
- * pages at `urls` (`pages`). Piece files load lazily: the app that loaded
- * the route tree has loaded none of them before a route is loaded.
- */
+/** By route id: route files, full paths and rendered component options; and the pages at `pageUrls`. */
 function treeOf(
   withRouteTree: Fixtures['withRouteTree'],
   treeFile: string,
@@ -103,7 +91,6 @@ describe('Vue piece files', () => {
       'src/routes/posts.$postId.errorComponent.vue': sfc('post error'),
       'src/routes/settings.ts': fileRoute('/settings', '{}', 'vue'),
       'src/routes/settings.pendingComponent.vue': sfc('settings pending'),
-      // A route with only a piece file and no route file
       'src/routes/about.component.vue': sfc('about'),
     }
     const root = await createApp(files)
@@ -199,10 +186,6 @@ describe('Vue piece files', () => {
     files: Record<string, string>
     pieces: Record<string, Record<string, string>>
   }>([
-    // A `.lazy` route file is a piece of its route too, and may come first (a
-    // scan for the pieces the route tree needs `lazyRouteComponent` for that
-    // stopped at the first route with any piece made the tree call it without
-    // importing it).
     {
       name: 'a route with a lazy route file next to a route with a component piece both get their lazy parts',
       files: {
@@ -223,13 +206,6 @@ export const Route = createLazyFileRoute('/about')({
         '/posts': { component: 'posts' },
       },
     },
-    // Bug: when only the root route has piece files, the route tree calls
-    // `lazyRouteComponent` without importing it, and fails to load with
-    // "ReferenceError: lazyRouteComponent is not defined".
-    // Source: src/generator.ts:652-680 (the runtime import is added for the
-    // pieces of non-root routes only).
-    // Impact: a Vue app whose only piece file is, e.g., `__root.component.vue`
-    // fails to start.
     {
       name: 'pieces of the root route only are lazy components of their default export',
       files: {
@@ -250,16 +226,6 @@ export const Route = createLazyFileRoute('/about')({
     )
   })
 
-  // Bug: the route file of a directory route is `route.ts` (the default
-  // `routeToken`), but a piece file next to it (`posts/route.component.vue`)
-  // keeps the `route` segment: route nodes strip only one suffix per file
-  // (src/filesystem/physical/getRouteNodes.ts, `suffixToStrip ??
-  // lastRouteSegment`), the piece suffix here, so the piece belongs to a
-  // route `/posts/route` of its own. Flat files (`posts.component.vue`) and
-  // index pieces (`posts.index.component.vue`) work.
-  // Impact: in a Vue app with directory routes, the layout's component
-  // piece is a page at `/posts/route` instead of the `/posts` layout's
-  // component.
   test('a component piece of a directory route (route.component.vue) is the component of the route', async ({
     createApp,
     withRouteTree,
@@ -283,16 +249,7 @@ export const Route = createLazyFileRoute('/about')({
     })
   })
 
-  // Bug: a `.lazy.vue` route file is wired as the route's lazy route
-  // (`.lazy(() => import('./routes/about.lazy.vue').then((d) => d.default))`,
-  // src/generator.ts, the `lazyComponentNode` branch), but a single-file
-  // component's default export is a component, not a lazy route: the router
-  // reads the lazy route's `options` (router-core load-client.ts), which the
-  // component does not have, so loading the route fails.
-  // Impact: a Vue app with a `.lazy.vue` route file fails when the route
-  // loads (low: the documented Vue piece is `.component.vue`). A
-  // `.lazy.vue` file is the lazily loaded component of its route (SPEC
-  // J1.17).
+  // SPEC J1.17
   test('a .lazy.vue route file is the lazily loaded component of the route', async ({
     createApp,
     withRouteTree,
@@ -305,17 +262,12 @@ export const Route = createLazyFileRoute('/about')({
     const { generatedRouteTree } = await generate(root, { target: 'vue' })
 
     await withRouteTree(generatedRouteTree, async (tree) => {
-      // (lazily: the app does not load it before the route renders)
       expect(tree.loadedFiles()).not.toContain('routes/about.lazy.vue')
       expect(textOf(await tree.renderAt('/about'))).toBe('about')
     })
   })
 
-  // Two files for the component would be one too many: next to a
-  // `.component.vue` piece, a lazy `.vue` file is the route's lazy route
-  // (its default export, a lazy route object), as main wires it, and the
-  // piece is the component (the page rendered nothing instead).
-  // (in flat files and in a directory: `about/lazy.vue`, `about/component.vue`)
+  // Next to a `.component.vue` piece, a lazy `.vue` file's default export is a lazy route object.
   test.for([
     { lazy: 'about.lazy.vue', component: 'about.component.vue' },
     { lazy: 'about/lazy.vue', component: 'about/component.vue' },
@@ -370,8 +322,6 @@ describe('empty files', () => {
       const { generatedRouteTree } = await generate(root, { target: 'vue' })
 
       expect(await read(root, `src/routes/${file}`)).toBe('')
-      // The routes load and render (whatever the generator did with the
-      // empty file: an attached piece must load and render too).
       const { files } = await treeOf(withRouteTree, generatedRouteTree, [
         '/posts',
       ])
@@ -382,13 +332,6 @@ describe('empty files', () => {
     },
   )
 
-  // Bug: an empty `.lazy.vue` file is scaffolded like a `.lazy.tsx` file:
-  // the generator writes TypeScript route code (`import { h } from 'vue'`,
-  // `createLazyFileRoute(...)`) into the single-file component, which no
-  // Vue compiler accepts (src/generator.ts, scaffolding of empty route
-  // files; the other Vue pieces are left empty, the rows above).
-  // Impact: creating an empty `about.lazy.vue` in a Vue app turns it into a
-  // file that fails to compile (low).
   test('an empty .lazy.vue route file is not filled with TypeScript route code', async ({
     createApp,
     evaluateModule,
@@ -401,8 +344,7 @@ describe('empty files', () => {
     await generate(root, { target: 'vue' })
 
     const content = await read(root, 'src/routes/about.lazy.vue')
-    // Empty, or a single-file component the Vue plugin compiles to a
-    // component that renders.
+    // Empty, or a single-file component that renders
     if (content !== '') {
       const { exports } = await evaluateModule(content, 'about.lazy.vue')
       await renderToString(createSSRApp(exports.default))

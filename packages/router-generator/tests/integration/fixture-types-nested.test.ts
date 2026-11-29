@@ -1,10 +1,4 @@
-/**
- * The type tests of the `nested` fixture (`generator/nested/tests.test-d.ts`,
- * SPEC J1.13): what its route tree types for links, navigation, redirects
- * and hooks of the real router, and the file route types router-core infers
- * from the tree. Checked by the real TypeScript compiler on a copy of the
- * fixture, where the tree is generated.
- */
+/** The `nested` fixture's `tests.test-d.ts` passes on its generated tree (SPEC J1.13). */
 import path from 'node:path'
 import { expect } from 'vitest'
 import { Generator } from '../../src'
@@ -16,7 +10,6 @@ test('the "nested" route tree types the router APIs of its type tests', async ({
   copyFixture,
 }) => {
   const dir = await copyFixture('nested')
-  // (temporary files on the copy's filesystem)
   const config = {
     ...fixtureConfig('nested', dir),
     tmpDir: path.join(dir, 'tmp'),

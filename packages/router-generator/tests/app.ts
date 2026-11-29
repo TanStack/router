@@ -1,7 +1,4 @@
-/**
- * Shared test helper: apps in temporary directories, configured and
- * generated like the bundler plugins and the CLI do.
- */
+/** Apps in temporary directories, configured and generated like the bundler plugins and the CLI do. */
 import {
   mkdir,
   mkdtemp,
@@ -15,11 +12,6 @@ import { Generator, getConfig } from '../src'
 import { recordInputs } from './consumer-inputs'
 import type { Config } from '../src'
 
-/**
- * Creates an app in a new directory of `dir` (a test's `appRoot`, which it
- * goes with) with the given files (paths relative to the app root) and
- * returns its root.
- */
 export async function createApp(dir: string, files: Record<string, string>) {
   const root = await mkdtemp(path.join(dir, 'tsr-app-'))
   for (const [file, content] of Object.entries(files)) {
@@ -30,12 +22,7 @@ export async function createApp(dir: string, files: Record<string, string>) {
   return root
 }
 
-/**
- * The configuration of the app at `root`, read like the bundler plugins do
- * (its `tsr.config.json`, then `inlineConfig`), with the default `src/routes`
- * directory and `src/routeTree.gen.ts` route tree. Temporary files go to the
- * app, on the same filesystem.
- */
+/** The config of the app at `root`, read like the bundler plugins do. */
 export function configOf(root: string, inlineConfig: Partial<Config> = {}) {
   const config = getConfig(
     {
@@ -49,7 +36,6 @@ export function configOf(root: string, inlineConfig: Partial<Config> = {}) {
   return config
 }
 
-/** Runs a new generator once on the app at `root`. */
 export async function generate(
   root: string,
   inlineConfig: Partial<Config> = {},
@@ -59,18 +45,13 @@ export async function generate(
   return config
 }
 
-/** Reads an app file (path relative to the app root). */
 export function read(root: string, file: string) {
   return readFile(path.join(root, file), 'utf8')
 }
 
 let saves = 0
 
-/**
- * Writes an app file (path relative to the app root) like an editor save: its
- * modification time is later than that of any file written before. Returns
- * the absolute path, as a file watcher reports it.
- */
+/** Writes an app file with a later mtime than any before; returns its absolute path. */
 export async function save(root: string, file: string, content: string) {
   const filePath = path.join(root, file)
   await mkdir(path.dirname(filePath), { recursive: true })
@@ -81,10 +62,6 @@ export async function save(root: string, file: string, content: string) {
   return filePath
 }
 
-/**
- * An app (in `dir`, as `createApp`) with a root route and a route file (id
- * `/wrong`) for each of `files`.
- */
 export function appWithRoutes(dir: string, files: Array<string>) {
   return createApp(dir, {
     'src/routes/__root.tsx': rootRoute(),
@@ -94,10 +71,6 @@ export function appWithRoutes(dir: string, files: Array<string>) {
   })
 }
 
-/**
- * Writes `text` to `target` (relative to `root`) and links `link` to it,
- * with `linkText` as the link's text.
- */
 export async function linked(
   root: string,
   link: string,
@@ -111,7 +84,6 @@ export async function linked(
   await symlink(linkText, path.join(root, link))
 }
 
-/** A root route file for `target`. */
 export function rootRoute(target: Config['target'] = 'react') {
   return `import { createRootRoute } from '@tanstack/${target}-router'
 
@@ -119,7 +91,6 @@ export const Route = createRootRoute()
 `
 }
 
-/** A route file for `target` creating its route with `id` and `options`. */
 export function fileRoute(
   id: string,
   options = '{}',
@@ -131,7 +102,6 @@ export const Route = createFileRoute('${id}')(${options})
 `
 }
 
-/** A lazy route file for `target` creating its route with `id`. */
 export function lazyFileRoute(
   id: string,
   options = '{}',

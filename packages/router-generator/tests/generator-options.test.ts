@@ -53,8 +53,6 @@ function Posts() {
 }
 `
 
-  // (UTF-8 BOMs: outside the compiler tests, SPEC \u00A72.1 selects
-  // BOM-free sources.)
   test.for([
     {
       name: 'CRLF line endings',
@@ -124,7 +122,6 @@ export const Route = createFileRoute('/old')({
       const { generatedRouteTree } = await generate(root, config)
 
       const written = await read(root, `src/routes/${file}`)
-      // (the quote character of the edited id is free, SPEC J1.2)
       expectOnlyOwnedEdits(source, written, file)
       expect(routeCallOf(written, file)).toEqual({
         constructor: 'createFileRoute',
@@ -165,8 +162,7 @@ export const Route = createFileRoute('/posts')({
         const { generatedRouteTree } = await generate(root, { target })
 
         const written = await read(root, 'src/routes/posts.lazy.tsx')
-        // Only the constructor changes: `Link` stays bound, and the now
-        // unused `createFileRoute` import may stay or go (SPEC J1.2).
+        // (the unused `createFileRoute` import may stay or go, SPEC J1.2)
         expectOnlyOwnedEdits(source, written)
         expect(routeCallOf(written)).toEqual({
           constructor: 'createLazyFileRoute',
@@ -199,16 +195,13 @@ export const Route = createFileRoute('/old')({
         constructor: 'createFileRoute',
         id: '/posts',
       })
-      // (`Link` stays bound: expectOnlyOwnedEdits)
       expectOnlyOwnedEdits(source, written)
     })
   })
 })
 
 describe('empty route files', () => {
-  // An empty route file is scaffolded and the other routes still generate.
-  // On main an empty .ts route file got the route template, which renders
-  // JSX, and the run failed parsing it as TypeScript (#8480).
+  // main: a .ts file got the JSX template (#8480)
   test.for(['posts.tsx', 'posts.ts'])(
     'an empty %s route file is scaffolded, and the other routes still generate',
     async (file, { createApp, routesOf }) => {
@@ -223,10 +216,6 @@ describe('empty route files', () => {
     },
   )
 
-  /**
-   * Runs the generator on an app with an index route and an empty
-   * `routes/<file>`; returns the scaffolded file and the route tree's routes.
-   */
   async function scaffold(
     createApp: Fixtures['createApp'],
     routesOf: Fixtures['routesOf'],
@@ -244,7 +233,6 @@ describe('empty route files', () => {
     }
   }
 
-  /** The syntax errors of `code` as a file named `fileName`. */
   function parseErrors(code: string, fileName: string) {
     return parseSync(fileName, code).errors.map((error) => error.message)
   }
@@ -347,7 +335,6 @@ describe('virtual route config in tsr.config.json', () => {
 })
 
 describe('route tree options', () => {
-  /** An app with a root, index, posts and lazy posts route. */
   const app = (ext = 'tsx') => ({
     [`src/routes/__root.${ext}`]: rootRoute(),
     [`src/routes/index.${ext}`]: fileRoute('/'),
@@ -361,13 +348,7 @@ describe('route tree options', () => {
     '/posts': `routes/posts.${ext}`,
   })
 
-  /**
-   * Asserts the imports of the app's route files in a route tree, static and
-   * dynamic: each file is imported, and each import passes `check`; imports
-   * of other modules (packages, generated support modules) are left out, the
-   * options are about the route files. And, in the same load, the tree's
-   * routes are `app()`'s.
-   */
+  /** Each route file of `app()` is imported (statically or lazily), and each import passes `check`. */
   async function expectRouteFileImports(
     withRouteTree: Fixtures['withRouteTree'],
     root: string,
@@ -421,8 +402,6 @@ describe('route tree options', () => {
       const { generatedRouteTree } = await generate(root, config)
 
       const code = await readFile(generatedRouteTree, 'utf8')
-      // (the quotes of the string literals without quote characters in them:
-      // a printer may quote the others either way to avoid escapes)
       const style = codeStyle(code, 'routeTree.gen.ts')
       expect(style.quotes).toEqual([quote])
       expect(style.statements).toBeGreaterThan(0)
@@ -495,8 +474,7 @@ describe('route tree options', () => {
     expect(await routesOf(generatedRouteTree)).toEqual(appRoutes('jsx'))
   })
 
-  // The static imports of the route files and the dynamic ones of the lazy
-  // route file (main imported lazy route files by relative paths).
+  // main: lazy route files by relative paths
   test('importRoutesUsingAbsolutePaths imports the lazy route files by absolute paths too', async ({
     createApp,
     withRouteTree,
@@ -566,9 +544,6 @@ describe('ignored route files', () => {
     expect(await read(root, 'src/routes/-empty.tsx')).toBe('')
   })
 
-  // An empty routeFileIgnorePrefix ignores nothing by prefix: a "-" file is
-  // a route like any other (a generator must not restore the default "-"
-  // for an empty prefix).
   test('with an empty routeFileIgnorePrefix, a "-" route file is a route', async ({
     createApp,
     routesOf,
@@ -603,7 +578,6 @@ describe.each(['react', 'solid', 'vue'] as const)('the %s target', (target) => {
   }) => {
     const root = await createApp({
       'src/routes/__root.tsx': rootRoute(target),
-      // A lazy route without a route file: the route tree creates its route.
       'src/routes/about.lazy.tsx': `import { createLazyFileRoute } from '${routerPackage}'
 
 export const Route = createLazyFileRoute('/about')({})
@@ -619,7 +593,6 @@ export const Route = createLazyFileRoute('/about')({})
           path.join(root, 'src/routes/about.lazy.tsx'),
         )
         expect(Route).toBeInstanceOf(routerPackage.LazyRoute)
-        // The route the tree creates itself comes from the target runtime
         expect(router.routesById['/about']).toBeInstanceOf(routerPackage.Route)
         await router.loadRouteChunk(router.routesById['/about'])
       },
@@ -632,9 +605,6 @@ export const Route = createLazyFileRoute('/about')({})
 })
 
 describe('custom scaffolding', () => {
-  // The lazy template uses an option a lazy route takes (`component`;
-  // `staticData` is no option of createLazyFileRoute: tsc TS2353,
-  // api/router/createLazyFileRouteFunction.md:22-28).
   test('customScaffolding in tsr.config.json scaffolds new route and lazy route files', async ({
     createApp,
     withRouteTree,
@@ -673,10 +643,6 @@ describe('custom scaffolding', () => {
 })
 
 describe('token options', () => {
-  // The routeToken regex of the docs (file-based-routing.md: "filenames like
-  // `dashboard.main-layout.tsx` ... would all be recognized as layout
-  // routes") matches the whole name of a layout file (a generator that read
-  // every name as bracket-wrapped missed it).
   test.for([
     {
       name: 'a RegExp indexToken with the default routeToken generates index and layout routes',
@@ -705,8 +671,6 @@ describe('token options', () => {
     })
   })
 
-  // A token RegExp keeps its flags' meaning: `\p{L}` needs the `u` flag (a
-  // generator must not drop it).
   test('a Unicode-mode routeToken regex makes a file with a non-ASCII name the layout route of its directory', async ({
     createApp,
     routesOf,
@@ -754,20 +718,13 @@ describe('route tree path', () => {
 })
 
 describe('logging', () => {
-  /**
-   * An app whose run scaffolds a route file (an empty root route) and skips
-   * one (a route file without a Route export).
-   */
   const app = (helpers = 'export const helper = 1\n') => ({
     'src/routes/__root.tsx': '',
     'src/routes/helpers.tsx': helpers,
     'src/routes/index.tsx': fileRoute('/'),
   })
 
-  // A route file without a Route export is left out with a warning naming it
-  // (SPEC J1.12, G5); what else the run logs is free. A function or class
-  // declared as `Route` is no route either (the tree calls a route's
-  // `update`), even one returning a route.
+  // SPEC J1.12, G5
   test.for([
     'export const helper = 1\n',
     'const helper = 1\nexport { helper }\n',
@@ -788,7 +745,6 @@ export function Route() {
         generate(root, { disableLogging: false }),
       )
 
-      // (a warning: the run goes on, so no error)
       expectDiagnostic(diagnostics, {
         severity: 'warning',
         file: path.join(root, 'src/routes/helpers.tsx'),
@@ -801,8 +757,6 @@ export function Route() {
     },
   )
 
-  // (a namespace of types beside the route, legal TypeScript, declares no
-  // value: the route is the const)
   test('a Route with a namespace of types of the same name is in the route tree', async ({
     createApp,
     routesOf,
@@ -823,10 +777,7 @@ export namespace Route {
     })
   })
 
-  // `disableLogging` silences the route generation logging (SPEC J1.12) on
-  // every console channel, whatever its severity; actionable diagnostics
-  // about the input stay allowed (G5): here, only ones naming the route
-  // file without a Route export.
+  // SPEC J1.12; diagnostics naming the input stay allowed (G5)
   test('with disableLogging, a run that scaffolds and skips route files logs no route generation messages', async ({
     createApp,
     routesOf,
@@ -851,11 +802,6 @@ export namespace Route {
     })
   })
 
-  // The generator's warnings about route files go through its logging, as on
-  // main: with `disableLogging` it reports none of them (a file without a
-  // Route export, a route id it reports instead of fixing, and a file an
-  // edit breaks in a running generator). With logging on, the same runs
-  // warn about each file, so the files do reach the warnings.
   test.for([false, true])(
     'with disableLogging: %s, warnings about route files follow the option',
     async (disableLogging, { createApp }) => {
@@ -893,10 +839,7 @@ export const Route = createFileRoute(\`/\${'old'}\`)({})
   )
 })
 
-/**
- * A writable directory on another filesystem than the run directory, which
- * holds the apps of these tests (shared memory, if the host has it there).
- */
+/** A writable directory on another filesystem than the run directory, if any. */
 async function directoryOnAnotherDevice() {
   const { dev } = await stat(runDirectory())
   const candidate = '/dev/shm'
@@ -917,9 +860,6 @@ async function directoryOnAnotherDevice() {
 const otherDevice = await directoryOnAnotherDevice()
 
 describe('tmpDir', () => {
-  // A run that cannot create tmpDir fails; once the obstacle is gone (a file
-  // in its place here; a read-only `.tanstack` alike), the next run of the
-  // same generator (a dev server's) generates the route tree.
   test('after a run that could not create tmpDir, the next run generates the route tree', async ({
     createApp,
     routesOf,
@@ -932,7 +872,6 @@ describe('tmpDir', () => {
     await mkdir(path.dirname(config.tmpDir), { recursive: true })
     await writeFile(config.tmpDir, '')
     const generator = new Generator({ config, root })
-    // (the error names the directory it could not create)
     await expect(generator.run()).rejects.toThrow(config.tmpDir)
 
     await rm(config.tmpDir)
@@ -943,18 +882,7 @@ describe('tmpDir', () => {
     })
   })
 
-  // Bug (SPEC J1.16): with `tmpDir` on another filesystem than the app (e.g. the
-  // app on a disk and TSR_TMP_DIR on a tmpfs), every publication fails:
-  // renaming the temporary file onto the route file or the route tree fails
-  // with EXDEV, and the run fails. The atomic fallback is to write the
-  // temporary file beside the destination and rename it there (SPEC J1.16);
-  // a copy over the destination is not atomic (the destination file must be
-  // replaced, not rewritten in place). Real filesystems only (SPEC §9): a
-  // host without a second writable filesystem skips the pin.
-  // Source: src/generator.ts `safeFileWrite` renames from
-  // `getTempFileName`'s file in `config.tmpDir`.
-  // Impact: route generation fails until tmpDir is moved to the app's
-  // filesystem (api/file-based-routing.md `tmpDir` names no such limit).
+  // main: EXDEV fails the run (SPEC J1.16)
   test.skipIf(!otherDevice)(
     'with tmpDir on another filesystem, the route file and the route tree are replaced atomically',
     async ({ createApp, routesOf }) => {
@@ -963,14 +891,7 @@ describe('tmpDir', () => {
         (dir) => rm(dir, { recursive: true, force: true }),
       )
       const postsRoute = (id: string) =>
-        `import { createFileRoute } from '@tanstack/react-router'
-
-export const Route = createFileRoute('${id}')({
-  component: () => 'posts',
-})
-`
-      // A first run, with tmpDir on the app's filesystem; the next one
-      // rewrites the route file (a wrong id) and the route tree (a new route)
+        fileRoute(id, "{ component: () => 'posts' }")
       const root = await createApp({
         'src/routes/__root.tsx': rootRoute(),
         'src/routes/posts.tsx': postsRoute('/posts'),
@@ -1003,7 +924,7 @@ export const Route = createFileRoute('${id}')({
         '/about': 'routes/about.tsx',
         '/posts': 'routes/posts.tsx',
       })
-      // Replaced by a rename, not rewritten in place or copied over
+      // (replaced by a rename, not rewritten in place)
       for (const [index, file] of files.entries()) {
         expect((await stat(file)).ino, file).not.toBe(inodes[index])
       }

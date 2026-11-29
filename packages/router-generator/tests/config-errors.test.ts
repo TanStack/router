@@ -1,10 +1,7 @@
 /**
- * The generator's configuration errors, read through `getConfig` (and
- * `tsr.config.json`) like the bundler plugins and the CLI do, and an error of
- * a run: each fails once, as the thrown error (the caller prints it), with
- * nothing printed before it, and an invalid option is named with its
- * problem (the router plugin's own formatting, SPEC P14), not a raw schema
- * error.
+ * Configuration errors (`getConfig`, `tsr.config.json`) and run errors fail
+ * once, as the thrown error, printing nothing; an invalid option is named with
+ * its problem (SPEC P14).
  */
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -15,7 +12,6 @@ import { configOf, fileRoute, rootRoute } from './app'
 import { test } from './test'
 import type { Config } from '../src'
 
-/** What `run` throws, and what it printed meanwhile. */
 async function failure(run: () => unknown) {
   const { result: error, diagnostics } = await captureDiagnostics(async () => {
     try {

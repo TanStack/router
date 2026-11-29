@@ -1,10 +1,6 @@
 /**
- * The types of generated route trees (SPEC J1.13), checked by the real
- * TypeScript compiler with the real router types: the trees of the apps of
- * real-router-cases.ts type the routes the real router builds from them
- * (real-router.test.ts, real-router-frameworks.test.ts) alike, and `to` and
- * full paths stand for the right routes. Slow tier: one TypeScript program
- * per app (each tree augments the router's types globally).
+ * Generated route tree types agree with the routes the real router builds,
+ * and `to` and full paths stand for the right routes (SPEC J1.13).
  */
 import path from 'node:path'
 import { describe, expect } from 'vitest'
@@ -35,23 +31,12 @@ describe('route tree types agree with the router', () => {
     checkApp({ appRoot, routeTreeHost }, testCase, { runtime: false }),
   )
 
-  // Bug: the route tree types the layout route of a route group directory
-  // (`(marketing)/route.tsx`) with `fullPath: ''` in `FileRoutesByPath`,
-  // while the router gives it the full path `/` (real-router.test.ts, "the
-  // layout route of a route group directory adds no path segment"; a
-  // pathless layout, `_auth.tsx`, is typed `/`, and agrees).
-  // Source: src/utils.ts:929-950 (`inferFullPath`: `/(marketing)` without
-  // its group is `/`, which is not an index path, so its trailing slash is
-  // dropped), printed at src/utils.ts:1260.
-  // Impact: `Route.fullPath` and the types derived from it (`from` of
-  // links and hooks) say `''` in such a layout while the app sees `/`.
+  // On main, typed with `fullPath: ''` while the router gives it `/`.
   test('the layout route of a route group directory has the full path of the router in the types', ({
     appRoot,
     routeTreeHost,
   }) => checkApp({ appRoot, routeTreeHost }, groupLayout, { runtime: false }))
 
-  // (the routes of these cases: route-paths.test.ts and real-router.test.ts,
-  // with the bugs the last two pin)
   test.for(childlessLayouts)(
     'a pathless layout without child routes yet ($name) next to the index route has the routes of the router in the types',
     (layout, { appRoot, routeTreeHost }) =>
@@ -67,9 +52,6 @@ describe('route tree types agree with the router', () => {
   )
 })
 
-// The route tree's types, checked by the real TypeScript compiler with the
-// real router types: the whole app type-checks, and a `to` or full path
-// stands for the right route (its `id`).
 describe('FileRoutesByTo', () => {
   test('`to` of an index route is the index route, not a route under pathless layouts with the same path', async ({
     appWithRoutes,
@@ -117,14 +99,7 @@ export type Check = Expect<Equal<FileRoutesByTo['/foo']['id'], '/foo'>>
   })
 })
 
-// Bug: a route file named `root` with child routes is given the route tree's
-// own name for the root route's children (`RootRouteChildren`), so the tree
-// declares it twice: the children of `routeTree` are typed as the `root`
-// route's (`/root/settings` in place of `/root`), and a tree printed without
-// the `// @ts-nocheck` header (`routeTreeFileHeader`) fails to type-check.
-// Source: src/model/build.ts (`reservedNames`: the printer's own names
-// a route's names must not take).
-// Impact: a legal route name breaks the types of the tree's children.
+// On main, `root` took the tree's own `RootRouteChildren` name.
 describe('the root route children', () => {
   test('a route named `root` with child routes is a child of the root route in the types', async ({
     createApp,
@@ -150,8 +125,6 @@ export type Check = Expect<Equal<NonNullable<Children>[keyof NonNullable<Childre
   })
 })
 
-// (Through the router's public lookup by full path on `typeof routeTree`;
-// the tree's own type names are free.)
 describe('routes by full path', () => {
   test('the full path `/` is the index route, not a pathless layout with only a lazy file', async ({
     createApp,

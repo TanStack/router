@@ -1,10 +1,4 @@
-/**
- * Shared test helper: the generator fixtures (tests/generator/<name>), each
- * an app with its own configuration, shared by generator.test.ts (routes)
- * and integration/fixture-types-*.test.ts (types). A fixture runs in a copy
- * (`copyFixture`): the generator and `prepareFixture` write into the
- * fixture's directory. The expected routes are in generator-fixtures.ts.
- */
+/** The generator fixtures (tests/generator/<name>), each run in a copy with its own configuration. */
 import { existsSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import path, { join } from 'node:path'
@@ -21,24 +15,17 @@ import { recordInputs } from './consumer-inputs'
 import { fixtureRoutes } from './generator-fixtures'
 import type { Config } from '../src'
 
-/** The directory of the fixtures. */
 export const fixturesDir = join(import.meta.dirname, 'generator')
 
-/** The names of the fixtures. */
 export function fixtureNames() {
   return fs.readdir(fixturesDir)
 }
 
-/** The directory of the fixture `name` in this package. */
 export function fixtureDir(name: string) {
   return join(fixturesDir, name)
 }
 
-/**
- * Copies the fixture `name` (without its generated route trees) to a new
- * directory of `parent` (a test's `appRoot`, which it goes with), with this
- * package's `node_modules` for its imports. Returns the copy.
- */
+/** Copies the fixture `name`, without its generated route trees, into `parent`. */
 export async function copyFixture(parent: string, name: string) {
   const dir = await fs.mkdtemp(path.join(parent, `tsr-fixture-${name}-`))
   await fs.cp(fixtureDir(name), dir, {
@@ -54,7 +41,6 @@ export async function copyFixture(parent: string, name: string) {
   return dir
 }
 
-/** The custom templates of the custom-scaffolding fixture. */
 export const customTemplates = {
   routeTemplate: [
     'import * as React from "react";\n',
@@ -70,14 +56,9 @@ export const customTemplates = {
   ].join(''),
 }
 
-/** The footer of the no-formatted-route-tree fixture, as Prettier would not print it. */
+/** A footer Prettier would reformat. */
 export const unformattedFooter = 'export const footer   =   {a:1}'
 
-/**
- * The configuration of the fixture `name` in `dir`: its `tsr.config.json`
- * if it has one, its `routes` directory and `routeTree.gen.ts`, and the
- * options the fixture is about.
- */
 export function fixtureConfig(name: string, dir = fixtureDir(name)): Config {
   const configDirectory = existsSync(join(dir, 'tsr.config.json'))
     ? dir
@@ -97,7 +78,6 @@ export function fixtureConfig(name: string, dir = fixtureDir(name)): Config {
       break
     case 'no-formatted-route-tree':
       config.enableRouteTreeFormatting = false
-      // (code Prettier would reformat: the tree keeps it as configured)
       config.routeTreeFileFooter = [unformattedFooter]
       break
     case 'custom-tokens':
@@ -122,8 +102,6 @@ export function fixtureConfig(name: string, dir = fixtureDir(name)): Config {
       ])
       break
     case 'virtual-with-escaped-underscore':
-      // Escaped underscores in physical routes mounted via virtual config:
-      // originalRoutePath is correctly prefixed when paths are updated.
       config.virtualRouteConfig = rootRoute('__root.tsx', [
         index('index.tsx'),
         physical('/api', 'physical-routes'),
@@ -145,15 +123,11 @@ export function fixtureConfig(name: string, dir = fixtureDir(name)): Config {
       config.routeFilePrefix = 'r&'
       break
     case 'regex-tokens-inline':
-      // indexToken matches patterns like "index-page", "home-page";
-      // routeToken matches patterns like "main-layout", "protected-layout".
       config.indexToken = /[a-z]+-page/
       config.routeToken = /[a-z]+-layout/
       break
     case 'virtual-sibling-routes':
-      // Issue #5822: virtual routes respect explicit sibling relationships:
-      // /posts and /posts/$id stay siblings under the layout, not nested by
-      // path.
+      // #5822
       config.virtualRouteConfig = rootRoute('__root.tsx', [
         layout('_main', 'layout.tsx', [
           route('/posts', 'posts.tsx'),
@@ -174,9 +148,7 @@ export function fixtureConfig(name: string, dir = fixtureDir(name)): Config {
       ])
       break
     case 'virtual-root-sibling-routes':
-      // Issue #5431: virtual routes that are siblings at the root level are
-      // not nested by a shared path prefix: /device/$id and
-      // /device/$id/history/$filename are both children of the root.
+      // #5431
       config.virtualRouteConfig = rootRoute('__root.tsx', [
         route('/device/$id', 'device/route.tsx'),
         route('/device/$id/history/$filename', 'history/route.tsx'),
@@ -186,7 +158,6 @@ export function fixtureConfig(name: string, dir = fixtureDir(name)): Config {
       config.addExtensions = '.js'
       break
     case 'virtual-nested-layouts-with-virtual-route':
-      // Nested layouts with a virtual file-less route in between.
       config.virtualRouteConfig = rootRoute('__root.tsx', [
         index('home.tsx'),
         layout('first', 'layout/first-layout.tsx', [
@@ -205,12 +176,7 @@ export function fixtureConfig(name: string, dir = fixtureDir(name)): Config {
   return config
 }
 
-/**
- * Prepares the route files the generator edits or scaffolds in a run of
- * the fixture `name` in `dir` (a copy of the fixture); returns their
- * contents before the run (path relative to the routes directory to
- * content).
- */
+/** Writes the route files a run of fixture `name` edits; returns their contents before it. */
 export async function prepareFixture(name: string, dir: string) {
   const before: Record<string, string> = {}
   if (name === 'file-modification') {
@@ -226,8 +192,6 @@ export async function prepareFixture(name: string, dir: string) {
         join(dir, 'template.lazy.tsx'),
         'utf8',
       ),
-      // (a lazy file written with createFileRoute: its options are only
-      // what a lazy route takes, here a component)
       'bar.lazy.tsx': [
         "import { createFileRoute } from '@tanstack/react-router'",
         '',
@@ -244,8 +208,6 @@ export async function prepareFixture(name: string, dir: string) {
         "createFileRoute('/foo/bar')",
         'createFileRoute("/foo/bar")',
       ),
-      // (a template literal id may be replaced or reported, SPEC J1.1:
-      // route-file-upkeep.test.ts)
       'duplicate-import.tsx': [
         "import { createFileRoute } from '@tanstack/react-router'",
         "import * as React from 'react'",
@@ -286,8 +248,6 @@ export async function prepareFixture(name: string, dir: string) {
       before[file] = ''
     }
   }
-  // Only fixture-declared source identities participate. A previous run's
-  // generated support modules must never become fixture inputs.
   const sourceFiles = new Set(
     Object.values(fixtureRoutes[name] ?? {}).flatMap(([, , file, ...lazy]) => [
       ...(file ? [file] : []),
@@ -309,10 +269,7 @@ export async function prepareFixture(name: string, dir: string) {
   return before
 }
 
-/**
- * For a fixture whose routes conflict, the route files the generator's error
- * must name (its wording is free).
- */
+/** The route files the error of a conflicting fixture must name. */
 export function conflictingFiles(
   name: string,
   dir = fixtureDir(name),

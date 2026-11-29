@@ -23,16 +23,13 @@ import {
   childlessLayoutCase,
   childlessLayouts,
   lazyOnlyAnchorLayoutInDirectory,
+  rootPage,
 } from './real-router-cases'
 import { test } from './test'
 import type { Fixtures } from './test'
 import type { Config } from '../src'
 
-/**
- * The full path of each route of the router built from the route tree at
- * `treeFile`, by the file whose `Route` it is (relative to the tree), read in
- * one load of the tree.
- */
+/** The full path of each route of the tree at `treeFile`, by its file. */
 function pathByFile(
   withRouteTree: Fixtures['withRouteTree'],
   treeFile: string,
@@ -141,9 +138,6 @@ describe('underscores', () => {
         'routes/fooindex.tsx': '/_foo/',
       },
     },
-    // Escapes and un-nesting in directory route files under pathless
-    // layouts (file-naming-conventions.md: `_` prefix pathless, `_` suffix
-    // un-nesting, `[x]` escapes); ported from the helper tests of utils.ts.
     {
       name: 'escaped and trailing underscores under pathless layouts keep or drop their underscores as escaped',
       files: [
@@ -205,8 +199,6 @@ describe('virtual route paths', () => {
     })
   })
 
-  // In a virtual route path a dot is a literal character, and a bracket
-  // escape stands for its content (no file-route separators apply).
   test('dots and bracket escapes in virtual route paths are literal characters of the URL', async ({
     appWithRoutes,
     withRouteTree,
@@ -226,8 +218,6 @@ describe('virtual route paths', () => {
     })
   })
 
-  // A virtual route config built with `path.join` on Windows has backslash
-  // separators in its file paths.
   test('virtual route files given with Windows path separators are imported', async ({
     appWithRoutes,
     routesOf,
@@ -272,19 +262,7 @@ describe('layouts and groups', () => {
     })
   })
 
-  // Bug: a pathless layout file without children yet (`_auth.tsx` or
-  // `_auth.lazy.tsx`) next to the index route fails the generator with
-  // "Conflicting configuration paths were found" for `/` (the layout's full
-  // path is `/`, like the index route's), although the layout matches no URL
-  // of its own. A childless pathless layout is a valid, if useless, route
-  // (SPEC J1.15; routing/file-naming-conventions.md:35).
-  // Source: src/utils.ts:1101-1125 (`checkRouteFullPathUniqueness` compares
-  // the inferred full paths of all routes, pathless layouts included).
-  // Impact: creating `_auth.tsx` before its first child route stops route
-  // generation for the whole app.
-  // The same for a route group's layout without child routes yet
-  // (`(group)/_layout.tsx`, `(marketing)/route.tsx`).
-  // 60 s: a generated tree loaded and rendered by the real router in a Vite server
+  // main: "Conflicting configuration paths" for `/` (SPEC J1.15)
   test.for(childlessLayouts)(
     'a pathless layout without child routes yet ($name) next to the index route is added to the route tree',
     { timeout: 60_000 },
@@ -294,11 +272,7 @@ describe('layouts and groups', () => {
       }),
   )
 
-  // A pathless layout under a route that exists only as a lazy route file
-  // (`posts.lazy.tsx`, no `posts.tsx`) nests under the lazy-only route's
-  // virtual anchor (guide/code-splitting.md:222-224; SPEC J1.14). Control for
-  // the pin below.
-  // 60 s: a generated tree loaded and rendered by the real router in a Vite server
+  // SPEC J1.14
   test(
     'a pathless layout under a route with only a lazy route file nests under that route',
     ({ appRoot, routeTreeHost }) =>
@@ -307,12 +281,7 @@ describe('layouts and groups', () => {
         {
           name: 'a pathless layout under a lazy-only route',
           files: {
-            'src/routes/__root.tsx': page(
-              'react',
-              'createRootRoute',
-              'root',
-              true,
-            ),
+            'src/routes/__root.tsx': rootPage,
             'src/routes/posts.lazy.tsx': page(
               'react',
               'createLazyFileRoute',
@@ -340,26 +309,12 @@ describe('layouts and groups', () => {
           visits: { '/posts/child': '/posts/_layout/child' },
           pages: { '/posts/child': ['root', 'posts', 'layout', 'child'] },
         },
-        // (the types of the same shapes: the pin below)
         { types: false },
       ),
     60_000,
   )
 
-  // Bug (SPEC J1.14): a pathless layout one directory below a lazy-only route
-  // (`app/posts.lazy.tsx`, no `app/posts.tsx`, and
-  // `app/posts/drafts/_layout.tsx` with children) is attached to the next
-  // real ancestor (`/app`) instead of to the lazy-only route's virtual anchor
-  // `/app/posts`, so `/app/posts/drafts/child` renders without the
-  // `/app/posts` page around it (same rule as the control above:
-  // guide/code-splitting.md:222-224; SPEC J1.14). Distinct from the pin of a
-  // lazy-only pathless layout losing its directory path.
-  // Source: src/generator.ts:1561-1606 (`isPathlessLayoutWithPath`: the
-  // search for the layout's parent skips virtual routes, which include the
-  // anchors of lazy-only routes).
-  // Impact: the lazy-only route's component (its layout) and its loaders do
-  // not wrap the pages under such a layout.
-  // 60 s: a generated tree loaded and rendered by the real router in a Vite server
+  // main: the layout nests under the next real ancestor (SPEC J1.14)
   test(
     'a pathless layout in a directory under a route with only a lazy route file nests under that route',
     ({ appRoot, routeTreeHost }) =>
@@ -369,9 +324,6 @@ describe('layouts and groups', () => {
     60_000,
   )
 
-  // A layout with a piece file only (no route file) still adds no path
-  // segment, and is no page of its own (a layout given `path: '/'` makes the
-  // router match the layout itself at `/`).
   test('a pathless layout with only a Vue component piece in a route group has no path', async ({
     createApp,
     matchesOf,
@@ -393,24 +345,12 @@ describe('layouts and groups', () => {
       '/(group)/_layout': '/',
       '/(group)/_layout/inner': '/inner',
     })
-    // (the layout is no page: the router does not match it at `/`)
     expect(await matchesOf(generatedRouteTree, '/')).not.toContain(
       '/(group)/_layout',
     )
   })
 
-  // Bug: a pathless layout with a lazy route file only (`foo/_auth.lazy.tsx`,
-  // no `foo/_auth.tsx`) or a Vue piece only (`foo/_layout.component.vue`)
-  // becomes a route without a file whose node is typed `static`, and the
-  // route tree prints a `path` only for non-pathless nodes and for nodes
-  // typed `pathless_layout` (src/generator.ts, the `path:` option of
-  // `createUpdateRoutes`), so the layout loses the `/foo` prefix it carries
-  // when nothing above it is a route. The route tree's types still say
-  // `/foo/bar`. A layout with a route file (`foo/_auth.tsx`) is right.
-  // Impact: the child route matches `/bar` instead of `/foo/bar`, and
-  // links typed `/foo/bar` lead nowhere. Unlike the case of SPEC J1.14 (a
-  // pathless layout with a route file under a lazy-only route: which route
-  // is its parent), here the URL disagrees with the generated types.
+  // main: the Vue piece-only layout loses `/foo`
   test.for<{
     name: string
     target: 'react' | 'vue'
@@ -427,7 +367,6 @@ describe('layouts and groups', () => {
       },
       child: '/foo/_auth/bar',
     },
-    // (a lazy route file: real-router.test.ts, through the real router)
     {
       name: 'a Vue component piece',
       target: 'vue',
@@ -481,15 +420,6 @@ describe('layouts and groups', () => {
 })
 
 describe('the root route', () => {
-  // Bug: next to the root route file `__root.tsx`, a `__root/` directory
-  // with a `route.tsx` makes that file the root route of the tree:
-  // `__root.tsx` (the app's root layout, context, error components) is left
-  // out of the tree without a diagnostic (an empty `__root/route.tsx` is
-  // even scaffolded with the root template). Main keeps `__root.tsx`.
-  // Source: src/filesystem/physical/getRouteNodes.ts (the root route is the
-  // first node with the route path `/__root`; the scan now lists entries by
-  // name, and the directory `__root` sorts before `__root.tsx`).
-  // Impact: the app silently loses its root route.
   test('a __root directory next to the root route file keeps __root.tsx the root route', async ({
     appWithRoutes,
     routesOf,
@@ -502,14 +432,7 @@ describe('the root route', () => {
     )
   })
 
-  // Bug: a file the route tree does not import is still kept up as a
-  // route: next to `__root.tsx`, a `__root/route.tsx` gets the id
-  // `/__root` (an empty one is scaffolded), and an empty `__root.lazy.tsx`
-  // is scaffolded, although neither is a route of the tree. The generator
-  // must only edit the route files the tree includes.
-  // Source: src/generator.ts (every scanned file is kept up, before the
-  // model decides which files the tree imports).
-  // Impact: the generator rewrites user files that are not routes.
+  // main: rewrites or scaffolds these files
   test.for([
     {
       name: 'a __root/route.tsx file',
@@ -545,8 +468,7 @@ describe('the root route', () => {
 })
 
 describe('conflicting routes', () => {
-  // (Files are named absolute or project-relative, telling same-named files
-  // apart, SPEC J1.7, §5.7.)
+  // SPEC J1.7, §5.7
   test.for<{
     name: string
     files: Array<string>
@@ -558,9 +480,6 @@ describe('conflicting routes', () => {
       files: ['index.tsx', '_auth/index.tsx'],
       named: ['index.tsx', '_auth/index.tsx'],
     },
-    // A pathless layout whose directory has no route file of its own
-    // (`foo/_layout.tsx` without `foo.tsx`) carries the directory's path, so
-    // it conflicts with another route at `/foo`.
     ...['(group)/foo.tsx', 'foo_.tsx'].map((file) => ({
       name: `a pathless layout without child routes yet that adds a path conflicts with ${file} at the same URL, naming both files`,
       files: ['foo/_layout.tsx', file],
@@ -577,18 +496,7 @@ describe('conflicting routes', () => {
       },
       named: ['about.tsx', 'features/about.tsx'],
     },
-    // (A layout route file at the root of a directory merged at the current
-    // level, `physical('', 'merged')` with `merged/route.tsx`: not tested;
-    // the spec, J1.7, leaves virtual route configs the docs do not describe
-    // open.)
-
-    // Bug: a route file and a layout route file of one route (`posts.tsx`,
-    // `posts/route.tsx`) with a child route give two routes with one id
-    // without an error; the router then throws "Duplicate routes found with
-    // id: /posts", naming no file.
-    // Source: src/model/build.ts `checkRouteFullPathUniqueness()` (checked
-    // childless routes only, by full path).
-    // Impact: the app fails at startup with no hint which files clash.
+    // main: no error; the router throws "Duplicate routes" at startup
     ...[
       { child: 'an index route', file: 'posts/index.tsx' },
       { child: 'a param route', file: 'posts/$id.tsx' },
@@ -610,9 +518,6 @@ describe('conflicting routes', () => {
     }
   })
 
-  // The docs' example of a physical directory merged at the current level
-  // (virtual-file-routes.md, "Merging Physical Routes at Current Level"): an
-  // empty path prefix is no conflict by itself.
   test.for([
     { name: 'a directory only', mount: physical('features') },
     { name: 'an empty path prefix', mount: physical('', 'features') },
@@ -640,15 +545,6 @@ describe('conflicting routes', () => {
     },
   )
 
-  // Bug: a physical() mount of the directory holding the virtual root route
-  // file (`rootRoute('__root.tsx', [physical('', '.')])`) fails the
-  // generator with "A route file can be used for one route only" naming the
-  // root file: the mount's scan finds it as its own root route, which the
-  // tree leaves out, but the duplicate file check counted it.
-  // Source: src/filesystem/scan.ts `scanRoutes()` (returned the mount's
-  // root file among the route files).
-  // Impact: the app's build and dev server fail on a config the released
-  // generator accepts.
   test.for([
     {
       name: "physical('', '.')",
@@ -694,23 +590,13 @@ describe('conflicting routes', () => {
     },
   )
 
-  // (each file already has the id of its first route: nothing writes it)
   test.for<{
     name: string
     files: Record<string, string>
     config?: Config['virtualRouteConfig']
     named: Array<string>
   }>([
-    // Bug: a route file the virtual route config uses for two routes is
-    // imported twice by the route tree (one `Route` object updated with two
-    // ids: the router's duplicate route invariant at startup), or the run
-    // fails with an `ENOENT` of a temporary file (two concurrent writes of
-    // the file).
-    // Source: src/generator.ts `processBatch()` (one update per scanned
-    // node, in parallel), src/publish/atomic.ts (one temporary file per
-    // destination).
-    // Impact: a config mistake gives a broken app or a bare fs error instead
-    // of an error naming the file.
+    // main: a broken tree or a bare ENOENT
     {
       name: 'a route file used for two routes by two route() entries fails the generator with an error naming it',
       files: { 'x.tsx': fileRoute('/a') },
@@ -729,14 +615,7 @@ describe('conflicting routes', () => {
       ]),
       named: ['sub/users.tsx'],
     },
-    // Bug: two routes of a virtual route config on files with one name and
-    // two extensions (`x.ts`, `x.tsx`) pass the check above (two files), but
-    // the route tree imports both as `./routes/x`: one `Route` object updated
-    // with two ids, the router's duplicate route invariant at startup.
-    // Source: src/filesystem/scan.ts `checkRouteFilesUsedOnce()` (keyed by
-    // the file path with its extension; the tree's import specifiers drop
-    // it).
-    // Impact: the app fails at startup with no hint which files clash.
+    // main: both imported as `./routes/x`
     {
       name: 'two routes of a virtual route config on files with one name and two extensions fail the generator with an error naming both files',
       files: { 'x.ts': fileRoute('/a'), 'x.tsx': fileRoute('/b') },
@@ -826,14 +705,7 @@ describe('route names', () => {
 
   test.for([
     { name: 'a space', url: '/about us' },
-    // Bug: the route tree writes route file paths and route ids into
-    // single-quoted strings unescaped, so a route file whose name contains
-    // an apostrophe ends the string: the route tree does not parse and the
-    // run fails ("';' expected").
-    // Source: src/utils.ts:1196 (`buildImportString`: `from '${source}'`),
-    // src/generator.ts:703-706 (`id: '${node.path}'`, `path: '...'`).
-    // Impact: an app with, e.g., `what's-new.tsx` gets no route tree until
-    // the file is renamed.
+    // main: the tree does not parse (unescaped quote)
     { name: 'an apostrophe', url: "/what's-new" },
   ])(
     'a route file name with $name gets a route with it in its URL',
@@ -848,17 +720,7 @@ describe('route names', () => {
     },
   )
 
-  // Control: "routes whose names differ only by a leading @ get their own
-  // routes" above (same harness, two names the route tree tells apart).
-
-  // Bug: routes whose paths differ only in characters that are not valid in
-  // an identifier (`-`, `_`, `$`, a space) or in letter case get the same
-  // variable in the route tree, which then declares it twice and fails to
-  // parse ("Identifier has already been declared").
-  // Source: src/utils.ts (routePathToVariable / getResolvedRouteNodeVariableName:
-  // no deduplication of the generated names).
-  // Impact: an app with, e.g., `about-us.tsx` and `aboutUs.tsx` fails to
-  // build until one of the files is renamed.
+  // main: one variable declared twice
   test.for([
     { files: ['about-us.tsx', 'aboutUs.tsx'], ids: ['/about-us', '/aboutUs'] },
     {
@@ -949,10 +811,3 @@ describe('token options', () => {
     },
   )
 })
-
-// (Warnings about param names that are no identifiers, e.g. `$user-name`:
-// neither required nor forbidden, SPEC J1.12; not tested. The routes of
-// such files: the invalid-param-names fixture, generator.test.ts.)
-
-// (The route tree types of these shapes, FileRoutesByTo and
-// routes by full path: integration/route-types.test.ts.)

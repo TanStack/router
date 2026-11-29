@@ -1,34 +1,20 @@
 /**
- * Shared test helper: the route constructor call a route file exports as
- * `Route`, read from the file's syntax tree (Oxc, Vite's parser).
- *
- * The route id a file route passes to `createFileRoute` is used by the
- * types only (`FileRoutesByPath`); at runtime the router takes ids from the
- * route tree. Upkeep of that argument is therefore checked on its parsed
- * value, not by running the file. What the file does at runtime is checked
- * by loading the route tree with the real router (route-tree.ts).
+ * The route constructor call a route file exports as `Route`, parsed: its id
+ * argument is read by the types only, so no runtime check can see it.
  */
 import { parseSync } from 'vite'
 import { expect } from 'vitest'
 
-/** The router packages a route file may import its route constructor from. */
 const routerPackages = /^@tanstack\/(?:react|solid|vue)-router$/
 
-/** The route constructor call a route file's `Route` export is. */
 export interface RouteCall {
-  /**
-   * The router package export the called constructor is bound to
-   * (`createFileRoute`, `createLazyFileRoute`, `createRootRoute`, …), or
-   * undefined when the callee is not bound to a router package import.
-   */
+  /** The router package export the callee is bound to, if any. */
   constructor: string | undefined
-  /** The value of the string literal the constructor gets, if any. */
   id: string | undefined
 }
 
 type Node = Record<string, any>
 
-/** `node` without the TypeScript wrappers and parentheses around it. */
 function unwrap(node: Node | null | undefined): Node | undefined {
   let current = node ?? undefined
   while (
@@ -46,7 +32,6 @@ function unwrap(node: Node | null | undefined): Node | undefined {
   return current
 }
 
-/** The value of a string literal or a template literal without expressions. */
 function stringValue(node: Node | undefined) {
   if (node?.type === 'Literal' && typeof node.value === 'string') {
     return node.value
@@ -57,34 +42,20 @@ function stringValue(node: Node | undefined) {
   return undefined
 }
 
-/** The name of an identifier or string module export name. */
 function nameOf(node: Node) {
   return (node.type === 'Identifier' ? node.name : node.value) as string
 }
 
-/**
- * Reads the route constructor call that `code` (a route file) exports as
- * `Route`: `export const Route = createFileRoute('/id')({ ... })` or a
- * declaration exported under that name, with any TypeScript wrappers. Fails
- * when the file does not parse or exports no such `Route`.
- */
 export function routeCallOf(code: string, fileName = 'route.tsx'): RouteCall {
   const { constructor, id } = findRouteCall(code, fileName)
   return { constructor, id }
 }
 
-/** Where a route file's route constructor call is in its source. */
 export interface RouteCallSpans {
-  /** The callee of the constructor call (`createFileRoute`, `R.createFileRoute`). */
   callee: [start: number, end: number]
-  /** The constructor's first argument (the route id), if it has one. */
   id: [start: number, end: number] | undefined
 }
 
-/**
- * The source spans of the callee and the id argument of the route
- * constructor call `code` exports as `Route` (see `routeCallOf`).
- */
 export function routeCallSpansOf(
   code: string,
   fileName = 'route.tsx',
@@ -102,13 +73,9 @@ function findRouteCall(code: string, fileName: string) {
     throw new Error(errors.map((error) => error.message).join('\n'))
   }
 
-  /** Local name to the router package export it is bound to. */
   const bindings = new Map<string, string>()
-  /** Local names of namespace imports of a router package. */
   const namespaces = new Set<string>()
-  /** Top-level variable initializers, by name. */
   const initializers = new Map<string, Node | undefined>()
-  /** The local name exported as `Route`. */
   let exported: string | undefined
 
   const declare = (declaration: Node | null | undefined) => {
@@ -192,19 +159,13 @@ function findRouteCall(code: string, fileName: string) {
   }
 }
 
-/** The route id a route file passes to its route constructor. */
 export function routeIdOf(code: string): Promise<string | undefined> {
   return Promise.resolve(routeCallOf(code).id)
 }
 
 /**
- * The quote characters of the string literals of `code` without quote
- * characters in them (a formatter may quote the others either way to avoid
- * escapes; JSX attribute values and the span `skip`, such as a route id
- * argument, aside; parsed as `fileName`), and how many of its statements that end with a
- * semicolon in a file using them (imports, expressions, returns, variable
- * declarations outside loop heads, exported ones included) there are, and
- * end with one.
+ * The quotes of `code`'s string literals that hold no quote (JSX attributes
+ * and `skip` aside), and how many semicolon-able statements end with one.
  */
 export function codeStyle(
   code: string,

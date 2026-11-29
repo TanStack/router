@@ -1,13 +1,6 @@
 /**
- * A generator kept across edits, as the bundler plugins keep one in dev and
- * watch mode: each file event (`create`, `update`, `delete`, with the
- * absolute path a file watcher reports) is passed to `run()`, and the route
- * tree must be the one a fresh generator writes for the app at that point.
- *
- * These pass the events themselves: a supplement, not watcher coverage. The
- * real dev servers' watchers, the live routes and route HMR of created and
- * renamed routes are tested in router-plugin
- * `tests/integration/{dev-server,rsbuild-dev-server}-{generator,new-routes}.test.ts`.
+ * A generator kept across file events, as in dev and watch mode, writes the
+ * route tree a fresh generator writes for the app at that point (SPEC J1.5).
  */
 import { existsSync } from 'node:fs'
 import { chmod, rm } from 'node:fs/promises'
@@ -33,7 +26,6 @@ import type { Fixtures } from './test'
 import type { ObservedRoute } from './route-tree'
 import type { Config } from '../src'
 
-/** A generator for the app at `root`, after its first run. */
 async function startGenerator(
   root: string,
   inlineConfig: Partial<Config> = {},
@@ -44,14 +36,7 @@ async function startGenerator(
   return { config, generator }
 }
 
-/**
- * The routes the real router builds from the route tree a fresh generator
- * writes for the app at `root` (written next to the app's route tree, so
- * its imports are the same): ids, full paths, parents, route files and
- * lazily loaded files (route-tree.ts `observeRouteTree`). A running
- * generator's tree must give the same routes; its text is free (SPEC J1.5,
- * §5.5).
- */
+/** The routes of a fresh generator's tree, written next to the app's. */
 async function freshTree(
   observeRouteTree: Fixtures['observeRouteTree'],
   root: string,
@@ -68,13 +53,11 @@ async function freshTree(
   return observeRouteTree(fresh)
 }
 
-/** The route files of an observed tree by route id (`routesOf`, same load). */
 const filesOf = (observed: Record<string, ObservedRoute>) =>
   Object.fromEntries(
     Object.entries(observed).map(([id, route]) => [id, route.file]),
   )
 
-/** Deletes an app file (path relative to the app root); returns its path. */
 async function remove(root: string, file: string) {
   const filePath = path.join(root, file)
   await rm(filePath)
@@ -156,9 +139,6 @@ describe('route edits', () => {
     })
   })
 
-  // An update event read after the file vanished (a save through delete and
-  // re-create), then an empty file at that path: it is scaffolded and in the
-  // tree, as an empty route file always is.
   test('an empty route file re-created after an update read it missing is scaffolded', async ({
     createApp,
     routesOf,
@@ -183,9 +163,7 @@ describe('route edits', () => {
     })
   })
 
-  // A failed run and a warning (keeping the last good tree) are both fine,
-  // if the diagnostic names the file and the place of the problem (SPEC G5,
-  // §5.7).
+  // A failed run or a warning, naming the place, are both fine (SPEC G5, §5.7).
   test('a route file broken by an edit is reported with its location, and fixing it is processed', async ({
     createApp,
     routesOf,
@@ -195,7 +173,6 @@ describe('route edits', () => {
       'src/routes/posts.tsx': fileRoute('/posts'),
     })
     const { config, generator } = await startGenerator(root, {
-      // (the warning is a log: `disableLogging` silences it)
       disableLogging: false,
     })
 
@@ -227,17 +204,7 @@ export const Route = (`
     })
   })
 
-  // Control: "deleting a nested route gives the route tree of a fresh run"
-  // above (same harness, deleting a leaf route).
-
-  // Bug: after a layout route file is deleted, its child routes disappear
-  // from the route tree of a running generator, while a fresh run keeps them
-  // (under the root route).
-  // Source: src/generator.ts (route nodes reused from the cache keep the
-  // `parent` of the run that created them, so the child still points at the
-  // deleted layout).
-  // Impact: in dev, deleting `posts.tsx` while keeping `posts.$id.tsx`
-  // removes `/posts/$id` from the app until the dev server restarts.
+  // On main, the children disappeared until a dev server restart.
   test('deleting a layout route keeps its child routes in the route tree', async ({
     createApp,
     routesOf,
@@ -259,9 +226,7 @@ export const Route = (`
   })
 })
 
-// A rename or move reaches the generator as a delete and a create event, in
-// either order, in one batch (a file watcher reports both before the first
-// run completes).
+// A rename is a delete and a create event, in either order, in one batch.
 describe.each([
   {
     name: 'a top-level route file',
@@ -354,14 +319,7 @@ describe('route tree file events', () => {
     },
   )
 
-  // Bug: a deleted route tree file is not written again: neither on its
-  // delete event, nor on the next route change, whose run fails with ENOENT.
-  // Source: src/generator.ts (the route tree cache still holds the deleted
-  // file's content, so the write is skipped as unchanged; the next write
-  // then fails in `safeFileWrite`).
-  // Impact: in dev, deleting `routeTree.gen.ts` (e.g. `git clean`, a branch
-  // switch) leaves the app without a route tree until the dev server
-  // restarts.
+  // On main, a deleted tree was not written again until a restart.
   test('a deleted route tree is written again on its delete event', async ({
     createApp,
     observeRouteTree,
@@ -404,11 +362,7 @@ describe('route tree file events', () => {
 })
 
 describe('files no scan lists', () => {
-  /**
-   * An app whose `src/routes/blog/__virtual.ts` subtree appends a line to
-   * `scans.log` on each evaluation (every scan evaluates it), and its running
-   * generator.
-   */
+  /** An app whose `blog/__virtual.ts` logs each scan to `scans.log`. */
   async function countingApp(
     createApp: Fixtures['createApp'],
     inlineConfig: Partial<Config> = {},
@@ -749,21 +703,10 @@ export default defineVirtualSubtreeConfig(() => {
 })
 
 describe('events that arrive together', () => {
-  // A bundler's watcher reports the unchanged route tree (webpack rebuilds
-  // once after the first build, which wrote it) while the generator's own
-  // file watcher reports a created route file: both events reach `run()`
-  // before either run ends.
+  // As webpack reports the unchanged tree while the watcher reports a new route.
   test.for([
     { name: 'after an update event that changed nothing', together: false },
-    // Bug: an event that arrives while a run checks events that changed
-    // nothing is dropped: that run ends without looking at the events queued
-    // meanwhile, so the created route is not added.
-    // Source: src/generator.ts `run()` (the early `break` when every event of
-    // the batch is an unchanged update skips the `while` check of the queue).
-    // Impact: in webpack's watch mode, a route file created just after the
-    // first build (when webpack rebuilds for the route tree the generator
-    // wrote) is neither scaffolded nor routed until another route file
-    // changes (router-plugin generator-watch-mode.test.ts hit it now and then).
+    // On main, the queued create event was dropped.
     {
       name: 'while an update event that changed nothing is checked',
       together: true,
@@ -808,7 +751,6 @@ describe('first runs', () => {
     const root = await createApp({
       'src/routes/index.tsx': fileRoute('/'),
     })
-    // what is missing and the file to add, in the user's terms
     await expect(
       new Generator({ config: configOf(root), root }).run(),
     ).rejects.toMatchObject({
@@ -818,9 +760,6 @@ describe('first runs', () => {
 })
 
 describe('route files outside the routes directory', () => {
-  // Supplement of router-plugin's real-watcher scenario "a route file
-  // created, edited and deleted under a physical() mount outside the routes
-  // directory reaches the live routes".
   test('a route file created in a physical() directory outside the routes directory is added', async ({
     createApp,
     routesOf,
@@ -880,13 +819,7 @@ describe('route files outside the routes directory', () => {
     )
   })
 
-  // Control: the two tests above (same harness, editing route files).
-
-  /**
-   * A running generator of an app whose `routes.ts` virtual route config
-   * routes `posts.tsx` at `/posts`, told of an edit routing it at
-   * `/articles` (the file itself unchanged).
-   */
+  /** A running app whose `routes.ts` moves `posts.tsx` from `/posts` to `/articles`. */
   async function movePostsInConfigFile(createApp: Fixtures['createApp']) {
     const routes = (routePath: string) =>
       `import { rootRoute, route } from '@tanstack/virtual-file-routes'
@@ -906,14 +839,7 @@ export const routes = rootRoute('__root.tsx', [route('${routePath}', 'posts.tsx'
     return { root, config }
   }
 
-  // Bug: edits to the file `virtualRouteConfig` points to are ignored by a
-  // running generator: its update event is dropped (the absolute event path
-  // is compared with the configured relative path), and the config module
-  // is loaded from jiti's cache anyway.
-  // Source: src/generator.ts:1639-1644 (isFileRelevantForRouteTreeGeneration),
-  // src/filesystem/virtual/loadConfigFile.ts (jiti import of the config).
-  // Impact: in dev, changing the virtual route config has no effect until
-  // the dev server restarts.
+  // On main, edits to the virtualRouteConfig file were ignored until a restart.
   test('editing the virtualRouteConfig file updates the route tree', async ({
     createApp,
     routesOf,
@@ -926,14 +852,7 @@ export const routes = rootRoute('__root.tsx', [route('${routePath}', 'posts.tsx'
     })
   })
 
-  // Bug: a route file whose route the config moves (its content unchanged)
-  // keeps its old id: the file is skipped as unchanged although the id it
-  // must pass is not the one it was kept up for, while the route tree, its
-  // types and the registry already use the new id.
-  // Source: src/generator.ts `updateFile()` (the stamp and content early
-  // returns did not compare the route the file was analysed for).
-  // Impact: in dev, `FileRoutesByPath` and the file disagree after a virtual
-  // route config edit until the file is touched or the server restarts.
+  // On main, the unchanged file kept its old id.
   describe('a route file whose route the config moves without a content change gets its new id', () => {
     test('route() path in the virtualRouteConfig file', async ({
       createApp,
@@ -1008,12 +927,8 @@ export default [route('${routePath}', 'x.tsx')]
 })
 
 describe('a batch whose read of another file fails', () => {
-  // A batch re-reads two route files: one lost its `Route`, the other can't
-  // be read (EACCES, EISDIR: not a parse error), so the batch fails. The
-  // next batch must still take the first file's change to the tree (D11:
-  // the tree is a function of the files' facts), not keep importing its
-  // `Route` until a file is added or removed. The unreadable file is made
-  // with `chmod`, which neither Windows nor root (CI containers) honours.
+  // One file lost its `Route`, the other is unreadable (D11). `chmod` is
+  // ignored on Windows and as root.
   test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
     "a route file's change reaches the tree with the next batch",
     async ({ createApp, observeRouteTree }) => {
@@ -1036,7 +951,6 @@ describe('a batch whose read of another file fails', () => {
           generator.run({ type: 'update', path: about }),
           generator.run({ type: 'update', path: posts }),
         ])
-        // (a batch fails on the file it cannot read: the error is that read's)
         const failures = runs.flatMap((run) =>
           run.status === 'rejected' ? [run.reason] : [],
         )

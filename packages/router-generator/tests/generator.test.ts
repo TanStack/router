@@ -1,14 +1,7 @@
 /**
- * The generator fixtures (tests/generator/<name>, configured in
- * generator-fixture.ts): each app's route tree is loaded with the real
- * router (route-tree.ts), and its routes (ids, full paths, parents, route
- * files and lazily loaded files) must be the ones listed in
- * generator-fixtures.ts (SPEC J1.4). Fixtures with conflicting routes must
- * fail with an error naming the files (J1.7). Route files the generator
- * edits or scaffolds are checked for what the edit may change
- * (owned-edits.ts) and for the custom templates. The trees' types are
- * checked against the same routes in integration/fixture-types-*.test.ts
- * (J1.13).
+ * The generator fixtures (tests/generator/<name>): each route tree, loaded
+ * with the real router, has the routes listed in generator-fixtures.ts (SPEC
+ * J1.4); conflicting routes fail naming the files (J1.7).
  */
 import fs from 'node:fs/promises'
 import path, { join } from 'node:path'
@@ -28,7 +21,7 @@ import {
   prepareFixture,
   unformattedFooter,
 } from './generator-fixture'
-import { generate, read } from './app'
+import { fileRoute, generate, read, rootRoute } from './app'
 import { fixtureRoutes } from './generator-fixtures'
 import { expectOnlyOwnedEdits } from './owned-edits'
 import { routeCallOf } from './route-id'
@@ -36,12 +29,7 @@ import type { Fixtures } from './test'
 import type { FixtureRoute } from './generator-fixtures'
 import type { Config } from '../src'
 
-/**
- * Asserts that `written` applies `template` for the route at `routePath`:
- * the template's own statements (here its `react` import and its component
- * returning `Hello <path>!`) are in the scaffolded file, which the
- * generator may print in the configured style.
- */
+/** Asserts that `written` has `template`'s `react` import and `Hello <routePath>!`, in any style. */
 function expectTemplateApplied(
   template: string,
   routePath: string,
@@ -71,7 +59,6 @@ function expectTemplateApplied(
   expect(written).toContain(`Hello ${routePath}!`)
 }
 
-/** The route id a route file of the file-modification fixture gets. */
 function fileModificationRoute(file: string) {
   const name = path.basename(file).replace(/(\.lazy)?\.tsx$/, '')
   return {
@@ -82,7 +69,6 @@ function fileModificationRoute(file: string) {
   }
 }
 
-/** Fixture-specific checks after the run, beyond the routes. */
 async function postprocess(
   withRouteTree: Fixtures['withRouteTree'],
   name: string,
@@ -100,7 +86,6 @@ async function postprocess(
           expectOnlyOwnedEdits(source, written)
         }
       }
-      // (the lazy file switched to createLazyFileRoute gives the page)
       await withRouteTree(config.generatedRouteTree, async ({ renderAt }) => {
         expect(await renderAt('/bar')).toContain('Bar from its lazy file')
       })
@@ -120,7 +105,6 @@ async function postprocess(
           await routeFile(file),
         )
       }
-      // (the scaffolds are routes whose components render)
       await withRouteTree(config.generatedRouteTree, async ({ renderAt }) => {
         for (const url of ['/', '/api/bar', '/foo']) {
           expect(await renderAt(url)).toContain(`Hello ${url}!`)
@@ -129,7 +113,6 @@ async function postprocess(
       break
     }
     case 'route-groups': {
-      // (the `(bar)` group's pathless layout wraps its children's pages)
       await withRouteTree(config.generatedRouteTree, async ({ renderAt }) => {
         for (const page of ['about', 'xyz']) {
           const html = await renderAt(`/asdf/${page}`)
@@ -140,7 +123,6 @@ async function postprocess(
       break
     }
     case 'add-extensions-custom': {
-      // (addExtensions '.js': each route file is imported as `<name>.js`)
       await withRouteTree(config.generatedRouteTree, ({ imports }) => {
         expect(new Set(imports.map(({ file }) => file)).size).toBe(3)
         for (const { specifier } of imports) {
@@ -150,13 +132,11 @@ async function postprocess(
       break
     }
     case 'no-formatted-route-tree': {
-      // (enableRouteTreeFormatting false: the configured footer as written)
       const tree = await fs.readFile(config.generatedRouteTree, 'utf8')
       expect(tree.split('\n')).toContain(unformattedFooter)
       break
     }
     case 'append-and-prepend': {
-      // (routeTreeFileHeader / routeTreeFileFooter, api/file-based-routing.md)
       const lines = (await fs.readFile(config.generatedRouteTree, 'utf8'))
         .split('\n')
         .filter((line) => line.trim() !== '')
@@ -167,16 +147,7 @@ async function postprocess(
   }
 }
 
-/**
- * Asserts the routes of the router built from the generated route tree at
- * `treeFile` against `expected` (generator-fixtures.ts): each route's full
- * path, parent and route file; and, for each route with lazy files, that
- * each of them loads only on demand: it is not loaded before the router
- * loads the route (`loadRouteChunk`, routes loaded one after the other), it
- * is loaded after, and the options of its lazy `Route` are the route's.
- * Other modules the demand loads (generated support, shared dependencies)
- * are free (SPEC J1.4, §5.3, §5.8).
- */
+/** Routes of `treeFile` against `expected`; lazy files load only with their route (SPEC §5.3, §5.8). */
 async function expectFixtureRoutes(
   withRouteTree: Fixtures['withRouteTree'],
   treeFile: string,
@@ -235,9 +206,7 @@ describe('generator fixtures', async () => {
   test.for(await fixtureNames())(
     'the "%s" fixture gets its routes',
     async (name, { copyFixture, withRouteTree }) => {
-      // A copy: the generator may edit the fixture's route files
       const dir = await copyFixture(name)
-      // (temporary files on the copy's filesystem)
       const config = {
         ...fixtureConfig(name, dir),
         tmpDir: path.join(dir, 'tmp'),
@@ -269,26 +238,24 @@ describe('generator fixtures', async () => {
   )
 })
 
-// Windows checkouts with `autocrlf` give route files CRLF line endings: the
-// routes are the same as with LF sources, and a second run changes nothing.
+// Windows checkouts with `autocrlf`
 describe('route files with CRLF line endings', () => {
   const routeFiles = {
-    'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute()
-`,
-    'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
-export const Route = createFileRoute('/')({
+    'src/routes/__root.tsx': rootRoute(),
+    'src/routes/index.tsx': fileRoute(
+      '/',
+      `{
   component: () => null,
-})
-`,
-    'src/routes/posts.$postId.tsx': `import { createFileRoute } from '@tanstack/react-router'
-export const Route = createFileRoute('/posts/$postId')({
+}`,
+    ),
+    'src/routes/posts.$postId.tsx': fileRoute(
+      '/posts/$postId',
+      `{
   loader: () => 'post',
-})
-`,
+}`,
+    ),
   }
 
-  /** The routes and the route files after each of two runs, with `newline` line endings. */
   async function generateTwice(
     createApp: Fixtures['createApp'],
     observeRouteTree: Fixtures['observeRouteTree'],
@@ -323,7 +290,6 @@ export const Route = createFileRoute('/posts/$postId')({
     const [first, second] = crlf.runs
     expect(first!.observed).toEqual(lf.runs[0]!.observed)
     expect(second).toEqual(first)
-    // The route files are left as written.
     expect(first!.routes).toEqual(Object.values(crlf.files))
   })
 })

@@ -1,10 +1,6 @@
 /**
- * A virtual route config (`virtualRouteConfig`, or a `__virtual.ts` subtree)
- * names its route files. A named file that does not exist fails the run
- * naming the file, as on main: the route (a layout, its loader, its
- * `beforeLoad` guard) must never silently drop out of a build, its children
- * re-parented to the root (SPEC J1). A running session reports it
- * and keeps the tree it last published.
+ * A file a virtual route config names that does not exist fails the run naming
+ * the file, as on main (SPEC J1); a running session keeps its last tree.
  */
 import { readFile, rm } from 'node:fs/promises'
 import path from 'node:path'

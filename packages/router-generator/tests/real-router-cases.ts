@@ -1,9 +1,4 @@
-/**
- * Shared test data: the apps whose route trees real-router.test.ts and
- * real-router-frameworks.test.ts check through the real router (runtime),
- * and integration/route-types.test.ts through the real TypeScript compiler
- * (types, J1.13). Helpers: real-router.ts.
- */
+/** Apps whose route trees are checked through the real router and its types (J1.13). */
 import {
   index,
   layout,
@@ -15,9 +10,11 @@ import { rootRoute } from './app'
 import { page, pagesApp, routes, sfc } from './real-router'
 import type { Case } from './real-router'
 
-/** A React route file rendering `text` (`page` for React). */
 const reactPage = (constructor: string, text: string, outlet = false) =>
   page('react', constructor, text, outlet)
+
+/** A React root route rendering `root` and its outlet. */
+export const rootPage = reactPage('createRootRoute', 'root', true)
 
 /** Route shapes of file names and of a virtual route config (React). */
 export const shapeCases: Array<Case> = [
@@ -146,16 +143,11 @@ export const shapeCases: Array<Case> = [
   },
 ]
 
-// A layout route file in a route group directory: `(group)` folders are
-// left out of the URL (file-naming-conventions.md:15) and a `route.tsx`
-// file is the route file at its directory's path (:18), so
-// `(marketing)/route.tsx` is a layout adding no path segment, like a
-// pathless layout (maintained since #4629, fixture
-// tests/generator/path-above-route-in-group).
+// `(marketing)/route.tsx` is a layout adding no path segment (#4629)
 export const groupLayout: Case = {
   name: 'a route group layout',
   files: {
-    'src/routes/__root.tsx': reactPage('createRootRoute', 'root', true),
+    'src/routes/__root.tsx': rootPage,
     'src/routes/(marketing)/route.tsx': reactPage(
       'createFileRoute',
       'marketing',
@@ -198,7 +190,6 @@ export const frameworkCases: Array<Case> = [
       'src/routes/posts.$postId.component.vue': sfc('post'),
       'src/routes/_auth.component.vue': sfc('auth'),
       'src/routes/_auth/login.component.vue': sfc('login'),
-      // A route with a component piece and no route file
       'src/routes/about.component.vue': sfc('about'),
     },
     expected: {
@@ -228,10 +219,6 @@ export const frameworkCases: Array<Case> = [
   pagesApp('solid'),
 ]
 
-/**
- * A pathless layout without child routes yet next to the index route
- * (route-paths.test.ts; its types: integration/route-types.test.ts).
- */
 export const childlessLayouts = [
   {
     name: '_auth.tsx',
@@ -266,7 +253,7 @@ export const childlessLayoutCase = ({
 }: (typeof childlessLayouts)[number]): Case => ({
   name: `a childless ${file} next to the index route`,
   files: {
-    'src/routes/__root.tsx': reactPage('createRootRoute', 'root', true),
+    'src/routes/__root.tsx': rootPage,
     'src/routes/index.tsx': reactPage('createFileRoute', 'home'),
     [`src/routes/${file}`]: reactPage(constructor, 'auth', true),
   },
@@ -279,15 +266,10 @@ export const childlessLayoutCase = ({
   pages: { '/': ['root', 'home'] },
 })
 
-/**
- * A pathless layout in a directory under a route with only a lazy route file
- * (route-paths.test.ts, with the bug it pins; its types:
- * integration/route-types.test.ts).
- */
 export const lazyOnlyAnchorLayoutInDirectory: Case = {
   name: 'a pathless layout in a directory under a lazy-only route',
   files: {
-    'src/routes/__root.tsx': reactPage('createRootRoute', 'root', true),
+    'src/routes/__root.tsx': rootPage,
     'src/routes/app.tsx': reactPage('createFileRoute', 'app', true),
     'src/routes/app/posts.lazy.tsx': reactPage(
       'createLazyFileRoute',
@@ -322,14 +304,10 @@ export const lazyOnlyAnchorLayoutInDirectory: Case = {
   },
 }
 
-/**
- * A pathless layout with only a lazy route file (real-router.test.ts, with
- * the bug it pins; its types: integration/route-types.test.ts).
- */
 export const lazyOnlyPathlessLayout: Case = {
   name: 'a lazy-only pathless layout',
   files: {
-    'src/routes/__root.tsx': reactPage('createRootRoute', 'root', true),
+    'src/routes/__root.tsx': rootPage,
     'src/routes/settings/_layout.lazy.tsx': reactPage(
       'createLazyFileRoute',
       'settings',

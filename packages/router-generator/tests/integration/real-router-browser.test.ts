@@ -24,9 +24,6 @@ export const Route = createFileRoute('/')({
   pages: { '/': ['native async page'] },
 }
 
-// The pages in Chromium (their routes and server-rendered pages: the unit
-// tier's, real-router.test.ts and real-router-frameworks.test.ts; the route
-// shapes of shapeCases render none)
 test.for([...frameworkCases, groupLayout])(
   'the browser renders $name',
   (testCase, { clientHost, page, pageErrors, appRoot }) =>
@@ -36,8 +33,6 @@ test.for([...frameworkCases, groupLayout])(
     ),
 )
 
-// (its routes and server-rendered page are checked here too: no other case
-// has them)
 test('the browser renders a Vue route using the framework async-component API', ({
   clientHost,
   page,

@@ -1,8 +1,6 @@
 /**
- * A route file that does not parse. When the generator starts (a fresh
- * `tsr generate`, a build, a dev server start) no earlier generation of the
- * session knows its route: the run fails naming the file, as on main. In a
- * session that knew it (dev, watch), it keeps its route and is reported.
+ * A route file that does not parse fails a cold run or a build, naming it; a
+ * dev or watch session that knew its route keeps it and reports the file.
  */
 import { writeFileSync } from 'node:fs'
 import {
@@ -28,7 +26,6 @@ import { configOf, fileRoute, rootRoute as rootRouteFile } from './app'
 import { test as base } from './test'
 import type { Logger } from '../src'
 
-/** The app most tests start from: a root route and a `/posts` route file. */
 const test = base.extend('postsRoot', ({ createApp }) =>
   createApp({
     'src/routes/__root.tsx': rootRouteFile(),
@@ -36,12 +33,10 @@ const test = base.extend('postsRoot', ({ createApp }) =>
   }),
 )
 
-/** The route files the generator knows: `/`-separated on every platform. */
 function routeFiles(generator: Generator) {
   return [...generator.getRoutesByFileMap().keys()]
 }
 
-/** A dev session of the app at `root` (`report` takes its failures), after its first run. */
 async function devSession(
   root: string,
   report: (error: unknown) => void = () => {},
@@ -53,12 +48,10 @@ async function devSession(
   return { config, generator, session }
 }
 
-// Main's `run()` rejected naming the file (`tsr generate` exited 1).
 test('a cold generation with a route file that does not parse fails naming the file', async ({
   postsRoot: root,
 }) => {
   const posts = path.join(root, 'src/routes/posts.tsx')
-  // The committed tree lists `/posts`
   await new Generator({ config: configOf(root), root }).run()
   const tree = path.join(root, 'src/routeTree.gen.ts')
   const committed = await readFile(tree, 'utf8')
@@ -72,7 +65,6 @@ test('a cold generation with a route file that does not parse fails naming the f
 test('a route file an edit breaks in a running generator keeps its route and is reported', async ({
   postsRoot: root,
 }) => {
-  // (the warning is a log: `disableLogging` silences it)
   const config = configOf(root, { disableLogging: false })
   const posts = path.join(root, 'src/routes/posts.tsx')
   const generator = new Generator({ config, root })
@@ -89,15 +81,11 @@ test('a route file an edit breaks in a running generator keeps its route and is 
     root,
     position: { line: 1 },
   })
-  // (the parser's message ends its sentence)
   expect(warning.text).toContain('. The route tree keeps')
   expect(routeFiles(generator)).toContain(replaceBackslash(posts))
   expect(await readFile(config.generatedRouteTree, 'utf8')).toBe(tree)
 })
 
-// A dev server's first generation (the hosts run it through a session) with
-// a route file that does not parse: the server goes on, the failure names
-// the file and the committed tree keeps the route, as on main.
 test('a dev server starting with a route file that does not parse reports it and keeps the committed tree', async ({
   postsRoot: root,
 }) => {
@@ -117,8 +105,6 @@ test('a dev server starting with a route file that does not parse reports it and
   expect(await readFile(config.generatedRouteTree, 'utf8')).toBe(committed)
 })
 
-// A build that does not watch runs the generator through the same session:
-// there the failure fails the build.
 test('a build starting with a route file that does not parse fails, naming the file', async ({
   createApp,
 }) => {
@@ -132,9 +118,6 @@ test('a build starting with a route file that does not parse fails, naming the f
   ).rejects.toThrow('posts.tsx')
 })
 
-// Other failures of a generation fail a build too: two route files for
-// one route, two routes with one URL, an empty path. The build never goes on
-// with a tree that leaves the new file out.
 const brokenTrees: Array<[string, Record<string, string>, string]> = [
   [
     'two route files for one route',
@@ -164,7 +147,6 @@ test.for(brokenTrees)(
     })
     const reports: Array<unknown> = []
     const generator = new Generator({ config: configOf(root), root })
-    // (the error names files relative to the root, `/`-separated)
     await expect(
       createGeneratorSession({
         generator: () => generator,
@@ -175,8 +157,6 @@ test.for(brokenTrees)(
   },
 )
 
-// In dev and watch the same failure is reported, and the routes and the
-// tree of the last good generation stay.
 test.for(brokenTrees)(
   'a dev run whose route tree cannot be generated (%s) reports it and keeps the last good tree',
   async ([_, files, named], { createApp }) => {
@@ -187,7 +167,6 @@ test.for(brokenTrees)(
     const { config, generator, session } = await devSession(root, (error) =>
       reports.push(error),
     )
-    // every file but the last generates; the last one breaks the tree
     const entries = Object.entries(files)
     const add = async ([file, content]: [string, string]) => {
       await mkdir(path.dirname(path.join(root, file)), { recursive: true })
@@ -210,12 +189,7 @@ test.for(brokenTrees)(
 const rootRoute = rootRouteFile()
 const postsRoute = fileRoute('/posts')
 
-/**
- * A logger calling `whileReading` with each warning naming `file`, as it is
- * logged: in a session that knew the file's route, the generator warns that
- * it does not parse as a batch reads it, so the call happens while that
- * batch generates.
- */
+/** Calls `onWarning` while a batch reads `file` (its parse warning is logged then). */
 function whileReading(file: string, onWarning: () => void): Logger {
   return {
     ...logging({ disabled: true }),
@@ -227,7 +201,6 @@ function whileReading(file: string, onWarning: () => void): Logger {
   }
 }
 
-// The root route file too: a cold run reads every route file.
 test('a cold generation with a root route file that does not parse fails naming the file', async ({
   postsRoot: root,
 }) => {
@@ -248,7 +221,6 @@ test('a cold generation with a root route file that does not parse fails naming 
 test('a root route file an edit breaks in a running generator keeps the tree and is reported', async ({
   postsRoot: root,
 }) => {
-  // (the warning is a log: `disableLogging` silences it)
   const config = configOf(root, { disableLogging: false })
   const rootFile = path.join(root, 'src/routes/__root.tsx')
   const generator = new Generator({ config, root })
@@ -268,9 +240,6 @@ test('a root route file an edit breaks in a running generator keeps the tree and
   expect(await readFile(config.generatedRouteTree, 'utf8')).toBe(tree)
 })
 
-// A plugin instance can build more than once in one process (a bundler's
-// `run()` called again, a programmatic build repeated): each build is a
-// run that does not watch, whatever an earlier one read.
 test('a build of a generator that built before fails when a route file no longer parses, naming the file', async ({
   postsRoot: root,
 }) => {
@@ -288,7 +257,6 @@ test('a build of a generator that built before fails when a route file no longer
   expect(await readFile(config.generatedRouteTree, 'utf8')).toBe(tree)
 })
 
-// The route a watch run kept for a broken file is no route of a build.
 test('a build after a watch run that kept the route of a broken file fails, naming the file', async ({
   postsRoot: root,
 }) => {
@@ -300,10 +268,7 @@ test('a build after a watch run that kept the route of a broken file fails, nami
   await expect(session.build()).rejects.toThrow('posts.tsx')
 })
 
-// A build's outcome is its drain's last batch: an event that arrives while
-// it generates (no host sends one; here the generator's own `run`, called
-// as the build's batch reads the broken file) is a build too, so it fails on
-// the broken file rather than keep its last good route.
+// A build's outcome is its drain's last batch.
 test('a build fails on a route file that does not parse when another event arrives while it generates', async ({
   postsRoot: root,
 }) => {
@@ -334,13 +299,10 @@ test('a build fails on a route file that does not parse when another event arriv
   expect(await readFile(config.generatedRouteTree, 'utf8')).toBe(tree)
 })
 
-// A build arriving while a dev batch generates: the drain's last batch is the
-// build's, whatever the first waiter asked for.
 test('a build arriving during a dev batch fails on a route file that does not parse', async ({
   postsRoot: root,
 }) => {
   const posts = path.join(root, 'src/routes/posts.tsx')
-  // (the build arrives as the dev batch reads the broken file)
   let built: Promise<void> | undefined
   const generator = new Generator({
     config: configOf(root),
@@ -361,8 +323,6 @@ test('a build arriving during a dev batch fails on a route file that does not pa
   await expect(built).rejects.toThrow('posts.tsx')
 })
 
-// (the fix lands, and its event arrives, as the build's batch reads the
-// broken file)
 test('a build resolves when an event arriving while it generates fixes the route file', async ({
   postsRoot: root,
 }) => {
@@ -392,8 +352,6 @@ test('a build resolves when an event arriving while it generates fixes the route
   expect(routeFiles(generator)).toContain(replaceBackslash(posts))
 })
 
-// A build batch that fails before publishing still read what changed: the
-// next batch publishes it, though the file that broke it is all it reads.
 test('a route change a failed build read reaches the tree once the broken file is fixed', async ({
   createApp,
 }) => {
@@ -410,7 +368,7 @@ test('a route change a failed build read reaches the tree once the broken file i
   config.plugins = [
     {
       name: 'edits-during-the-build',
-      // synchronous: the events join the drain of the batch that notifies
+      // Synchronous: the events join the drain of the batch that notifies.
       onRouteTreeChanged: () => {
         if (armed) {
           armed = false
@@ -440,9 +398,6 @@ test('a route change a failed build read reaches the tree once the broken file i
   )
 })
 
-// Whatever else fails in a build's generation, a route file that does not
-// parse fails the build: a failure of another kind is only reported, and
-// would otherwise win by arriving first.
 test('a build fails on a route file known not to parse when the root route is gone too', async ({
   postsRoot: root,
 }) => {
@@ -454,9 +409,6 @@ test('a build fails on a route file known not to parse when the root route is go
   await expect(session.build()).rejects.toThrow('posts.tsx')
 })
 
-// The scan failed, so the build read nothing: the file is known broken only
-// while it still holds what broke it; the gone root route fails the build,
-// not the route file.
 test.for([
   ['fixed', (posts: string) => writeFile(posts, postsRoute)],
   ['deleted', (posts: string) => rm(posts)],
@@ -493,7 +445,7 @@ test('a build names a route file known not to parse and one that never did', asy
   await expect(built).rejects.toThrow('about.tsx')
 })
 
-// (A symbolic link to itself: no read of it succeeds, for any user.)
+// A symbolic link to itself is unreadable for any user.
 test.for(['a-unreadable.tsx', 'z-unreadable.tsx'])(
   'a cold build fails on a route file that does not parse next to an unreadable one (%s)',
   async (unreadable, { createApp }) => {
@@ -542,8 +494,6 @@ test('a cold build names every route file that does not parse', async ({
   await expect(built).rejects.toThrow('posts.tsx')
 })
 
-// A build reads what it builds: a file whose size and modification time did
-// not change (an overwrite within the file system's clock tick) is read too.
 test('a build fails on a route file an overwrite of the same size and time broke', async ({
   postsRoot: root,
 }) => {
@@ -563,8 +513,6 @@ test('a build fails on a route file an overwrite of the same size and time broke
   await expect(session.build()).rejects.toThrow('posts.tsx')
 })
 
-// Text that names no `Route` and does not parse is no route file without a
-// route: the run fails as for any route file that does not parse.
 test.for([['import { createFileRo'], ['export const = (']] as const)(
   'a cold generation and a build with a route file `%s` that names no Route fail naming the file',
   async ([content], { createApp }) => {
@@ -581,8 +529,6 @@ test.for([['import { createFileRo'], ['export const = (']] as const)(
   },
 )
 
-// A Vue root is a single-file component, which the generator never parses
-// (its script is not the file's text).
 test('a Vue root route file generates', async ({ createApp }) => {
   const root = await createApp({
     'src/routes/__root.vue': `<script lang="ts">
@@ -600,9 +546,6 @@ export const Route = createRootRoute()
   )
 })
 
-// A route file outside the routes directory (a virtual route config's
-// root) that a dev server's first generation could not read: an event of it
-// generates once it parses.
 test('a virtual root route outside the routes directory that did not parse at dev start generates once fixed', async ({
   createApp,
 }) => {
