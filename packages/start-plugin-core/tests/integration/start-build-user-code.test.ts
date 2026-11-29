@@ -1,12 +1,8 @@
 /**
- * User code the Start compiler does not own keeps working in real
- * production builds (SPEC J4.14, J4.17, G3, G12), through Start's Vite and
- * Rsbuild plugins (build-harness.ts):
- * - the `__NO_SIDE_EFFECTS__` annotations bundlers read still make an
- *   unused call disappear and a consumed one return its value;
- * - decorators and import attributes written `assert`;
- * - browser-only code inside the component of an `ssr: false` route next to
- *   a server fn: SSR and the server fn work without running it.
+ * User code the Start compiler does not own keeps working in real production
+ * builds (SPEC J4.14, J4.17, G3, G12): `__NO_SIDE_EFFECTS__` annotations,
+ * decorators, `assert` import attributes, and browser-only code in an `ssr:
+ * false` route next to a server fn.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -16,19 +12,12 @@ import {
 } from '../build-harness'
 import { buildStart } from '../build-start'
 
-/** Records each call it gets, an effect a bundler cannot see through. */
 const trackModule = `export const track = (label) => {
   ;(globalThis.__tracked ??= []).push(label)
 }
 `
 
 describe.each(startBundlers)('%s build', (bundler) => {
-  // Bundlers drop an unused call of a function annotated
-  // `__NO_SIDE_EFFECTS__` (Rolldown, Rspack): wherever the Start compiler
-  // moves or keeps the declaration (the provider of a server fn, the client
-  // caller), its annotation still reaches the bundler. The control module
-  // has no Start API: whatever the bundler drops there it must drop next to
-  // a server fn too. Each label is tracked when its call runs.
   test.each([
     {
       name: 'a function',
@@ -84,7 +73,6 @@ return { values, tracked: ${tracked} }`)
   entry.plainUsed(),
 ]
 return { values, tracked: ${tracked} }`)
-      // The control: the bundler drops the plain module's unused call.
       for (const run of [clientRun, ssrRun]) {
         expect(
           (run.result as { tracked: Array<string> }).tracked,
@@ -103,12 +91,6 @@ return { values, tracked: ${tracked} }`)
     },
   )
 
-  /**
-   * Builds a module with a server fn, decorated classes (TypeScript
-   * `experimentalDecorators`, the form of the decorator-using libraries; the
-   * handler's `Repository`, the client's `Widget`) and a JSON import written
-   * with the deprecated `assert` keyword.
-   */
   const decoratedApp = () => {
     const decorators = `export const tagged: Array<string> = []
 export function tag(name: string) {
@@ -160,9 +142,7 @@ ${callByIdExports}`,
     })
   }
 
-  // Every output parses and runs: the decorators run, the JSON import
-  // works (`assert` reaches the bundler as `with`; `assert` stays supported,
-  // SPEC J2.17), the handler runs.
+  // SPEC J2.17: `assert` stays supported and reaches the bundler as `with`.
   test('a server fn module with decorated classes and an assert import attribute builds and runs', async () => {
     const { client, ssr } = await decoratedApp()
     expect(
@@ -173,7 +153,6 @@ ${callByIdExports}`,
       ).result,
     ).toEqual({
       label: 'widget:dark',
-      // (`Repository`'s decorator may run on the client too: pinned below.)
       tagged: expect.arrayContaining(['widget']),
     })
     expect(
@@ -185,8 +164,6 @@ ${callByIdExports}`,
     ).toEqual([
       'MARK_FROM_REPOSITORY',
       'dark',
-      // The handler's class was decorated (how often a module's top-level
-      // code runs on the server is pinned elsewhere; `Widget` may go).
       expect.arrayContaining(['MARK_REPOSITORY']),
     ])
   })
@@ -196,13 +173,8 @@ ${callByIdExports}`,
     expect(client.where('MARK_FROM_REPOSITORY')).toBe('nowhere')
   })
 
-  // A route with `ssr: false` whose component reads browser globals, in a
-  // module that also defines a server fn the component calls: SSR renders
-  // the route without running the component, the server fn answers the
-  // client's HTTP call, and the client renders the component. (Production
-  // answers the HTTP call only of a server fn the emitted client code calls,
-  // SPEC J4.2: here the component's click handler. An unconditional
-  // top-level `window` read is no requirement, SPEC J4.14.)
+  // SPEC J4.2: production answers the HTTP call only of a server fn the emitted
+  // client code calls, here the click handler.
   test('an ssr: false route with browser-only code in its component and a server fn', async () => {
     const files = {
       'src/routes/canvas.tsx': `import { createFileRoute } from '@tanstack/react-router'

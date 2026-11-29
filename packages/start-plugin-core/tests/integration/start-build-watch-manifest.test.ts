@@ -1,8 +1,7 @@
 /**
- * `vite build --watch` of a Start app: the client build the server embeds
- * (its document names the files of the client's last build), through
- * client-only saves, held and failed builds and the watch build's temporary
- * directory.
+ * `vite build --watch` of a Start app: the document the server renders names
+ * the files of the client's last build, through client-only saves, held and
+ * failed builds and the watch build's temporary directory.
  */
 import {
   existsSync,
@@ -50,9 +49,7 @@ export { label } from './client-only'
   const clientOnlyEdit = {
     'src/client-only.ts': `export const label = 'MARK_EDIT'\n`,
   }
-  /** The client-only save, settled once the server was rebuilt after the client's build of it. */
   const clientOnlySave = [{ edits: clientOnlyEdit, rebuilds: ['ssr'] }]
-  /** The files of `dir` (relative, `/`-separated), at any depth. */
   const filesOf = (dir: string): Array<string> =>
     existsSync(dir)
       ? readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -61,7 +58,6 @@ export { label } from './client-only'
             : [e.name],
         )
       : []
-  /** The document the rebuilt server renders, and the client files it names. */
   async function documentOf(build: Awaited<ReturnType<typeof buildStart>>) {
     const { result } = await build.ssr.run(
       `return await (await entry.startServerEntry.fetch(new Request('http://localhost/'))).text()`,
@@ -76,7 +72,6 @@ export { label } from './client-only'
     ]
     return { html, named }
   }
-  /** The document names the files of the client's last build, and only those. */
   async function expectLastClientBuild(
     build: Awaited<ReturnType<typeof buildStart>>,
   ) {
@@ -88,14 +83,10 @@ export { label } from './client-only'
   }
 
   test.for([
-    // A save of a module only the client bundles: the client's build moves
-    // its files, and the server's rebuild embeds them.
     {
       name: 'a client-only save rebuilds the server, whose document names the files of the last client build',
       filter: undefined,
     },
-    // The app limits what its watchers watch (`exclude` is the example of
-    // Rollup's watch documentation; `include` names the app's sources).
     {
       name: 'an app whose build.watch has an exclude: a client-only save rebuilds the server',
       filter: { exclude: ['**/node_modules/**'] },
@@ -117,8 +108,6 @@ export { label } from './client-only'
     await expectLastClientBuild(build)
   })
 
-  // File names without hashes: a client-only save that adds a stylesheet
-  // to the entry leaves every file name as it was.
   test('unhashed file names: a client-only save that adds a stylesheet rebuilds the server, whose document links it', async () => {
     const names = {
       entryFileNames: 'assets/[name].js',
@@ -152,9 +141,6 @@ export { label } from './client-only'
     expect(css.filter((file) => !named.includes(file))).toEqual([])
   })
 
-  // A client-only save while the server's first build runs (held at its
-  // end until the client rebuilt with the save): the client's build is
-  // the second one when the server's first build ends.
   test("a client-only save during the server's first build: the server is rebuilt with the last client build", async () => {
     let serverEnds = 0
     let clientWrites = 0
@@ -170,7 +156,6 @@ export { label } from './client-only'
             path.join(root, 'src/client-only.ts'),
             clientOnlyEdit['src/client-only.ts'],
           )
-          // (a guard: the hold ends without the client's rebuild too)
           const timer = setTimeout(released, 10_000)
           await clientRebuilt
           clearTimeout(timer)
@@ -190,7 +175,6 @@ export { label } from './client-only'
         }
       },
     }
-    // the outcome: a server build begun after the client's rebuild ends
     let serverRebuilding = false
     let serverRebuilt!: () => void
     const rebuilt = new Promise<void>((resolve) => (serverRebuilt = resolve))
@@ -219,11 +203,7 @@ export { label } from './client-only'
     await expectLastClientBuild(build)
   })
 
-  // A client-only save, saved again unchanged once the server's rebuild
-  // began (held at its end until the client began the build of it): the
-  // client's last build emits what the one before it emitted, so the
-  // server's rebuild already embeds it (under load, Rolldown reports one
-  // save twice).
+  // Under load, Rolldown reports one save twice.
   test("a client-only save the client builds again, unchanged, after the server's rebuild began: the server's rebuild settles the save", async () => {
     let serverStarts = 0
     let clientStarts = 0
@@ -254,7 +234,6 @@ export { label } from './client-only'
       },
       async buildEnd() {
         if (this.environment.name === 'ssr' && serverStarts === 2) {
-          // (a guard: the hold ends without the client's build too)
           const timer = setTimeout(clientRebuilding, 10_000)
           await clientRebuilt
           clearTimeout(timer)
@@ -268,14 +247,11 @@ export { label } from './client-only'
       viteConfig: { plugins: [resave] },
       watchEdits: clientOnlySave,
     })
-    // the client began a build after the server's rebuild began
     expect(clientStarts).toBeGreaterThan(clientStartsAtServerRebuild)
     expect(build.client.where('MARK_EDIT')).not.toBe('nowhere')
     await expectLastClientBuild(build)
   })
 
-  // The app's cache directory (`node_modules/.vite`) is removed while the
-  // watch runs, then a module only the client bundles is saved.
   test('the cache directory removed during the watch: a client-only save still rebuilds both', async () => {
     let cacheDir = ''
     const grab: Plugin = {
@@ -291,7 +267,6 @@ export { label } from './client-only'
       viteConfig: { plugins: [grab] },
       watchEdits: [
         {
-          // (the builds the removal causes settle first)
           edits: {},
           when: () => {
             rmSync(cacheDir, { recursive: true, force: true })
@@ -305,7 +280,6 @@ export { label } from './client-only'
     await expectLastClientBuild(build)
   })
 
-  /** Runs `build` with the system's temporary directory at `dir` (`TMPDIR`, as `os.tmpdir()` reads it). */
   async function withTemporaryDirectory<T>(
     dir: string,
     build: () => Promise<T>,
@@ -323,12 +297,10 @@ export { label } from './client-only'
     }
   }
 
-  // What a watch build keeps in the system's temporary directory, which
-  // other users of the machine share (Linux's `/tmp`): another user must not
-  // be able to plant a link the build writes through.
+  // Other users of the machine share the temporary directory: none may plant a
+  // link the build writes through.
   test('a watch build keeps its temporary files in a directory only the user can open, removed when its watchers close', async () => {
     const temporary = mkdtempSync(path.join(runDirectory(), 'tmpdir-'))
-    /** The entries the build made in the temporary directory, with their modes, while it watches. */
     let during: Array<{ name: string; dir: boolean; mode: number }> = []
     await withTemporaryDirectory(temporary, () =>
       buildStart({
@@ -361,19 +333,8 @@ export { label } from './client-only'
     expect(readdirSync(temporary)).toEqual([])
   })
 
-  // A sandbox whose temporary directory does not exist (or isn't usable):
-  // the build goes on, as without a watch, with a warning naming the
-  // directory. A client plugin whose `watchChange` takes its time: the
-  // client's build of a save both environments bundle starts after the
-  // server's build embedded the client build, and only the client-build file
-  // rebuilds the server.
   test('a temporary directory that does not exist: the watch build succeeds and warns, a save rebuilds both environments; with the directory made, the server follows the client', async () => {
     const saved = path.join('src', 'routes', 'index.tsx')
-    /**
-     * Holds the client's report of the save until the server's build of
-     * it began (at most 10 s): the client builds the save after the
-     * server.
-     */
     const slowClient = (): Plugin => {
       let serverSaw = false
       let serverBuilding!: () => void
@@ -424,7 +385,6 @@ export { label } from './client-only'
     expect(build.client.where('MARK_EDIT')).not.toBe('nowhere')
     expect((await documentOf(build)).html).toContain('MARK_EDIT')
 
-    // the warning's fix: the directory made, the watch build restarted
     mkdirSync(missing)
     const fixed = await withTemporaryDirectory(missing, save)
     expect(
@@ -435,12 +395,6 @@ export { label } from './client-only'
     await expectLastClientBuild(fixed)
   })
 
-  // An edit of the route and of the server entry, which no longer parses:
-  // the server's build fails at once, the client builds the route. The fix
-  // (the entry, and the route again) is saved while the client still builds
-  // the first edit: the server's watcher, idle after its failure, reports
-  // it at once, the client's after its build. The server's rebuild must not
-  // keep a client build older than the client's last one.
   test('a fix saved while the client builds the edit that broke the server: the document names the files of the last client build', async () => {
     let reachedHold!: () => void
     const holding = new Promise<void>((resolve) => (reachedHold = resolve))
@@ -451,7 +405,6 @@ export { label } from './client-only'
       (resolve) => (serverFailed = resolve),
     )
     let fixWritten = false
-    /** Holds the client's build of the first edit until the server's build of the fix began. */
     const holdClient: Plugin = {
       name: 'test:hold-client-build',
       transform(code, id) {
@@ -461,7 +414,6 @@ export { label } from './client-only'
           code.includes('MARK_ONE')
         ) {
           reachedHold()
-          // (a guard: the hold ends without the server's build too)
           const timer = setTimeout(releaseHold, 10_000)
           return hold.then(() => {
             clearTimeout(timer)
@@ -524,10 +476,6 @@ export { label } from './client-only'
     expect(named.filter((file) => !emitted.has(file))).toEqual([])
   })
 
-  // The client's first build fails (a module only the client bundles does
-  // not parse); the server builds meanwhile, with no client build to embed.
-  // The fix reaches only the client's watcher; the client's first build
-  // rebuilds the server, which then answers the client's calls.
   test('a client whose first build fails: its first build rebuilds the server, which answers its calls', async () => {
     const clientOnly = (text: string) => `export const label = ${text}\n`
     const { client, ssr, firstBuild } = await buildStart({
@@ -547,8 +495,6 @@ export { label } from './client-only'
         },
       ],
     })
-    // (the first build's only errors are the client module's: no
-    // build-order error of the server)
     expect(
       firstBuild.filter(
         ({ severity, text }) =>
@@ -563,16 +509,13 @@ export { label } from './client-only'
     expect(result).toBe('MARK_BEFORE')
   })
 
-  // A client build that fails in `generateBundle` (an import-protection
-  // error fails it there) ends with its watcher's ERROR: the server's
-  // modules that embed the client build wait for the client's running build,
-  // so a failure that ended no build would hang the server's.
+  // A client failure that ended no build would hang the server's modules that
+  // wait for it.
   test('a client build that fails in generateBundle ends its wait: the next save rebuilds both', async () => {
     let failed = false
     let serverEnds = 0
     let serverRebuilt!: () => void
     const rebuilt = new Promise<void>((resolve) => (serverRebuilt = resolve))
-    /** Fails the client's first build of the first save, in `generateBundle`. */
     const fail: Plugin = {
       name: 'test:fail-generate-bundle',
       generateBundle(_options, bundle) {
@@ -603,8 +546,6 @@ export { label } from './client-only'
         { edits: { 'greeting.ts': `export const greeting = 'MARK_ONE'\n` } },
         {
           edits: { 'greeting.ts': `export const greeting = 'MARK_TWO'\n` },
-          // the server's rebuild of the first save ends (it waited for
-          // the failed client build)
           when: () =>
             Promise.race([
               rebuilt,

@@ -1,40 +1,8 @@
 /**
  * The scripts and stylesheets each route's server-rendered page links in a
- * production build of a React Start app, run for each bundler by its own
- * test file, the build served as the bundler's preview serves it.
- *
- * Every component and stylesheet of the app carries its own marker (a
- * string in the code, `content: "…"` in the CSS). A route's page is read
- * the way a browser reads it: the stylesheets, module preloads and scripts
- * its HTML links, and the markers of each file they name. A page links what
- * the route renders (none needed missing: the route's own code and CSS, and
- * what it renders from other modules), and nothing that only another route
- * or a lazy boundary needs (none foreign; SPEC J2.22, J5.6, J5.7). What the
- * app shell links on every page (the page of an unknown path) is never
- * foreign.
- *
- * The route `/exported` exports the components it renders, which other
- * modules import through the route file: `Card` (imported by the component
- * of `/`, whose route has its own split groupings), `Chip` (by the
- * components of `/` and `/third`), `Badge` (by the component of `/`; it
- * counts its renders, so the route's chunk shares one instance with the
- * importers rather than carrying a copy), `Tile` (by a lazily loaded module
- * of `/other`) and `Banner` (by the root route, which every page loads).
- * `/shared` has two split options reading the same helper, and `/hyd` two
- * `<Hydrate>` boundaries whose children do; the boundaries also render
- * `Gem` and `Glyph`, exports of `/hyd` (`Gem` counts its renders; `Glyph`
- * is imported by `/third` too). The root route renders its own export
- * `Sidebar` inside a boundary, and `/third` imports it. `/paged`'s
- * `component` is its export `Paged`, which `/third` imports. `/twice` renders
- * one component, holding a boundary, as `component` and `errorComponent`.
- * The layout `/posts` renders its export `PostCard`, which its child
- * `/posts/$id` imports; its sibling `/posts/new` does not.
- *
- * A second app (`lazyBoundariesApp`) has `<Hydrate>` in lazy routes only,
- * so the code of `<Hydrate>` and its triggers is shared by those routes'
- * chunks and not in the entry: `/css` has CSS in its boundaries, `/imported`
- * and `/media` boundaries without CSS, and `/widget-a` and `/widget-b` render
- * a shared widget whose own boundary has CSS.
+ * production build of a React Start app, per bundler: what the route renders
+ * and nothing only another route or a lazy boundary needs (SPEC J2.22, J5.6,
+ * J5.7). What the app shell links on every page is never foreign.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from '../file-end'
@@ -46,11 +14,9 @@ import type { StartBundler } from '../build-harness'
 
 const head = `import { createFileRoute } from '@tanstack/react-router'\n`
 
-/** A CSS module whose rule carries the marker `MARK_CSS_<name>`. */
 const cssModule = (name: string) =>
   `.m { color: rgb(1, 2, 3); }\n.m::after { content: "MARK_CSS_${name}"; }\n`
 
-/** A component exported by `/exported` (its markers: `MARK_JS_<name>`, `MARK_CSS_<name>`). */
 const exportedComponent = (name: string, counts = false) =>
   `import ${name.toLowerCase()}Css from './${name.toLowerCase()}.module.css'
 ${counts ? `let ${name.toLowerCase()}Renders = 0\n` : ''}export function ${name}() {
@@ -188,8 +154,6 @@ export const Route = createFileRoute('/hyd')({
   ),
 })
 `,
-  // A boundary in a helper two boundaries render: the helper, and with it
-  // the inner boundary, is no longer the outer chunks' own code
   'src/routes/nest.tsx': `${head}import { Hydrate } from '@tanstack/react-start'
 import { interaction } from '@tanstack/react-start/hydration'
 import innerCss from './nestinner.module.css'
@@ -296,11 +260,6 @@ interface Assets {
   css: Array<string>
 }
 
-/**
- * What the page of each route links: `needs`, which it must link, and
- * `may`, which it may link besides (code it loads lazily itself). Anything
- * else is foreign, unless the app shell links it on every page.
- */
 type RouteAssets = Record<string, { needs: Assets; may?: Partial<Assets> }>
 
 const shellRoutes: RouteAssets = {
@@ -324,7 +283,6 @@ const shellRoutes: RouteAssets = {
   },
   '/other': {
     needs: { js: ['OTHER', 'BANNER'], css: ['OTHER', 'BANNER'] },
-    // (its lazily imported module)
     may: { js: ['WIDGET', 'TILE'], css: ['WIDGET', 'TILE'] },
   },
   '/plain': {
@@ -335,11 +293,8 @@ const shellRoutes: RouteAssets = {
       js: ['SHAREDPAGE', 'SHAREDHELPER', 'BANNER'],
       css: ['SHAREDHELPER', 'BANNER'],
     },
-    // (its own errorComponent)
     may: { js: ['SHAREDERROR'] },
   },
-  // The boundaries' children render on the server with their CSS (J5.7);
-  // their code loads when they hydrate, not with the route (J5.6).
   '/hyd': {
     needs: {
       js: ['HYD', 'BANNER'],
@@ -349,12 +304,9 @@ const shellRoutes: RouteAssets = {
   '/paged': {
     needs: { js: ['PAGED', 'BANNER'], css: ['PAGED', 'BANNER'] },
   },
-  // A boundary inside a boundary's children renders on the server with its
-  // CSS, also when only a module the outer chunks share reaches it (J5.7).
   '/nest': {
     needs: { js: ['NEST', 'BANNER'], css: ['NESTINNER', 'BANNER'] },
   },
-  // (one component in a module both options read, J2.20)
   '/twice': {
     needs: { js: ['TWICE', 'BANNER'], css: ['TWICECHILD', 'BANNER'] },
   },
@@ -373,11 +325,8 @@ const shellRoutes: RouteAssets = {
 }
 
 /**
- * The markers of code only a route's split options or a lazy boundary
- * import (no other module imports it through a route file, which a bundler
- * may keep with the entry: SPEC J2.8): the app shell never links them. (Not
- * `Gem`: an export of `/hyd` stays in its route file, which every page
- * imports.)
+ * SPEC J2.8: code only a route's split options or a lazy boundary import, which
+ * the app shell never links (not `Gem`, which stays in its route file).
  */
 const shellRouteOnly = [
   'EXPORTED',
@@ -399,11 +348,9 @@ const shellRouteOnly = [
   'POSTNEW',
 ]
 
-/** An app, the files each route's page links, and code only routes need. */
 interface AssetsApp {
   files: Record<string, string>
   routes: RouteAssets
-  /** Markers the app shell never links (`shellRouteOnly`). */
   routeOnly: Array<string>
 }
 
@@ -413,7 +360,6 @@ const shellApp: AssetsApp = {
   routeOnly: shellRouteOnly,
 }
 
-/** A route of `lazyBoundariesApp` rendering `body` (its marker: `MARK_JS_<name>`). */
 const lazyBoundaryRoute = (
   path: string,
   name: string,
@@ -520,8 +466,6 @@ export function HydratedWidget() {
       ]),
     ),
   },
-  // The boundaries' children render on the server with their CSS (J5.7),
-  // the CSS of other routes' boundaries is foreign (J2.22).
   routes: {
     '/css': {
       needs: { js: ['CSS'], css: ['CSSPAGE', 'CSSDEFERRED', 'CSSNESTED'] },
@@ -547,7 +491,6 @@ export function HydratedWidget() {
   ],
 }
 
-/** The markers of the files the server-rendered page at `pathname` links, by kind. */
 async function linkedMarkers(url: string, pathname: string): Promise<Assets> {
   const response = await fetch(new URL(pathname, url))
   const html = await response.text()
@@ -577,12 +520,6 @@ async function linkedMarkers(url: string, pathname: string): Promise<Assets> {
 
 const bundlerName = { vite: 'Vite', rsbuild: 'Rsbuild' } as const
 
-/**
- * The rows of `bundler`'s production build: `app`, the app (`'shell'`: the
- * one with a boundary in its root route, the default; `'lazy boundaries'`:
- * `lazyBoundariesApp`); `sideEffects`, the app's `package.json` field;
- * `rsbuildConfig`, Rsbuild configuration of the app (`label` names it).
- */
 export function routeAssetsSuite(
   bundler: StartBundler,
   options: {

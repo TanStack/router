@@ -1,14 +1,8 @@
 /**
- * Route HMR after a route component threw in the browser, on Start's Vite
- * dev server with each framework's own hot updates (`@vitejs/plugin-react`,
- * `vite-plugin-solid`, `@vitejs/plugin-vue`), in apps whose root route
- * renders the document (`shellComponent`) and no route has an error
- * component, so the router's global catch boundary holds the error: an edit
- * that fixes the component shows without a manual reload (SPEC J3.3), both
- * when the component threw during hydration and when an earlier edit made
- * it throw; and with a route error component, which catches it instead.
- * Where the framework cannot recover in place (the global boundary of the
- * hydrated root replaced the document), route HMR reloads the page. After a loader failed: start-dev-route-loader-error.
+ * Route HMR after a route component threw in the browser, on Vite dev with
+ * React, Solid and Vue, in apps whose root route renders the document: an edit
+ * that fixes the component shows without a manual reload (SPEC J3.3), or
+ * reloads once where the framework cannot recover in place.
  */
 import { describe, expect, test } from 'vitest'
 import { openTestPage } from '../test-page'
@@ -16,7 +10,6 @@ import { startDevServer } from '../dev-server'
 import { apps, index, rootRendersDocument } from './route-error-apps'
 import type { BrowserPage } from '@tanstack/compiler-test-utils/browser'
 
-/** Waits until the page reported the component's throw (what it shows then is the router's business). */
 const waitForThrow = (browser: BrowserPage) =>
   expect
     .poll(
@@ -29,12 +22,8 @@ const waitForThrow = (browser: BrowserPage) =>
     .toBe(true)
 
 describe('Vite dev, Start with a document shell: a route edit after a component threw', () => {
-  // Found by the real-app differential corpus (thomascarter613/bun-monorepo,
-  // a Solid Start template; signature T1): on main a Solid route edit
-  // full-reloads; with route HMR the edit hot-updated, the global boundary
-  // reset and re-rendered the root match, whose shell renders `<html>`,
-  // which Solid cannot render outside hydration ("template is not a
-  // function"), so no edit showed until the user reloaded.
+  // On main a Solid route edit full-reloads; found by the real-app corpus
+  // (Solid renders no `<html>` outside hydration).
   test.each(['react', 'solid', 'vue'] as const)(
     '%s: an edit that fixes a component that threw during hydration shows',
     async (framework) => {
@@ -77,7 +66,6 @@ describe('Vite dev, Start with a document shell: a route edit after a component 
       })
       const browser = await openTestPage(server.url!)
       await browser.waitForText('home-v1', { selector: '[data-probe=home]' })
-      // the client router is on the page (hydration ran)
       await browser.page.waitForFunction(
         () => (window as any).__TSR_ROUTER__ !== undefined,
       )
@@ -88,10 +76,8 @@ describe('Vite dev, Start with a document shell: a route edit after a component 
       })
       await waitForThrow(browser)
       if (framework === 'react') {
-        // The global boundary replaced the document during the update: the
-        // page reloads once, in this save, and the reloaded document throws
-        // again while hydrating. The fixing edit waits for that document
-        // (a save during its hydration is a known limit, KNOWN-BUGS.md)
+        // The reloaded document throws again while hydrating; a save during its
+        // hydration is a known limit (KNOWN-BUGS.md).
         await expect.poll(() => browser.loads()).toBe(2)
         await browser.page.waitForFunction(
           () =>
@@ -146,15 +132,10 @@ describe('Vite dev, Start with a document shell: a route edit after a component 
         selector: '[data-probe=home]',
         timeout: 20_000,
       })
-      // the route's boundary resets in place when the route loads again
       await expect.poll(() => browser.loads()).toBe(1)
     },
   )
 
-  // A root route whose
-  // component renders the document, with its own error component, catches
-  // the throw of a route under it: that boundary replaces the document as
-  // the global one does
   test.each(['react', 'solid', 'vue'] as const)(
     '%s: a root route rendering the document with its own error component: an edit that fixes a component that threw during hydration shows',
     async (framework) => {
@@ -170,8 +151,6 @@ describe('Vite dev, Start with a document shell: a route edit after a component 
         },
       })
       const browser = await openTestPage(server.url!)
-      // the root route's boundary caught the throw (Solid's blanks the
-      // document it replaced)
       await expect
         .poll(
           () =>
@@ -194,8 +173,7 @@ describe('Vite dev, Start with a document shell: a route edit after a component 
   )
 })
 
-// Known bug (runtime, main too; KNOWN-BUGS): found by the flaky react row
-// with a route error component (k5shuf109), whose first edit can land while
+// Known bug (runtime, main too; KNOWN-BUGS.md): the first edit can land while
 // the page still loads the route's chunk.
 test.fails(
   'react: a route edit made while the page loads its split component chunk shows',
@@ -213,7 +191,6 @@ test.fails(
     const browser = await openTestPage('about:blank')
     const requested = Promise.withResolvers<void>()
     const edited = Promise.withResolvers<void>()
-    // (the chunk's response, fetched before the edit, reaches the page after it)
     await browser.page.route(
       (url) => url.searchParams.get('tsr-split') === 'component',
       async (route) => {

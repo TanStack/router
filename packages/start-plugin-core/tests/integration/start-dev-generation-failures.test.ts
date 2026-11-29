@@ -1,10 +1,7 @@
 /**
- * Start on Vite dev, routes never generated (every run of the generator
- * failed): a route module fails with the generator's error of the moment,
- * as the route tree does (SPEC R86). Another failure (the first conflict
- * fixed, another made) is the error of the module's next request (Vite
- * caches no transform that failed), and once the routes are generated the
- * module compiles.
+ * Start on Vite dev with routes never generated: a route module fails with the
+ * generator's error of the moment (SPEC R86), and compiles once the routes are
+ * generated.
  */
 import { expect, test } from 'vitest'
 import { mentionsFile } from '@tanstack/compiler-test-utils/diagnostics'
@@ -16,19 +13,16 @@ const route = (id: string) =>
 export const Route = createFileRoute('${id}')({})
 `
 
-/** The error of the client's request for `url` (none: undefined). */
 async function requestError(server: DevServer, url: string) {
   try {
     await server.vite.environments.client.transformRequest(url)
     return undefined
   } catch (error) {
-    // (Vite rethrows a plugin's error as an object with its message)
     return String((error as { message?: unknown }).message ?? error)
   }
 }
 
 test('a second cold generation failure is the next error of a route module, and generated routes compile it', async () => {
-  // `/a` twice: `a.tsx`, and `a.tsx` under the pathless layout `_l`
   const server = await startDevServer({
     files: {
       'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
@@ -49,8 +43,6 @@ export const Route = createRootRoute()
   const first = await requestError(server, url)
   expect(names(first, 'src/routes/_l/a.tsx')).toBe(true)
 
-  // a conflict of `/b` made too, then the one of `/a` fixed: the routes
-  // were never generated in between
   await server.write({
     'src/routes/b.tsx': route('/b'),
     'src/routes/_m.tsx': route('/_m'),
@@ -74,7 +66,6 @@ export const Route = createRootRoute()
     true,
   )
 
-  // and fixed
   await server.write({ 'src/routes/_m/b.tsx': null })
   await expect
     .poll(() => requestError(server, url), { timeout: 10_000 })

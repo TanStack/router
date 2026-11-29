@@ -1,28 +1,12 @@
 /**
- * A real compiler warning reaching the user (SPEC G5, J2.19, J7.3): React's RSC
- * CSS transform cannot give a `renderToReadableStream` call its styles when the
- * argument is not JSX it can see (a variable, a spread), so the stream renders
- * without its CSS; in development the user is told, once per file, naming the
- * module (the file and the API), on whichever channel the host prints it (SPEC
- * §5.7: console, logger or bundler, all read together). SPEC J7.3 asks for the
- * warning in development only: builds are not required to warn.
- *
- * The app is a React Start app with RSC enabled, on each host's dev server,
- * through the public plugins (`rsc-warning-app.ts`). A request of its page
- * makes the server run both server functions, so the modules holding the
- * calls were compiled for the server (the precondition: the page shows the
- * streamed component); then the warning is read.
- *
- * This replaces, as compiler acceptance, the former synthetic
- * `compilerTransforms` warning plumbing tests. The Vite dev twin with a real
- * page and CSS is react-start-rsc's `tests/integration/rsc-css.test.ts` ("dev:
- * renderToReadableStream with $name warns, naming the file").
+ * React's RSC CSS transform warns in development, once per file and naming the
+ * module, when a `renderToReadableStream` argument is no JSX it can see (SPEC
+ * G5, J2.19, J7.3, §5.7), on each host's dev server.
  */
 import { describe, expect, test } from 'vitest'
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { startRsbuildRscApp, startViteRscApp } from './rsc-warning-app'
 
-/** A server function module streaming `<Card />` through `body`. */
 const streamingModule = (
   name: string,
   body: string,
@@ -36,7 +20,6 @@ ${body}
 })
 `
 
-/** The calls the transform cannot see the JSX of. */
 const skipped = {
   identifier: {
     file: 'src/rows/identifier.tsx',
@@ -87,20 +70,10 @@ const hosts = {
 }
 
 describe.each(Object.keys(hosts) as Array<keyof typeof hosts>)('%s', (host) => {
-  // Bug on main: the transform (react-start-rsc src/plugin/rscCssTransform.ts,
-  // `renderToReadableStream` branch) skips an argument that is not
-  // top-level JSX (`isTopLevelJsx`) with `continue`, and reports nothing;
-  // on Rsbuild, Start's compiler host would drop a warning of a transform
-  // too (rsbuild/start-compiler-host.ts `warnTransformContext` calls the
-  // transform context's `emitWarning`, which Rsbuild's `api.transform`
-  // context does not have).
-  // Impact: the stream renders without its styles and nothing tells the
-  // developer why.
-  // SPEC J7.3: warn in dev only. Real coverage of the warning's delivery,
-  // replacing two tests of start-build-warnings.test.ts.
+  // On main the transform skips such an argument silently, and Rsbuild's Start
+  // host drops a transform's warning.
   test('renderToReadableStream with a variable or a spread warns once per file, naming the module', async () => {
     const { server, html } = await hosts[host]()
-    // (the server ran both calls: their modules were compiled for it)
     expect(html).toContain('MARK_STREAMED')
     for (const { file } of Object.values(skipped)) {
       expectDiagnostic(server.diagnostics, {

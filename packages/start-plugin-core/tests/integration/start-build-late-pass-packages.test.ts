@@ -1,9 +1,7 @@
 /**
- * An installed package's module another plugin compiles to JavaScript
- * (`.mdx`), on both hosts: the late pass admits it by the main pass's rule
- * (the package's text names a Start API, or import protection's scope
- * reaches it), whatever the package's class. Its server fn's handler stays
- * on the server; a module naming no Start API is left as it is.
+ * An installed package's module another plugin compiles to JavaScript (`.mdx`,
+ * a Vue SFC) goes through the late pass by the main pass's rule: its handler
+ * stays on the server.
  */
 import { createRequire } from 'node:module'
 import mdx from '@mdx-js/rollup'
@@ -39,7 +37,6 @@ const mdxConfig = {
   },
 } satisfies Pick<StartBuildOptions, 'viteConfig' | 'rsbuildConfig'>
 
-/** The app, its entries importing the package's MDX page `page` (`files`: the package's other modules). */
 function app(
   declaration: StartDeclaration,
   page: string,
@@ -85,8 +82,6 @@ export const fn = createServerFn().handler(async () => 'MARK_PKG_HANDLER')
     },
   )
 
-  // A package that declares Start hands Start values on under any name:
-  // the late pass takes its modules whatever their text names.
   test("a Start-declaring package's MDX module calling a renamed createServerOnlyFn: its body stays off the client", async () => {
     const build = await buildStart({
       bundler,
@@ -139,8 +134,6 @@ export const fn = base.handler?.(async () => 'MARK_PKG_OPTIONAL')
   })
 })
 
-// The same for a Vue SFC of a package that declares Start: Vue's output of
-// its `<script setup>` block reaches the late pass.
 describe('vite build, a Vue SFC of a package that declares Start', () => {
   test('calling a renamed createServerOnlyFn: its body stays off the client', async () => {
     const kit = installPackage('npm', {

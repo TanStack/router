@@ -1,19 +1,14 @@
 /**
- * The apps and the edit scenario of the `<Hydrate>` dev-server tests,
- * shared by their Vite (`hydrate-dev.test.ts`) and Rsbuild
- * (`hydrate-dev-rsbuild.test.ts`) files: React and Solid Start apps whose
- * root renders the document, two boundaries hydrating on interaction
- * (`src/widgets.tsx`), and the edits of their children on an opened page
- * (`editLoadedChild`, `expectEditsReached`).
+ * The apps and the edit scenario of the `<Hydrate>` dev-server tests on Vite
+ * and Rsbuild.
  */
 import { expect } from 'vitest'
 import { startServerEntryFiles } from '../dev-server'
 import type { BrowserPage } from '@tanstack/compiler-test-utils/browser'
 
 /**
- * Modules only the children of one boundary import, each with a marker in
- * its code: which of them the page downloaded (not when their top-level
- * code runs, which is free: SPEC J5.6, G3).
+ * Which of them the page downloaded, not when their top-level code runs (SPEC
+ * J5.6, G3).
  */
 const childModules = Object.fromEntries(
   ['a', 'b'].map((name) => [
@@ -22,7 +17,6 @@ const childModules = Object.fromEntries(
   ]),
 )
 
-/** Pre-bundled up front, as Vite does for an app that installed them. */
 export const reactOptimizeDeps = {
   include: [
     'react',
@@ -35,7 +29,6 @@ export const reactOptimizeDeps = {
   ],
 }
 
-/** The files of a React Start app whose root renders the document. */
 export const reactApp = {
   ...childModules,
   ...startServerEntryFiles,
@@ -77,12 +70,6 @@ export function Counter(props: { label: string }) {
 }
 `,
 }
-/**
- * `src/widgets.tsx` of the edit rows: two boundaries hydrating on
- * interaction, each rendering a child (`<button data-child=name>` showing
- * `name label clicks`, counting its mounted instances in `__effects`) and
- * `children` after it; `label` is a local the children capture.
- */
 export const reactWidgets = (
   children: string,
   label: string,
@@ -113,10 +100,6 @@ export function Widgets() {
 }
 `
 
-/**
- * The files of a Solid Start app whose root renders the document (with
- * Solid's hydration script), hydrated by Start's Solid client entry.
- */
 export const solidApp = {
   ...childModules,
   'harness/client-entry.ts': `import { createComponent, hydrate } from 'solid-js/web'
@@ -156,12 +139,6 @@ export const Route = createFileRoute('/')({ component: Widgets })
 `,
 }
 
-/**
- * Files over `solidApp` whose index route component (split by Start's
- * router plugin) holds a boundary itself, so the route's split chunk is
- * split again for the boundary's children: a counter hydrating on
- * interaction (SPEC J2.20, J5.2).
- */
 export const solidRouteWithBoundary = {
   'src/counter.tsx': `import { createSignal } from 'solid-js'
 export function Counter(props: { label: string }) {
@@ -180,11 +157,6 @@ function Home() {
 `,
 }
 
-/**
- * The page of `solidRouteWithBoundary` hydrates, and a click on the
- * counter loads its boundary's code (scripts the page had not requested),
- * hydrates it and counts.
- */
 export async function expectRouteBoundaryCounts(browser: BrowserPage) {
   const scripts = () =>
     browser.page.evaluate(
@@ -209,7 +181,6 @@ export async function expectRouteBoundaryCounts(browser: BrowserPage) {
   }).toEqual({ loadedByClick: true, errors: [] })
 }
 
-/** `reactWidgets` in Solid (a signal; mounted instances in `__effects`). */
 export const solidWidgets = (
   children: string,
   label: string,
@@ -240,20 +211,12 @@ export function Widgets() {
 }
 `
 
-/**
- * The edit scenario on an opened page: opens `a`, edits the children's JSX
- * (`v1` -> `v2`) then the captured `label`, opens `b`. `widgets(children,
- * label)` is the source of `src/widgets.tsx`. Returns what the sections of
- * `a` and `b` showed at each step, the mounted children (`effects`) and
- * React's recoverable errors.
- */
 export async function editLoadedChild(
   server: { edit: (files: Record<string, string>) => Promise<unknown> },
   browser: BrowserPage,
   widgets: (children: string, label: string) => string,
 ) {
   const { page } = browser
-  /** The child-only modules the page requested by their own URL. */
   const childRequests = async () =>
     page.evaluate(() =>
       performance
@@ -261,11 +224,7 @@ export async function editLoadedChild(
         .map((entry) => entry.name)
         .filter((url) => /child-[ab]\.ts(?:\?|$)/.test(url)),
     )
-  // Inspect the scripts the browser actually requested, including opaque
-  // Rsbuild chunk URLs. The test-side HTTP client reads their real response
-  // bodies; it neither evaluates them nor requests them from the page.
   const inspected = new Map<string, string>()
-  /** Whether the page downloaded the code of `src/child-<name>.ts`. */
   const downloaded = async (name: 'a' | 'b') => {
     const urls = await page.evaluate(() =>
       performance
@@ -289,7 +248,6 @@ export async function editLoadedChild(
       body.includes(`child-${name}-exclusive-marker`),
     )
   }
-  /** While `b` shows the server's HTML, its code was not downloaded. */
   const expectBNotLoaded = async (b: string) => {
     if (b === 'b capture-v1 0v1') {
       expect(await downloaded('b')).toBe(false)
@@ -301,7 +259,6 @@ export async function editLoadedChild(
   expect(await downloaded('a')).toBe(false)
   expect(await downloaded('b')).toBe(false)
   expect(await childRequests()).toEqual([])
-  /** The text of the section of child `name` (`''` while it has none). */
   const section = (name: string) =>
     page.evaluate(
       (selector) =>
@@ -309,9 +266,7 @@ export async function editLoadedChild(
       `[data-child=${name}]`,
     )
   /**
-   * What the page shows once both sections are rendered and unchanged for
-   * 100 ms (a hot update that remounts the module's components, as Solid's
-   * does, re-renders them one after the other).
+   * Solid's hot update re-renders the module's components one after the other.
    */
   const step = async () => {
     const read = async () => ({
@@ -341,14 +296,6 @@ export async function editLoadedChild(
       last = next
     }
   }
-  /**
-   * Opens child `name`: a hover asks its boundary to hydrate, and once the
-   * child is mounted (`mounted` children in `__effects`) one click counts
-   * once, so its section shows `expected`. (Replaying the click that
-   * hydrates a boundary is the deferred-hydration e2e's subject, not this
-   * scenario's.)
-   */
-  /** Waits until the section of `name` shows `expected`. */
   const shows = (name: string, expected: string) =>
     expect.poll(() => section(name), { timeout: 10_000 }).toContain(expected)
   const open = async (name: string, mounted: number, expected: string) => {
@@ -383,19 +330,13 @@ export async function editLoadedChild(
 }
 
 /**
- * What `editLoadedChild` must see: the loaded child `a` shows each edit (its
- * state may reset: a remount is allowed), and `b`, whose code had not
- * loaded, either still shows the server's HTML or (when the framework's hot
- * update remounts the edited module's components: Solid) the edited
- * version, never a mix of versions; once opened it shows the edited
- * version. The gauge counts currently mounted children (`effects`: `a`, and `b`
- * once it is mounted); it does not count cumulative mounts, and React reported no recoverable error.
+ * A loaded child shows each edit (a remount is allowed); one whose code had not
+ * loaded shows the server's HTML or the edited version, never a mix.
  */
 export function expectEditsReached(
   steps: Awaited<ReturnType<typeof editLoadedChild>>,
 ) {
   const serverB = 'b capture-v1 0v1'
-  /** `b`'s text, as one of `accepted`; the children mounted then. */
   const mounted = (b: string, edited: string) => {
     expect([serverB, edited]).toContain(b)
     return b === serverB ? 1 : 2

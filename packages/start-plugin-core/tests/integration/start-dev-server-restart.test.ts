@@ -1,7 +1,6 @@
 /**
- * A Vite dev server with inline plugins that restarts (`server.restart()`,
- * as Vite itself does on an `.env` edit): the new server is given the same
- * Start plugin objects, and serves the app as a dev server of its own.
+ * A Vite dev server with inline plugins that restarts (`server.restart()`) gets
+ * the same Start plugin objects and serves the app as a dev server of its own.
  */
 import { expect, test } from 'vitest'
 import { workspacePackageLinks } from '@tanstack/compiler-test-utils/workspace-packages'
@@ -24,7 +23,6 @@ test.each([
       start: {
         router: {
           virtualRouteConfig: './routes.ts',
-          // only the route `/contact` is split, by its id in the route tree
           codeSplittingOptions: {
             defaultBehavior: [],
             splitBehavior: ({ routeId }) =>
@@ -49,7 +47,6 @@ export const Route = createFileRoute('/contact')({
     if (restart) {
       await server.vite.restart()
     }
-    // not in the route tree yet: the module keeps its component
     expect(await server.transform('/src/routes/contact.tsx')).toContain(
       'MARK_CONTACT',
     )
@@ -58,7 +55,6 @@ export const Route = createFileRoute('/contact')({
         `index('index.tsx'), route('/contact', 'contact.tsx')`,
       ),
     })
-    // in the route tree now: its component is split out of the route module
     await expect
       .poll(() => server.transform('/src/routes/contact.tsx'), {
         timeout: 20_000,

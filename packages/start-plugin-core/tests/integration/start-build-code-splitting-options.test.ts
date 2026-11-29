@@ -1,7 +1,6 @@
 /**
  * `router.codeSplittingOptions` given to Start reaches the code splitter of
- * each build: what loads, and when, in real builds through Start's Vite and
- * Rsbuild plugins (build-harness.ts).
+ * each Vite and Rsbuild build: what loads, and when.
  */
 import { describe, expect, test } from 'vitest'
 import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
@@ -18,10 +17,6 @@ import { routeFiles } from './start-build-route-app'
 import type { StartBuild } from '../build-harness'
 
 describe.each(startBundlers)('%s build', (bundler) => {
-  // Start passes the router options through to the code splitter of each
-  // build (only replacing the options it owns: the route options it deletes
-  // from client builds, and HMR). By default the loader stays with the
-  // route.
   test.each([
     {
       name: 'by default',
@@ -58,11 +53,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
         entry: 'src/entry.ts',
         start: { router },
       })
-      /**
-       * What loads with the app (eager) or later (lazy), and whether loading
-       * one option (running the loader, preloading the component) loads the
-       * other's code too (one group). Each direction gets a fresh run.
-       */
       const placementScript = (load: string, other: string, key: string) =>
         `const loaded = () => [...${loadedModulesExpression}]
 const atStart = loaded()
@@ -95,11 +85,8 @@ return {
           )
         ).result as object),
       })
-      // The SSR build need not split route options like the client: it is
-      // not required for correctness, an eventual optimisation (SPEC §5.3).
+      // The SSR build need not split route options like the client (SPEC §5.3).
       expect(await placement(client)).toEqual(expected)
-      // Wherever they are, the route's loader and component still run: the
-      // real router renders the page at `/`.
       const script = `const route = Object.values(entry.getRouter().routeTree.children).find(
   (candidate) => candidate.options.id === '/',
 )
@@ -118,10 +105,6 @@ return {
     },
   )
 
-  // `codeSplittingOptions.deleteNodes` erases its options from the route
-  // modules of the server build. The client build erases Start's own
-  // server-only options (`ssr`, `server`, `headers`) instead and keeps the
-  // user's.
   test('router.codeSplittingOptions.deleteNodes: the server build erases the options, the client build erases ssr instead', async () => {
     const { client, ssr } = await buildStart({
       bundler,
@@ -153,10 +136,6 @@ return { staticData: route.options.staticData ?? null, ssr: route.options.ssr ??
     })
   })
 
-  // A loader that is a server fn, in a chunk of its own: each build
-  // compiles it, and the client's loader calls the server's. An object-form
-  // loader stays in the route module (a value the chunk compile does not
-  // take) and runs on the server.
   const routeModule = (declarations: string, loader: string) =>
     `import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
@@ -186,7 +165,6 @@ ${callByIdExports}`,
         },
       },
     })
-  /** What the server returns to the client's call of the route's loader, and the server fn's id. */
   const callServerFnLoader = async (
     build: Awaited<ReturnType<typeof buildSplitLoader>>,
   ) => {
@@ -223,14 +201,9 @@ return requestsOf((options) => (typeof loader === 'function' ? loader : loader.h
       )
       const { result, id } = await callServerFnLoader(built)
       expect(result).toBe('MARK_LOADER_FN')
-      // split: the loader (with the client's call of the server fn, by its
-      // id) loads on demand, not with the app
       expect(built.client.where(id)).toBe('lazy')
     },
   )
-  // The client splits it (its call of the server fn, by id, loads on
-  // demand); only the server's module keeps it, where Start hoists the
-  // handler: nothing to tell the user.
   test('router.codeSplittingOptions: a loader that is a server fn written in place is split on the client, runs on the server, and nothing is reported', async () => {
     const built = await buildSplitLoader(
       routeModule('', `createServerFn().handler(async () => 'MARK_LOADER_FN')`),

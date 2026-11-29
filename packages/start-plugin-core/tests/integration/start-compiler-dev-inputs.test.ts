@@ -1,7 +1,7 @@
 /**
- * What a Vite dev server tells the Start compiler besides a save of a
- * module: another plugin's virtual module read by every environment, a
- * tsconfig edit, and file events of a server without HMR (Vitest's).
+ * What a Vite dev server tells the Start compiler besides a save: another
+ * plugin's virtual module read by every environment, a tsconfig edit, and file
+ * events of a server without HMR (Vitest's).
  */
 import { writeFile } from 'node:fs/promises'
 import tsconfigPaths from 'vite-tsconfig-paths'
@@ -14,9 +14,6 @@ export const base = createServerFn()
 const plain = `export const base = { handler: (fn: () => unknown) => fn }\n`
 
 describe('Vite dev: a Start factory exported by a virtual module', () => {
-  // Only the client environment could
-  // load another plugin's virtual module, so the SSR environment compiled
-  // its importer as if the factory were unknown code.
   test('SSR: a server fn built on it, compiled first by the SSR environment, runs by id', async () => {
     const resolvedId = '\0virtual:kit'
     const server = await startDevServer({
@@ -47,9 +44,6 @@ export const getSecret = authed.handler(() => 'MARK_KIT')
 })
 
 describe('Vite dev: a tsconfig edit', () => {
-  // Vite transforms every module again
-  // after a tsconfig edit, and the compiler answered from plans whose
-  // resolutions it did not ask again.
   test('SSR: a server fn built on a factory imported through a path the edit adds runs by id', async () => {
     const tsconfig = (paths: Record<string, Array<string>>) =>
       `${JSON.stringify({ compilerOptions: { paths } }, null, 2)}\n`
@@ -75,9 +69,7 @@ export const getLib = base.handler(() => 'MARK_LIB')
 })
 
 describe('Vite dev without HMR', () => {
-  // Vite runs no `hotUpdate` hook with
-  // `server.hmr: false` (Vitest's dev server), which was the compiler's only
-  // invalidation of a dev server.
+  // Vite runs no `hotUpdate` hook with `server.hmr: false`.
   test('client: a module importing a factory that stops being one keeps its handler', async () => {
     const server = await startDevServer({
       config: { server: { hmr: false, watch: {} } },

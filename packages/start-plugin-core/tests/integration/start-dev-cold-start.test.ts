@@ -1,12 +1,6 @@
 /**
- * A Start app's first page load on a cold Vite dependency cache: the dev
- * server discovers the app's dependencies as it serves the page (no
- * `optimizeDeps` configured, as in a freshly installed app), and the page
- * still hydrates in the document it first loaded. Vite reloads every open
- * page when a dependency it discovers late changes a chunk it already
- * pre-bundled, and a page whose module graph fails meanwhile (a stale
- * pre-bundled chunk) never hydrates and never gets that reload: both show
- * as more than one document, or no hydration.
+ * A Start app's first page load on a cold Vite dependency cache hydrates in the
+ * document it first loaded: one document, hydrated.
  */
 import vue from '@vitejs/plugin-vue'
 import vueJsx from '@vitejs/plugin-vue-jsx'
@@ -22,13 +16,6 @@ import { openTestPage } from '../test-page'
 import { startDevServer } from '../dev-server'
 import type { StartDevServerOptions } from '../dev-server'
 
-/**
- * A page app per framework: Start's default entries (hydration of
- * `StartClient`, the HTTP handler), the real router over the generated
- * route tree, a root route rendering the document with a hydration marker,
- * and an index page. The router module loads `src/hmr-sync.ts`
- * (`settlePage`).
- */
 const apps: Record<
   'react' | 'solid' | 'vue',
   Pick<StartDevServerOptions, 'framework' | 'plugins' | 'files'>
@@ -165,10 +152,6 @@ export const Route = createFileRoute('/')({ component: Page })
 }
 
 describe('Vite dev: the first page load on a cold dependency cache', () => {
-  // Vue Start cold starts stalled (the page never hydrated) or reloaded once
-  // on every cold start; React is the control. Every framework's router entry
-  // imports the dev-only route HMR runtime (`@tanstack/router-core/hmr`),
-  // which the page discovers as it loads.
   test.each(['react', 'solid', 'vue'] as const)(
     '%s: the page hydrates in the document it first loaded',
     async (framework) => {
@@ -183,8 +166,6 @@ describe('Vite dev: the first page load on a cold dependency cache', () => {
       await browser.waitForText('hydrated', {
         selector: '[data-testid=hydrated]',
       })
-      // Everything the server sent the page meanwhile has been taken in
-      // (a reload it announced has happened)
       await settlePage(server, browser, inFlight)
       expect(browser.loads()).toBe(1)
       expect(browser.errors).toEqual([])

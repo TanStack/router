@@ -1,22 +1,9 @@
 /**
- * The input shapes of the Start compiler's dev-server rows, in production
- * builds through Start's Vite and Rsbuild plugins (../build-harness.ts):
- * factories and builders that other project modules define or re-export,
- * `export *` chains, packages re-exporting Start's factories, a factory of
- * a query-distinct virtual module, handlers written as function
- * expressions, identifiers and wrapper calls, builders called as factories,
- * and renamed and namespace imports of createServerFn (SPEC J4.5, G13). A
- * build resolves these through paths a dev server never takes (its own
- * resolution caches, and the server fn manifest Start's server entry looks
- * ids up in). The inputs are the dev rows' own (../compiler-inputs.ts).
- *
- * Every row has a directory of its own in one app per bundler. What is
- * observed is what a user sees: the build succeeds (its production client
- * output passes the dangling-name check), the client bundle holds none of a
- * row's server-only modules (SPEC J4.12), a server fn of the client calls
- * the server with its public URL (J4.1), the SSR build runs it in place
- * and by that URL's id through Start's server entry (J4.2, J4.3), and the
- * other exports do in each environment what the dev rows expect (J4.9,
+ * The input shapes of the Start compiler's dev-server rows
+ * (../compiler-inputs.ts) in Vite and Rsbuild production builds (SPEC J4.5,
+ * G13): each row builds, its server-only modules stay out of the client
+ * (J4.12), its server fn calls the server by URL (J4.1) and runs by id there
+ * (J4.2, J4.3), and its other exports do what the dev rows expect (J4.9,
  * J4.10).
  */
 import { afterAll, describe, expect, test } from 'vitest'
@@ -59,36 +46,19 @@ import type { StartBuild, StartBundler } from '../build-harness'
 
 interface Row {
   name: string
-  /** The row's files, by path relative to its directory (`module.tsx` is its module). */
   files: Record<string, string>
-  /** The module's server fns: export, and what its handler returns. */
   serverFns?: Record<string, unknown>
-  /**
-   * Expressions of the module's exports (`shape`), read in each environment:
-   * what they give (`throwsError`: they throw). An environment left out is
-   * not read.
-   */
   reads?: Record<string, { client?: unknown; ssr?: unknown }>
-  /** Text the bundle of each environment does not hold. */
   absent?: { client?: Array<string>; ssr?: Array<string> }
-  /** Default: every bundler. */
   bundlers?: Array<StartBundler>
-  /**
-   * The module's exports the page reads, when it also exports a builder
-   * (default: all of them): a module exporting a builder handed to page code
-   * fails the client build.
-   */
   exposed?: Array<string>
 }
 
-/** The library package names of the app (`libraryPackages`). */
 const libraries = Object.fromEntries(
   compiledLibraries.map((name) => [name, '*']),
 )
 
 const rows: Array<Row> = [
-  // start-compiler-factories.test.ts "factories resolved through project
-  // modules" (one row per input)
   ...factoryRows
     .filter(
       (row, index) =>
@@ -112,7 +82,6 @@ const rows: Array<Row> = [
       'shape.clientValue()': { ssr: throwsError },
     },
   },
-  // start-compiler-factories.test.ts "an export * chain with $name"
   ...exportStarRows.map(
     (row): Row => ({
       name: `an export * chain with ${row.name}`,
@@ -125,7 +94,6 @@ const rows: Array<Row> = [
       },
     }),
   ),
-  // compiler.test.ts "re-export chain resolution"
   {
     name: 'a package re-exporting the factories of @tanstack/start-client-core',
     files: {
@@ -158,13 +126,11 @@ const rows: Array<Row> = [
     reads: { 'shape.deepFn()': { client: 'deep-client' } },
     absent: { client: ['deep-server'] },
   },
-  // createServerFn/createServerFn.test.ts
   {
     name: 'a factory a query-distinct virtual module re-exports',
     files: { 'module.tsx': queryDistinctModule },
     serverFns: { issueServerFn: 'issue-handler' },
     absent: { client: ['issue-handler'] },
-    // (a Vite plugin serves the virtual modules)
     bundlers: ['vite'],
   },
   {
@@ -180,7 +146,6 @@ const rows: Array<Row> = [
       client: ['MARK_AUTHED_HANDLER_BODY', 'MARK_DELETE_HANDLER_BODY'],
     },
   },
-  // createServerFn/handler-scope.test.ts "the handler can be $name"
   ...handlerRows
     .filter((row) =>
       [
@@ -197,7 +162,6 @@ const rows: Array<Row> = [
         serverFns: { fn: row.expected },
       }),
     ),
-  // integration/pages/start-compiler-import-forms.test.ts "createServerFn"
   ...Object.entries(forms).map(
     ([formName, form]): Row => ({
       name: `createServerFn through ${formName}`,
@@ -215,14 +179,8 @@ ${serverFnConstruct(form.callee('createServerFn'), form.wrap)}`,
 
 const slug = (row: Row) => `r${rows.indexOf(row)}`
 
-/** The marker of the row's server-only modules (`*.server.*`). */
 const serverMarker = (row: Row) => `MARK_SERVER_ONLY_${slug(row).toUpperCase()}`
 
-/**
- * The app files of `list`: each row's files in its directory, its
- * server-only modules setting its marker (so the marker is in a bundle as
- * soon as the module is), and the entries re-exporting each row's module.
- */
 function appFiles(list: Array<Row>) {
   const files: Record<string, string> = { ...libraryPackages }
   for (const row of list) {
@@ -250,7 +208,6 @@ function appFiles(list: Array<Row>) {
   return files
 }
 
-/** What reading `expression` gives in a script: `{ value }` or `{ thrown }`. */
 const settlePrelude = `const settle = async (read) => {
   try {
     return { value: await read() }
@@ -260,7 +217,6 @@ const settlePrelude = `const settle = async (read) => {
 }
 `
 
-/** The client script of `list`: each server fn's URL and requests, each read. */
 const clientScript = (list: Array<Row>) => `${requestsOfPrelude}${settlePrelude}
 const results = {}
 ${list
@@ -293,10 +249,6 @@ ${Object.entries(row.reads ?? {})
   .join('\n')}
 return results`
 
-/**
- * The SSR script of `list`: each server fn called in place and by the id of
- * the client's URL, each read.
- */
 const ssrScript = (
   list: Array<Row>,
   client: Record<string, unknown>,
@@ -337,20 +289,17 @@ interface Observed {
   reads: Record<string, unknown>
 }
 
-/** What a read gives when it is expected to give `expected`. */
 const settled = (expected: unknown) =>
   expected === throwsError
     ? { thrown: expect.any(String) }
     : { value: expected }
 
-/** A built app of rows, and what each row's client and SSR runs gave. */
 interface BuiltRows {
   build: StartBuild
   client: Record<string, Observed>
   ssr: Record<string, Observed>
 }
 
-/** Builds an app of `list` with `bundler` and runs every row once. */
 async function buildRows(
   bundler: StartBundler,
   list: Array<Row>,
@@ -359,13 +308,9 @@ async function buildRows(
     bundler,
     files: appFiles(list),
     entry: { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' },
-    // Unminified: a minifier renames functions, and a row reads one's name
+    // A minifier renames functions, and a row reads one's name.
     minify: false,
-    // A leak shows in the bundle (import protection would fail the build
-    // on it)
     start: { importProtection: { enabled: false } },
-    // The app depends on the packages of `libraryPackages`, whose Start
-    // peer resolves like a dependency installed for them
     packageJson: {
       name: 'app',
       private: true,
@@ -386,7 +331,6 @@ async function buildRows(
   return { build, client, ssr }
 }
 
-/** The row works in the build, as the module comment says. */
 function expectRowWorks(row: Row, { build, client, ssr }: BuiltRows) {
   const name = slug(row)
   if (Object.keys(row.files).some((file) => /\.server\./.test(file))) {
@@ -429,7 +373,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
     (row.bundlers ?? startBundlers).includes(bundler),
   )
   let built: Promise<BuiltRows> | undefined
-  /** The app of every row, built and run once. */
   const shared = () => (built ??= buildRows(bundler, list))
   afterAll(() =>
     built?.then(
@@ -442,9 +385,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
     expectRowWorks(row, await shared())
   })
 
-  // compiler.test.ts "handles circular import chain: $name": the cycles
-  // never reach a Start factory, and the build ends, built or failed,
-  // instead of looping (the test's timeout bounds it).
   test('a build of modules importing a factory through re-export cycles ends', async () => {
     const files: Record<string, string> = {}
     reexportCycles.forEach((cycle, index) => {
@@ -474,11 +414,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
   })
 })
 
-// The dev edits of ./start-compiler-dev-edits.test.ts, in
-// `rsbuild build --watch` (SPEC J4.5, G13): the first build fills the
-// build's resolution caches, then one module a factory comes from is
-// edited, which the module using the factory does not import directly.
-// The rebuild runs the edited code.
 describe('rsbuild build --watch', () => {
   const dirs = {
     reexportChain: 'src/edits/chain',
@@ -489,7 +424,6 @@ describe('rsbuild build --watch', () => {
       Object.entries(files).map(([file, code]) => [`${dir}/${file}`, code]),
     )
   let rebuilt: Promise<StartBuild> | undefined
-  /** The rebuild both edits cause (one watch build). */
   const openRebuilt = closeAfterAll()
   const rebuild = () =>
     (rebuilt ??= openRebuilt(() =>
@@ -512,9 +446,6 @@ export * as aliased from './edits/aliased/module'
       }),
     ))
 
-  // (The dev server's twin: ../start-compiler-cases.test.ts
-  // "a dev edit of a module a re-export chain ends in recompiles its
-  // importers".)
   test('an edit of the module a re-export chain ends in recompiles its importers', async () => {
     const { client, ssr } = await rebuild()
     const call = `try {

@@ -1,15 +1,8 @@
 /**
- * Start's hard rule (SPEC J4.12) in real production builds, through Start's
- * Vite and Rsbuild plugins (build-harness.ts), with the side-effect hints
- * bundlers read varied: the server side of each construct (handler,
- * validator, middleware `.server()`, `createServerOnlyFn`) depends on
- * packages declaring `sideEffects: true`, `false` and an array, and a
- * server fn module has top-level initializers with and without
- * `@__PURE__`. The surviving client code works and calls the server by id.
- * One app per bundler also covers a dynamic `import()` inside a handler, a
- * server fn module consumed statically, dynamically and through a barrel, a
- * validator schema a client form also uses and non-JS modules whose text
- * contains `createServerFn(` (SPEC J4.1, J4.7, J4.12, J4.14, G2, G3, §2.1).
+ * Start's hard rule (SPEC J4.12) in real Vite and Rsbuild builds with varied
+ * side-effect hints (`sideEffects` and `@__PURE__`): no server code reaches the
+ * client, and the client code that survives works and calls the server by id
+ * (J4.1, J4.7, J4.14, G2, G3, §2.1).
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from '../file-end'
@@ -21,13 +14,6 @@ import {
 } from '../build-harness'
 import type { StartBuild, StartBundler } from '../build-harness'
 
-/**
- * A dependency package `name` with the given `sideEffects` hint: its module
- * records that it loaded and exports one function per construct, each
- * returning a marker that names the package (`MARK_<TAG>_<CONSTRUCT>`).
- * The array hint names a second module with a side effect, imported by the
- * first.
- */
 function dependency(
   name: string,
   tag: string,
@@ -54,7 +40,6 @@ ${constructs
   }
 }
 
-/** The dependency packages, by the hint they declare. */
 const dependencies = {
   ...dependency('deps-true', 'TRUE', true),
   ...dependency('deps-false', 'FALSE', false),
@@ -65,15 +50,13 @@ const dependencyImports = `import * as depsTrue from 'deps-true'
 import * as depsFalse from 'deps-false'
 import * as depsArray from 'deps-array'
 `
-/** One marker per package, from the function of `construct`. */
 const marksOf = (construct: string) =>
   `[depsTrue.for${construct}(), depsFalse.for${construct}(), depsArray.for${construct}()]`
 const expectedMarks = (construct: string) =>
   dependencyTags.map((tag) => `MARK_${tag}_${construct.toUpperCase()}`)
 
 /**
- * `src/text.ts`: the non-JS modules' text. `?raw` is Vite's (Rspack
- * parses the query-less `.md` as JavaScript: not a Start matter), so the
+ * `?raw` is Vite's (Rspack parses a query-less `.md` as JavaScript), so the
  * Rsbuild app imports the JSON only.
  */
 const textModule = (bundler: StartBundler) =>
@@ -88,7 +71,6 @@ export const rawText = () => ({ code: data.code })
 
 const files = {
   ...dependencies,
-  // Each construct in a module of its own, so a leak names its construct.
   'src/fns/handler.ts': `import { createServerFn } from '@tanstack/react-start'
 ${dependencyImports}export const viaHandler = createServerFn().handler(async () => ${marksOf('Handler')})
 `,
@@ -108,10 +90,6 @@ export const viaMiddleware = createServerFn()
   'src/fns/server-only.ts': `import { createServerOnlyFn } from '@tanstack/react-start'
 ${dependencyImports}export const serverOnlyMarks = createServerOnlyFn(() => ${marksOf('ServerOnly')})
 `,
-  // Top-level initializers next to a server fn: one annotated pure, two
-  // not; the client reads one of them, the handler all three and a
-  // server-only store (a neutral file name: the compiler alone decides its
-  // absence).
   'src/registry.ts': `export function createRegistry(name: string) {
   ;((globalThis as Record<string, unknown>).__registries ??= []) as Array<string>
   ;((globalThis as Record<string, unknown>).__registries as Array<string>).push(name)
@@ -133,7 +111,6 @@ export const countSecrets = createServerFn().handler(async () => [
 ])
 export const registryName = () => registry.name
 `,
-  // A dynamic import inside the handler.
   'src/vault.server.ts': `export const secret = () => 'MARK_VAULT_SECRET'\n`,
   'src/fns/dynamic.ts': `import { createServerFn } from '@tanstack/react-start'
 export const readVault = createServerFn().handler(async () => {
@@ -141,7 +118,6 @@ export const readVault = createServerFn().handler(async () => {
   return secret()
 })
 `,
-  // A server fn module with secret canaries, consumed three ways.
   'src/canaries/handler-canary.ts': `export const canaryHandler = (data: unknown) =>
   'MARK_CANARY_HANDLER:' + JSON.stringify(data)
 `,
@@ -161,8 +137,6 @@ export const getTarget = createServerFn()
   .handler(async ({ data }) => canaryHandler(data))
 `,
   'src/fns/index.ts': `export * from './target'\n`,
-  // A schema the client form also validates with, and one only a
-  // validator uses.
   'src/post-schema.ts': `export interface Post {
   title: string
 }
@@ -193,7 +167,6 @@ export function validateForm(input: unknown) {
   return PostSchema(input)
 }
 `,
-  // Non-JS modules whose text contains the detection pattern.
   'src/notes.md': `# Notes
 
 Call \`createServerFn(\` from a route; \`createMiddleware(\` too.
@@ -217,10 +190,6 @@ export { rawText } from './text'
 ${callByIdExports}`,
 }
 
-/**
- * The client's server fns, as a client script returns them: each by its
- * public URL (the server fn base, then its id).
- */
 const clientUrls = `return {
   viaHandler: entry.viaHandler.url,
   viaValidator: entry.viaValidator.url,
@@ -235,8 +204,6 @@ const clientUrls = `return {
 }`
 
 describe.each(startBundlers)('%s build', (bundler) => {
-  // One build for every row; the runs are independent (browser pages and
-  // Node processes).
   let build: StartBuild
   let urls: Record<string, string>
   const opening = closeAfterAll()
@@ -287,7 +254,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
       const { result } = await build.client.run(
         `try { return { value: entry.serverOnlyMarks() } } catch (error) { return { name: error.name, message: error.message } }`,
       )
-      // (it threw: the call is refused)
       expect(result).toEqual({
         name: expect.any(String),
         message: expect.any(String),
@@ -305,11 +271,8 @@ describe.each(startBundlers)('%s build', (bundler) => {
       expect(result).toEqual([])
     })
 
-    // The initializer the client reads runs once there; the pure one may
-    // go (SPEC G3: eager vs lazy initialization of a server-only binding is
-    // not pinned); the server-only store, and the unannotated initializer
-    // only the handler reads, never reach the client (G16: a bundler must
-    // keep a call it cannot prove pure).
+    // SPEC G3: eager or lazy initialization is not pinned; G16: a bundler must
+    // keep a call it cannot prove pure.
     test('top-level initializers with and without @__PURE__ next to a server fn', async () => {
       expect([
         build.client.where('MARK_SECRET_STORE'),
@@ -346,10 +309,8 @@ describe.each(startBundlers)('%s build', (bundler) => {
         'MARK_HANDLER_ONLY_REGISTRY',
       ])
       expect(ssr.name).toBe('MARK_REGISTRY')
-      // (How many times the SSR bundle initialises the module is the pin
-      // "SSR: a server fn module is initialised once and shares its state
-      // with SSR code" of start-build-server-fn-cases.test.ts: the SSR
-      // caller and the provider are two instances today.)
+      // The SSR caller and provider are two instances today
+      // (start-build-server-fn-cases.test.ts).
       expect(ssr.registries).toEqual(
         expect.arrayContaining(['MARK_PURE_REGISTRY', 'MARK_REGISTRY']),
       )
@@ -388,8 +349,6 @@ return globalThis.__targetInits`)
       byId: 'MARK_CANARY_HANDLER:"in"',
       rejected: 'rejected',
       ssr: 'MARK_CANARY_HANDLER:"ssr"',
-      // Once per SSR instance of the module (the SSR caller and provider
-      // instances are the regression test cited above).
       inits: expect.arrayContaining(['target']),
     })
   })

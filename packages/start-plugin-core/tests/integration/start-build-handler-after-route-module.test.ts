@@ -1,11 +1,7 @@
 /**
- * A server function's lazy handler module (`?tss-serverfn-handler`) runs
- * after its route file: the memoised loader lives in the module defining
- * the function (D6), so a request the HTTP resolver answers first, on a
- * fresh server that rendered no page, evaluates the route file before the
- * handler module. Route splitting relies on it: an import nothing in the
- * route file references (`import './polyfill'`, CSS) runs with the route
- * file and is not repeated in the handler module.
+ * A server fn's lazy handler module runs after its route file, so an import the
+ * route file never references runs once, even when the HTTP resolver answers
+ * first on a fresh server.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -37,12 +33,10 @@ export const Route = createFileRoute('/')({
 })
 `,
         'src/client-entry.ts': `export { readPoly } from './routes/index'\n`,
-        // the server answers the request alone: no router, no route file
         'src/ssr-entry.ts': callByIdExports,
       },
       entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
     })
-    // the handler is its own module, loaded on the first call
     expect(ssr.where('MARK_HANDLER')).toBe('lazy')
     const url = (await client.run(`return entry.readPoly.url`)).result
     const { result } = await ssr.run(

@@ -1,16 +1,8 @@
 /**
- * Builds that reuse the plugins of an earlier build (`samePlugins`): a
- * program that calls Vite's `createBuilder(inlineConfig)` again with the
- * same inline config gets the same Start plugin objects back, and one that
- * calls `build()` again on an Rsbuild instance builds with the same
- * plugins. Each build is a build of its own, as with a config file (new
- * plugin objects each time): it compiles the files as they are now, and its
- * own server build lists the server fns of its own client build. A Vite
- * build whose server environment builds before the client's (an app
- * plugin's `buildApp`, a hand-written `createBuilder().build(ssr)`), in the
- * first build or a later one, fails instead of producing a server that
- * answers no client call: the server's manifest of HTTP-callable server
- * fns lists what the client build references.
+ * Builds that reuse the plugins of an earlier build (Vite `createBuilder` with
+ * the same inline config, Rsbuild `build()` again) are builds of their own; a
+ * server environment built before the client's fails instead of producing a
+ * server that answers no client call.
  */
 import { expect, test } from 'vitest'
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
@@ -27,8 +19,6 @@ import type { Plugin, ViteBuilder } from 'vite'
 test.each(startBundlers)(
   '%s: a second build compiles against the files as they are now',
   async (bundler) => {
-    // `defineFn` is a plain function in the first build and Start's
-    // `createServerFn` in the second; `fns.ts` itself does not change
     const first = await buildStart({
       bundler,
       samePlugins: true,
@@ -51,7 +41,6 @@ export const greet = defineFn().handler(() => 'MARK_HANDLER')
   },
 )
 
-/** An app plugin building the server environment first. */
 const serverFirstPlugin: Plugin = {
   name: 'app:server-first',
   async buildApp(builder) {
@@ -99,7 +88,6 @@ export const greet = createServerFn().handler(async () => 'MARK_GREETING')
 })
 
 test('vite: a second build of the server environment before the client fails', async () => {
-  // an app plugin building the server environment first, from the second build on
   let serverFirst = false
   const plugin: Plugin = {
     name: 'app:server-first',
@@ -137,7 +125,6 @@ export const greet = createServerFn().handler(async () => 'MARK_GREETING')
 })
 
 test('vite: environments built by hand, client then server, are one build', async () => {
-  // a program's own `createBuilder()` then `builder.build(env)` (no `buildApp`)
   const byHand = async (builder: ViteBuilder) => {
     await builder.build(builder.environments.client!)
     await builder.build(builder.environments.ssr!)
@@ -165,10 +152,8 @@ export const other = defineFn().handler(() => 'MARK_HANDLER')
     },
     entry: { client: 'client-entry.ts', ssr: 'ssr-entry.ts' },
   })
-  // the server answers the client's call: it read the client's build
   expect(await callFromClient(first)).toBe('MARK_GREETING')
   expect(first.client.where('MARK_HANDLER')).not.toBe('nowhere')
-  // a second build by hand with the same plugins is another build
   const second = await first.rebuild({
     'lib.ts': `export { createServerFn as defineFn } from '@tanstack/react-start'\n`,
   })

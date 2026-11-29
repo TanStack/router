@@ -1,20 +1,7 @@
 /**
  * A module Start compiles that the compiler cannot parse never ships
- * untransformed (SPEC J4.12, G5). A TypeScript grammar error the bundler's
- * transpiler lets through (`value!: string = '…'`: a definite assignment
- * assertion with an initializer, which SWC and esbuild accept) in a module
- * that defines a server function fails the build with an error positioned in
- * that module, instead of a client bundle carrying the handler and what it
- * reads. Rsbuild (SWC) is the row where the bundler alone would have shipped
- * the module; on Vite its own transpiler rejects the file too.
- *
- * The same holds for a module that names no `@tanstack/*` package, whose
- * builder comes from the app's own module (`import { base } from
- * './lib/base'`, re-exporting Start's builder): text Yuku rejects and the
- * bundler accepts (a TypeScript grammar error SWC lets through, code nested
- * deeper than Yuku parses, or a `.cts` module written with ES module syntax,
- * which both bundlers accept) fails the client build, naming the module and
- * the position.
+ * untransformed (SPEC J4.12, G5): text the bundler accepts and Yuku rejects
+ * fails the build at the module's position.
  */
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -69,7 +56,6 @@ export const reveal = createServerFn().handler(async () => new Secret().value)
 const handler = `export const reveal = base.handler(async () => 'MARK_SERVER_SECRET')`
 const baseImport = `import { base } from './lib/base'`
 
-/** Line 2 holds what Yuku rejects (line 1 for `.cts`). */
 const unparsable: Record<string, { file: string; text: string; line: number }> =
   {
     'a definite assignment with an initializer': {
@@ -87,7 +73,6 @@ const unparsable: Record<string, { file: string; text: string; line: number }> =
       text: `${baseImport}\nimport type T, { U } from './types'\nexport type V = T | U\n${handler}\n`,
       line: 2,
     },
-    // past Yuku's limit of 256 levels: an empty program and one diagnostic
     'code nested more than 256 levels deep': {
       file: 'src/fns.ts',
       text: `${baseImport}\nexport const s = ${'('.repeat(300)}1${')'.repeat(300)}\n${handler}\n`,

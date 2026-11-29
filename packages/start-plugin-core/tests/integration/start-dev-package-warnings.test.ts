@@ -1,17 +1,8 @@
 /**
- * Installed packages that use Start on a Vite dev server, whose dependency
- * optimizer pre-bundles them: the compile sees the optimizer's bundle
- * (`node_modules/.vite/deps/…`, or wherever the app keeps its `cacheDir`),
- * which may hold several packages' modules. What is reported is about the
- * module each finding is in (the bundle's map), never the optimizer's
- * cache:
- * - the package warning names each
- *   package a recognised Start use is in, with that package's remedy, once
- *   per package; a package that only imports the router is not one;
- * - the bundle is installed code: advice for its author is not reported
- *   (A2), and an error names the package the refused code is in.
- * The client page loads the packages through the optimizer, as an app's
- * page does; a rendered page's server compiles the client's bundle too.
+ * Installed packages that use Start on a Vite dev server, pre-bundled by the
+ * dependency optimizer: what is reported is about the module each finding is in
+ * (the bundle's map), never the optimizer's cache; the package warning names
+ * each package once, and installed code gets no advice for its author.
  */
 import { describe, expect, test } from 'vitest'
 import { workspacePackageLinks } from '@tanstack/compiler-test-utils/workspace-packages'
@@ -28,7 +19,6 @@ import { rootDocument, routerFile } from './start-compose-app'
 import type { InstalledPackage, StartDeclaration } from '../package-layouts'
 import type { Plugin } from 'vite'
 
-/** `name`, a package whose `index.js` makes a server fn builder. */
 const usesStart = (name: string, declaration: StartDeclaration) =>
   installPackage('npm', {
     name,
@@ -38,11 +28,6 @@ const usesStart = (name: string, declaration: StartDeclaration) =>
     },
   })
 
-/**
- * The dev server of a client page importing `imports` (`packages`
- * installed, `listed` in the app's manifest), after the page loaded it, or
- * failed to (`fails`).
- */
 async function devPage(
   packages: ReadonlyArray<InstalledPackage>,
   listed: ReadonlyArray<InstalledPackage>,
@@ -60,7 +45,6 @@ async function devPage(
       'package.json': JSON.stringify(appManifest(listed)),
       'src/entry.ts': `${imports}\nexport const kind = () => 'loaded'\n`,
     },
-    // (a kit's router import resolves as installed: the app's own)
     symlinks: Object.assign(
       workspacePackageLinks(['@tanstack/react-router']),
       ...packages.map((p) => p.symlinks),
@@ -69,7 +53,6 @@ async function devPage(
       ...(options.cacheDir !== undefined && { cacheDir: options.cacheDir }),
       ...(options.optimize && { optimizeDeps: { include: options.optimize } }),
     },
-    // (before Start's transform, as an app listing them first)
     ...(options.plugins && { plugins: options.plugins, startLast: true }),
   })
   const loaded = runViteClient(server, '/src/entry.ts', 'return entry.kind()')
@@ -86,7 +69,6 @@ async function devPage(
   }
 }
 
-/** The warnings naming `lib`'s module `index.js`. */
 const naming = (
   { root, warnings }: { root: string; warnings: ReturnType<typeof problems> },
   lib: InstalledPackage,
@@ -125,10 +107,6 @@ describe('vite dev, a pre-bundled package that uses Start', () => {
     notTheCache(page.warnings)
   })
 
-  // The optimizer bundles a package's dependencies into its bundle: the
-  // Start use is the inner package's, which the warning names; the package
-  // the app imports uses no Start API, also when it imports the router
-  // (a UI kit's `useRouter`).
   test.each([
     { name: 're-exports it', outer: `export { base } from 'inner-sfn'\n` },
     {
@@ -158,9 +136,6 @@ describe('vite dev, a pre-bundled package that uses Start', () => {
     },
   )
 
-  // A Start factory the inner package takes through a barrel of its own:
-  // the bundle maps the call to the inner package's module, which imports
-  // no Start package by name.
   test('a package calling a Start factory through its own barrel, inlined into a router-using kit: the warning names the package that calls it', async () => {
     const inner = installPackage('npm', {
       name: 'inner-sfn',
@@ -186,12 +161,9 @@ describe('vite dev, a pre-bundled package that uses Start', () => {
     notTheCache(page.warnings)
   })
 
-  // A plugin before Start's transform edits the pre-bundle (a license
-  // banner): the uses are offsets of that text, which the optimizer's map
-  // does not describe, so no package is told to change its manifest.
+  // A plugin before Start's transform edits the pre-bundle: the optimizer's map
+  // no longer describes the offsets, so no package is named.
   test('a pre-bundle another plugin edited first: no package is named', async () => {
-    // (The factory from a Start package's re-export, the
-    // call in `fake-sfn`, the kit's code right after it in the bundle)
     const bridge = installPackage('npm', {
       name: 'builder-bridge',
       declaration: 'peer',
@@ -229,7 +201,6 @@ describe('vite dev, a pre-bundled package that uses Start', () => {
         `import { getX } from 'outer-kit'\nexport { getX }`,
         { plugins },
       )
-    // (the control: the call is `fake-sfn`'s)
     const control = await run([])
     expect(naming(control, inner)).toHaveLength(1)
     expect(naming(control, kit)).toEqual([])
@@ -258,8 +229,6 @@ describe('vite dev, a pre-bundled package that uses Start', () => {
     notTheCache(page.warnings)
   })
 
-  // Wherever the app keeps the optimizer's cache, its bundles are installed
-  // code.
   test('a cacheDir outside node_modules: the package warning names the package', async () => {
     const lib = usesStart('fake-sfn', 'none')
     const page = await devPage(
@@ -275,20 +244,16 @@ describe('vite dev, a pre-bundled package that uses Start', () => {
   })
 })
 
-/** A middleware factory reading its parameter in `.server()`. */
 const middlewareSource = `import { createMiddleware } from '@tanstack/react-start'
 export const guard = (options) => createMiddleware({ type: 'function' }).server(async ({ next }) => { if (options.rule !== 'MARK_RULE') { throw new Error('denied') } return next() })
 `
 
-/** `mw-lib`, the middleware factory, declaring no Start. */
 const middlewareLib = installPackage('npm', {
   name: 'mw-lib',
   files: { 'index.js': middlewareSource },
 })
 
 describe('vite dev, a pre-bundled package is installed code', () => {
-  // A workspace package the app asks Vite to pre-bundle: its source is the
-  // user's, which the optimizer's map names.
   test('a workspace package in optimizeDeps.include keeps the advice for its author', async () => {
     const lib = installPackage('workspace', {
       name: 'mw-lib',
@@ -317,7 +282,6 @@ describe('vite dev, a pre-bundled package is installed code', () => {
       `import { guard } from 'mw-lib'\nexport const mw = guard({ rule: 'MARK_RULE' })`,
       { cacheDir },
     )
-    // (the package warning: it does not declare Start)
     expect(naming(page, middlewareLib)).toHaveLength(1)
     expect(page.warnings).toHaveLength(1)
   })
@@ -345,11 +309,6 @@ describe('vite dev, a pre-bundled package is installed code', () => {
   })
 })
 
-// A page that calls a package's server fn: the client registers it from the
-// optimizer's bundle, so the server compiles that bundle to run its handler
-// (harness rows `pkg-undeclared`, `pkg-unreached`: a second warning naming
-// `node_modules/.vite/package.json`, from `compiler:ssr:dependencies`,
-// before the bundle was told by `cacheDir`).
 describe("vite dev, a page calling a pre-bundled package's server fn", () => {
   test('a package that does not declare Start: one warning, naming the package, and the call answers', async () => {
     const lib = installPackage('npm', {

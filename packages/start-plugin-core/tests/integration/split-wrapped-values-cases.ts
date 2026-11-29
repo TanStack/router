@@ -1,10 +1,7 @@
 /**
- * A split route option value in a type wrapper (`as`, `satisfies`, `!`)
- * whose value Start compiles differently per environment: the chunk holds
- * the value as each build compiled it. Run by two files: with the
- * compiler's self-checks on (our suites) and off (users' builds, where a
- * copy that dropped Start's edit would build silently and ship the
- * server's code to the client).
+ * A split route option value in a type wrapper that Start compiles per
+ * environment: the chunk holds each build's value. With self-checks off, a copy
+ * that dropped Start's edit would ship the server's code silently.
  */
 import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
@@ -15,7 +12,6 @@ import { buildStart } from '../build-start'
 
 const SECRET = 'MARK_SECRET'
 
-/** The files under `dir` (but `skip`) whose text holds the server's marker. */
 async function filesWithSecret(
   dir: string,
   skip: ReadonlyArray<string> = [],
@@ -54,7 +50,6 @@ export const Route = createFileRoute('/')({
 })
 `
 
-/** What the route's loader gives where `run` runs (a split one loads its chunk). */
 const runLoader = `const route = Object.values(entry.getRouter().routeTree.children).find(
   (candidate) => candidate.options.id === '/',
 )
@@ -88,11 +83,8 @@ export function splitWrappedValueTests() {
         },
       })
 
-    // A server fn written in place as the loader, in a wrapper, or as the
-    // handler of an object-form loader: the loader stays in the route module
-    // (Start rewrites a server fn written in place there; `satisfies`, `!`
-    // and an object are values the chunk compile does not take); the
-    // client ships none of the server fn's body, and the server runs it.
+    // Start rewrites a server fn written in place; `satisfies`, `!` and an
+    // object are values the chunk compile does not take.
     test.each([
       `createServerFn().handler(async () => '${SECRET}') as any`,
       `createServerFn().handler(async () => '${SECRET}') satisfies unknown`,
@@ -109,11 +101,8 @@ export function splitWrappedValueTests() {
       },
     )
 
-    // A value Start compiles per environment, in a wrapper: the client's
-    // build holds the client's compile of it (nothing of the server's
-    // implementation), the server's build the server's. A call stays in
-    // the route module (the compiler cannot tell it from an object-form
-    // loader); a function is split, its chunk compiled for each build.
+    // A call stays in the route module: the compiler cannot tell it from an
+    // object-form loader.
     test.each([
       {
         loader: `createServerOnlyFn(async () => '${SECRET}') as any`,

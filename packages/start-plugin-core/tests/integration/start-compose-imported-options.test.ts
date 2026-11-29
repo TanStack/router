@@ -1,12 +1,7 @@
 /**
- * Route options imported from another module under Start (SPEC J2.8,
- * J2.14, J4.12): `createFileRoute('/x')(options)` with `options` from
- * `x.options.tsx`, holding a component, a loader and server handlers
- * that read a server-only helper (a neutral file name, so only the route
- * option's removal keeps it out of the client). The route works on the
- * server; the client build never ships the handlers silently: they and the
- * helper are absent from the client bundle, or the build reports or fails
- * naming the route file. Built with Start's Vite and Rsbuild plugins.
+ * Route options imported from another module under Start (SPEC J2.8, J2.14,
+ * J4.12): the route works on the server, and the client build never ships the
+ * handlers silently.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import {
@@ -65,7 +60,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
 
   test('the route renders and its handler answers on the server', async () => {
     if (failure) {
-      // A refusal names the route file (SPEC J2.8, §5.7)
       expectDiagnostic(failure.diagnostics, {
         severity: 'error',
         file: 'src/routes/x.tsx',
@@ -87,22 +81,14 @@ return {
     })
   })
 
-  // The compiler cannot read an imported options object: with Start's
-  // client deleteNodes it refuses the build, naming the file.
-  // SPEC J2.8: "options the compiler cannot read statically ... never ships
-  // their ssr/server/headers silently".
   test('the client build never ships the server handlers of imported route options silently', () => {
     if (failure) {
-      // A build that refuses the shape must name the route file (on any
-      // channel of the build; SPEC J2.8, §5.7).
       expectDiagnostic(failure.diagnostics, {
         severity: 'error',
         file: 'src/routes/x.tsx',
       })
       return
     }
-    // (every channel of the build; a warning that informs the user names
-    // the route file)
     const reported = findDiagnostics(build!.diagnostics, {
       severity: 'warning',
       file: 'src/routes/x.tsx',

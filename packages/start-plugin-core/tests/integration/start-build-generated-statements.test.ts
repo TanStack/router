@@ -11,10 +11,6 @@ import { buildStart } from '../build-start'
 import { routeFiles } from './start-build-route-app'
 
 describe.each(startBundlers)('%s build', (bundler) => {
-  // A generated declaration (here the server fn hoisted immediately above
-  // the statement holding it), or the statement rendered before the
-  // one the source wrote there, must not take the next statement for its
-  // call.
   test.each([
     {
       shape: 'a license comment between it and the generated declaration',
@@ -75,7 +71,6 @@ ${callByIdExports}`,
     },
   )
 
-  // A type of a value's name, declared first, gives the value nothing.
   test('a hoisted server fn reads a const a type of its name precedes', async () => {
     const { client, ssr } = await buildStart({
       bundler,
@@ -113,9 +108,6 @@ ${callByIdExports}`,
     ).toBe('MARK_FN')
   })
 
-  // Generated declarations render above the file's first statement on the
-  // server; a statement starting with a parenthesis must not become a call of
-  // the last of them.
   test('a route file whose first statement starts with a parenthesis stays a statement of its own', async () => {
     const { ssr } = await buildStart({
       bundler,

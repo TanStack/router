@@ -1,16 +1,8 @@
 /**
  * A route file whose server fn the loader and the split component both read
- * (SPEC G11, J4.1, J4.12, J2.3, J2.4): the Start compiler,
- * the code splitter and import protection compose on one module. Built
- * with Start's Vite and Rsbuild plugins and served like a deployed app
- * (start-compose-app.ts), with the real router: the server renders the
- * loader's data; in a real page, navigating to the route runs the loader
- * through the server fn and a click calls it again, both by the id the
- * server's handler is registered under; the component's chunk loads on
- * navigation; the route module's state initialises once in the page, and
- * the chunk shares it; nothing of the server-only module reaches the
- * client; import protection reports nothing. A Vite dev server with Start's
- * whole plugin serves the same app to a page.
+ * (SPEC G11, J4.1, J4.12, J2.3, J2.4): built with Vite and Rsbuild and served
+ * like a deployed app, and on a Vite dev server, the compiler, the code
+ * splitter and import protection compose on one module.
  */
 import react from '@vitejs/plugin-react'
 import { beforeAll, describe, expect, test } from 'vitest'
@@ -86,11 +78,6 @@ export const Route = createFileRoute('/posts')({
   ...pageEntries,
 }
 
-/**
- * Drives the page of the app at `/`: navigates to `/posts` (the loader runs
- * through the server fn), clicks `load` (the component calls it), and
- * returns what the page showed, sent and loaded.
- */
 async function visitPosts(page: AppPage) {
   const scriptsBefore = page.scriptRequests.length
   await page.follow('posts')
@@ -111,13 +98,9 @@ async function visitPosts(page: AppPage) {
   }
 }
 
-/** What `visitPosts` must give, the loaded scripts aside. */
 const visited = {
-  // The click's call reached the handler, and the chunk reads the route
-  // module's cache the loader filled (one instance).
   clicked: 'posts:MARK_SECRET|posts:MARK_SECRET',
   inits: 1,
-  // The loader's call and the click's call: two requests, the same id.
   requests: [expect.stringMatching(/^\/_serverFn\/./), expect.any(String)],
   errors: [],
 }
@@ -145,7 +128,6 @@ describe.each(startBundlers)('%s production build, served', (bundler) => {
       serverModule: build.client.chunks
         .filter((chunk) => chunk.code.includes('db.server'))
         .map((chunk) => chunk.fileName),
-      // (every channel of the build)
       violations: reportedViolations(build),
     }).toEqual({ secret: 'nowhere', serverModule: [], violations: [] })
   })
@@ -161,10 +143,8 @@ describe.each(startBundlers)('%s production build, served', (bundler) => {
     expect(result).toContain('MARK_POSTS_COMPONENT posts:MARK_SECRET')
   })
 
-  // Same bug as start-build-server-fn-cases.test.ts "SSR: a server fn module
-  // is initialised once and shares its state with SSR code": the SSR bundle
-  // holds the route module twice (the SSR module and the server fn provider
-  // module of the same file), so its top-level code runs twice.
+  // Same bug as start-build-server-fn-cases.test.ts "SSR: a server fn module is
+  // initialised once and shares its state with SSR code".
   test('the server runs the route module once', async () => {
     const { result } = await build.ssr.run(
       `await entry.renderPath(entry.getRouter().routeTree, '/posts')
@@ -185,7 +165,6 @@ return globalThis.__postsInits`,
       ),
     })
     expect(result.requests[1]).toBe(result.requests[0])
-    // That id is the one the server's handler is registered under.
     const id = result.requests[0]!.slice('/_serverFn/'.length)
     expect(
       (
@@ -230,8 +209,6 @@ describe('Vite dev server with Start', () => {
       ...visited,
       scriptsLoadedForPosts: expect.any(Array),
     })
-    // The route's component loads on navigation: one of the scripts the
-    // page requested then serves it (whatever its URL).
     const served = await Promise.all(
       result.scriptsLoadedForPosts.map(
         async (url) => (await server.fetch(url)).body,

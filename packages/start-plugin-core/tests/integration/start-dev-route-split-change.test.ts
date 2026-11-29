@@ -1,12 +1,7 @@
 /**
- * Route edits after the route file's split layout changed and changed back,
- * on Start's Vite dev server (SPEC J3.3): once the route component was
- * exported (in dev it then stays in the route module and the chunk carries
- * a copy) and is not any more (it moves to the chunk), the modules
- * the earlier layout produced change what they import, and a text edit must
- * still apply in place. Found by the HMR consistency fuzzer: a stale derived
- * module stayed in Vite's module graph with no importers, and the next edit
- * of the file full-reloaded the page.
+ * Route edits after the route file's split layout changed and changed back, on
+ * Vite dev (SPEC J3.3): a text edit still applies in place. Found by the HMR
+ * fuzzer.
  */
 import react from '@vitejs/plugin-react'
 import { describe, expect, test } from 'vitest'
@@ -61,8 +56,7 @@ describe('Vite dev, Start: route edits after the split layout changed and change
         )
       }
     }
-    // Exporting the component adds an export of the module: plugin-react
-    // validates the route file's own exports and reloads, as on main
+    // plugin-react reloads when the route file's exports change, as on main.
     await shows({ 'src/routes/index.tsx': route('text-v2', true) }, 'text-v2', {
       mayReload: true,
     })

@@ -1,15 +1,7 @@
 /**
- * The CSS a route imports in a real page of a React Start app, run for each
- * bundler by its own test file (`route-css.test.ts`: Vite,
- * `route-css-rsbuild.test.ts`: Rsbuild), on the bundler's dev
- * server (Vite: `startDevServer`; Rsbuild: `startRsbuildStartDevServer`)
- * and in a production build served as the bundler's preview serves it,
- * Start's server entry rendering the pages (Vite: `createStartHost({
- * serve: false })` + `preview()`; Rsbuild: `buildStart` + `preview()`). The
- * root route renders a probe element with each route's class on every
- * page; the page is read at `/`, then after a client-side navigation to the
- * route, and, for two routes that share a module, after a reload there (the
- * page the server renders at the route).
+ * The CSS a route imports in a real page of a React Start app, per bundler, on
+ * its dev server and in a production build: read at `/`, after a client-side
+ * navigation to the route, and after a reload there.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from '../file-end'
@@ -25,7 +17,6 @@ import type { StartBundler } from '../build-harness'
 
 const head = `import { createFileRoute, notFound } from '@tanstack/react-router'\n`
 
-/** The component module of a route whose component imports its CSS. */
 const pageModule = (name: string) => `import './${name}.css'
 import { Shared } from './shared'
 export function Page() {
@@ -33,13 +24,6 @@ export function Page() {
 }
 `
 
-/**
- * Each route, by path: its options, what the page shows once it matched
- * (`shows-nothing` mounts no component) and who imports its CSS: the route
- * module (`./<name>.css` next to it), or, with `sharesWith`, its component
- * module (`src/pages/<name>.tsx`), which shares a module with the component
- * module of the route `sharesWith`.
- */
 const routes: Record<
   string,
   { options: string; shows?: string; sharesWith?: string }
@@ -106,7 +90,6 @@ function Root() {
 }
 `,
   'src/routes/index.tsx': `${head}export const Route = createFileRoute('/')({ component: () => <p>home</p> })\n`,
-  // The module the component modules share, and a module it imports
   'src/pages/shared.tsx': `import { Widget } from './widget'
 export function Shared() {
   return <Widget />
@@ -147,11 +130,6 @@ export const Route = createFileRoute('/${name}')({
   ),
 }
 
-/**
- * Rsbuild: the app's own client and server entries (Start's defaults, as an
- * app writes them; the Rsbuild harnesses' test entries render nothing) and
- * its router.
- */
 export const rsbuildEntries = {
   'src/client.tsx': `import { hydrateRoot } from 'react-dom/client'
 import { StartClient } from '@tanstack/react-start/client'
@@ -161,11 +139,6 @@ hydrateRoot(document, <StartClient />)
   'src/router.ts': reactApp['src/router.ts'],
 }
 
-/**
- * Rsbuild: the module the component modules share is in a chunk of its
- * own, as an app's chunk splitting may put it (`splitChunks`); the module it
- * imports stays in each component's chunk.
- */
 const rsbuildConfig = {
   splitChunks: {
     cacheGroups: {
@@ -179,7 +152,6 @@ const rsbuildConfig = {
   },
 } satisfies RsbuildConfig
 
-/** The computed color of the probe element of route `name`. */
 const probeColor = (page: BrowserPage, name: string) =>
   page.page
     .locator(`[data-probe="${name}"]`)
@@ -187,10 +159,8 @@ const probeColor = (page: BrowserPage, name: string) =>
 
 const bundlerName = { vite: 'Vite', rsbuild: 'Rsbuild' } as const
 
-/** The rows of `bundler`, in its dev server and in its production build. */
 export function routeCssSuite(
   bundler: StartBundler,
-  /** The routes whose CSS each mode applies at `/` today, by name. */
   failsOn: Record<'dev' | 'build', Array<string>>,
 ) {
   describe.each(['dev', 'build'] as const)(
@@ -212,7 +182,6 @@ export function routeCssSuite(
                   browser: true,
                   config: {
                     ...rsbuildConfig,
-                    // Start serves the pages, not an HTML template
                     tools: { htmlPlugin: false },
                   },
                   files: { ...rsbuildEntries, ...files },
@@ -226,7 +195,6 @@ export function routeCssSuite(
         url = 'preview' in opened ? (await opened.preview()).url : opened.url!
       }, 60_000)
 
-      /** A page of the app at `/`, hydrated, everything it loads loaded. */
       const openHome = async () => {
         const page = await openTestPage(new URL('/', url).href)
         await page.waitForText('hydrated', {
@@ -236,8 +204,7 @@ export function routeCssSuite(
         return page
       }
 
-      // SPEC J2.22: a route's CSS loads only when the route matches, whatever
-      // it mounts.
+      // SPEC J2.22
       for (const name of Object.keys(routes)) {
         ;(failsOn[mode].includes(name) ? test.fails : test)(
           `the CSS of the /${name} route does not apply at /`,
@@ -252,10 +219,6 @@ export function routeCssSuite(
           await page.page.locator(`nav a[href="/${name}"]`).click()
           await page.page.waitForURL(new URL(`/${name}`, url).href)
           const { shows, sharesWith } = routes[name]!
-          /**
-           * The route's CSS applies; the CSS of the route it shares a
-           * module with does not.
-           */
           const expectRouteCss = async (at: string) => {
             if (shows !== undefined) {
               await page.waitForText(shows, { selector: '#app' })
@@ -271,13 +234,10 @@ export function routeCssSuite(
             }
           }
           if (sharesWith !== undefined) {
-            // (everything the navigation loads)
             await page.page.waitForLoadState('networkidle')
           }
           await expectRouteCss('after the navigation')
           if (sharesWith !== undefined) {
-            // The page the server renders at the route, whose stylesheets
-            // load before its `load` event
             await page.page.reload()
             await expectRouteCss('after a reload')
           }

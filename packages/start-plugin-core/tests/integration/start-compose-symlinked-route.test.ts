@@ -1,9 +1,6 @@
 /**
- * A route file that is a symlink (`src/routes/alpha.tsx` →
- * `src/linked/alpha.tsx`) whose split component imports a stylesheet, built with Start's Vite and
- * Rsbuild plugins and served like a deployed app (start-compose-app.ts):
- * the server-rendered document links the route's stylesheet, as it does for
- * the same route in a plain file.
+ * A route file that is a symlink, whose split component imports a stylesheet:
+ * the server-rendered document links the stylesheet, as for a plain file.
  */
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../build-harness'
@@ -16,8 +13,6 @@ import {
   startPageEntries,
 } from './start-compose-app'
 
-// the component's module imports the stylesheet: it loads with the split
-// component, and the server's manifest attributes it to the route
 const route = `import { createFileRoute } from '@tanstack/react-router'
 import { Page } from '../Page'
 export const Route = createFileRoute('/alpha')({ component: Page })

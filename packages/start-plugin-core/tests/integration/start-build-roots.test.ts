@@ -1,11 +1,7 @@
 /**
- * Start reads the app from the bundler's root as the app configures it:
- * relative (`vite build .`, Rsbuild's `root: '.'`) or through a symbolic link
- * (`vite build "$PWD"` in a linked directory).
- * Each builds the app as its plain absolute directory does (SPEC J4.16:
- * never the working directory): a Start library hoisted above the app's
- * directory is bundled and compiled in SSR, and the built server renders
- * the app's page and serves its server fn by id.
+ * Start reads the app from the bundler's root as the app configures it,
+ * relative or through a symbolic link, and builds it as its absolute directory
+ * (SPEC J4.16).
  */
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -19,12 +15,6 @@ import {
 } from './start-compose-app'
 import type { StartBuildOptions } from '../build-harness'
 
-/**
- * A monorepo (the files of `StartBuildOptions.workspace`) whose
- * `node_modules` holds a Start library (a peer dependency on Start, hoisted)
- * and whose app in `repo/apps/web` depends on it; `link/web` links to the
- * app's directory from outside the monorepo.
- */
 const hoistedLibrary: Pick<
   StartBuildOptions,
   'workspace' | 'packageJson' | 'files' | 'entry'
@@ -70,7 +60,6 @@ describe('Vite build of an app whose Start library is hoisted above it', () => {
   })
 })
 
-/** A page app whose `/` loader calls a server fn the SSR entry exposes. */
 const pageApp = {
   files: {
     ...startPageEntries,

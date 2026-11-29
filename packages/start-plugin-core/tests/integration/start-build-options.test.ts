@@ -1,6 +1,6 @@
 /**
- * Documented Start plugin options that reach the compilers (server fn ids,
- * the route tree) have their effect in real builds.
+ * Documented Start plugin options that reach the compilers (server fn ids, the
+ * route tree) take effect in real builds.
  */
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -23,7 +23,6 @@ export const greet = createServerFn().handler(async () => 'MARK_HANDLER')
 ${callByIdExports}`,
 }
 
-/** Type-checks `files` (relative to `root`); returns the diagnostics. */
 function typeCheck(root: string, files: Array<string>) {
   const program = ts.createProgram(
     files.map((file) => path.join(root, file)),
@@ -48,10 +47,8 @@ function typeCheck(root: string, files: Array<string>) {
 }
 
 /**
- * Type assertions on the `Register` interface the route tree declares:
- * the app's router, and its Start config (`withConfig`) or none. (The
- * generated route tree is not type-checked itself, `@ts-nocheck`, so a
- * broken import there would only make these types `any`.)
+ * The generated route tree is `@ts-nocheck`: a broken import there would only
+ * make these types `any`.
  */
 const registerChecks = (
   withConfig: boolean,
@@ -78,8 +75,6 @@ export const config: Register['config'] = { brand: 'OTHER' }`
 `
 
 describe.each(startBundlers)('%s build', (bundler) => {
-  // The default id is a SHA256 hash (documented): 64 hex digits. An empty id
-  // falls back to it too.
   test.each([undefined, ''])(
     'serverFns.generateFunctionId returning %j: the default id, which the SSR build resolves',
     async (returned) => {
@@ -89,7 +84,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
         entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
         start: { serverFns: { generateFunctionId: () => returned } },
       })
-      // (the client's server fn, by its public URL: base, then id)
       const url = (await client.run(`return entry.greet.url`)).result
       expect(
         (
@@ -125,12 +119,6 @@ return { id, value: await callById(id) }`,
     ).toEqual({ id: 'my-custom-id', value: 'MARK_HANDLER' })
   })
 
-  // A generator that embeds the documented inputs in a readable id: every
-  // server fn of the module, also of a name the module repeats, gets an id
-  // the client's request carries whole to the server
-  // (a URL path segment), and the call runs its own handler. functionName
-  // is the handler name earlier versions generated, so custom ids survive
-  // the upgrade.
   test('serverFns.generateFunctionId embedding functionName: each server fn of one module reaches its own handler', async () => {
     const received = new Set<string>()
     const { client, ssr } = await buildStart({
@@ -191,7 +179,6 @@ return called`,
     ])
   })
 
-  // The footer augments the Start package of the app's framework.
   test.each([
     { name: 'with', withStart: true, framework: 'react' },
     { name: 'without', withStart: false, framework: 'react' },
@@ -241,8 +228,7 @@ export const getRouter = async () =>
     },
   )
 
-  // (else a project formatting with double quotes and semicolons gets a
-  // route tree its formatter rewrites, #8437)
+  // #8437: a route tree the project's formatter would rewrite.
   test('the route tree, Start footer included, follows router.quoteStyle and router.semicolons', async () => {
     const { ssr } = await buildStart({
       bundler,
@@ -270,8 +256,6 @@ export const getRouter = async () => createRouter({ routeTree })
       ts.ScriptTarget.Latest,
       true,
     )
-    // The quotes of the string literals without quote characters in them,
-    // and the import and variable statements (which end with `;`)
     const quotes = new Set<string>()
     const statements: Array<string> = []
     const visit = (node: ts.Node) => {
@@ -289,7 +273,7 @@ export const getRouter = async () => createRouter({ routeTree })
     expect(statements.filter((text) => !text.endsWith(';'))).toEqual([])
   })
 
-  // (#7768: not silently ignored in a Start app)
+  // #7768
   test('generator plugins of router.plugins see the route tree', async () => {
     const seen = new Set<string>()
     const { ssr } = await buildStart({
@@ -319,8 +303,6 @@ export const getRouter = () => createRouter({ routeTree })
         },
       },
     })
-    // (the routes of the app's route tree, which Start's own generator
-    // plugins still make)
     const routeIds = (
       await ssr.run(`return Object.keys(entry.getRouter().routesById)`)
     ).result as Array<string>

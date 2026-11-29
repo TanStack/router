@@ -1,18 +1,8 @@
 /**
- * `<Hydrate>` pages of a Solid Start app (`@tanstack/solid-start`) in a
- * real browser, run for each bundler by its own test file
- * (`hydrate-pages-solid.test.ts`: Vite with `vite-plugin-solid`,
- * `hydrate-pages-solid-rsbuild.test.ts`: Rsbuild with Solid's Babel
- * preset): Start's plugin builds the app (`hydrate-pages.ts`), the SSR build renders a page with Solid's
- * `renderToString`, and a page of headless Chromium runs Solid's hydration
- * script and `hydrate` over that HTML with the client build. Each child is
- * exercised (a click must update its signal); a hydration mismatch throws
- * (failing the run) or logs. The Solid twin of the React page tests
- * (`hydrate-pages-react.ts`) for what a compiler can get wrong per
- * framework: the identities of the boundaries (SPEC J5.4), the boundaries
- * it recognises (J5.1), the client-mount fallback (J5.3), `prefetch`
- * (J5.2) and the children under parent updates (J5.8: a Solid read must
- * not be frozen).
+ * `<Hydrate>` pages of a Solid Start app in a real browser, per bundler: the
+ * Solid twin of hydrate-pages-react.ts for boundary identities (SPEC J5.4),
+ * recognition (J5.1), the client-mount fallback (J5.3), `prefetch` (J5.2) and
+ * parent updates (J5.8: a Solid read must not be frozen).
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from '../file-end'
@@ -31,7 +21,6 @@ import {
 import type { HydrateOptions, HydrationApp } from './hydrate-pages'
 import type { StartBundler } from '../build-harness'
 
-/** A counter: `<label>:<clicks>`; clicking it counts. */
 const counterFile = `import { createSignal } from 'solid-js'
 export function Counter(props: { label: string }) {
   const [clicks, setClicks] = createSignal(0)
@@ -39,7 +28,6 @@ export function Counter(props: { label: string }) {
 }
 `
 
-/** A context of the app, declared in its own module. */
 const themeFile = `import { createContext } from 'solid-js'
 export const Theme = createContext<() => string>(() => 'no-provider')
 `
@@ -49,12 +37,6 @@ import { idle, interaction, visible } from '@tanstack/solid-start/hydration'
 import { Counter } from '../counter'
 `
 
-/**
- * The parent-update page of `updatesScript` (see `hydrate-pages-react.ts`
- * `updatesPage`) in Solid: signals, a context holding an accessor, `<For>`.
- * With `inRow`, the boundary is in a component of its own (`Row`), whose
- * children read the values from its reactive `props`.
- */
 function updatesPage(split: string, inRow = false) {
   const boundary = (values: string) =>
     `<Hydrate when={interaction()} prefetch={async ({ preload }) => { await preload() }}${split}>
@@ -105,11 +87,6 @@ ${
 }`
 }
 
-/**
- * A page whose boundary's children bind an element to a `let` of the
- * component (Solid's `ref={input}` assigns the element to `input`), which a
- * button outside the boundary reads.
- */
 function letRefPage(split: string, ref = 'input') {
   return `${head}import { createSignal } from 'solid-js'
 export function Page() {
@@ -125,11 +102,6 @@ export function Page() {
 }`
 }
 
-/**
- * A page whose boundary's children read, in a click handler, a `let` of the
- * component that a `ref` outside the boundary binds to an element mounted
- * later (a `<Show>` opened by a click).
- */
 function lateRefPage(split: string) {
   return `${head}import { Show, createSignal } from 'solid-js'
 export function Page() {
@@ -147,11 +119,6 @@ export function Page() {
 }`
 }
 
-/**
- * A page whose boundary's children use a Solid directive (`use:tip`, which
- * Solid's JSX transform turns into a call of `tip` where the JSX ends up),
- * declared at module level or in the component (`where`).
- */
 function directivePage(where: 'module' | 'component') {
   const tip = `function tip(el: HTMLElement) {
   el.dataset.tip = '${where}'
@@ -162,14 +129,6 @@ function directivePage(where: 'module' | 'component') {
 }`
 }
 
-/**
- * A page whose split children (`children`, before a counter) use `setup`, a
- * local of the component, only through a Solid directive or `ref`, inside a
- * visible error boundary (Solid's own: a free name in the children shows
- * there instead of a blank page). `nested` puts the children in a boundary
- * inside another. `iso(server, client)` writes an inline isomorphic fn
- * rendering one element per environment.
- */
 function captureOnlyPage(setup: string, children: string, nested = false) {
   const inner = `<Hydrate when={idle()}>${children}<Counter label="child" /></Hydrate>`
   return `${head}import { ErrorBoundary } from 'solid-js'
@@ -181,15 +140,9 @@ export function Page() {
 }
 const iso = (server: string, client: string) =>
   `{createIsomorphicFn().server(() => ${server}).client(() => ${client})()}`
-/** A directive or callback ref setting `data-painted` to `value`. */
 const paint = (value: string) =>
   `(el: HTMLElement) => { el.dataset.painted = '${value}' }`
 
-/**
- * Page script of `captureOnlyPage`: once the children hydrated (the counter
- * counts) or the error boundary shows, what the page shows: the error, the
- * `<b>`'s text and its `data-painted`.
- */
 const readCaptureOnly = `const counter = () => root.querySelector('button[data-label="child"]')
 const error = () => root.querySelector('[data-error]')
 await waitFor(() => error() || counter())
@@ -198,12 +151,8 @@ const b = root.querySelector('b')
 return { error: error()?.textContent ?? null, text: b?.textContent ?? null, painted: b?.dataset.painted ?? null }`
 
 /**
- * A page rendering `boundary` once the app hydrated (`useHydrated` of the
- * real router), like a boundary that appears after the app started (e.g.
- * after a client-side navigation): Solid's `Hydrate` then renders its
- * fallback until its children load. (Mounted with the app instead, it
- * treats the mount as the initial hydration and keeps the server's HTML,
- * which a mounted page has not.) `setup` comes before the component.
+ * Mounted with the app instead, Solid's `Hydrate` treats the mount as the
+ * initial hydration and keeps server HTML a mounted page has not.
  */
 function afterHydration(setup: string, boundary: string) {
   return `${head}import { Show } from 'solid-js'
@@ -304,15 +253,9 @@ export function Page() {
   updatesPropsReference: updatesPage(' split={false}', true),
   letRef: letRefPage(''),
   letRefReference: letRefPage(' split={false}'),
-  // the forms Solid's own JSX transform unwraps for `ref`
   letRefNonNull: letRefPage('', 'input!'),
   letRefCast: letRefPage('', 'input as HTMLInputElement'),
   letRefParens: letRefPage('', '(input)'),
-  // A local of the component holding a function (a method read off an
-  // object), called in the children directly and through client-only and
-  // isomorphic fns kept in place (in a group, under a cast, nested, as a
-  // tag): in the client's children it is a prop of the split component, and
-  // no call may bind the props as its receiver.
   receivers: `${head}import { createClientOnlyFn, createIsomorphicFn } from '@tanstack/solid-start'
 import { createSignal } from 'solid-js'
 const input = {
@@ -346,8 +289,6 @@ export function Page() {
     </Hydrate>
   )
 }`,
-  // A handler of several statements without semicolons, calling locals of
-  // the component at each statement's start.
   statements: `${head}import { createSignal } from 'solid-js'
 export function Page() {
   const [count, setCount] = createSignal(0)
@@ -368,13 +309,9 @@ export function Page() {
 }`,
   directiveModule: directivePage('module'),
   directiveComponent: directivePage('component'),
-  // The Solid twin of the React row (hydrate-pages-react.ts).
   isomorphicServerWrite: isomorphicServerWritePage('solid'),
   lateRef: lateRefPage(''),
   lateRefReference: lateRefPage(' split={false}'),
-  // Locals the split children use only through a directive or a ref
-  // (`captureOnlyPage`). The server-only ones carry a canary the client
-  // must not ship.
   directiveServerHalf: captureOnlyPage(
     `function paint(el: HTMLElement) { el.dataset.painted = 'server-directive-canary' }`,
     iso('<b use:paint>ok</b>', '<b>ok</b>'),
@@ -402,10 +339,6 @@ export function Page() {
   ),
 }
 
-/**
- * Page script: clicks every counter once (in document order, each after the
- * previous one updated) and returns the labels and counts the page shows.
- */
 const clickEveryCounter = `const counters = () => [...root.querySelectorAll('button[data-label]')]
 for (const label of counters().map((button) => button.dataset.label)) {
   const button = () => root.querySelector('button[data-label="' + label + '"]')
@@ -413,10 +346,6 @@ for (const label of counters().map((button) => button.dataset.label)) {
 }
 return counters().map((button) => button.textContent)`
 
-/**
- * Page script of `lateRefPage`: once the boundary hydrated (its counter
- * counts), mounts the input, then clicks the reader; returns what it read.
- */
 const readLateRef = `const counter = () => root.querySelector('button[data-label="child"]')
 await clickUntil(counter, () => counter().textContent === 'child:1')
 root.querySelector('button[data-edit]').click()
@@ -425,7 +354,6 @@ root.querySelector('button[data-read]').click()
 await waitFor(() => root.querySelector('output').textContent !== 'none')
 return root.querySelector('output').textContent`
 
-/** The Solid page tests, on an app built with `bundler`. */
 export function solidPageSuite(bundler: StartBundler) {
   let app: HydrationApp
 
@@ -445,7 +373,6 @@ export function solidPageSuite(bundler: StartBundler) {
     )
   }, 60_000)
 
-  /** Hydrates fixture `name`; every child counts one click; no error. */
   async function expectChildrenHydrate(
     name: string,
     labels: Array<string>,
@@ -555,8 +482,6 @@ return button().textContent`,
     )
   })
 
-  // Locals the children use only through a Solid directive or `ref`: the
-  // placeholder passes those the client's children use, and only those.
   describe('locals the children use only through a directive or a ref', () => {
     test.each([
       {
@@ -607,8 +532,6 @@ return button().textContent`,
       }
     })
 
-    // What only the server's code uses stays out of the client; the same
-    // local in the client implementation ships (the control).
     test.each([
       { canary: 'server-directive-canary', mark: 'client-directive-mark' },
       { canary: 'server-ref-canary', mark: 'client-ref-mark' },
@@ -625,8 +548,7 @@ return button().textContent`,
   })
 
   describe('which elements are boundaries, and when code loads', () => {
-    // SPEC J5.1, J7.2: a namespace member `<Start.Hydrate>` of
-    // `@tanstack/solid-start` is a boundary like a named import.
+    // SPEC J5.1, J7.2
     test.each([
       { name: 'a boundary', fixture: 'gated' },
       { name: 'a namespace-imported Start.Hydrate', fixture: 'namespaceGated' },
@@ -636,8 +558,7 @@ return button().textContent`,
       expect(page.consoleErrors).toEqual([])
     })
 
-    // SPEC J5.1: recognition by binding follows the app's re-exports of the
-    // Start `Hydrate` (`hydrateBarrelFiles`), as with a direct import.
+    // SPEC J5.1
     test.each(barrelRows)(
       'a Hydrate the app re-exports (%s) loads its children when it hydrates',
       async (name) => {
@@ -652,12 +573,10 @@ return button().textContent`,
       },
     )
 
-    // The `#ui` barrel is another module in each environment.
     test('a barrel resolving to another module in each environment hydrates every boundary the server rendered', async () => {
       await expectChildrenHydrate('barrelPerEnv', ['child', 'after'])
     })
 
-    // Not followed: a re-export under another name.
     test('a Hydrate re-exported under another name still defers hydration', async () => {
       const page = await app.hydrate('reexportRenamed', {
         script: deferredUntilFocus,
@@ -666,8 +585,7 @@ return button().textContent`,
       expect(page.consoleErrors).toEqual([])
     })
 
-    // Not analysed (SPEC 2.2): split or not, it keeps the server's HTML until
-    // its strategy fires (a focus, not a click).
+    // SPEC 2.2
     test('a Hydrate destructured from the namespace still defers hydration', async () => {
       const page = await app.hydrate('destructured', {
         script: `const button = () => root.querySelector('button')
@@ -682,9 +600,6 @@ return button().textContent`,
       expect(page.consoleErrors).toEqual([])
     })
 
-    // The prefetched boundary's children load before any interaction; the
-    // other boundary's on its click; the prefetched one's click loads
-    // nothing more.
     test('a prefetched boundary loads its own children before any interaction', async () => {
       const page = await app.hydrate('prefetch', {
         script: `const button = (label) => root.querySelector('button[data-label="' + label + '"]')
@@ -709,9 +624,7 @@ return button().textContent`,
     })
   })
 
-  // A boundary that appears after the app started shows its fallback until
-  // its children load, then the children (J5.3: the client keeps the
-  // fallback, however it is passed).
+  // SPEC J5.3
   describe('the fallback of a boundary mounted on the client', () => {
     test.each([
       { name: 'fallbackDirect', how: 'a direct fallback' },
@@ -735,12 +648,7 @@ return button().textContent`,
   })
 
   describe('the children under parent updates', () => {
-    // The split children read the newest signals, context and callbacks
-    // (never a frozen first read), before their boundary hydrates, after
-    // their code loaded and after a reorder, in the boundary clicked. The
-    // same page with `split={false}` is the reference (SPEC J5.8, J5.4); the
-    // props row reads the reactive `props` of the component holding the
-    // boundary (a Solid read of `props.count` must stay live).
+    // SPEC J5.8, J5.4: `split={false}` is the reference.
     test.each([
       { name: 'their parent', fixture: 'updates' },
       { name: 'the props of their component', fixture: 'updatesProps' },
@@ -782,9 +690,6 @@ return root.querySelector('output').textContent`
       ])
     })
 
-    // A Solid `ref={field}` outside the boundary assigns `field` too: the
-    // split children read it through a getter, and see the element once it
-    // mounts after the boundary rendered.
     test.each([
       { name: 'an unsplit', fixture: 'lateRefReference' },
       { name: 'a split', fixture: 'lateRef' },

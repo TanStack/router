@@ -1,19 +1,12 @@
 /**
- * A dev server restart (`rsbuild dev` or `vite dev` run again in the same
- * process, as on a config edit: new Start plugin instances) sees the app's
- * files as they are now. Start's entry lookup is shared by both hosts
- * (`resolveStartEntryPlan`); Rsbuild's harness restarts with new plugin
- * instances.
+ * A dev server restart in the same process (new Start plugin instances) sees
+ * the app's files as they are now, on Rsbuild and Vite.
  */
 import { pluginReact } from '@rsbuild/plugin-react'
 import { expect, test } from 'vitest'
 import { startRsbuildStartDevServer } from '../rsbuild-dev-server'
 import { rootDocument, routerFile, startPageEntries } from './start-compose-app'
 
-// Start looks up its optional entries (`src/start.ts`, `src/client.tsx`,
-// `src/server.ts`) once per plugin instance. The lookup's cache was
-// process-wide and kept misses, so a restart did not see an entry created
-// since.
 test('after a dev server restart, a start entry created since is used', async () => {
   const server = await startRsbuildStartDevServer({
     browser: true,
@@ -45,7 +38,6 @@ const mark = createMiddleware().server(({ next }) => {
 export const startInstance = createStart(() => ({ requestMiddleware: [mark] }))
 `,
     },
-    // (nothing imports it before the restart)
     { accept: (file) => file === 'src/start.ts' },
   )
   const restarted = await server.restart()

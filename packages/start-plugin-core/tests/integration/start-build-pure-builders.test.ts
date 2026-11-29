@@ -1,21 +1,8 @@
 /**
- * Start's own builder chains a declaration only split code reads holds (a
- * `createServerFn()…handler(…)`, a `createMiddleware(…).client(…)`, a
- * `createIsomorphicFn()…`, a chain on a `const` holding a builder, one with
- * a call in its argument) load with the split chunk that reads them, in the
- * client and the server builds, although an inline `validateSearch` call
- * after them stays in the route module; nothing is reported. A builder
- * exists once: one read by two split
- * options lives in one module both import, and a middleware a server fn and
- * split code read runs once per call. A server fn written in an object
- * entry may take a builder chain in its options (it is created where its
- * statement runs).
- *
- * Server fns the component reads, exported or not, next to one the route
- * module keeps or not: each module holding a client stub imports the stub's
- * runtime itself, as it would an import the source wrote (a module of the
- * file the route module imports evaluates before the route module's body,
- * so it reads nothing of the route module then).
+ * Start's builder chains that only split code reads load with the split chunk
+ * that reads them, on the client and the server, and nothing is reported; a
+ * builder shared by two split options or read by a server fn and split code
+ * exists once.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -29,11 +16,9 @@ import {
 } from '../build-harness'
 import { buildStart } from '../build-start'
 
-/** A client middleware sending `tag` (a marker the client output keeps). */
 const tagging = (tag: string) =>
   `createMiddleware({ type: 'function' }).client(({ next }) => next({ sendContext: { tag: '${tag}' } }))`
 
-/** A route declaring `declaration` (read by `component`), then a `validateSearch` call that stays and runs after it. */
 const route = (
   path: string,
   declaration: string,
@@ -82,7 +67,6 @@ const run = createServerFn().middleware([tagged]).handler(async () => 1)`,
   .client(() => 'MARK_isomorphic')`,
     '<p>{label()}</p>',
   ),
-  // read by two split options: one module both chunks import
   'src/routes/shared.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { createMiddleware, createServerFn } from '@tanstack/react-start'
 import { makeSchema } from '../schema'
@@ -95,9 +79,6 @@ export const Route = createFileRoute('/shared')({
   errorComponent: () => <button onClick={() => second()}>retry</button>,
 })
 `,
-  // a link on a `const` builder writes that builder's options: a write of
-  // pure values, so the builder, its link and the server fn using it load
-  // with the chunk
   'src/routes/const-receiver.tsx': route(
     'const-receiver',
     `const base = createMiddleware({ type: 'function' })
@@ -105,8 +86,6 @@ const linked = base.client(({ next }) => next({ sendContext: { tag: 'MARK_const-
 const run = createServerFn().middleware([linked]).handler(async () => 1)`,
     '<button onClick={() => run()}>go</button>',
   ),
-  // an impure argument keeps the chain an effect; two split options reading
-  // it share one lazy module with it
   'src/routes/impure.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { makeMiddleware } from '../middleware'
@@ -138,8 +117,6 @@ describe.each(startBundlers)('a %s client build', (bundler) => {
         file: `src/routes/${path}.tsx`,
         root: build.root,
       })
-    // the server build agrees: nothing reported, the isomorphic fn's
-    // server implementation loads with the SSR chunk of the component
     expect(
       Object.fromEntries(
         lazyPaths.map((path) => [
@@ -152,9 +129,8 @@ describe.each(startBundlers)('a %s client build', (bundler) => {
       ),
     ).toEqual(Object.fromEntries(lazyPaths.map((path) => [path, []])))
     expect(build.ssr.where('SERVER_isomorphic')).toBe('lazy')
-    // one module: Rolldown emits a module two chunks import as a chunk of
-    // its own (Rspack copies a small one into both chunks under one module
-    // id, which its runtime evaluates once)
+    // Rolldown emits a module two chunks import as its own chunk; Rspack copies
+    // a small one into both under one module id.
     const holding = (marker: string) =>
       bundler === 'vite'
         ? build.client.chunks.filter((c) => c.code.includes(marker)).length
@@ -190,7 +166,6 @@ describe.each(startBundlers)(
         files: {
           'src/router.tsx': files['src/router.tsx'],
           'entry.ts': `export { Panel } from './src/panel'\n`,
-          // a plain module whose Hydrate children read two exported server fns
           'src/panel.tsx': `import { Hydrate, createServerFn } from '@tanstack/react-start'
 import { interaction } from '@tanstack/react-start/hydration'
 export const first = createServerFn().handler(() => 'first')
@@ -203,7 +178,6 @@ export function Panel() {
   )
 }
 `,
-          // an exported object holding a server fn the split component reads
           'src/routes/copied-fn.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 export const actions = { make: createServerFn().handler(() => 'made') }
@@ -222,7 +196,6 @@ function Page() {
   return <p data-first={first.url} data-second={second.url}>MARK_page</p>
 }
 `,
-          // the route module keeps a stub too (the loader's server fn)
           'src/routes/with-kept.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 const kept = createServerFn().handler(() => 'kept')
@@ -236,7 +209,6 @@ function Page() {
   return <p data-local={local.url} data-exported={exported.url}>MARK_with-kept</p>
 }
 `,
-          // two split options, each reading a server fn of its own
           'src/routes/two-chunks.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 const first = createServerFn().handler(() => 'first')
@@ -277,12 +249,10 @@ export const Route = createFileRoute('/two-chunks')({
     })
   },
 )
-/** A middleware sending `MARK_nested` to the handler, as an inline chain. */
 const sending = `createMiddleware({ type: 'function' }).server(({ next }) => next({ context: { via: 'MARK_nested' } }))`
 
 const serverFiles = {
   'src/schema.ts': files['src/schema.ts'],
-  // a hoisted server fn (an object's entry), with a builder chain in its options
   'src/nested.ts': `import { createMiddleware, createServerFn } from '@tanstack/react-start'
 export const lookups = {
   lookup: createServerFn()
@@ -290,8 +260,6 @@ export const lookups = {
     .handler(async ({ context }) => context.via),
 }
 `,
-  // a middleware a server fn (called by the loader) and the split component
-  // read; another middleware lists it too: one instance runs once per call
   'src/routes/identity.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { createMiddleware, createServerFn } from '@tanstack/react-start'
 import { makeSchema } from '../schema'
@@ -312,9 +280,6 @@ export const Route = createFileRoute('/identity')({
   component: () => <p>{'MARK_identity'}{typeof counted.options}</p>,
 })
 `,
-  // a middleware `const` only a hoisted server fn split code calls reads:
-  // the server compile hoists that server fn in the route module, which
-  // keeps the middleware it reads
   'src/routes/hoisted.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { createMiddleware, createServerFn } from '@tanstack/react-start'
 import { makeSchema } from '../schema'

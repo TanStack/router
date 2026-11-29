@@ -1,13 +1,8 @@
 /**
- * `<Hydrate>` in real builds (Start's Vite and Rsbuild plugins), with the
- * real `@tanstack/react-start`, React and router. Where the children's code ends up is the bundler's decision (with
- * the side-effect hints of the app), so it is asserted on build output.
- * That the children hydrate is asserted like a browser sees it: the server
- * build renders a page to HTML with `react-dom/server`, a page of headless
- * Chromium loads the client build, hydrates that HTML with `hydrateRoot`
- * (recoverable errors and `console.error` recorded) and clicks each child,
- * whose button then shows that it was clicked: the child hydrated, with its
- * own code, in the boundary the server rendered it in.
+ * `<Hydrate>` in real Vite and Rsbuild production builds: where the children's
+ * code ends up is asserted on build output, and that the children hydrate is
+ * asserted in a real page that hydrates the server's HTML and clicks each
+ * child.
  */
 import ts from 'typescript'
 import { describe, expect, test } from 'vitest'
@@ -24,7 +19,6 @@ import { buildStart } from '../build-start'
 import { typeCheck } from './start-compose-app'
 import type { StartBuild, StartBundler } from '../build-harness'
 
-/** A clickable child: `<button>` showing `label`, then `label clicked`. */
 const toggleSource = `import { useState } from 'react'
 export function Toggle(props: { label: string }) {
   const [clicked, setClicked] = useState(false)
@@ -32,7 +26,6 @@ export function Toggle(props: { label: string }) {
 }
 `
 
-/** The entries of an app whose pages `src/pages.ts` exports (`pages`). */
 const pageEntries = {
   'entry-server.ts': `export * as pages from './src/pages'
 export { createElement } from 'react'
@@ -45,11 +38,6 @@ export { createRoot, hydrateRoot } from 'react-dom/client'
 }
 const entry = { client: 'entry-client.ts', ssr: 'entry-server.ts' }
 
-/**
- * Server-renders every export of `pages` (a component) to HTML, like Start's
- * SSR: `renderToReadableStream`, all Suspense boundaries ready. A page whose
- * render fails gives its error.
- */
 async function renderPages(build: StartBuild) {
   const { result } = await build.ssr.run(`const html = {}
 for (const [name, Page] of Object.entries(entry.pages)) {
@@ -65,25 +53,13 @@ return html`)
   return result as Record<string, string | { error: string }>
 }
 
-/** What hydrating a page showed (`hydratePage`). */
 interface Hydrated {
-  /** The value of the `read` expression after the clicks, if any. */
   read?: unknown
-  /** The page's text after the clicks. */
   text: string
-  /** Errors given to `onRecoverableError` (e.g. a hydration mismatch). */
   recoverableErrors: Array<string>
-  /** What the page logged with `console.error`. */
   consoleErrors: Array<string>
 }
 
-/**
- * Hydrates the server HTML of the page `name` (`html`) in a page of the
- * client build, then clicks each button whose text contains a label of
- * `click` (again every 20 ms, while it hydrates) until it shows `<label>
- * clicked`.
- * `read` is an expression the page evaluates last.
- */
 async function hydratePage(
   build: StartBuild,
   html: string,
@@ -127,8 +103,6 @@ return {
 
 export function hydrateBuildSuite(bundler: StartBundler) {
   describe(`${bundler} build`, () => {
-    // One production build (minified, with source maps) of every page below;
-    // each test reads its own page (its own markers and modules).
     let shared: Promise<StartBuild> | undefined
     let sharedHtml: ReturnType<typeof renderPages> | undefined
     const sharedApp = () =>
@@ -142,7 +116,6 @@ export function hydrateBuildSuite(bundler: StartBundler) {
       ))
     const openShared = closeAfterAll()
 
-    /** The page `name` of the shared build, hydrated (`hydratePage`). */
     async function hydrateShared(
       name: string,
       click: Array<string>,
@@ -154,12 +127,9 @@ export function hydrateBuildSuite(bundler: StartBundler) {
       return hydratePage(build, html as string, name, click, read)
     }
 
-    // When the parent's own module-level code (`formatValue('Revenue')`)
-    // runs is left open: in the eager code or in the lazy chunk, not both.
-    // So is where the chart's code goes when the page also imports the
-    // package's barrel eagerly and the package has no side-effect hints: the
-    // barrel evaluates the chart module, and whether its code may wait for the
-    // chunk is the bundler's call (both keep it eager with the real React).
+    // When the parent's own module-level code runs, and where the chart's code
+    // goes beside an eager barrel without side-effect hints, is left open (the
+    // bundler's call).
     test.each([
       {
         name: 'a project module',
@@ -168,7 +138,6 @@ export function hydrateBuildSuite(bundler: StartBundler) {
         chart: ['lazy'],
       },
       {
-        // The barrel is eager (the page logs `Other`).
         name: 'a package without side-effect hints',
         page: 'chartPlainWidgets',
         key: 'plain-widgets',
@@ -203,10 +172,6 @@ export function hydrateBuildSuite(bundler: StartBundler) {
       },
     )
 
-    // Each boundary loads only its own children's code, and each child
-    // hydrates in its own boundary: an `interaction()` boundary hydrates when
-    // its server-rendered marker is clicked, which finds the boundary by the
-    // identity the server rendered.
     test('two boundaries each load their own children lazily and hydrate on their own interaction', async () => {
       const build = await sharedApp()
       const chart = build.client.locate('two-chart-marker')
@@ -237,10 +202,6 @@ export function hydrateBuildSuite(bundler: StartBundler) {
       }
     })
 
-    // Module-level code only the children use is in the client once: a
-    // helper declaration in the lazy chunk; a destructuring of an import (an
-    // initializer, whose timing is left open) in the lazy chunk or the eager
-    // code. Either way the children hydrate with its values.
     test('module-level code only the children use is not duplicated', async () => {
       const build = await sharedApp()
       expect(build.client.where('helper-marker')).toBe('lazy')
@@ -254,14 +215,6 @@ export function hydrateBuildSuite(bundler: StartBundler) {
       })
     })
 
-    // A route whose split options (`component` and `pendingComponent`)
-    // contain boundaries: each boundary hydrates in the boundary the server
-    // rendered (`interaction()`, see above) and loads its own children. The
-    // route's groupings are its own (`codeSplitGroupings`); the default ones
-    // split `component` only, so `pendingComponent` stays in the route module
-    // and only its boundary's children are lazy. One page renders the three
-    // routes (their boundaries render at the same time, so their identities
-    // must not collide either).
     let routes: Promise<Hydrated> | undefined
     test.each([
       { name: 'in their own groupings', route: 'separateGroups' },
@@ -290,10 +243,6 @@ export function hydrateBuildSuite(bundler: StartBundler) {
       },
     )
 
-    // A split component with a boundary that another route option reads
-    // (`head` reads `Page.name`): the chunk and the route module agree on
-    // where the boundary's lazy component lives (the "in their own
-    // groupings" row above is the same route without `head`).
     test('boundaries in split route options that another option reads hydrate in the boundaries the server renders', async () => {
       const build = await buildStart({
         bundler,
@@ -323,10 +272,6 @@ export function hydrateBuildSuite(bundler: StartBundler) {
       })
     })
 
-    // A route file exporting the component its boundary's children render:
-    // the chunk holds its own copy, so in an app marked `"sideEffects": false`
-    // the route module's unused export and its import drop, and the module
-    // that component imports loads with the chunk; the boundary hydrates.
     test('an exported component of a route file that only the children render loads its imports with the chunk', async () => {
       const build = await buildStart({
         bundler,
@@ -371,10 +316,6 @@ export function routes() {
       })
     })
 
-    // A hook that needs the browser whose value only the fallback reads, in
-    // a route file (its component in a split chunk) and in a component file:
-    // the server drops the call with the declaration and renders the
-    // children.
     test('a browser-only hook only the fallback reads lets the server render the children, in a route file and a component file', async () => {
       const fallbackPage = (label: string) => `function Page() {
   const vp = useViewport()
@@ -433,9 +374,6 @@ export function routes() {
       }
     })
 
-    // A helper both the page and the children call, which writes a module
-    // `let` (a lazily built cache, a scratch variable): each side holds its
-    // own copy, as on main, and both read the right value.
     test('a lazily built cache and a scratch variable the page and the children both use build and read their values', async () => {
       const build = await buildStart({
         bundler,
@@ -470,11 +408,6 @@ export function Page() {
       })
     })
 
-    // Children reading the route of a boundary outside the route's
-    // component (an exported component another page renders): the chunk
-    // imports the route, as split chunks do, so the children read the one
-    // route the route tree updated (its `path`), not a second
-    // `createFileRoute(…)`.
     test('children reading the route of a boundary outside its component use the one route', async () => {
       const build = await buildStart({
         bundler,
@@ -507,10 +440,8 @@ export { PostBadge as badge } from './routes/badge'
       })
     })
 
-    // The client parent declares the lazy component of each boundary with a
-    // call marked pure, so the children of an unused exported component do
-    // not ship. (Rspack before 2.3.2, which `@rsbuild/core ^2.2.13` allows,
-    // still emits the unreferenced async chunk: web-infra-dev/rspack#15449.)
+    // Rspack before 2.3.2, which `@rsbuild/core ^2.2.13` allows, still emits
+    // the unreferenced async chunk (web-infra-dev/rspack#15449).
     test.each([
       { name: 'without', marker: 'unused-plain-marker' },
       { name: 'with', marker: 'unused-hydrated-marker' },
@@ -522,9 +453,6 @@ export { PostBadge as badge } from './routes/badge'
       },
     )
 
-    // An export only the children use, which no other module imports, ends
-    // up in the lazy chunk when the bundler may drop its initializer from the
-    // parent (a function, or a call marked pure).
     test.each([
       { name: 'a function', page: 'widgetFunction' },
       { name: 'a pure call', page: 'widgetPureCall' },
@@ -541,10 +469,6 @@ export { PostBadge as badge } from './routes/badge'
       },
     )
 
-    // An exported let the children of a `split={false}` boundary assign
-    // stays live: the children run in the page, and a click's assignment is
-    // what the page's importers read (`split={false}` keeps one instance;
-    // a split boundary's chunk holds its own copy, as on main).
     test('an exported let the children of a split={false} boundary assign stays live', async () => {
       const build = await sharedApp()
       expectNoDiagnostic(problems(build.diagnostics), {
@@ -566,10 +490,6 @@ export { PostBadge as badge } from './routes/badge'
       })
     })
 
-    // What a function reading a let the component reassigns (kept in place,
-    // below) can use to be split: a ref. The split handler reads the effect's
-    // later assignment, and the page type-checks with the app's React types
-    // (React 19's `useRef` takes its initial value).
     test('a ref in place of a reassigned let builds, hydrates and type-checks', async () => {
       const build = await sharedApp()
       expectNoDiagnostic(problems(build.diagnostics), {
@@ -596,10 +516,7 @@ export { PostBadge as badge } from './routes/badge'
       ).toEqual([])
     })
 
-    // Source maps point at the user's code: a throw in the children, which
-    // run from their lazy chunk on the client, maps through the chunk's
-    // emitted source map to its line in the page. The column is left out:
-    // minifiers map the throw to different tokens of the expression.
+    // Minifiers map the throw to different tokens: the column is left out.
     test.each([
       { name: 'minified', minify: true },
       { name: 'unminified', minify: false },
@@ -640,15 +557,10 @@ export { PostBadge as badge } from './routes/badge'
       },
     )
 
-    // Children the compiler cannot extract fail the build with an error that
-    // names the user's file and the line of the boundary (SPEC J5.5, G5,
-    // §5.7: no wording is required). Every channel of the failed build is
-    // read (a compiler may print the details and fail with a short error).
+    // SPEC J5.5, G5, §5.7: every channel of the failed build is read.
     test.each([
       { name: 'a function child', children: '{() => <p>child</p>}' },
       { name: 'a hook call', children: '<p>{useThing()}</p>' },
-      // A private name of the class the boundary is in: the chunk is
-      // outside the class.
       {
         name: 'a private field of the enclosing class',
         children: '',
@@ -705,14 +617,8 @@ export function Page() {
       },
     )
 
-    // Children the split would give a copy of what they read or assign
-    // build with a warning naming the user's file and line (one, on any
-    // channel), and stay in place (SPEC J5.5). (`at`: the warning's line,
-    // default the boundary's)
+    // SPEC J5.5
     test.each([
-      // The split children receive the variable's value when the boundary
-      // renders: a function in them would read that snapshot, not the
-      // variable the component reassigns later.
       {
         name: 'a function reading a let the component reassigns',
         setup: `let timer: number | undefined
@@ -725,8 +631,6 @@ export function Page() {
       >stop</button>`,
         at: 'clearInterval(timer)',
       },
-      // The chunk would assign its own copy of a module `let` the module
-      // reads, or a binding it imports (a `var` a statement declares).
       {
         name: 'a module let the children assign',
         module: `let last = ''
@@ -791,7 +695,6 @@ ${module}export function Page() {
   })
 }
 
-/** A page whose boundary's children throw (`chart.missing` is undefined). */
 const throwingPage = `import { Hydrate } from '@tanstack/react-start'
 import { load } from '@tanstack/react-start/hydration'
 import { chart } from '../chart'
@@ -805,12 +708,6 @@ export function Page() {
 }
 `
 
-/**
- * The route `/<name>` (`src/routes/<name>.tsx`): its `pendingComponent` and
- * `component` each render an `interaction()` boundary with a `Toggle`, with
- * the route's `codeSplitGroupings` (none: the default ones) and `more` as
- * more route options.
- */
 const splitRouteFiles = (name: string, groupings?: string, more = '') => ({
   [`src/routes/${name}.tsx`]: `import { createFileRoute } from '@tanstack/react-router'
 import { Hydrate } from '@tanstack/react-start'
@@ -829,11 +726,6 @@ function Page() {
 `,
 })
 
-/**
- * A module exporting `routes`, a page that renders the `pendingComponent`
- * and `component` of each route `/<name>` of `names` (the route tree's own,
- * split or not).
- */
 const routesPageModule = (
   names: Array<string>,
 ) => `import { createElement, Fragment } from 'react'
@@ -855,10 +747,8 @@ export function routes() {
 }
 `
 
-/** The routes of the shared build (`splitRouteFiles`). */
 const sharedRoutes = ['separateGroups', 'oneGroup', 'defaultGroups']
 
-/** `src/pages/chart-<key>.tsx`: a `visible()` boundary around a `Chart`. */
 const chartPage = (key: string, chartImport: string) => ({
   [`src/pages/chart-${key}.tsx`]: `import { Hydrate } from '@tanstack/react-start'
 import { visible } from '@tanstack/react-start/hydration'
@@ -874,7 +764,6 @@ export function Page() {
   [`src/pages/chart-${key}-format.ts`]: `export const formatValue = (value: string) => value + ' ${key}-format-marker'\n`,
 })
 
-/** The package `name` of `node_modules`, with a `Chart` and an `Other`. */
 const widgetsPackage = (name: string, manifest: Record<string, unknown>) => ({
   [`node_modules/${name}/package.json`]: JSON.stringify({
     name,
@@ -894,13 +783,6 @@ export { Other } from './other.js'
 `,
 })
 
-/**
- * `src/pages/<name>.tsx`: a boundary whose children render `Widget`, an
- * export no other module imports, declared as `export const Widget =
- * <widget>`. `initialize(key, component)` counts its calls by key
- * (`globalThis.__initialized`), so only a purity hint lets the bundler drop
- * a call of it.
- */
 const widgetPage = (name: string, widget: string) => ({
   [`src/pages/${name}.tsx`]: `import { useState } from 'react'
 import { Hydrate } from '@tanstack/react-start'
@@ -917,7 +799,6 @@ const widgetComponent = (name: string) => `function Widget() {
   return <button onClick={() => setClicked(true)}>${name}-marker{clicked ? ' clicked' : ''}</button>
 }`
 
-/** The pages of the shared build of each bundler. */
 const sharedFiles: Record<string, string> = {
   'src/toggle.tsx': toggleSource,
   'src/initialize.ts': `export const initialize = <T,>(key: string, component: T) => {
@@ -983,8 +864,6 @@ export function Page() {
   ...splitRouteFiles('separateGroups', `[['component'], ['pendingComponent']]`),
   ...splitRouteFiles('oneGroup', `[['component', 'pendingComponent']]`),
   ...splitRouteFiles('defaultGroups'),
-  // Modules with unused exported components, one with a boundary and one
-  // without; the app imports only their used neighbours.
   'src/hydrated-widgets.tsx': `import { Hydrate } from '@tanstack/react-start'
 import { load } from '@tanstack/react-start/hydration'
 export function UnusedHydratedWidget() {

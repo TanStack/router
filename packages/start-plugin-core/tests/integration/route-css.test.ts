@@ -1,11 +1,7 @@
-/**
- * The route CSS rows (`route-css-cases.ts`, SPEC J2.22) on Vite's dev server
- * and in a Vite production build.
- */
+/** The route CSS rows (SPEC J2.22) on Vite's dev server and in a Vite build. */
 import { routeCssSuite } from './route-css-cases'
 
-// Source: #4396; main's router-plugin src/core/code-splitter/compilers.ts.
-// On main, a route's styles apply on every page of the app.
+// On main a route's styles apply on every page (#4396).
 const routeModuleCss = [
   'shows-component',
   'shows-error',

@@ -1,33 +1,9 @@
 /**
- * Server code written in shapes the Start compiler may not recognise, in
- * real builds through Start's Vite and Rsbuild plugins (build-harness.ts):
- * a builder method called through a computed member, a server-only fn whose
- * result is bound, a server fn declared in a top-level block, builders
- * imported under string export names, renamed env-only factories read
- * through a namespace import of a project module. SPEC J4.5 ("unrecognised
- * shapes must not silently leak"), J4.6 ("block … work or error clearly"),
- * J4.12.
- *
- * Either outcome passes, shape by shape: the shape works (the client bundle
- * holds none of its server-only module, the client's function does what the
- * client side does, a server fn's client calls the server, and the SSR
- * build runs the server code, by id through Start's server entry for a
- * server fn), or the build fails with an error that names the shape's file
- * and the line of the call (`expectSourceError`). A silent leak, a broken
- * function or a build error elsewhere fails. String export names, renamed
- * re-exports and namespace members are forms SPEC J4.5 lists as recognised:
- * those shapes must work.
- *
- * The compile-level twins: ../start-compiler-cases.test.ts ("the
- * client holds no server code, or the module is rejected at the call", and
- * the placement "a block at the module top level"),
- * ../start-compiler-factories.test.ts (string export names),
- * ../start-compiler-import-forms.test.ts (the namespace factory).
- *
- * The shapes share one build per bundler. When that build (or a run of it)
- * fails, each shape is built on its own, so the rejection of one shape never
- * decides the outcome of another. A server fn whose handler is an env
- * function call (#8446) is built on its own: its SSR build does not load.
+ * Server code in shapes the Start compiler may not recognise (SPEC J4.5, J4.6,
+ * J4.12), in real Vite and Rsbuild builds: each shape works or the build fails
+ * naming its file and line, never a silent leak. Shapes SPEC J4.5 lists as
+ * recognised must work. When the shared build fails, each shape is built on its
+ * own.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -40,9 +16,7 @@ import { buildStart } from '../build-start'
 import { expectSourceError } from './source-errors'
 import type { StartBuild, StartBundler } from '../build-harness'
 
-/** What the client and SSR runs of a shape gave. */
 interface Observed {
-  /** Where the shape's server-only module is in the client bundle. */
   where: string
   client: unknown
   ssr: unknown
@@ -50,31 +24,16 @@ interface Observed {
 
 interface Shape {
   name: string
-  /** Its module is `src/<slug>.ts`, exported as `entry.<slug>`. */
   slug: string
-  /** The module's source (`src/<slug>.ts`). */
   source: (db: string) => string
-  /**
-   * The text of the call a build error points at, in `source` (`undefined`:
-   * an error naming the file is enough).
-   */
+  /** `undefined`: an error naming the file is enough. */
   at: string | undefined
-  /** Other modules of the shape, by path relative to the app root. */
   files?: Record<string, string>
-  /** Client script body: `shape` is the module's exports. */
   client: string
-  /** SSR script body: `shape` is the module's exports, `client` what the client run gave. */
   ssr: string
-  /** Checks a working shape's runs. */
   expectWorks: (observed: Observed, result: string) => void
 }
 
-/**
- * A server-only module (`src/<slug>-db.ts`): its top-level code sets the
- * shape's marker, which is also in its code, so the marker is in the client
- * bundle as soon as the module is; its functions return `result` (and record
- * the call).
- */
 const dbModule = (
   marker: string,
   result: string,
@@ -87,24 +46,14 @@ export const db = {
 }
 `
 
-/**
- * Client script of a server fn `fn`: its public URL (the server fn base,
- * then its id) and the requests calling it sends (none reach a server in a
- * client run).
- */
 const clientServerFn = (fn: string) => `const fn = ${fn}
 return { url: fn?.url ?? null, requests: await requestsOf(fn) }`
 
-/**
- * SSR script of a server fn `fn`: called in place and by the id of the
- * client's URL.
- */
 const ssrServerFn = (fn: string) => `return {
   called: await ${fn}(),
   byId: client && client.url ? await callById(serverFnId(client.url)) : null,
 }`
 
-/** A working server fn: the client calls the server, the SSR build runs it. */
 function expectServerFnWorks(client: unknown, ssr: unknown, result: string) {
   const { url, requests } = client as {
     url: unknown
@@ -117,7 +66,6 @@ function expectServerFnWorks(client: unknown, ssr: unknown, result: string) {
   expect(ssr).toEqual({ called: result, byId: result })
 }
 
-/** The re-exports of the string export names shape. */
 const stringNamesStart = `export { createServerFn as 'create server fn', createServerOnlyFn as 'server only' } from '@tanstack/react-start'
 `
 const stringNamesSource = (
@@ -128,11 +76,9 @@ export const fn = createServerFn().handler(async () => db.x())
 export const serverOnly = createServerOnlyFn(() => 'server-only')
 `
 
-/** The re-exports of the namespace factory shapes: both env-only factories, renamed. */
 const namespaceFactoryStart = `export { createServerOnlyFn as serverOnly, createClientOnlyFn as clientOnly } from '@tanstack/react-start'
 `
 
-/** Client and SSR script of the namespace factory shapes: both calls, each settled. */
 const envOnlyCalls = `const run = (fn) => {
   try {
     return { value: fn() }
@@ -142,10 +88,6 @@ const envOnlyCalls = `const run = (fn) => {
 }
 return { serverOnly: run(shape.impl), clientOnly: run(shape.clientImpl) }`
 
-/**
- * A working namespace factory shape: each environment runs its own
- * implementation and throws for the other.
- */
 function expectEnvOnlyWorks(client: unknown, ssr: unknown, result: string) {
   type Calls = Record<
     'serverOnly' | 'clientOnly',
@@ -165,7 +107,6 @@ function expectEnvOnlyWorks(client: unknown, ssr: unknown, result: string) {
   ).toBeDefined()
 }
 
-/** A module calling both renamed factories through a namespace import, after `head`. */
 const namespaceFactorySource =
   (slug: string, head = '') =>
   (db: string) => `${head}import * as factory from './${slug}-start'
@@ -199,9 +140,6 @@ export const mw = createMiddleware()['server'](async ({ next }) => {
 })
 `,
     at: `createMiddleware()['server']`,
-    // The app's request middleware: Start runs it for every request of the
-    // app, so for the one the SSR script runs in (whose route handler runs
-    // only once the middleware called `next()`)
     files: {
       'src/start.ts': `import { createStart } from '@tanstack/react-start'
 import { mw } from './computedMiddleware'
@@ -248,8 +186,8 @@ export const read = createServerOnlyFn(() => db.x()).bind(null)
     },
   },
   {
-    // the types allow one argument; with a cast the client stub replaces the
-    // whole list
+    // The types allow one argument; with a cast the client stub replaces the
+    // whole list.
     name: 'a server fn handler called with a second argument',
     slug: 'secondArgument',
     source: (db) => `import { createServerFn } from '@tanstack/react-start'
@@ -379,23 +317,14 @@ export const fn = createServerFn().handler(async () => 'fn')
 const marker = (shape: Shape) => `MARK_${shape.slug.toUpperCase()}_DB`
 const result = (shape: Shape) => `MARK_${shape.slug.toUpperCase()}_RESULT`
 
-/**
- * Re-export forms SPEC J4.5 lists as recognised: these shapes must work,
- * with no rejection branch.
- */
 const recognisedForms = [
   'stringNames',
   'namespaceFactoryNextToServerFn',
   'namespaceFactory',
 ]
 
-/**
- * Server fns whose handler is an env function call: they work, or the
- * build fails naming the file.
- */
 const envFnHandlers = ['serverOnlyHandler', 'isomorphicHandler']
 
-/** The app files of `list`, each shape exported from the entry. */
 function appFiles(list: Array<Shape>) {
   const files: Record<string, string> = {}
   for (const shape of list) {
@@ -410,7 +339,6 @@ function appFiles(list: Array<Shape>) {
   return files
 }
 
-/** Runs each shape's script in one run, each in its own `try`. */
 const script = (list: Array<Shape>, part: 'client' | 'ssr') =>
   `const results = {}
 ${list
@@ -428,7 +356,6 @@ ${list
   .join('\n')}
 return results`
 
-/** Builds `list` in one app and observes each shape. */
 async function observe(
   bundler: StartBundler,
   list: Array<Shape>,
@@ -463,7 +390,6 @@ async function observe(
 describe.each(startBundlers)('%s build', (bundler) => {
   let shared: Promise<Record<string, Observed> | undefined> | undefined
 
-  /** What building `shape` gave: its observation, or the build's error. */
   async function outcomeOf(
     shape: Shape,
   ): Promise<{ observed: Observed } | { error: unknown }> {
@@ -483,7 +409,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
     )
   }
 
-  /** The shape works: nothing of its server-only module in the client. */
   function expectWorks(shape: Shape, observed: Observed) {
     expect(observed.where, 'the server-only module in the client bundle').toBe(
       'nowhere',
@@ -508,7 +433,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
     expectWorks(shape, outcome.observed)
   }
 
-  // SPEC J4.5, J4.6, J4.12.
   test.each(
     shapes.filter(
       (shape) =>
@@ -522,7 +446,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
     },
   )
 
-  // SPEC J4.5, J4.10, J4.12.
   test.each(shapes.filter((shape) => recognisedForms.includes(shape.slug)))(
     '$name are recognised: the client bundle holds no server code and the shape works',
     async (shape) => {
@@ -534,8 +457,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
     },
   )
 
-  // SPEC J4.1, J4.2, G5: the server fn works, or the build fails with an
-  // error naming the file (a warning alone does not count in a build).
   test.each(shapes.filter((shape) => envFnHandlers.includes(shape.slug)))(
     '$name: the server fn works, or the build fails naming the file',
     async (shape) => {

@@ -1,8 +1,6 @@
 /**
- * `vite build --watch` of a Start app whose client watcher is closed while
- * its first build runs (a program that drives the builder closes it, as
- * Vite's CLI does on a signal): Start's `buildApp` ends, and builds no other
- * environment (a closed watcher never reports the end of its first build).
+ * `vite build --watch` whose client watcher closes during its first build:
+ * Start's `buildApp` ends and builds no other environment.
  */
 import { expect, test } from 'vitest'
 import { buildStart } from '../build-start'
@@ -13,7 +11,6 @@ test("vite build --watch: a client watcher closed during the first build ends St
   const builds: Array<[string, string]> = []
   const closeDuringFirstBuild = async (builder: ViteBuilder) => {
     const watchers: Array<{ close: () => Promise<void> }> = []
-    // (a delegate of the builder that keeps the watchers it returns)
     const build: ViteBuilder['build'] = async (environment) => {
       const output = await builder.build(environment)
       if ('on' in output) {
@@ -39,7 +36,6 @@ test("vite build --watch: a client watcher closed during the first build ends St
     ])
     await Promise.all(watchers.map((watcher) => watcher.close()))
   }
-  // (the harness then finds no outputs: no environment finished a build)
   await expect(
     buildStart({
       files: {

@@ -1,19 +1,8 @@
 /**
- * SPEC J4.4 in Vite development: what a by-id request (`/_serverFn/<id>`)
- * can make the dev server run. An id comes from the caller and names the
- * file that defines the fn, so a request may name any file. The dev lookup
- * answers the ids a compile of this dev session registered; for any other
- * id it compiles the file the id names only when that file, symlinks
- * resolved, is inside the app's `srcDirectory` and not in a `node_modules`
- * directory (so a page left open across a restart keeps working), and
- * refuses the rest like an unknown id.
- *
- * Every request here is a real HTTP request to a listening Vite dev server,
- * with the headers Start's client RPC sends (and the `Sec-Fetch-Site` a
- * same-origin page's browser adds). The ids are the ones the client code
- * the server serves holds (the dev id encodes the file and the fn's key):
- * a forged id swaps only the file. Each target module records on a global
- * when its top-level code runs (the SSR environment runs in this process).
+ * SPEC J4.4 in Vite development: a by-id request compiles an unregistered file
+ * only inside `srcDirectory` and outside `node_modules`, and refuses the rest
+ * like an unknown id. Requests are real HTTP requests with the headers Start's
+ * client RPC sends; a forged id swaps only the file.
  */
 import path from 'node:path'
 import { beforeAll, describe, expect, test } from 'vitest'
@@ -28,7 +17,6 @@ const timeout = 60_000
 
 const ranKey = '__devFnScopeRan'
 
-/** A module whose server fn `internal` answers `MARK_<name>`, recording that its top-level code ran. */
 const fnModule = (
   name: string,
 ) => `import { createServerFn } from '@tanstack/react-start'
@@ -41,21 +29,16 @@ const packageJson = (name: string) =>
 
 const files = {
   ...startRequestFiles,
-  // the app's fn (the control: its id is the one the forged ids derive from)
   'src/fns.ts': fnModule('APP'),
-  // in `src`, imported by nothing
   'src/other.ts': fnModule('OTHER'),
-  // in the root, outside `src`
   'scripts/admin.ts': fnModule('ADMIN'),
   'scripts/dotdot.ts': fnModule('DOTDOT'),
   'scripts/absolute.ts': fnModule('ABSOLUTE'),
   'scripts/linked.ts': fnModule('LINKED'),
-  // a package nothing compiles
   'node_modules/evil-pkg/package.json': packageJson('evil-pkg'),
   'node_modules/evil-pkg/fns.js': fnModule('EVIL'),
   'node_modules/evil-pkg/dotdot.js': fnModule('EVIL_DOTDOT'),
   'node_modules/evil-pkg/linked.js': fnModule('EVIL_LINKED'),
-  // a package whose module the client compiles in the session
   'node_modules/lib-pkg/package.json': packageJson('lib-pkg'),
   'node_modules/lib-pkg/fns.js': fnModule('LIB'),
 }
@@ -75,11 +58,6 @@ const decode = (id: string): DevId =>
 const encode = (id: DevId) =>
   Buffer.from(JSON.stringify(id), 'utf8').toString('base64url')
 
-/**
- * Calls `id` over HTTP on the server at `url`: the fn's answer, or
- * `refused` (Start's error status, with the resolver's `refusal` message for
- * an unknown id).
- */
 async function callAt(
   url: string,
   id: string,
@@ -101,11 +79,6 @@ async function callAt(
   return 'refused'
 }
 
-/**
- * Ids no compile of the session registered, by what they name: the file the
- * forged id names (root-relative, or `ABSOLUTE`: the absolute path of the
- * file it reaches) and the file it reaches.
- */
 const outOfScope: Array<[string, string, string]> = [
   ['a file in the root outside src', 'scripts/admin.ts', 'scripts/admin.ts'],
   [
@@ -128,7 +101,6 @@ const outOfScope: Array<[string, string, string]> = [
   ],
 ]
 
-/** The top-level code runs recorded so far. */
 const ran = () =>
   ((globalThis as Record<string, unknown>)[ranKey] as
     | Array<string>
@@ -136,10 +108,8 @@ const ran = () =>
 
 describe('vite dev: by-id requests', () => {
   let server: DevServer
-  /** The id of `src/fns.ts`'s `internal`, as the client code holds it. */
   let appId: string
 
-  /** The server fn id in the client code the server serves at `url`. */
   async function clientId(url: string): Promise<string> {
     const { status, body } = await server.fetch(url)
     expect(status).toBe(200)
@@ -148,7 +118,6 @@ describe('vite dev: by-id requests', () => {
     return ids[0]![1]!
   }
 
-  /** The id naming `file` (root-relative, or absolute) with the app fn's key. */
   const naming = (file: string) => encode({ ...decode(appId), f: file })
 
   const call = (id: string) =>
@@ -175,9 +144,6 @@ describe('vite dev: by-id requests', () => {
     expect(await call(naming('src/other.ts'))).toBe('MARK_OTHER')
   })
 
-  // Each case requests the forged id, then the id naming the file it reaches
-  // (a compile on the forged request would have registered that one): both
-  // are refused and the module never runs.
   test.each(outOfScope)('refuses %s', async (_, forged, reached) => {
     const file = forged === 'ABSOLUTE' ? server.file(reached) : forged
     expect(await call(naming(file))).toBe('refused')
@@ -193,8 +159,7 @@ describe('vite dev: by-id requests', () => {
     expect(await call(id)).toBe('MARK_LIB')
   })
 
-  // Last: it restarts the server. A page left open across the restart calls
-  // the id it holds; the new server has compiled nothing.
+  // Last: it restarts the server.
   test('an app fn id from before a restart answers on the new server', async () => {
     await server.vite.restart()
     expect(await call(appId)).toBe('MARK_APP')
@@ -202,10 +167,8 @@ describe('vite dev: by-id requests', () => {
 })
 
 /**
- * Rsbuild's dev resolver is a manifest of the server fns its compiles
- * registered (`manifestResolverModule`): no id is compiled on request, so
- * every id above is refused there, also one naming a file in src that
- * nothing imports.
+ * Rsbuild's dev resolver is a manifest of registered server fns: every id above
+ * is refused there.
  */
 describe('rsbuild dev: by-id requests', () => {
   let server: RsbuildDevServer

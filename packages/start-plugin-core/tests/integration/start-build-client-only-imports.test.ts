@@ -1,13 +1,7 @@
 /**
- * Modules import protection denies on the server (by default `**\/*.client.*`
- * files and modules marked `@tanstack/react-start/client-only`), used only by
- * client-only code, are eliminated from the server build: a default-config
- * Start build reports no import-protection violation, the server bundle
- * holds none of their code, and each environment runs its implementation
- * (SPEC J4.11). So is an installed browser-only package (it reads
- * `window` when it loads) that only client-only code reads, through a
- * diamond and a cycle of helpers: the server build neither bundles nor
- * imports it, and reports nothing about it (G16).
+ * Modules import protection denies on the server, used only by client-only
+ * code, are eliminated from the server build without a violation, as is an
+ * installed browser-only package only client-only code reads (SPEC J4.11, G16).
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { expectNoDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
@@ -49,7 +43,6 @@ export const resize = createIsomorphicFn()
 `,
 }
 
-/** What `render()` and `repaint()` give in an environment of the build. */
 const run = `const settle = (fn) => {
   if (typeof fn !== 'function') {
     return fn
@@ -77,10 +70,7 @@ describe.each(startBundlers)('%s build', (bundler) => {
   }, 60_000)
 
   test('reports no import-protection violation', () => {
-    expect(
-      // (everything the build reported, on every channel)
-      reportedViolations(build),
-    ).toEqual([])
+    expect(reportedViolations(build)).toEqual([])
   })
 
   test('the server bundle holds none of the client-only modules', () => {
@@ -89,7 +79,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
       build.ssr.where('MARK_PAINT'),
       build.ssr.where('MARK_BROWSER_LIB'),
     ]).toEqual(['nowhere', 'nowhere', 'nowhere'])
-    // (nothing about the module that imports them either)
     expectNoDiagnostic(build.ssr.warnings, {
       file: 'src/entry.ts',
       root: build.root,
@@ -103,7 +92,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
       'MARK_BROWSER_LIB:number',
       'MARK_BROWSER_LIB:numberMARK_BROWSER_LIB:number',
     ])
-    // The server build loads (and would crash on) no browser-only package.
     expect((await build.ssr.run(run)).result).toEqual([
       { thrown: expect.anything() },
       'server',

@@ -1,9 +1,6 @@
 /**
- * A `declare` of a name before its definition (SPEC G16): the definition
- * runs, so live code
- * that reads it keeps it, and the `declare`'s own type is a name only when
- * removed code reads the value. Vite 8's Oxc rejects these spellings; Rsbuild
- * (SWC) builds them, so they reach users there.
+ * A `declare` before its definition (SPEC G16): live code reading it keeps the
+ * definition. Vite 8's Oxc rejects these spellings; Rsbuild (SWC) builds them.
  */
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../build-start'

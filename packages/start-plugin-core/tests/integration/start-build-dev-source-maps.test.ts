@@ -1,18 +1,9 @@
 /**
- * Source maps in development of a server fn module (SPEC G6, dev as in
- * build): Start's dev servers (Vite and Rsbuild, with Start's whole plugin)
- * serve a map for the client module in which the server fn became an RPC
- * stub and for every server module derived from the file (the SSR caller,
- * the provider the server fn resolver loads), and a throw's position in
- * each resolves to the user's file and line, whose text the map holds (what
- * a debugger shows). The derived modules are found
- * by what they hold, whatever they are (Vite: every module the SSR
- * environment served for a call by id; Rsbuild: the emitted files), never
- * by their ids or by the file a module graph attaches them to (SPEC §5.3).
- * Maps are
- * read with the standard consumer (`@tanstack/compiler-test-utils/
- * source-maps`).
- * Source: #6667, #3828.
+ * Source maps in development of a server fn module (SPEC G6; #6667, #3828):
+ * Vite and Rsbuild dev servers serve a map for the client stub and every
+ * derived server module, and a throw's position resolves to the user's file and
+ * line. Derived modules are found by what they hold, not by their ids (SPEC
+ * §5.3).
  */
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -31,7 +22,6 @@ import {
 import type { AnySourceMap } from '@tanstack/compiler-test-utils/source-maps'
 import type { RsbuildDevServer } from '@tanstack/compiler-test-utils/rsbuild-dev-server'
 
-/** A server fn whose handler throws, next to a client function that throws. */
 const fail = `import { createServerFn } from '@tanstack/react-start'
 import { secret } from './secret'
 export const getSecret = createServerFn().handler(async () => {
@@ -47,16 +37,10 @@ const files = {
 }
 const markers = ['MARK_HANDLER_THROW ', 'MARK_CLIENT_THROW']
 
-/** The 1-based line of `marker` in the user's file: the line of its throw. */
 function lineOf(marker: string) {
   return positionAt(fail, tokenOffsets(fail, { string: marker })[0]!).line
 }
 
-/**
- * Asserts that every marker `code` holds maps, through `map`, to the user's
- * file at the marker's line, and that the map holds the file. Returns the
- * markers found.
- */
 function expectMarkersMapToFile(
   id: string,
   code: string,
@@ -93,7 +77,6 @@ describe('vite dev server', () => {
       listen: true,
       files: { ...startRequestFiles, ...files },
     })
-    // The client module, as the browser gets it (an inline map).
     const { status, body } = await server.fetch('/src/fail.ts')
     expect(status).toBe(200)
     expect(
@@ -102,13 +85,9 @@ describe('vite dev server', () => {
         body,
         inlineSourceMap(body),
         server.root,
-        // (the module's URL path is relative to the app root)
         path.join(server.root, 'src/fail.ts'),
       ),
     ).toEqual(['MARK_CLIENT_THROW'])
-    // A call by id loads the server modules of the file: the SSR caller
-    // and whatever module the resolver runs the handler from. Every module
-    // the SSR environment served is checked.
     const { getSecret } = await server.import('/src/fail.ts')
     await expect(callServerFn(server, getSecret)).rejects.toThrow(
       /MARK_HANDLER_THROW/,
@@ -126,14 +105,12 @@ describe('vite dev server', () => {
         result.code,
         result.map ? (result.map as AnySourceMap) : undefined,
         server.root,
-        // (the module's id is its file, with its query)
         module.id ?? path.join(server.root, module.url),
       )
       if (held.length > 0) {
         checked.push(module.url)
       }
     }
-    // The handler's throw lives in at least one server module.
     expect(checked.length, checked.join(', ')).toBeGreaterThanOrEqual(1)
     expect(
       modules.some((module) =>
@@ -143,11 +120,6 @@ describe('vite dev server', () => {
   })
 })
 
-/**
- * The map of the emitted file `file` of `environment` (relative to the
- * environment's output directory, which Rsbuild's normalized config names):
- * the `.map` next to it.
- */
 async function emittedMap(
   server: RsbuildDevServer,
   environment: string,

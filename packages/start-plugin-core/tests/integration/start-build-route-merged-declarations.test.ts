@@ -1,8 +1,6 @@
 /**
- * A Start route file whose `Route` or options variable shares its name with a
- * type namespace, with options only the server may see (SPEC J2, J4): TypeScript
- * erases the namespace, so the route is read as if it weren't there. A helper
- * outside the route tree that exports a `Route` is nobody's route.
+ * A route file whose `Route` or options share a name with a type namespace is
+ * read as if the namespace weren't there (SPEC J2, J4).
  */
 import { describe, expect, test } from 'vitest'
 import { expectNoDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'

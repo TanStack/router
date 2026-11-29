@@ -1,8 +1,7 @@
 /**
- * `vite build --watch` of a Start app: the rows every bundler runs
- * (`start-build-watch-cases.ts`), a virtual module, a module another plugin
- * compiles, and what Start relies on of Rolldown's watch mode. The client
- * build the server embeds: `start-build-watch-manifest.test.ts`.
+ * `vite build --watch` of a Start app: a virtual module, a module another
+ * plugin compiles, and what Start relies on of Rolldown's watch mode. The
+ * client build the server embeds: `start-build-watch-manifest.test.ts`.
  */
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -17,7 +16,6 @@ import type { Plugin } from 'vite'
 buildWatchSuite('vite')
 
 describe('vite build --watch: a virtual module', () => {
-  // A rebuild compiles the importer against the virtual module's new text.
   test('an importer of a factory the virtual module stops exporting keeps its handler', async () => {
     const resolvedId = '\0virtual:kit'
     const kit: Plugin = {
@@ -62,11 +60,6 @@ export { version } from 'virtual:kit'
 })
 
 describe('vite build --watch: a module another plugin compiles', () => {
-  // `page.mdx` (`@mdx-js/rollup`, compiled by Start in place) imports a
-  // server-only file: the client gets its mock, and its build imports no
-  // `lib.ts`. An edit that stops marking `lib.ts` server-only rebuilds the
-  // client with the file itself, as for a TypeScript importer (the row
-  // above).
   test('an MDX module gets the file an edit stops marking server-only', async () => {
     const { client } = await buildStart({
       bundler: 'vite',
@@ -95,17 +88,12 @@ export const read = () => secret()
   })
 })
 
-// What Start's watch builds rely on of Rolldown's watch mode, which its
-// documentation does not promise (assumption tests). Each fails when
-// Rolldown changes it.
+// Assumption tests: what Start's watch builds rely on of Rolldown's watch mode,
+// which its documentation does not promise.
 describe('vite build --watch: assumption tests', () => {
-  // Rolldown's watch rebuild is a whole build: every module's `load` and
-  // `transform` run again. Start and the router take a watch build's stale
-  // set at its start (and Start embeds the client build afresh in each
-  // server build) on that ground. With incremental rebuilds, a module stale
-  // only through a dependency would keep its old output.
+  // With incremental rebuilds, a module stale only through a dependency would
+  // keep its old output.
   test('a rebuild transforms every module of the first build again', async () => {
-    /** Per environment, the app modules each build transformed. */
     const builds: Record<string, Array<Set<string>>> = { client: [], ssr: [] }
     const record: Plugin = {
       name: 'test:transforms',
@@ -136,9 +124,6 @@ describe('vite build --watch: assumption tests', () => {
     }
   })
 
-  // A plugin context kept from an environment's finished build still
-  // resolves: a file event's invalidation asks a plan's resolutions with its
-  // environment's resolver of its last build (`Session.resolvers`).
   test("a plugin context's resolve still answers after its build ended", async () => {
     let resolve:
       | ((source: string, importer: string) => Promise<{ id: string } | null>)

@@ -1,10 +1,7 @@
 /**
- * Route HMR after a loader failed in the browser, on Start's Vite dev server
- * with each framework's own hot updates, in the apps of
- * start-dev-route-error-recovery (a root route that renders the document):
- * a loader error is the router's state, not a render error, so route edits
- * after it update in place, but for Vue's global boundary, which replaced
- * the document shell (`router._hmrReload`).
+ * Route HMR after a loader failed in the browser, on Vite dev: a loader error
+ * is the router's state, so route edits update in place, except under Vue's
+ * global boundary, which replaced the document shell and reloads.
  */
 import { describe, expect, test } from 'vitest'
 import { openTestPage } from '../test-page'
@@ -12,10 +9,6 @@ import { startDevServer } from '../dev-server'
 import { apps, index } from './route-error-apps'
 import type { Framework } from './route-error-apps'
 
-/**
- * A route at `/fails`; `throwInBrowser`: its loader throws `thrown` (an
- * `Error` by default) when it runs in the browser (a failing API, say).
- */
 const failing = (
   framework: Framework,
   text: string,
@@ -50,12 +43,6 @@ function Fails() {
 `
 }
 
-/**
- * Opens `/fails` of an app whose loader throws `thrown` in the browser
- * (caught by the route's error component or the global boundary), edits
- * another route, then fixes the loader: the page shows the fix, updated in
- * place (but for Vue's global boundary, which reloads once).
- */
 async function editAfterLoaderFailure(
   framework: Framework,
   errorComponent: boolean,
@@ -109,9 +96,6 @@ async function editAfterLoaderFailure(
   await server.edit({
     'src/routes/index.tsx': index(framework, 'home-v2', false),
   })
-  // Vue cannot render the document shell again once its global
-  // boundary replaced it: route edits reload the page, as after a
-  // render error
   const reloads = framework === 'vue' && !errorComponent
   if (reloads) {
     await expect.poll(() => browser.loads()).toBe(2)
@@ -139,9 +123,6 @@ async function editAfterLoaderFailure(
 }
 
 describe('Vite dev, Start with a document shell: route edits after a loader failed', () => {
-  // A loader error is the router's state, not a render error: the boundary
-  // that shows it resets when the route loads again. After any loader failure the next route edit reloaded
-  // the page.
   describe.each([
     ['a route error component', true],
     ['the global boundary', false],
@@ -152,8 +133,7 @@ describe('Vite dev, Start with a document shell: route edits after a loader fail
     )
   })
 
-  // Solid's `ErrorBoundary` hands a thrown value that is no `Error` to the
-  // boundary wrapped in one (its `cause`): still the loader's error.
+  // Solid's `ErrorBoundary` wraps a thrown non-`Error` in one (its `cause`).
   test.each([
     ['a string', 'a route error component', true, `'loader-fails-in-browser'`],
     [

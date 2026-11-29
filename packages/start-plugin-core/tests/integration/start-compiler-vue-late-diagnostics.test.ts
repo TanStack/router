@@ -1,14 +1,7 @@
 /**
- * Where the refusal of a Vue `<script setup>` block points on a real Vite
- * dev server (`@vitejs/plugin-vue`, `tanstackStart()` of
- * `@tanstack/vue-start`; SPEC §5.7, J4.5).
- *
- * In development the plugin hands the block's bindings to its template
- * through an object it generates (in JavaScript every import as a getter):
- * a builder or factory there is refused (KNOWN-BUGS). The refusal names
- * the binding at its declaration in the SFC, the code the author wrote,
- * not the generated object, whose position is past the block (or past the
- * file). An escape the author wrote keeps its own report.
+ * A refusal in a Vue `<script setup>` block on a Vite dev server points at the
+ * binding's declaration in the SFC, not at the object the plugin generates for
+ * the template (SPEC §5.7, J4.5; KNOWN-BUGS.md).
  */
 import { describe, test } from 'vitest'
 import { closeAfterAll } from '../file-end'
@@ -36,7 +29,6 @@ ${script}
 </template>
 `
 
-/** One dev host for the cases of this file (each case is its own module). */
 let devHost: Promise<StartHost> | undefined
 const openDevHost = closeAfterAll()
 

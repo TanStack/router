@@ -1,11 +1,8 @@
 /**
- * Decorator metadata (`emitDecoratorMetadata`) reads the type of a decorated
- * member by value when the class is defined: a class only that annotation
- * names stays, and the client records it instead of throwing a
- * ReferenceError. In a module with decorators, types keep what they name
- * (`String` for `string`, a class in a union on SWC); what only server code
- * reads still leaves. Vite's Oxc reads the setting from the tsconfig,
- * Rsbuild's SWC from its decorator options.
+ * Decorator metadata (`emitDecoratorMetadata`) reads a decorated member's type
+ * by value: a class only that annotation names stays, and what only server code
+ * reads still leaves. Vite's Oxc reads the setting from the tsconfig, Rsbuild's
+ * SWC from its decorator options.
  */
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../build-harness'
@@ -34,7 +31,6 @@ const tail = `export const fn = createServerFn().handler(async () => 1)
 export const recorded = () => (Entity as any).recorded
 `
 
-// (a top-level effect: the module stays wherever an import of it stays)
 const server = `;(globalThis as any).setupRan = 'MARK_SETUP_SERVER'
 export const setup = () => 1
 `
@@ -43,7 +39,6 @@ const rows: Array<{
   name: string
   body: string
   recorded: string
-  /** The one bundler the row builds with. */
   only?: (typeof startBundlers)[number]
 }> = [
   {
@@ -56,7 +51,6 @@ export class Entity {
     recorded: 'Model',
   },
   {
-    // (`string` serializes to the `String` in the class's scope)
     name: 'a constructor of the module only a type names stays in a module with decorators',
     body: `const String = class Actual {}
 export class Entity {
@@ -76,7 +70,7 @@ export class Entity {
 `,
     recorded: 'String',
   },
-  // (case 4: SWC drops `never` and records the class; Oxc records `Object`)
+  // SWC drops `never` and records the class; Oxc records `Object`.
   ...startBundlers.map((only) => ({
     name: 'a class a decorated member names in a union with never stays',
     body: `class Two {}
@@ -88,7 +82,7 @@ export class Entity {
     only,
   })),
   {
-    // (SWC emits metadata for an abstract member, Oxc drops it)
+    // SWC emits metadata for an abstract member, Oxc drops it.
     name: 'a class only a decorated abstract member names stays',
     body: `class Two {}
 export abstract class Entity {
@@ -120,7 +114,6 @@ export const check = (el?: MyEl) => 1
 const options = (bundler: (typeof startBundlers)[number]) => ({
   bundler,
   entry: 'src/entry.ts',
-  // (unminified: the class keeps its name)
   minify: false,
   ...(bundler === 'rsbuild' && {
     rsbuildConfig: {

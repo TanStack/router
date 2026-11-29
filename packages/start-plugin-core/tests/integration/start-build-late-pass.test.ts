@@ -1,12 +1,8 @@
 /**
- * A module another plugin compiles to JavaScript from a file that is not
- * JavaScript (`.mdx` through `@mdx-js/rollup` on Vite, `@mdx-js/loader` on
- * Rsbuild) and that uses a TanStack Start factory (SPEC J4.12, G5): the
- * Start compiler compiles its output like any module of the app, so its
- * server fn's handler stays on the server and the client calls it by its
- * id. A page naming only the router is left as it is. A module that names
- * no Start package and finishes a builder another module exports is compiled
- * too.
+ * A module another plugin compiles to JavaScript from a non-JavaScript file
+ * (`.mdx` on Vite and Rsbuild) that uses Start (SPEC J4.12, G5) is compiled
+ * like any module of the app: its handler stays on the server and the client
+ * calls it by id.
  */
 import { createRequire } from 'node:module'
 import mdx from '@mdx-js/rollup'
@@ -124,8 +120,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
     expect((await build.ssr.run(`return entry.serverOnly()`)).result).toBe(
       'MARK_MDX_SERVER_ONLY',
     )
-    // the client's export is a function, whose call throws the refusal the
-    // docs quote (environment-functions.md)
     expect(
       (
         await build.client.run(`if (typeof entry.serverOnly !== 'function') {
@@ -144,7 +138,6 @@ try {
   test.each([
     {
       name: 'its own builder',
-      // (below a heading: the compiled JS puts it on another line)
       mdx: `# Page
 
 import { createServerFn } from '@tanstack/react-start'
@@ -192,8 +185,6 @@ export const fn = base.handler(async () => 'MARK_MDX_FINISHED')
       if (!(error instanceof StartBuildError)) {
         throw error
       }
-      // at its position in the MDX (also without a map: a loader that makes
-      // none in production), never at a line of the compiled JS
       const position = diagnosticPosition(source, at)
       expectDiagnostic(error.diagnostics, {
         severity: 'error',
@@ -201,8 +192,8 @@ export const fn = base.handler(async () => 'MARK_MDX_FINISHED')
         root: error.root,
         position,
       })
-      // (from line 2: Rsbuild prints `1:1` for a diagnostic without one;
-      // line 1 is the heading)
+      // Rsbuild prints `1:1` for a diagnostic without a position; line 1 is the
+      // heading.
       for (let other = 2; other <= 12; other++) {
         if (other !== position.line) {
           expectNoDiagnostic(
@@ -220,7 +211,6 @@ export const fn = base.handler(async () => 'MARK_MDX_FINISHED')
     },
   )
 
-  // (the fix the refusal of a re-export gives)
   test('a builder imported from its own module, not re-exported through the MDX file, builds, and its handler stays on the server', async () => {
     const fixed = await buildStart({
       bundler,
@@ -249,10 +239,6 @@ export const page = Page
   })
 })
 
-// Vite only: a plugin may hand another language's output to the bundler as
-// TypeScript (`moduleType: 'ts'`), which Rolldown compiles: the late pass
-// reads it as TypeScript too, and compiles it like any module of the app
-// (SPEC J4.12, J4.16). One naming no Start package is left to the bundler.
 describe('vite build of a module another plugin hands over as TypeScript', () => {
   const asTypeScript = {
     viteConfig: {
@@ -268,8 +254,6 @@ describe('vite build of a module another plugin hands over as TypeScript', () =>
     },
   } satisfies Pick<StartBuildOptions, 'viteConfig'>
 
-  // (read as JSX, the type annotation fails the client build; without the
-  // late pass, the handler ships to the client)
   test('compiles its server fn: the client calls it by its id, without its handler', async () => {
     const build = await buildStart({
       bundler: 'vite',
@@ -292,9 +276,6 @@ export const fn = createServerFn().handler(async (): Promise<string> => label)
     expect(result).toBe('MARK_FOO_HANDLER')
   })
 
-  // A namespace's exported members keep their values though only erased
-  // code reads them (several names in one statement, a pattern), whatever
-  // the declaration's spelling.
   test.each([
     { name: 'Config', declaration: 'namespace Config' },
     { name: 'Config', declaration: 'namespace /* units */ Config' },
@@ -325,8 +306,6 @@ export const result = [C.a, C.b, C.c, C.d]
     },
   )
 
-  // (a namespace, or a module augmentation declaring no value, beside a
-  // client-only fn the compile rewrites)
   test.each([
     {
       name: 'a namespace',
@@ -374,8 +353,6 @@ export function read() {
     },
   )
 
-  // (a namespace exporting one name per statement keeps them; `namespace`
-  // in a comment or a string declares none)
   test.each([
     {
       name: 'a namespace exporting one name per statement',
@@ -438,8 +415,6 @@ export const value: string = createMemoryHistory({
     )
   })
 
-  // (a plugin after Start's late pass compiles the Markdown: the late pass
-  // sees the text, which no JavaScript parser accepts)
   test('leaves text another plugin compiles later to the bundler, though it names a router package', async () => {
     const build = await buildStart({
       bundler: 'vite',
@@ -497,11 +472,6 @@ export const value = label
   })
 })
 
-// The JavaScript of an `.mdx` that finishes a builder another module exports
-// (so it names no Start package) and nests code past the parser's depth
-// limit: the bundler parses it, the compiler cannot, so its handler cannot
-// be removed from the client. The late pass fails the client build at it,
-// as the main pass fails a script's.
 describe.each(startBundlers)(
   '%s build, an MDX module the compiler cannot parse',
   (bundler) => {
@@ -534,10 +504,6 @@ export const finished = base.handler(async () => 'MARK_DEEP_HANDLER')
   },
 )
 
-// An MDX module the app also imports as its text (`?raw` typed
-// `asset/source`, the MDX loader still compiling it to JavaScript): the
-// text is the loader's output, not Start's (whose client output removes the
-// handler), and the page's own import is compiled.
 describe('rsbuild build, an MDX module imported as its text', () => {
   test('the text is not compiled; the module is', async () => {
     const build = await buildStart({
@@ -577,9 +543,6 @@ export { default as text } from './page.mdx?raw'
   })
 })
 
-// A `.mdx` the app types `json` (an Rspack rule): Rspack parses it as JSON,
-// and Start's late pass leaves it to Rspack (it reads the module's type, as
-// for `asset/source`).
 describe('rsbuild build, a module the app types as JSON', () => {
   test('is Rspack’s to parse: the client gets the object', async () => {
     const build = await buildStart({
@@ -617,11 +580,6 @@ const fooRule = {
   },
 }
 
-// A file type the late pass does not read (it reads the JavaScript of
-// `.vue`, `.svelte`, `.md`, `.mdx`, `.astro` and `.marko` files), which an
-// app's rule makes JavaScript (`javascript/auto`): its server fn's handler
-// would reach the client, so the build fails at the module. CSS (css-loader's
-// JavaScript) and an SVG (an asset) use no Start: no error.
 describe('rsbuild build, a module of a file type the late pass does not read', () => {
   test('fails the build naming the file when it uses Start', async () => {
     const error = await buildStart({
@@ -670,8 +628,6 @@ export const parts = [typeof styles.a, typeof icon]
     ])
   })
 
-  // (a loader that exports a file's text: the text quoting a Start package
-  // is no import of it)
   test('builds a module whose text quotes a Start package it does not import', async () => {
     const build = await buildStart({
       bundler: 'rsbuild',
@@ -708,9 +664,6 @@ export { default as sample } from './sample.txt'
     )
   })
 
-  // (two modules of one file: a loader's clean output does not withdraw the
-  // other module's failure, whose handler would reach the client; the dev
-  // rows: `rsbuild/dev-late-file-type.test.ts`)
   test('fails the build when another module of the same file is clean', async () => {
     const error = await buildStart({
       bundler: 'rsbuild',

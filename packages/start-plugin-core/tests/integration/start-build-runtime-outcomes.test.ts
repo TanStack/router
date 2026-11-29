@@ -17,8 +17,7 @@ const files = {
   ...pageEntries,
   'src/router.ts': routerFile,
   'src/routes/__root.tsx': rootDocument(),
-  // SPEC J4.2/J4.14: importing the RPC provider preserves a default-export
-  // expression's observable effect
+  // SPEC J4.2, J4.14
   'src/fns.ts': `import { createServerFn } from '@tanstack/react-start'
 let ready = false
 let released = false
@@ -40,8 +39,7 @@ export const release = createServerFn().handler(() => {
   'src/client-entry.ts': `export { readReady, slow, release } from './fns'
 export { getRouter } from './router'
 `,
-  // SPEC J4.1/G8: the same real Zod schema validates server input and is
-  // consumed by a live browser component
+  // SPEC J4.1, G8
   'src/routes/index.tsx': `import { useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
@@ -92,8 +90,7 @@ describe.each(startBundlers)('%s build runtime outcomes', (bundler) => {
 
   test('aborting a browser RPC cancels the in-flight HTTP request', async () => {
     const page = await openAppPage(served, '/')
-    // SPEC J4.1: abort an in-flight browser HTTP call, after the request has
-    // left the page
+    // SPEC J4.1
     const request = page.page.waitForRequest((req) =>
       req.url().includes('/_serverFn/'),
     )

@@ -1,13 +1,8 @@
 /**
- * Build-level source map of a client module whose server fn became an RPC
- * stub (SPEC G6): a component of that module throws at a known line, the
- * real production build (Start's Vite and Rsbuild plugins, build-harness.ts)
- * emits maps, and the thrown error's stack frame, read through the chunk's
- * map with the standard consumer (`@tanstack/compiler-test-utils/
- * source-maps`), resolves to the user's file, the line of the throw and a
- * column inside the throw statement. Also with a map-producing transform
- * before Start (Oxc lowering the module's syntax, as a user plugin would):
- * the maps compose. Minified builds (the production default).
+ * Source map of a client module whose server fn became an RPC stub (SPEC G6): a
+ * throw in a minified Vite or Rsbuild build resolves to the user's file, line
+ * and a column inside the throw statement, also through a map-producing
+ * transform before Start.
  */
 import path from 'node:path'
 import { transformWithOxc } from 'vite'
@@ -24,11 +19,6 @@ import type { StartBuild, StartBundler } from '../build-harness'
 import type { RsbuildPlugin } from '@rsbuild/core'
 import type { Plugin } from 'vite'
 
-/**
- * A client module with a server fn (an RPC stub in the client) and a
- * component throwing at a known line; the throw line uses syntax the
- * pre-transform lowers (`?.`, `??`).
- */
 const fail = `import { createServerFn } from '@tanstack/react-start'
 import { secret } from './secret'
 export const getSecret = createServerFn().handler(async () => secret())
@@ -43,7 +33,6 @@ const files = {
   'src/entry.ts': `export { getSecret, Page } from './fail'\n`,
 }
 
-/** The throw statement of the fixture: its line and column span (0-based). */
 const throwStatement = (() => {
   const [node] = findNodes(
     fail,
@@ -58,17 +47,9 @@ const throwStatement = (() => {
   return { line: start.line, from: start.column, to: end.column }
 })()
 
-/**
- * Whether the transform before Start saw the module of the client build as
- * the user wrote it (its server-only import still there): a precondition of
- * the composed-map row, not an assertion on Start.
- */
+/** A precondition of the composed-map row, not an assertion on Start. */
 let preTransformSawSource = false
 
-/**
- * Lowers `src/fail.tsx` with Oxc (a map-producing transform) before Start,
- * in the build environment `environment`.
- */
 async function lower(code: string, id: string, environment: string) {
   if (environment === 'client') {
     preTransformSawSource ||= code.includes(`from './secret'`)
@@ -104,17 +85,12 @@ const rsbuildPreTransform: RsbuildPlugin = {
           ctx.resourcePath,
           ctx.environment.name,
         )
-        // Rsbuild takes a map as JSON text or Rspack's own object.
         return { code, map: map ? JSON.stringify(map) : null }
       },
     )
   },
 }
 
-/**
- * Builds the app (minified, with maps) and returns the frames of the throw
- * in the client, resolved through the emitted maps.
- */
 async function throwFrames(
   bundler: StartBundler,
   options: { preTransform: boolean },
@@ -142,7 +118,6 @@ async function throwFrames(
   }
 }
 
-/** The map of the chunk a page served at `location`, if it is one. */
 function chunkMap(client: StartBuild['client'], location: string) {
   if (!/^https?:/.test(location)) {
     return undefined
@@ -160,7 +135,6 @@ function chunkMap(client: StartBuild['client'], location: string) {
   return chunk?.map
 }
 
-/** The innermost frame that resolves to the user's module. */
 function expectThrowFrame(frames: ReturnType<typeof traceStack>, root: string) {
   const resolved = frames.filter((frame) => frame.original)
   expect(resolved.length, 'frames with a mapping').toBeGreaterThan(0)

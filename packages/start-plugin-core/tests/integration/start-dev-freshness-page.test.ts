@@ -1,10 +1,7 @@
 /**
- * Freshness of a Start app on Vite's dev server, seen by a page: after a file
- * event, a dependent whose compile now fails shows its error; a nested
- * `package.json` removed updates the page at once, not at the next unrelated
- * save. (Split from
- * start-dev-freshness.test.ts, whose tests run without a browser, so that
- * file runs on the macOS and Windows smoke list.)
+ * Freshness of a Start app on Vite's dev server, seen by a page: a dependent
+ * whose compile now fails shows its error, and a nested `package.json` removed
+ * updates the page at once.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -24,12 +21,6 @@ export const base = createServerFn()
 `
 
 describe('Vite dev: a dependent that stops compiling', () => {
-  // The page loads `main.ts`, which imports `d.ts` and `x.ts`; `x.ts`
-  // re-exports `b.ts`'s `base` and accepts its own updates, so an update of
-  // `b.ts` stops there. `d.ts` calls `base.handler()` with no
-  // implementation: fine while `base` is a plain object, an error once it is
-  // a server fn builder. After that edit of `b.ts` the error shows: the page
-  // loads `d.ts` again, and the dev server reports its compile error.
   test('its error shows without a request of it', async () => {
     const server = await startBrowserStartDevServer({
       files: {
@@ -78,14 +69,6 @@ export { fn, base }
 })
 
 describe('Vite dev: a nested package.json removed', () => {
-  // `src/section/package.json` maps `#tool` to a file nobody wrote yet; the
-  // app's own maps it to a fallback. Only a server fn handler reads it
-  // (through `kit.ts`), so the client page is fine either way. Removing the
-  // nested one has `#tool` find the fallback: the page's module is built
-  // again at the removal, before any other file event (the harness's
-  // `settle()` writes a file of its own: the removal is written alone), and
-  // the next save of an unrelated file sends the page nothing, so what was
-  // typed into it meanwhile stays.
   test('an import only a server fn handler reads finds a fallback: the removal updates the page, an unrelated save keeps its draft', async () => {
     const server = await startBrowserStartDevServer({
       files: {
@@ -122,7 +105,6 @@ document.getElementById('root')!.append(input)
     const input = browser.page.locator('#root input')
     await input.waitFor()
     await settlePage(server, browser, inFlight)
-    /** What the server sent the client since `from`, but for custom events. */
     const clientSent = (from: number) =>
       server.hmr
         .slice(from)

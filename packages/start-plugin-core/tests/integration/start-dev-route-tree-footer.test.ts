@@ -1,9 +1,7 @@
 /**
- * Start's route tree footer in development, the same on both bundlers: a
- * function-form `router.routeTreeFileFooter` gives its lines at every print
- * of the route tree, after Start's register block, as a router app's own
- * footer function does (Start's Vite plugin printed its first result for the
- * whole session).
+ * A function-form `router.routeTreeFileFooter` gives its lines at every print
+ * of the route tree in development, after Start's register block, on both
+ * bundlers.
  */
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -28,7 +26,6 @@ describe.each(['vite', 'rsbuild'] as const)('%s dev', (bundler) => {
       readFile(path.join(server.root, 'src/routeTree.gen.ts'), 'utf8').catch(
         () => '',
       )
-    // (bounded: a correct generator prints within a second)
     await expect.poll(tree, { timeout: 20_000 }).toContain('MARK_FOOTER_FIRST')
     line = 'MARK_FOOTER_NEXT'
     await server.write({

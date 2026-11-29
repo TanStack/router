@@ -1,11 +1,8 @@
 /**
- * Source maps of real Start builds point at the code the user wrote: an
- * error thrown in a server fn handler (called during SSR) or in a split
- * route component (client) maps, through the emitted source map of the chunk
- * it runs in, to the line of the throw in the user's file, whose text the map
- * holds. The column is left out: minifiers map the throw to different tokens
- * of the statement.
- * (`<Hydrate>` children: hydrate-build.test.ts.)
+ * Source maps of real Start builds map a throw in a server fn handler or a
+ * split route component to its line in the user's file; minifiers map columns
+ * differently, so they are left out. `<Hydrate>` children:
+ * hydrate-build.test.ts.
  */
 import { describe, expect, test } from 'vitest'
 import { originalFrameOf } from '@tanstack/compiler-test-utils/build-harness'
@@ -14,12 +11,10 @@ import { buildStart } from '../build-start'
 import type { StartBundler } from '../build-harness'
 import type { InlineConfig } from 'vite'
 
-/** 1-based line of the first occurrence of `needle` in `code`. */
 function lineOf(code: string, needle: string) {
   return code.slice(0, code.indexOf(needle)).split('\n').length
 }
 
-/** Vite's default build target for the client (the harness builds for `esnext`). */
 const viteDefaultClientTarget: InlineConfig = {
   environments: {
     client: { build: { target: 'baseline-widely-available' } },
@@ -66,8 +61,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
     },
   )
 
-  // Import protection rewrites the denied import of the module (mock mode),
-  // and compiling drops the type-only lines before the throw.
   test('client, mock mode: a throw in a module whose denied import is mocked maps to its line in the source file (minified)', async () => {
     const { client } = await buildStart({
       bundler,
@@ -125,11 +118,6 @@ function Page(): never {
 }
 `
 
-/**
- * Builds a Start app whose index route component throws, renders the
- * component in the client build once its chunk loaded and maps the error's
- * stack frame through the emitted source map.
- */
 async function expectRouteThrowMapsToRouteFile(
   bundler: StartBundler,
   { minify, viteConfig }: { minify: boolean; viteConfig?: InlineConfig },
@@ -151,7 +139,6 @@ export { createElement, renderToString } from './harness/render'
     },
   })
   expect(client.where('_PAGE_THROW')).toBe('lazy')
-  // React renders the loaded split component; its throw is the render's.
   const { result: stack } = await client.run(`const route = Object.values(
   entry.getRouter().routeTree.children,
 ).find((candidate) => candidate.options.id === '/')
@@ -170,22 +157,17 @@ try {
   })
 }
 
-// Control for the pin below.
 test.each(builds)(
   'vite build: client: a throw in a split route component maps to its line in the route file ($name)',
   (options) => expectRouteThrowMapsToRouteFile('vite', options),
 )
 
-// The harness builds for `esnext`; Vite's default client target lowers
-// newer syntax, which moves code around once more.
 test("vite build with Vite's default client target: client: a throw in a split route component maps to its line in the route file (minified)", () =>
   expectRouteThrowMapsToRouteFile('vite', {
     minify: true,
     viteConfig: viteDefaultClientTarget,
   }))
 
-// The router compiler's Rspack loader passes its source map on, also when no
-// earlier loader passed one in.
 test.each(builds)(
   'rsbuild build: client: a throw in a split route component maps to its line in the route file ($name)',
   (options) => expectRouteThrowMapsToRouteFile('rsbuild', options),

@@ -26,9 +26,8 @@ import { expectSourceError } from './source-errors'
 const head = `import { createServerFn } from '@tanstack/react-start'\n`
 
 /**
- * An installed CommonJS package (no `"type"`, so its `.js` file is a
- * script, as in old npm packages) with a top-level `return`, which only a
- * script may have, and the text `.handler(` but no Start API.
+ * A CommonJS script with a top-level `return` and the text `.handler(`, but no
+ * Start API.
  */
 const commonJsPackage = {
   'node_modules/legacy-lib/package.json': JSON.stringify({
@@ -43,21 +42,17 @@ module.exports = function (app) {
 `,
 }
 
-/** App code that calls the package and keeps what it returned. */
 const commonJsImporter = `import legacy from 'legacy-lib'
 export const result = legacy({ handler: (value: unknown) => ['handled', value] })
 ;(globalThis as any).legacyResult = result
 `
 
 describe.each(startBundlers)('%s build', (bundler) => {
-  /** A server-only module whose top-level code marks the bundle it is in. */
   const dbModule = `globalThis.MARK_DB_LOADED = true
 export const db = { users: () => 'users' }
 `
 
-  // Vite only: the compiler decides, as the import it leaves in the client
-  // module loads the server-only module in any bundler (a build canary of the
-  // in-process pin).
+  // Vite only: a build canary of the in-process pin.
   if (bundler === 'vite') {
     test('client: the server-only module of a class only server code uses is not bundled', async () => {
       const { client } = await buildStart({
@@ -75,7 +70,6 @@ export const fn = createServerFn().handler(async () => new Repo().get())
     })
   }
 
-  /** A server fn module whose `auth` import a type still mentions. */
   const typeofFiles = (verbatimModuleSyntax: boolean) => ({
     'tsconfig.json': JSON.stringify({
       compilerOptions: { verbatimModuleSyntax },
@@ -91,13 +85,10 @@ export const fn = createServerFn().handler(async () => auth.get() as Session)
   })
 
   test.for([
-    // the control: without verbatimModuleSyntax, TypeScript erases the
-    // import that only a type mentions
     {
       name: 'client: a server-only module a type mentions is not bundled',
       verbatim: false,
     },
-    // a build canary of the in-process compiler pin
     {
       name: 'client: a server-only module a type mentions is not bundled with verbatimModuleSyntax',
       verbatim: true,
@@ -132,14 +123,6 @@ return { initialised: globalThis.initialised, isSession, count: entry.readCount(
     expect(result).toEqual({ initialised: 1, isSession: true, count: 1 })
   })
 
-  /**
-   * An app whose client imports one server fn (`clientFn`) and whose server
-   * entry imports another one only server code uses (`serverOnlyFn`), and
-   * Start's server entry, whose server-fn HTTP handler finds server fns by
-   * id (`callByIdExports`). (The SSR call fails too were `serverOnlyFn`
-   * missing from what the server knows, so a refusal over HTTP cannot pass by
-   * a missing server fn.)
-   */
   const clientAccessFiles = {
     'client-fns.ts': `${head}export const clientFn = createServerFn().handler(async () => 'client fn')
 `,
@@ -151,22 +134,13 @@ return { initialised: globalThis.initialised, isSession, count: entry.readCount(
 ${callByIdExports}`,
   }
 
-  /**
-   * Builds `clientAccessFiles` and, in the SSR build, sends a request for
-   * each server fn id to Start's server entry, as a page does, and calls the
-   * server-only one from SSR code. One build for the two tests below.
-   */
   async function buildAndCallClientAccess() {
     const { client, ssr } = await buildStart({
       bundler,
       files: clientAccessFiles,
       entry: { client: 'client-entry.ts', ssr: 'ssr-entry.ts' },
     })
-    // (the handler's text, however the bundle quotes it)
     expect(client.where('server-only fn')).toBe('nowhere')
-    // (each server fn by its public URL: the server fn base, then its id;
-    // `serverFnId` throws outside `settle` for a value without one, so the
-    // pin cannot read a missing URL as a rejected call)
     const clientFnUrl = (await client.run(`return entry.clientFn.url`)).result
     const { result } =
       await ssr.run(`${callByIdPrelude}const settle = async (run) => {
@@ -189,10 +163,8 @@ return {
   }
   let clientAccess: ReturnType<typeof buildAndCallClientAccess> | undefined
   const callClientAccess = () => (clientAccess ??= buildAndCallClientAccess())
-  // Not run on Vite: there, whether `serverOnlyFn` is in the production
-  // resolver is the #7213 race (below): the SSR build reaches its module
-  // and the resolver in parallel. The row after it asserts this call on both
-  // bundlers in an order the app fixes, and the pin below asserts it too.
+  // Not on Vite: there whether `serverOnlyFn` is in the production resolver is
+  // the #7213 race (below).
   if (bundler !== 'vite') {
     test('SSR: a server fn only server code references is callable from SSR code', async () => {
       expect(await callClientAccess()).toMatchObject({
@@ -200,12 +172,8 @@ return {
       })
     })
   }
-  // The app's server entry (Start's documented `server.entry`, here the
-  // harness's) defines the server fn: the SSR build finds it when it
-  // compiles that entry, before it reaches any module the entry imports,
-  // Start's server fn resolver included, so on Vite too the order is fixed.
-  // (SPEC J4.2: a server fn only server code calls works for those callers;
-  // J4.6: a server fn declared at module top level works everywhere.)
+  // SPEC J4.2, J4.6: the server entry defines the server fn, so the SSR build
+  // finds it before the resolver, on Vite too.
   test('SSR: a server fn the server entry defines and only server code references is callable from SSR code', async () => {
     const { ssr } = await buildStart({
       bundler,
@@ -221,9 +189,8 @@ export { default } from '@tanstack/react-start/server-entry'
     expect(result).toBe('server-only fn')
   })
 
-  // SPEC J4.2: in a production build, only server fns client code references
-  // are HTTP-callable (dev may answer any). On Vite, when the SSR build loses
-  // the #7213 race (below), the call from SSR code fails too.
+  // SPEC J4.2. On Vite, when the SSR build loses the #7213 race, the call from
+  // SSR code fails too.
   test('SSR: a server fn only server code references is not callable over HTTP', async () => {
     expect(await callClientAccess()).toEqual({
       clientFn: 'client fn',
@@ -232,13 +199,7 @@ export { default } from '@tanstack/react-start/server-entry'
     })
   })
 
-  // A handler passed by name whose binding the module assigns
-  // anywhere else (a syntactic write), also through a cast, fails the build
-  // at the argument, with the provider in place and in a module awaiting at
-  // its top level (handlers in place) alike, and only there: a function
-  // written in place, a `const` and a `let` nothing assigns again beside it
-  // are not reported, and on their own they build and answer. (One refusal
-  // per build: Vite reports a module's first error.)
+  // One refusal per build: Vite reports a module's first error.
   const controls = `export const closure = createServerFn().handler(() => 'closure')
 const kept = () => 'kept'
 export const constant = createServerFn().handler(kept)
@@ -284,7 +245,6 @@ ${controls}picked = () => 'second'
       } as const
       const position = diagnosticPosition(module, at)
       expectDiagnostic(error.diagnostics, { ...refusal, position })
-      // (none at the other handlers)
       const atArgument = new Set(
         findDiagnostics(error.diagnostics, { ...refusal, position }),
       )
@@ -311,13 +271,9 @@ ${controls}picked = () => 'second'
     expect(result).toEqual(['closure', 'kept', 'unchanged'])
   })
 
-  // SPEC J4.2 ("in any module processing order", G4), issue #7213. When SSR
-  // code imports the server fn, or its caller, from another module, the SSR
-  // build reaches the module that calls it and the resolver in parallel:
-  // whether it is in the resolver is a race no app input orders, which Vite
-  // usually wins and loses under heavy load. So the middleware caller, when
-  // SSR code imports it, is not run on Vite; the rows where only client code
-  // imports that server fn pin this caller deterministically.
+  // SPEC J4.2 (G4), #7213: when SSR code imports the server fn's caller from
+  // another module, whether it is in the resolver is a race no app input
+  // orders, so that row is not run on Vite.
   const innerFn = `${head}export const inner = createServerFn().handler(async () => 'inner')
 `
   const calledByServerCode = {
@@ -388,7 +344,6 @@ export const outer = createServerFn()
             files: files(order, callByIdExports),
             entry: { client: 'client-entry.ts', ssr: 'ssr-entry.ts' },
           })
-          // (the caller by its public URL: the server fn base, then its id)
           const url = (await client.run(`return entry.outer.url`)).result
           const { result } = await ssr.run(
             `${callByIdPrelude}return await callById(serverFnId(${JSON.stringify(url)}))`,
@@ -399,8 +354,7 @@ export const outer = createServerFn()
     },
   )
 
-  // SPEC J4.6: a server fn created inside a function is supported, or rejected
-  // clearly.
+  // SPEC J4.6
   const wrapperLibrary = `import { createServerFn } from '@tanstack/react-start'
 export function createLoggedServerFn(handler) {
   return createServerFn().handler(handler)
@@ -413,7 +367,6 @@ export const fn = createLoggedServerFn(async () => db.secret())
   test('a server fn created by a library function: the handler is not in the client bundle, or the build fails clearly', async () => {
     const outcome = await buildStart({
       bundler,
-      // The app depends on the library, as an installed one.
       packageJson: {
         name: 'app',
         private: true,
@@ -441,8 +394,7 @@ export const fn = createLoggedServerFn(async () => db.secret())
       (error: unknown) => ({ error }),
     )
     if ('error' in outcome) {
-      // A clear build error at the server fn: in the library, or at the
-      // user's call of the library function (SPEC G5).
+      // SPEC G5
       expectSourceError(outcome.error, {
         sites: [
           {
@@ -465,14 +417,9 @@ export const fn = createLoggedServerFn(async () => db.secret())
     }
   })
 
-  // `vite build <app>` run from another directory (a monorepo root, a
-  // script): a Start library left external in the SSR build would load
-  // uncompiled, and its server fn return undefined.
   test("a build run from another directory: a library's server fn runs in the SSR build", async () => {
     const { ssr } = await buildStart({
       bundler,
-      // The directory of this test file, whose package.json is not the
-      // app's.
       cwd: __dirname,
       packageJson: {
         name: 'app',
@@ -511,8 +458,6 @@ export const isomorphic = createIsomorphicFn()
   .server(() => 'server')
   .client(() => 'client')
 `,
-        // The app's request middleware: a server fn's handler reads what
-        // it put into the context of a request
         'src/start.ts': `import { createStart } from '@tanstack/react-start'
 import { middleware } from './both'
 export const startInstance = createStart(() => ({ requestMiddleware: [middleware] }))
@@ -541,8 +486,7 @@ ${callByIdExports}`,
     })
   })
 
-  // SPEC J4.16. Both hosts leave a module the compiler cannot parse as an ES
-  // module to the bundler's own parser.
+  // SPEC J4.16
   test('a CommonJS dependency with a top-level return builds and keeps its meaning', async () => {
     const { client, ssr } = await buildStart({
       bundler,

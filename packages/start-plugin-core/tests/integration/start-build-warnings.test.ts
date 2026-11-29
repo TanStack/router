@@ -10,7 +10,6 @@ import { buildStart } from '../build-start'
 describe.each(startBundlers)('%s build', (bundler) => {
   test('a server fn whose builder comes from a missing module fails the build, naming the module', async () => {
     let timer: ReturnType<typeof setTimeout> | undefined
-    // A hanging build fails the test well before its timeout.
     const hang = new Promise<string>((resolve) => {
       timer = setTimeout(() => resolve('the build hangs'), 20_000)
     })
@@ -26,10 +25,6 @@ export const greet = base.handler(async () => 'MARK_HANDLER')
         entry: 'src/entry.ts',
       }).then(
         () => 'the build succeeds',
-        // Every warning and error the failed build reported, on every
-        // channel (a compiler may print the details and fail with a short
-        // error); an info line tells the user nothing went wrong
-        // (SPEC G5, §5.7)
         (error: unknown) =>
           error instanceof StartBuildError
             ? problems(error.diagnostics)

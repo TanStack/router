@@ -1,11 +1,7 @@
 /**
- * Start's router wiring on a running Vite dev server, with Start's whole
- * Vite plugin (dev-server.ts `start`), seen from a real browser page served
- * by Start's own dev middleware: the client route tree, which leaves out
- * server-only routes, follows edits that turn a route into a page or into a
- * server-only route (`./start-router-server-only-switch.ts`; the Rsbuild
- * counterpart: rsbuild/start-router-dev-server.test.ts); an edited page
- * route hot-updates.
+ * Start's router wiring on a running Vite dev server, seen from a real page:
+ * the client route tree follows edits between a page and a server-only route,
+ * and an edited page route hot-updates.
  */
 import react from '@vitejs/plugin-react'
 import { describe, expect, test } from 'vitest'
@@ -24,7 +20,6 @@ import {
 } from './start-router-server-only-switch'
 import type { ServerOnlySwitchServer } from './start-router-server-only-switch'
 
-/** Start's Vite dev server on the scenarios' app (`settlePage`: `hmrSyncModule`). */
 async function startPageServer(): Promise<ServerOnlySwitchServer> {
   const server = await startDevServer({
     start: {},
@@ -35,8 +30,6 @@ async function startPageServer(): Promise<ServerOnlySwitchServer> {
   })
   return {
     url: server.url,
-    // (the watcher reported every file the edit and the router generator
-    // wrote, and the server handled them)
     edit: (files) => server.edit(files),
     settled: () => server.idle(),
     settlePage: (page, inFlight) => settlePage(server, page, inFlight),
@@ -54,18 +47,8 @@ describe('Vite dev: a route switching between page and server-only', () => {
 })
 
 describe('Vite dev: route HMR in a real page', () => {
-  // Start's client code splitting adds route HMR (Start forces `addHmr` on
-  // the client). A real Vite dev server with Start's whole Vite plugin and
-  // `@vitejs/plugin-react` serves an app with the real router to a real page
-  // (headless Chromium), Vite's own watcher reports the edits, and Vite's
-  // HMR client, React Refresh and the route HMR code apply them. The edited
-  // page route shows its new loader data and component without a full
-  // reload, and its split component keeps its state (no remount).
-  // The page is the app's `index.html`, rendered on the client: Start's dev
-  // server middleware, which would answer the page request with the app's
-  // server entry, is off. Start's SSR with HMR in a real app:
-  // e2e/react-start/hmr. `addHmr: false` changes nothing: Start's client
-  // always has route HMR (as main did on both bundlers).
+  // Start forces route HMR on its client (`addHmr: false` changes nothing);
+  // Start's SSR with HMR: e2e/react-start/hmr.
   test.each([
     { name: 'by default', router: {} },
     {
@@ -88,8 +71,6 @@ export const Route = createFileRoute('/')({ loader: () => '${loader}', component
       const server = await startDevServer({
         start: { vite: { installDevServerMiddleware: false }, router },
         browser: true,
-        // Pre-bundled up front, as Vite does for an app that installed them
-        // (the router is a linked workspace package here)
         config: {
           optimizeDeps: {
             include: [
@@ -130,7 +111,6 @@ export const Route = createRootRoute()
       })
       const browser = await openTestPage(server.url!)
       const inFlight = trackRequests(browser)
-      /** Waits until the page took in what the server sent (a reload too). */
       const settled = () => settlePage(server, browser, inFlight)
       const shows = (text: string) =>
         browser.waitForText(text, { selector: '#app' })
@@ -140,22 +120,18 @@ export const Route = createRootRoute()
       await browser.page.locator('#app button').click()
       await shows('Page v1 loader v1 count 2')
 
-      // Route options outside the split component change
       await server.edit({
         'src/routes/index.tsx': page('loader v2', 'Page v1'),
       })
       await settled()
       await shows('Page v1 loader v2 count 2')
 
-      // The split component changes
       await server.edit({
         'src/routes/index.tsx': page('loader v2', 'Page v2'),
       })
       await settled()
       await shows('Page v2 loader v2 count 2')
 
-      // No full reload: the page kept its first document (and the
-      // component its state, above)
       expect(browser.loads()).toBe(1)
       expect(browser.errors).toEqual([])
     },

@@ -1,16 +1,8 @@
 /**
- * Where the refusals of a Vue SFC's `<script setup>` block are reported
- * (SPEC §5.7: the user's file and position): the line and column in the
- * SFC, and no other position, in a production build and on the dev server
- * of Vite (`@vitejs/plugin-vue`) and Rsbuild (`@rsbuild/plugin-vue`). The
- * plugins compile the block into the component's setup function, so a
- * server fn there is in a function and refused (R162); a production build's
- * plugin makes no source map. The fixes the messages give (the server fn in
- * a `<script lang="ts">` block next to `<script setup>`) build, with the
- * handler on the server only. Import protection reports a denied import of
- * the block at its position in the SFC too, with the SFC in its code frame
- * (review round 2 F4-2: without a map, it reported the position in the
- * script the plugin compiled).
+ * Refusals in a Vue SFC's `<script setup>` block are reported at their line and
+ * column in the SFC (SPEC §5.7), in Vite and Rsbuild builds and dev servers;
+ * the fixes the messages give build with the handler on the server only, and
+ * import protection reports a denied import at its SFC position too.
  */
 import vue from '@vitejs/plugin-vue'
 import { pluginVue } from '@rsbuild/plugin-vue'
@@ -29,7 +21,6 @@ import { compileError, createStartHost } from '../regression-helpers'
 import { expectViolationsAt, rejection } from '../importProtection/start-apps'
 import type { StartHost } from '../regression-helpers'
 
-/** An SFC whose `<script setup>` block (after its template) holds `setup`; `pre`: text the template shows. */
 const sfc = (setup: string, pre = '') => `<template>
   <p>page</p>${pre ? `\n  <pre>${pre}</pre>` : ''}
 </template>
@@ -42,12 +33,9 @@ defineExpose({ getX })
 </script>
 `
 
-/** Refused SFCs, with the text the refusal points at. */
 const refused: Array<{ name: string; sfc: string; at: string }> = [
   {
     name: 'a server fn built on a builder the block keeps in a const',
-    // (the template is handed `base` too, in development: refused at its
-    // declaration, two lines up)
     sfc: sfc(`const base = createServerFn()
 const label = 'page'
 const getX = base.handler(async () => 'MARK_SERVER_SECRET')`),
@@ -65,10 +53,8 @@ const getX = createServerFn().handler(async () => 'MARK_SERVER_SECRET' + props.t
 const getX = () => own`),
     at: 'createServerFn } }',
   },
-  // (audit-diagnostics P1: a production Vite build compiles a JavaScript
-  // block into the SFC's own module, with no source map by default; in
-  // development the template is handed the import too: refused there, two
-  // lines up)
+  // A production Vite build compiles a JavaScript block into the SFC's module
+  // without a source map; in development the template is handed the import too.
   {
     name: 'a server fn of a JavaScript block',
     sfc: `<template>
@@ -87,16 +73,11 @@ defineExpose({ getX, label })
   },
 ]
 
-/** A module exporting a builder (`import * as builders from './builders'`). */
 const builders = `import { createServerFn } from '@tanstack/vue-start'
 export const base = createServerFn()
 export const label = 'x'
 `
 
-/**
- * Refused in development only: a JavaScript block hands its imports to the
- * template through generated code; refused at the import.
- */
 const refusedInDev = [
   {
     name: 'a factory a JavaScript block imports',
@@ -131,8 +112,6 @@ defineExpose({ getX })
     at: 'base = createServerFn',
   },
   {
-    // the code Vue generates hands the namespace to the template: refused at
-    // its declaration in the SFC
     name: 'a namespace of a module with a builder a JavaScript block imports',
     sfc: `<template>
   <p>page</p>
@@ -148,7 +127,6 @@ defineExpose({ label })
   },
 ]
 
-/** An SFC whose `<script lang="ts">` block (module scope) holds `module` and whose `<script setup>` block holds `setup`. */
 const moduleSfc = (module: string, setup: string) => `<template>
   <p>page</p>
 </template>
@@ -164,11 +142,6 @@ defineExpose({ getX })
 </script>
 `
 
-/**
- * The fixes the refusals give: one chain in a `<script lang="ts">` block
- * (also the factory called where its builder is needed, not returned from a
- * getter); the value passed in the input.
- */
 const fixes = [
   {
     name: 'one chain',
@@ -191,7 +164,6 @@ const getX = () => getX0({ data: props.t })`,
   },
 ]
 
-/** Asserts that `diagnostics` report the refusal of `row` in `file` at its position, and at no position a line away. */
 function expectAtRefusal(
   diagnostics: unknown,
   file: string,
@@ -223,7 +195,6 @@ const root = `import { createRootRoute } from '@tanstack/vue-router'
 export const Route = createRootRoute()
 `
 
-/** A production build of `sfcs` (`src/<name>.vue`) with `bundler`, with source maps or not (the Vue plugins map the script only then). */
 const build = (
   bundler: 'vite' | 'rsbuild',
   sfcs: Record<string, string>,
@@ -272,8 +243,6 @@ describe.each([
       },
     )
 
-    // Without a map, the statement's line is found by its text: text on two
-    // lines is no position, not either of them
     test('a refused statement whose text the template shows too fails the build at no other line', async () => {
       const statement = `const getX = base.handler(async () => 'MARK_SERVER_SECRET')`
       const text = sfc(`const base = createServerFn()\n${statement}`, statement)
@@ -362,10 +331,6 @@ describe('vite dev', () => {
     },
   )
 
-  // An SFC of an installed package that declares Start: the refusal Vue's
-  // generated code moves to the binding's declaration keeps that position
-  // while it names the package.
-  // Source: whole-PR review S3-17 (Fable, Gemini); settlement step 2.
   test("a refusal in an installed package's SFC is at its position in the SFC", async () => {
     devHost ??= createStartHost({ framework: 'vue' })
     const row = refusedInDev[0]!
@@ -386,7 +351,6 @@ describe('vite dev', () => {
     expect(failure).toBeInstanceOf(Error)
     const diagnostics = [...diagnosticsOf(failure!.error), ...failure!.reported]
     expectAtRefusal(diagnostics, startCase.file(file), row)
-    // (the error names the package its code is in)
     expect(
       diagnostics.some((d) => d.text.includes('installed package `kit`')),
     ).toBe(true)
@@ -420,7 +384,6 @@ describe('rsbuild dev', () => {
         'src/routes/__root.tsx': root,
         'src/builders.ts': builders,
         ...files,
-        // (the refused blocks only behind an import the page never runs)
         'src/entry.ts': `${fixes.map((_, i) => `import Fix${i} from './Fix${i}.vue'\n`).join('')}globalThis.__fixes = [${fixes.map((_, i) => `Fix${i}`).join(', ')}]
 globalThis.__refused = () => [${[...refused, ...refusedInDev].map((_, i) => `import('./Refused${i}.vue')`).join(', ')}]
 `,

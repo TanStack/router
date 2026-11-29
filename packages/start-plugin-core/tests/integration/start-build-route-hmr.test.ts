@@ -1,19 +1,7 @@
 /**
- * Route HMR in Start: Start forces route HMR on in its client code
- * splitting (`addHmr: true`, vite/start-router-plugin/plugin.ts,
- * rsbuild/start-router-plugin.ts), so in development an edit of a route
- * file updates the page in place (controls on a real page, with the same
- * route file); production builds, through Start's Vite and Rsbuild plugins
- * (build-harness.ts), carry nothing of it, in the client and in the server
- * output (SPEC J3.7), and the page still renders.
- *
- * What production output must not carry is looked for by the names of the
- * bundlers' HMR APIs only (a partial check: how route HMR is written is the
- * compiler's business). Start offers no way to turn route HMR off (its
- * client code splitting forces `addHmr: true`), so no build without it can
- * be compared with these, as router-plugin's production-bundle.ts does with
- * its control build; the dev controls show the route file does get route HMR
- * where it belongs.
+ * Route HMR in Start (forced `addHmr: true`): a dev edit of a route file
+ * updates the page in place, and production builds carry no HMR API in the
+ * client or server output (SPEC J3.7).
  */
 import react from '@vitejs/plugin-react'
 import { describe, expect, test } from 'vitest'
@@ -26,18 +14,15 @@ import {
   startRsbuildStartDevServer,
 } from '../rsbuild-dev-server'
 
-/** The bundlers' HMR APIs (Vite's SSR transform spells `import.meta` its way). */
 const hmrApi =
   /\b(?:import\.meta|__vite_ssr_import_meta__)\.(?:hot|webpackHot)\b|\bmodule\.hot\b/
 
-/** The HMR APIs some module of `modules` uses. */
 function hmrApisIn(modules: Array<string>) {
   return modules.flatMap((code) =>
     [...code.matchAll(new RegExp(hmrApi, 'g'))].map((match) => match[0]),
   )
 }
 
-/** A page route whose loader and component carry markers of `version`. */
 const pageRoute = (
   version = '',
 ) => `import { createFileRoute } from '@tanstack/react-router'
@@ -50,7 +35,6 @@ export const Route = createFileRoute('/')({
 })
 `
 
-/** The app of the production builds. */
 const files = {
   'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
 export const Route = createRootRoute()
@@ -64,26 +48,16 @@ export { renderPath } from '../harness/render'
 `,
 }
 
-/** The router of the dev pages, over the generated route tree. */
 const routerFile = `import { createRouter } from '@tanstack/react-router'
 import { routeTree } from './routeTree.gen'
 export const getRouter = () => createRouter({ routeTree })
 `
 
-// Controls: in development, the same route file gets route HMR. An edit of
-// its loader shows the new data in place: without route HMR the bundler
-// finds no module accepting the edit, and the page reloads.
 describe("dev servers with Start's plugin hot-update the route (controls)", () => {
-  // A real Vite dev server with Start's whole Vite plugin and
-  // `@vitejs/plugin-react` serves the app (rendered on the client from
-  // `index.html`; Start's own page middleware is off) to a real page. The
-  // server environment's route module has no route HMR code.
   test('Vite dev: an edit of the route loader shows in place, and the server environment gets no route HMR code', async () => {
     const server = await startDevServer({
       start: { vite: { installDevServerMiddleware: false } },
       browser: true,
-      // Pre-bundled up front, as Vite does for an app that installed them
-      // (the router is a linked workspace package here)
       config: {
         optimizeDeps: {
           include: [
@@ -121,10 +95,6 @@ createRoot(document.getElementById('app')!).render(<RouterProvider router={getRo
     await page.waitForText('MARK_PAGE MARK_LOADER_V2', { selector: '#app' })
     expect(page.loads()).toBe(1)
     expect(page.errors).toEqual([])
-    // Every module the server environment serves from the route module,
-    // the router's packages and any support module the compiler imports
-    // included; left out: Vite's own client, and packages the environment
-    // externalizes (bare ids: Node loads the installed package itself).
     const ssr = await server.load('/src/routes/index.tsx', {
       environment: 'ssr',
       skip: /^\/@(?:vite|react-refresh)\b|^[^./]/,
@@ -132,16 +102,12 @@ createRoot(document.getElementById('app')!).render(<RouterProvider router={getRo
     expect(hmrApisIn(Object.values(ssr))).toEqual([])
   })
 
-  // A real Rsbuild dev server with Start's Rsbuild plugin and HMR serves
-  // the app's pages (Start's server entry renders them, the client entry
-  // hydrates) to a real page.
   test('Rsbuild dev: an edit of the route loader shows in place', async () => {
     const server = await startRsbuildStartDevServer({
       hmr: true,
       browser: true,
       config: {
         tools: {
-          // Start serves the pages, not an HTML template
           htmlPlugin: false,
         },
       },
@@ -188,8 +154,6 @@ function Root() {
 })
 
 describe.each(startBundlers)('%s production build', (bundler) => {
-  // Source: review (only router-plugin's
-  // build-production.test.ts checked SPEC R7, without Start's forced `addHmr`).
   test('the client and server outputs use no HMR API, and the page renders', async () => {
     const { client, ssr } = await buildStart({
       bundler,

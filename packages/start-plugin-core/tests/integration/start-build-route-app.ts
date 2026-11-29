@@ -1,9 +1,8 @@
 import { loadMarker } from '@tanstack/compiler-test-utils/importers'
 
 /**
- * A route whose loader and component each read a module of their own
- * that records when it loads (`loadMarker`): what loads, and when, is
- * observed at run time, not through chunk names.
+ * A route whose loader and component each read a module that records when it
+ * loads (`loadMarker`).
  */
 export const routeFiles = {
   'src/loader-data.ts': `${loadMarker('loader')}export const loaderData = 'MARK_LOADER'\n`,

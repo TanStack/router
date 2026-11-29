@@ -1,9 +1,8 @@
 /**
- * Isomorphic and env-only fns called where they are written, as a statement
- * of the module (`createIsomorphicFn().server(() => { use(label) })()`), in
- * real builds whose output runs: the side the implementation is for runs it
- * with everything it reads, at module load, and the other side's build holds
- * none of it. SPEC J4.9, G8.
+ * Isomorphic and env-only fns called as a statement where they are written
+ * (SPEC J4.9, G8), in real builds whose output runs: the side the
+ * implementation is for runs it with everything it reads, and the other side
+ * holds none of it.
  */
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../build-harness'
@@ -22,7 +21,6 @@ export const note = (value: string) => {
   seen.push(value)
 }
 `
-/** A module's start: the reads of its implementations are pure bindings of the module, and an import. */
 const reads = (
   marker: string,
   factory = 'createIsomorphicFn',
@@ -145,10 +143,6 @@ export { seen } from './src/seen'
     }
   })
 
-  // the server keeps the implementation as the statement: an async
-  // function expression, with a comment or a long run of spaces between
-  // `async` and `function`, written as a statement in parentheses (it is no
-  // declaration); the control without trivia
   test('a server-only fn written as a statement, its implementation an async function expression with trivia after `async`: both builds run', async () => {
     const { client, ssr } = await buildStart({
       bundler,
@@ -183,9 +177,6 @@ export { seen } from './src/seen'
     }
   })
 
-  // a kept implementation at the left edge of an `export default`: a named
-  // function expression stays an expression, so its name binds nothing in
-  // the module, which reads the global `fetch`
   test('a default-exported env fn whose implementation is a named function expression: the module reads the global of that name', async () => {
     const { client, ssr } = await buildStart({
       bundler,
@@ -222,9 +213,6 @@ export * as iso from './src/iso'
     ).toEqual(['native', 'iso-client', 'native'])
   })
 
-  // the same, its name also a binding of the module, or its text in a type
-  // wrapper (`function f() {} as any`, a class expression): no declaration,
-  // so no redeclaration and no statement ending before `as`
   test('a default-exported server-only fn whose implementation is named like a binding of the module, or wrapped: the build runs it and the module reads its own binding', async () => {
     const { ssr } = await buildStart({
       bundler,
@@ -259,10 +247,6 @@ export * as cls from './src/class'
     ).toEqual(['local', 'MARK_LOCAL_RUN', 'as', 'native', 'class', 'native'])
   })
 
-  // a kept implementation at the left edge of a statement, an arrow's
-  // expression body or an `export default` with a call or member after it:
-  // the statement starts with the implementation's text (`function () {}`,
-  // `{ f }`), which stays an expression
   test('a server-only fn whose implementation starts its statement and is called or read in place: the server runs it', async () => {
     const { ssr } = await buildStart({
       bundler,
@@ -306,9 +290,6 @@ export { default } from './src/default'
     ).toEqual([1, 1, 1, 'arrow', 'default'])
   })
 
-  // a kept `new Factory` (`new Factory<T>`), written without an argument
-  // list, called or read in place: the call and the read apply to the
-  // constructed value, not to the constructor
   test('a server-only fn whose implementation is a `new` without arguments, called or read in place: the server calls or reads the constructed value', async () => {
     const { ssr } = await buildStart({
       bundler,

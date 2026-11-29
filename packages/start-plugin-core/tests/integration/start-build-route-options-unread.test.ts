@@ -1,10 +1,7 @@
 /**
- * Route options the compiler cannot read under Start (SPEC J2.8, J2.14): a
- * spread, options returned by a call or imported, a computed key. The build
- * goes on and warns, naming the file. What it cannot read is neither split nor
- * removed, so server code in it ships: that is the user's responsibility. The
- * properties written next to a spread or a computed key behave as usual, and
- * each keeps its place in the object: one after it still wins over what it holds.
+ * Route options the compiler cannot read under Start (SPEC J2.8, J2.14) warn
+ * and are neither split nor removed; the properties written beside them keep
+ * their place and effect.
  */
 import { describe, expect, test } from 'vitest'
 import { expectNoProblems } from '@tanstack/compiler-test-utils/diagnostic-channel'
@@ -47,8 +44,6 @@ const component = `component: () => <p>MARK_PAGE</p>`
 
 describe.each(startBundlers)('%s build', (bundler) => {
   test.each([
-    // (a spread's warning is conditional: the compiler cannot tell whether
-    // it holds a server option)
     {
       name: 'a spread',
       route: `{ ...shared, ${component} }`,
@@ -82,7 +77,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
     'unread options from $name warn once, whichever environments compile the file',
     async ({ route }) => {
       const result = await build(bundler, route)
-      // (a host may report one warning on several channels)
       const said = new Set(
         result.diagnostics.flatMap((d) =>
           d.severity === 'warning'

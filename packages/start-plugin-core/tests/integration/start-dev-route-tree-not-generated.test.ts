@@ -1,10 +1,7 @@
 /**
- * A Start Vite dev server started while route generation fails (a route
- * file that does not parse): the routes are not known yet, so a module that
- * exports a `Route` is not served as written (its `server` code would reach
- * the client) but fails with the generator's error, as the client's route
- * tree does and as Rsbuild refuses to compile. Once the broken file is
- * fixed, the route is compiled as a route.
+ * A Start Vite dev server started while route generation fails: a module that
+ * exports a `Route` fails with the generator's error instead of being served as
+ * written, and compiles as a route once the file is fixed.
  */
 import { expect, test } from 'vitest'
 import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
@@ -39,11 +36,9 @@ export const Route = createFileRoute('/x')({
   server: { handlers: { GET: () => new Response('MARK_SERVER' + secret()) } },
 })
 `,
-      // another module of the app reaches the route (the route tree fails)
       'src/nav.tsx': `import { Route } from './routes/x'
 export const nav = () => Route.fullPath
 `,
-      // the route tree of an earlier run
       'src/routeTree.gen.ts': `import { Route as rootRouteImport } from './routes/__root'
 import { Route as XRouteImport } from './routes/x'
 const XRoute = XRouteImport.update({ id: '/x', path: '/x', getParentRoute: () => rootRouteImport } as any)
@@ -53,17 +48,12 @@ export const routeTree = rootRouteImport.addChildren([XRoute] as any)
     },
   })
 
-  // (the request gets Vite's error page, which shows the module's source
-  // as for any compile error)
   await expect(
     server.transform('/src/routes/x.tsx', 'client'),
   ).rejects.toThrow()
   expect((await server.fetch('/src/routes/x.tsx')).status).not.toBe(200)
   await server.fetch('/src/nav.tsx')
   await server.idle()
-  // every problem reported is the generator's (nothing about the route's
-  // server import, which import protection reported when the route was
-  // served as written)
   const reported = problems(server.diagnostics)
   expect(reported.length).toBeGreaterThan(0)
   expect(
@@ -77,6 +67,5 @@ export const routeTree = rootRouteImport.addChildren([XRoute] as any)
   await server.edit({ 'src/routes/bad.tsx': badRoute(true) })
   const fixed = await server.transform('/src/routes/x.tsx', 'client')
   expect(fixed).not.toContain('MARK_SERVER')
-  // (split: the component is in a chunk of its own)
   expect(fixed).not.toContain('MARK_PAGE')
 })

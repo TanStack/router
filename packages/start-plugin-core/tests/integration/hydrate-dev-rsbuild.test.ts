@@ -1,10 +1,7 @@
 /**
- * The edit rows of hydrate-dev.test.ts (SPEC J5.2, G10) on
- * Start's Rsbuild dev server, seen from a real browser page: React Refresh
- * from `@rsbuild/plugin-react`, Solid's hot updates from
- * `@rsbuild/plugin-solid` (with `@rsbuild/plugin-babel`, configured like a
- * Solid Start app, `solidAppConfig`). Its own file so that each bundler's
- * dev servers run in a worker of their own.
+ * The edit rows of hydrate-dev.test.ts (SPEC J5.2, G10) on Start's Rsbuild dev
+ * server with React and Solid; its own file so each bundler's dev servers run
+ * in their own worker.
  */
 import { describe, expect, test } from 'vitest'
 import { pluginReact } from '@rsbuild/plugin-react'
@@ -30,7 +27,6 @@ describe('Rsbuild dev', () => {
     const server = await startRsbuildStartDevServer({
       hmr: true,
       browser: true,
-      // Start serves the pages, not an HTML template.
       config: { tools: { htmlPlugin: false }, plugins: [pluginReact()] },
       files: {
         ...reactApp,
@@ -59,7 +55,6 @@ export const Route = createFileRoute('/')({ component: Widgets })
       browser: true,
       config: {
         ...solidAppConfig.rsbuildConfig,
-        // Start serves the pages, not an HTML template.
         tools: { htmlPlugin: false },
       },
       files: {
@@ -78,8 +73,6 @@ export const Route = createFileRoute('/')({ component: Widgets })
     expect(browser.errors).toEqual([])
   })
 
-  // Rspack hot-updates the modules whose build output changed: the edit
-  // changes the boundary's module only, so the route (its loader) stays as is.
   test('React: an edit inside a boundary of a route component updates the boundary without refreshing the route', async () => {
     const route = (
       text: string,
@@ -101,7 +94,6 @@ function Home() {
     const server = await startRsbuildStartDevServer({
       hmr: true,
       browser: true,
-      // Start serves the pages, not an HTML template.
       config: { tools: { htmlPlugin: false }, plugins: [pluginReact()] },
       files: { ...reactApp, 'src/routes/index.tsx': route('deferred-v1') },
     })
@@ -120,7 +112,6 @@ function Home() {
     await browser.waitForText('deferred-v2', {
       selector: '[data-testid=deferred]',
     })
-    // (a route refresh of this update has run once the next one shows)
     await server.edit({ 'src/routes/index.tsx': route('deferred-v3') })
     await browser.waitForText('deferred-v3', {
       selector: '[data-testid=deferred]',
@@ -132,8 +123,6 @@ function Home() {
     }).toEqual({ loads: before, pageLoads: 1, errors: [] })
   })
 
-  // A boundary in the split route component itself: the route's chunk is
-  // split again, and each module still gets Solid's JSX transform.
   test('Solid: a boundary written in a split route component loads on a click, hydrates and counts', async () => {
     const server = await startRsbuildStartDevServer({
       framework: 'solid',
@@ -141,7 +130,6 @@ function Home() {
       browser: true,
       config: {
         ...solidAppConfig.rsbuildConfig,
-        // Start serves the pages, not an HTML template.
         tools: { htmlPlugin: false },
       },
       files: { ...solidApp, ...solidRouteWithBoundary },

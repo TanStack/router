@@ -1,9 +1,7 @@
 /**
- * A route file that stops parsing, then parses again, on Start's Vite dev
- * server: the open page keeps what it shows (Vite's error overlay reports
- * the error; no reload), and the fix shows in place (SPEC J3.3). Found by
- * the HMR consistency fuzzer: the page full-reloaded while the file was
- * broken, landed on the dev server's error page, and the fix never showed.
+ * A route file that stops parsing and parses again on Vite dev: the page keeps
+ * what it shows under Vite's overlay, without a reload, and the fix shows in
+ * place (SPEC J3.3). Found by the HMR fuzzer.
  */
 import react from '@vitejs/plugin-react'
 import { describe, expect, test } from 'vitest'
@@ -76,7 +74,6 @@ describe('Vite dev, Start: a route file that stops parsing, then parses again', 
     await page.waitForText('root-v1', { selector: '[data-probe=root]' })
 
     await server.edit({ 'src/routes/__root.tsx': rootRoute('root-v2', true) })
-    // the outcome of a broken edit: Vite's overlay reports it, on the same document
     await page.page.waitForSelector('vite-error-overlay', { timeout: 20_000 })
     expect(page.loads(), 'the page reloaded while the file was broken').toBe(1)
     await page.waitForText('root-v1', { selector: '[data-probe=root]' })
@@ -122,12 +119,8 @@ describe('Vite dev, Start: a route file that stops parsing, then parses again', 
     expect(page.loads()).toBe(1)
   })
 
-  // The route on the page, its component split into a chunk the page
-  // holds. The update of the broken file fails to import in the page; Vite's
-  // client reloads the page when that happens to a module within an import
-  // cycle, and the reload lands on the 500 SSR answers for the broken route
-  // (a document without Vite's client: the fix never shows). The route and
-  // its chunk are no cycle: the chunk does not import the route module.
+  // Vite reloads when a failed update is within an import cycle, landing on the
+  // 500 page; the chunk does not import the route module.
   test('the route on the page: the page keeps what it shows, and the fix shows in place', async () => {
     const server = await startDevServer({
       start: {},
@@ -152,8 +145,6 @@ describe('Vite dev, Start: a route file that stops parsing, then parses again', 
       selector: '[data-probe=index]',
       timeout: 20_000,
     })
-    // (a reload while the file was broken, after Vite's 20 ms debounce of
-    // failed updates, counts here: the fix's edit showed after it)
     expect(page.loads(), 'the page reloaded').toBe(1)
   })
 })

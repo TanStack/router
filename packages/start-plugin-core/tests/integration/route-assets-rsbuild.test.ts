@@ -1,10 +1,7 @@
 /**
- * The route asset rows (`route-assets-cases.ts`, SPEC J2.22, J5.6, J5.7) in
- * an Rsbuild production build, with and without `"sideEffects": false`
- * (without it, Rspack keeps every export another module imports through the
- * route file with the entry: SPEC J2.8), and with a chunk splitting that
- * gives every module two lazy chunks share a chunk of its own (by default
- * Rspack copies a small one into each).
+ * The route asset rows (SPEC J2.22, J5.6, J5.7) in an Rsbuild build, with and
+ * without `"sideEffects": false` (SPEC J2.8), and with a chunk splitting that
+ * gives a module two lazy chunks share its own chunk.
  */
 import { routeAssetsSuite } from './route-assets-cases'
 import type { RsbuildConfig } from '@rsbuild/core'

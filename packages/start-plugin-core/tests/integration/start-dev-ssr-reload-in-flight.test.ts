@@ -1,32 +1,13 @@
 /**
- * A Start dev server serves requests that overlap an SSR reload: a request
- * whose server modules were still being evaluated when an edit reloaded the
- * SSR environment, and a request that arrived after the reload, both render
- * the page. (An IDE refactor or a `git stash` with a page open: the page's
- * server fn calls and document requests arrive while the burst's reloads
- * do.)
- *
- * Known bug, upstream (Vite's module runner, 8.3.4 to 8.3.7): a `full-reload`
- * clears the runner's evaluated modules while a request's import is still
- * evaluating. That import goes on with the modules it already holds and
- * takes the modules it imports later from the new generation, the ones a
- * request after the reload evaluates too. Both evaluate the route tree,
- * whose route modules they now partly share: each tree's `update()` sets
- * the shared routes' parents to its own, so the router one of them creates
- * has routes whose parent it never initialised (`undefined/c`: a 404 here,
- * `Duplicate routes found with id: undefined/$itemId` in a larger app).
- * Main's Start runs the same request path.
+ * A Start dev server serves requests that overlap an SSR reload: one still
+ * evaluating at the reload and one after it both render the page. Known bug
+ * upstream (Vite's module runner 8.3.4 to 8.3.7): a `full-reload` mixes module
+ * generations in a request in flight, giving its routes an uninitialised parent
+ * (a 404).
  */
 import { describe, expect, test } from 'vitest'
 import { startDevServer } from '../dev-server'
 
-/**
- * What the app's modules and the test share (one process: the SSR
- * environment's module runner runs in the test's process):
- * `src/routes/l/b.tsx` waits for `open` at its top level and counts its
- * evaluations; the app's server entry counts the SSR reloads Vite announces
- * to it.
- */
 interface Gate {
   open: Promise<void>
   release: () => void
@@ -83,7 +64,6 @@ export const Route = createFileRoute('/l/c')({ component: () => <p>MARK_C</p> })
 `,
 }
 
-/** Polls `done` until it holds or `ms` passed; whether it held. */
 async function within(ms: number, done: () => boolean): Promise<boolean> {
   const deadline = Date.now() + ms
   while (!done()) {
@@ -95,12 +75,6 @@ async function within(ms: number, done: () => boolean): Promise<boolean> {
   return true
 }
 
-/**
- * Two requests for `/l/c`: the first evaluates the route tree and waits in
- * the middle of it (`src/routes/l/b.tsx`); with `reload`, an edit of a
- * module only the server entry imports reloads the SSR environment before
- * the second is sent. Then both go on. Each must render the page.
- */
 async function overlappingRequests({ reload }: { reload: boolean }) {
   let release!: () => void
   const gate: Gate = {
@@ -123,10 +97,6 @@ async function overlappingRequests({ reload }: { reload: boolean }) {
 
     const second = server.fetch('/l/c')
     if (reload) {
-      // A runner that serves it from new module instances evaluates the
-      // route tree again, up to the module the first request waits in
-      // (bounded: a runner may also serve it from the first request's
-      // modules)
       await within(2_000, () => gate.evaluations > 1)
     }
     gate.release()
@@ -148,14 +118,11 @@ async function overlappingRequests({ reload }: { reload: boolean }) {
 }
 
 describe('Vite dev: requests that overlap an SSR reload', () => {
-  // Known bug (upstream, see the module comment): the request in flight
-  // answers 404.
   test.fails(
     'the request in flight and a request after the reload both render the page',
     () => overlappingRequests({ reload: true }),
   )
 
-  // The control: the same overlapping requests without a reload.
   test('two overlapping requests both render the page', () =>
     overlappingRequests({ reload: false }))
 })

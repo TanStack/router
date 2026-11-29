@@ -1,8 +1,6 @@
 /**
- * The apps of the route error recovery tests (start-dev-route-error-recovery
- * and start-dev-route-loader-error): Start on Vite dev with each framework's
- * own plugin, a root route that renders the document (`shellComponent`), and
- * the index route.
+ * The apps of the route error recovery tests: Start on Vite dev with each
+ * framework's plugin and a root route that renders the document.
  */
 import vue from '@vitejs/plugin-vue'
 import vueJsx from '@vitejs/plugin-vue-jsx'
@@ -12,7 +10,6 @@ import type { StartDevServerOptions } from '../dev-server'
 
 export type Framework = 'react' | 'solid' | 'vue'
 
-/** The index route; `throwInBrowser`: its component throws when it renders in the browser (SSR renders it). */
 export const index = (
   framework: Framework,
   text: string,
@@ -152,12 +149,6 @@ export const Route = createRootRoute({ shellComponent: Shell })
   },
 }
 
-/**
- * A root route that renders the document in its `component` (no
- * `shellComponent`), with an error component of its own, as many Start apps
- * have: its boundary catches what a route under it without an error
- * component throws, and replaces the document.
- */
 export const rootRendersDocument: Record<Framework, string> = {
   react: `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
 export const Route = createRootRoute({

@@ -1,11 +1,7 @@
 /**
- * A Start build through Start's public plugin, with each bundler: a server
- * fn is Start's RPC on the client and runs on the server, directly and by
- * the id the client calls (SPEC J4.1, J4.4); the router generator and code
- * splitter run, so the route tree links a route whose component loads on
- * demand (J1.4, J2.2, J2.6). A Vite build passes the app's own Rolldown
- * warnings to its `onwarn` and adds none about the server-fn resolver's
- * imports.
+ * A Start build on each bundler: a server fn is an RPC on the client and runs
+ * by id on the server (SPEC J4.1, J4.4), and the route tree links a split route
+ * (J1.4, J2.2, J2.6).
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -31,8 +27,6 @@ ${callByIdExports}`,
       },
       entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
     })
-    // The client run has no server: `requestsOf` records the requests
-    // the call sends.
     const clientRpc = (
       await client.run(`${requestsOfPrelude}
 return {
@@ -62,8 +56,6 @@ return {
   byId: await settle(() => callById(id)),
   unknown: await settle(() => callById('unknown-id')),
 }`)
-    // (what the server entry says about an unknown id is free; that it is
-    // rejected, not answered, is not)
     expect(result).toEqual({
       sameId: true,
       called: { value: 'hello' },
@@ -88,9 +80,6 @@ export { renderPath } from '../harness/render'
       entry: 'src/entry.ts',
     })
     expect(client.where('MARK_COMPONENT')).toBe('lazy')
-    // The real router over the generated tree renders the page at `/`
-    // (loading the route's component chunk). (The harness's probe route,
-    // which serves the requests SSR scripts run in, is left out.)
     const { result } = await ssr.run(`const { routeTree } = entry.getRouter()
 return {
   ids: Object.values(routeTree.children)

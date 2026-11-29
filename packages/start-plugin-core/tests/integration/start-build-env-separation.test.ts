@@ -1,11 +1,6 @@
 /**
- * Start's environment separation in real builds: server code never reaches
- * the client bundle, and the server build still runs it. "Server code" is each
- * construct whose server side the client must not get; each one imports a
- * module whose code carries a marker (and whose top-level code sets it), so
- * the marker is in the client bundle as soon as the module is.
- * Route options go through Start's own router plugin wiring (its list of
- * options deleted from client route modules).
+ * Start's environment separation in real builds: server code never reaches the
+ * client bundle, and the server build still runs it.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from '../file-end'
@@ -20,10 +15,6 @@ import { buildStart } from '../build-start'
 import { solidAppConfig } from './hydrate-pages'
 import type { StartBuild } from '../build-harness'
 
-/**
- * The client's `entry.greet()` sends one request to the server, to the
- * server fn's URL.
- */
 async function expectCallsTheServer(client: StartBuild['client']) {
   const called = (
     await client.run(`${requestsOfPrelude}
@@ -34,9 +25,6 @@ return { url: entry.greet.url, requests: await requestsOf(entry.greet) }`)
 }
 
 describe.each(startBundlers)('%s build', (bundler) => {
-  // React and Solid apps: J4 recognises the factories of each framework's
-  // Start package (SPEC J4.5), whose bundler wiring differs (Solid apps
-  // build with the framework's own plugin, `solidAppConfig`).
   describe.each(['react', 'solid'] as const)('%s app', (framework) => {
     const appConfig = framework === 'solid' ? solidAppConfig : {}
 
@@ -87,7 +75,6 @@ export const where = createIsomorphicFn()
     })
   })
 
-  /** A library in `node_modules` whose module is `code`, built for Start. */
   const library = (name: string, code: string) => ({
     [`node_modules/${name}/package.json`]: JSON.stringify({
       name,
@@ -101,7 +88,6 @@ export const where = createIsomorphicFn()
   test("a library's server fn: the client gets an RPC without the handler, and the SSR build runs it by that id", async () => {
     const { client, ssr } = await buildStart({
       bundler,
-      // The app depends on the library, as an installed one.
       packageJson: {
         name: 'app',
         private: true,
@@ -133,26 +119,13 @@ ${callByIdExports}`,
     })
   })
 
-  // The rows share one build and run it in Node processes and browser
-  // pages. The last test builds: runs give their working directory and
-  // environment explicitly, so the build's process-global state does not
-  // reach them.
   describe('server code of each construct', () => {
-    /**
-     * `src/deps/<name>.ts`: an export returning `marker`, in a module whose
-     * top-level code also sets it.
-     */
     const dependency = (name: string, marker: string) => ({
       [`src/deps/${name}.ts`]: `;(globalThis as Record<string, unknown>).${marker} = 'loaded'
 export const ${name} = (..._args: Array<unknown>) => '${marker}'
 `,
     })
 
-    /**
-     * One app with every construct; the client and SSR entries export them
-     * (`src/entry.ts`), and import `src/start.ts` and the router
-     * (`src/router.ts`) like Start's entries.
-     */
     const files = {
       ...dependency('handlerDep', 'MARK_HANDLER_DEP'),
       ...dependency('baseHandlerDep', 'MARK_BASE_HANDLER_DEP'),
@@ -182,16 +155,13 @@ export const ${name} = (..._args: Array<unknown>) => '${marker}'
         'builderMiddlewareServer',
         'MARK_BUILDER_MIDDLEWARE_SERVER',
       ),
-      // A validator factory: the validator it returns returns the marker.
       'src/deps/typedSchema.ts': `;(globalThis as Record<string, unknown>).MARK_TYPED_VALIDATOR = 'loaded'
 export const typedSchema = (_name: string) => (_data: unknown) =>
   'MARK_TYPED_VALIDATOR'
 `,
-      // Builders stored in variables, and a validator schema that a type
-      // alias reads. The middleware module imports no server fn factory:
-      // with one, the Rsbuild SSR build fails to resolve its
-      // `createMiddleware` import (pin "a module with a middleware and an
-      // isomorphic fn builds ..." in start-build-server-fn-cases.test.ts).
+      // The middleware module imports no server fn factory: with one, the
+      // Rsbuild SSR build fails to resolve `createMiddleware` (pinned in
+      // start-build-server-fn-cases.test.ts).
       'src/builder-middleware.ts': `import { createMiddleware } from '@tanstack/react-start'
 import { builderMiddlewareValidator } from './deps/builderMiddlewareValidator'
 import { builderMiddlewareServer } from './deps/builderMiddlewareServer'
@@ -217,7 +187,6 @@ export const setTheme = createServerFn({ method: 'POST' })
   .validator(themeValidator)
   .handler(async ({ data }): Promise<Theme> => data)
 `,
-      // Isomorphic fns whose first link is stored in a variable.
       'src/iso-builders.ts': `import { createIsomorphicFn } from '@tanstack/react-start'
 const serverBase = createIsomorphicFn().server(() => 'iso-var-server')
 export const isoServerVar = serverBase.client(() => 'iso-var-client')
@@ -234,9 +203,6 @@ export const fnMiddleware = createMiddleware({ type: 'function' })
       'src/base.ts': `import { createServerFn } from '@tanstack/react-start'
 export const base = createServerFn()
 `,
-      // A middleware factory: a declaration of the factory that only the
-      // middleware's `.server()` reads calls a helper of the same module,
-      // which reads a server-only package.
       'node_modules/postgres/package.json': JSON.stringify({
         name: 'postgres',
         type: 'module',
@@ -280,7 +246,6 @@ export const isomorphic = createIsomorphicFn()
   .client(() => 'MARK_ISOMORPHIC_CLIENT')
 export const serverOnly = createServerOnlyFn(() => serverOnlyDep())
 `,
-      // A namespace's own helpers only server-only fns read.
       'src/namespace-model.ts': `import { createServerOnlyFn } from '@tanstack/react-start'
 import { namespaceConst } from './deps/namespaceConst'
 import { namespaceFunction } from './deps/namespaceFunction'
@@ -301,10 +266,6 @@ namespace Model {
 }
 export default Model
 `,
-      // Server fns whose handlers return what the middleware put into
-      // their context (the request middleware of src/start.ts runs first,
-      // then the server fn's own) and the data its validator gave: a call
-      // over HTTP runs Start's own middleware chain.
       'src/middleware-fns.ts': `import { createServerFn } from '@tanstack/react-start'
 import { serverMiddleware, validatedMiddleware } from './builder-middleware'
 import { fnMiddleware } from './middleware'
@@ -351,9 +312,6 @@ export const Route = createFileRoute('/')({
   component: () => 'MARK_ROUTE_COMPONENT',
 })
 `,
-      // The handler reads a binding of a declaration the component also
-      // reads, and only the binding's default value calls server code: the
-      // component's chunk takes the declaration without it.
       'src/routes/destructured.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { destructuredDefault } from '../deps/destructuredDefault'
 const { title, secret = destructuredDefault() } = { title: 'MARK_DESTRUCTURED_TITLE' }
@@ -362,9 +320,6 @@ export const Route = createFileRoute('/destructured')({
   component: () => title,
 })
 `,
-      // The same with a rest element the component reads: the handler's
-      // binding stays in the pattern (its key must stay out of the rest),
-      // without its default value.
       'src/routes/destructured-rest.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { restDefault } from '../deps/restDefault'
 const { secret = restDefault(), ...rest } = { title: 'MARK_REST_TITLE' }
@@ -373,8 +328,6 @@ export const Route = createFileRoute('/destructured-rest')({
   component: () => rest.title,
 })
 `,
-      // An array element that is itself a server-only fn, which the client
-      // build rewrites.
       'src/routes/destructured-array-env.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { createServerOnlyFn } from '@tanstack/react-start'
 import { arrayServerOnly } from '../deps/arrayServerOnly'
@@ -384,10 +337,6 @@ export const Route = createFileRoute('/destructured-array-env')({
   component: () => title,
 })
 `,
-      // A binding only a server-only fn in the component reads (the client
-      // erases its implementation, in the component's chunk), beside one the
-      // loader reads: the declaration stays in the route module without the
-      // binding, and neither client module holds its default value.
       'src/routes/destructured-split-fn.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { createServerOnlyFn } from '@tanstack/react-start'
 import { splitFnDefault } from '../deps/splitFnDefault'
@@ -418,17 +367,10 @@ export {
 export { default as Model } from './namespace-model'
 export { getRouter } from './router'
 `,
-      // Start's server entry: its server-fn HTTP handler finds the server
-      // fns by id, as in an app.
       'src/ssr-entry.ts': `export * from './entry'
 ${callByIdExports}`,
     }
 
-    /**
-     * SSR script prelude: `route(id)` is the route with that id; `get(path)`
-     * is the text of Start's server entry's response to a GET request for
-     * `path`; `callById` (`callByIdPrelude`) calls a server fn over HTTP.
-     */
     const routes = `${callByIdPrelude}const route = (id) =>
   Object.values(entry.getRouter().routeTree.children).find(
     (candidate) => candidate.options.id === id,
@@ -437,7 +379,6 @@ const get = async (path) =>
   (await entry.startServerEntry.fetch(new Request(new URL(path, 'http://localhost')))).text()
 `
 
-    // One build for every row.
     let build: StartBuild
     const openBuild = closeAfterAll()
     beforeAll(async () => {
@@ -450,8 +391,6 @@ const get = async (path) =>
       )
     }, 60_000)
 
-    // The markers are searchable: the client keeps the client side of the
-    // same modules.
     test('the client keeps the client code of these modules', () => {
       expect({
         isomorphic: build.client.where('MARK_ISOMORPHIC_CLIENT'),
@@ -470,10 +409,6 @@ const get = async (path) =>
       })
     })
 
-    // The route module keeps the loader's binding (`splitFn: 'eager'` above)
-    // and its declaration, the component is in its lazy chunk
-    // (`splitFnComponent: 'lazy'`); the default value only the server-only
-    // fn there read is in neither client module.
     test('a default value only a server-only fn in a route component reads is not in the client bundle', () => {
       expect(build.client.where('MARK_SPLIT_FN_DEFAULT')).toBe('nowhere')
     })
@@ -612,9 +547,7 @@ const get = async (path) =>
       },
     )
 
-    /** What `run` returns in the client and in the SSR build. */
     const callInBoth = async (run: string) => {
-      // Independent runs: a browser page and a Node process, side by side.
       const [client, ssr] = await Promise.all([
         build.client.run(run),
         build.ssr.run(run),
@@ -635,10 +568,8 @@ const get = async (path) =>
       },
     )
 
-    // An HTTP call of a client RPC runs the server fn of its id. Its own
-    // build of the server fns: Start's server entry, which handles the
-    // call, renders with the real `@tanstack/react-router`, not the shared
-    // build's stand-in.
+    // Its own build: Start's server entry renders with the real
+    // `@tanstack/react-router`, not the shared build's stand-in.
     test('each server fn of the client runs by its id in the SSR build', async () => {
       const fnFiles = [
         'src/deps/handlerDep.ts',
@@ -681,9 +612,8 @@ return results`)
 })
 
 describe("Vite build with Vite's default client target", () => {
-  // The harness builds for `esnext`; Vite's default client target
-  // (`baseline-widely-available`) lowers newer syntax after Start compiled
-  // the module.
+  // Vite's default client target lowers newer syntax after Start compiled the
+  // module.
   test('a server function handler is only in the SSR build, and the client calls the server', async () => {
     const { client, ssr } = await buildStart({
       files: {
@@ -713,12 +643,8 @@ export const label = () => 'MARK_CLIENT_LABEL'
 })
 
 describe('Vite: an environment built twice by one builder', () => {
-  // `@vitejs/plugin-rsc` runs a scan build of an environment besides its
-  // real build, with the same plugins: the build after the first compiles
-  // server fns again, including ones whose builder the compiler loads from
-  // another module. Here an app plugin builds the SSR environment once more
-  // after Start's builds (Vite's public `buildApp` hook), and the SSR
-  // output of that last build serves the client's calls.
+  // `@vitejs/plugin-rsc` scans each environment besides its real build, with
+  // the same plugins: the later build compiles server fns again.
   test('the second build compiles the server fns of its modules', async () => {
     let ssrBuilds = 0
     const { client, ssr } = await buildStart({
@@ -778,9 +704,6 @@ return { byId: results, direct: await entry.greet() }`)
 })
 
 describe('Rsbuild: a build restored from the persistent cache', () => {
-  // With `performance.buildCache`, Rspack restores unchanged modules from
-  // its cache without running Start's compiler on them again; Start must
-  // still know their server fns.
   test('each server fn of the client runs by its id in the SSR build', async () => {
     const { client, ssr } = await buildStart({
       bundler: 'rsbuild',
@@ -813,9 +736,6 @@ return results`)
     expect(result).toEqual(['MARK_GREET', 'MARK_FROM_BASE'])
   })
 
-  // An unchanged module the cache restores is compiled again when what it
-  // imports changed meanwhile: `base` became a server fn builder, so the
-  // handler built on it leaves the client.
   test('a module whose import became a server fn builder meanwhile is compiled again', async () => {
     const cold = await buildStart({
       bundler: 'rsbuild',

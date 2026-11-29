@@ -1,9 +1,7 @@
 /**
- * The server fn a server built after a client build answers: a fixed custom
- * server fn id whose definition moves to another module in a
- * `vite build --watch` rebuild (known bug: the id allocator keeps the old
- * definition's id, so the moved one gets another), and hand-ordered builds
- * where a client rebuild fails before the server builds.
+ * The server fn a server built after a client build answers: a fixed custom id
+ * whose definition moves in a watch rebuild (known bug), and a server built
+ * after a failed client rebuild.
  */
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -26,8 +24,6 @@ export { label } from './client-only'
 export { greet } from './moved'
 `,
   }
-  // The control: a build of the edited app answers the id with the moved
-  // function.
   test('a build of the app after the move answers the id with the moved function', async () => {
     const build = await buildStart({
       bundler: 'vite',
@@ -39,10 +35,7 @@ export { greet } from './moved'
     expect(result).toBe('MARK_MOVED')
   })
 
-  // `greet` keeps its custom id while its definition moves to another
-  // module (the client imports it from there): the rebuilt server answers
-  // the call of that id with the moved function. Known bug: the allocator
-  // never releases `greet_fixed` in a watch build.
+  // Known bug: the allocator never releases `greet_fixed` in a watch build.
   test.fails(
     'the call of the id answers the function at its new place',
     async () => {
@@ -60,11 +53,6 @@ export { greet } from './moved'
 })
 
 describe('hand-ordered builds: a client rebuild fails before the server builds', () => {
-  // A program builds the client in watch mode, its rebuild fails (an
-  // import that does not resolve), and then builds the server, as Start's
-  // build-order error tells it to ("build `builder.environments.client`
-  // before `builder.environments.ssr`"). The previous client build is the
-  // one on disk: the server answers its call.
   test('the server answers the call of the last written client build', async () => {
     const build = await buildStart({
       bundler: 'vite',
@@ -79,7 +67,6 @@ describe('hand-ordered builds: a client rebuild fails before the server builds',
           on: (event: 'event', listener: (e: { code: string }) => void) => void
           close: () => Promise<void>
         }
-        /** Resolves at the watcher's next event `code`; rejects after 20 s. */
         const next = (code: string) =>
           new Promise<void>((resolve, reject) => {
             const timer = setTimeout(

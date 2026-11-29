@@ -1,10 +1,8 @@
 /**
- * What a production server build loads and evaluates, and when, for the
- * modules that define server fns (the server bundle run by Start's own
- * server entry inside a real request): the modules only handlers import
- * load on the first call, and nothing a server fn module evaluates runs
- * twice, whether server code calls the fn directly or a page calls it over
- * HTTP, also for concurrent first calls (#6451).
+ * What a production server build loads and evaluates for server fn modules:
+ * modules only handlers import load on the first call, and nothing a server fn
+ * module evaluates runs twice, for direct, HTTP and concurrent first calls
+ * (#6451).
  */
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -30,21 +28,11 @@ const timeout = 60_000
 
 const head = `import { createServerFn } from '@tanstack/react-start'\n`
 
-/** A module counting its evaluations in `globalThis[name]`, exporting `value`. */
 const counted = (name: string, value = `'${name}'`) =>
   `globalThis.${name} = (globalThis.${name} ?? 0) + 1
 export const value = ${value}
 `
 
-/**
- * Builder shapes, each a route whose split component alone names `save`: the
- * chain's root (`root`, after `preamble`), the modules it loads (`chain`,
- * loaded with the chunk). `save`'s validator writes `seen`, which its
- * handler reads; its handler reads a pinned `snapshot`, a class and a
- * container the file's own export uses (#8656), a handler-only module
- * (`lib/db`) and the context of the middleware's server half, which reads
- * what its client half sent.
- */
 const builderShapes: Record<
   string,
   { imports: string; preamble: string; root: string; chain: Array<string> }
@@ -165,7 +153,6 @@ function Page() {
 }
 
 const files = {
-  // handler-only dependencies
   'heavy.server.ts': counted('MARK_HEAVY'),
   'deep.server.ts': counted('MARK_DEEP'),
   'slow.server.ts': `${counted('MARK_SLOW')}await new Promise((resolve) => setTimeout(resolve, 200))
@@ -176,7 +163,6 @@ export const value = 'unreachable'
   'tla-dep.server.ts': counted('MARK_TLA_DEP'),
   'tla-for-dep.server.ts': counted('MARK_TLA_FOR_DEP'),
   'tla-using-dep.server.ts': counted('MARK_TLA_USING_DEP'),
-  // a module whose own code and handlers share state
   'fns.ts': `${head}import { value as heavy } from './heavy.server'
 import { value as slow } from './slow.server'
 import { value as deep } from './deep.server'
@@ -195,15 +181,10 @@ export const readLabel = createServerFn().handler(async () => label)
 export const bump = createServerFn().handler(async () => ++count)
 export const hoisted = { nested: createServerFn().handler(async () => deep) }
 `,
-  // two handlers writing one binding nothing else of the module uses
   'writers.ts': `${head}let calls = 0
 export const addOne = createServerFn().handler(async () => ++calls)
 export const addTen = createServerFn().handler(async () => (calls += 10))
 `,
-  // state only handlers read, set by an effect in its declaration or in a
-  // statement after it, and by a pure value (the control); `seed` is
-  // imported (a method of `globalThis` would be a change of a global, which
-  // keeps a statement and not a declaration)
   'seed.ts': `;(globalThis as any).seeded = []
 export const seed = (name: string) => {
   ;(globalThis as any).seeded.push(name)
@@ -220,10 +201,6 @@ export const readInitialised = createServerFn().handler(async () => initialised)
 export const readAssigned = createServerFn().handler(async () => assigned)
 export const readPure = createServerFn().handler(async () => pure)
 `,
-  // declarations only a handler reads whose evaluation reads `field`, which
-  // a later statement assigns: a pattern on the left of a function literal
-  // reads its computed key at load (not exactly a function), and the
-  // control, a member read of a function's own declaration
   'picked.ts': `${head}let field: 'length' | 'name' = 'length'
 const { [field]: picked } = function works(x: number) {
   return x
@@ -235,8 +212,6 @@ const control = fn[field]
 field = 'name'
 export const readPicked = createServerFn().handler(async () => [picked, control])
 `,
-  // a server fn with a middleware, whose handler alone imports a module: the
-  // order the three first run in
   'order-dep.server.ts': `;((globalThis as any).ORDER ??= []).push('dep')
 export const value = 'MARK_ORDER'
 `,
@@ -256,14 +231,11 @@ export const ordered = createServerFn()
   'broken.ts': `${head}import { value } from './broken.server'
 export const callBroken = createServerFn().handler(async () => value)
 `,
-  // a module that awaits one of its own server fns while it evaluates, whose
-  // handler reads the module's own state
   'tla.ts': `${head}import { value } from './tla-dep.server'
 export const prefix = ['tla', ''].join(':')
 export const tlaFn = createServerFn().handler(async () => prefix + value)
 export const ready = await tlaFn()
 `,
-  // the same, awaiting it in a top-level `for await` loop
   'tla-for.ts': `${head}import { value } from './tla-for-dep.server'
 export const prefix = ['tla-for', ''].join(':')
 export const tlaForFn = createServerFn().handler(async () => prefix + value)
@@ -272,12 +244,8 @@ for await (const result of [tlaForFn()]) {
   results.push(result)
 }
 `,
-  // the same, awaiting it in the disposer of an `await using` declaration in
-  // a top-level block and in a top-level `for` head: the module awaits each
-  // disposal before it finishes evaluating. (Not directly at the top level:
-  // with the harness's targets Rolldown 1.2.13 drops that declaration, and
-  // the SWC lowering of Rsbuild (2.3.1 to 2.3.3) moves the module's later
-  // declarations after the disposal.)
+  // Not at the top level: Rolldown 1.2.13 drops that declaration, and Rsbuild's
+  // SWC lowering (2.3.1 to 2.3.3) moves later declarations after the disposal.
   'tla-using-block.ts': `${head}import { value } from './tla-using-dep.server'
 export const prefix = ['tla-using-block', ''].join(':')
 export const tlaUsingFn = createServerFn().handler(async () => prefix + value)
@@ -304,8 +272,6 @@ for (await using resource of [
   void resource
 }
 `,
-  // a top-level statement names a server fn the split component calls: the
-  // file holds it; one instance answers the chunk's calls and HTTP calls
   'register.ts': `export const register = (fn: unknown) => {
   ;((globalThis as any).REGISTERED ??= []).push(typeof fn)
 }
@@ -323,11 +289,6 @@ function Page() {
   return 'MARK_REGISTERED_PAGE'
 }
 `,
-  // a route whose loader and split component both call a server fn whose
-  // handler alone reads a module-level declaration (the route module reads
-  // `PAGE_SIZE`, which the chunk and the handler share): only what the route
-  // module keeps once Start moved the handler out is shared, so the
-  // declaration and its import load with the handler, on the first call
   'route-log.ts': `globalThis.MARK_ROUTE_LOG = (globalThis.MARK_ROUTE_LOG ?? 0) + 1
 export const createLogger = (name: string) => ({
   info: (message: string) => name + ':' + message,
@@ -348,13 +309,6 @@ function Page() {
   return <p onClick={() => listLogged()}>MARK_SHARED_LOG_PAGE {PAGE_SIZE}</p>
 }
 `,
-  // server fns only a route's split component calls (the route file's code
-  // does not name them) live in the file's lazy module with their chain; the
-  // chunk holds a caller copy (the chain, its handler an RPC to the lazy
-  // module's one instance): a middleware module, a validator schema built by
-  // a call (an effect in a chain argument) and a handler-only module, none
-  // of which load at server start; the chain's modules load with the chunk,
-  // the handler's at the first call
   'probe-mw.ts': `${counted('MARK_PROBE_MW')}import { createMiddleware } from '@tanstack/react-start'
 export const probeMw = createMiddleware({ type: 'function' }).server(async ({ next }) => next())
 `,
@@ -378,10 +332,6 @@ function Page() {
   return 'MARK_PROBE_PAGE'
 }
 `,
-  // what the chain, the handler and the module share: the validator's state
-  // (chain state, validator state), a declaration whose evaluation reads
-  // kept state (`snapshot`), a class and a container the
-  // module's own code uses (#8656)
   'src/routes/shared-state.tsx': `import { createFileRoute } from '@tanstack/react-router'
 ${head}let seen = 0
 const next = createServerFn({ method: 'POST' })
@@ -414,9 +364,6 @@ function Page() {
   return 'MARK_SHARED_PAGE'
 }
 `,
-  // the loader calls one server fn, whose lazy handler keeps Start's loader
-  // in the route module; another only the split component calls (and one
-  // with the default method) still lives in the lazy module
   'stop-schema.ts': `${counted('MARK_STOP_SCHEMA')}export const buildStopSchema = () => {
   ;(globalThis as any).MARK_STOP_BUILDS = ((globalThis as any).MARK_STOP_BUILDS ?? 0) + 1
   return (data: unknown) => data
@@ -440,8 +387,6 @@ function Page() {
   return 'MARK_STOP_PAGE'
 }
 `,
-  // a validator assigning an exported binding: the chunk's caller copy has no validator, so it assigns nothing
-  // it imports and the component is split on the server
   'vw-ui.ts': counted('MARK_VW_UI', `'MARK_VW_PAGE'`),
   'src/routes/validator-writes.tsx': `import { createFileRoute } from '@tanstack/react-router'
 ${head}import { value } from '../../vw-ui'
@@ -455,7 +400,6 @@ function Page() {
   return value
 }
 `,
-  // a server fn only an isomorphic fn's client side calls, so no server code names it
   'cubby-contract.ts': `${counted('MARK_CUBBY_CONTRACT')}export const contract = (data: unknown) => data
 `,
   'cubby.ts': `import { createIsomorphicFn, createServerFn } from '@tanstack/react-start'
@@ -497,7 +441,6 @@ export { renderPath } from './harness/render'
 ${callByIdExports}`,
 }
 
-/** SSR script prelude: the evaluation counters of `files`. */
 const counters = `const count = (name) => globalThis[name] ?? 0
 const counts = (...names) =>
   Object.fromEntries(names.map((name) => [name, count('MARK_' + name.toUpperCase())]))
@@ -573,11 +516,6 @@ return { label, overHttp, count: entry.readCount() }`)
     expect(result).toEqual([1, 11, 21, 22])
   })
 
-  // each runs once: the statement assigning the state stays in the module
-  // and runs at load, and the handler module imports what it assigns; the
-  // declaration only handlers read, which evaluates nothing the module keeps
-  // (`seed` is an import), moves to the handler module and runs at the first
-  // call
   test('SSR: an effect setting state only handlers read runs once, in its declaration or after it', async () => {
     const { result } = await build.ssr
       .run(`${callByIdPrelude}const atLoad = [...globalThis.seeded]
@@ -668,9 +606,6 @@ const called = await save({ data: { id: 'x' } })
 const afterCall = marks()
 const overHttp = await callById(serverFnId(save), { id: 'y' }, 'POST')
 return { atStart, rendered, afterRender, called, afterCall, overHttp, end: marks() }`)
-    // the chunk's caller copy builds the chain's root and middleware (its
-    // validator is the server phase's, gone as in the client's copy), the
-    // lazy module the executing instance
     const called_ = { mw: 1, schema: 1, builds: 1, db: 1 }
     expect(result).toEqual({
       atStart: { mw: 0, schema: 0, builds: 0, db: 0 },
@@ -742,8 +677,6 @@ return {
     expect(result).toEqual({
       atStart: { schema: 0, builds: 0, db: 0 },
       rendered: true,
-      // the render runs the loader: the file's first server-fn call loads
-      // its lazy module, `save`'s chain with it
       afterRender: once,
       surface: [
         { url: true, method: 'POST' },
@@ -814,14 +747,10 @@ return {
       expect(result).toEqual({
         atStart: loaded([], { schema: 0, builds: 0, db: 0 }),
         rendered: true,
-        // the caller copy has no validator (as the client's copy): the
-        // schema is built once, by the instance
         afterRender: loaded(shape.chain, { schema: 0, builds: 0, db: 0 }),
         afterCall: loaded(shape.chain, { schema: 1, builds: 1, db: 1 }),
         end: loaded(shape.chain, { schema: 1, builds: 1, db: 1 }),
         remembered: 1,
-        // the copy's calls run the middleware's client half, whose context
-        // reaches its server half; an HTTP call by id sends none
         calls: [
           value(1, 'from-client'),
           value(2, null),
@@ -830,8 +759,6 @@ return {
         ],
         halves: { client: 2, server: 4 },
         method: 'POST',
-        // (a production build: the manifest lists only client-referenced
-        // ids, J4.2; the copy's calls and the HTTP calls reach it by its id)
         url: true,
       })
     },
@@ -969,18 +896,12 @@ return { loaded, dep: globalThis.MARK_TLA_USING_DEP }`)
 })
 
 /**
- * A production server reads and parses the handlers of the server fns a
- * request calls, and of no other: the evaluation counts above
- * cannot see a handler that is loaded and never run. Each server fn is in a
- * file of its own (a handler module holds the handlers of its file), the
- * routes' loaders call them (so the client calls them too, and the server-fn
- * manifest lists them), and the route files import them: the defining
- * modules load with the router. `getSplit`'s handler imports a module that
- * otherwise only the split component of its route imports.
+ * A production server reads the handlers of the server fns a request calls, and
+ * no other: the evaluation counts above cannot see a handler loaded and never
+ * run.
  */
 const firstRequestFiles = {
   'entry.ts': `export {}\n`,
-  // (the app's own router entry: the client imports it, and its routes)
   'src/router.ts': routerFile('@tanstack/react-router'),
   'src/called.ts': `${head}export const getCalled = createServerFn().handler(async () => 'MARK_CALLED_HANDLER')
 `,
@@ -1022,7 +943,6 @@ export const Route = createFileRoute('/split')({
 `,
 }
 
-/** The markers of `firstRequestFiles`' handlers and of their imports. */
 const handlerMarkers = [
   'MARK_CALLED_HANDLER',
   'MARK_UNCALLED_HANDLER',
@@ -1031,12 +951,6 @@ const handlerMarkers = [
   'MARK_SPLIT_ONLY',
 ] as const
 
-/**
- * A fresh Node process imports the server bundle's entry (Start's server
- * entry) after registering a load hook, then requests `paths` in order:
- * for each, the response's status and text, and every file of `outDir` the
- * process had loaded by then.
- */
 const requestsProgram = (
   serverEntryFile: string,
   outDir: string,
@@ -1152,9 +1066,6 @@ describe.each(startBundlers)(
   },
 )
 
-// `@vitejs/plugin-vue` serves an SFC's `<script lang="ts">` block in builds
-// as a module of its own (`Page.vue?vue&type=script&lang.ts`); its
-// handlers' server-only modules load on the first call like any module's.
 describe('vite build of a Vue app', () => {
   test('SSR: the server-only module of a handler in a <script lang="ts"> block is not loaded with the SFC', async () => {
     const host = await closeAtEnd(() =>
@@ -1180,10 +1091,8 @@ export default {}
     const { chunks } = build.environments.ssr!
     const byName = new Map(chunks.map((chunk) => [chunk.fileName, chunk]))
     const page = startCase.file('Page.vue')
-    // (the SFC module itself, which imports its blocks)
     const own = chunks.filter((chunk) => chunk.moduleIds.includes(page))
     expect(own.length, 'SSR chunks of the SFC').toBeGreaterThan(0)
-    // the SFC's chunks and every chunk they import statically
     const loaded = new Set(own)
     for (const chunk of loaded) {
       for (const name of chunk.imports) {

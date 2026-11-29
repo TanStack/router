@@ -1,7 +1,4 @@
-/**
- * The resolve hook an SSR entry registers to provide `cloudflare:workers` as
- * the worker runtime would (start-build-unresolvable-imports.test.ts).
- */
+/** Provides `cloudflare:workers` to an SSR run as the worker runtime would. */
 export const workerEnvModule = `export const env = { SECRET: 'MARK_ENV_SECRET' }`
 
 export const workerResolveHook = `import { registerHooks } from 'node:module'

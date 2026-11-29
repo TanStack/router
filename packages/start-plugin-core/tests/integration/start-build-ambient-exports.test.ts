@@ -1,16 +1,11 @@
 /**
- * An export of an ambient name (`declare const x` beside `export default x`,
- * `export { x }`) is the host's to keep or drop: a `define` global is a value
- * there (Rsbuild's SWC keeps the statement, and the bundler replaces the
- * name), and only Oxc erases it. Start leaves the statement as written;
- * what the declaration's types name is erased text, so a server module only
- * they name leaves the client (SPEC G16).
+ * An export of an ambient name is the host's to keep or drop (only Oxc erases
+ * it); Start leaves it as written, and a server module only its types name
+ * leaves the client (SPEC G16).
  */
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../build-start'
 
-// (an effect at its top level: the bundler keeps the module where an import
-// of it stays)
 const db = `;(globalThis as any).dbLoaded = 'MARK_DB_SERVER'
 export const getServerDb = () => ({ query: () => 'db' })
 `
@@ -44,8 +39,6 @@ export default __DEFINED__
 })
 
 describe('vite build', () => {
-  // (Oxc erases the export of an ambient name: an importer gets nothing
-  // from it)
   test('an export specifier of a declare const builds, and what its type names leaves', async () => {
     const build = await buildStart({
       bundler: 'vite',

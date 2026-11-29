@@ -1,14 +1,8 @@
 /**
  * Which installed packages Start's Vite plugin bundles for the server
- * (`ssr.noExternal`) and leaves to Vite in development
- * (`optimizeDeps.exclude`): those that declare Start, found from the app's
- * manifest through Start packages, workspace packages and installed
- * optional dependencies, by the name the importer wrote. Observed in real Vite builds: a package the server
- * bundles has its source, compiled, in the server output, and its server
- * fn answers; an external one is imported by Node at run time.
- *
- * A Start package behind an ordinary installed parent stays behind it
- * (the parent is external): the client build, which compiles it, warns.
+ * (`ssr.noExternal`) and excludes from dev optimization: those that declare
+ * Start, found by the name the importer wrote. A Start package behind an
+ * ordinary installed parent stays external with it, and the client build warns.
  */
 import { describe, expect, test } from 'vitest'
 import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
@@ -18,7 +12,6 @@ import { buildStart } from '../build-start'
 import { appManifest, installPackage } from '../package-layouts'
 import type { InstalledPackage } from '../package-layouts'
 
-/** A Start package `name` whose server fn `ping` answers `MARK_<tag>`. */
 const startPackage = (name: string, tag: string) => ({
   name,
   declaration: 'peer' as const,
@@ -29,7 +22,6 @@ export const ping = createServerFn().handler(async () => 'MARK_${tag}')
   },
 })
 
-/** Builds an app whose server entry calls `ping` of each of `imports`. */
 async function serverOf(
   packages: ReadonlyArray<InstalledPackage>,
   imports: Record<string, string>,
@@ -56,7 +48,6 @@ export const pings = { ${names.join(', ')} }
   })
 }
 
-/** What each server fn of `pings` answers, called by id from the server. */
 const answers = `${callByIdPrelude}const out = {}
 for (const [name, fn] of Object.entries(entry.pings)) {
   out[name] = await callById(serverFnId(fn))
@@ -64,8 +55,6 @@ for (const [name, fn] of Object.entries(entry.pings)) {
 return out`
 
 describe('vite build', () => {
-  // An alias is matched by the name the importer wrote, not its package's
-  // manifest name.
   test('two npm aliases of one package and a direct dependency are bundled for the server, and their server fns answer', async () => {
     const lib = installPackage('alias', startPackage('lib-a', 'A'))
     const second = {
@@ -89,10 +78,6 @@ describe('vite build', () => {
     })
   })
 
-  // pnpm installs an alias as a link to the package's own directory in its
-  // store: the module's directory is named after the package, the
-  // dependency after the alias. The package Start found is that instance,
-  // whatever its directory is called: no "not found" warning.
   test('a pnpm alias of a Start package is bundled for the server, its server fn answers, nothing is reported', async () => {
     const store = 'node_modules/.pnpm/lib-p@1.0.0/node_modules/lib-p'
     const lib = {
@@ -141,10 +126,6 @@ describe('vite build', () => {
     })
   })
 
-  // The documented limit: Vite keeps an ordinary installed package
-  // external on the server, and a Start package behind it with it. The
-  // client build, which bundles the parent and compiles the Start package,
-  // warns at the Start package's module.
   test('a Start package behind an ordinary installed parent: the client build warns at its module', async () => {
     const leaf = installPackage('npm', startPackage('lib-leaf', 'LEAF'))
     const parent = installPackage('npm', {

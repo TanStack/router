@@ -1,9 +1,7 @@
 /**
  * `use*` calls in the children of a Solid `<Hydrate>` boundary (Solid has no
- * rules of hooks, so the split is not refused): a context-reading primitive
- * and `Route.useParams()`, in a production build with each bundler. The
- * hydrated boundary shows the provider's value, an owner and the param,
- * counts a click, and follows a client-side navigation to another param.
+ * rules of hooks) in Vite and Rsbuild builds: the hydrated boundary shows the
+ * provider's value, an owner and the param, and follows a navigation.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from '../file-end'
@@ -41,7 +39,6 @@ function Page() {
 `,
 }
 
-/** Rsbuild: the app's own entries and root route. */
 const rsbuildFiles = {
   ...routeFiles,
   'src/client.tsx': `import { hydrate } from 'solid-js/web'

@@ -1,15 +1,8 @@
 /**
- * `<ClientOnly>` children importing a `*.client.*` module in a route component,
- * in a default-config Start build (SPEC J4.11): the module is one import
- * protection denies on the server, and only the children use it, so the server
- * build must not load it: a default-config build reports no import-protection
- * violation, the server bundle holds none of its code, Start's real server
- * entry renders the fallback (the module reads `window` at its top level, so
- * loading it on the server would throw), and the page renders the children once
- * hydrated. The route component is split by Start's code splitter, so the Start
- * compiler, the splitter and import protection all touch the module (G11).
- * Built with Start's Vite and Rsbuild plugins and served like a deployed app
- * (start-compose-app.ts).
+ * `<ClientOnly>` children importing a `*.client.*` module in a split route
+ * component, in a default-config Start build served like a deployed app (SPEC
+ * J4.11, G11): no violation, no server code of it, the server renders the
+ * fallback and the page renders the children once hydrated.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { BuildError } from '@tanstack/compiler-test-utils/build-harness'
@@ -86,10 +79,7 @@ describe.each(startBundlers)(
 
     test('builds, and reports no import-protection violation', () => {
       expect(failure).toBeUndefined()
-      expect(
-        // (every channel of the build)
-        reportedViolations(built()),
-      ).toEqual([])
+      expect(reportedViolations(built())).toEqual([])
     })
 
     test('the server bundle holds none of the client-only module', () => {

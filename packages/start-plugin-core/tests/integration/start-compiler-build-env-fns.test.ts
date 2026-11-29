@@ -1,10 +1,7 @@
 /**
  * Environment-specific functions in a production build (SPEC J4.9, J4.10,
- * J4.12): each environment keeps the implementation of its own environment
- * and only the modules that implementation reads, and the other one throws.
- * Through the public Start host in production mode
- * (`createStartHost({ serve: false })`: real `vite build`, Start's preview
- * server, the hydrated production page).
+ * J4.12): each environment keeps its own implementation and only the modules it
+ * reads, and the other one throws.
  */
 import { expect, test } from 'vitest'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
@@ -32,11 +29,8 @@ export { serverValue as exposed }`,
     'db.server.ts': `export const query = (x: number) => 'MARK_QUERY:' + x\n`,
   })
   const { build } = await host.preview()
-  // Only its dependencies: the chunks the module is in, the chunks they
-  // import lazily, and every chunk those import statically ship nothing of
-  // the other environment's module. (Every case file is a lazy chunk of its
-  // own in this app, as the page imports each one through a glob: the lazy
-  // imports of shared chunks do not count.)
+  // Every case file is a lazy chunk of its own (the page imports them through a
+  // glob): lazy imports of shared chunks do not count.
   const code = (environment: string) => {
     const { chunks } = build.environments[environment]!
     const byName = new Map(chunks.map((chunk) => [chunk.fileName, chunk]))
@@ -61,8 +55,6 @@ export { serverValue as exposed }`,
   }
   expect(code('client')).not.toContain('MARK_QUERY')
   expect(code('ssr')).not.toContain('MARK_DRAW')
-  // The client (the production page) runs the client implementation; the
-  // server-only fn throws.
   expect(await inPage(startCase, 'return module.clientValue()')).toBe(
     'MARK_DRAW:1',
   )
@@ -71,8 +63,6 @@ export { serverValue as exposed }`,
       await inPage<PageSettled>(startCase, 'return settle(module.exposed)'),
     ),
   ).toEqual(throwsError)
-  // The server build runs the server implementation; the client-only fn
-  // throws.
   const ssr = await startCase.ssr()
   expect([settle(ssr.clientValue), ssr.exposed()]).toEqual([
     throwsError,

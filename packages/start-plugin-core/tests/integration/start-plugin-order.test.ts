@@ -1,23 +1,4 @@
-/**
- * Where an app lists Start's plugin relative to the framework's own plugin.
- * Found by the plugin-ecosystem release check (F1): with
- * `plugins: [solidPlugin({ ssr: true }), tanstackStart()]`, Solid's dev
- * transform (its hot-update wrapper around every component) ran before
- * Start's compiler, so the dev client kept each route component in the route
- * module while the server split it; the page never hydrated, a route edit
- * reloaded it and a server fn call failed. That order is refused, as on main,
- * and the order the refusal asks for works (the Solid rows). React's and
- * Vue's plugins transform after Start's whatever the order: Start listed
- * last works there (main refused it after `react()`), and on Rsbuild, whose
- * Start loader runs before Solid's Babel loader in any plugin order.
- *
- * Each app: an index route whose component imports a module of its own
- * (`src/home-dep.ts`, a load marker) and calls a server fn on a click, and
- * an `/other` route. On `/other` the index route's component must not have
- * loaded (the route is split in the client); on `/` the page hydrates (the
- * click answers with the server fn's result) without errors, and a route
- * edit applies in place.
- */ import vue from '@vitejs/plugin-vue'
+/** Where an app lists Start's plugin relative to the framework's own plugin: Start listed after Solid's Vite plugin is refused (as on main) and the order the refusal asks for splits, hydrates and hot-updates; React's and Vue's plugins, and Rsbuild, work in either order. */ import vue from '@vitejs/plugin-vue'
 import vueJsx from '@vitejs/plugin-vue-jsx'
 import react from '@vitejs/plugin-react'
 import solid from 'vite-plugin-solid'
@@ -53,7 +34,6 @@ const routeFileNames = [
   'src/routes/other.tsx',
 ]
 
-/** Files every app has: the server fn, the index route's own module and `/other`. */
 const routeFiles = (framework: StartFramework) => ({
   'src/fns.ts': `import { createServerFn } from '@tanstack/${framework}-start'
 export const greet = createServerFn().handler(() => 'fn-ok')
@@ -74,7 +54,6 @@ function Other() {
 `,
 })
 
-/** The index route: `text`, the dependency's text, and a button showing the server fn's answer. */
 const indexRoute = (framework: StartFramework, text: string) => {
   if (framework === 'vue') {
     return `import { defineComponent, ref } from 'vue'
@@ -116,7 +95,6 @@ function Home() {
 `
 }
 
-/** The dev apps' entries, router and document shell. */
 const devAppFiles: Record<StartFramework, Record<string, string>> = {
   react: {
     'harness/client-entry.ts': `import '../src/hmr-sync'
@@ -216,7 +194,6 @@ export const Route = createRootRoute({ shellComponent: Shell })
   },
 }
 
-/** The framework's own Vite plugins, as an app lists them. */
 const frameworkPlugins = (framework: StartFramework) =>
   framework === 'react'
     ? [react()]
@@ -224,11 +201,9 @@ const frameworkPlugins = (framework: StartFramework) =>
       ? [solid({ ssr: true })]
       : [vue(), vueJsx()]
 
-/** The modules `loadMarker` recorded in the page. */
 const loaded = (page: BrowserPage) =>
   page.page.evaluate<Array<string>>(loadedModulesExpression)
 
-/** `/other` of the app: the index route's component has not loaded. */
 async function expectSplitOnOther(url: string) {
   const page = await openTestPage(new URL('/other', url).href)
   await page.waitForText('other', { selector: '[data-probe=other]' })
@@ -239,7 +214,6 @@ async function expectSplitOnOther(url: string) {
   expect(page.errors).toEqual([])
 }
 
-/** `/` of the app: the page hydrated, so the click calls the server fn and shows its answer. */
 async function expectHydratedHome(url: string, text: string) {
   const page = await openTestPage(url)
   await page.waitForText(`${text}:dep`, { selector: '[data-probe=home]' })
@@ -256,7 +230,6 @@ async function expectHydratedHome(url: string, text: string) {
   return page
 }
 
-/** A dev server of `framework`'s app, Start listed first or last. */
 const devServer = (framework: StartFramework, startLast: boolean) =>
   startDevServer({
     framework,
@@ -272,7 +245,6 @@ const devServer = (framework: StartFramework, startLast: boolean) =>
     },
   })
 
-/** A host building `framework`'s app, Start listed first or last. */
 const buildHost = async (framework: StartFramework, startLast: boolean) => {
   const host = await closeAtEnd(() =>
     createStartHost({
@@ -290,7 +262,6 @@ const buildHost = async (framework: StartFramework, startLast: boolean) => {
 
 describe('Vite dev', () => {
   test('solid: Start listed after vite-plugin-solid is refused', async () => {
-    // (the refusal names the plugin listed out of order)
     await expect(devServer('solid', true)).rejects.toThrow('vite-plugin-solid')
   })
 
@@ -316,7 +287,6 @@ describe('Vite dev', () => {
       )
       expect(page.loads(), 'the route edit reloaded the page').toBe(loads)
       expect(page.errors).toEqual([])
-      // nothing reported about the app's routes (the route is split)
       for (const file of routeFileNames) {
         expectNoDiagnostic(server.diagnostics, { file, root: server.root })
       }
@@ -326,7 +296,6 @@ describe('Vite dev', () => {
 
 describe('Vite build', () => {
   test('solid: Start listed after vite-plugin-solid is refused', async () => {
-    // (the refusal names the plugin listed out of order)
     await expect(
       buildHost('solid', true).then((host) => host.build()),
     ).rejects.toThrow('vite-plugin-solid')
@@ -358,7 +327,6 @@ describe('Rsbuild dev, Start listed after the framework plugin', () => {
           pluginBabel({ include: /\.(?:jsx|tsx)$/ }),
           pluginSolid({ ssr: true }),
         ],
-        // Start serves the pages, not an HTML template.
         tools: { htmlPlugin: false },
       },
       files: {
@@ -381,7 +349,6 @@ describe('Rsbuild dev, Start listed after the framework plugin', () => {
     expect(page.loads(), 'the route edit reloaded the page').toBe(1)
     expect(page.errors).toEqual([])
     expect(reportedErrors(server)).toEqual([])
-    // nothing reported about the app's routes (the route is split)
     for (const file of routeFileNames) {
       expectNoDiagnostic(server.diagnostics, { file, root: server.root })
     }

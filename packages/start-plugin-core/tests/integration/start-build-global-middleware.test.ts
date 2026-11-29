@@ -1,12 +1,8 @@
 /**
- * Global middleware of `createStart` in production builds: `src/start.ts` lists
- * a function middleware with a `.client()` and a `.server()` that reads a
- * server-only module, and a request middleware reading another one. The
- * client bundle has no server code of either (SPEC J4.8, J4.12); a client
- * call of a server fn without middleware of its own runs the global
- * `.client()` once; the server runs the global `.server()` for an HTTP call
- * by id; the request middleware runs for the SSR page (rendered by Start's
- * own server entry) and for the HTTP call.
+ * Global middleware of `createStart` in production builds: the client has no
+ * server code of it (SPEC J4.8, J4.12), the client runs `.client()` once per
+ * call, and the server runs `.server()` and the request middleware for the SSR
+ * page and the HTTP call.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -47,9 +43,8 @@ export const startInstance = createStart(() => ({
   functionMiddleware: [log],
 }))
 `,
-  // A server fn with no middleware of its own. (Its handler's `context`
-  // type does not carry the global middleware's context: the e2e apps cast
-  // it the same way.)
+  // The handler's `context` type does not carry the global middleware's
+  // context: the e2e apps cast it the same way.
   'src/fns.ts': `import { createServerFn } from '@tanstack/react-start'
 export const whoAmI = createServerFn().handler(async ({ context }) => {
   const globalContext = context as unknown as { audited: string; user: string }

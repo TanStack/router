@@ -1,16 +1,7 @@
 /**
- * Refusals of the Start compiler and the fixes their messages give (SPEC
- * §5.7, G5: the user's file and position; no wording is required), in
- * production builds of Vite and Rsbuild: a server fn created in a function
- * (built on a local builder; anything else) and a builder the
- * compiler cannot follow (assigned after its
- * declaration; kept in an object; a middleware kept in an object that gets
- * its server code later). Each fix builds, the client calls the
- * server fn by the id it was given, and the server answers with its
- * handler, which is nowhere in the client. The fixes of the refusals of a
- * value passed where the compiler cannot follow it (an isomorphic fn
- * given its `.server()`, a start instance's `.createMiddleware()` called
- * directly, a builder's option read by name) build too, and run.
+ * Start compiler refusals in Vite and Rsbuild builds point at the user's file
+ * and position, and each fix their messages give builds and runs, with the
+ * handler nowhere in the client (SPEC §5.7, G5).
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -37,7 +28,6 @@ const auth = (role: string) =>
 
 const schemaModule = `export const makeSchema = () => (data: string) => data\n`
 
-/** Refused modules, with the text the refusal points at. */
 const refused: Array<{
   name: string
   module: string
@@ -97,8 +87,6 @@ export const make = () => base.handler(async () => 'MARK_SECRET')
 `,
     at: 'createServerFn()\n',
   },
-  // (the assignment's target in a cast or with `!`: the message names it,
-  // and its fix is the same, the builder declared with its value)
   {
     name: 'a builder assigned after its declaration to a cast of the variable',
     module: `${head}let base: any
@@ -133,7 +121,6 @@ export const make = () => fn
   },
 ]
 
-/** The fixes the messages give: `make()` returns a server fn, called with `data`. */
 const fixes = [
   {
     name: 'the server fn and its builder at the module top level',
@@ -191,7 +178,6 @@ export const make = () => fn
   },
 ]
 
-/** The fixes of values passed where the compiler cannot follow them (the refused shapes: start-compiler-builder-shapes.test.ts). */
 const flowFixes = `import { createIsomorphicFn, createServerFn, createStart } from '@tanstack/react-start'
 export const tick = createIsomorphicFn().client(() => 'MARK_TICK_CLIENT').server(() => undefined)
 setTimeout(tick, 0)
@@ -224,8 +210,6 @@ describe.each(['vite', 'rsbuild'] as const)('%s build', (bundler) => {
         root: error.root,
         position,
       })
-      // the column the user reads is 1-based: the matcher above also
-      // takes a 0-based one, which a bundler's own location field may print
       expect(error.diagnostics.map((d) => d.text).join('\n')).toContain(
         `src/fns.ts:${position.line}:${position.column}`,
       )

@@ -1,8 +1,6 @@
 /**
- * Two calls of the router's `createFileRoute` in one Start route file (SPEC
- * J2.11): not supported, so the client build fails at the call not
- * bound to `Route`, whatever its options hold (only the route's own call has
- * `server`, `ssr` and `headers` removed).
+ * Two `createFileRoute` calls in one route file (SPEC J2.11) fail the client
+ * build at the call not bound to `Route`.
  */
 import { describe, expect, test } from 'vitest'
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'

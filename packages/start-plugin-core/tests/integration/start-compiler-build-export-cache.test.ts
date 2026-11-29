@@ -1,23 +1,8 @@
 /**
- * Start compiler behaviour that only a production build exercises
- * (build-mode export caches), on the production mode of the public Start
- * host (`createStartHost({ serve: false })` + `preview()`: `vite build`,
- * Start's preview server, a hydrated production page).
- *
- * What is observed: the build succeeds, the client build bundles no
- * server-only module (the modules of the client chunks, by resolved id;
- * import protection is off, as on the fast tier's hosts), and each
- * importer's server fn, called from the production page, reaches its
- * handler on the server. Each row is its own app and build, so a row whose
- * build fails fails alone.
- *
- * The importers are compiled in a fixed order, as an app's import graph
- * orders them: `via-a.tsx` (a case module the build reaches at once)
- * imports the builder through the head of the chain, and statically
- * imports the importers through the other modules of the chain
- * (`later/via-<module>.tsx`, reached only through it), so the bundler
- * compiles them after it (importers reached at once compile in parallel, and
- * the outcome would depend on their timing).
+ * Build-mode export caches of the Start compiler in production builds: each
+ * importer of a builder through a re-export chain calls its server fn by RPC,
+ * with no server-only module in the client. The chain's importers compile in a
+ * fixed order, as the app's import graph orders them.
  */
 import { describe, expect, test } from 'vitest'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
@@ -25,16 +10,6 @@ import { callFromClient, createStartHost } from '../regression-helpers'
 
 const head = `import { createServerFn } from '@tanstack/react-start'\n`
 
-/**
- * Builds an app with the `base` builder in `d.ts`, re-exported through
- * `reExports` (whose first module is the head of the chain), an importer
- * `via-a.tsx` of `base` through the head (`viaA`), and an importer of
- * `base` through each other module of the chain, compiled after it (see the
- * module comment; re-exported by `via-a.tsx` as `via_<module>`). Checks
- * that no server-only module is in the client build and that each
- * importer's server fn, called from the production page, reaches its
- * handler.
- */
 async function expectImportersThroughRpc(reExports: Record<string, string>) {
   const [first, ...others] = Object.keys(reExports).map((file) =>
     file.replace(/\.ts$/, ''),
@@ -79,8 +54,6 @@ export const via = base.handler(async () => db.x())
 }
 
 describe('server code in the client bundle', () => {
-  // Control for the pins below (same harness, same order): a chain without
-  // a diamond or a cycle.
   test('importers through an export * chain call their server fn through its RPC', async () => {
     await expectImportersThroughRpc({
       'a.ts': `export * from './b'`,
@@ -88,8 +61,6 @@ describe('server code in the client bundle', () => {
     })
   })
 
-  // An importer compiled after a lookup through a diamond or a cycle must not
-  // ship its handler and the server-only module to the client.
   test.each<{ name: string; reExports: Record<string, string> }>([
     {
       name: 'diamonds',

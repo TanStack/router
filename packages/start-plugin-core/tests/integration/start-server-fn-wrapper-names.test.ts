@@ -1,11 +1,7 @@
 /**
- * SPEC J4.4: a server fn called from the client runs its own handler. The
- * provider exports one wrapper per server fn, and the client's call reaches
- * it by the id the client printed. Here a top-level server fn's name
- * (`fn_1`) is also what the provider derives for an unnamed server fn of
- * an array (the second of two): the client still calls the top-level fn. On Vite's and Rsbuild's
- * dev servers (the server renders the page first, so it compiles the file
- * before the client) and in their builds, served like a deployed app.
+ * SPEC J4.4: a top-level server fn named like the provider's derived name for
+ * an unnamed one (`fn_1`) is still the one the client calls, on Vite and
+ * Rsbuild dev servers and builds.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { pluginReact } from '@rsbuild/plugin-react'

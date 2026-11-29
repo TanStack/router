@@ -1,10 +1,7 @@
 /**
- * Start builds are deterministic (SPEC G4, J4.4): the same app at the same
- * root gives the same output and server fn ids when it is built again, and
- * the same ids and results whatever order the build discovers its modules
- * in; within each build the client's ids reach the same handlers in the
- * SSR build. The same app at another root builds correctly too, but its
- * opaque ids and bytes need not equal the first root's.
+ * Start builds are deterministic (SPEC G4, J4.4): the same app at the same root
+ * gives the same output and server fn ids when built again or discovered in
+ * another order; another root builds correctly with its own ids.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import {
@@ -21,7 +18,6 @@ import {
 import { buildStart } from '../build-start'
 import type { StartBuild } from '../build-harness'
 
-/** An app with server fns in two modules, a route and a lazy module. */
 const appFiles: Record<string, string> = {
   'src/a.ts': `import { createServerFn } from '@tanstack/react-start'
 export const greet = createServerFn().handler(async () => 'MARK_A')
@@ -38,11 +34,6 @@ export const Route = createFileRoute('/')({
 `,
 }
 
-/**
- * A test entry: re-exports the server fns of `order`'s modules, in that
- * order (the order the build discovers them in); the SSR one also what
- * calls by id need.
- */
 function entryModule(order: Array<'a' | 'b'>, env: 'client' | 'ssr') {
   return `${order
     .map(
@@ -54,15 +45,11 @@ export { getRouter } from './router'
 ${env === 'ssr' ? callByIdExports : ''}`
 }
 
-/** The app's entries, importing the modules in `order`. */
 const entries = (order: Array<'a' | 'b'>, ssrOrder = order) => ({
   'src/client-entry.ts': entryModule(order, 'client'),
   'src/ssr-entry.ts': entryModule(ssrOrder, 'ssr'),
 })
 
-// Re-export barrels are real user inputs. The secondary module is reached
-// through a chain in both environments, so the first compiler encounter is
-// driven by graph discovery rather than two concurrent reads of siblings.
 const collisionBarrels = Object.fromEntries(
   (['a', 'b'] as const).flatMap((name) =>
     Array.from({ length: 8 }, (_, index) => [
@@ -81,12 +68,7 @@ const collisionEntries = (order: Array<'a' | 'b'>) =>
 
 const entry = { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' }
 
-/**
- * What a build does: the id the client gives each server fn, the id the SSR
- * caller gives it, and what an HTTP call of each client id runs.
- */
 async function observe(build: StartBuild) {
-  // (each server fn by its public URL: the server fn base, then its id)
   const urls = (
     await build.client.run(
       `return { a: entry.greetA.url, b: entry.greetB.url }`,
@@ -109,7 +91,6 @@ return {
   }
 }
 
-/** Each build's own agreement: ids are set, SSR agrees, each runs its handler. */
 function expectAgreement(observation: Awaited<ReturnType<typeof observe>>) {
   expect(observation.ids.a).not.toBe(observation.ids.b)
   expect(observation.ssrIds).toEqual(observation.ids)
@@ -125,11 +106,9 @@ describe.each(startBundlers)('%s build', (bundler) => {
     })
     const firstObservation = await observe(first)
     expectAgreement(firstObservation)
-    // Built again, unchanged: the same ids and results. (Equal bytes and
-    // chunk names are not required, SPEC §8.)
+    // Equal bytes and chunk names are not required (SPEC §8).
     const again = await first.rebuild()
     expect(await observe(again)).toEqual(firstObservation)
-    // The entry imports the modules in the opposite order: same ids.
     await expectDeterministic(
       [
         firstObservation,
@@ -159,12 +138,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
     expect(builds.first!.client.root).not.toBe(builds.second!.client.root)
   })
 
-  // A `generateFunctionId` giving two server fns the same id: the build
-  // de-duplicates them with a suffix (`same-id`, `same-id_1`; SPEC J4.4),
-  // each client id reaches its own
-  // handler, and the SSR build, which compiles the two modules in the
-  // opposite order, agrees (the suffix can depend on compile order). Built
-  // again with the other discovery order, the pairing still holds.
   describe('colliding custom ids', () => {
     let oppositeEnvironments: Awaited<ReturnType<typeof observe>>
     let first: Awaited<ReturnType<typeof observe>>
@@ -201,8 +174,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
       }
     })
 
-    // (else a client of the previous build, an open tab during a deploy,
-    // runs the other function)
     test('fresh builds keep the function-to-id mapping when discovery order reverses', () => {
       expect(reordered.ids).toEqual(first.ids)
     })

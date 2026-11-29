@@ -1,12 +1,6 @@
 /**
- * Every output Start compiles from one route file names that file once in
- * the emitted source maps (a map's `sources` is the file's path without the
- * compiler's query): the split loader and component, the
- * module they share, the route module, the server fn's RPC stub and its
- * handler on the server each name `src/routes/index.tsx`, hold its text as
- * written, and map a position of their code to its line in the route file.
- * A debugger then shows one file and error trackers group by it. Maps are
- * read from the emitted `.map` files with a standard consumer.
+ * Every output Start compiles from one route file names that file once in its
+ * source maps, holds its text, and maps code back to its line.
  */
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -41,7 +35,6 @@ export const Route = createFileRoute('/')({
 })
 `
 
-/** Asserts the line `marker` (a string of the route file) maps to in the emitted file holding it. */
 function expectMarkerMapsToItsLine(
   maps: Awaited<ReturnType<typeof emittedMaps>>,
   root: string,

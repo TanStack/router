@@ -1,13 +1,7 @@
 /**
- * Server fn ids of production builds are deterministic for an unchanged
- * project (SPEC J4.4, G4): the same app at the same root, built again with
- * its files written in another order, gives every server fn the same public
- * `url`, and each one reaches its own handler. Observed through the public
- * Start host in production mode (`createStartHost({ serve: false })`: real
- * `vite build` and Start's preview server; the client in the hydrated
- * production page, calling the server through the built server entry).
- * The projection compared is the `url` of each server fn and what calling
- * it gives, never bytes or generated names.
+ * Server fn ids of production builds are deterministic for an unchanged project
+ * (SPEC J4.4, G4): built again with its files written in another order, every
+ * server fn keeps its `url` and reaches its own handler.
  */
 import { writeFile } from 'node:fs/promises'
 import { expect, test } from 'vitest'
@@ -24,19 +18,16 @@ const serverFnModule = (name: string, value: string) =>
 export const ${name} = createServerFn().handler(async () => '${value}')
 `
 
-/** Three server fn modules, two of the same base name and export name. */
 const modules = {
   'a.ts': serverFnModule('a', 'from a'),
   'b.ts': serverFnModule('b', 'from b'),
   'c/a.ts': serverFnModule('a', 'from c/a'),
 }
-/** The module the page loads: it gives the three server fns. */
 const index = `export { a } from './a'
 export { b } from './b'
 export { a as nestedA } from './c/a'
 `
 
-/** Each server fn's `url` and what a call from the client gives. */
 async function observe(startCase: StartCase) {
   const urls = await inPage<Record<string, string>>(
     startCase,
@@ -75,7 +66,6 @@ test('are deterministic for an unchanged project, whatever order its files are w
       return observe(startCase)
     },
   )
-  // Each build: three ids, each reaching its own handler.
   const [first] = observations
   expect(new Set(Object.values(first!.urls)).size).toBe(3)
   expect(first!.called).toEqual({

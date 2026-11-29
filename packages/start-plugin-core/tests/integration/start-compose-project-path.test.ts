@@ -1,18 +1,7 @@
 /**
- * The project's path and the generated route tree's name (SPEC §2.1,
- * J2.15, G1): a Start app whose directory carries characters a project path
- * may (`my app (2)+`) builds, and its client route tree leaves
- * out the server-only route like any other app's; and an app file whose
- * name is one character away from the generated route tree's
- * (`src/routeTree-gen.ts`) is the file it is, not the client route tree.
- * Built with Start's Vite plugin (Rsbuild as a control: it has no client
- * route tree of its own yet, see start-build-route-option-keys.test.ts).
- *
- * An app under a directory whose name carries a `#` (`C#`, `project #2`)
- * compiles like any other (SPEC J4.12, J2.15): its server function
- * handlers stay out of the client bundle and its routes are code-split. A
- * `#` read as a URL fragment would leave every module of the app
- * untransformed, silently: the client would ship the handlers.
+ * A Start app whose path carries special characters (`my app (2)+`, `#`) builds
+ * with its handlers off the client and routes split, and a file named like the
+ * route tree is not taken for it (SPEC §2.1, J2.15, J4.12, G1).
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from '../file-end'
@@ -34,7 +23,6 @@ const routes = {
   'src/routes/api.tsx': `${head}export const Route = createFileRoute('/api')({ server: { handlers: { GET: () => new Response('MARK_API') } } })\n`,
 }
 
-/** Ids of the routes of the build's client route tree. */
 const clientRouteIds = `return Object.values(entry.getRouter().routeTree.children ?? {}).map((route) => route.options.id)`
 
 describe.each(startBundlers)('%s build', (bundler) => {
@@ -127,8 +115,6 @@ export const Route = createFileRoute('/')({
   component: () => 'MARK_INDEX',
 })
 `,
-            // the handler of `readLabel` reads a binding its module writes:
-            // its lazy handler module imports the module itself
             'src/fns.ts': `import { createServerFn } from '@tanstack/react-start'
 let label = 'MARK_LABEL_INITIAL'
 export function setLabel(value: string) {
@@ -179,7 +165,6 @@ export { renderPath } from '../harness/render'
   })
 })
 
-/** `path` with its drive letter in the other case (`C:\app` → `c:\app`). */
 const flipDriveLetter = (path: string) =>
   path.replace(/^[a-zA-Z](?=:)/, (letter) =>
     letter === letter.toUpperCase()
@@ -187,11 +172,8 @@ const flipDriveLetter = (path: string) =>
       : letter.toUpperCase(),
   )
 
-// Windows: the app's root (Vite's `root`, `process.cwd()`) can carry a
-// lowercase drive letter while the bundler's module ids carry the file
-// system's (`C:`). Server fn default ids hash the file's path relative to the
-// root, so the root must be read as the same directory whatever the case of
-// its drive letter.
+// Windows: the root can carry a lowercase drive letter while module ids carry
+// `C:`; default ids hash the path relative to the root.
 describe.each(startBundlers)('%s build', (bundler) => {
   describe.runIf(process.platform === 'win32')(
     'of an app whose path is configured with the drive letter in the other case',
@@ -205,7 +187,6 @@ export const greet = createServerFn().handler(async () => 'MARK_GREETING')
         'src/ssr-entry.ts': `export { greet } from './fns'
 ${callByIdExports}`,
       }
-      /** The server fn's id in the SSR build, what a call by that id answers, and whether the client build holds it. */
       const ids = async (root?: (appDirectory: string) => string) => {
         const build = await buildStart({
           bundler,

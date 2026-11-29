@@ -1,16 +1,7 @@
 /**
- * Start values in installed packages:
- * - a package that declares Start (`peerDependencies`, `dependencies`,
- *   `optionalDependencies`, on `@tanstack/<fw>-start` or one of the packages
- *   a Start value comes from) is read on demand: a builder one of its
- *   modules hands to another under a new name, with no builder call there,
- *   is followed, and the app's handler built on it leaves the client;
- * - a package that does not declare Start: every module of it an import
- *   resolution reaches has a summary too, and the
- *   build warns once that the package must declare Start; a package naming
- *   Start in `peerDependenciesMeta` only gets no warning;
- * - a route file the router generator registered from a package is
- *   compiled like the app's: split, its server handlers off the client.
+ * Start values in installed packages: a package that declares Start is read on
+ * demand, one that does not gets summaries and one warning to declare Start,
+ * and a route file registered from a package is compiled like the app's.
  */
 import { describe, expect, test } from 'vitest'
 import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
@@ -25,10 +16,6 @@ import { probeRoute } from '../request-probe'
 import type { StartBundler } from '../build-harness'
 import type { PackageLayout, StartDeclaration } from '../package-layouts'
 
-/**
- * `fwd-lib`: `base.js` makes a server fn builder, `index.js` hands it on as
- * `authed` without naming any Start API.
- */
 const forwardingLib = (declaration: StartDeclaration) => ({
   name: 'fwd-lib',
   declaration,
@@ -38,7 +25,6 @@ const forwardingLib = (declaration: StartDeclaration) => ({
   },
 })
 
-/** The app, its handler built on `fwd-lib`'s `authed`. */
 function app(layout: PackageLayout, declaration: StartDeclaration) {
   const lib = installPackage(layout, forwardingLib(declaration))
   return {
@@ -75,8 +61,7 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
     },
   )
 
-  // Under an app directory whose name has a `#` (which Rspack escapes in a
-  // module's resource), the package's manifest is the one the warning reads.
+  // A project path with a `#`, which Rspack escapes in a module's resource.
   test('a Start package under a project path with a `#`: the handler leaves the client, no warning', async () => {
     const { options } = app('npm', 'peer')
     const build = await buildStart({
@@ -89,14 +74,10 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
     expect(
       problems(build.diagnostics)
         .map(({ text }) => text)
-        // (Vite's own warning of the root's `#`)
         .filter((text) => !text.includes('contains the "#" character')),
     ).toEqual([])
   })
 
-  // The compile of a module of a package that does not declare Start and
-  // uses Start warns that it must declare Start: once for the package,
-  // whichever of its two modules using Start compiles first.
   test('a package that does not declare Start: one warning, naming one of its modules', async () => {
     const { lib, options } = app('npm', 'none')
     const build = await buildStart({
@@ -119,10 +100,8 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
     expect(named).toHaveLength(1)
   })
 
-  // `@tanstack/react-form`'s shape: Start named in `peerDependenciesMeta`
-  // only, an integration the package left optional, by any name that
-  // declares Start; a name outside that set declares nothing and is no
-  // exception.
+  // Start named in `peerDependenciesMeta` only (`@tanstack/react-form`'s shape)
+  // declares Start.
   test.each<[string, boolean]>([
     ['@tanstack/react-start', false],
     ['@tanstack/react-start-rsc', false],
@@ -160,7 +139,6 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
           peerDependencies: { '@tanstack/react-start': '*' },
         }),
         [`${routes}/__root.tsx`]: `import { createRootRoute } from '@tanstack/react-router'\nexport const Route = createRootRoute()\n`,
-        // (the harness runs server scripts inside a request of its probe route)
         [`${routes}/harness-probe.ts`]: probeRoute('@tanstack/react-router'),
         [`${routes}/api.tsx`]: `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/api')({
@@ -182,10 +160,8 @@ export const Route = createFileRoute('/api')({
     expect(result).toBe('MARK_SERVER_GET')
   })
 
-  // A warning whose fix is an edit of the module it points at is for the
-  // module's author: an installed package's module does not get it (Clerk's
-  // `clerkMiddleware(options)`), a workspace package's (which the user
-  // writes) does, at the parameter.
+  // A warning whose fix edits the module goes to its author: an installed
+  // package gets none, a workspace package does.
   test.each<[PackageLayout, boolean]>([
     ['npm', false],
     ['pnpm', false],
@@ -228,10 +204,6 @@ export const guard = (options) => createMiddleware({ type: 'function' }).server(
     },
   )
 
-  // An error stays, whoever wrote the module, and names the package: the
-  // app updates it or reports it to the package's maintainers. Server code
-  // passed by a name the module assigns elsewhere is an error too, so it is
-  // not dropped as advice for the module's author.
   test.each([
     {
       name: "a refusal in a Start package's module fails the build naming the package",
@@ -276,11 +248,6 @@ export const guard = (options) => createMiddleware({ type: 'function' }).server(
     expect(refusal.text).toContain(`installed package \`${pkg}\``)
   })
 
-  // A package's module that calls `.handler()` on a builder another of its
-  // modules makes, through a barrel that renames the factory: no Start name
-  // in the builder's module. Every dependency module an import resolution
-  // reaches has a summary, whatever its text, so the handler is compiled off
-  // the client in a package that does not declare Start too.
   test.each([
     ['base.handler(fn)', 'base.handler'],
     ['base?.handler(fn)', 'base?.handler'],
@@ -311,10 +278,6 @@ export const guard = (options) => createMiddleware({ type: 'function' }).server(
     },
   )
 
-  // A Start package's module is read like the app's: its namespace handed
-  // to code the compiler cannot follow carries its builder there, which is
-  // refused as for an app module (an ordinary package's namespace is not
-  // checked: the class decides that check, not the summaries).
   test("a Start package's namespace passed to unknown code fails the build at the use", async () => {
     const lib = installPackage('npm', forwardingLib('peer'))
     const error = await buildStart({
@@ -339,9 +302,6 @@ export const guard = (options) => createMiddleware({ type: 'function' }).server(
   })
 })
 
-// A summary is the module's own business: one whose analysis cannot be
-// built (a very long chain overflows the value analysis' stack) is no
-// summary, as for a module that does not parse, and its importer builds.
 // Vite only: Rspack's own pipeline fails on a 5,000-term expression.
 describe('vite build, a package whose module has an export Start cannot read', () => {
   test('a 5,000-term chain in an export the app does not use: the app builds and keeps the export it uses', async () => {
@@ -368,9 +328,6 @@ describe('vite build, a package whose module has an export Start cannot read', (
   })
 })
 
-// Rsbuild's persistent cache restores a module without compiling it: the
-// warning its compile recorded is reported again, so a warm build of a
-// package that does not declare Start still warns.
 describe('rsbuild build on the persistent cache, a package that does not declare Start', () => {
   test('the warm build warns as the cold one', async () => {
     const { lib, options } = app('npm', 'none')

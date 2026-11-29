@@ -1,12 +1,8 @@
 /**
- * The Vite server a test runner creates for a project that uses Start (the
- * `serve` command in the `test` mode, without HMR, in a process where
- * `VITEST` is set, as these tests' own worker is): `tanstackStart()` compiles
- * the project's code as in the app, but does not serve the app. So a
- * package that only uses Start's compile-time APIs needs neither a router
- * entry nor routes, and a test run leaves the project's route files alone.
- * The last rows run the Vitest CLI itself, twice, with its module cache on
- * disk. Source: #8965.
+ * The Vite server a test runner creates for a Start project (`serve` in `test`
+ * mode, without HMR, with `VITEST` set) compiles the project's code as in the
+ * app but does not serve it: no router entry or routes are needed, and route
+ * files are left alone (#8965).
  */
 import { realpathSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -33,17 +29,12 @@ import type { InlineConfig } from 'vite'
 
 const testsDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-/** What Vitest's config resolution gives Vite. */
 const testRun: InlineConfig = { mode: 'test', server: { hmr: false } }
 
 const RP = '@tanstack/react-router'
 const head = `import { createFileRoute } from '${RP}'\n`
 const serverOnly = `export const secret = 'MARK_SECRET'\n`
 
-/**
- * The test server of a package with only the files given: no router entry,
- * no routes (the harness's dev server adds both).
- */
 function startPackageTestServer(files: Record<string, string>) {
   return closeAtEnd(() =>
     createDevServer({
@@ -72,8 +63,6 @@ export const where = createIsomorphicFn()
 `,
   }
 
-  // The config of an app was planned, which needs a router entry:
-  // "Could not resolve entry for router entry: router in <root>/src".
   test("the client gets the client's code and the server gets the server's", async () => {
     const server = await startPackageTestServer(files)
 
@@ -100,9 +89,6 @@ export const greet = createServerFn({ method: 'POST' }).handler(() => 'MARK_HAND
     )
   })
 
-  // Start's server code imports the router entry. In a package without one,
-  // Vite could not load that code at all: 'Missing "#tanstack-router-entry"
-  // specifier in "@tanstack/start-server-core" package'.
   test("a server module that uses Start's server helpers loads", async () => {
     const server = await startPackageTestServer({
       'src/session.ts': `import { getCookie } from '@tanstack/react-start/server'
@@ -115,8 +101,6 @@ export const readSession = () => getCookie('session')
     expect(session.readSession).toBeTypeOf('function')
   })
 
-  // The route generator ran for every project: it logged an error for the
-  // missing routes directory.
   test.each([{ routerEntry: false }, { routerEntry: true }])(
     'no route tree is generated and nothing is reported (router entry: $routerEntry)',
     async ({ routerEntry }) => {
@@ -148,8 +132,6 @@ describe('an app with routes', () => {
     expect(await server.read('src/routeTree.gen.ts')).toContain(`'/about'`)
   })
 
-  // A dev server and a build update the route path of a route file that was
-  // moved, and fill an empty route file. A test run does not edit sources.
   test('route files are left as they are, with a warning', async () => {
     const stale = `${head}export const Route = createFileRoute('/moved-from')({ component: () => 'MARK_MOVED' })\n`
     const server = await startDevServer({
@@ -159,7 +141,6 @@ describe('an app with routes', () => {
 
     expect(await server.read('src/routes/moved.tsx')).toBe(stale)
     expect(await server.read('src/routes/empty.tsx')).toBe('')
-    // (the tree has the route by its location and leaves out the empty file)
     const routeTree = await server.read('src/routeTree.gen.ts')
     expect(routeTree).toContain(`'/moved'`)
     expect(routeTree).not.toContain('moved-from')
@@ -173,8 +154,6 @@ describe('an app with routes', () => {
     }
   })
 
-  // A route file the generator lists is compiled as in the app: its
-  // components are split out of client code, and its server-only options go.
   test('a route file is code-split and loses its server-only options in client code', async () => {
     const server = await startDevServer({
       config: testRun,
@@ -200,13 +179,11 @@ export const Route = createFileRoute('/api')({
   })
 })
 
-// https://github.com/TanStack/router/issues/4620
+// #4620
 describe('the dev server in the `test` mode, outside a test runner', () => {
-  // `vite dev --mode test` answered "404 Cannot GET /": the dev server took
-  // the mode for a test run and installed no middleware.
   test('serves the app', async () => {
-    // (these tests run in a Vitest worker; a dev server someone starts for
-    // an end-to-end run does not)
+    // These tests run in a Vitest worker; a dev server started for an
+    // end-to-end run does not.
     vi.stubEnv('VITEST', undefined)
     onTestFinished(() => {
       vi.unstubAllEnvs()
@@ -235,11 +212,6 @@ export const getRouter = () => createRouter({ routeTree })
 })
 
 describe('Vitest with its module cache', () => {
-  /**
-   * An app whose tests run in jsdom with Vitest's module cache on disk;
-   * `run()` runs `vitest run` in a process of its own, as in the app's
-   * directory: a second run finds the cache of the first.
-   */
   async function createVitestApp(
     files: Record<string, string>,
     start: Record<string, unknown> = {},
@@ -283,7 +255,6 @@ export const Route = createRootRoute()
         }),
       (opened) => opened.dispose(),
     )
-    // (these tests run in a Vitest worker, whose settings are not passed on)
     const env = Object.fromEntries(
       Object.entries(process.env).filter(
         ([name]) => !name.startsWith('VITEST') && name !== 'NODE_ENV',
@@ -297,7 +268,6 @@ export const Route = createRootRoute()
           await writeFile(path.join(app.root, file), code)
         }
       },
-      /** `vitest run`; gives what the test file recorded. */
       run: async () => {
         await runNodeProgram(
           `import { startVitest } from 'vitest/node'
@@ -314,7 +284,6 @@ process.exit(process.exitCode ?? 0)
     }
   }
 
-  /** A test file that records `expression` (JSON) in the app's directory. */
   const recordingTest = (imports: string, expression: string) =>
     `import { writeFileSync } from 'node:fs'
 import { test } from 'vitest'
@@ -332,9 +301,6 @@ test('records', () => {
 })
 `
 
-  // Start serves client code a route tree without the routes that only the
-  // server uses, built from all route files. Vitest keyed the cached module
-  // by the generated file, which lists every route and did not change.
   test('a client test gets the route tree of the current route files, not the one of an earlier run', async () => {
     const app = await createVitestApp({
       'src/routes/api/health.ts': healthRoute(),
@@ -356,11 +322,6 @@ import { routeTree } from '../src/routeTree.gen'`,
     expect(await app.read('src/routeTree.gen.ts')).toBe(routeTree)
   })
 
-  // A module's client code depends on whether the route generator lists it
-  // (a route file is compiled, any other file is served as written), and
-  // Vitest keys a cached module by its own file and the config. A virtual
-  // route config is neither: the file it starts listing kept the code of the
-  // run that served it as written.
   test('a file the generator starts listing gets the client code of a route, not the one of an earlier run', async () => {
     const virtualRoutes = (children: string) =>
       `import { rootRoute, route } from '@tanstack/virtual-file-routes'
@@ -382,7 +343,6 @@ export const routes = rootRoute('__root.tsx', [${children}])
       { router: { virtualRouteConfig: './routes.ts' } },
     )
 
-    // (not listed: served as written)
     expect(await app.run()).toBe(true)
 
     await app.write({

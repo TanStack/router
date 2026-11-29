@@ -1,9 +1,7 @@
 /**
- * A builder an installed package that does not declare Start makes in a
- * shared chunk and forwards from its entry, in the forms library bundlers
- * print, or forwards from a package that declares Start: the entry is read
- * like a re-export, so the app's handler built on it leaves the client. A
- * comment inside either list does not change the reading.
+ * A builder an installed package forwards from its entry, in the forms library
+ * bundlers print or from a package that declares Start, is read like a
+ * re-export: the app's handler built on it leaves the client.
  */
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -13,11 +11,9 @@ import { appManifest, installPackage } from '../package-layouts'
 import type { StartBundler } from '../build-harness'
 import type { Plugin } from 'vite'
 
-/** The shared chunk, exporting the builder as `exported`. */
 const chunk = (exported: string) =>
   `import { createServerFn } from "@tanstack/react-start";\nconst base = createServerFn({ method: "POST" });\nexport { base as ${exported} };\n`
 
-/** Entry forms, each with the name its chunk exports the builder by. */
 const forms: Array<[string, string, string]> = [
   [
     'esbuild: an import, then an export list',
@@ -77,9 +73,6 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
     },
   )
 
-  // The builder made by a package that declares Start, forwarded by one
-  // that does not: no module of the forwarding package uses Start, so no
-  // warning would tell the user. A comment in the list changes nothing.
   test.each([
     [
       'an import and an export list',
@@ -124,9 +117,6 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
   )
 })
 
-// A barrel a Vite plugin serves under a package's path, as a virtual module
-// without an extension: read as JavaScript, as its summary is. The app's isomorphic function built on the
-// forwarded builder keeps only each environment's implementation.
 describe('vite build', () => {
   test('a package that does not declare Start, a virtual barrel without an extension re-exporting its builder: each environment keeps its own implementation', async () => {
     const lib = installPackage('npm', {

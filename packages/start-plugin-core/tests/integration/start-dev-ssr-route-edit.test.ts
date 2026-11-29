@@ -1,6 +1,5 @@
 /**
- * A Start dev server renders an edited route on the server: after an edit of
- * a route file, the page's server render (Start's dev middleware) shows what
+ * After an edit of a route file, a Start dev server's server render shows what
  * the edited route does.
  */
 import { describe, expect, test } from 'vitest'
@@ -29,7 +28,6 @@ export const Route = createRootRoute({
 `,
 }
 
-/** `src/routes/page.tsx`: a route whose loader gives `mark`; `withServerFn`: the file defines a server fn too. */
 const page = (mark: string, withServerFn: boolean) =>
   `import { createFileRoute } from '@tanstack/react-router'
 ${
@@ -49,8 +47,6 @@ function Page() {
 
 describe('Vite dev: the server render of an edited route', () => {
   test.each([
-    // the server module of a file defining a server fn accepts its own hot
-    // updates
     { name: 'a route file defining a server fn', withServerFn: true },
     { name: 'a route file', withServerFn: false },
   ])(
@@ -76,8 +72,6 @@ describe('Vite dev: the server render of an edited route', () => {
     },
   )
 
-  // the server environment splits route files too: an edit that stops
-  // splitting leaves the chunk the server loaded imported by nothing
   test('a route file whose edits stop and resume splitting it: the server renders each edit', async () => {
     const route = (mark: string, split: boolean) =>
       `import { createFileRoute } from '@tanstack/react-router'

@@ -1,6 +1,6 @@
 /**
- * Names user code chooses (a specifier, an export, a member) that are also
- * members of Object.prototype, through Start's whole compiler in real builds.
+ * Names user code chooses that are also Object.prototype members, through
+ * Start's whole compiler in real builds.
  */
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../build-start'
@@ -66,7 +66,6 @@ export const fn = ${handler}
   })
 })
 
-// `S.toString` of a namespace of Start is no factory of it
 test('a member of a Start namespace named like an Object.prototype member is left alone', async () => {
   const build = await buildStart({
     bundler: 'vite',

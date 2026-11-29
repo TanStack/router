@@ -1,9 +1,7 @@
 /**
  * Freshness of a Start app on Vite's dev server: after a file event, every
- * module an environment serves is compiled against the files as they are,
- * however the event reached the environments' hooks and whatever was in
- * flight meanwhile. Without a browser (on the macOS and Windows smoke list);
- * what a page sees: start-dev-freshness-page.test.ts.
+ * module an environment serves is compiled against the files as they are.
+ * Without a browser, so it runs on the macOS and Windows smoke list.
  */
 import { open } from 'node:fs/promises'
 import { describe, expect, test } from 'vitest'
@@ -16,16 +14,14 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 const builder = `import { createServerFn } from '@tanstack/react-start'
 export const base = createServerFn()
 `
-/** Builds a function on `./a`'s `base`: a server fn while `base` is a builder (its handler leaves the client). */
 const importer = `import { base } from './a'
 export const page = base.handler(async () => 'MARK_PAGE')
 `
 
 describe('Vite dev: one file event through each environment', () => {
   /**
-   * A plugin whose hook comes first and hands the later plugins of each
-   * environment a `read` of their own (Vite documents a function; that one
-   * object serves every environment is not promised).
+   * Vite documents `read` as a function; one object serving every environment
+   * is not promised.
    */
   const ownRead: Plugin = {
     name: 'test:own-read',
@@ -38,9 +34,6 @@ describe('Vite dev: one file event through each environment', () => {
     },
   }
 
-  // `a.tsx` builds a server fn on `b.ts`'s `base`; `base` becomes a plain
-  // object. Both environments re-plan `a.tsx`: the client keeps its
-  // handler, and SSR's `fn` is the handler itself.
   test("each environment's dependents are compiled again", async () => {
     const server = await startDevServer({
       plugins: [ownRead],
@@ -69,10 +62,8 @@ export const fn = base.handler(async () => 'MARK_HANDLER')
 })
 
 describe('Vite dev: the first save of a file created empty', () => {
-  // `a.ts` is created empty, and `c.ts`, which imports it, compiled (the
-  // handler stays in the client: `base` is nothing yet). The first save is
-  // in place: the editor truncates the file, the watcher reports it, and
-  // the text lands a moment later (no event of its own).
+  // The first save is in place: the editor truncates the file, and the text
+  // lands later without an event of its own.
   test('its importers are compiled against the saved text', async () => {
     const server = await startDevServer({ files: { 'src/c.ts': importer } })
     await server.edit({ 'src/a.ts': '' })
@@ -94,10 +85,6 @@ describe('Vite dev: the first save of a file created empty', () => {
 })
 
 describe('Vite dev: a dependent whose transform is in flight across the event', () => {
-  /**
-   * Holds `src/d.ts`'s next client transform after every other plugin's
-   * (the compiler's ended) for `ms`; `reached` resolves when it is held.
-   */
   function holdD() {
     let armed: { ms: number; reached: () => void } | null = null
     const plugin: Plugin = {
@@ -126,10 +113,6 @@ describe('Vite dev: a dependent whose transform is in flight across the event', 
     }
   }
 
-  // `d.ts` imports `lib.ts`, which marks itself server-only: the client
-  // gets the mock, so its `d.ts` does not import `lib.ts`. While a request
-  // of `d.ts` is held after the compiler's transform, `lib.ts` drops its
-  // marker. `d.ts` is then served with `lib.ts` itself.
   test('it is served compiled against the file as it is after the event', async () => {
     const { plugin, arm } = holdD()
     const marked = `import '@tanstack/react-start/server-only'
@@ -167,12 +150,6 @@ export const read = () => secret()
 })
 
 describe('Vite dev: a server fn file saved while its previous compile waits', () => {
-  // `fns.ts` defines `oldFn`; its SSR compile waits on the resolution of
-  // `./old-helper` while the file is saved with `newFn` in its place, and
-  // the new text is compiled and served. The old compile ends last. A call
-  // of `newFn` by its id (as a page's) still reaches it: what the
-  // superseded compile found does not replace the registered functions of
-  // the file.
   test('its new server fn is callable', async () => {
     let armed: { reached: () => void; release: Promise<void> } | null = null
     let release!: () => void
@@ -229,14 +206,6 @@ export const newFn = createServerFn().handler(() => 'MARK_NEW')
 })
 
 describe('Vite dev: a server fn file deleted while its compile waits', () => {
-  // `display.ts` defines a server fn on `./label`. The compile of its new
-  // text (its hot update compiles it in SSR at once: the fn's handler
-  // module is in SSR's graph) waits on the resolution of `./label` while
-  // the file is deleted, and ends after the deletion (or, the control,
-  // before it). Nothing of the deleted file stays: a file `./label` may now
-  // find (`label.js`) asks no resolution on its behalf, and its server fn
-  // is not registered again (a call of its id is refused like an unknown
-  // id's). The file created again with the same text compiles and answers.
   const display = `import { createServerFn } from '@tanstack/react-start'
 import { label } from './label'
 export const fn = createServerFn().handler(() => label)
@@ -275,7 +244,6 @@ export const fn = createServerFn().handler(() => label)
               }
               return null
             },
-            // (the client's hooks run first: Start applied the removal)
             hotUpdate: {
               order: 'post',
               handler({ file, type }) {
@@ -321,12 +289,10 @@ export const fn = createServerFn().handler(() => label)
       asked = []
       await server.edit({ 'src/label.js': `export const label = 'MARK_JS'\n` })
       expect(asked).toEqual([])
-      // (one text on every host)
       await expect(callServerFn(server, fn)).rejects.toThrow(
         'Server function info not found for',
       )
 
-      // (`./label` now finds `label.js`)
       await server.edit({ 'src/display.ts': display })
       const back = await server.import('/src/display.ts')
       expect(await callServerFn(server, back.fn)).toBe('MARK_JS')

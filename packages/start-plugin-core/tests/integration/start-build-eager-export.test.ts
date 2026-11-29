@@ -1,6 +1,6 @@
 /**
- * The router's pure APIs are no effect: `const { useSearch } =
- * getRouteApi(…)` before the route loads with the chunk and is not reported.
+ * The router's pure APIs are no effect: `const { useSearch } = getRouteApi(…)`
+ * before the route loads with the chunk and is not reported.
  */
 import { describe, expect, test } from 'vitest'
 import { expectNoDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
@@ -37,10 +37,6 @@ export const getRouter = () => createRouter({ routeTree })
   'entry.ts': 'export const ok = true\n',
 }
 
-// (no order rule: a `validateSearch` call after the declaration pins
-// nothing, and two split options reading it share a lazy module; a
-// statement changing it that uses what the route module keeps keeps it,
-// `written`)
 const pinned = `import { createFileRoute } from '@tanstack/react-router'
 import { Marker } from '../marker'
 const settings = { tab: 'string' }
@@ -67,7 +63,6 @@ const pinnedFiles = {
   'src/schema.ts': 'export function makeSchema<T>(shape: T) { return shape }\n',
 }
 
-/** The route's API between a pinned effect and the route. */
 const withRouteApi = (path: string, imports: string, api: string) =>
   `import { createFileRoute } from '@tanstack/react-router'
 import { Marker } from '../marker'
@@ -88,8 +83,6 @@ const routeApiFiles = {
     "import { getRouteApi } from '@tanstack/react-router'",
     "getRouteApi('MARK_API_direct')",
   ),
-  // a framework's pure call (React `memo`): the component it creates loads
-  // with the chunk, although the `validateSearch` call after it stays
   'src/routes/memo.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { memo } from 'react'
 import { makeSchema } from '../schema'
@@ -109,7 +102,6 @@ describe.each(startBundlers)(
     test('loads the API, the effect before it and a memo component with the chunk, unreported', async () => {
       const build = await buildStart({ bundler, files: routeApiFiles })
       const reported = [...build.client.warnings, ...build.ssr.warnings]
-      // (no order rule: the effect before the API moves with it)
       expect(build.client.where('MARK_API_direct')).toBe('lazy')
       expect(build.client.where('MARK_CONFETTI_direct')).toBe('lazy')
       expectNoDiagnostic(reported, {

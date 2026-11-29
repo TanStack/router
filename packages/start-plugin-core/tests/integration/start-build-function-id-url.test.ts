@@ -1,17 +1,8 @@
 /**
- * A server fn's id is one path segment of its URL (SPEC J4.4): the client
- * puts it after the server fn base unencoded and the server reads the
- * segment back. An id a custom `generateFunctionId` returns that the URL
- * never carried whole (a `/` or `#` that splits or ends it, `?`, `"`, `\`,
- * whitespace, a control or non-ASCII character a client percent-encodes,
- * a dot segment, a percent-encoding the server reads as another id or
- * rejects) fails the build with an error naming the defining file,
- * instead of a client that calls another function or none. An id with
- * other ASCII characters outside the unreserved set and `$` (`%`, `:`,
- * `'`, `+`, `@`, `|`, `[`…) builds and reaches its handler, with a
- * deprecation warning naming the file. An id of unreserved characters
- * and `$` builds without one. An id embedding `filename` (which holds `/`)
- * fails; hashed, as the error suggests, it builds and reaches its handler.
+ * A server fn's id is one path segment of its URL (SPEC J4.4): an id the URL
+ * cannot carry whole fails the build naming the file, one with other reserved
+ * ASCII characters builds with a deprecation warning, and one of unreserved
+ * characters and `$` builds silently.
  */
 import { createHash } from 'node:crypto'
 import { describe, expect, test } from 'vitest'
@@ -28,7 +19,6 @@ import {
 } from '../build-harness'
 import { buildStart } from '../build-start'
 
-/** Ids the URL never carried whole, by file. */
 const refused: Record<string, string> = {
   'src/slash.ts': 'users/get',
   'src/hash.ts': 'users#get',
@@ -39,14 +29,12 @@ const refused: Record<string, string> = {
   'src/control.ts': 'users\u0007get',
   'src/non-ascii.ts': 'utilisateurs-é',
   'src/dot.ts': '..',
-  // a percent-encoding the server decodes to another id, or rejects
   'src/decoded.ts': 'users%41get',
   'src/lowercase.ts': 'x%c3%a9',
   'src/encoded-dot.ts': '%2E',
   'src/malformed.ts': 'users%zz',
 }
 
-/** Ids that reach their handler, deprecated, by file. */
 const deprecated: Record<string, string> = {
   'src/percent.ts': 'users%2Fget',
   'src/encoded-space.ts': 'users%20get',
@@ -65,10 +53,6 @@ const fnModule = (file: string) =>
 export const fn = createServerFn().handler(async () => ${JSON.stringify(file)})
 `
 
-/**
- * The app of `ids`: a server fn per file, each exported by the entries as
- * `fn<index>`; the SSR entry also calls by id (`callByIdPrelude`).
- */
 function app(ids: Record<string, string>) {
   const files: Record<string, string> = {}
   const entry: Array<string> = []

@@ -1,20 +1,8 @@
 /**
- * Server-only routes among pages (SPEC J2.15, J1.9, J1.13):
- * a route with only server handlers (`/admin`) that is the parent of a page
- * (`/admin/users`), a server-only subtree (`/api`, `/api/users`), and a
- * page whose component comes in through a spread (`/spread`), and a route
- * with server handlers whose component is in its `.lazy` file (`/pair`). Built with
- * Start's Vite and Rsbuild plugins and served like a deployed app
- * (start-compose-app.ts): the client route tree keeps the page under its
- * server-only ancestor and the spread route, and leaves out the server-only
- * subtree, so client-side navigation reaches the pages and finds nothing at
- * the server-only routes (the `.lazy` component is client-visible: `/pair`
- * stays); the server keeps every route: each handler
- * answers and each page renders; and the generated route tree's types know
- * every route (tsc). The page under the server-only ancestor has a server
- * handler of its own, reading a Node builtin through a helper: Start's
- * client `deleteNodes` takes both with the handler, so the client build
- * neither resolves nor warns about it (SPEC J2.14, J4.12, G16).
+ * Server-only routes among pages, built with Start's Vite and Rsbuild plugins
+ * and served like a deployed app (SPEC J2.15, J1.9, J1.13, J2.14): the client
+ * route tree keeps the pages and leaves out the server-only subtree, the server
+ * keeps every route, and the route tree's types know them all.
  */
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -50,8 +38,6 @@ const files = {
     '/pair',
   ]),
   'src/routes/index.tsx': `${head}export const Route = createFileRoute('/')({ component: () => <p>MARK_HOME</p> })\n`,
-  // A server-only route with a page under it (its handler answers POST, so
-  // nothing renders at its own path).
   'src/routes/admin.tsx': `${head}export const Route = createFileRoute('/admin')({ ${handler('POST', 'MARK_ADMIN_HANDLER')} })\n`,
   'src/routes/admin/users.tsx': `${head}import { Buffer } from 'node:buffer'
 const encode = (value: string) => Buffer.from(value).toString('base64')
@@ -60,23 +46,16 @@ export const Route = createFileRoute('/admin/users')({
   component: () => <p>MARK_ADMIN_PAGE</p>,
 })
 `,
-  // A server-only subtree.
   'src/routes/api/route.tsx': `${head}export const Route = createFileRoute('/api')({ ${handler('GET', 'MARK_API_HANDLER')} })\n`,
   'src/routes/api/users.ts': `${head}export const Route = createFileRoute('/api/users')({ ${handler('GET', 'MARK_USERS_HANDLER')} })\n`,
-  // A page whose component the route options spread in (its handler
-  // answers POST, so GET renders the page).
   'src/routes/spread.tsx': `${head}const page = { component: () => <p>MARK_SPREAD_PAGE</p> }
 export const Route = createFileRoute('/spread')({ ${handler('POST', 'MARK_SPREAD_HANDLER')}, ...page })
 `,
-  // A route with server handlers whose page is in its lazy file (its
-  // handler answers POST, so GET renders the page).
   'src/routes/pair.tsx': `${head}export const Route = createFileRoute('/pair')({ ${handler('POST', 'MARK_PAIR_HANDLER')} })\n`,
   'src/routes/pair.lazy.tsx': `import { createLazyFileRoute } from '@tanstack/react-router'
 export const Route = createLazyFileRoute('/pair')({ component: () => <p>MARK_PAIR_PAGE</p> })
 `,
   'src/router.ts': routerFile,
-  // The types of the builtin the handler above reads, as @types/node gives
-  // them to a real app (the type check below loads no `@types`).
   'src/node-buffer.d.ts': `declare module 'node:buffer' {
   export const Buffer: { from(value: string): { toString(encoding: string): string } }
 }
@@ -84,17 +63,11 @@ export const Route = createLazyFileRoute('/pair')({ component: () => <p>MARK_PAI
   ...pageEntries,
 }
 
-/** Ids of the routes of a route tree of the real router, depth first. */
 const routeIds = `const ids = (route) => Object.values(route.children ?? {}).flatMap((child) => [
   child.id,
   ...ids(child),
 ])`
 
-/**
- * After a link click from the home page: waits until the page's URL
- * matches `url` and the outlet no longer shows the home page, and returns
- * the outlet's text (empty for a route without a page).
- */
 async function settledOutlet(page: AppPage, url: RegExp) {
   await page.page.waitForURL(url, { timeout: 5_000 })
   await page.page
@@ -106,7 +79,6 @@ async function settledOutlet(page: AppPage, url: RegExp) {
   return page.text('#app')
 }
 
-/** Every route of the app. */
 const allRoutes = [
   '/',
   '/admin',
@@ -117,10 +89,6 @@ const allRoutes = [
   '/spread',
 ]
 
-/**
- * Type assertions on the generated route tree: every route, the server-only
- * ones included, is in its types.
- */
 const typeChecks = `import type { FileRouteTypes } from './routeTree.gen'
 type Expect<T extends true> = T
 export type Checks = [
@@ -136,7 +104,6 @@ export type Checks = [
 describe.each(startBundlers)('%s build, served', (bundler) => {
   let build: StartBuild
   let served: ServedStartBuild
-  /** Ids of the routes of the client build's route tree. */
   let clientRoutes: Array<string>
 
   const building = closeAfterAll()
@@ -150,7 +117,6 @@ describe.each(startBundlers)('%s build, served', (bundler) => {
       }),
     )
     served = await serving(() => serveStartBuildShared(build))
-    // (a page of the hook's own: `openAppPage` closes its page with a test)
     const page = await openPage(new URL('/', served.url).href)
     try {
       await page.waitForText('hydrated', { selector: '[data-testid=hydrated]' })
@@ -166,8 +132,6 @@ describe.each(startBundlers)('%s build, served', (bundler) => {
     const { result } = await build.ssr.run(
       `${routeIds}\nreturn ids(entry.getRouter().routeTree)`,
     )
-    // (besides the harness's probe route, which serves the requests SSR
-    // scripts run in)
     expect(
       (result as Array<string>).filter((id) => id !== probeRoutePath).sort(),
     ).toEqual([...allRoutes].sort())
@@ -224,23 +188,18 @@ describe.each(startBundlers)('%s build, served', (bundler) => {
     )
   })
 
-  // Rsbuild: same bug as start-build-route-option-keys.test.ts "a route with
-  // only server handlers is not in the client route tree" (only Start's
-  // Vite plugin prunes the client route tree).
+  // Rsbuild: only Start's Vite plugin prunes the client route tree.
   test('the client route tree leaves out the server-only subtree', () => {
     expect(clientRoutes.filter((id) => id.startsWith('/api'))).toEqual([])
   })
 
   test.for([
-    // Vite: same bug as start-build-route-option-keys.test.ts "a route with
-    // server handlers and these options is in the client route tree: a
-    // spread" (the route generator misses the spread component, so Start
-    // takes the route for server-only and prunes it; Rsbuild prunes nothing).
+    // Vite: the route generator misses the spread component, so Start prunes
+    // the route as server-only.
     {
       name: 'the client route tree keeps the page whose component is spread in',
       id: '/spread',
     },
-    // A `.lazy` file's options are client-visible props of the route.
     {
       name: 'the client route tree keeps the route whose component is in its lazy file',
       id: '/pair',
@@ -269,15 +228,12 @@ describe.each(startBundlers)('%s build, served', (bundler) => {
       url: /\/pair$/,
       text: 'MARK_PAIR_PAGE',
     },
-    // Rsbuild: the server-only route is in the client route tree (pinned
-    // above), so the navigation finds a route without a page.
     {
       name: 'client-side navigation to a server-only route finds nothing',
       link: 'apiusers',
       url: /\/api\/users$/,
       text: 'MARK_NOT_FOUND',
     },
-    // Vite: the spread route is pruned (pinned above).
     {
       name: 'client-side navigation reaches the page whose component is spread in',
       link: 'spread',

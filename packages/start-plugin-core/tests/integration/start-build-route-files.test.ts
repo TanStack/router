@@ -1,11 +1,7 @@
 /**
- * Route files a Start build compiles as routes once the generator has kept
- * them up, with their `server` options out of the client (SPEC J1.1, J2):
- * a constructor of the other kind whose id is not a string literal (the
- * generator repairs the constructor and reports the id), and a route file
- * that is
- * a symbolic link (bundlers resolve it to the file it links to; the
- * registry lists both paths).
+ * Route files the generator kept up are compiled as routes with their `server`
+ * options out of the client (SPEC J1.1, J2): a repaired constructor with a
+ * non-literal id, and a symbolic link.
  */
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -75,9 +71,6 @@ export const Route = createFileRoute(id as any)(${options} as any)
     },
   )
 
-  // (one build: an unlisted file beside the linked route) a file the
-  // generator does not list that exports a router-made `Route` is served as
-  // written: not split, its `server` option kept
   test('a route file that is a symbolic link is split, with its server options out of the client, and a file the generator does not list is served as written', async () => {
     const build = await buildStart({
       bundler,

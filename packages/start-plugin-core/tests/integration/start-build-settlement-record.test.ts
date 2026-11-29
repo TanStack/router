@@ -1,9 +1,7 @@
 /**
  * The Vite client-build record the server embeds: none once a written build
- * starts rendering, the written output at `writeBundle`. Start's own
- * output-phase failure in a watch run, a stylesheet another plugin renames
- * after Start's handlers, and `build.write: false` with watch (it writes).
- * The in-memory build without watch: `tests/start-manifest-plugin.test.ts`.
+ * starts rendering, the written output at `writeBundle`. The in-memory build
+ * without watch: `tests/start-manifest-plugin.test.ts`.
  */
 import { existsSync, readdirSync } from 'node:fs'
 import path from 'node:path'
@@ -23,9 +21,6 @@ import type { Plugin } from 'vite'
 
 describe('vite build --watch: the client-build record follows the output on disk', () => {
   test.for([
-    // Start's own `generateBundle` fails the client's rebuild: a denied
-    // import under `behavior: 'error'` (import protection's build report).
-    // The record is withdrawn, and the fix's builds publish the new pair.
     {
       name: "Start's own generateBundle fails (a denied import): the document names no client file, then recovers",
       edit: {
@@ -40,9 +35,6 @@ export const label = secret
         fix: { 'src/secret.server.ts': null },
       },
     },
-    // `build.write: false` with `build.watch` still writes: the record is
-    // withdrawn when the build starts rendering, as for any written build
-    // (the previous files are gone).
     {
       name: "write: false in watch mode: another plugin's generateBundle fails, the document names no client file",
       edit: { 'src/client-only.ts': clientOnly('MARK_EDIT') },
@@ -66,10 +58,6 @@ export const label = secret
     expectRecovered(after, build)
   })
 
-  // `build.watch.skipWrite` with `build.write` on: Vite empties the client's
-  // output directory when the build starts rendering and writes nothing,
-  // so there is no client build on disk and the document names no client
-  // file.
   test('watch.skipWrite: the client writes nothing, the document names no client file', async () => {
     const builds = watchedBuilds()
     let served!: Awaited<ReturnType<typeof builds.served>>
@@ -93,7 +81,6 @@ export const label = secret
         },
       ],
     })
-    // (the harness reads a client output, and none is written)
     await expect(build).rejects.toThrow(
       'expected client and SSR outputs, got ssr',
     )
@@ -109,10 +96,6 @@ export const label = secret
 })
 
 describe('vite build: the client-build record is of the written bundle', () => {
-  // Another plugin renames the client's stylesheet in a post-ordered
-  // `generateBundle` (after Start's handlers), with the entry's CSS
-  // metadata: the record is read from the bundle `writeBundle` gets, so the
-  // document links the renamed file, which is on disk.
   test('a stylesheet renamed by a later plugin: the document links the renamed file, on disk', async () => {
     const builds = watchedBuilds()
     const rename: Plugin = {
@@ -170,9 +153,6 @@ ${app['src/client-entry.ts']}`,
     expect(scripts(served).missing).toEqual([])
   })
 
-  // A client with a second entry is no client build Start can describe:
-  // the build fails before anything is written, so no chunk on disk
-  // carries an id of a server fn the rejected build bundled.
   test('a client with two entries: the build fails and writes no JavaScript', async () => {
     let clientDir = ''
     const outDir: Plugin = {

@@ -1,10 +1,7 @@
 /**
- * The rows of `vite build --watch` and `rsbuild build --watch` every bundler
- * runs (`start-build-watch.test.ts`, `-rsbuild.test.ts`): the first build
- * succeeds, and an edit of a module both environments bundle rebuilds them
- * with it; the client's server fn is still served by the rebuilt server
- * (Start's own server entry, inside a real request). A rebuild judges an
- * unchanged module against what the edit changed in the modules it imports.
+ * The `vite build --watch` and `rsbuild build --watch` rows: an edit rebuilds
+ * both environments, and the rebuilt server still serves the client's server
+ * fn.
  */
 
 import { describe, expect, test } from 'vitest'
@@ -87,9 +84,6 @@ export { old } from './old'
       expect(ssr.where('MARK_OLD')).toBe('nowhere')
     })
 
-    // The rebuilt module of an edit that removes its only server fn names no
-    // Start API any more: the rebuilt server provides nothing of it, as a
-    // fresh build of the edited app does (its custom id is in no output).
     test('a server fn an edit removes from its module leaves the rebuilt server', async () => {
       const fns = (withFn: boolean) =>
         withFn
@@ -154,7 +148,6 @@ export { old } from './old'
 export { old } from './old'
 ${callByIdExports}`,
         },
-        // (the server is rebuilt by the client's build: Vite settles on it)
         watchEdits: [
           {
             edits: {
@@ -190,7 +183,6 @@ return {
   overHttp: await settle(() => callById(serverFnId(entry.old))),
   fromSsr: await settle(() => entry.old()),
 }`)
-      // (from SSR code it still works: the server fn is in the resolver)
       expect(result).toEqual({ overHttp: 'rejected', fromSsr: 'MARK_OLD' })
     })
 
@@ -276,7 +268,6 @@ export const read = () => secret()
           },
         ],
       })
-      // (the first save's rebuild failed on the edited module)
       expectDiagnostic(steps[0], {
         severity: 'error',
         file: 'greeting.ts',
@@ -292,7 +283,6 @@ export const read = () => secret()
       expect(result).toBe('MARK_AFTER')
     })
 
-    // The refusal names the id (a valid one rebuilds: the next test).
     test('an invalid custom server fn id fails the rebuild too', async () => {
       const error = await buildStart({
         bundler,
@@ -310,7 +300,6 @@ export const read = () => secret()
       if (!(error instanceof StartBuildError)) {
         throw error
       }
-      // (the rebuild's own diagnostics)
       expect(
         error.diagnostics.some(
           ({ severity, text }) =>

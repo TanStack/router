@@ -1,11 +1,8 @@
 /**
- * A Start builder the client compile cannot follow fails the client build
- * at the use, on each bundler (SPEC J4.5, J4.12, G5): server code attached
- * to it would otherwise ship. A use in code the client erases (a handler, a
- * server-only fn, a route's server handlers, a declaration only those read)
- * is no use: such an app builds, and no server code reaches the client.
- * Reading a builder's options by name (`base.options.method`) attaches no
- * server code: it builds too.
+ * A Start builder the client compile cannot follow fails the client build at
+ * the use, on each bundler (SPEC J4.5, J4.12, G5); a use in code the client
+ * erases, or a read of its options by name, builds with no server code in the
+ * client.
  */
 import { describe, expect, test } from 'vitest'
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
@@ -98,9 +95,8 @@ export const Route = createFileRoute('/')({
     })
   })
 
-  // SPEC J4.9, J4.11. The client build refuses such a read (the computed key
-  // may attach server code), so only a module the client never builds shows
-  // the server's output.
+  // SPEC J4.9, J4.11. The client refuses such a read, so only a module the
+  // client never builds shows the server's output.
   test('an isomorphic fn read through a computed member in a module only the server imports: the server neither holds nor runs the client implementation', async () => {
     const build = await buildStart({
       bundler,
@@ -147,7 +143,6 @@ export const fn = base.handler(async () => db.x('MARK_SERVER_SECRET'))
     expect({
       secret: build.client.where('MARK_SERVER_SECRET'),
       db: build.client.where('MARK_DB'),
-      // (the canary: the server holds the handler)
       serverHoldsIt: build.ssr.where('MARK_SERVER_SECRET') !== 'nowhere',
     }).toEqual({ secret: 'nowhere', db: 'nowhere', serverHoldsIt: true })
     const { result: read } = await build.client.run(

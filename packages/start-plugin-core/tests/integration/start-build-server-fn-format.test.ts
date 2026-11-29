@@ -1,19 +1,8 @@
 /**
- * The server-fn ids and metadata a production build prints are the
- * formats earlier Start versions printed (`server-fns/format.ts`; SPEC
- * J4.4 "Output formats"): tooling that reads the server bundle keeps
- * working. The golden app (`server-fn-format-golden.ts`) builds with Vite
- * and Rsbuild, without a generator and with a custom one; what its output
- * holds about each server fn (the manifest's entries, the
- * `createServerRpc` metadata, the ids the client calls), as raw literal
- * text, equals what `main` printed for the same app
- * (`fixtures/server-fn-format-main/main-formats.json`, recorded from real
- * builds of `main`: see `record.mjs` there).
- *
- * One difference is intended: a server fn only other handlers call is not
- * in the manifest (J4.2; `main`'s Rsbuild build listed it, so anyone could
- * call it over HTTP, and `main`'s Vite build had no provider for it, so
- * the SSR call failed).
+ * The server fn ids and metadata a production build prints equal what `main`
+ * printed for the golden app (SPEC J4.4 "Output formats";
+ * `fixtures/server-fn-format-main`), on Vite and Rsbuild. Intended difference:
+ * a server fn only other handlers call is not in the manifest (J4.2).
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
@@ -47,7 +36,6 @@ const serverOnlyNames = new Set(
   ),
 )
 
-/** `main`'s record with the intended difference applied. */
 function expected(
   bundler: 'vite' | 'rsbuild',
   mode: 'none' | 'custom',
@@ -58,8 +46,6 @@ function expected(
     manifest: main.manifest.filter(
       (e) => !serverOnlyFunctionNames.includes(literalValue(e.functionName)),
     ),
-    // every build has the server-only fn's provider (main's Vite build had
-    // none: its metadata is the one main's Rsbuild build printed)
     meta: [
       ...main.meta.filter((m) => !isServerOnly(m.name)),
       ...(golden.records.rsbuild[mode] as ServerFnFormatRecord).meta.filter(
@@ -80,7 +66,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
         bundler,
         files: { ...goldenFiles, 'src/entry.ts': entry },
         entry: 'src/entry.ts',
-        // as a Start app's server bundle (the client's ids are the same)
         minify: false,
         start:
           mode === 'custom'

@@ -1,15 +1,9 @@
 /**
- * Server-only text of each kind Start removes from the client (a
- * server fn's handler, a validator, a middleware's server implementation, an
- * isomorphic function's server implementation, a `createServerOnlyFn`
- * body), written in a split loader, so the client's text of it is a split
- * chunk's, and each route option Start erases from the client (`server`,
- * `headers`, `ssr`): the client build holds none of it, and the build
- * reports no error. With the compiler's self-checks off, as in users'
- * builds, where a planner that kept such text would fail the build at it (the server-code
- * check) instead of shipping it. The switch is read once, when the compiler
- * loads: this file runs in a process of its own (project
- * `integration-alone`) and turns it off before anything loads.
+ * Server-only text of each kind Start removes from the client, written in a
+ * split loader, and each route option Start erases: the client build holds none
+ * of it and reports no error, with the compiler's self-checks off as in users'
+ * builds. The switch is read once when the compiler loads, so this file runs
+ * alone (`integration-alone`).
  */
 import { describe, expect, test, vi } from 'vitest'
 import { sharedBuildFailure, startBundlers } from '../build-harness'
@@ -22,22 +16,12 @@ vi.hoisted(() => {
 
 const SECRET = 'MARK_SECRET'
 
-/** Client code of the loader, wherever the client build puts it. */
 const LOADER = 'MARK_LOADER'
 
-/**
- * A server fn's middleware that runs on the client: the server fn's client
- * text holds `LOADER`.
- */
 const clientMiddleware = `createMiddleware({ type: 'function' }).client(({ next }) =>
       next({ sendContext: { at: '${LOADER}' } }),
     )`
 
-/**
- * The route's loader, split into its own chunk: `loader` is its value (a
- * server fn, which is created once, when the module loads), or
- * `body` its function's body. Either holds `LOADER` in the client build.
- */
 const routeModule = ({ body, loader }: { body?: string; loader?: string }) =>
   `import { createFileRoute } from '@tanstack/react-router'
 import {
@@ -60,7 +44,7 @@ const KINDS: Array<{ kind: string; body?: string; loader?: string }> = [
     .handler(async () => '${SECRET}')`,
   },
   {
-    // (untyped: a call with TypeScript syntax stays in the route module)
+    // A call with TypeScript syntax stays in the route module.
     kind: "a server function's validator",
     loader: `createServerFn()
     .middleware([${clientMiddleware}])
@@ -108,7 +92,6 @@ const ROUTE_OPTIONS: Array<{ key: string; option: string }> = [
   },
 ]
 
-/** A route module with `option` beside its component. */
 const routeWithOption = (option: string) =>
   `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/')({
@@ -117,7 +100,6 @@ export const Route = createFileRoute('/')({
 })
 `
 
-/** The rows: each a route module, whose text marks its server code `SECRET` and its loader's client code `LOADER`. */
 const rows = [
   ...KINDS.map((kind) => ({
     input: kind as object,
@@ -131,14 +113,12 @@ const rows = [
   })),
 ]
 
-/** The markers of the `index`th row in the shared build. */
 const markersOf = (index: number) => ({
   secret: `${SECRET}_R${index}_`,
   loader: `${LOADER}_R${index}_`,
 })
 
 describe.each(startBundlers)('%s build', (bundler) => {
-  /** An app of `routes` (by path, `/` included or not), each a route module of `src/routes/`. */
   const build = (routes: Record<string, string>) =>
     buildStart({
       bundler,
@@ -164,10 +144,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
       },
     })
 
-  /**
-   * Every row in one app, each its route `/r<index>` with markers of its
-   * own (`markersOf`); its failure fails each row, naming the rows it names.
-   */
   let together: Promise<StartBuild> | undefined
   const sharedBuild = () =>
     (together ??= build(
@@ -193,13 +169,11 @@ describe.each(startBundlers)('%s build', (bundler) => {
       )
     }))
 
-  /** The row's build and markers in the shared build. */
   const builtRow = async (index: number) => ({
     built: await sharedBuild(),
     ...markersOf(index),
   })
 
-  /** The client build holds none of the secret, the SSR build does, and no error is reported. */
   const expectServerOnly = ({
     built,
     secret,

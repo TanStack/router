@@ -1,15 +1,7 @@
 /**
- * Server fns in production builds (SPEC J4.4 ids, G7 no development code):
- * the build-only rows of the createServerFn suites, run against a real
- * `vite build` of a Start app with the public Start plugin, served by
- * Start's own preview server, its page hydrated in Chromium
- * (`createStartHost({ serve: false })`, `preview()`). Server fns are called
- * from that page (Start's client RPC, by id, through the built server
- * entry) and from server code of the build (inside its real requests).
- *
- * No row for a server fn under a directory whose name contains `#`: Vite's
- * resolver cuts a file path at its first `#` outside `node_modules` (an
- * upstream Vite limitation, without Start too).
+ * Server fns in a real `vite build` of a Start app, served by Start's preview
+ * server to a hydrated page (SPEC J4.4, G7). No row for a directory name with
+ * `#`: Vite's resolver cuts a path at its first `#` outside `node_modules`.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from '../file-end'
@@ -26,7 +18,6 @@ const head = `import { createServerFn } from '@tanstack/react-start'\n`
 const existing = `export const load = createServerFn().handler(async () => 'load')
 export const save = createServerFn().handler(async () => 'save')`
 
-/** The cases of the app with Start's default ids. */
 interface DefaultCases {
   noHmr: StartCase
   versions: Array<{ startCase: StartCase; names: Array<string> }>
@@ -81,21 +72,11 @@ beforeAll(async () => {
 }, 120_000)
 
 describe('production builds', () => {
-  // Dev-only code never reaches production (SPEC R7). The code the build emits for
-  // the module's server fn, on the client and the server, holds no HMR code,
-  // and the server fn works. The module's code is found by the chunks that hold
-  // nothing but the case's modules (their layout is free: wherever the bundler
-  // put the module with other code, that chunk is not judged here; the router
-  // plugin's paired production builds decide HMR gating, G7).
+  // SPEC R7, G7: the chunks holding only the case's modules carry no HMR code.
   test('build providers have no dev HMR code', async () => {
     expect(await callFromClient(defaults.noHmr, 'module.getPosts')).toBe(
       'posts',
     )
-    // Behaviour (G7): the production page, which hydrated and ran the
-    // case's client code, never read or wrote a development-only global
-    // (React Refresh registration, the router plugin's refresh bookkeeping):
-    // dev support shipped without its guard fails here even where no
-    // `import.meta.hot` text is left to find.
     expect(await defaultHost!.devSupportTouches()).toEqual([])
     const caseDir = `/${defaults.noHmr.dir}/`
     for (const [name, environment] of Object.entries(
@@ -115,11 +96,8 @@ describe('production builds', () => {
     }
   })
 
-  // Within each version of a module the client and the server agree on the
-  // ids, and each runs its own handlers by id (SPEC J4.4, G4). Editing the
-  // module (here: adding a server fn above the others) changes the
-  // effective input, so ids need not survive the edit; the two versions
-  // are two modules of one build.
+  // Editing the module changes the effective input, so ids need not survive the
+  // edit (SPEC J4.4, G4).
   test('build: each version of a module runs its own handlers by id, and the client and server agree on its ids', async () => {
     for (const { startCase, names } of defaults.versions) {
       const read = `Object.fromEntries(${JSON.stringify(names)}.map((name) => [name, module[name].url]))`
@@ -148,7 +126,6 @@ describe('production builds', () => {
     ).toBe(1)
   })
 
-  // The compiler may append code after the module's last statement.
   test.each([0, 1])(
     'build: a provider for a module ending in a line comment without a newline (%#)',
     async (index) => {

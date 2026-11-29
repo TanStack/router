@@ -1,11 +1,7 @@
 /**
- * Server fns of several modules behind one `export *` barrel (SPEC J4.2,
- * J4.4): API objects whose server fns share property names across modules
- * (`usersApi.get`, `postsApi.get`) and whose handlers read module state of
- * the same name (`store`), and unexported server fns of the same
- * name in two modules, re-exported again by a second barrel. The app
- * builds and runs with no diagnostic about the barrels, in builds and on
- * dev servers, and every server fn answers its own client's call.
+ * Server fns of several modules behind `export *` barrels, sharing property and
+ * state names (SPEC J4.2, J4.4), build and run without diagnostics in builds
+ * and dev servers, each answering its own client's call.
  */
 import { pluginReact } from '@rsbuild/plugin-react'
 import { describe, expect, test } from 'vitest'
@@ -24,10 +20,6 @@ import { rootDocument, routerFile, startPageEntries } from './start-compose-app'
 
 const head = `import { createServerFn } from '@tanstack/react-start'\n`
 
-/**
- * An API object of server fns, as apps group them by resource, whose
- * handlers read module state (the same name in every such module).
- */
 const api = (
   resource: string,
 ) => `${head}const store = new Map([['get', 'MARK_${resource}_get'], ['list', 'MARK_${resource}_list']])
@@ -37,10 +29,6 @@ export const ${resource}Api = {
 }
 `
 
-/**
- * A module whose exported loader calls an unexported server fn named
- * `fetchData` (with the caller's options: a test sees its request).
- */
 const loader = (
   name: string,
 ) => `${head}const fetchData = createServerFn().handler(async () => 'MARK_${name}')
@@ -60,10 +48,8 @@ export * from './loadB'
   'src/barrel.ts': `export * from './api'\n`,
 }
 
-/** The barrel files, each of which a diagnostic about them would name. */
 const barrels = ['src/api/index.ts', 'src/barrel.ts']
 
-/** The API objects' server fns (by their path from the barrel) and their results. */
 const calls = {
   'usersApi.get': 'MARK_users_get',
   'usersApi.list': 'MARK_users_list',
@@ -91,7 +77,6 @@ ${callByIdExports}`,
     for (const file of barrels) {
       expectNoDiagnostic(build.diagnostics, { file, root: build.root })
     }
-    // The URL each server fn's client call requests.
     const urls = (
       await build.client.run(`${requestsOfPrelude}
 const fns = { ${Object.keys(expected)

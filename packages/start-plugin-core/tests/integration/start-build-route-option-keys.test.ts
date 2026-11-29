@@ -1,9 +1,6 @@
 /**
- * How Start reads route options from route files. Start decides from the route generator's view of a route file which routes
- * are server-only (pruned from the client route tree), and strips the server
- * options (`server`, `headers`, `ssr`) of route modules from the client.
- * Resolving every option key is best effort, but a missed key must never
- * prune a route or leave server code in the client bundle.
+ * Start's reading of route option keys: a missed key may leave a route unsplit,
+ * but never prunes a route or leaves server code in the client bundle.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from '../file-end'
@@ -14,10 +11,6 @@ const routeHead = `import { createFileRoute } from '@tanstack/react-router'
 const Page = () => null
 `
 
-/**
- * Rows of route options that keep a route with server handlers a page, with
- * the declarations they read.
- */
 const pageOptions = [
   {
     name: 'a spread',
@@ -38,7 +31,6 @@ const pageOptions = [
   { name: 'an accessor', head: '', options: `get component() { return Page }` },
 ]
 
-/** Casts real route files wrap their options in. */
 const casts = [
   { name: 'as never', wrap: (options: string) => `(${options} as never)` },
   { name: 'as any', wrap: (options: string) => `(${options} as any)` },
@@ -48,19 +40,12 @@ const casts = [
   },
 ]
 
-/** Route path (and file name) of a row. */
 const slug = (name: string) => name.replace(/\W+/g, '-')
 
 describe.each(startBundlers)('%s build: server-only routes', (bundler) => {
-  /**
-   * One app with a route file per row, each importing a module whose code
-   * carries the row's marker into its server handler.
-   */
   const files: Record<string, string> = {
     'src/routes/page.tsx': `${routeHead}export const Route = createFileRoute('/page')({ server: { handlers: {} }, component: Page })\n`,
     'src/routes/api.tsx': `${routeHead}export const Route = createFileRoute('/api')({ server: { handlers: {} } })\n`,
-    // The same two routes with string option keys, and with an aliased
-    // Route export.
     'src/routes/string-keys.tsx': `${routeHead}export const Route = createFileRoute('/string-keys')({ 'server': { handlers: {} }, 'component': Page })\n`,
     'src/routes/string-keys-api.tsx': `${routeHead}export const Route = createFileRoute('/string-keys-api')({ 'server': { handlers: {} } })\n`,
     'src/routes/aliased.tsx': `${routeHead}const PageRoute = createFileRoute('/aliased')({ server: { handlers: {} }, component: Page })\nexport { PageRoute as Route }\n`,
@@ -78,8 +63,6 @@ export const getRouter = () => ({ routeTree })
     const marker = `MARK_CAST_${slug(name).toUpperCase().replace(/-/g, '_')}`
     files[`src/deps/${slug(name)}.ts`] =
       `export const handle = () => '${marker}'\n`
-    // (a page: a route with only server handlers is pruned from the client
-    // route tree, its handlers with it, whatever `deleteNodes` does)
     files[`src/routes/cast-${slug(name)}.tsx`] =
       `${routeHead}import { handle } from '../deps/${slug(name)}'
 export const Route = createFileRoute('/cast-${slug(name)}')(${wrap(
@@ -89,7 +72,6 @@ export const Route = createFileRoute('/cast-${slug(name)}')(${wrap(
   }
 
   let build: StartBuild
-  /** Ids of the routes of the client build's route tree. */
   let clientRoutes: Array<string>
   const opening = closeAfterAll()
   beforeAll(async () => {
@@ -103,8 +85,6 @@ export const Route = createFileRoute('/cast-${slug(name)}')(${wrap(
     ).result as Array<string>
   }, 60_000)
 
-  // Option keys written as strings and a Route exported under an alias are
-  // read like plain ones (start-compose-server-only-routes.test.ts).
   describe.each([
     {
       name: 'string option keys',
@@ -123,13 +103,12 @@ export const Route = createFileRoute('/cast-${slug(name)}')(${wrap(
   })
 
   describe.each(pageOptions)('$name', ({ name }) => {
-    // (Rsbuild does not prune the client route tree yet)
+    // Rsbuild does not prune the client route tree yet.
     test('a route with server handlers and these options is in the client route tree', () => {
       expect(clientRoutes).toContain(`/${slug(name)}`)
     })
   })
 
-  // Real apps wrap route options in `as never` / `as any`.
   describe.each(casts)('options wrapped in $name', ({ name }) => {
     test('a route with server handlers and a component is in the client route tree', () => {
       expect(clientRoutes).toContain(`/cast-${slug(name)}`)

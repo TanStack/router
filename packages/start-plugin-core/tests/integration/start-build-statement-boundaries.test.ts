@@ -1,18 +1,13 @@
 /**
- * A removal inside a function keeps the statement boundary the source had:
- * with the declaration only removed code read gone (SPEC J4.12, the core's
- * removal), the statement after it must not continue the one before
- * it when that one has no `;` and the next starts with a token that could
- * continue it (`(`, `[`, a template, `+`, `-`, a regular expression).
- * `let y = foo`, `const local = 1;`, `(mk)()` must not become `foo(mk)()`.
- * Real client and SSR builds whose output runs (SPEC G3: the server keeps
- * every statement); the source's values are the expectation.
+ * A removal inside a function keeps the source's statement boundary (SPEC
+ * J4.12, G3): `let y = foo`, `const local = 1;`, `(mk)()` must not become
+ * `foo(mk)()`. Real builds whose output runs; the source's values are the
+ * expectation.
  */
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../build-harness'
 import { buildStart } from '../build-start'
 
-/** The statement after the removed declaration, and what running it records. */
 const next: Record<string, { statement: string; seen: Array<unknown> }> = {
   parenthesis: { statement: '(mk)()', seen: ['mk'] },
   bracket: { statement: '[1].forEach((n) => note(n))', seen: [1] },
@@ -23,7 +18,6 @@ const next: Record<string, { statement: string; seen: Array<unknown> }> = {
   'comment before it': { statement: '/* c */ (mk)()', seen: ['mk'] },
 }
 
-/** How the declaration only the removed code reads is written. */
 const removals: Record<string, (statement: string) => string> = {
   'a declaration': (s) => `const local = 1;
   ${s}

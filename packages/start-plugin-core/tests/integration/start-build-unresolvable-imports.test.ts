@@ -1,16 +1,8 @@
 /**
- * Server-only imports the client cannot resolve, in real production builds
- * through Start's Vite and Rsbuild plugins (build-harness.ts): a platform
- * module (`cloudflare:workers`, read by a middleware `.server()`) and Node
- * builtins (`node:fs`, read by a handler; `node:buffer`, read by a helper
- * only a `createServerOnlyFn` body and an isomorphic `.server()` call) that
- * only removed server code uses (SPEC J4.12, G16). No polyfill or alias
- * plugin: the client build must not try to resolve them, and reports
- * nothing about them (no browser stub, no warning). The server build marks
- * the platform module external, as a Cloudflare app does, and Node's builtin
- * is external anyway; the SSR run provides the platform module the way the
- * worker runtime would (a Node resolve hook the SSR entry registers before
- * any module of the app links).
+ * Server-only imports the client cannot resolve (`cloudflare:workers`, Node
+ * builtins) that only removed server code uses: the client build does not try
+ * to resolve them and reports nothing (SPEC J4.12, G16), and the server runs
+ * them.
  */
 import { describe, expect, test } from 'vitest'
 import { expectNoDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
@@ -39,7 +31,6 @@ export const readConfig = createServerFn()
 export const label = () => 'MARK_CLIENT_LABEL'
 `
 
-/** Environment functions whose server side reads the builtin through a helper. */
 const encoding = `import { createIsomorphicFn, createServerOnlyFn } from '@tanstack/react-start'
 import { Buffer } from 'node:buffer'
 const toBase64 = (value: string) => Buffer.from(value).toString('base64')
@@ -62,7 +53,6 @@ export const encoding = () => import('./encoding')
 ${callByIdExports}`,
 }
 
-/** The server build of each bundler leaves the platform module external. */
 const externalPlatform: Record<
   StartBundler,
   Pick<Parameters<typeof buildStart>[0], 'viteConfig' | 'rsbuildConfig'>
@@ -106,9 +96,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
         secret: 'nowhere',
         label: 'eager',
       })
-      // No stub either: a bundler that resolves a leftover import for the
-      // browser (Vite's empty module for a Node builtin) warns about the
-      // module that imports it (G16; by file and severity, SPEC §5.7).
       for (const file of ['src/platform.ts', 'src/encoding.ts']) {
         expectNoDiagnostic(client.warnings, { file, root })
       }
@@ -132,8 +119,6 @@ return {
         requests: Array<unknown>
       }
       expect(clientRun.label).toBe('MARK_CLIENT_LABEL')
-      // The client refuses the server-only fn and runs its own
-      // implementation (J4.9, J4.10).
       expect(clientRun.encoded).toEqual([true, 'MARK_CLIENT_ENCODE'])
       expect(clientRun.requests).toEqual([
         { url: clientRun.url, method: 'GET' },
@@ -156,8 +141,6 @@ return {
           Buffer.from('isomorphic').toString('base64'),
         ],
         byId: expected,
-        // A real external resolution, consumed by the middleware above:
-        // the hook's own specifier string is insufficient evidence.
         externalRequests: expect.arrayContaining(['cloudflare:workers']),
       })
     },

@@ -1,11 +1,9 @@
 /**
  * Overlapping requests of one module on Start's Vite dev server, each held
- * where a user's own input can hold it (a plugin's `resolveId`, an async
- * `allowImport`): the caller always gets its own answer (code, mock or error)
- * and can load what that answer names, and what the server shares (the server
- * fn registry, import protection's reports and edges) is the newest answer's.
- * An answer that a newer request, an event or a removal overtook while it
- * waited reports nothing and replaces nothing.
+ * where user input can hold it (a plugin's `resolveId`, an async
+ * `allowImport`): each caller gets its own answer and can load what it names,
+ * shared state is the newest answer's, and an overtaken answer reports and
+ * replaces nothing.
  */
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -22,18 +20,15 @@ import type {
   ViolationInfo,
 } from '../importProtection/public-types'
 
-/** A gate: `reached` once something waits on it, until `release`. */
 function holdPoint() {
   let release!: () => void
   const released = new Promise<void>((r) => (release = r))
   let armed: (() => void) | null = null
   return {
-    /** Arms the gate for the next wait; resolves when something waits. */
     arm: () =>
       new Promise<void>((reached) => {
         armed = reached
       }),
-    /** Waits at the gate when armed, else goes on. */
     async wait() {
       const reached = armed
       if (reached) {
@@ -46,7 +41,6 @@ function holdPoint() {
   }
 }
 
-/** A plugin holding the next resolution of `specifier` in `environment` at `gate`. */
 function holdResolution(
   gate: ReturnType<typeof holdPoint>,
   specifier: string,
@@ -64,7 +58,6 @@ function holdResolution(
   }
 }
 
-/** Import protection telling the test of every report (`reports`), and `allowImport` held at `gate`. */
 function protection(
   gate: ReturnType<typeof holdPoint> | null,
   answer: (info: { importer: string }) => boolean = () => false,
@@ -92,23 +85,16 @@ const marked = `import '@tanstack/react-start/server-only'
 export const secret = () => 'MARK_SECRET'
 `
 const unmarked = `export const secret = () => 'MARK_SECRET'\n`
-/** `form.ts` reading the marked `lib.ts` (a violation in the client while `lib.ts` is marked). */
 const readsLib = `import { secret } from './lib'
 export const read = () => secret()
 `
 const plainForm = `export const read = () => 'MARK_PLAIN'\n`
-/** What a call of the denied file's `secret` gives: its value, or `mock`. */
 const valueOf = `const valueOf = (secret: () => unknown) => {
   const value: unknown = secret()
   return typeof value === 'string' && value.startsWith('MARK_') ? value : 'mock'
 }`
 
 describe('Vite dev: an older compile of a module answered after a newer one', () => {
-  // `form.ts` is saved to import the denied `data.server.ts`, and that
-  // compile waits on the resolution; it is saved again without the import,
-  // and the newer text is compiled and served. The older compile answers
-  // last: its own caller gets its answer, and nothing reports the import
-  // the file no longer has.
   test('C6-02b: an import the newer text removed is not reported', async () => {
     const gate = holdPoint()
     const { importProtection, reports } = protection(null)
@@ -138,16 +124,7 @@ describe('Vite dev: an older compile of a module answered after a newer one', ()
     expect(reports).toEqual([])
   })
 
-  /**
-   * `form.ts` imports the marked `lib.ts`; the compile's `allowImport` call
-   * waits. Then `between` runs (edits that end with `form.ts` reading
-   * `lib.ts` again, as its text says, after `lib.ts` dropped its marker),
-   * the newest request (of `newest`, a URL of the file) is served, and the
-   * held `allowImport` answers (`false`, the mock) last. Gives what
-   * `onViolation` was told. Each request gets its own answer: the older one
-   * the mock, the newest the real `lib.ts` (a setup that gives them one
-   * answer throws: it shows nothing).
-   */
+  /** A setup that gives both requests one answer throws: it shows nothing. */
   async function heldJudgement(
     between: (server: DevServer) => Promise<void>,
     newest: (server: DevServer) => string = () => '/src/form.ts',
@@ -164,7 +141,6 @@ describe('Vite dev: an older compile of a module answered after a newer one', ()
     const older = server.transform('/src/form.ts')
     await reached
     await between(server)
-    // (the newest request: `lib.ts` is plain now, so no violation)
     const newer = await server.transform(newest(server))
     if (reports.length > 0) {
       throw new Error(`test: reported before the release: ${reports}`)
@@ -177,8 +153,6 @@ describe('Vite dev: an older compile of a module answered after a newer one', ()
     return reports
   }
 
-  // Overlaps whose older answer is of the text the file has again, judged
-  // against `lib.ts` as it was: a text comparison takes it for the newest.
   test('the file saved with other text and back (A, B, A): the older A reports nothing', async () => {
     expect(
       await heldJudgement(async (server) => {
@@ -190,9 +164,8 @@ describe('Vite dev: an older compile of a module answered after a newer one', ()
     ).toEqual([])
   })
 
-  // Vite keys a request in flight by its URL, and the module of a file
-  // created again joins the older request of the same URL: the newest
-  // request names the file by Vite's `/@fs/` URL.
+  // Vite keys a request in flight by its URL, and a recreated file's module
+  // joins the older request: the newest request uses Vite's `/@fs/` URL.
   test('the file removed and created again with the same bytes: the older compile reports nothing', async () => {
     expect(
       await heldJudgement(
@@ -216,11 +189,6 @@ describe('Vite dev: an older compile of a module answered after a newer one', ()
 })
 
 describe('Vite dev: what an overtaken answer names loads', () => {
-  // `form.ts` is saved to import the denied `secret.client.ts` (client-only:
-  // denied on the server) and a helper whose resolution waits; it is saved
-  // again without them before that compile answers. The SSR import that
-  // asked for the older text gets its answer: its edge module loads, and
-  // the denied import is its mock.
   test("an overtaken answer with a new denied import: its caller's edge module loads as the mock", async () => {
     const gate = holdPoint()
     const { importProtection } = protection(null)
@@ -245,7 +213,6 @@ export const read = () => [valueOf(secret), slow]
     const older = server.import('/src/form.ts')
     await reached
     await server.edit({ 'src/form.ts': plainForm })
-    // (the newer text is served first)
     expect(await server.transform('/src/form.ts', 'ssr')).toContain(
       'MARK_PLAIN',
     )
@@ -256,11 +223,6 @@ export const read = () => [valueOf(secret), slow]
     )
   })
 
-  // `allowImport` allows `form.ts`'s import of `secret.client.ts`; it is
-  // asked while the file is saved again with other text. The SSR import that
-  // asked for the older text loads the real export through the edge `allowImport`
-  // allowed, the callback runs once for the import, and the newer text
-  // stands.
   test('an overtaken importer whose import allowImport allowed loads the real export, with one callback', async () => {
     const gate = holdPoint()
     const { importProtection, asked, reports } = protection(gate, () => true)
@@ -282,29 +244,21 @@ export const read = () => valueOf(secret)
     const older = server.import('/src/form.ts')
     await reached
     await server.edit({ 'src/form.ts': plainForm })
-    // (the module runner joins its own import in flight: the newer text
-    // is requested of the environment)
     expect(await server.transform('/src/form.ts', 'ssr')).toContain(
       'MARK_PLAIN',
     )
     gate.release()
     expect((await older).read()).toBe('MARK_SECRET')
     await server.idle()
-    // (the denied file is asked about too, as its own importer, when it
-    // is compiled under its own id)
     expect(asked.filter((a) => a.startsWith('form.ts'))).toEqual([
       'form.ts -> ./secret.client',
     ])
     expect(reports).toEqual([])
-    // (not imported: the module runner keeps the module it evaluated for
-    // the older request)
     expect(await server.transform('/src/form.ts', 'ssr')).toContain(
       'MARK_PLAIN',
     )
   })
 
-  // One import judged twice: the overtaken compile's `allowImport` call is
-  // still waiting when a newer text with the same import is compiled.
   test('allowImport is asked once per import across an overtaken compile', async () => {
     const gate = holdPoint()
     const { importProtection, asked } = protection(gate)
@@ -326,12 +280,6 @@ export const read = () => valueOf(secret)
 })
 
 describe('Vite dev: what an overtaken answer decides later', () => {
-  // `form.ts` is saved with a type-only import of the client-only
-  // `one.client.ts` that `verbatimModuleSyntax` keeps (import protection
-  // decides it when the bundler requests the edge) and an import whose
-  // resolution waits; it is saved again without them before that compile
-  // answers. Under `behavior: 'error'` the SSR import that asked for the
-  // older text still fails, though nothing records the removed import.
   test("an overtaken answer's import decided at the request: its caller fails under behavior 'error'", async () => {
     const gate = holdPoint()
     const reports: Array<string> = []
@@ -374,10 +322,6 @@ export const read = (): T | number => slow
     expect(reports).toEqual([])
   })
 
-  // The same answer, the other order: the older compile answers (overtaken)
-  // and its request waits after Start's transform, before the bundler
-  // resolves the edge its code names; the newer text commits meanwhile.
-  // Then the edge is requested: the older caller still fails.
   test("an overtaken answer's import decided at the request, requested after a newer commit: its caller fails", async () => {
     const older = holdPoint()
     const newer = holdPoint()
@@ -389,8 +333,6 @@ export const read = (): T | number => slow
         holdResolution(older, './slow', 'ssr'),
         holdResolution(newer, './slow2', 'ssr'),
         {
-          // (after Start's transform: the bundler's import analysis of
-          // the module's code waits here)
           name: 'test:hold-after-transform',
           enforce: 'post',
           async transform(_code, id) {
@@ -428,20 +370,15 @@ export const read = (): T | number => slow
     const newerReached = newer.arm()
     const newerAnswer = server.transform('/src/form.ts', 'ssr')
     await newerReached
-    // the older answer is overtaken; its code waits before import analysis
     const analysisReached = analysis.arm()
     older.release()
     await analysisReached
-    // the newer text commits (no import of `one.client.ts`)
     newer.release()
     expect(await newerAnswer).toContain('slow2')
     analysis.release()
     await expect(olderAnswer).rejects.toThrow()
   })
 
-  // Two older texts of `form.ts` with that import, both overtaken by a third
-  // without it: each older caller fails when it requests the edge, before
-  // the newest text commits or after.
   test.each(['before', 'after'] as const)(
     'two overtaken answers naming one edge decided at the request: both callers fail, requested %s the newer commit',
     async (when) => {
@@ -460,8 +397,6 @@ export const read = (): T | number => slow
           holdResolution(second, './slow', 'ssr'),
           holdResolution(newest, './slow2', 'ssr'),
           {
-            // (after Start's transform, before the bundler's import
-            // analysis of the module's code)
             name: 'test:hold-after-transform',
             enforce: 'post',
             async transform(_code, id) {
@@ -484,9 +419,7 @@ export const read = (): T | number => slow
         },
       })
       await server.transform('/src/form.ts', 'ssr')
-      // (no transform of `form.ts` before the held ones counts)
       transformed = 0
-      /** Saves an older text and requests it; its compile is held at `gate`. */
       const older = async (gate: ReturnType<typeof holdPoint>, n: number) => {
         await server.edit({
           'src/form.ts': `import { type T } from './one.client'
@@ -509,10 +442,8 @@ export const read = (): T | number => slow + ${n}
       })
       const newestReached = newest.arm()
       const newestAnswer = server.transform('/src/form.ts', 'ssr')
-      // both older answers are overtaken once the newest text is requested
       await newestReached
       if (when === 'before') {
-        // their requests run on: the edge is requested before the commit
         first.release()
         second.release()
         expect([await one.answer, await two.answer]).toEqual([
@@ -523,7 +454,6 @@ export const read = (): T | number => slow + ${n}
         expect(await newestAnswer).toContain('slow2')
         return
       }
-      // their requests wait before import analysis while the newest commits
       const analysed = [firstAnalysis.arm(), secondAnalysis.arm()]
       first.release()
       second.release()
@@ -536,13 +466,8 @@ export const read = (): T | number => slow + ${n}
     },
   )
 
-  // `allowImport` allows `form.ts`'s import of the client-only
-  // `one.client.ts` and nothing else (not the file as its own importer);
-  // it answers while the file is saved again without the import. The SSR
-  // import that asked for the older text loads the edge `allowImport`
-  // allowed, which re-exports the file: the file's own compile finds no
-  // allowed importer recorded (the answer that asked was overtaken) and
-  // serves its mock.
+  // Known bug: the file's own compile finds no allowed importer recorded (the
+  // answer that asked was overtaken) and serves its mock.
   test.fails(
     'an overtaken importer whose import allowImport allowed loads the real export, without the file allowed as its own importer',
     async () => {
@@ -584,10 +509,6 @@ export const read = () => valueOf(secret)
     },
   )
 
-  // `form.ts` imports two client-only files; its compile is current and
-  // reports, and `onViolation` waits on the first import. The file is saved
-  // again without either import, and the newer text is served: the second
-  // import is not reported.
   test('a report held in onViolation: the answer it is of was overtaken, the next import is not reported', async () => {
     const gate = holdPoint()
     const reports: Array<string> = []
@@ -629,11 +550,6 @@ export const read = () => [one(), two()]
 })
 
 describe('Vite dev: the late pass and the asset load overtaken', () => {
-  // A plugin makes the JavaScript of a package's `.mdx` (no file of the
-  // package changes): first code that names a Start factory, whose compile
-  // waits on a resolution, then plain code, which the late pass does not
-  // admit. The plain answer overtakes the held one: when it answers, it
-  // warns about nothing (the package does not declare Start).
   test("a late module's newer code the late pass does not admit: the older answer warns about nothing", async () => {
     const gate = holdPoint()
     const plainLabel = `export const label = 'MARK_CURRENT_LABEL'\n`
@@ -692,10 +608,6 @@ export const readLabel = createServerFn().handler(() => 'MARK_PREVIOUS')
     })
   })
 
-  // `secret.ts` is loaded as its text (`?raw`) while it is marked, and
-  // `allowImport` waits; the marker is removed and the text loaded again
-  // (no violation). The older load answers last: `onViolation` hears
-  // nothing of the removed marker.
   test("an asset load overtaken by its file's edit: the older load reports nothing", async () => {
     const gate = holdPoint()
     const reports: Array<string> = []
@@ -731,16 +643,8 @@ export const readLabel = createServerFn().handler(() => 'MARK_PREVIOUS')
 })
 
 describe('Vite dev: outputs of one text', () => {
-  // A server fn file with a denied import its module reads outside the
-  // handler: the SSR module's output imports it (a violation, reported), the
-  // handler module's does not. The client compiled the file (the page reads
-  // the fn's URL); SSR has not. The SSR module is requested and its compile
-  // waits on a resolution inside its transform; the call (as a page's) then
-  // requests the handler module, which reaches the transform before the wait
-  // ends. Both stand: the call answers the handler, and the SSR module's
-  // request reports its violation, which only that output has. No hot update
-  // runs, so no later request of the SSR module (one transform of it) can
-  // stand in for the held one.
+  // No hot update runs, so no later request of the SSR module can stand in for
+  // the held one.
   test('two outputs of one text in one environment both stand: the handler answers, the module reports', async () => {
     let moduleTransforms = 0
     let held: { reached: () => void; release: Promise<void> } | null = null
@@ -817,11 +721,9 @@ export const fn = createServerFn().handler(() => helper('MARK_NEW'))
     })
     const module = server.transform('/src/fns.ts', 'ssr')
     await Promise.race([reached, timedOut('no transform held')])
-    // (armed now: the handler request of the call below)
     const arrived = new Promise<void>((r) => (handlerArrived = r))
     const call = callServerFn(server, url as string)
     await Promise.race([arrived, timedOut('no handler request')])
-    // (the handler request goes on into the compiler)
     await new Promise((r) => setTimeout(r, 100))
     release()
     expect(await call).toBe('MARK_NEW')

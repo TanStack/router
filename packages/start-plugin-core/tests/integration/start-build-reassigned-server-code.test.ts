@@ -1,12 +1,7 @@
 /**
- * Server code passed by a name the module assigns elsewhere fails the
- * build at the argument, on each bundler (SPEC J4.5): the client output can
- * keep the assignments with what they read. Here a server-only fn
- * (`createServerOnlyFn(impl)`) and a route's server handler
- * (`server: { handlers: { GET: get } }`); the handler rows are in
- * start-build-server-fn-cases.test.ts. Only the argument is reported: the
- * same module's `const` and in-place forms beside it are not, and on their
- * own they build and keep the server code off the client.
+ * Server code passed by a name the module assigns elsewhere fails the build at
+ * the argument, on each bundler (SPEC J4.5); the `const` and in-place forms
+ * beside it build.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -28,7 +23,6 @@ const routeHead = `import { createFileRoute } from '@tanstack/react-router'
 import { createServerOnlyFn } from '@tanstack/react-start'
 `
 
-/** In place and by one `const`: accepted beside the refused name. */
 const controls = `const kept = () => 'MARK_SERVER_KEPT'
 export const keptOnly = createServerOnlyFn(kept)
 export const inPlace = createServerOnlyFn(() => 'MARK_SERVER_IN_PLACE')
@@ -59,7 +53,6 @@ ${controls}export const Route = createFileRoute('/')({
   },
 ]
 
-/** A Start app whose index route is `route`. */
 const appWith = (route: string) => ({
   ...startPageEntries,
   ...pageEntries,
@@ -90,7 +83,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
       } as const
       const position = { line: diagnosticPosition(route, at).line }
       expectDiagnostic(error.diagnostics, { ...refusal, position })
-      // (none at the accepted forms)
       const atArgument = new Set(
         findDiagnostics(error.diagnostics, { ...refusal, position }),
       )

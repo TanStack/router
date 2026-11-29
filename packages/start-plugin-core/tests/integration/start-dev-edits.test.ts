@@ -1,10 +1,6 @@
 /**
- * Start on a running dev server, after edits, where main is wrong. Each
- * test asserts the correct behaviour for a bug main had, which today's
- * compiler fixes (a regression test, oracle/KNOWN-BUGS.md). Each has a
- * control test that runs the same harness on a case that works. The dev
- * servers run Start's whole public Vite plugin; client code runs in a real
- * browser page of the dev server (`runViteClient`).
+ * Start on a running Vite dev server after edits, where main was wrong
+ * (oracle/KNOWN-BUGS.md); client code runs in a real browser page.
  */
 import { describe, expect, test } from 'vitest'
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
@@ -24,17 +20,8 @@ import { modulesContaining } from './importProtection/hosts'
 import type { DevServer } from '@tanstack/compiler-test-utils/dev-server'
 import type { ImportProtectionOptions } from '../importProtection/start-apps'
 
-/**
- * A module only a handler reads, whose code marks the modules it ends up in
- * (no denied file: what the client gets of it is the compiler's doing, not
- * import protection's mock).
- */
 const dbModule = `export const db = { x: () => 'MARK_DB_SECRET' }\n`
 
-/**
- * Runs `script` in a real page of `server` that loaded `entry` (as `entry`):
- * what it returns, or `throws: <message>` when loading or running fails.
- */
 async function inClient(
   server: Pick<DevServer, 'url'>,
   entry: string,
@@ -47,12 +34,6 @@ async function inClient(
 }
 
 describe('editing a server fn factory', () => {
-  /**
-   * `src/a.tsx` defines a server fn with the `base` builder of `src/b.ts`,
-   * imported from `importFrom` (`./b`, or `./c` and `./d`, which re-export it
-   * with `export *` and with an import and an export); `src/b.ts` starts as
-   * a plain object and becomes a `createServerFn()` builder.
-   */
   async function editFactory(importFrom: string) {
     const server = await startBrowserStartDevServer({
       files: {
@@ -66,7 +47,6 @@ export const fn = base.handler(async () => db.x())
 `,
       },
     })
-    // The page loads: `fn` is a plain function, its code runs in the browser
     expect(
       await inClient(server, '/src/a.tsx', 'return await entry.fn()'),
     ).toBe('MARK_DB_SECRET')
@@ -79,11 +59,8 @@ export const base = createServerFn()
     return { server, client: await server.load('/src/a.tsx') }
   }
 
-  // On main, after a factory module (e.g. a `createServerFn()` builder) is
-  // edited, a module two or more imports away keeps the code compiled against
-  // the old factory until a restart: when the builder becomes a server fn, its
-  // handler and server-only imports still load in the browser (and when it
-  // stops being one, the client keeps an RPC stub).
+  // On main: a module two imports from an edited factory keeps the old
+  // factory's code until a restart.
   test.each([
     { name: 'export *', from: './c' },
     { name: 'an import and an export', from: './d' },
@@ -97,14 +74,6 @@ export const base = createServerFn()
 })
 
 describe('editing a server fn factory (SSR)', () => {
-  /**
-   * Like `editFactory` above, in the SSR environment: `src/a.tsx` runs in SSR
-   * while `fn` is a plain function, then `src/b.ts` becomes a
-   * `createServerFn()` builder. Returns what `fn` is in SSR afterwards: its
-   * server fn URL (its id), what calling it returns, and what a page's
-   * call of that id returns (`callServerFn`: Start's server entry handles
-   * it).
-   */
   async function editFactorySsr(importFrom: string) {
     const server = await startDevServer({
       files: {
@@ -120,7 +89,6 @@ export const fn = base.handler(async () => db.x())
       },
     })
     const before = (await server.import('/src/a.tsx')).fn
-    // (not a server fn: no server fn URL)
     expect(before.url).toBeUndefined()
     await server.edit({
       'src/b.ts': `import { createServerFn } from '@tanstack/react-start'
@@ -142,24 +110,14 @@ export const base = createServerFn()
     }
   }
 
-  /**
-   * `fn` is a server fn in SSR: it has a server fn URL (its id), and runs
-   * its handler both ways.
-   */
   const serverFn = {
     url: 'string',
     called: 'MARK_DB_SECRET',
     byId: 'MARK_DB_SECRET',
   }
 
-  // On main, after a factory module is edited into a server fn builder, an SSR
-  // module importing it through a re-export keeps the code compiled against the
-  // old factory until a restart: its `fn` is no server fn (no id, so no HTTP
-  // endpoint, e.g. for a form action), and in the opposite edit it keeps a
-  // server fn that no longer exists.
-  // Replaces the former start-compiler-factories.test.ts test "dev: modules
-  // reaching a factory through imports and export * are its transitive
-  // importers", which only checked the walk.
+  // On main: an SSR module importing an edited factory through a re-export
+  // keeps the old factory's code until a restart.
   test.each([
     { name: 'export *', from: './c' },
     { name: 'an import and an export', from: './d' },
@@ -172,20 +130,11 @@ export const base = createServerFn()
 })
 
 describe('import protection', () => {
-  /**
-   * Start's options of an app with import protection's default rules, in
-   * its dev (mock) mode, whose router entry (Start's public `router.entry`)
-   * is `router` in `src` (the module the test loads first).
-   */
   const importProtection = (router: string) => ({
     importProtection: {},
     router: { entry: router },
   })
 
-  /**
-   * A client module with a server fn whose top-level code calls a function
-   * imported from a module denied to the client.
-   */
   const deniedCallFiles = (denied: string) => ({
     'src/a.ts': `import { createServerFn } from '@tanstack/react-start'
 import { getRequest } from '${denied}'
@@ -195,11 +144,6 @@ export const fn = createServerFn().handler(async () => request)
     'src/request.server.ts': `export const getRequest = () => ({ url: 'MARK_REQUEST_SECRET' })\n`,
   })
 
-  /**
-   * Loads `src/a.ts` in the client: the served modules with the denied
-   * file's code, and, in a real page, the type of the id the client's server
-   * fn carries (or why the page could not load it).
-   */
   async function loadClient(
     server: Awaited<ReturnType<typeof startDevServer>>,
   ) {
@@ -214,10 +158,8 @@ export const fn = createServerFn().handler(async () => request)
     }
   }
 
-  // On main, in dev, the client transform of such a module calling a denied
-  // specifier fails (500), so the client entry never loads and the page does
-  // not hydrate (issue #8554). The denied file is the control: it goes
-  // through the file rule, which mocks the file itself.
+  // On main: the client transform of a module calling a denied specifier fails
+  // (500), so the page does not hydrate (#8554).
   test.for([
     {
       name: 'a denied file at the top level loads, without the denied code',
@@ -241,13 +183,6 @@ export const fn = createServerFn().handler(async () => request)
     },
   )
 
-  /**
-   * `src/a.ts` imports `src/b.ts`, which starts with a server-only marker:
-   * the client loads `src/b.ts` and then `src/a.ts` (which gets a mock of
-   * it), then the marker is removed, with `edits`. Returns what `read()` of
-   * `src/a.ts` gives in a real page afterwards: the module's value, or what
-   * it is not.
-   */
   async function removeMarker(edits: Record<string, string> = {}) {
     const server = await startBrowserStartDevServer({
       files: {
@@ -277,21 +212,12 @@ return typeof value === 'string' ? value : 'not the module value (' + typeof val
     )
   }
 
-  // On main, after removing a server-only marker from a module, the modules
-  // that imported it keep a mock in dev until they are edited or the server
-  // restarts: the client calls mocks and logs "Mocked import used in dev
-  // client" errors.
+  // On main: importers of a module whose server-only marker was removed keep a
+  // mock until edited or restarted.
   test('client: the importer of a module whose server-only marker was removed loads the module', async () => {
     expect(await removeMarker()).toBe('MARK_B_CODE')
   })
 
-  /**
-   * Starts a dev server with import protection on an app of `files` and a
-   * denied file `src/request.server.ts` (more with `protection`), and runs
-   * `script` in a real page that loaded `src/c.ts` (`entry`;
-   * `probeMockPrelude` defines `isSafeMock`). Returns what the script
-   * returns (or why the page could not load `src/c.ts`), and the server.
-   */
   async function inClientOf(
     files: Record<string, string>,
     script: string,
@@ -314,18 +240,8 @@ return typeof value === 'string' ? value : 'not the module value (' + typeof val
     }
   }
 
-  // SPEC J6.8: in dev, a name a client module re-exports with `export *`
-  // from a denied module is a safe mock, or the server warns at the `export *`
-  // (`src/b.ts`, line 1); either way the importer loads, and nothing the
-  // client gets holds the denied module's value.
-  // On main, a client module importing a name that another module re-exports
-  // with `export *` from a denied module fails to load (missing export), so the
-  // page does not hydrate.
-  // The rewrite of the same form (Rsbuild) also only removes the `export *`
-  // (today's `rewriteDeniedImports`). (Both pass with the Yuku host: the mock
-  // of a denied module exports the target's names, following `export *`; a
-  // denied specifier's target is the package's own entry, also while the
-  // dependency optimizer bundles it.)
+  // SPEC J6.8. On main: a client module importing a name re-exported with
+  // `export *` from a denied module fails to load.
   for (const app of starReexportApps) {
     test(`client: a name re-exported with \`export *\` from ${app.name} is a mock, or the server warns at the \`export *\``, async () => {
       const { files, importProtection: protection } = app
@@ -340,8 +256,6 @@ for (const { name } of performance.getEntriesByType('resource')) {
 return { mock: isSafeMock(entry.v), secretIn }`,
         protection,
       )
-      // The importer loads (or the reason it did not), and nothing the page
-      // loaded holds the denied module's value
       const run = result as { mock: boolean; secretIn: Array<string> }
       expect(typeof result === 'string' ? result : run.secretIn).toEqual([])
       if (!run.mock) {

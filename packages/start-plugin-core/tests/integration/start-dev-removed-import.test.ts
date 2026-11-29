@@ -1,22 +1,8 @@
 /**
- * A file a route reads, deleted and restored on Start's Vite dev server, in
- * a real page with each framework's own hot updates (`@vitejs/plugin-react`,
- * `vite-plugin-solid`). The deletion builds the route again at once, as any
- * change of what it read does (its compile records the missing import), so
- * a page that renders the route gets its update; the file's return builds it
- * again, and the page shows the restored file with that update; edits
- * after the return apply in place, without a reload. A route transformed
- * while one of its imports is missing used to be kept away from that state
- * (Vite then takes it for an update boundary no more, so its split component
- * would never be imported again); on Vite 8.3.4 the next edits still apply
- * in place. Solid: the return's update goes to the route
- * module alone, so solid-refresh never patches the split chunk the route
- * module imports again (it patches in the chunk's own accept callback): the
- * page reloads once there, when the route's lazy wrapper imports its chunk
- * again after the import failed (solid-router's `reloadOnRecover`, on
- * every host; main reloads too).
- * A late reload counts against the next edit's loads: each row ends with
- * one more edit.
+ * A file a route reads, deleted and restored on Start's Vite dev server, in a
+ * real React and Solid page: the deletion and the return each rebuild the route
+ * and update the page, and later edits apply in place. On Solid the return
+ * reloads once (solid-router's `reloadOnRecover`; main too).
  */
 import { describe, expect, test } from 'vitest'
 import { openTestPage } from '../test-page'
@@ -25,12 +11,6 @@ import { apps } from './route-error-apps'
 import type { Framework } from './route-error-apps'
 import type { BrowserPage } from '@tanstack/compiler-test-utils/browser'
 
-/**
- * `src/routes/index.tsx`, whose plan reads `src/dep.ts` (a server fn
- * builder): `kept`, its component renders `label` (the client output
- * imports the file); `erased`, only a server fn handler reads it (the
- * client output drops the import).
- */
 const route = (framework: Framework, shape: 'kept' | 'erased', step: number) =>
   shape === 'kept'
     ? `import { createFileRoute } from '@tanstack/${framework}-router'
@@ -72,7 +52,6 @@ const open = async (framework: 'react' | 'solid', shape: 'kept' | 'erased') => {
   })
   const browser = await openTestPage(server.url!)
   await browser.waitForText('step-1', { selector: '[data-probe=home]' })
-  /** Edits the route to `step` and waits for the page to show it; returns the page loads it took. */
   const editRoute = async (step: number) => {
     const loads = browser.loads()
     await server.edit({ 'src/routes/index.tsx': route(framework, shape, step) })
@@ -85,17 +64,11 @@ const open = async (framework: 'react' | 'solid', shape: 'kept' | 'erased') => {
   return { server, browser, editRoute, deleted: () => overlay(browser) }
 }
 
-/** Waits for Vite's error overlay: the page's import of a module failed. */
 const overlay = (browser: BrowserPage) =>
   browser.page.locator('vite-error-overlay').waitFor({ state: 'attached' })
 
 const plainDep = (label: string) => `export const label = '${label}'\n`
 
-/**
- * The page loads the return takes when the route's lazy wrapper imported
- * its chunk while the file was missing (solid-router's
- * `reloadOnRecover`).
- */
 const restoreReloads = { react: 0, solid: 1 }
 
 describe('Vite dev: a file a route reads, deleted and restored', () => {
@@ -113,7 +86,6 @@ describe('Vite dev: a file a route reads, deleted and restored', () => {
       await browser.waitForText('DEP_BACK step-1', {
         selector: '[data-probe=home]',
       })
-      // (Solid: the return's reload may come after the text showed)
       await expect
         .poll(() => browser.loads() - loads)
         .toBe(restoreReloads[framework])
@@ -158,12 +130,8 @@ describe('Vite dev: a file a route reads, deleted and restored', () => {
     },
   )
 
-  // The component lives in `src/home.tsx`, which reads the file: the
-  // deletion's update goes to that module (solid-refresh accepts it), so the
-  // route's lazy wrapper imports nothing and nothing reloads. On Solid the
-  // return then leaves the page one version behind until the next edit (the
-  // same solid-refresh behaviour, outside what the route's wrapper sees;
-  // not asserted): the next edit of the file shows.
+  // On Solid the return leaves the page one version behind until the next edit
+  // (solid-refresh; not asserted).
   test.each(['react', 'solid'] as const)(
     '%s, the file read by the module of the route component: no reload, the next edit of the file shows',
     async (framework) => {
@@ -208,14 +176,12 @@ export const Route = createFileRoute('/')({ ssr: false, component: Home })
     },
   )
 
-  // (the update of the return goes to the route module alone here too)
   test('solid, an import the component renders, the route edited while the file is missing: the return shows both, edits after it apply in place', async () => {
     const framework = 'solid'
     const { server, browser, editRoute, deleted } = await open(
       framework,
       'kept',
     )
-    /** The page's next import of the route module (which fails while the file is missing). */
     const routeImport = () =>
       browser.page.waitForResponse(
         (response) =>

@@ -37,7 +37,6 @@ function Page() {
   'src/ssr-entry.ts': `export * from './entry'\n${callByIdExports}`,
 }
 
-/** Ids a test can find in the output (Start's public `generateFunctionId`). */
 const idOf = ({ functionName }: { functionName: string }) =>
   `id-${functionName}`
 const innerId = 'id-innerFn_createServerFn_handler'

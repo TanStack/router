@@ -1,19 +1,8 @@
 /**
- * Libraries written with Start APIs (uncompiled source) in production
- * builds, SPEC J4.16, G11, J4.3: (a) a package whose only Start peer is
- * `@tanstack/start-client-core`, importing its APIs from there; (b) a
- * package without a Start peer, which the user bundles explicitly (Vite
- * `noExternal`, Rsbuild `source.include`); (c) the package of (a) linked
- * into `node_modules` by a real symlink from a directory outside it
- * (pnpm-style, #8139); (d) a package listing Start under
- * `dependencies` instead of `peerDependencies`, installed as a directory of
- * `node_modules` (npm) and (e) in pnpm's store, linked into `node_modules`.
- * Each exports an isomorphic fn and a server
- * fn with a secret, and reads a module the app shares with it. Asserted
- * per environment: the implementation of that environment runs, the ids of
- * one build agree between client and server, the client has no server
- * marker, the shared module initialises once and is one instance, and no
- * module throws while evaluating (TDZ).
+ * Libraries written with Start APIs, as uncompiled source, in production builds
+ * (SPEC J4.16, G11, J4.3): each environment runs its implementation, ids agree,
+ * the client holds no server marker, and the shared module is one instance,
+ * initialised once, without TDZ errors.
  */
 import { describe, expect, test } from 'vitest'
 import { workspacePackageLinks } from '@tanstack/compiler-test-utils/workspace-packages'
@@ -31,12 +20,6 @@ import {
 import { buildStart } from '../build-start'
 import type { StartBundler } from '../build-harness'
 
-/**
- * The source of a library `tag` importing Start's APIs from `startPackage`:
- * records its own initialisation, reads the shared module, and exports an
- * isomorphic fn, a server fn whose handler reads the library's secret, and
- * the shared module's token.
- */
 function libraryModule(tag: string, startPackage: string) {
   return `import { createIsomorphicFn, createServerFn } from '${startPackage}'
 import { shared } from 'lib-shared'
@@ -50,7 +33,6 @@ export const sharedToken = () => shared.token
 `
 }
 
-/** The files of a library package at `dir` (its `package.json` and modules). */
 function library(
   dir: string,
   name: string,
@@ -73,8 +55,6 @@ function library(
 }
 
 const files = {
-  // The module the app and every library share: one instance per
-  // environment.
   'node_modules/lib-shared/package.json': JSON.stringify({
     name: 'lib-shared',
     type: 'module',
@@ -83,26 +63,26 @@ const files = {
   'node_modules/lib-shared/index.js': `globalThis.__inits_SHARED = (globalThis.__inits_SHARED ?? 0) + 1
 export const shared = { token: 'MARK_SHARED_' + Math.random() }
 `,
-  // (a) peer on start-client-core, framework-agnostic imports.
+  // (a) peer on start-client-core
   ...library('node_modules/lib-peer', 'lib-peer', 'PEER', {
     peer: '@tanstack/start-client-core',
     startPackage: '@tanstack/start-client-core',
   }),
-  // (b) no Start peer: the app bundles it explicitly.
+  // (b) no Start peer: the app bundles it explicitly
   ...library('node_modules/lib-bundled', 'lib-bundled', 'BUNDLED', {
     startPackage: '@tanstack/react-start',
   }),
-  // (c) the package of (a), outside node_modules, linked into it.
+  // (c) the package of (a), linked into node_modules (#8139)
   ...library('packages/lib-linked', 'lib-linked', 'LINKED', {
     peer: '@tanstack/start-client-core',
     startPackage: '@tanstack/start-client-core',
   }),
-  // (d) Start under `dependencies`, installed by npm.
+  // (d) Start under `dependencies`, installed by npm
   ...library('node_modules/lib-deps', 'lib-deps', 'DEPS', {
     dependency: '@tanstack/react-start',
     startPackage: '@tanstack/react-start',
   }),
-  // (e) the same in pnpm's store, linked into node_modules.
+  // (e) the same in pnpm's store
   ...library(
     'node_modules/.pnpm/lib-deps-pnpm@1.0.0/node_modules/lib-deps-pnpm',
     'lib-deps-pnpm',
@@ -134,7 +114,6 @@ const tags = {
   depsPnpm: 'DEPSPNPM',
 }
 
-/** How each bundler bundles `lib-bundled` (b) into the server build. */
 const bundleExplicitly: Record<
   StartBundler,
   Pick<Parameters<typeof buildStart>[0], 'viteConfig' | 'rsbuildConfig'>
@@ -153,7 +132,6 @@ const bundleExplicitly: Record<
   },
 }
 
-/** What a script of either environment reports about every library. */
 const report = `const report = {}
 for (const [name, lib] of Object.entries(entry.libraries)) {
   report[name] = {
@@ -172,9 +150,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
       bundler,
       files,
       entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
-      // The app depends on the libraries, as an installed one; the peer
-      // of (a) and (c) resolves like a dependency pnpm installed for
-      // them.
       packageJson: {
         name: 'app',
         private: true,
@@ -230,9 +205,6 @@ return report`)
         where: `MARK_${tag}_SERVER`,
         url: clientRun[name].url,
         sameShared: true,
-        // (The SSR caller and provider instances of a server fn module
-        // are the regression test "SSR: a server fn module is initialised
-        // once ...".)
         inits: expect.any(Number),
       })
       expect(ssrRun.byId[name], `by id ${name}`).toBe(`MARK_${tag}_SECRET`)
@@ -244,11 +216,6 @@ return report`)
   })
 })
 
-// A Start kit as `tsc` emits it, unbundled: its builder in one module, the
-// module the app imports adding a validator or middleware to it, which
-// names no Start API (`base.validator(…)`, `base.middleware([auth])`, with
-// TypeScript's type arguments too). The app finishes the builder: its
-// handler stays on the server and the client calls it by its id.
 const kitFiles = {
   'node_modules/lib-kit/package.json': JSON.stringify({
     name: 'lib-kit',
@@ -262,7 +229,6 @@ export const base = createServerFn({ method: 'GET' })
   'node_modules/lib-kit/auth.js': `import { createMiddleware } from '@tanstack/react-start'
 export const auth = createMiddleware({ type: 'function' }).server(({ next }) => next())
 `,
-  // (one builder method per module: each must be read on its own)
   'node_modules/lib-kit/validated.js': `import { base } from './base.js'
 export const validated = base.validator((data) => data)
 `,
@@ -330,9 +296,6 @@ return called`)
       )
     })
 
-    // `.inputValidator()` was renamed `.validator()`: a kit module still
-    // calling it is read, and the client build fails at its call, naming
-    // the dependency to update (the app's handler shipped otherwise).
     test('a kit module calling the removed .inputValidator() fails the client build at the call', async () => {
       const legacy = `import { base } from './base.js'
 export const legacy = base.inputValidator((data) => data)

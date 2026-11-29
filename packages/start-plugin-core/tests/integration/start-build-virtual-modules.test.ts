@@ -1,10 +1,7 @@
 /**
- * A Vite plugin's virtual modules (`virtual:…`) in a build. The compiler reads
- * such a module's text through the bundler, which hands it over once the
- * module's transforms are done: a compile among those transforms that waits
- * for that text (a marked virtual module's own, two virtual modules importing
- * each other) cannot finish. The build fails then, at once, instead of
- * hanging (SPEC G5); other virtual modules build.
+ * A Vite plugin's virtual modules in a build: a compile waiting for its own
+ * virtual module's text fails the build at once instead of hanging (SPEC G5);
+ * other virtual modules build.
  */
 import { describe, expect, test } from 'vitest'
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
@@ -13,7 +10,6 @@ import { buildStart } from '../build-start'
 import type { StartBuild } from '../build-harness'
 import type { Plugin } from 'vite'
 
-/** How long a build may take before the test calls it hung. */
 const hung = 30_000
 
 const virtualModules = (modules: Record<string, string>): Plugin => ({
@@ -26,7 +22,6 @@ const virtualModules = (modules: Record<string, string>): Plugin => ({
   },
 })
 
-/** The build's outcome: built, failed (with its diagnostics) or hung. */
 const build = async (
   entry: string,
   modules: Record<string, string>,
@@ -106,11 +101,8 @@ describe.each(['virtual:app', 'virtual:app.ts'])('%s', (id) => {
 })
 
 describe('a virtual module whose text differs per environment', () => {
-  // Vite's `load` is per environment: each environment's compile reads the
-  // text its own environment loads, whichever environment read the id first.
-  // Here one environment's text re-exports Start's `createIsomorphicFn` and
-  // the other's is an ordinary function of the same shape; the call is in a
-  // physical module.
+  // Vite's `load` is per environment: each environment compiles against the
+  // text it loads.
   const id = '\0virtual:choice'
   const api = `export { createIsomorphicFn as choose } from '@tanstack/react-start'\n`
   const plain = `export const choose = () => ({ server: () => ({ client: () => () => 'PLAIN' }) })\n`

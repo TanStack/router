@@ -1,8 +1,6 @@
 /**
- * A Start build whose `generatedRouteTree` is in a linked directory (the
- * bundlers resolve the tree module to its real path): the client still gets
- * the route tree without its server-only routes (SPEC J2.15), so a
- * server-only route's file is not in the client.
+ * A Start build whose `generatedRouteTree` is in a linked directory still gives
+ * the client the route tree without its server-only routes (SPEC J2.15).
  */
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../build-harness'
@@ -11,10 +9,6 @@ import { buildStart } from '../build-start'
 const RP = '@tanstack/react-router'
 
 describe.each(startBundlers)('a %s build', (bundler) => {
-  // The tree's directory under the link, created by the generator when it
-  // writes the tree (a clean checkout), or there before. Vite builds from the
-  // app's config file, as `vite build` does (its client environment's config
-  // is resolved before the first generation).
   test.each([
     { name: 'the linked directory', tree: 'alias' },
     {
@@ -27,7 +21,6 @@ describe.each(startBundlers)('a %s build', (bundler) => {
       const build = await buildStart({
         bundler,
         viteConfigFile: bundler === 'vite',
-        // (relative to `srcDirectory`)
         start: { router: { generatedRouteTree: `${tree}/routeTree.gen.ts` } },
         symlinks: { 'src/alias': 'src/actual' },
         files: {
@@ -38,7 +31,6 @@ export const Route = createRootRoute({ component: () => <Outlet /> })
           'src/routes/index.tsx': `import { createFileRoute } from '${RP}'
 export const Route = createFileRoute('/')({ component: () => <p>MARK_PAGE</p> })
 `,
-          // (a statement of the module's own: in the client when it imports the file)
           'src/routes/api.tsx': `import { createFileRoute } from '${RP}'
 ;(globalThis as any).apiModule = 'MARK_API_MODULE'
 export const Route = createFileRoute('/api')({

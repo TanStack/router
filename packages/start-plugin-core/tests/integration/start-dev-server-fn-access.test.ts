@@ -1,13 +1,7 @@
 /**
- * SPEC J4.2 in development: the dev server compiles lazily, so a
- * server function no client module in its graph references is answered,
- * with one warning per function naming it and saying a production build
- * refuses it if no client code calls it (start-build-server-fn-cases.test.ts
- * "not callable over HTTP").
- * On Vite's and Rsbuild's dev servers: a page calls a server fn it imports,
- * then asks the server for the public URL of a server fn only that fn's
- * handler calls and requests it twice with the exposed fn's own request
- * envelope: both answer; the dev server warned once, naming the file.
+ * SPEC J4.2 in development: a server fn no client module references is
+ * answered, with one warning naming it (the build refuses it), on Vite and
+ * Rsbuild dev servers.
  */
 import { describe, expect, test } from 'vitest'
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
@@ -104,17 +98,9 @@ describe.each(Object.keys(servers))('%s dev', (bundler) => {
 })
 
 /**
- * The dev lookup compiles the defining file an id names when the server has
- * not compiled it yet (a fresh server). An id comes from the caller, so it
- * may name any file: only an app source (in `srcDirectory`, outside
- * `node_modules`: start-dev-server-fn-scope.test.ts) that Vite's dev server
- * may serve (`server.fs`, the rule of a `/@fs/` request) is compiled and
- * called. The page builds
- * both ids from the public URL of a server fn only server code calls,
- * changing only the file it names: one under `server.fs.deny`, refused, and
- * one the server may serve, answered (the forged request itself works).
- * Rsbuild's dev resolver is a manifest of the bundle's server fns: an id
- * names no file there.
+ * The dev lookup compiles the file a forged id names only where Vite's dev
+ * server may serve it (`server.fs`); Rsbuild's resolver is a manifest, where an
+ * id names no file.
  */
 describe('vite dev lookup', () => {
   const forgedFiles = {

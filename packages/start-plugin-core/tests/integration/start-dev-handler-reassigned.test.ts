@@ -1,18 +1,8 @@
 /**
- * SPEC J4.12 in development: a server fn whose handler is a binding the
- * module assigns again (`let h = …; h = async () => db.x()`) ships no
- * server code to the client. The assignments are statements, which the
- * client output can keep with what they read: on main both dev servers
- * serve `db.ts` to the browser, which runs it. Every compile refuses the
- * shape instead (`start-server-code-reassigned`).
- *
- * On Vite's and Rsbuild's dev servers, a real page:
- * - with the reassigned `let`, the dev server reports the error at the
- *   handler's argument, and no script the page loaded holds the server
- *   module's marker, which never ran in the page;
- * - with the rewrite the error suggests (one `const` choosing the
- *   implementation), the page hydrates, no script holds the marker, the
- *   module never ran in the page, and a call runs the chosen handler.
+ * SPEC J4.12 in development: a server fn whose handler is a reassigned binding
+ * is refused at the handler's argument, with no server code in the page; the
+ * rewrite the error suggests hydrates and runs. On main both dev servers serve
+ * the server module to the browser.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -91,7 +81,6 @@ const servers: Record<string, (fns: string) => Promise<Served>> = {
   },
 }
 
-/** The pathnames of the scripts the page loaded that hold `db.ts`'s marker, as the dev server serves them, and whether `db.ts` ran in the page. */
 async function serverCodeInPage(page: BrowserPage) {
   const scripts = await page.page.evaluate(() =>
     performance
@@ -120,7 +109,6 @@ describe.each(Object.keys(servers))('%s dev', (bundler) => {
   test('a handler held in a reassigned `let` is refused at the argument, and no server code reaches the page', async () => {
     const server = await servers[bundler]!(reassigned)
     const page = await openTestPage(server.url)
-    // what the page got once the dev server answered and compiled
     await page.page.waitForLoadState('networkidle')
     expectDiagnostic(server.diagnostics, {
       severity: 'error',

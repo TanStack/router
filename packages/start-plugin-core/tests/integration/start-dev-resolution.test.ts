@@ -1,9 +1,7 @@
 /**
- * What a dev server's compiles resolve, after edits that change no module
- * the compiler compiled: a `package.json` edit or removal changes what a
- * specifier resolves to; the input texts the compiler reads differ between
- * environments; a registry change with a resolver that throws. On running
- * Vite and Rsbuild dev servers.
+ * What a dev server's compiles resolve after edits that change no compiled
+ * module (a `package.json` edit or removal, a registry change, a throwing
+ * resolver), on running Vite and Rsbuild dev servers.
  */
 import { existsSync } from 'node:fs'
 import { utimes, writeFile } from 'node:fs/promises'
@@ -40,8 +38,6 @@ describe('a package.json edit changes what a specifier resolves to', () => {
   const toBuilder = packageJson('./src/lib/builder.ts')
   const toPlain = packageJson('./src/lib/plain.ts')
 
-  // Vite follows the edit at once (the served module imports the new target);
-  // so does the compile of an importer. Main does too.
   test('Vite `imports`, plain to builder: the next compile of an importer strips the handler', async () => {
     const server = await startDevServer({
       files: app('./src/lib/plain.ts'),
@@ -74,7 +70,6 @@ describe('a package.json edit changes what a specifier resolves to', () => {
     outputs: (env: string) => Promise<Record<string, string>>
   }) => Object.values(await server.outputs('client')).join('\n')
 
-  // Rspack bundles the new target as soon as the file changes.
   test('Rsbuild `imports`, plain to builder: the handler leaves the client', async () => {
     const server = await rsbuildApp(app('./src/lib/plain.ts'))
     expect(await clientOutput(server)).toContain('MARK_HANDLER')
@@ -89,7 +84,6 @@ describe('a package.json edit changes what a specifier resolves to', () => {
     expect(await clientOutput(server)).toContain('MARK_HANDLER')
   })
 
-  // A linked package's `exports`, as a workspace package is.
   const linked = (target: string) => ({
     'packages/acme/package.json': linkedExports(target),
     'packages/acme/plain.ts': plain,
@@ -109,9 +103,8 @@ export const fn = base.handler(async () => 'MARK_HANDLER')
       },
     })
     const before = await clientOutput(server)
-    // (Rspack may not rebuild for this file alone)
+    // Rspack may not rebuild for this file alone.
     await server.write({ 'packages/acme/package.json': linkedExports(then) })
-    // the importer's edit comes later, in a compilation of its own
     await new Promise((resolve) => setTimeout(resolve, 1_500))
     await server.edit({
       'src/a.ts': `${linked(first)['src/a.ts']}// edited\n`,
@@ -128,10 +121,8 @@ export const fn = base.handler(async () => 'MARK_HANDLER')
     expect(after).toContain('MARK_HANDLER')
   })
 
-  // Rspack bundles the new target, but reports no event for that package.json
-  // when the old target imports nothing (so nothing tells the compiler its
-  // resolutions moved). The importer's own save is a file event, and every
-  // file event moves the file set: its compile asks `acme-lib` again.
+  // Rspack reports no event for that package.json when the old target imports
+  // nothing; the importer's own save moves the file set.
   test('Rsbuild `exports` of a linked package, plain to builder: the handler leaves the client', async () => {
     const { before, after } = await editLinkedExports(
       './plain.ts',
@@ -143,11 +134,6 @@ export const fn = base.handler(async () => 'MARK_HANDLER')
 })
 
 describe('Vite dev: a nested package.json removed', () => {
-  // `src/section/package.json` maps `#impl` to a plain object; the app's
-  // own maps it to a server fn builder. Removing the nested one has
-  // `#impl` find the builder at once, with no change to the caller or
-  // either target: the caller is built again at the removal, in both
-  // environments, and its server fn answers.
   test('the importer becomes a server fn at the removal, in the client and in SSR', async () => {
     const server = await startDevServer({
       files: {
@@ -178,7 +164,6 @@ describe('Vite dev: a nested package.json removed', () => {
 })
 
 describe('file-event bursts still reach the modules that read the files', () => {
-  /** `./b` first finds `b/index.ts`, a plain object; `b.ts`, a builder, takes it when it appears. */
   const files = {
     'src/b/index.ts': plain,
     'src/a.ts': `import { base } from './b'
@@ -200,7 +185,6 @@ export const fn = base.handler(async () => 'MARK_HANDLER')
     })
     expect(await server.transform('/src/a.ts')).not.toContain('MARK_HANDLER')
     await server.edit({ ...others(null), 'src/b.ts': null })
-    // (`./b` finds `b/index.ts` again: the importer compiles at once)
     expect(await server.transform('/src/a.ts')).toContain('MARK_HANDLER')
   })
 
@@ -223,10 +207,6 @@ export const fn = base.handler(async () => 'MARK_HANDLER')
 })
 
 describe('a file turned into a folder', () => {
-  // `./b` finds `b.ts`, a builder, while `b/index.ts`, a plain object, is
-  // there too; deleting `b.ts` (a file turned into a folder) has `./b` find
-  // `b/index.ts`: the importer compiles against it at once, without waiting
-  // for `b.ts` to come back.
   const files = {
     'src/b.ts': builder,
     'src/b/index.ts': plain,
@@ -251,8 +231,6 @@ export const fn = base.handler(async () => 'MARK_HANDLER')
     }
   })
 
-  // A resolver that prefers a local file and falls back to an external has
-  // the importer compile against the external once the file is deleted.
   test('Vite: the importer compiles against an external fallback once the file is deleted', async () => {
     const server = await startDevServer({
       plugins: [
@@ -305,22 +283,13 @@ export const fn = base.handler(async () => 'MARK_HANDLER')
 })
 
 describe('Vite dev: a removed import nothing replaces yet', () => {
-  // A module whose compile read a file that is removed, while no other file
-  // satisfies its import, is built again at the removal, as after any change
-  // of what it read (Rsbuild, webpack and a watch build do the same): its
-  // compile records the failed import, and the file's return or a fallback
-  // created later (in another directory, through an alias) builds it again
-  // once a request compiled it (the page fetches it after the removal's
-  // update). A file created meanwhile that satisfies nothing sends nothing
-  // (it sent a client full reload while modules waited for the file; main
-  // sends nothing there either). Once a module whose output keeps the
-  // import was served while the import is missing, Vite itself retries it
-  // at every file creation, as on main.
+  // A module whose compile read a removed file is built again at the removal
+  // and once a file satisfies its import again; a file that satisfies nothing
+  // sends nothing.
   const marked = `import '@tanstack/react-start/server-only'
 export const secret = () => 'MARK_PRIVATE'
 `
   const allowed = (mark: string) => `export const secret = () => '${mark}'\n`
-  /** What the server sent the client for an edit, but for custom events. */
   const clientSent = async (
     server: Awaited<ReturnType<typeof startDevServer>>,
     files: Record<string, string | null>,
@@ -329,7 +298,6 @@ export const secret = () => 'MARK_PRIVATE'
       .filter((m) => m.environment === 'client' && m.type !== 'custom')
       .map((m) => `${m.type} ${m.paths.join(' ')}`)
   const unrelated = { 'src/other.ts': `export const other = 1\n` }
-  /** The page fetching the module again after its update (its load may fail while the import is missing). */
   const refetch = async (
     server: Awaited<ReturnType<typeof startDevServer>>,
   ) => {
@@ -359,11 +327,6 @@ export const fn = createServerFn().handler(async () => tag)
     ).not.toEqual([])
   })
 
-  /**
-   * `src/page.ts` reads `secret` through `spec`; `src/lib.ts` is
-   * server-only, so the client is served a mock of it. `resolveId`: an
-   * app resolver for `spec`; `files`: more files of the app.
-   */
   const startMocked = (
     spec: string,
     resolveId?: (root: string, specifier: string) => string | null | undefined,
@@ -410,7 +373,6 @@ export function read() { return secret() }
       'elsewhere/public.ts',
     ],
     [
-      // (a resolver that caches its answer until the file is back)
       'the file back, with a resolver that still names the removed file',
       'app-choice',
       (root: string, specifier: string) =>
@@ -433,9 +395,6 @@ export function read() { return secret() }
     },
   )
 
-  // Two specifiers found the removed file; only one finds another file at
-  // once. The module is built against both answers at the removal, and
-  // again once the other one finds a file.
   test('two specifiers of the removed file: a file created meanwhile sends nothing; the last one finding a file updates the module, which serves both', async () => {
     const server = await startMocked(
       'shared-one',
@@ -476,9 +435,6 @@ export function read() { return a() + b() }
 })
 
 describe('Rsbuild dev: a removed import nothing replaces yet', () => {
-  // Rsbuild builds the importer at the removal (its import fails there, as
-  // Rspack's own rebuild reports it), and again once its import finds a
-  // module: the importer is compiled against what it finds.
   const importerFiles = (specifier: string) => ({
     'src/a.ts': `import { base } from '${specifier}'
 export const fn = base.handler(async () => 'MARK_HANDLER')
@@ -503,7 +459,6 @@ export const fn = base.handler(async () => 'MARK_HANDLER')
     const aliasFallback: RsbuildPlugin = {
       name: 'test:alias-fallback',
       setup(api) {
-        // (an alias with targets tried in order)
         api.modifyRspackConfig((config) => {
           const root = api.context.rootPath
           config.resolve.alias = {
@@ -564,11 +519,8 @@ export const Route = createRootRoute({})
     'src/routes/index.tsx': route,
   }
   /**
-   * Dates the route file a minute back, before its first compile: long
-   * enough before it that the compile can't have read a text older than the
-   * file (the dev read window). The dev server stops watching the file
-   * first: the time change is no file event of the app (one that reached the
-   * compiler after the first compile would evict its plan).
+   * Dates the route file a minute back, outside the dev read window, after the
+   * server stops watching it (a file event would evict its plan).
    */
   const saveLongAgo = async (server: {
     root: string
@@ -579,7 +531,6 @@ export const Route = createRootRoute({})
     const old = new Date(Date.now() - 60_000)
     await utimes(file, old, old)
   }
-  /** What the server reported about the route file. */
   const aboutRoute = (server: { root: string }) =>
     ({
       severity: 'warning',
@@ -592,7 +543,6 @@ export const Route = createRootRoute({})
       files: app,
       plugins: [
         {
-          // (a `load` hook runs before the compiler whatever the plugin order)
           name: 'anchored-load-plugin',
           load(id: string) {
             return /routes\/index\.tsx$/.test(id)
@@ -609,9 +559,6 @@ export const Route = createRootRoute({})
     ).toBeGreaterThan(0)
   })
 
-  // The window is what tells a save from a plugin: no file event reaches the
-  // compiler here (it would evict the plan and end the question), so the
-  // chunk's compile sees the route module's plan with another text.
   test.each([
     ['just saved: not reported', false, 0],
     ['saved long before the route module was read: reported', true, 1],
@@ -640,15 +587,12 @@ export const Route = createRootRoute({})
 })
 
 describe('a registry change with a resolver that throws', () => {
-  // The invalidation asks the resolver (after a file event emptied its memo).
-  // A rejection there would be unhandled and end a `vite dev` process. A
-  // resolver that throws couldn't resolve the specifier (DECISIONS,
-  // "Resolver errors in import protection"): the module is compiled again,
-  // and the bundler decides on the import; here only the handler reads it,
-  // so the client drops it and the compile succeeds (on main it failed).
+  // A resolver that throws couldn't resolve the specifier (DECISIONS, "Resolver
+  // errors in import protection"): the module compiles again and the bundler
+  // decides. On main the compile failed.
   test('Vite: the dev server survives it, and the next compile leaves the import to the bundler', async () => {
-    // the test runner fails a run on any unhandled rejection: only this
-    // test's listener hears them, as the process would
+    // The test runner fails a run on any unhandled rejection: only this test's
+    // listener hears them.
     const runner = process.listeners('unhandledRejection')
     const rejections: Array<unknown> = []
     process.removeAllListeners('unhandledRejection')
@@ -662,7 +606,6 @@ describe('a registry change with a resolver that throws', () => {
       }
     })
     let failing = false
-    /** Resolves once the resolver threw. */
     let threw!: () => void
     const thrown = new Promise<void>((resolve) => {
       threw = resolve
@@ -693,19 +636,14 @@ export const fn = createServerFn().handler(async () => value)
       },
     })
     await server.transform('/src/helper.ts')
-    // the file set moves: the resolver's answers are asked for again
     await server.edit({ 'src/other.ts': `export const other = 1\n` })
     failing = true
-    // a file with no `Route` export becomes a route: its registry entry changes
     await server.edit({
       'src/routes/a.tsx': `import { createFileRoute } from '@tanstack/react-router'
 export const value = 1
 export const Route = createFileRoute('/a')({})
 `,
     })
-    // the invalidation asked the resolver, and what it started ended (a
-    // rejection nothing handles is reported once the turn that dropped it
-    // ends)
     await thrown
     await server.idle()
     await new Promise((resolve) => setTimeout(resolve, 0))

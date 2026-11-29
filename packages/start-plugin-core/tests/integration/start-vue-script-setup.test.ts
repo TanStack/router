@@ -1,9 +1,6 @@
 /**
- * Vue's `<script setup>` on a real Vite dev server (`@vitejs/plugin-vue`,
- * `tanstackStart()` of `@tanstack/vue-start`).
- *
- * On main, the SFC is a compile error there (the overlay, the build); no server
- * code ships.
+ * Vue's `<script setup>` on a real Vite dev server with `tanstackStart()`: no
+ * server code ships. On main the SFC is a compile error.
  */
 import vue from '@vitejs/plugin-vue'
 import {
@@ -27,13 +24,11 @@ export const base = createServerFn()
 export const label = 'x'
 `
 
-/** One dev host for the cases of this file (each case is its own module). */
 let devHost: Promise<StartHost> | undefined
 const vueHost = () =>
   (devHost ??= openDevHost(() => createStartHost({ framework: 'vue' })))
 const openDevHost = closeAfterAll()
 
-/** A component whose `<script setup>` block is `script`. */
 const sfcOf = (script: string) => `<script setup>
 ${script}
 </script>
@@ -123,7 +118,6 @@ console.log(nested)`,
   const startCase = await caseOf(script)
   const failure = await compileError(startCase, 'client', 'Page.vue')
   expect(failure, 'a compile error').toBeInstanceOf(Error)
-  // an error at the use in the SFC (line and column), naming what it refuses
   const refusal = expectDiagnostic(
     [...diagnosticsOf(failure!.error), ...failure!.reported],
     {
@@ -137,12 +131,6 @@ console.log(nested)`,
   )
 })
 
-/**
- * A component whose template attaches a handler to a builder its block
- * hands it (`lang`): the generated render reads it off the handed-over
- * bindings, so a fix that ignores the generated object would ship the
- * handler to the client.
- */
 const templateHandler = (
   lang?: 'ts',
 ) => `<script setup${lang ? ` lang="${lang}"` : ''}>
@@ -154,7 +142,6 @@ import { base } from './b'
 </template>
 `
 
-/** The recipe: TypeScript blocks, builders and server fns at the module top level. */
 const recipes = [
   {
     name: 'an imported builder a <script setup lang="ts"> block never uses',
@@ -219,7 +206,6 @@ console.log(fn)
   },
 ]
 
-/** A component whose two-line `script` declares `impl`, which the block passes to a server-only fn (line 5 of the file). */
 const reassignedSfc = (
   lang: 'ts' | undefined,
   script: string,
@@ -260,10 +246,6 @@ describe('vite dev', () => {
     },
   )
 
-  // a `let` of the block is a local of the setup function: the server fn is
-  // refused for where it is created, with the block's own message, also when
-  // the block assigns the handler again (not the module-level reassignment
-  // error, whose rewrite would leave it in the block)
   test('a server fn on a reassigned `let` of a <script setup> block keeps the script-setup message', async () => {
     const startCase = await sfcCase(`<script setup>
 import { createServerFn } from '@tanstack/vue-start'
@@ -299,9 +281,8 @@ console.log(fn)
 })
 
 /**
- * A production build (`vite build`) whose Vue plugin keeps Vue's devtools
- * (`features.prodDevtools`): the template is not inlined, as in development.
- * `sfcs`: the SFCs by name (`src/<name>.vue`), all exported by the entry.
+ * With `features.prodDevtools` Vue does not inline the template, as in
+ * development.
  */
 const devtoolsBuild = (sfcs: Record<string, string>) =>
   buildStart({
@@ -334,7 +315,6 @@ describe('vite build with Vue devtools', () => {
     },
   )
 
-  // (one build of every recipe, each with its own marker)
   const marked = recipes.map((recipe, i) => ({
     ...recipe,
     mark: `MARK_RECIPE_${i}`,
@@ -352,10 +332,6 @@ describe('vite build with Vue devtools', () => {
   )
 })
 
-/**
- * A production build without devtools: Vue inlines the template in the
- * setup function, which reads only what the template renders.
- */
 describe('vite build', () => {
   const build = (sfc: string) =>
     buildStart({

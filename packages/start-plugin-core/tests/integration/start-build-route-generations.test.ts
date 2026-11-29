@@ -1,13 +1,7 @@
 /**
- * The route generator in a Start build: once per build, whatever number of
- * environments compiles it. With Vite, whose environments share the app's
- * plugins (`builder.sharedPlugins`): Vite resolves the config at the top and
- * once per environment, and a build whose config file gives Start's plugins
- * generates the route tree once. With Rsbuild, whose environments each have a
- * compiler of their own. A later build in the same process generates the
- * routes added since (the plugins passed inline:
- * `start-build-same-plugins.test.ts`; Vite 6 to 8 and watch mode:
- * router-plugin's `generator-runs-per-vite-build.test.ts`).
+ * The route generator runs once per Start build, whatever number of
+ * environments compiles it, and a later build in the same process generates the
+ * routes added since.
  */
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -58,8 +52,8 @@ export const Route = createFileRoute('/about')({})
   expect(tree).toContain(`path: '/about'`)
 })
 
-// A program that drives the compiler itself (`createCompiler().run()`):
-// Rsbuild dispatches no `onBeforeBuild`.
+// Rsbuild dispatches no `onBeforeBuild` when a program drives the compiler
+// itself.
 test("rsbuild: a build through the instance's compiler generates the route tree, and a second one the routes added since", async () => {
   const first = await buildStart({
     bundler: 'rsbuild',
@@ -67,7 +61,6 @@ test("rsbuild: a build through the instance's compiler generates the route tree,
     files: { 'entry.ts': `export const entry = 'MARK_ENTRY'\n` },
   })
   expect(first.client.where('MARK_ENTRY')).not.toBe('nowhere')
-  // the tree the first build generated is there
   const second = await first.rebuild({
     'src/routes/about.tsx': `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/about')({})

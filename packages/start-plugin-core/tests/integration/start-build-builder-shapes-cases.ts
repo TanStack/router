@@ -1,8 +1,7 @@
 /**
  * Builder shapes in a real client build, on each bundler (SPEC J4.5, J4.12,
- * G5): a shape either compiles, with its server code out of the client, or
- * fails the build at the use. One test file per bundler
- * (`start-build-builder-shapes.test.ts`, `-rsbuild.test.ts`).
+ * G5): a shape compiles with its server code out of the client, or fails the
+ * build at the use.
  */
 import { describe, expect, test } from 'vitest'
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
@@ -19,7 +18,6 @@ import type { StartBuild, StartBundler } from '../build-harness'
 import type { RsbuildConfig } from '@rsbuild/core'
 import type { InlineConfig } from 'vite'
 
-/** A module holding an open builder, and a server fn finished on it. */
 const fooModule = `import { createMiddleware, createServerFn } from '@tanstack/react-start'
 const auth = createMiddleware({ type: 'function' }).server(async ({ next }) => next())
 export const authed = createServerFn().middleware([auth])
@@ -30,12 +28,10 @@ interface Compiled {
   files: Record<string, string>
   viteConfig?: InlineConfig
   rsbuildConfig?: RsbuildConfig
-  /** Default: every bundler. */
   bundlers?: Array<StartBundler>
 }
 
 interface Refused extends Compiled {
-  /** Where the build fails. */
   file: string
   line: number
 }
@@ -331,8 +327,6 @@ export const fn = reg.base.handler(async () => 'MARK_SERVER_SECRET')
 )
 
 refused.push(
-  // (the build is the guarantee; a dev server may serve the
-  // consumer before the wrapper's module fails)
   {
     name: 'a wrapper of another module passing its parameter to `createServerOnlyFn`',
     file: 'src/wrap.ts',
@@ -377,9 +371,6 @@ export const fn = createServerFn().middleware([m]).handler(async () => 'x')
   },
 )
 
-// A barrel diamond whose two stars reach one binding under two names, or
-// through an import a branch exports (ECMAScript ResolveExport: one
-// binding).
 compiled.push(
   ...[
     [
@@ -663,7 +654,7 @@ export const fn = createServerFn().handler(async () => 'MARK_SERVER_SECRET')
 compiled.push({
   name: 'a builder module under an alias with a colon',
   viteConfig: { resolve: { alias: { 'app:b': '/src/b.ts' } } },
-  // (Rspack refuses the scheme itself)
+  // Rspack refuses the scheme itself.
   bundlers: ['vite'],
   files: {
     'src/b.ts': `import { createServerFn } from '@tanstack/react-start'
@@ -1074,24 +1065,13 @@ export const v = (globalThis as any).use?.(pick())
   },
 )
 
-/**
- * Whether a compiled row builds in one app with the others: its files are
- * the app's own (under `src/`, no package) and it configures nothing.
- */
 const sharesBuild = (row: Compiled) =>
   !row.viteConfig &&
   !row.rsbuildConfig &&
   Object.keys(row.files).every((file) => file.startsWith('src/'))
 
-/** The server code of the `index`th row of a shared build (`MARK_SERVER_SECRET` in a row of its own). */
 const secretOf = (index: number) => `MARK_SERVER_SECRET_C${index}_`
 
-/**
- * One app of `rows`: each row's files in a directory of its own
- * (`src/c<index>/`), its server code marked `secretOf(index)`, and an entry
- * that exports every row's entry (as `c<index>`), so the client keeps each
- * row's exports as the row's own build does.
- */
 function sharedApp(rows: ReadonlyArray<Compiled>) {
   const files: Record<string, string> = {}
   for (const [index, row] of rows.entries()) {
@@ -1146,10 +1126,6 @@ export function builderShapesSuite(bundler: StartBundler) {
       expect(result).toBe('MARK_SERVER_MW,yes')
     })
 
-    // The export's summary describes the value it starts with: a builder the
-    // module then replaces by a builder of the same kind (accepted in its own
-    // module) is followed in another module, whose handler is off the
-    // client and answers on the server.
     test('a `let` builder export reassigned the same kind: the handler is off the client and runs on the server', async () => {
       const build = await buildStart({
         bundler,
@@ -1208,7 +1184,6 @@ export const fn = base.handler(async () => 'MARK_SERVER_SECRET')
       (row) => row.bundlers?.includes(bundler) ?? true,
     )
     const shared = rows.filter(sharesBuild)
-    /** The rows of `shared` in one build (its failure fails each of them, naming the rows it names). */
     let together: Promise<StartBuild> | undefined
     const sharedBuild = () =>
       (together ??= openTogether(() =>
@@ -1252,8 +1227,8 @@ export const fn = base.handler(async () => 'MARK_SERVER_SECRET')
           return e
         },
       )
-    // Rsbuild: every row in one build (`sharedApp`), as Rspack reports each
-    // module's error; Rolldown stops at the first ones
+    // Rsbuild reports each module's error, so every row shares one build;
+    // Rolldown stops at the first ones.
     let refusals: Promise<StartBuildError> | undefined
     test.each(refused)('$name fails the build at the use', async (row) => {
       const shares = bundler === 'rsbuild'

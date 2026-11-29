@@ -1,11 +1,7 @@
 /**
- * `vite build --watch` of a Start app whose client rebuild fails: what the
- * server embeds of the client build follows the client output on disk. Each
- * row reads the document Start's server entry renders through the failure,
- * fetches the client files it names (their bytes on disk, as a static host
- * serves them) and calls a server fn the client calls; then the app is fixed
- * and the next builds publish the new pair. Output-phase failures:
- * `start-build-settlement-output.test.ts`.
+ * `vite build --watch` of a Start app whose client rebuild fails in its build
+ * phase: the server keeps the previous client build, still on disk, and answers
+ * its call. Output-phase failures: `start-build-settlement-output.test.ts`.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -15,11 +11,6 @@ import {
 } from './start-build-settlement-app'
 
 describe('vite build --watch: a client rebuild that fails', () => {
-  // The client's rebuild fails in its build phase (an import that does not
-  // resolve): nothing is written, no server build starts, and the server
-  // keeps the previous client build: its document is the page and names the
-  // previous files, still on disk, and the previous client's call is
-  // answered.
   test('a failed transform: the document names the previous client files, and the previous call answers', async () => {
     const { first, during, after, build } = await failedRebuild(
       unresolvedImport,

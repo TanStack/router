@@ -1,10 +1,8 @@
 /**
- * The app and the helpers of the `vite build --watch` settlement rows
- * (`start-build-settlement*.test.ts`): a page app whose client calls a server fn of a fixed id, the
- * builds of a watch run seen from outside (a plugin of the app placed after
- * Start's that can fail the client's `generateBundle` or `writeBundle`), and
- * what the server serves at a moment: the document's client files with their
- * bytes on disk, and the client's call.
+ * The app and helpers of the `vite build --watch` settlement rows: a page app
+ * whose client calls a server fn of a fixed id, a plugin that can fail the
+ * client's `generateBundle` or `writeBundle`, and what the server serves at a
+ * moment.
  */
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -29,7 +27,6 @@ export const greet = createServerFn().handler(async () => '${marker}')
 export const clientOnly = (marker: string) =>
   `export const label = '${marker}'\n`
 
-/** A page app whose client entry exposes `label` (a module only the client bundles) and calls `greet`. */
 export const app = {
   ...startPageEntries,
   ...pageEntries,
@@ -46,16 +43,11 @@ export { greet } from './fns'
   'src/fns.ts': fns('MARK_GREET'),
 }
 export const entry = { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' }
-/**
- * A save of the client entry that stops calling `greet` and imports a file
- * that does not exist: the client's build fails in its build phase.
- */
 export const unresolvedImport = {
   'src/client-entry.ts': `export { getRouter } from './router'
 import './not-yet-created'
 `,
 }
-/** The JavaScript files a document names whose bytes are on disk, and those missing. */
 export const scripts = (served: Served) => {
   const js = Object.keys(served.named).filter((file) => file.endsWith('.js'))
   return {
@@ -63,7 +55,6 @@ export const scripts = (served: Served) => {
     missing: js.filter((file) => served.named[file] === null),
   }
 }
-/** Start's options: `greet` has a fixed id, so a call names it across builds. */
 export const start = {
   serverFns: {
     generateFunctionId: ({ functionName }: { functionName: string }) =>
@@ -71,47 +62,26 @@ export const start = {
   },
 }
 
-/** An SSR script: what a client call of `greet` (by its id) answers, or the error's message. */
 export const callGreet = `${callByIdPrelude}try {
   return await callById('greet_fixed')
 } catch (error) {
   return String(error?.message ?? error)
 }`
 
-/** What the client builds and the server, as the app's host serves them, give at one moment. */
 export interface Served {
-  /** The HTTP status of the document at `/`. */
   status: number
-  /** Whether the document is the page (the index route's text), not an error page. */
   rendered: boolean
-  /** The client files the server's document names, with their bytes on disk (null: none there). */
   named: Record<string, string | null>
-  /** What a client call of `greet` (by its id) answers, or the error's message. */
   call: string
 }
 
-/**
- * The builds of a watch mode run, seen from outside: where each environment
- * writes, when a build hook last ran, how many server builds began, and how
- * many client builds failed. Also a plugin of the app that fails the
- * client's `generateBundle` or `writeBundle` while `fail` names it (another
- * plugin, placed after Start's).
- */
 export function watchedBuilds() {
   const state = {
     clientDir: '',
     serverEntry: '',
-    /** When a build hook of any environment last ran. */
     activeAt: 0,
-    /** Server builds begun. */
     serverBuilds: 0,
-    /** Client builds that failed: in the build phase (`buildEnd` with an error), or in the hook `fail` names. */
     clientFailures: 0,
-    /**
-     * Client builds that started rendering, and those written: a build
-     * rendered and not written failed in its output phase (Start's own
-     * `generateBundle`: a denied import under `behavior: 'error'`).
-     */
     clientRenders: 0,
     clientWrites: 0,
     fail: null as null | 'generateBundle' | 'writeBundle',
@@ -172,7 +142,6 @@ export function watchedBuilds() {
     },
     closeBundle: active,
   }
-  /** The document at `/`, its client files and their bytes, and the call's answer. */
   const served = async (): Promise<Served> => {
     const { stdout } = await runNodeProgram(
       `const result = await (async () => {
@@ -194,9 +163,7 @@ process.stdout.write(JSON.stringify(result))`,
       html: string
       call: string
     }
-    // every client URL the document names: a script's `src`, a link's
-    // `href` (stylesheets, preloads) and an inline script's `import()`, with
-    // or without an extension (a dev entry's `/@id/…` has none)
+    // A dev entry's `/@id/…` has no extension.
     const named: Record<string, string | null> = {}
     for (const [, , file] of html.matchAll(
       /(?:<script\b[^>]*\bsrc=|<link\b[^>]*\bhref=|\bimport\(\s*)(["'])\/([^"'\s]+)\1/g,
@@ -209,12 +176,6 @@ process.stdout.write(JSON.stringify(result))`,
     }
     return { status, rendered: html.includes(PAGE_TEXT), named, call }
   }
-  /**
-   * Once the client failed again after `failures` failures and the builds
-   * are quiet (no build hook of any environment for `quietMs`: whatever the
-   * failure starts, a server rebuild included, has ended): what is served,
-   * and how many server builds began since `serverBuilds`.
-   */
   const servedAfterFailure = async (
     failures: number,
     serverBuilds: number,
@@ -241,28 +202,15 @@ process.stdout.write(JSON.stringify(result))`,
   return { state, plugin, served, servedAfterFailure }
 }
 
-/** The index route's text: a document with it is the page. */
 const PAGE_TEXT = 'MARK_HOME'
-/** How long the builds stay without a hook before what a failure starts counts as ended. */
 const quietMs = 2_000
 
-/**
- * A watch run: the first build (the page, its client files on disk, the
- * call answered: else it throws), then the client-only save `edit` with the
- * client's `fail` hook armed, then (seen once that failure happened and the
- * builds are quiet) the fix. Gives what was served after the first build,
- * through the failure (with the server builds it started), and after the
- * fix, with the fix's builds.
- */
 export async function failedRebuild(
   edit: Record<string, string>,
   fail: null | 'generateBundle' | 'writeBundle',
   options: {
-    /** Start's options over the app's (`start`). */
     start?: Record<string, unknown>
-    /** The Vite config beside the watched-builds plugin. */
     viteConfig?: Record<string, unknown>
-    /** More edits of the fix (`null` deletes a file the failing save added). */
     fix?: Record<string, string | null>
   } = {},
 ) {
@@ -318,10 +266,8 @@ export async function failedRebuild(
   return { first, during, after, build }
 }
 
-/** Each file a document names is the file on disk with these bytes. */
 export const bytesOf = (served: Served) => Object.values(served.named)
 
-/** The fix's builds: the document names the last client build's files, whose bytes are on disk; the call answers. */
 export function expectRecovered(
   after: Served,
   build: Awaited<ReturnType<typeof buildStart>>,

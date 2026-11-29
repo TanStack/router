@@ -1,8 +1,6 @@
 /**
- * Route edits around route-tree rebuilds on Start's Vite dev server
- * (`./route-edits-after-tree-rebuild.ts`): a loader edit after a route was
- * added or renamed shows on the route's page (SPEC J5.2, G10). The Rsbuild
- * counterpart: rsbuild/route-edits-after-tree-rebuild.test.ts.
+ * Route edits around route-tree rebuilds on Start's Vite dev server (SPEC J5.2,
+ * G10). Rsbuild: rsbuild/route-edits-after-tree-rebuild.test.ts.
  */
 import react from '@vitejs/plugin-react'
 import { describe, test } from 'vitest'
@@ -28,7 +26,6 @@ describe('Vite dev: route edits after a route tree rebuild', () => {
       edit: (files) => server.edit(files),
       rename: (from, to) => server.rename(from, to),
       settled: () => server.idle(),
-      // Vite reloads the pages of a changed route tree
       settlePage: (page, inFlight) => settlePage(server, page, inFlight),
     })
   })

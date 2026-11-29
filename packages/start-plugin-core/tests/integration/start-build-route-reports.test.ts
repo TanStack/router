@@ -1,13 +1,7 @@
 /**
- * Reports about route files of a Start app, on Vite and Rsbuild. A listed
- * route file whose `Route` the compiler does not read is reported, naming
- * the file (SPEC J2.8, J2.10, G5), and the fix the report offers makes it
- * a route whose server options stay out of the client; a parenthesised
- * route id is a string literal the generator keeps up; a generator warning
- * prints once per build, also when Start's plugins are passed inline to
- * Vite (the same objects for every config resolution); the warning about
- * the id of a constructor the generator repairs prints once, at the id's
- * position in the file as the generator wrote it.
+ * Reports about Start route files on Vite and Rsbuild (SPEC J2.8, J2.10, G5):
+ * an unread `Route` is reported once with a fix that works, and generator
+ * warnings print once per build, at the position the generator wrote.
  */
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -81,8 +75,6 @@ export const [Route] = [createFileRoute('/x')(${options})]
         severity: 'warning',
         file: 'src/routes/x.tsx',
       })
-      // (as every unrecognised route shape: the build goes on, the route is
-      // not split, and its server options ship with the warning)
       expect({
         page: before.client.where('MARK_PAGE'),
         headers: before.client.where('MARK_HEADERS'),
@@ -98,10 +90,6 @@ export const [Route] = [createFileRoute('/x')(${options})]
     },
   )
 
-  // The client's compile reports it (Start's server environments compile the
-  // same options): one text, saying what applies to a root in a build (it
-  // is not split, a build has no hot updates; its server options are not
-  // removed).
   test('a wrapped root route is reported once, with what applies to it', async () => {
     const result = await buildStart({
       bundler,
@@ -120,8 +108,6 @@ export const Route = wrap(createRootRoute({ component: () => <Outlet /> }))
       file: 'src/routes/__root.tsx',
       root: result.root,
     })
-    // reported, and once on each channel that carries it (Vite's build
-    // warnings; Rsbuild's printed report and the stats behind it)
     expect(reports.length).toBeGreaterThan(0)
     const perChannel = new Map<unknown, number>()
     for (const { source } of reports) {
@@ -162,8 +148,8 @@ export const Route = createFileRoute(${id})(${options})
     },
   )
 
-  // (the generator repairs `createLazyFileRoute` in a route file into
-  // `createFileRoute`, four characters shorter, before the id it reports)
+  // The generator repairs `createLazyFileRoute` into `createFileRoute` before
+  // the id it reports.
   test('a non-literal id of a constructor the generator repairs is reported once, at its position in the repaired file', async () => {
     const result = await build(
       bundler,
@@ -190,8 +176,6 @@ export const Route = createLazyFileRoute(ID as any)({ component: () => null } as
     })
   })
 
-  // (Vite: the harness passes Start's plugins inline, the same objects to
-  // the top-level config resolution and to each environment's)
   test('a generator warning is printed once per build', async () => {
     const result = await build(
       bundler,

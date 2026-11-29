@@ -1,11 +1,7 @@
 /**
- * The route generator in `vite build --watch` and `rsbuild build --watch`
- * (SPEC J1.10): a route file created while the build watches is no module
- * of the bundle, so the bundler's watcher does not report it; the generator
- * watches the route roots itself, as in development, and the route tree it
- * writes makes the build compile again with the new route. On Vite, whether
- * the app's config file gives Start's plugins (one generation per build) or
- * a program passes them inline.
+ * The route generator in `vite build --watch` and `rsbuild build --watch` (SPEC
+ * J1.10): a route file created while the build watches is generated and
+ * compiled into the next build.
  */
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -45,7 +41,6 @@ test.each([
       files: {
         'src/entry.ts': `export { getRouter } from './router'\n`,
       },
-      // (both bundle the route tree)
       entry: { client: 'src/entry.ts', ssr: 'src/entry.ts' },
       start: { importProtection: { enabled: false } },
       watchEdits: { 'src/routes/later.tsx': later },
@@ -58,10 +53,6 @@ test.each([
   },
 )
 
-// The client route tree leaves out a server-only route (SPEC J2.15), so no
-// client module imports its file: an edit that gives the route a component
-// makes it a page, and the client's rebuild has it (the route tree file does
-// not change).
 const review = (options: string) =>
   `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/review')({ ${options} })
@@ -77,7 +68,6 @@ test.each(['vite', 'rsbuild'] as const)(
         'src/routes/review.tsx': review(reviewHandlers),
         'src/entry.ts': `export { getRouter } from './router'\n`,
       },
-      // (both bundle the route tree)
       entry: { client: 'src/entry.ts', ssr: 'src/entry.ts' },
       start: { importProtection: { enabled: false } },
       watchEdits: {

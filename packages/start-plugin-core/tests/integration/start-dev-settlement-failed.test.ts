@@ -1,10 +1,7 @@
 /**
- * A module whose newest answer fails, on Start's Vite dev server: what the
- * server keeps of the module is what its last good answer left (a compile
- * error commits nothing), or the judged record of an answer import
- * protection fails (its imports hold: what one of them allows stays
- * allowed). A failed derived output (a split chunk) leaves its env
- * module's server functions as they are.
+ * A module whose newest answer fails, on Start's Vite dev server: the server
+ * keeps what its last good answer left, an import protection failure keeps its
+ * allowed imports, and a failed split chunk leaves its server fns as they are.
  */
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -21,7 +18,6 @@ import type { ImportProtectionOptions } from '../importProtection/public-types'
 
 const name = (file: string) => path.basename(file.split('?')[0]!)
 
-/** Import protection recording `onViolation` (`reports`), with `allowImport` answering `allow`. */
 function protection(
   behavior: 'mock' | 'error',
   allow: (info: { importer: string; specifier: string }) => boolean,
@@ -40,15 +36,10 @@ function protection(
 const marked = `import '@tanstack/react-start/server-only'
 export const secret = () => 'MARK_SECRET'
 `
-/** Whether served code is the marked file (`real`) or its mock. */
 const served = (code: string) =>
   code.includes('MARK_SECRET') ? 'real' : 'mock'
 
 describe('Vite dev: a failed answer', () => {
-  // `form.ts`'s import of the marked `lib.ts` is allowed, so `lib.ts` is
-  // served as it is; `form.ts` is saved with a syntax error, and fixed.
-  // Through the failure `lib.ts` stays as it was served, and nothing is
-  // reported.
   test('a compile error of an importer: the file its allowed import made real stays real, unreported', async () => {
     const { importProtection, reports } = protection('mock', (info) =>
       info.importer.endsWith('form.ts'),
@@ -72,10 +63,6 @@ describe('Vite dev: a failed answer', () => {
     expect(reports).toEqual([])
   })
 
-  // `form.ts` imports the marked `lib.ts`, which `allowImport` allows, and
-  // the denied `other.server.ts`, which it does not: under `behavior:
-  // 'error'` `form.ts` fails, once, for `other.server.ts`; its allowed
-  // import still makes `lib.ts` real.
   test('an importer import protection fails: its allowed import still makes the file real', async () => {
     const { importProtection, reports } = protection(
       'error',
@@ -101,10 +88,6 @@ export const read = () => [secret(), other]
     expect(reports).toEqual(['form.ts -> ./other.server'])
   })
 
-  // A route whose split component reads a denied file (`behavior:
-  // 'error'`): the page loads the route and preloads its component, whose
-  // chunk fails, and then calls the route's server fn. The env module the client compiled
-  // references it: no warning that no client module does.
   test("a failed split chunk: its route's server fn stays referenced by the client", async () => {
     const { importProtection } = protection('error', () => false)
     const server = await startBrowserStartDevServer({
@@ -139,8 +122,8 @@ export { loadData }
       '/src/entry.ts',
       'return [await entry.preload(), entry.loadData.url]',
     )
-    // (the page cannot tell: a lazy component's preload answers a failed
-    // chunk with a reload; the server reported the denial)
+    // A lazy component's preload answers a failed chunk with a reload: the page
+    // cannot tell.
     if (
       findDiagnostics(server.diagnostics, { severity: 'error' }).length === 0
     ) {
