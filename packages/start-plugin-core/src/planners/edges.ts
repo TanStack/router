@@ -161,7 +161,7 @@ type NodeLike = { type: string; start: number; end: number } & Record<
 /**
  * How the module renders a binding of the imports whose specifiers start at
  * `offsets` (one logical edge, possibly several statements), outside the
- * `<ClientOnly>` elements start-env erases the children of, and in the
+ * `<ClientOnly>` children start-env erases, and in the
  * source the output keeps (`segments`: its recipe; the server output drops
  * the body of `createClientOnlyFn`, a `.client()` branch, …): its first use
  * as a JSX element (`<Widget />`, `<UI.Chart />`), else as a route's
@@ -183,9 +183,19 @@ function renderedUse(
   const { file } = analysis
   const parentOf = (n: NodeLike) =>
     file.parentOf(n as never) as unknown as NodeLike | null
-  const clientOnly = clientOnlyElementsOf(analysis)
+  // the children start-env erases: between the tags, and a `children` prop
+  // (not the `fallback`, which the server renders)
+  const erased = clientOnlyElementsOf(analysis).flatMap((el) => [
+    { start: el.openingElement.end, end: el.end },
+    ...el.openingElement.attributes.filter(
+      (a) =>
+        a.type === 'JSXAttribute' &&
+        a.name.type === 'JSXIdentifier' &&
+        a.name.name === 'children',
+    ),
+  ])
   const insideClientOnly = (n: NodeLike) =>
-    clientOnly.some((el) => el.start <= n.start && n.end <= el.end)
+    erased.some((r) => r.start <= n.start && n.end <= r.end)
   const kept = (n: NodeLike) =>
     !segments ||
     segments.some(
