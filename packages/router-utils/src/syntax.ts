@@ -5,6 +5,8 @@
  */
 import type { Node, SourceFile } from 'yuku'
 
+export type Lang = 'js' | 'jsx' | 'ts' | 'tsx'
+
 /**
  * The name of an object property's or class member's key as written (`a`,
  * `'a'`, `1`, `['a']`, `` [`a`] ``), or null: a private name, or a computed
@@ -117,4 +119,24 @@ export function wrappedParent(
     p = file.parentOf(p)
   }
   return [outer, p]
+}
+
+/** The language Yuku parses a script of this extension (`tsx`, `mjs`) in, or null: not a script. */
+export function langOfExtension(ext: string): Lang | null {
+  switch (ext) {
+    case 'ts':
+    case 'mts':
+    case 'cts':
+      return 'ts'
+    case 'tsx':
+      return 'tsx'
+    case 'js':
+    case 'mjs':
+    case 'cjs':
+    case 'jsx':
+      // Babel in the router enabled JSX for every non-`.ts` file; Yuku's `js` has no JSX.
+      return 'jsx'
+    default:
+      return null
+  }
 }

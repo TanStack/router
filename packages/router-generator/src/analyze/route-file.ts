@@ -1,5 +1,6 @@
 import { parse } from 'yuku'
 import {
+  langOfExtension,
   propertyKeyName,
   unwrapExpression,
 } from '@tanstack/router-utils/syntax'
@@ -68,12 +69,6 @@ interface Splice {
 
 const unknownProps: RouteProps = { known: new Set(), unknown: true }
 
-function langOf(file: string) {
-  // `.ts` files are TypeScript without JSX (`<T>x` is a type assertion);
-  // every other script is read as TSX, which also covers JSX in `.js`.
-  return /\.[mc]?ts$/.test(file) ? 'ts' : 'tsx'
-}
-
 function lineEndingOf(source: string): '\r\n' | '\n' | '\r' {
   if (source.includes('\r\n')) {
     return '\r\n'
@@ -98,7 +93,8 @@ function applySplices(source: string, splices: Array<Splice>) {
 
 function parseRouteFile(source: string, filePath: string): SourceFile {
   return parse(source, {
-    lang: langOf(filePath),
+    lang:
+      langOfExtension(filePath.slice(filePath.lastIndexOf('.') + 1)) ?? 'tsx',
     sourceType: 'module',
     analyze: true,
   })

@@ -8,6 +8,8 @@
  * `page.tsx?flavour=b`.
  */
 import { hash } from 'node:crypto'
+import { langOfExtension } from '../syntax'
+import type { Lang } from '../syntax'
 
 type DerivedKind = 'split' | 'shared' | 'hydrate' | 'provider' | 'handler'
 
@@ -32,7 +34,7 @@ export interface SourceIdentity {
   lang: Lang | null
 }
 
-export type Lang = 'js' | 'jsx' | 'ts' | 'tsx'
+export type { Lang }
 
 export interface PlanKey {
   env: string
@@ -301,33 +303,14 @@ export function langFromId(id: string): Lang | null {
       query,
     )
     if (m) {
-      return extLang(m[1]!)
+      return langOfExtension(m[1]!)
     }
   }
   const dot = base.lastIndexOf('.')
   if (dot === -1) {
     return null
   }
-  return extLang(base.slice(dot + 1))
-}
-
-function extLang(ext: string): Lang | null {
-  switch (ext) {
-    case 'ts':
-    case 'mts':
-    case 'cts':
-      return 'ts'
-    case 'tsx':
-      return 'tsx'
-    case 'js':
-    case 'mjs':
-    case 'cjs':
-    case 'jsx':
-      // Babel in the router enabled JSX for every non-`.ts` file; Yuku's `js` has no JSX.
-      return 'jsx'
-    default:
-      return null
-  }
+  return langOfExtension(base.slice(dot + 1))
 }
 
 /** Whether the path is CommonJS by extension (`.cjs`, `.cts`): a safe non-transform (J4.16). */
