@@ -977,7 +977,11 @@ class Renderer {
     if (env && env.size > 0) {
       subst = []
       for (const ref of this.plan.t1.refs.refsIn({ start, end })) {
-        if (env.has(ref.sym) && ref.kind !== 'exportSpecifier') {
+        if (
+          env.has(ref.sym) &&
+          ref.kind !== 'exportSpecifier' &&
+          ref.ctx !== 'implicit'
+        ) {
           subst.push(ref)
         }
       }

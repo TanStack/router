@@ -502,7 +502,9 @@ export class AnalysisPlan implements PlanContext {
     )
     for (const ref of refs.refsOf(sym)) {
       if (
-        // renamed as a declaration below (a `var` declared again is a write too)
+        // renamed as a declaration below (a `var` declared again is a write
+        // too); an implicit read has no name to rename
+        ref.ctx === 'implicit' ||
         declared.some((r) => r.start === ref.range.start)
       ) {
         continue

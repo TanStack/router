@@ -119,6 +119,8 @@ export type RefContext =
   | 'exportSpec'
   | 'jsxOpen'
   | 'declName'
+  /** A read no identifier spells (a JSX pragma's factory, a Solid `use:x` directive, decorator metadata's type name): no rewrite renders it. */
+  | 'implicit'
 
 export interface ClassifiedRef {
   sym: SymbolId
@@ -840,7 +842,7 @@ export class ModuleAnalysis {
         sym: symbols.ofBinding(b),
         range: { start: node.start, end: node.end },
         kind: c.kind,
-        ctx: c.ctx,
+        ctx: ref.inTypePosition ? 'implicit' : c.ctx,
         exportShorthand: c.exportShorthand,
       }
       refs.push(r)
@@ -910,7 +912,7 @@ export class ModuleAnalysis {
             sym: symbols.ofBinding(b),
             range: { start: name.name.start, end: name.name.end },
             kind: 'value',
-            ctx: 'plain',
+            ctx: 'implicit',
           })
         },
       })
@@ -927,7 +929,7 @@ export class ModuleAnalysis {
             sym: symbols.ofBinding(b),
             range: { start: at.start, end: at.end },
             kind: 'value',
-            ctx: 'plain',
+            ctx: 'implicit',
           })
         }
       }

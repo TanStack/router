@@ -1142,6 +1142,25 @@ export function Page() {
     expect(mounted.lazy).not.toEqual([])
   })
 
+  // A classic JSX pragma names a local the children capture: the element
+  // names stay as written (the pragma is no reference a capture rewrites).
+  test('Solid: children under a `@jsx` pragma naming a captured local split', async () => {
+    const mounted = await solidHost.mount(`/** @jsx h */
+import { Hydrate } from '@tanstack/solid-start'
+import { visible } from '@tanstack/solid-start/hydration'
+export function Page() {
+  const h = () => 'MARK_LOCAL'
+  return (
+    <Hydrate when={visible()}>
+      <div>{h()}</div>
+    </Hydrate>
+  )
+}`)
+    expect(mounted.errors).toEqual([])
+    expect(mounted.html).toContain('<div>MARK_LOCAL</div>')
+    expect(mounted.lazy).not.toEqual([])
+  })
+
   test('Solid: a Hydrate the app re-exports splits', async () => {
     const mounted = await solidHost.mount(
       `import { Hydrate } from './ui'

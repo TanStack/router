@@ -43,7 +43,6 @@ import {
   removeListItems,
   sameFileSpecifier,
   unwrapExpression,
-  valueBinding,
   walkMoved,
 } from '@tanstack/router-utils/compiler'
 import { startValueReader } from '../compiler/prefetch'
@@ -696,8 +695,6 @@ function boundaryError(
 
 interface Scan {
   ok: boolean
-  /** Solid `use:x` directives: the directive's name node range and binding. */
-  directives: Array<{ nameRange: Range; sym: SymbolId | null }>
   /** Solid `ref={x}` attributes naming a binding: the identifier range and symbol. */
   refAttrs: Array<{ range: Range; sym: SymbolId }>
   /** The outermost functions and instance-field initialisers of the children (`walkMoved`'s `callables`). */
@@ -761,7 +758,7 @@ function validate(
   skip: ReadonlyArray<Range>,
 ): Scan {
   const shape = b.children!
-  const scan: Scan = { ok: true, directives: [], refAttrs: [], callables: [] }
+  const scan: Scan = { ok: true, refAttrs: [], callables: [] }
   const fail = (code: string, message: string, range?: Range) => {
     if (scan.ok) {
       boundaryError(ctx, b, code, message, range)
@@ -847,21 +844,6 @@ function validate(
         }
       } else if (node.type === 'JSXAttribute' && solid) {
         if (
-          node.name.type === 'JSXNamespacedName' &&
-          node.name.namespace.name === 'use'
-        ) {
-          const binding = valueBinding(
-            analysis.file.scopeOf(node),
-            node.name.name.name,
-          )
-          scan.directives.push({
-            nameRange: {
-              start: node.name.name.start,
-              end: node.name.name.end,
-            },
-            sym: binding ? ctx.symbols.ofBinding(binding) : null,
-          })
-        } else if (
           node.name.type === 'JSXIdentifier' &&
           node.name.name === 'ref' &&
           node.value?.type === 'JSXExpressionContainer'
@@ -1110,6 +1092,9 @@ function extract(
   // the first reason after the walk: a write of the children (the cause of
   // a snapshot) is reported first
   let why: { text: string; at: Range } | undefined
+  // Solid: a capture read with no identifier (`use:x`, a `@jsx` pragma's
+  // factory, decorator metadata) stays a local: `const x = props.x`
+  const implicit = new Set<SymbolId>()
   for (const ref of t1.capturesOf(region)) {
     if (
       skip.some((r) => within(ref.range, r)) ||
@@ -1140,6 +1125,9 @@ function extract(
       }
     }
     found.push({ sym: ref.sym, pos: ref.range.start, at: ref.range })
+    if (ref.ctx === 'implicit') {
+      implicit.add(ref.sym)
+    }
   }
   if (why) {
     return notSplit(ctx, b, why.text, why.at)
@@ -1161,26 +1149,6 @@ function extract(
         return notSplit(ctx, b, snapshotWhy(sym), at)
       }
       found.push({ sym, pos: e.b.element.start, at })
-    }
-  }
-  // Solid: `use:x` reads `x` (a core value ref, captured above); a directive
-  // names an identifier, so a captured local stays a local: `const x = props.x`
-  // (one the client erased is no capture)
-  const directiveLocals: Array<{ name: string; sym: SymbolId }> = []
-  if (solid) {
-    for (const d of scan.directives) {
-      if (
-        d.sym === null ||
-        liveEnv.isErased(d.nameRange) ||
-        declaredInside(d.sym) ||
-        symbols.isModuleLevel(d.sym)
-      ) {
-        continue
-      }
-      found.push({ sym: d.sym, pos: d.nameRange.start, at: d.nameRange })
-      if (!directiveLocals.some((l) => l.sym === d.sym)) {
-        directiveLocals.push({ name: symbols.name(d.sym), sym: d.sym })
-      }
     }
   }
   const captures: Array<SymbolId> = []
@@ -1230,7 +1198,7 @@ function extract(
   const props = solid ? shared.props : null
   if (props !== null) {
     for (const c of captures) {
-      if (!directiveLocals.some((l) => l.sym === c)) {
+      if (!implicit.has(c)) {
         env.set(c, { member: [props, propOf.get(c)!] })
       }
     }
@@ -1258,8 +1226,12 @@ function extract(
     if (readsProps) {
       head.push({ sym: props }, ') { ')
     }
-    for (const l of directiveLocals) {
-      head.push(`const ${l.name} = `, { sym: props }, `.${propOf.get(l.sym)}; `)
+    for (const c of implicit) {
+      head.push(
+        `const ${symbols.name(c)} = `,
+        { sym: props },
+        `.${propOf.get(c)}; `,
+      )
     }
   } else {
     const params: Array<string> = []
