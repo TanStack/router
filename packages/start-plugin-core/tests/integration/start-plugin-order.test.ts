@@ -23,6 +23,7 @@ import {
   startRsbuildStartDevServer,
 } from '../rsbuild-dev-server'
 import { createStartHost } from '../start-host'
+import { apps } from './route-error-apps'
 import type { BrowserPage } from '@tanstack/compiler-test-utils/browser'
 import type { StartFramework } from '../start-plugins'
 
@@ -95,103 +96,12 @@ function Home() {
 `
 }
 
-const devAppFiles: Record<StartFramework, Record<string, string>> = {
-  react: {
-    'harness/client-entry.ts': `import '../src/hmr-sync'
-import { createElement } from 'react'
-import { hydrateRoot } from 'react-dom/client'
-import { StartClient } from '@tanstack/react-start/client'
-hydrateRoot(document, createElement(StartClient))
-`,
-    'harness/server-entry.ts': `export { default } from '@tanstack/react-start/server-entry'\n`,
-    'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
-    'src/routes/__root.tsx': `import { HeadContent, Scripts, createRootRoute } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
-export const Route = createRootRoute({ shellComponent: Shell })
-function Shell({ children }: { children: ReactNode }) {
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        {children}
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`,
-  },
-  solid: {
-    'harness/client-entry.ts': `import '../src/hmr-sync'
-import { createComponent, hydrate } from 'solid-js/web'
-import { StartClient, hydrateStart } from '@tanstack/solid-start/client'
-hydrateStart().then((router) => {
-  hydrate(() => createComponent(StartClient, { router }), document)
-})
-`,
-    'harness/server-entry.ts': `export { default } from '@tanstack/solid-start/server-entry'\n`,
-    'src/router.ts': `import { createRouter } from '@tanstack/solid-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
-    'src/routes/__root.tsx': `import { HeadContent, Scripts, createRootRoute } from '@tanstack/solid-router'
-import { HydrationScript } from 'solid-js/web'
-import type { JSX } from 'solid-js'
-export const Route = createRootRoute({ shellComponent: Shell })
-function Shell(props: { children: JSX.Element }) {
-  return (
-    <html>
-      <head>
-        <HydrationScript />
-        <HeadContent />
-      </head>
-      <body>
-        {props.children}
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`,
-  },
-  vue: {
-    'harness/client-entry.ts': `import '../src/hmr-sync'
-import { createSSRApp } from 'vue'
-import { StartClient, hydrateStart } from '@tanstack/vue-start/client'
-hydrateStart().then((router) => {
-  createSSRApp(StartClient, { router }).mount('#__app')
-})
-`,
-    'harness/server-entry.ts': `export { default } from '@tanstack/vue-start/server-entry'\n`,
-    'src/router.ts': `import { createRouter } from '@tanstack/vue-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
-    'src/routes/__root.tsx': `import { defineComponent } from 'vue'
-import { Body, HeadContent, Html, Scripts, createRootRoute } from '@tanstack/vue-router'
-const Shell = defineComponent({
-  setup(_, { slots }) {
-    return () => (
-      <Html>
-        <head>
-          <HeadContent />
-        </head>
-        <Body>
-          {slots.default?.()}
-          <Scripts />
-        </Body>
-      </Html>
-    )
-  },
-})
-export const Route = createRootRoute({ shellComponent: Shell })
-`,
-  },
+const devAppFiles = (framework: StartFramework) => {
+  const files = apps[framework].files
+  return {
+    ...files,
+    'harness/client-entry.ts': `import '../src/hmr-sync'\n${files['harness/client-entry.ts']}`,
+  }
 }
 
 const frameworkPlugins = (framework: StartFramework) =>
@@ -238,7 +148,7 @@ const devServer = (framework: StartFramework, startLast: boolean) =>
     plugins: frameworkPlugins(framework),
     startLast,
     files: {
-      ...devAppFiles[framework],
+      ...devAppFiles(framework),
       ...routeFiles(framework),
       'src/hmr-sync.ts': hmrSyncModule,
       'src/routes/index.tsx': indexRoute(framework, 'home-v1'),
@@ -330,7 +240,7 @@ describe('Rsbuild dev, Start listed after the framework plugin', () => {
         tools: { htmlPlugin: false },
       },
       files: {
-        ...devAppFiles.solid,
+        ...devAppFiles('solid'),
         ...routeFiles('solid'),
         'src/hmr-sync.ts': 'export {}\n',
         'src/routes/index.tsx': indexRoute('solid', 'home-v1'),

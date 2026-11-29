@@ -9,16 +9,11 @@ import { pluginReact } from '@rsbuild/plugin-react'
 import { openTestPage } from '../test-page'
 import { startDevServer } from '../dev-server'
 import { startRsbuildStartDevServer } from '../rsbuild-dev-server'
-import { rootDocument, routerFile } from './start-compose-app'
+import { rootDocument, routerFile, startEntryFiles } from './start-compose-app'
 import type { ChannelDiagnostic } from '@tanstack/compiler-test-utils/diagnostic-channel'
 
 const files = {
-  'harness/client-entry.ts': `import { createElement } from 'react'
-import { hydrateRoot } from 'react-dom/client'
-import { StartClient } from '@tanstack/react-start/client'
-hydrateRoot(document, createElement(StartClient))
-`,
-  'harness/server-entry.ts': `export { default } from '@tanstack/react-start/server-entry'\n`,
+  ...startEntryFiles,
   'src/router.ts': routerFile,
   'src/routes/__root.tsx': rootDocument(),
   'src/internal.ts': `import { createServerFn } from '@tanstack/react-start'

@@ -7,6 +7,7 @@
  */
 import { describe, expect, test } from 'vitest'
 import { startDevServer } from '../dev-server'
+import { routerFile } from '../request-probe'
 
 interface Gate {
   open: Promise<void>
@@ -29,10 +30,7 @@ if (import.meta.hot) {
 export default { fetch: (request: Request) => (void tag, handler.fetch(request)) }
 `,
   'harness/tag.ts': `export const tag = 'v1'\n`,
-  'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
+  'src/router.ts': routerFile('@tanstack/react-router'),
   'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
 export const Route = createRootRoute({
   component: () => (

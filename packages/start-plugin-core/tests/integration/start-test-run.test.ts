@@ -25,6 +25,7 @@ import {
   startPlugin,
   startServerEntryFiles,
 } from '../dev-server'
+import { rootRouteFile, routerFile } from '../request-probe'
 import type { InlineConfig } from 'vite'
 
 const testsDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -193,10 +194,7 @@ describe('the dev server in the `test` mode, outside a test runner', () => {
       listen: true,
       files: {
         ...startServerEntryFiles,
-        'src/router.ts': `import { createRouter } from '${RP}'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
+        'src/router.ts': routerFile(RP),
         'src/routes/health.ts': `${head}export const Route = createFileRoute('/health')({
   server: { handlers: { GET: () => new Response('MARK_HOME') } },
 })
@@ -233,13 +231,8 @@ export default defineConfig({
   },
 })
 `,
-            'src/router.ts': `import { createRouter } from '${RP}'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
-            'src/routes/__root.tsx': `import { createRootRoute } from '${RP}'
-export const Route = createRootRoute()
-`,
+            'src/router.ts': routerFile(RP),
+            'src/routes/__root.tsx': rootRouteFile(RP),
             ...files,
           },
           symlinks: {

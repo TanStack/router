@@ -6,6 +6,7 @@
 import { expect, test } from 'vitest'
 import { mentionsFile } from '@tanstack/compiler-test-utils/diagnostics'
 import { startDevServer } from '../dev-server'
+import { rootRouteFile } from '../request-probe'
 import type { DevServer } from '@tanstack/compiler-test-utils/dev-server'
 
 const route = (id: string) =>
@@ -25,9 +26,7 @@ async function requestError(server: DevServer, url: string) {
 test('a second cold generation failure is the next error of a route module, and generated routes compile it', async () => {
   const server = await startDevServer({
     files: {
-      'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute()
-`,
+      'src/routes/__root.tsx': rootRouteFile('@tanstack/react-router'),
       'src/routes/index.tsx': route('/'),
       'src/routes/about.tsx': route('/about'),
       'src/routes/a.tsx': route('/a'),

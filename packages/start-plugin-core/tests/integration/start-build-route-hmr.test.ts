@@ -13,6 +13,9 @@ import {
   reportedErrors,
   startRsbuildStartDevServer,
 } from '../rsbuild-dev-server'
+import { rootRouteFile } from '../request-probe'
+import { reactApp } from './hydrate-dev-edits'
+import { routerFile, startEntryFiles } from './start-compose-app'
 
 const hmrApi =
   /\b(?:import\.meta|__vite_ssr_import_meta__)\.(?:hot|webpackHot)\b|\bmodule\.hot\b/
@@ -36,9 +39,7 @@ export const Route = createFileRoute('/')({
 `
 
 const files = {
-  'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute()
-`,
+  'src/routes/__root.tsx': rootRouteFile('@tanstack/react-router'),
   'src/routes/index.tsx': pageRoute(),
   'src/router.ts': `import { routeTree } from './routeTree.gen'
 export const getRouter = () => ({ routeTree })
@@ -47,11 +48,6 @@ export const getRouter = () => ({ routeTree })
 export { renderPath } from '../harness/render'
 `,
 }
-
-const routerFile = `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`
 
 describe("dev servers with Start's plugin hot-update the route (controls)", () => {
   test('Vite dev: an edit of the route loader shows in place, and the server environment gets no route HMR code', async () => {
@@ -112,31 +108,9 @@ createRoot(document.getElementById('app')!).render(<RouterProvider router={getRo
         },
       },
       files: {
-        'harness/client-entry.ts': `import { createElement } from 'react'
-import { hydrateRoot } from 'react-dom/client'
-import { StartClient } from '@tanstack/react-start/client'
-hydrateRoot(document, createElement(StartClient))
-`,
-        'harness/server-entry.ts': `export { default } from '@tanstack/react-start/server-entry'\n`,
+        ...startEntryFiles,
         'src/router.ts': routerFile,
-        'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute, useHydrated } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  const hydrated = useHydrated()
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <div id="app"><Outlet /></div>
-        <span data-testid="hydrated">{hydrated ? 'hydrated' : 'hydrating'}</span>
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`,
+        'src/routes/__root.tsx': reactApp['src/routes/__root.tsx'],
         'src/routes/index.tsx': pageRoute(),
       },
     })

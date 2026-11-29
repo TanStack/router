@@ -6,6 +6,9 @@ import vue from '@vitejs/plugin-vue'
 import vueJsx from '@vitejs/plugin-vue-jsx'
 import react from '@vitejs/plugin-react'
 import solid from 'vite-plugin-solid'
+import { routerFile } from '../request-probe'
+import { solidApp } from './hydrate-dev-edits'
+import { startEntryFiles } from './start-compose-app'
 import type { StartDevServerOptions } from '../dev-server'
 
 export type Framework = 'react' | 'solid' | 'vue'
@@ -46,16 +49,8 @@ export const apps: Record<
     framework: 'react',
     plugins: [react()],
     files: {
-      'harness/client-entry.ts': `import { createElement } from 'react'
-import { hydrateRoot } from 'react-dom/client'
-import { StartClient } from '@tanstack/react-start/client'
-hydrateRoot(document, createElement(StartClient))
-`,
-      'harness/server-entry.ts': `export { default } from '@tanstack/react-start/server-entry'\n`,
-      'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
+      ...startEntryFiles,
+      'src/router.ts': routerFile('@tanstack/react-router'),
       'src/routes/__root.tsx': `import { HeadContent, Scripts, createRootRoute } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 export const Route = createRootRoute({ shellComponent: Shell })
@@ -79,17 +74,9 @@ function Shell({ children }: { children: ReactNode }) {
     framework: 'solid',
     plugins: [solid({ ssr: true })],
     files: {
-      'harness/client-entry.ts': `import { createComponent, hydrate } from 'solid-js/web'
-import { StartClient, hydrateStart } from '@tanstack/solid-start/client'
-hydrateStart().then((router) => {
-  hydrate(() => createComponent(StartClient, { router }), document)
-})
-`,
+      'harness/client-entry.ts': solidApp['harness/client-entry.ts'],
       'harness/server-entry.ts': `export { default } from '@tanstack/solid-start/server-entry'\n`,
-      'src/router.ts': `import { createRouter } from '@tanstack/solid-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
+      'src/router.ts': routerFile('@tanstack/solid-router'),
       'src/routes/__root.tsx': `import { HeadContent, Scripts, createRootRoute } from '@tanstack/solid-router'
 import { HydrationScript } from 'solid-js/web'
 import type { JSX } from 'solid-js'
@@ -122,10 +109,7 @@ hydrateStart().then((router) => {
 })
 `,
       'harness/server-entry.ts': `export { default } from '@tanstack/vue-start/server-entry'\n`,
-      'src/router.ts': `import { createRouter } from '@tanstack/vue-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
+      'src/router.ts': routerFile('@tanstack/vue-router'),
       'src/routes/__root.tsx': `import { defineComponent } from 'vue'
 import { Body, HeadContent, Html, Scripts, createRootRoute } from '@tanstack/vue-router'
 const Shell = defineComponent({

@@ -12,6 +12,7 @@ import {
   startBundlers,
 } from '../build-harness'
 import { buildStart } from '../build-start'
+import { rootRouteFile, routerFile } from '../request-probe'
 import { solidAppConfig } from './hydrate-pages'
 
 const greetFiles = {
@@ -191,9 +192,9 @@ return called`,
         framework,
         ...(framework === 'solid' && solidAppConfig),
         files: {
-          'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/${framework}-router'
-export const Route = createRootRoute()
-`,
+          'src/routes/__root.tsx': rootRouteFile(
+            `@tanstack/${framework}-router`,
+          ),
           'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/${framework}-router'
 export const Route = createFileRoute('/')({ component: () => null })
 `,
@@ -282,10 +283,7 @@ export const getRouter = async () => createRouter({ routeTree })
         'src/routes/about.tsx': `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/about')({ component: () => 'MARK_ABOUT' })
 `,
-        'src/entry.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
+        'src/entry.ts': routerFile('@tanstack/react-router'),
       },
       entry: 'src/entry.ts',
       start: {

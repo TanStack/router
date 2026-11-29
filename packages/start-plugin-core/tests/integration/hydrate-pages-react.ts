@@ -22,6 +22,7 @@ import {
 } from './hydrate-pages'
 import type { HydrateOptions, HydrationApp } from './hydrate-pages'
 import type { StartBundler } from '../build-harness'
+
 const counterFile = `import { useState } from 'react'
 export function Counter({ label }: { label: string }) {
   const [clicks, setClicks] = useState(0)

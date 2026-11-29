@@ -14,6 +14,9 @@ import {
 } from '@tanstack/compiler-test-utils/hmr-sync'
 import { openTestPage } from '../test-page'
 import { startDevServer } from '../dev-server'
+import { apps as routeErrorApps } from './route-error-apps'
+import { reactApp, solidApp } from './hydrate-dev-edits'
+import { startEntryFiles } from './start-compose-app'
 import type { StartDevServerOptions } from '../dev-server'
 
 const apps: Record<
@@ -24,36 +27,14 @@ const apps: Record<
     framework: 'react',
     plugins: [react()],
     files: {
-      'harness/client-entry.ts': `import { createElement } from 'react'
-import { hydrateRoot } from 'react-dom/client'
-import { StartClient } from '@tanstack/react-start/client'
-hydrateRoot(document, createElement(StartClient))
-`,
-      'harness/server-entry.ts': `export { default } from '@tanstack/react-start/server-entry'\n`,
+      ...startEntryFiles,
       'src/router.ts': `import { createRouter } from '@tanstack/react-router'
 import { routeTree } from './routeTree.gen'
 import './hmr-sync'
 export const getRouter = () => createRouter({ routeTree })
 `,
       'src/hmr-sync.ts': hmrSyncModule,
-      'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute, useHydrated } from '@tanstack/react-router'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  const hydrated = useHydrated()
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <div id="app"><Outlet /></div>
-        <span data-testid="hydrated">{hydrated ? 'hydrated' : 'hydrating'}</span>
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`,
+      'src/routes/__root.tsx': reactApp['src/routes/__root.tsx'],
       'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/')({ component: () => <p>MARK_PAGE</p> })
 `,
@@ -63,12 +44,7 @@ export const Route = createFileRoute('/')({ component: () => <p>MARK_PAGE</p> })
     framework: 'solid',
     plugins: [solid({ ssr: true })],
     files: {
-      'harness/client-entry.ts': `import { createComponent, hydrate } from 'solid-js/web'
-import { StartClient, hydrateStart } from '@tanstack/solid-start/client'
-hydrateStart().then((router) => {
-  hydrate(() => createComponent(StartClient, { router }), document)
-})
-`,
+      'harness/client-entry.ts': solidApp['harness/client-entry.ts'],
       'harness/server-entry.ts': `export { default } from '@tanstack/solid-start/server-entry'\n`,
       'src/router.ts': `import { createRouter } from '@tanstack/solid-router'
 import { routeTree } from './routeTree.gen'
@@ -76,26 +52,7 @@ import './hmr-sync'
 export const getRouter = () => createRouter({ routeTree })
 `,
       'src/hmr-sync.ts': hmrSyncModule,
-      'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute, useHydrated } from '@tanstack/solid-router'
-import { HydrationScript } from 'solid-js/web'
-export const Route = createRootRoute({ component: Root })
-function Root() {
-  const hydrated = useHydrated()
-  return (
-    <html>
-      <head>
-        <HydrationScript />
-        <HeadContent />
-      </head>
-      <body>
-        <div id="app"><Outlet /></div>
-        <span data-testid="hydrated">{hydrated() ? 'hydrated' : 'hydrating'}</span>
-        <Scripts />
-      </body>
-    </html>
-  )
-}
-`,
+      'src/routes/__root.tsx': solidApp['src/routes/__root.tsx'],
       'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/solid-router'
 export const Route = createFileRoute('/')({ component: () => <p>MARK_PAGE</p> })
 `,
@@ -105,12 +62,8 @@ export const Route = createFileRoute('/')({ component: () => <p>MARK_PAGE</p> })
     framework: 'vue',
     plugins: [vue(), vueJsx()],
     files: {
-      'harness/client-entry.ts': `import { createSSRApp } from 'vue'
-import { StartClient, hydrateStart } from '@tanstack/vue-start/client'
-hydrateStart().then((router) => {
-  createSSRApp(StartClient, { router }).mount('#__app')
-})
-`,
+      'harness/client-entry.ts':
+        routeErrorApps.vue.files['harness/client-entry.ts']!,
       'harness/server-entry.ts': `export { default } from '@tanstack/vue-start/server-entry'\n`,
       'src/router.ts': `import { createRouter } from '@tanstack/vue-router'
 import { routeTree } from './routeTree.gen'

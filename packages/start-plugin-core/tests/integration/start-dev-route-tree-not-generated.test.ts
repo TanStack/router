@@ -7,6 +7,7 @@ import { expect, test } from 'vitest'
 import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { findDiagnostics } from '@tanstack/compiler-test-utils/diagnostics'
 import { startDevServer, startServerEntryFiles } from '../dev-server'
+import { routerFile } from '../request-probe'
 
 const RP = '@tanstack/react-router'
 
@@ -21,10 +22,7 @@ test('a route is not served while generation has never succeeded, and is split o
     listen: true,
     files: {
       ...startServerEntryFiles,
-      'src/router.ts': `import { createRouter } from '${RP}'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
+      'src/router.ts': routerFile(RP),
       'src/routes/__root.tsx': `import { Outlet, createRootRoute } from '${RP}'
 export const Route = createRootRoute({ component: () => <Outlet /> })
 `,

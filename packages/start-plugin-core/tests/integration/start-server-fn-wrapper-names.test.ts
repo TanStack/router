@@ -16,6 +16,7 @@ import {
   rootDocument,
   routerFile,
   serveStartBuildShared,
+  startEntryFiles,
   startPageEntries,
 } from './start-compose-app'
 
@@ -43,12 +44,7 @@ function Page() {
 
 const devFiles = {
   ...app,
-  'harness/client-entry.ts': `import { createElement } from 'react'
-import { hydrateRoot } from 'react-dom/client'
-import { StartClient } from '@tanstack/react-start/client'
-hydrateRoot(document, createElement(StartClient))
-`,
-  'harness/server-entry.ts': `export { default } from '@tanstack/react-start/server-entry'\n`,
+  ...startEntryFiles,
 }
 
 const devServers: Record<string, () => Promise<string>> = {

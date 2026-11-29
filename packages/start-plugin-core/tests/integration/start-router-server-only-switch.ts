@@ -6,7 +6,7 @@
 import { expect } from 'vitest'
 import { trackRequests } from '@tanstack/compiler-test-utils/hmr-sync'
 import { openTestPage } from '../test-page'
-import { startServerEntryFiles } from '../dev-server'
+import { startEntryFiles } from './start-compose-app'
 import type { BrowserPage } from '@tanstack/compiler-test-utils/browser'
 
 const head = `import { createFileRoute } from '@tanstack/react-router'\n`
@@ -17,12 +17,7 @@ const api = (options: string) =>
 const component = `component: () => 'MARK_API_PAGE'`
 
 export const serverOnlySwitchApp = {
-  ...startServerEntryFiles,
-  'harness/client-entry.ts': `import { createElement } from 'react'
-import { hydrateRoot } from 'react-dom/client'
-import { StartClient } from '@tanstack/react-start/client'
-hydrateRoot(document, createElement(StartClient))
-`,
+  ...startEntryFiles,
   'src/router.ts': `import { createRouter } from '@tanstack/react-router'
 import { routeTree } from './routeTree.gen'
 import './hmr-sync'

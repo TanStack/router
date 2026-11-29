@@ -15,7 +15,7 @@ import {
   runViteClient,
   startBrowserStartDevServer,
 } from './importProtection/client-pages'
-import { rootDocument, routerFile } from './start-compose-app'
+import { rootDocument, routerFile, startEntryFiles } from './start-compose-app'
 import type { InstalledPackage, StartDeclaration } from '../package-layouts'
 import type { Plugin } from 'vite'
 
@@ -322,12 +322,7 @@ describe("vite dev, a page calling a pre-bundled package's server fn", () => {
       files: {
         ...lib.files,
         'package.json': JSON.stringify(appManifest([lib])),
-        'harness/client-entry.ts': `import { createElement } from 'react'
-import { hydrateRoot } from 'react-dom/client'
-import { StartClient } from '@tanstack/react-start/client'
-hydrateRoot(document, createElement(StartClient))
-`,
-        'harness/server-entry.ts': `export { default } from '@tanstack/react-start/server-entry'\n`,
+        ...startEntryFiles,
         'src/router.ts': routerFile,
         'src/routes/__root.tsx': rootDocument(),
         'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'

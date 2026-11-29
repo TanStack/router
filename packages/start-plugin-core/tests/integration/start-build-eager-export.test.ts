@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest'
 import { expectNoDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { startBundlers } from '../build-harness'
 import { buildStart } from '../build-start'
+import { routerFile } from '../request-probe'
 
 const route = `import { createFileRoute } from '@tanstack/react-router'
 export function Card() {
@@ -30,10 +31,7 @@ export const Route = createFileRoute('/tag')({ component: Page })
 const files = {
   'src/routes/card.tsx': route,
   'src/routes/tag.tsx': classRoute,
-  'src/router.tsx': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
+  'src/router.tsx': routerFile('@tanstack/react-router'),
   'entry.ts': 'export const ok = true\n',
 }
 

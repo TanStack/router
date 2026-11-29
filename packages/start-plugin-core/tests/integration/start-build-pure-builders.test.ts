@@ -15,6 +15,7 @@ import {
   startBundlers,
 } from '../build-harness'
 import { buildStart } from '../build-start'
+import { routerFile } from '../request-probe'
 
 const tagging = (tag: string) =>
   `createMiddleware({ type: 'function' }).client(({ next }) => next({ sendContext: { tag: '${tag}' } }))`
@@ -36,10 +37,7 @@ export const Route = createFileRoute('/${path}')({
 `
 
 const files = {
-  'src/router.tsx': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
+  'src/router.tsx': routerFile('@tanstack/react-router'),
   'entry.ts': 'export const ok = true\n',
   'src/schema.ts': 'export function makeSchema<T>(shape: T) { return shape }\n',
   'src/middleware.ts': `import { createMiddleware } from '@tanstack/react-start'

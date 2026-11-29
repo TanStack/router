@@ -4,6 +4,7 @@
  */
 import { expect } from 'vitest'
 import { startServerEntryFiles } from '../dev-server'
+import { routerFile } from '../request-probe'
 import type { BrowserPage } from '@tanstack/compiler-test-utils/browser'
 
 /**
@@ -41,10 +42,7 @@ hydrateRoot(document, createElement(StartClient), {
   },
 })
 `,
-  'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
+  'src/router.ts': routerFile('@tanstack/react-router'),
   'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute, useHydrated } from '@tanstack/react-router'
 export const Route = createRootRoute({ component: Root })
 function Root() {
@@ -109,10 +107,7 @@ hydrateStart().then((router) => {
 })
 `,
   'harness/server-entry.ts': `export { default } from '@tanstack/solid-start/server-entry'\n`,
-  'src/router.ts': `import { createRouter } from '@tanstack/solid-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
+  'src/router.ts': routerFile('@tanstack/solid-router'),
   'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute, useHydrated } from '@tanstack/solid-router'
 import { HydrationScript } from 'solid-js/web'
 export const Route = createRootRoute({ component: Root })

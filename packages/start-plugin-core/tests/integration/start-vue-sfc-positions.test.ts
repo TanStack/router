@@ -19,6 +19,7 @@ import { buildStart } from '../build-start'
 import { clientPage, startRsbuildStartDevServer } from '../rsbuild-dev-server'
 import { compileError, createStartHost } from '../regression-helpers'
 import { expectViolationsAt, rejection } from '../importProtection/start-apps'
+import { rootRouteFile } from '../request-probe'
 import type { StartHost } from '../regression-helpers'
 
 const sfc = (setup: string, pre = '') => `<template>
@@ -191,9 +192,7 @@ function expectAtRefusal(
   }
 }
 
-const root = `import { createRootRoute } from '@tanstack/vue-router'
-export const Route = createRootRoute()
-`
+const root = rootRouteFile('@tanstack/vue-router')
 
 const build = (
   bundler: 'vite' | 'rsbuild',

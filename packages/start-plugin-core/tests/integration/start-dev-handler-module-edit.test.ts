@@ -12,7 +12,7 @@ import { closeAfterAll } from '../file-end'
 import { openTestPage } from '../test-page'
 import { startDevServerShared } from '../dev-server'
 import { startRsbuildStartDevServerShared } from '../rsbuild-dev-server'
-import { rootDocument, routerFile } from './start-compose-app'
+import { rootDocument, routerFile, startEntryFiles } from './start-compose-app'
 import type { DevServer } from '@tanstack/compiler-test-utils/dev-server'
 import type { RsbuildDevServer } from '@tanstack/compiler-test-utils/rsbuild-dev-server'
 
@@ -124,12 +124,7 @@ const files = {
   'src/routes/stop.tsx': stopRoute,
   'src/lazy-schema.ts': lazySchema('S1'),
   'src/routes/stubbed.tsx': lazyRoute('H1'),
-  'harness/client-entry.ts': `import { createElement } from 'react'
-import { hydrateRoot } from 'react-dom/client'
-import { StartClient } from '@tanstack/react-start/client'
-hydrateRoot(document, createElement(StartClient))
-`,
-  'harness/server-entry.ts': `export { default } from '@tanstack/react-start/server-entry'\n`,
+  ...startEntryFiles,
   'src/router.ts': routerFile,
   'src/routes/__root.tsx': rootDocument(),
   'src/fns.ts': fns('P1', 'H1'),

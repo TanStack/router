@@ -4,13 +4,11 @@
  */
 import { describe, expect, test } from 'vitest'
 import { startDevServer, startServerEntryFiles } from '../dev-server'
+import { routerFile } from '../request-probe'
 
 const files = {
   ...startServerEntryFiles,
-  'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
+  'src/router.ts': routerFile('@tanstack/react-router'),
   'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
 export const Route = createRootRoute({
   component: () => (

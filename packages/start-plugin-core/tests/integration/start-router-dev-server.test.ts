@@ -12,6 +12,7 @@ import {
 } from '@tanstack/compiler-test-utils/hmr-sync'
 import { openTestPage } from '../test-page'
 import { startDevServer } from '../dev-server'
+import { rootRouteFile } from '../request-probe'
 import { reactOptimizeDeps } from './hydrate-dev-edits'
 import {
   pageBeforeTheClientLoadedTheTree,
@@ -103,9 +104,7 @@ import './hmr-sync'
 export const getRouter = () => createRouter({ routeTree })
 `,
           'src/hmr-sync.ts': hmrSyncModule,
-          'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute()
-`,
+          'src/routes/__root.tsx': rootRouteFile('@tanstack/react-router'),
           'src/routes/index.tsx': page('loader v1', 'Page v1'),
         },
       })

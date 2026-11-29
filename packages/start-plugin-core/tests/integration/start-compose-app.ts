@@ -13,8 +13,19 @@ import ts from 'typescript'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 import { callByIdExports } from '../build-harness'
 import { openTestPage } from '../test-page'
+import { routerFile as routerFileOf } from '../request-probe'
 import type { BrowserPage } from '@tanstack/compiler-test-utils/browser'
 import type { StartBuild } from '../build-harness'
+
+/** Start's default React client entry and server entry. */
+export const startEntryFiles = {
+  'harness/server-entry.ts': `export { default } from '@tanstack/react-start/server-entry'\n`,
+  'harness/client-entry.ts': `import { createElement } from 'react'
+import { hydrateRoot } from 'react-dom/client'
+import { StartClient } from '@tanstack/react-start/client'
+hydrateRoot(document, createElement(StartClient))
+`,
+}
 
 export const startPageEntries = {
   'harness/client-entry.ts': `import { createElement } from 'react'
@@ -38,10 +49,7 @@ export { renderPath } from '../harness/render'
 ${callByIdExports}`,
 }
 
-export const routerFile = `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`
+export const routerFile = routerFileOf('@tanstack/react-router')
 
 export function rootDocument(to: Array<string> = []) {
   const links = to
