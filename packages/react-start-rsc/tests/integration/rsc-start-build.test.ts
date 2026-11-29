@@ -87,6 +87,22 @@ function Page() {
   return <p data-testid="label">{theme} {data}</p>
 }
 `,
+  // A renderable payload of named slots, one of them named `data`.
+  'src/routes/slots.tsx': `import { createFileRoute } from '@tanstack/react-router'
+import { createServerFn } from '@tanstack/react-start'
+import { renderServerComponent } from '@tanstack/react-start/rsc'
+const getSlots = createServerFn().handler(() =>
+  renderServerComponent({ header: <h1>MARK_HEADER</h1>, data: <p>MARK_SLOT_DATA</p> }),
+)
+export const Route = createFileRoute('/slots')({
+  loader: async () => ({ slots: await getSlots() }),
+  component: Page,
+})
+function Page() {
+  const { slots } = Route.useLoaderData()
+  return <main data-testid="slots">{slots.header}{slots.data}</main>
+}
+`,
   'src/routes/nested.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { useState } from 'react'
@@ -289,6 +305,21 @@ describe('Vite production build with RSC', () => {
     const page = await openRscPage(server, '/context')
     await page
       .locator('[data-testid=label]', { hasText: /^MARK_THEME MARK_DATA$/ })
+      .waitFor()
+    expect(pageErrors).toEqual([])
+  })
+
+  // A renderable payload's slots render by name, `data` included.
+  test('each slot of a renderable payload renders, one named data included', async ({
+    pageErrors,
+    openRscPage,
+  }) => {
+    const page = await openRscPage(server, '/slots')
+    await waitForHydration(page)
+    await page
+      .locator('[data-testid=slots]', {
+        hasText: /^MARK_HEADERMARK_SLOT_DATA$/,
+      })
       .waitFor()
     expect(pageErrors).toEqual([])
   })

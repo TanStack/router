@@ -188,10 +188,6 @@ function createRscProxyInternal(options: CreateProxyOptions): any {
           return target.props
         }
 
-        if (prop === 'data') {
-          return dataProxy
-        }
-
         if (prop in target) {
           return target[prop]
         }
