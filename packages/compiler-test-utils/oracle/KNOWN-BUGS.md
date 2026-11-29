@@ -43,8 +43,8 @@ Four parts, one entry per root cause: the bug, the SPEC clause, its tests (`file
   chunk while route HMR applied the edit. On main, `e2e/react-start/hmr`'s `/component-hmr-named-split` with its
   `tsr-split=component` response held 2 s and the route edited meanwhile: the edit never showed in 3 of 3 runs, the
   control (no hold) showed it. A user hits it by saving while a slow dev page is still loading the route. SPEC J3.3.
-  `start-plugin-core/tests/integration/start-dev-route-error-recovery.test.ts`: "react: a route edit made while the page
-  loads its split component chunk shows". Fix: the edit shows, by a hot update or a reload.
+  It reproduces only some of the time, so no test in the repo pins it: the repro is
+  `tools/c7-spc-error-recovery-repro.test.ts` in the notes directory. Fix: the edit shows, by a hot update or a reload.
 - **Rsbuild and webpack: an edit of a binding the route file exports does not reach another module importing it** from
   the route file: the route module self-accepts and the importer's text is unchanged, so the importer keeps reading the
   exports of the route module's first evaluation, with no error, until a reload (the route file's own chunks are
