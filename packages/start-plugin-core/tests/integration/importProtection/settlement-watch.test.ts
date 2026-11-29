@@ -1,17 +1,7 @@
 /**
- * A watch mode build serves what a cold build of the same source serves
- * after an edit takes an exempt importer out of the build and another puts
- * it back: the returning importer's import of the denied file is real again
- * (SPEC J6.7), whatever its plan cache kept.
- * - `vite build --watch`: the server entry reads a denied file through an
- *   exempt file, then a plain file, then the exempt file again.
- * - `rsbuild build --watch` (RSC): a chain of server fns, each calling the
- *   next through an exempt file that re-exports a denied file of a layer of
- *   the user's; the chain's middle function becomes a plain function, then
- *   comes back.
- * - `rsbuild build --watch`: a denied file in a cycle with a checked barrel
- *   whose import of it `allowImport` allows; the route switches from the
- *   barrel to a pattern import of the denied file.
+ * A watch build serves what a cold build of the same source serves after an
+ * edit takes an exempt importer out of the build and another puts it back:
+ * its import of the denied file is real again (SPEC J6.7).
  */
 import { describe, expect, test } from 'vitest'
 import { describeValuePrelude } from '../../importProtection/mock-helpers'
@@ -50,13 +40,7 @@ export const read = () => denied()
   })
 })
 
-/**
- * `fn<i>.ts`'s handler returns `L<i> ` and what `next` of `grant<i+1>.ts`
- * (exempt) returns: `denied` of `private<i+1>.client.ts` (in the user's
- * layer `reports`), which calls `fn<i+1>`; the last returns `DEEP_VALUE`.
- * The route calls `fn0` through `feature.ts` (exempt) and
- * `private0.client.ts`.
- */
+/** A chain of server fns, `fn<i>` calling `fn<i+1>` through exempt `grant<i+1>.ts` and denied `private<i+1>.client.ts`. */
 function cascade(n: number): Record<string, string> {
   const out: Record<string, string> = {
     ...documentApp,
@@ -188,8 +172,6 @@ export const read = () => files('./a.client.ts').value()
       start: start as never,
       watchEdits: { 'src/routes/index.tsx': route('topPattern') },
     })
-    // (each distinct report: a watch edit may take more than one
-    // compilation, and each reports what it serves as a mock)
     const served = async (b: typeof built) => {
       const { url } = await b.preview()
       return {
@@ -208,7 +190,6 @@ export const read = () => files('./a.client.ts').value()
     }
     const watched = await served(built)
     expect(watched).toEqual({
-      // (`describeValue`: by what the mock does, never by its label)
       label: ['a safe mock'],
       violations: [
         { importer: 'src/topPattern.ts', specifier: 'src/kit/a.client.ts' },

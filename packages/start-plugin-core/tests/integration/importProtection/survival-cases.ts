@@ -1,12 +1,8 @@
 /**
- * The survival matrix of `survival.test.ts`: tiny apps, each with the verdict expected per violating
- * edge (`importer -> specifier`): `true` reported (the edge survives
- * tree-shaking), `false` not, `null` a policy row (either verdict). Where a
- * bundler's real output differs, `rspack` overrides the expectation.
- *
- * - `files`: the app; the entry is `src/entry.ts` unless `entry` says.
- * - `denied`: the client file rule (root-relative globs); default `**\/*.server.*`.
- * - importers under `src/exempt/` are ignored (`ignoreImporters`).
+ * Survival matrix: per violating edge (`importer -> specifier`), `true` it is
+ * reported (survives tree-shaking), `false` not, `null` either (policy row);
+ * `rspack` overrides where its output differs. Importers under `src/exempt/`
+ * are ignored; `denied` defaults to `**\/*.server.*`.
  */
 import { describeValuePrelude } from '../../importProtection/mock-helpers'
 
@@ -16,7 +12,6 @@ export interface SurvivalCase {
   entry?: string
   denied?: Array<string>
   expect: Record<string, boolean | null>
-  /** Rspack's own truth where it differs (it keeps `import()` in an unused function). */
   rspack?: Record<string, boolean | null>
 }
 
@@ -110,13 +105,10 @@ export const cases: Array<SurvivalCase> = [
         `import { secret } from './secret.server'\n` +
         log(`'client', globalThis.secretLoaded`),
     },
-    // TypeScript elides the unused import before bundling, so the real
-    // program never runs the target: no edge, nothing to report.
+    // TypeScript elides the unused import before bundling.
     expect: { 'src/entry.ts -> ./secret.server': false },
   },
   {
-    // An exempt importer uses the target; the in-scope importer does not.
-    // A per-target reading (is the real module in the bundle?) reports here.
     name: 'unused, its target used by an exempt importer',
     files: {
       'src/secret.server.ts': SECRET,
@@ -131,8 +123,6 @@ export const cases: Array<SurvivalCase> = [
 
   // denied transparent barrel
   {
-    // build.test.ts:116 — the barrel is denied, the value lives in a
-    // non-denied module.
     name: 'used through a denied barrel re-exporting by name',
     files: {
       'src/secret.ts': SECRET,
@@ -163,7 +153,6 @@ export const cases: Array<SurvivalCase> = [
     expect: { 'src/entry.ts -> ./barrel': false },
   },
   {
-    // The denied barrel is reached through a second (allowed) barrel.
     name: 'used through a barrel re-exporting a denied barrel',
     files: {
       'src/secret.ts': SECRET,
@@ -177,8 +166,6 @@ export const cases: Array<SurvivalCase> = [
 
   // mixed barrel
   {
-    // build.test.ts:356 — barrel not denied, re-exports a denied module
-    // and a safe export; the client uses only the safe export.
     name: 'a mixed barrel, only its safe export used',
     files: {
       'src/marked.ts': SECRET,
@@ -249,8 +236,6 @@ export const cases: Array<SurvivalCase> = [
     expect: { 'src/entry.ts -> ./effect.server': true },
   },
   {
-    // A bare import says the module runs: a violation wherever its importer
-    // is evaluated, whatever the module does.
     name: 'a side-effect import of a pure module',
     files: {
       'src/effect.server.ts': SECRET,
@@ -259,8 +244,6 @@ export const cases: Array<SurvivalCase> = [
     expect: { 'src/entry.ts -> ./effect.server': true },
   },
   {
-    // Side-effect import in a module that is otherwise unused: its effects
-    // still run (a module with a side-effectful dependency is evaluated).
     name: 'a side-effect import in a module the entry imports',
     files: {
       'src/effect.server.ts': `globalThis.secretLoaded = 'MARK_EFFECT'\n`,
@@ -339,8 +322,7 @@ export const cases: Array<SurvivalCase> = [
     expect: { 'src/entry.ts -> ./counter.server': true },
   },
   {
-    // The cycle enters at the denied module: an owned alias (`const x = m.x`)
-    // in a proxy would read the binding in its TDZ.
+    // An owned alias (`const x = m.x`) in a proxy would read the binding in its TDZ.
     name: 'a cycle entered at the target',
     files: {
       'src/secret.server.ts': `import { useIt } from './a'\nexport const secret = () => 'MARK_SECRET'\nexport const run = () => useIt()\n`,
@@ -362,8 +344,6 @@ export const cases: Array<SurvivalCase> = [
     expect: { 'src/entry.js -> ./secret.server': false },
   },
   {
-    // The pure-annotated corpus of build-outcomes.test.ts: the initializer has
-    // effects but the annotation lets the bundler drop it.
     name: 'an unused import of a module with a pure-annotated effectful initializer (JavaScript)',
     entry: 'src/entry.js',
     files: {
@@ -375,8 +355,6 @@ export const cases: Array<SurvivalCase> = [
     expect: { 'src/entry.js -> ./corpus.server': false },
   },
   {
-    // Unused binding, effectful target: the mock alone decides, and nothing
-    // reads it: the bundler drops it, nothing is reported.
     name: 'an unused binding of an effectful module (JavaScript)',
     entry: 'src/entry.js',
     files: {
@@ -389,9 +367,6 @@ export const cases: Array<SurvivalCase> = [
     expect: { 'src/entry.js -> ./secret.server': false },
   },
   {
-    // Same, but the effectful target is also imported by an exempt importer:
-    // the in-scope edge adds nothing, yet its import is still an evaluation
-    // edge of the output. Policy row: `null` = either verdict defensible.
     name: 'an unused binding of an effectful module an exempt importer also imports (JavaScript)',
     entry: 'src/entry.js',
     files: {
@@ -417,13 +392,10 @@ export const cases: Array<SurvivalCase> = [
     expect: { 'src/entry.js -> ./barrel': false },
   },
   {
-    // A denied module importing another denied module, both live in the
-    // real program. e1 is a violation; e2 is only in the output if e1 is
-    // given the real module (policy row for e2).
+    // The inner edge is in the output only if the outer one gets the real module.
     name: 'a denied module importing a denied module',
     files: {
       'src/inner.server.ts': `export const inner = () => 'MARK_INNER'\n`,
-      // (`describeValue`: the mock told by what it does, never by its label)
       'src/secret.server.ts': `import { inner } from './inner.server'\n${describeValuePrelude}export const secret = () => 'MARK_SECRET ' + describeValue(inner(), 'MARK_INNER')\n`,
       'src/entry.ts':
         `import { secret } from './secret.server'\n` + log('secret()'),
@@ -434,7 +406,6 @@ export const cases: Array<SurvivalCase> = [
     },
   },
   {
-    // Bare import in a module only reachable through a dead dynamic import.
     name: 'a side-effect import in a module behind a dead import()',
     files: {
       'src/effect.server.ts': `globalThis.secretLoaded = 'MARK_EFFECT'\n`,
@@ -446,7 +417,6 @@ export const cases: Array<SurvivalCase> = [
     rspack: { 'src/lazy.ts -> ./effect.server': true },
   },
   {
-    // Only the minifier can prove the use dead (the bundler keeps it).
     name: 'a use dead only after minification',
     files: {
       'src/secret.server.ts': SECRET,

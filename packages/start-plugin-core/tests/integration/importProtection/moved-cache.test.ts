@@ -1,12 +1,7 @@
 /**
- * Relocation of an Rsbuild persistent cache (SPEC G4): a
- * portable cache (Rspack's `cache.portable`) written by a build of the app
- * at one path, read by a build of the same app at another path, the first
- * one gone (a moved checkout, a CI cache restored into another workspace).
- * The second build compiles correctly: an import `allowImport` allows gets
- * the real module, a denied one its mock, and it is reported. (Rspack 2.3.1
- * and 2.3.3 restore no module of the app at the new path; the test holds
- * whether it does or not.)
+ * An Rsbuild portable persistent cache read from another path after the app
+ * moved (SPEC G4): the allowed import stays real, the denied one is mocked and
+ * reported.
  */
 import { mkdtempSync } from 'node:fs'
 import { rename } from 'node:fs/promises'
@@ -37,7 +32,6 @@ test('rsbuild: a persistent cache moved to another path builds the app correctly
       entry: 'src/entry.ts',
       rsbuildConfig: {
         performance: { buildCache: { cacheDirectory } },
-        // (Rspack's cache of paths relative to the project)
         tools: {
           rspack: (config) => {
             if (
@@ -69,7 +63,6 @@ test('rsbuild: a persistent cache moved to another path builds the app correctly
   }
   const first = await build()
   expect(await outcome(first)).toEqual(expected)
-  // the first path gone while the second build reads its cache
   const moved = `${first.root}-moved`
   await rename(first.root, moved)
   try {

@@ -1,13 +1,4 @@
-/**
- * Thin page glue for policy fixtures that expose values instead of a UI, on
- * the one client runner of the dev-server tests (`withRecordedPage` of
- * `../../rsbuild-dev-server`: a real Chromium page recording what the page's
- * code logs and the errors it does not catch). Vite serves an actual HTML
- * entry through its own HTML pipeline (`clientFixturePlugin`); Rsbuild's
- * page loads the initial files of the client entry, as an app's HTML does
- * (`runInClient`, `runRsbuildClient`), so the real host loads its runtime,
- * dependencies and initial/async chunks.
- */
+/** Real Chromium pages for fixtures that expose values instead of a UI, on Vite and Rsbuild dev servers. */
 import { runOnPage } from '@tanstack/compiler-test-utils/browser'
 import { diagnosticsOf } from '@tanstack/compiler-test-utils/diagnostics'
 import { startDevServer, startDevServerShared } from '../../dev-server'
@@ -27,11 +18,7 @@ import type { DevServer } from '@tanstack/compiler-test-utils/dev-server'
 
 export { runInClient, runRsbuildClient } from '../../rsbuild-dev-server'
 
-/**
- * What `script` returns in the page of an Rsbuild dev server
- * (`runInClient`); fails when it throws, so that a broken reader is never
- * read as a value without the secret.
- */
+/** What `script` returns in an Rsbuild dev server's page; fails when it throws. */
 export async function clientResult(
   server: Parameters<typeof runInClient>[0],
   script: string,
@@ -83,7 +70,6 @@ export function startBrowserStartDevServerShared(
   return startDevServerShared(browserOptions(options))
 }
 
-/** A Vite dev server's options with the fixture page (`clientFixturePlugin`). */
 const browserOptions = (
   options: Parameters<typeof startDevServer>[0],
 ): Parameters<typeof startDevServer>[0] => ({
@@ -98,13 +84,9 @@ const browserOptions = (
 })
 
 /**
- * Loads `entry` in the fixture page of a Vite dev server started with
- * `clientFixturePlugin` and `browser: true`, then runs `script` (the body
- * of an async function, with the module as `entry`). Returns what it
- * returns (`result`), and what the page's code logged meanwhile
- * (`messages`, `level: text`, and as `diagnostics`). Fails when the entry
- * does not load, the page's code throws an error it does not catch, or the
- * script throws.
+ * Loads `entry` in the fixture page, then runs `script` (an async function body,
+ * the module as `entry`): its `result` and what the page logged. Fails on a load
+ * error, an uncaught page error, or a throwing script.
  */
 export async function runViteClient(
   server: Pick<DevServer, 'url'>,
@@ -120,12 +102,7 @@ export async function runViteClient(
   const url = new URL('/__ip-fixture.html', server.url)
   url.searchParams.set('entry', entry)
   return withRecordedPage('about:blank', {}, async ({ page }) => {
-    // One evaluation in the document (`runOnPage`, which waits for a reload
-    // Vite sent before it: the optimizer's, when it bundled a dependency
-    // again while the page loaded): it waits for the document's entry, a
-    // turn of its event loop (what its load scheduled ran), and runs
-    // `script`. Load errors, the errors the page's code did not catch while
-    // it loaded and the script's own errors fail the run at once.
+    // `runOnPage` waits for a reload Vite sent before (the optimizer's).
     const { result: run } = await runOnPage<{
       uncaught: ClientRun['uncaught']
       calls?: ClientRun['calls']

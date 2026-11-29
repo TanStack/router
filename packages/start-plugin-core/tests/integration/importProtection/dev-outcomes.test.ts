@@ -1,11 +1,6 @@
 /**
- * Import-protection cases main gets wrong, continued from build-outcomes.test.ts (two files,
- * to keep each within the per-file time budget): Vite dev with `behavior:
- * 'error'`, Rsbuild dev, and the app-level twins of the mock pins. Each test
- * asserts the correct behaviour for a bug main had; the ones today's compiler
- * still fails are marked .fails (oracle/KNOWN-BUGS.md, "Remaining pins"). A
- * mock is told by what it does (`mock-helpers.ts`, `describeValue`: `a safe
- * mock`), and a violation by what `onViolation` receives.
+ * Import-protection cases main gets wrong in Vite dev with `behavior: 'error'`,
+ * in Rsbuild dev, and as app-level twins of the mock pins (`.fails`: KNOWN-BUGS.md).
  */
 import { createRequire } from 'node:module'
 import {
@@ -32,17 +27,14 @@ import {
   startBrowserRsbuildDevServer,
   startBrowserStartDevServerShared,
 } from './client-pages'
+import { secretServerModule, slug } from './hosts'
 import type { RsbuildConfig } from '@rsbuild/core'
 import type { ImportProtectionOptions } from '../../importProtection/public-types'
 
 const require = createRequire(import.meta.url)
 
 describe('Vite dev, behavior "error"', () => {
-  /**
-   * `serverFnFactoryApp` with a top-level call of the denied `getRequest()`
-   * in `module` (the server fn factory module or another one), without the
-   * leak (behavior "error" stops at the first violation).
-   */
+  /** `serverFnFactoryApp` with a top-level `getRequest()` call in `module`, without the leak. */
   const topLevelCallApp = (module: 'src/factory.ts' | 'src/other.ts') => {
     const app: Record<string, string> = {
       ...serverFnFactoryApp(
@@ -58,12 +50,7 @@ describe('Vite dev, behavior "error"', () => {
     return app
   }
 
-  /**
-   * The importers of the violations loading the app's modules reports
-   * (`onViolation`), or `'loaded'`. (Not the modules of
-   * `@tanstack/react-start/server`, which imports Start's entries, which
-   * only Start's whole plugin provides.)
-   */
+  /** The importers loading the app reports, or `'loaded'`. */
   async function loadOutcome(files: Record<string, string>) {
     const server = await startProtectedDevServer(files, { behavior: 'error' })
     const failed = await rejection(
@@ -72,33 +59,22 @@ describe('Vite dev, behavior "error"', () => {
       () => true,
       () => false,
     )
-    // (each time the import resolves, with behavior "error")
     return failed ? distinct(reportedImporters(server)) : 'loaded'
   }
 
-  // Control for the pin below (same harness): a top-level call of a denied
-  // specifier in a module the Start compiler did not look up fails to load.
   test('a module calling a denied import at the top level fails to load', async () => {
     expect(await loadOutcome(topLevelCallApp('src/other.ts'))).toEqual([
       'client src/other.ts',
     ])
   })
 
-  // On main, in dev with behavior "error", the client of a server fn factory
-  // module that calls a denied import (here `getRequest()` of
-  // `@tanstack/react-start/server`) at the top level gets the real module,
-  // without any error; in mock mode the same module is mocked and logged
-  // (dev.test.ts "a server fn factory module that also calls a denied import at
-  // the top level is logged").
+  // Main bug: a factory module's denied top-level call loads (KNOWN-BUGS.md).
   test('a server fn factory module calling a denied import at the top level fails to load', async () => {
     expect(await loadOutcome(topLevelCallApp('src/factory.ts'))).toEqual([
       'client src/factory.ts',
     ])
   })
 
-  // On main, in dev with behavior "error", any module a server fn factory
-  // module imports gets the real denied module when it calls it at the top
-  // level, without any error (the control above fails to load).
   test('a module a server fn factory module imports, calling a denied import at the top level, fails to load', async () => {
     const app = topLevelCallApp('src/other.ts')
     app['src/factory.ts'] += `export { request } from './other'\n`
@@ -108,13 +84,9 @@ describe('Vite dev, behavior "error"', () => {
 })
 
 describe('Rsbuild dev', () => {
-  /** Only a guard against a compile that never comes (rsbuild/import-protection.test.ts). */
   const compileTimeout = 60_000
 
-  /**
-   * A custom module type of the app: an Rspack rule takes `.page` files as
-   * JavaScript (no other compiler; the real MDX loader is below).
-   */
+  /** An Rspack rule takes `.page` files as JavaScript. */
   const pageModules: RsbuildConfig = {
     tools: {
       rspack: {
@@ -123,8 +95,6 @@ describe('Rsbuild dev', () => {
     },
   }
 
-  // Control for the pins below (same config and import protection): a
-  // module of that type is compiled, and its code runs in the client.
   test('a module of a custom type without a denied import runs in the client', async () => {
     const server = await startBrowserRsbuildDevServer({
       compileTimeout,
@@ -138,18 +108,18 @@ describe('Rsbuild dev', () => {
         'src/entry.ts': `import { page } from './home.page'\nconsole.log(page())\n`,
       },
     })
-    // Nothing fails, on any channel
     expectNoDiagnostic(server.diagnostics, { severity: 'error' })
     expect(
       (await runRsbuildClient(server)).filter((text) => text.includes('MARK_')),
     ).toEqual(['MARK_PAGE'])
   })
 
-  /**
-   * What a module of the custom type importing `files`' denied module
-   * (behavior "error") reports, and whether its real code ran.
-   */
-  async function customTypeOutcome(files: Record<string, string>) {
+  /** What a page `home<ext>` importing `files`' denied module reports, and whether its real code ran. */
+  async function pageOutcome(
+    files: Record<string, string>,
+    config = pageModules,
+    ext = '.page',
+  ) {
     const recorder = violationRecorder({
       behavior: 'error',
       client: { specifiers: ['db-lib'] },
@@ -157,34 +127,33 @@ describe('Rsbuild dev', () => {
     const server = await startBrowserRsbuildDevServer({
       compileTimeout,
       importProtection: recorder.importProtection,
-      config: pageModules,
+      config,
       files: {
         ...files,
-        'src/entry.ts': `import { page } from './home.page'\nconsole.log(page())\n`,
+        'src/entry.ts': `import { page } from './home${ext}'\nconsole.log(page())\n`,
       },
     })
-    // (a denied module fails to build: the page throws the denial)
+    // A denied module fails to build: the page throws the denial.
     const messages = await runRsbuildClient(server).catch((error: unknown) =>
       String(error).includes('[import-protection] Import denied')
         ? []
         : Promise.reject(error as Error),
     )
     return {
-      reported: reportedImporters({
-        root: server.root,
-        violations: recorder.violations,
-      }),
+      recorded: { root: server.root, violations: recorder.violations },
       ranRealCode: messages.some((message) => message.includes('MARK_')),
     }
   }
+  const customTypeOutcome = async (files: Record<string, string>) => {
+    const { recorded, ranRealCode } = await pageOutcome(files)
+    return { reported: reportedImporters(recorded), ranRealCode }
+  }
 
-  // The importer is not compiled (below), but the denied file is, in the
-  // client: it is its own violation, mocked and reported, named itself (a
-  // dev server knows no importer of it when it compiles it).
+  // The denied file is compiled and reported as its own importer.
   test('a module of a custom type importing a denied file is reported, and its real code does not run', async () => {
     expect(
       await customTypeOutcome({
-        'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
+        'src/secret.server.ts': secretServerModule,
         'src/home.page': `import { secret } from './secret.server'\nexport const page = () => secret()\n`,
       }),
     ).toEqual({
@@ -193,15 +162,7 @@ describe('Rsbuild dev', () => {
     })
   })
 
-  // Bug: Rsbuild import protection checks importers by file extension (the
-  // Start loader rule's `JS_FILE_RE`, src/rsbuild/start-compiler.ts: only
-  // JS/TS extensions), and that rule only compiles those files, so an
-  // importer of another module type that compiles to JS (a custom type
-  // here, `.mdx` through its real loader below) is never checked: a denied
-  // specifier is neither reported nor mocked (a denied file is, as its own
-  // violation, above).
-  // Impact: behavior "error" does not fail for denied specifiers of such
-  // modules, and their real code runs on the client.
+  // Bug: only JS/TS importers are checked, so a custom type's denied specifier is neither reported nor mocked.
   test.fails(
     'a module of a custom type importing a denied specifier is reported, and its real code does not run',
     async () => {
@@ -219,7 +180,6 @@ describe('Rsbuild dev', () => {
     },
   )
 
-  /** MDX pages through the real MDX loader, as an Rsbuild app adds it. */
   const mdxModules: RsbuildConfig = {
     output: { sourceMap: { js: 'source-map' } },
     tools: {
@@ -236,16 +196,12 @@ describe('Rsbuild dev', () => {
     },
   }
 
-  // Through the real `@mdx-js/loader`: the page is compiled from MDX, with
-  // the loader's source map; a report names the page at the import (line 3)
-  // or the use (4:27) in the .mdx source (SPEC J6.5). With behavior "error"
-  // the importing module fails to build (J6.3), so the page throws that
-  // denial instead of running the real code (as for a JS importer).
+  // A report names the .mdx source at the import (line 3) or the use (SPEC J6.5).
   test.each<{ name: string; files: Record<string, string> }>([
     {
       name: 'a denied file',
       files: {
-        'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
+        'src/secret.server.ts': secretServerModule,
         'src/home.mdx': `# Home
 
 import { secret } from './secret.server'
@@ -272,31 +228,16 @@ export const page = () => secret()
   ])(
     'an .mdx page importing $name is reported in its source, and its real code does not run',
     async ({ files }) => {
-      const recorder = violationRecorder({
-        behavior: 'error',
-        client: { specifiers: ['db-lib'] },
-      })
-      const server = await startBrowserRsbuildDevServer({
-        compileTimeout,
-        importProtection: recorder.importProtection,
-        config: mdxModules,
-        files: {
-          ...files,
-          'src/entry.ts': `import { page } from './home.mdx'\nconsole.log(page())\n`,
-        },
-      })
-      // (the denied page fails to build: the page throws the denial)
-      const messages = await runRsbuildClient(server).catch((error: unknown) =>
-        String(error).includes('[import-protection] Import denied')
-          ? []
-          : Promise.reject(error as Error),
+      const { recorded, ranRealCode } = await pageOutcome(
+        files,
+        mdxModules,
+        '.mdx',
       )
       expect({
-        reported: reportedViolations({
-          root: server.root,
-          violations: recorder.violations,
-        }).map(({ environment, importer }) => `${environment} ${importer}`),
-        ranRealCode: messages.some((message) => message.includes('MARK_')),
+        reported: reportedViolations(recorded).map(
+          ({ environment, importer }) => `${environment} ${importer}`,
+        ),
+        ranRealCode,
       }).toEqual({
         reported: [originalLocation('client src/home.mdx:4:27', 3)],
         ranRealCode: false,
@@ -304,13 +245,6 @@ export const page = () => secret()
     },
   )
 
-  // In Rsbuild dev, an error thrown by `onViolation` (awaited in the
-  // `processAssets` hook, rsbuild/import-protection.ts `reportViolation`)
-  // fails the compile: Rspack gives up on it (`compiler.hooks.failed`, no
-  // `done`) and Rsbuild logs the error, like a build fails with it.
-  // This was a pin ("never reported") while the
-  // dev harness only waited for `done`; the harness now fails the compile
-  // wait with the error Rspack reports.
   test('an onViolation that throws ends the compile with its error', async () => {
     const outcome = await startBrowserRsbuildDevServer({
       importProtection: {
@@ -318,7 +252,6 @@ export const page = () => secret()
           throw new Error('MARK_THROWN')
         },
       },
-      // Only a guard: the failed compile ends the wait.
       compileTimeout,
       files: {
         'src/secret.server.ts': `export const secret = () => 'secret'\n`,
@@ -336,14 +269,9 @@ export const page = () => secret()
 })
 
 /**
- * App-level twins of the pins on internal functions (the rewrite and the
- * mock modules): a real app with each input, on a Vite dev server (mock
- * mode, the dev default) and in mock-mode builds. `src/entry.ts` exports
- * `read()`, which returns what the app gets from its denied import, as an
- * array of values; each must be a safe mock (`a safe mock`) unless a row
- * expects a real value, and the app must load or build. Every twin is a
- * directory of one app per channel (`hostOf`), each row run in a page of
- * its own.
+ * Each twin is a real app reading its denied import through `entry.read()`, on a
+ * Vite dev server and in mock-mode builds; each value must be a safe mock unless
+ * `expected` says otherwise, and no secret may reach the client.
  */
 describe('app-level twins of the mock pins', () => {
   /** A dependency `name` exporting `query` and `epsilon`, denied by `client.specifiers`. */
@@ -387,18 +315,15 @@ export const jsxDEV = jsx
   }
 
   const twins: Record<string, TwinCase> = {
-    // Twin of the rewrite pin "a denied namespace re-export keeps its
-    // exported name" (a former in-process pin).
     'a module re-exporting a denied file as a namespace': {
       files: {
-        'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
+        'src/secret.server.ts': secretServerModule,
         'src/barrel.ts': `export * as secrets from './secret.server'\n`,
         'src/entry.ts': `import { secrets } from './barrel'
 export const read = () => [secrets.secret()]
 `,
       },
     },
-    // Twin of "a namespace re-export" (the mock of a denied file).
     'a denied file re-exporting a namespace': {
       files: {
         'src/helpers.ts': `export const format = () => 'MARK_SECRET'\n`,
@@ -408,8 +333,6 @@ export const read = () => [helpers.format()]
 `,
       },
     },
-    // Twin of "the mock of a denied file exporting `delete` exports it" and
-    // "a denied import used as `api.delete()` evaluates to a mock".
     'a denied file exporting `delete`, used as `api.delete()`': {
       files: {
         'src/api.server.ts': `const remove = () => 'MARK_SECRET'
@@ -420,7 +343,6 @@ export const read = () => [api.delete()]
 `,
       },
     },
-    // Same bug, the other names a module cannot bind.
     'a denied file exporting `eval` and `arguments`': {
       files: {
         'src/api.server.ts': `const a = () => 'MARK_SECRET'
@@ -433,13 +355,10 @@ export const read = () => [api.eval(), api.arguments()]
       },
       expected: [mock, mock],
     },
-    // A JSX pragma leading a denied import: the page renders with the
-    // runtime its pragma names (a custom JSX runtime is valid user input),
-    // whatever the rewrite does with the comment (SPEC J2.16, §5 item 5).
     'a JSX pragma leading a denied import': {
       files: {
         ...customJsx,
-        'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
+        'src/secret.server.ts': secretServerModule,
         'src/page.tsx': `/** @jsxImportSource custom-jsx */
 import { secret } from './secret.server'
 export const Page = () => <div>{String(secret())}</div>
@@ -450,9 +369,6 @@ export const read = () => [Page()]
       },
       expected: ['MARK_CUSTOM_JSX'],
     },
-    // The same pragma leading the import of a denied specifier, which is
-    // rewritten in the importer itself (a denied file is mocked in its own
-    // module instead).
     'a JSX pragma leading the import of a denied specifier': {
       files: {
         ...customJsx,
@@ -468,8 +384,6 @@ export const read = () => [Page()]
       importProtection: { client: { specifiers: ['db-lib'] } },
       expected: ['MARK_CUSTOM_JSX'],
     },
-    // The pragma after a directive (a regression of the Yuku migration, PR
-    // #8504, kept the comment of this shape only).
     'a JSX pragma after a directive, leading the import of a denied specifier':
       {
         files: {
@@ -487,7 +401,6 @@ export const read = () => [Page()]
         importProtection: { client: { specifiers: ['db-lib'] } },
         expected: ['MARK_CUSTOM_JSX'],
       },
-    // Twin of "a namespace member read before the import".
     'a namespace member read in a function declared before the import': {
       files: {
         ...deniedDependency('db-lib'),
@@ -499,9 +412,6 @@ import * as db from 'db-lib'
       },
       importProtection: { client: { specifiers: ['db-lib'] } },
     },
-    // A namespace member read with a computed key (SPEC J6.8, `ns[key]`):
-    // the key names a real export of the denied file, and a deeper member
-    // of what it gives.
     'a namespace member read with a computed key, of a denied file': {
       files: {
         'src/model.server.ts': `export const epsilon = () => ({ deep: () => 'MARK_SECRET' })\n`,
@@ -523,7 +433,6 @@ export const read = () => [ns[key](), ns[key]().deep()]
       importProtection: { client: { specifiers: ['db-lib'] } },
       expected: [mock, mock],
     },
-    // Twin of "an enum and a namespace" (the mock of a denied file).
     'a denied file exporting an enum and a namespace': {
       files: {
         'src/model.server.ts': `export enum Color {
@@ -539,15 +448,7 @@ export const read = () => [Color.Red, Util.x]
       },
       expected: [mock, mock],
     },
-    // Twin of the core row "records the names a require() result is read
-    // by" (router-utils edges.test.ts, U1): a mock of a denied CommonJS
-    // target (its exports unknown to the compiler) that `require()` reads
-    // owns the names the importer reads, by destructuring (with a rename),
-    // as members of the binding or of the call. (Not the result itself as
-    // a value, the core row's `'*'`: the importer gets the mock module's
-    // namespace there, not a callable mock.) Builds only: the Vite dev
-    // server serves the module to the browser as written, where `require`
-    // is undefined.
+    // A denied CommonJS module's mock owns the names `require()` results are read by.
     'denied CommonJS files read through require()': {
       files: {
         'src/a.server.cjs': `exports.secret = () => 'MARK_SECRET'
@@ -569,35 +470,24 @@ export const read = () => [secret, t, b.one, b['two'], d]
   }
 
   /**
-   * Every twin in one app per channel: a twin is `src/<its name as a
-   * slug>/` (its `src/` files moved there, so that an error of the shared
-   * app names the twin; `MARK_SECRET` in them made `MARK_SECRET_T<i>_`),
-   * the packages shared (`db-lib`'s secret `MARK_SECRET_DBLIB`); the entry
-   * gives each twin's `read` by name, and the denied specifiers of every
-   * twin are denied (only the twins naming one import it). Each row runs its
-   * own twin in a page of its own.
+   * Every twin in one app per channel, in `src/<slug>/` with its own secret
+   * (`MARK_SECRET_T<i>_`; `db-lib`'s is `MARK_SECRET_DBLIB`).
    */
   const names = Object.keys(twins)
-  const dirOf = (name: string) =>
-    name
-      .replace(/[^a-z0-9]+/gi, '-')
-      .replace(/^-|-$/g, '')
-      .toLowerCase()
   const twinFiles = (i: number): Record<string, string> =>
     Object.fromEntries(
       Object.entries(twins[names[i]!]!.files).map(([file, text]) =>
         file.startsWith('src/')
           ? [
-              file.replace(/^src\//, `src/${dirOf(names[i]!)}/`),
+              file.replace(/^src\//, `src/${slug(names[i]!)}/`),
               text.replaceAll('MARK_SECRET', `MARK_SECRET_T${i}_`),
             ]
           : [file, text.replaceAll('MARK_SECRET', 'MARK_SECRET_DBLIB')],
       ),
     )
-  /** The app of the twins `on` (all of them, or those that run in Vite dev). */
   const appOf = (on: Array<string>): Record<string, string> => ({
     ...Object.assign({}, ...on.map((name) => twinFiles(names.indexOf(name)))),
-    'src/entry.ts': `${on.map((name, i) => `import * as t${i} from './${dirOf(name)}/entry'`).join('\n')}
+    'src/entry.ts': `${on.map((name, i) => `import * as t${i} from './${slug(name)}/entry'`).join('\n')}
 export const reads: Record<string, () => Array<unknown>> = {
 ${on.map((name, i) => `  ${JSON.stringify(name)}: t${i}.read,`).join('\n')}
 }
@@ -615,14 +505,12 @@ ${on.map((name, i) => `  ${JSON.stringify(name)}: t${i}.read,`).join('\n')}
       ],
     },
   }
-  /** The script of a row: what its twin's `read()` gives, described. */
   const scriptOf = (name: string) => `${describeValuePrelude}
 try {
   return entry.reads[${JSON.stringify(name)}]().map((value) => describeValue(value, 'MARK_SECRET'))
 } catch (error) {
   return ['throws: ' + String(error)]
 }`
-  /** The secrets of twin `i` (none may reach a client bundle). */
   const secretsOf = (i: number) => [
     ...new Set(
       Object.values(twinFiles(i)).flatMap(
@@ -640,19 +528,16 @@ try {
       close: () => Promise<void>
     }>
   >()
-  // (the shared server and builds are closed after the last row)
   afterAll(async () => {
     for (const host of hosts.values()) {
       await (await host.catch(() => undefined))?.close()
     }
   })
-  /** The app served or built once per channel: a row's run of its twin, and whether a twin's secrets shipped. */
   function hostOf(channel: Channel) {
     let host = hosts.get(channel)
     if (!host) {
       host = (async () => {
         if (channel === 'vite dev') {
-          // (the options `startProtectedDevServer` gives Start)
           const server = await startBrowserStartDevServerShared({
             files: appOf(names.filter((name) => !twins[name]!.buildsOnly)),
             start: {

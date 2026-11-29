@@ -1,12 +1,7 @@
 /**
- * A bare import of a denied module (`import './x.server'`, `import {} from`;
- * `export {} from`: own-and-type-imports.test.ts) is a violation wherever the build keeps its importer
- * (SPEC J6.4), decided by the import as the bundler's own graph holds it:
- * whatever the compiler read of the importer (a package module it does not
- * compile, an import a later plugin added, an import that is bare only after
- * TypeScript) and whatever the tree-shaking settings. A surviving `import()`
- * evaluates its module whatever it reads; one in a dead branch is dropped.
- * Client builds, `behavior: 'error'`, Vite and Rsbuild.
+ * A bare import of a denied module is a violation wherever the build keeps its
+ * importer (SPEC J6.4), by the bundler's own graph, whatever the compiler read
+ * or the tree-shaking settings. Client builds, `behavior: 'error'`.
  */
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../../build-harness'

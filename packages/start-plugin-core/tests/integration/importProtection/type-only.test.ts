@@ -1,13 +1,7 @@
 /**
- * Type-only imports of a denied file through real hosts (SPEC
- * J6.2): `import type`, `import { type X }`, `export type { X } from`,
- * `export { type X } from` and `export type * from` of the denied file `src/types.server.ts` are no
- * violation: nothing is reported for their importers and the client never
- * loads the file (it records that it ran). A mixed `import { type X, value }`
- * of the denied file `src/mixed.server.ts` still uses a value: it is
- * reported, and the client gets a safe mock. Client environment, mock mode
- * (dev default; `behavior: 'mock'` in builds), Vite and Rsbuild, builds and
- * dev servers with Start's whole plugin.
+ * Type-only imports and re-exports of a denied file are no violation and
+ * never load it on the client; a mixed `import { type X, value }` is reported
+ * and mocked (SPEC J6.2). Vite and Rsbuild, builds and dev servers.
  */
 import { expectNoDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
@@ -31,7 +25,6 @@ import type { StartBuild } from '../../build-harness'
 
 const compileTimeout = 60_000
 
-/** Each type-only form, by the module that uses it. */
 const typeOnlyForms = {
   'src/forms/import-type.ts': `import type { Secret } from '../types.server'
 export const importType = (value: Secret) => value.value
@@ -45,7 +38,6 @@ export const exportType = 1
   'src/forms/export-type-star.ts': `export type * from '../types.server'
 export const exportTypeStar = 1
 `,
-  // (a re-export whose specifiers are all type-only)
   'src/forms/export-inline-type.ts': `export { type Secret } from '../types.server'
 export const exportInlineType = 1
 `,
@@ -73,16 +65,12 @@ import { readMixed } from './forms/mixed'
 export { readMixed }
 ;(globalThis as any).readMixed = readMixed
 `,
-  // Start's router entry reaches the app's modules, as a router reaches its
-  // routes.
   'src/router.ts': `import './entry'
 export const getRouter = () => undefined
 `,
 }
 
-/** What the client got, and the importers reported for the client. */
 interface Outcome {
-  /** `readMixed()`, described (`a safe mock`, or the value's text). */
   mixed: string
   typesLoaded: unknown
   mixedLoaded: unknown
@@ -96,7 +84,6 @@ const expected: Outcome = {
   reported: ['src/forms/mixed.ts'],
 }
 
-/** A client script's view of the outcome (`describeValuePrelude`). */
 const outcomeScript = (readMixed: string) => `${describeValuePrelude}
 return {
   mixed: describeValue(${readMixed}(), 'MARK_'),
@@ -157,7 +144,6 @@ describe('rsbuild dev', () => {
       files: app,
       start: { importProtection: recorder.importProtection },
     })
-    // Nothing fails, on any channel
     expectNoDiagnostic(server.diagnostics, { severity: 'error' })
     const { result } = await captureDiagnostics(() =>
       runInClient(server, outcomeScript('globalThis.readMixed')),
@@ -169,14 +155,7 @@ describe('rsbuild dev', () => {
   })
 })
 
-/**
- * A mixed import whose value only a server fn handler uses, in an app with
- * `verbatimModuleSyntax` (TypeScript then keeps an import left with type
- * specifiers only, as a side-effect import): once the compiler removes the
- * handler from the client, the import carries only a type, so it is no edge
- * (SPEC J6.2, J6.4, J4.12, J2.5): the client neither loads the
- * denied file nor reports it.
- */
+// Under `verbatimModuleSyntax`, an import left with types only once the handler is removed is no edge (SPEC J6.4, J4.12).
 const verbatimApp = {
   'tsconfig.json': JSON.stringify({
     compilerOptions: {
@@ -196,9 +175,7 @@ export const fetchSecret = createServerFn().handler(
 )
 `,
   'src/entry.ts': `export { fetchSecret } from './forms/handler-only'\n`,
-  'src/router.ts': `import './entry'
-export const getRouter = () => undefined
-`,
+  'src/router.ts': app['src/router.ts'],
 }
 
 const handlerOnly = { typesLoaded: null, reported: [] }
@@ -222,10 +199,7 @@ describe.each(startBundlers)(
       }).toEqual(handlerOnly)
     })
 
-    // Rsbuild's SWC under `verbatimModuleSyntax` keeps `export { type X }
-    // from` as a bare `export {} from`: the denied file is a real import
-    // there, which protection mocks; Vite's Oxc erases the statement. Either
-    // way nothing of the file ships.
+    // Rsbuild's SWC keeps it as a bare `export {} from` (mocked); Vite's Oxc erases it.
     test('an all-type re-export of the denied file ships nothing of it', async () => {
       const build = await buildStart({
         bundler,
@@ -257,27 +231,14 @@ export const reexported = 1
   },
 )
 
-/**
- * A re-export whose specifiers are all type-only (`export { type X } from`)
- * is TypeScript's, as `export type { X } from`: no edge, so a dev server
- * (the default `mock` mode, which warns about a violation; a build reports
- * after tree-shaking) reports nothing on any channel, and the client never
- * loads the denied file.
- */
 const allTypeReexport = {
-  'src/types.server.ts': `;(globalThis as any).typesLoaded = 'MARK_TYPES_LOADED'
-export type Secret = { value: string }
-export const secret = (): Secret => ({ value: 'MARK_SECRET' })
-`,
-  'src/forms/export-inline-type.ts': `export { type Secret } from '../types.server'
-export const exportInlineType = 1
-`,
+  'src/types.server.ts': app['src/types.server.ts'],
+  'src/forms/export-inline-type.ts':
+    typeOnlyForms['src/forms/export-inline-type.ts'],
   'src/entry.ts': `export * from './forms/export-inline-type'
 ;(globalThis as any).entryLoaded = true
 `,
-  'src/router.ts': `import './entry'
-export const getRouter = () => undefined
-`,
+  'src/router.ts': app['src/router.ts'],
 }
 const allTypeFiles = ['src/forms/export-inline-type.ts', 'src/types.server.ts']
 const allTypeExpected = {

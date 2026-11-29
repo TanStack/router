@@ -1,10 +1,6 @@
 /**
- * The app of the reported-location tests (reported-location.test.ts,
- * reported-location-removed.test.ts): where a real app reports the
- * violation of an importer `src/a.tsx` of the denied `src/secret.server.ts`,
- * on each channel (the Vite dev server's warnings in mock mode; the errors
- * of an Rsbuild dev server and of Vite and Rsbuild builds in error mode),
- * as `onViolation` receives it.
+ * Where each channel (Vite dev in mock mode; Rsbuild dev and builds in error
+ * mode) reports `src/a.tsx`'s import of the denied `src/secret.server.ts`.
  */
 import { expect } from 'vitest'
 import {
@@ -40,11 +36,6 @@ export default function Secret() {
 }
 `
 
-/**
- * What `channel` reports for the app `files` (entry `src/entry.ts`): what
- * `onViolation` received, and the errors of a dev server's channels (none
- * for a build: a build that fails for another reason fails the call).
- */
 async function reportsOf(
   channel: Channel,
   files: Record<string, string>,
@@ -52,7 +43,6 @@ async function reportsOf(
 ): Promise<{
   output: Recorded
   diagnostics: Array<Diagnostic>
-  /** A build that failed (on its violations). */
   failed: boolean
 }> {
   if (channel === 'vite dev') {
@@ -65,7 +55,6 @@ async function reportsOf(
     const server = await startRsbuildDevServer({
       files,
       importProtection: recorder.importProtection,
-      // Rsbuild's default source maps in development
       config: { output: { sourceMap: { js: 'cheap-module-source-map' } } },
     })
     return {
@@ -75,7 +64,6 @@ async function reportsOf(
     }
   }
   const bundler = channel === 'vite build' ? 'vite' : 'rsbuild'
-  // (a build without any violation succeeds)
   return buildStart({
     bundler,
     files,
@@ -88,7 +76,6 @@ async function reportsOf(
       failed: false,
     }),
     (error: StartBuildError) => {
-      // (a build that fails for another reason fails the test)
       if (reportedViolations(error).length === 0) {
         throw error
       }
@@ -97,16 +84,10 @@ async function reportsOf(
   )
 }
 
-/**
- * The importer locations reported for an app whose `src/a.tsx` is `code`
- * (imported by the entry `src/entry.ts`) and imports from the denied
- * `src/secret.server.ts` (none when nothing is reported). JSX compiles
- * with the real React (a dependency of this package).
- */
+/** The importer locations reported for an app whose `src/a.tsx` is `code`. */
 export async function reportedLocations(
   channel: Channel,
   code: string,
-  /** Builds: emit source maps (Rsbuild's `output.sourceMap.js`, Vite's `build.sourcemap`). */
   options: { sourcemap?: boolean } = {},
 ): Promise<Array<string>> {
   const { output, diagnostics } = await reportsOf(
@@ -122,20 +103,9 @@ export async function reportedLocations(
   return distinct(reportedViolations(output).map((report) => report.importer))
 }
 
-/** The file of a case of `reportedLocationsOfCases`: `src/<name>/a.tsx`. */
 export const caseFile = (name: string) => `src/${name}/a.tsx`
 
-/**
- * `reportedLocations` of several cases in one app per channel: each case
- * `name` is `src/<name>/a.tsx` (`caseFile`) next to a denied
- * `src/<name>/secret.server.ts` of its own, and the entry re-exports each
- * as a namespace. The importer locations reported, by case (a case that
- * fails to compile for another reason has none); the other errors of a dev
- * server's channels (`otherErrors`, `expectNoOtherErrors`); every file a
- * report names (`files`); every importer location the app reported, whole
- * (`importers`: what an absence is checked on); and whether a build failed
- * (`failed`).
- */
+/** `reportedLocations` of several cases in one app, each `src/<name>/a.tsx` with its own denied file. */
 export async function reportedLocationsOfCases(
   channel: Channel,
   codes: Record<string, string>,
@@ -177,12 +147,7 @@ export async function reportedLocationsOfCases(
   }
 }
 
-/**
- * Fails when `output` (a dev server's `diagnostics`, every channel) has an
- * error that names none of the importers' files `onViolation` received
- * (`appFileOf`): a compile that fails for another reason fails the test,
- * whatever the reports' wording (SPEC §5.7, J6.12).
- */
+/** Fails on an error that names no reported importer's file (SPEC §5.7, J6.12). */
 export function expectNoOtherErrors(
   output: Recorded & {
     diagnostics: Array<{ severity: string; text: string }>
@@ -191,12 +156,7 @@ export function expectNoOtherErrors(
   expect(otherErrorsOf(output)).toEqual([])
 }
 
-/**
- * The texts of the errors `expectNoOtherErrors` fails on: an error that
- * names none of the reported importers' files, or that names one of
- * `importerFiles` (root-relative: the cases' importers) no violation was
- * reported for (a compile error printed with another case's report).
- */
+/** Errors naming no reported importer's file, or naming one of `importerFiles` nothing was reported for. */
 export function otherErrorsOf(
   output: Recorded & {
     diagnostics: Array<{ severity: string; text: string }>
@@ -218,7 +178,6 @@ export function otherErrorsOf(
     .map(({ text }) => text)
 }
 
-/** Every channel. */
 export const channels: Array<Channel> = [
   'vite dev',
   'rsbuild dev',
@@ -226,20 +185,12 @@ export const channels: Array<Channel> = [
   'rsbuild build',
 ]
 
-/**
- * Fails unless one violation is reported, at one of `places`
- * (`file:line:column`, or `file:line` for any column; SPEC J6.5): the
- * genuine surviving uses, or the line of the original import of
- * the denied module, written out by the test. Never a type position, a use
- * inside a removed boundary, an unrelated member named like the import,
- * compiled coordinates, nor no coordinates.
- */
+/** Fails unless one violation is reported, at one of `places` (`file:line[:column]`, SPEC J6.5). */
 export function expectRelevantLocation(
   reported: Array<string>,
   places: Array<string>,
 ) {
   expect(reported).toHaveLength(1)
-  // (the file without a URL scheme: `appFileOf`)
   const at = reported[0]!.replace(/^[a-z]+:\/+/, '')
   expect(
     places.some((place) => isAt(at, place)),

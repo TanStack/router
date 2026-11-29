@@ -1,8 +1,4 @@
-/**
- * Start's `importProtection` options, by their effect on a real Start build
- * (Vite and Rsbuild), as guide/import-protection.md documents them. Without
- * options, a build fails on a violation (build.test.ts).
- */
+/** Start's `importProtection` options (guide/import-protection.md), by their effect on a real Start build. */
 import { findDiagnostics } from '@tanstack/compiler-test-utils/diagnostics'
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../../build-harness'
@@ -21,15 +17,16 @@ import {
   violationLabel,
   violationsOf,
 } from '../../importProtection/start-apps'
+import { secretServerModule } from './hosts'
 import type { ExpectedViolation } from '../../importProtection/start-apps'
 import type { ImportProtectionOptions } from '../../importProtection/public-types'
 
 /** A server-only module, denied to the client by Start's default rules. */
 const secretServer = {
-  'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
+  'src/secret.server.ts': secretServerModule,
 }
 
-/** A module at `path` (under `src/`) that uses `secret` of `from`. */
+/** A module that uses `secret` of `from`. */
 const userOf = (from: string) => `import { secret } from '${from}'
 export const read = () => secret()
 `
@@ -45,12 +42,7 @@ const dependency = (name: string, file = 'index.js') => ({
 })
 
 describe.each(startBundlers)('%s build', (bundler) => {
-  /**
-   * Builds `files` (client entry `src/entry.ts`, or `entry`) with
-   * `importProtection`; the violations reported (through `onViolation`), as
-   * `<environment> <importer file>`, or `built` when the build succeeds
-   * without any.
-   */
+  /** The violations a build reports, as `<environment> <importer file>`, or `built` without any. */
   async function outcome(
     files: Record<string, string>,
     importProtection: ImportProtectionOptions,
@@ -62,13 +54,11 @@ describe.each(startBundlers)('%s build', (bundler) => {
       entry,
       start: { importProtection },
     })
-    // What the build or its failure reported
-    const toList = reportedImporters
     try {
-      const warned = toList(await built)
+      const warned = reportedImporters(await built)
       return warned.length ? warned : 'built'
     } catch {
-      return toList(await rejection(built))
+      return reportedImporters(await rejection(built))
     }
   }
 
@@ -104,12 +94,8 @@ describe.each(startBundlers)('%s build', (bundler) => {
     })
   })
 
-  // Scope: which importers are checked.
   describe('include, exclude and ignoreImporters', () => {
-    // A module outside srcDirectory is not checked, but a marker denies its
-    // file to every importer the user does not exempt: the build fails at
-    // the outside importer's import (a `.server` file name still gives it the
-    // mock with a warning, R89: unchecked-importers.test.ts).
+    // A marker denies its file even to an importer outside srcDirectory.
     test('srcDirectory: an importer outside it of a server-only-marked module fails the build at its import', async () => {
       const error = await rejection(
         buildStart({
@@ -127,35 +113,30 @@ describe.each(startBundlers)('%s build', (bundler) => {
       ).toContainEqual(expect.stringMatching(/^lib\/outside\.ts:1:/))
     })
 
-    test('include: an importer outside the patterns is not checked', async () => {
+    test.each([
+      [
+        'include: an importer outside the patterns is not checked',
+        'other',
+        'built',
+      ],
+      [
+        'include: an importer matching the patterns is checked',
+        'app',
+        ['client src/app/a.ts'],
+      ],
+    ])('%s', async (_, dir, expected) => {
       expect(
         await outcome(
           {
             ...secretServer,
-            'src/other/a.ts': userOf('../secret.server'),
-            'src/entry.ts': `export { read } from './other/a'\n`,
+            [`src/${dir}/a.ts`]: userOf('../secret.server'),
+            'src/entry.ts': `export { read } from './${dir}/a'\n`,
           },
           { include: ['src/app/**'] },
         ),
-      ).toBe('built')
+      ).toEqual(expected)
     })
 
-    test('include: an importer matching the patterns is checked', async () => {
-      expect(
-        await outcome(
-          {
-            ...secretServer,
-            'src/app/a.ts': userOf('../secret.server'),
-            'src/entry.ts': `export { read } from './app/a'\n`,
-          },
-          { include: ['src/app/**'] },
-        ),
-      ).toEqual(['client src/app/a.ts'])
-    })
-
-    // These rows check that nothing is reported; what the excluded or
-    // ignored importer then gets for the denied file (the real module) is
-    // pinned in exemptions.test.ts.
     test.each([
       {
         option: 'exclude',
@@ -248,14 +229,11 @@ export const read = () => getRequest()
       )
       expect(error.violations).not.toEqual([])
       for (const info of error.violations) {
-        // The rule that matched is the one `onViolation` gets
         expect(String(info.pattern)).toContain('^db-lib$')
       }
     })
   })
 
-  // `excludeFiles`: resolved files the file and marker rules skip; a value
-  // replaces the default (`**/node_modules/**`).
   describe('excludeFiles', () => {
     /** A dependency whose entry is a `*.server.*` file, used by the client. */
     const serverFileDependency = {
@@ -317,13 +295,8 @@ export const secret = () => 'MARK_SECRET'
       'src/entry.ts': userOf('db-lib'),
     }
 
-    // A marker is a statement of the file, honoured in every package
-    // whatever `excludeFiles` says (it skips file-name rules only).
-    // On main, Vite fails this build and Rsbuild ships the marked module;
-    // before the node_modules policy, the PR followed the docs of the time
-    // ("resolved files inside node_modules are excluded from... marker
-    // checks") and shipped it on both hosts.
-    // SPEC J6.10.
+    // A marker is honoured whatever `excludeFiles` says (SPEC J6.10).
+    // Main bug: Vite fails this build and Rsbuild ships the marked module (KNOWN-BUGS.md).
     test.each<[string, Record<string, unknown>]>([
       ['by default', {}],
       ['with excludeFiles: []', { client: { excludeFiles: [] } }],
@@ -351,10 +324,7 @@ export const secret = () => 'MARK_SECRET'
   })
 
   describe('onViolation', () => {
-    // The callback only reports: a callback that returns nothing (one that
-    // logs, say) leaves the import denied.
-    // Each report is at the importer's use of the import (`use`), its import
-    // on line 1 (SPEC J6.5), or one of `others`.
+    // Each report is at the use, the import on line 1 (SPEC J6.5), or one of `others`.
     test.each<{
       name: string
       files: Record<string, string>
@@ -381,7 +351,6 @@ export const secret = () => 'MARK_SECRET'
           'src/entry.ts': userOf('./marked'),
         },
         use: 'src/entry.ts:2:27',
-        // Or at the marker import (SPEC J6.5).
         others: ['src/marked.ts:2'],
         type: 'marker',
       },
@@ -427,9 +396,6 @@ export const read = () => getRequest()
       },
     )
 
-    // Returning `false` allowed the import once (`allowImport` does that
-    // now): it still denies, and the build warns that it no longer does
-    // anything, naming what to use instead.
     test('a callback that returns false: the import is denied, and the build warns once that false no longer allows it', async () => {
       const error = await rejection(
         buildStart({
@@ -441,7 +407,6 @@ export const read = () => getRequest()
           entry: 'src/entry.ts',
           start: {
             importProtection: {
-              // (what an app written for the old contract returns)
               onViolation: (() => false) as unknown as () => void,
             },
           },
@@ -455,7 +420,6 @@ export const read = () => getRequest()
       expect(migration[0]!.text).toContain('importProtection.allowImport')
     })
 
-    // The callback is app code: an error it throws is the build's.
     test('a callback that throws fails the build with its error', async () => {
       const error = await rejection(
         buildStart({
@@ -481,9 +445,7 @@ export const read = () => getRequest()
       ).toBe(true)
     })
 
-    // `resolved` is optional (SPEC J6.5, §5.14: a compiler that denies by
-    // the raw specifier need not resolve it); when given, it is the file the
-    // specifier resolves to.
+    // `resolved` is optional (SPEC J6.5, §5.14).
     test('in mock mode, it gets each import of a denied specifier, with the file the specifier resolves to when it gives one; the mocks are safe (and silent with mockAccess off)', async () => {
       const seen: Array<Violation> = []
       const { client } = await buildStart({
@@ -603,7 +565,6 @@ export const m = () => 'MARK_SECRET'
     }
 
     test('cuts a deeper trace, keeping the importer', async () => {
-      // (which steps a cut keeps, besides the importer, is not specified)
       const trace = await traceOf({ maxTraceDepth: 1 })
       expect(trace.length).toBeGreaterThan(0)
       expect(trace.length).toBeLessThanOrEqual(1 + 1)

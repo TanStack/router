@@ -1,15 +1,6 @@
-/**
- * Imports the bundler expands from a pattern are edges too (SPEC J6.1): an
- * `import.meta.glob` (eager and lazy) and a template-literal `import()` on
- * Vite, an `import.meta.webpackContext` and a template-literal `import()` on
- * Rsbuild, each matching only a `*.server.ts` file (the default client file
- * rule). The client never runs the denied file, and each is reported: a
- * build names each importer (the bundle's graph has them), a dev server the
- * denied file as it compiles it (nothing has recorded its importer yet).
- * Client environment, mock mode, builds and dev servers (Vite, Vite's
- * bundled dev, Rsbuild); builds with the `error` behaviour (the default)
- * fail; `allowImport` gives the real module.
- */
+// Imports the bundler expands from a pattern are edges too (SPEC J6.1): `import.meta.glob`,
+// `import.meta.webpackContext` and template-literal `import()`, each matching only a `*.server.ts`
+// file. A build reports each importer, a dev server the denied file (no importer recorded yet).
 import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../../build-harness'
@@ -30,18 +21,17 @@ import type { Recorded } from '../../importProtection/start-apps'
 
 const compileTimeout = 60_000
 
-/** A denied module that records that it ran, then gives `value`. */
 const recording = (name: string, value: string) =>
   `;((globalThis as any).loaded ??= []).push('${name}')
 export const ${name} = () => '${value}'
 `
 
-/** The denied module each use reaches. */
 const deniedOf: Record<string, string> = {
   eager: 'src/globbed/eager.server.ts',
   lazy: 'src/globbed/lazy.server.ts',
   template: 'src/dyn/template.server.ts',
 }
+const deniedAt = (name: string) => deniedOf[name]!
 
 const denied = {
   'src/globbed/eager.server.ts': recording('eager', 'MARK_EAGER'),
@@ -96,7 +86,6 @@ interface Read {
 interface Outcome {
   /** The uses whose denied module ran or gave its value in the client. */
   leaked: Array<string>
-  /** The reported client importers. */
   reported: Array<string>
 }
 
@@ -114,10 +103,17 @@ function outcome(read: Read, recorded: Recorded): Outcome {
 
 const importProtection = { behavior: 'mock', mockAccess: 'off' } as const
 
-async function viteBuild(): Promise<Outcome> {
+const appFor = (bundler: (typeof startBundlers)[number]) =>
+  bundler === 'vite'
+    ? { files: viteApp, uses: ['eager', 'lazy', 'template'] }
+    : { files: rsbuildApp, uses: ['eager', 'template'] }
+
+async function hostBuild(
+  bundler: (typeof startBundlers)[number],
+): Promise<Outcome> {
   const build = await buildStart({
-    bundler: 'vite',
-    files: viteApp,
+    bundler,
+    files: appFor(bundler).files,
     entry: 'src/entry.ts',
     start: { importProtection },
   })
@@ -146,22 +142,11 @@ async function viteBundledDev(): Promise<Outcome> {
   )
   const bundle = Object.values(await server.clientBundle()).join('\n')
   return {
-    leaked: ['eager', 'lazy', 'template'].filter((name) =>
+    leaked: appFor('vite').uses.filter((name) =>
       bundle.includes(`MARK_${name.toUpperCase()}`),
     ),
     reported: importersIn(server, 'client'),
   }
-}
-
-async function rsbuildBuild(): Promise<Outcome> {
-  const build = await buildStart({
-    bundler: 'rsbuild',
-    files: rsbuildApp,
-    entry: 'src/entry.ts',
-    start: { importProtection },
-  })
-  const { result } = await build.client.run(readScript)
-  return outcome(result as Read, build)
 }
 
 async function rsbuildDev(): Promise<Outcome> {
@@ -183,58 +168,44 @@ async function rsbuildDev(): Promise<Outcome> {
 }
 
 const importerOf = (name: string) => `src/uses/${name}.ts`
+const vite = appFor('vite').uses
+const rsbuild = appFor('rsbuild').uses
 const hosts = [
   {
     name: 'vite build',
-    run: viteBuild,
-    uses: ['eager', 'lazy', 'template'],
+    run: () => hostBuild('vite'),
+    uses: vite,
     reportedAs: importerOf,
   },
-  {
-    name: 'vite dev',
-    run: viteDev,
-    uses: ['eager', 'lazy', 'template'],
-    reportedAs: (name: string) => deniedOf[name]!,
-  },
+  { name: 'vite dev', run: viteDev, uses: vite, reportedAs: deniedAt },
   {
     name: 'vite bundledDev',
     run: viteBundledDev,
-    uses: ['eager', 'lazy', 'template'],
-    reportedAs: (name: string) => deniedOf[name]!,
+    uses: vite,
+    reportedAs: deniedAt,
   },
   {
     name: 'rsbuild build',
-    run: rsbuildBuild,
-    uses: ['eager', 'template'],
+    run: () => hostBuild('rsbuild'),
+    uses: rsbuild,
     reportedAs: importerOf,
   },
-  {
-    name: 'rsbuild dev',
-    run: rsbuildDev,
-    uses: ['eager', 'template'],
-    reportedAs: (name: string) => deniedOf[name]!,
-  },
+  { name: 'rsbuild dev', run: rsbuildDev, uses: rsbuild, reportedAs: deniedAt },
 ]
 
 describe.each(hosts)('$name', ({ run, uses, reportedAs }) => {
   let ran: Promise<Outcome> | undefined
   const result = () => (ran ??= run())
 
-  // (Main mocks every one too.)
   test('the client never runs a denied module', async () => {
     expect((await result()).leaked).toEqual([])
   })
 
-  // Main reports these in vite build only (its dev hosts and Rsbuild mock them silently).
+  // Main reports these in vite build only.
   test('each denied import is reported', async () => {
     expect((await result()).reported).toEqual(uses.map(reportedAs).sort())
   })
 })
-
-const appFor = (bundler: (typeof startBundlers)[number]) =>
-  bundler === 'vite'
-    ? { files: viteApp, uses: ['eager', 'lazy', 'template'] }
-    : { files: rsbuildApp, uses: ['eager', 'template'] }
 
 describe.each(startBundlers)('%s build verdicts', (bundler) => {
   const { files, uses } = appFor(bundler)

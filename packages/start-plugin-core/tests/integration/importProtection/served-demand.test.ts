@@ -1,17 +1,9 @@
 /**
- * What makes a denied file compiled under its own id real (its demand), and
- * when it is read. Real demand counts only the importers the compilation
- * holds and the imports that are there now: an exempt importer the app no
- * longer imports, a split-out part of an exempt route that no longer exists,
- * or a removed import `allowImport` allowed asks for nothing, and the next
- * compilation serves the file as its remaining importers ask (watch builds,
- * Rsbuild dev). A build registers `allowImport`'s answer at the importer's
- * compile, as dev does, and a dev compile reads the demand again after
- * waiting for `allowImport`.
- *
- * Vite dev keeps the file real for an orphaned exempt importer or a removed
- * allowed import until a restart: a documented limit (the guide's
- * Limitations), not tested here.
+ * What makes a denied file compiled under its own id real: only importers the
+ * compilation holds and imports there now count, so an orphaned exempt
+ * importer, a removed exempt split component or a removed allowed import asks
+ * for nothing in the next compilation. (Vite dev keeps the file real until a
+ * restart: a documented limit.)
  */
 import {
   captureDiagnostics,
@@ -49,13 +41,7 @@ import {
 import { settledAcrossTurn } from './hosts'
 import type { Plugin } from 'vite'
 
-/**
- * `src/mid.ts` (checked) re-exports `src/generated/reg.ts` (exempt), which
- * imports the denied file plainly; `src/generated/glob.ts` (exempt too:
- * a checked one would fail the build, R147) reaches it with a pattern
- * import. `orphaned` makes `mid` stop importing `reg`, which stays
- * on disk unchanged; `touched` is an unrelated save.
- */
+/** Checked `mid` re-exports exempt `generated/reg` (plain import of the file), exempt `generated/glob` has a pattern import; `orphaned` drops `reg`. */
 function orphanApp(bundler: 'vite' | 'rsbuild', lazy = false) {
   return {
     [denied]: deniedModule,
@@ -77,14 +63,12 @@ export const getRouter = () => undefined
 const orphaned = { 'src/mid.ts': `export const viaPlain = () => 'none'\n` }
 const touched = { 'src/other.ts': `export const other = 2\n` }
 
-/** After the edit: the pattern importer gets the mock, with R89's warning naming the file, and nothing of it ships. */
 const mockedForPattern = {
   uses: { plain: 'none', glob: ['mock'] },
   problems: [`warning ${denied}`],
   where: 'nowhere',
 }
 
-/** A watch build's outcome after its edits (`mockedForPattern`'s shape). */
 async function watched(
   bundler: 'vite' | 'rsbuild',
   files: Record<string, string>,
@@ -100,14 +84,12 @@ async function watched(
   })
   return {
     uses: await uses(build),
-    // (Rsbuild's rebuild may be more than one compilation, each printing it)
     problems: [...new Set(problems(build.diagnostics).map(named))],
     where: build.client.where('MARK_SECRET'),
   }
 }
 
 describe('an exempt importer the app no longer imports', () => {
-  // Rspack builds the file again in the compilation of the edit
   test('rsbuild build --watch: the pattern importer gets the mock, with a warning', async () => {
     expect(
       await watched('rsbuild', orphanApp('rsbuild'), options('mock'), orphaned),
@@ -137,9 +119,6 @@ describe('an exempt importer the app no longer imports', () => {
     expect(await run()).toEqual({ plain: 'none', glob: ['mock'] })
   })
 
-  // A Vite rebuild compiles the file once, before it knows the importer is
-  // gone: it ships as it is, and the rebuild says so (the report's fix:
-  // save any file)
   test('vite build --watch: the rebuild reports the file kept as it is', async () => {
     const build = await buildStart({
       bundler: 'vite',
@@ -148,8 +127,6 @@ describe('an exempt importer the app no longer imports', () => {
       start: { importProtection: options('mock') },
       watchEdits: orphaned,
     })
-    // (its first build may report the file served as its mock: the two
-    // importers are exempt, and Vite compiles it once, R142 (2))
     expect({
       uses: await uses(build),
       problems: problems(build.diagnostics).map(named),
@@ -169,11 +146,7 @@ describe('an exempt importer the app no longer imports', () => {
   })
 })
 
-/**
- * An exempt route (`exclude`) whose component, split out of the route
- * module, imports the denied file; `src/generated/glob.ts` (exempt) reaches
- * it with a pattern import. The edit removes the component: the route file stays.
- */
+/** An exempt route whose split component imports the denied file, and exempt `generated/glob`'s pattern import. */
 function routeApp(bundler: 'vite' | 'rsbuild') {
   return {
     [denied]: deniedModule,
@@ -211,7 +184,6 @@ describe.each(['vite', 'rsbuild'] as const)(
             exclude: ['src/routes/**', 'src/generated/**'],
           }),
         },
-        // (Vite: the rebuild of the edit reports the file kept as it is)
         watchEdits:
           bundler === 'vite'
             ? [
@@ -227,7 +199,6 @@ describe.each(['vite', 'rsbuild'] as const)(
       const { result } = await build.client.run(`return await entry.viaGlob()`)
       expect({
         glob: result,
-        // (Rsbuild's rebuild may be more than one compilation, each printing it)
         problems: [...new Set(problems(build.diagnostics).map(named))],
         where: build.client.where('MARK_SECRET'),
       }).toEqual({
@@ -239,11 +210,7 @@ describe.each(['vite', 'rsbuild'] as const)(
   },
 )
 
-/**
- * `src/reg.ts` (checked) imports the denied file, which `allowImport`
- * allows; `src/generated/glob.ts` (exempt) reaches it with a pattern import.
- * `removed` takes the import out of `reg`.
- */
+/** Checked `src/reg.ts`'s import of the file is allowed by `allowImport`; `removed` takes it out. */
 function allowApp(bundler: 'vite' | 'rsbuild') {
   return {
     ...orphanApp(bundler),
@@ -273,11 +240,7 @@ describe('an import allowImport allowed, removed', () => {
   })
 })
 
-/**
- * Holds the client environment's resolutions of `importer`'s imports, once
- * its transform ended, until Start compiled `until` (the resolutions of its
- * own compile pass): a user plugin that is slow on one file's imports.
- */
+/** A user plugin that holds the client resolutions of `importer`'s imports after its transform until `until` is compiled. */
 function holdImportsOf(importer: string, until: string): Plugin {
   let transformed = false
   let release!: () => void
@@ -306,11 +269,7 @@ function holdImportsOf(importer: string, until: string): Plugin {
   }
 }
 
-// Fix list item 1 (both rulings): the answer for the plain import is
-// registered at its importer's compile, so the denied file compiled after
-// that compile and before the bundler resolves the import is served real
-// (with the exempt pattern importer, the build warns about the shape in
-// either order)
+// `allowImport`'s answer is registered at the importer's compile, not at the resolution.
 test('vite build: the denied file compiled between the compile of a plain import allowImport allows and its resolution: both get the real module, with a warning', async () => {
   const outcome = await outcomeOf(() =>
     buildStart({
@@ -332,8 +291,6 @@ test('vite build: the denied file compiled between the compile of a plain import
   })
 })
 
-// Finding 3: `allowImport` answers about the denied file itself after the
-// exempt importer was compiled; the verdict reads the demand again
 test('vite dev: the exempt importer compiled while allowImport answers about the denied file: both get the real module', async () => {
   let asked!: () => void
   const askedOnce = new Promise<void>((resolve) => (asked = resolve))
@@ -384,8 +341,6 @@ export const getRouter = () => undefined
     },
     plugins: [{ ...plugin, enforce: 'pre' }],
   })
-  // (before: the first page got the mock, then the file's own check
-  // reloaded it)
   const first = await runViteClient(server, '/src/router.ts', readScript)
   await server.idle()
   const after = await runViteClient(server, '/src/router.ts', readScript)
@@ -396,8 +351,6 @@ export const getRouter = () => undefined
 })
 
 describe('reports', () => {
-  // Finding 5: the served-mismatch report names the pattern import that
-  // brought the file first
   test('vite build: the file compiled as its mock for a pattern import, then needed as it is: the error names the pattern import', async () => {
     const files = app({
       bundler: 'vite',
@@ -429,8 +382,6 @@ describe('reports', () => {
     })
   })
 
-  // Finding 5: R89's warning about an exempt pattern importer says that its
-  // import is a pattern import, and where
   test.each(['vite', 'rsbuild'] as const)(
     '%s build: an exempt pattern importer alone gets the mock: the warning names its pattern import',
     async (bundler) => {

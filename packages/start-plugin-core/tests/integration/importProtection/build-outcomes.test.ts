@@ -1,10 +1,4 @@
-/**
- * Import-protection cases main gets wrong. Each test asserts the correct behaviour for a
- * bug main had, which today's compiler fixes (a regression test,
- * oracle/KNOWN-BUGS.md). A mock is told by what it does (`mock-helpers.ts`,
- * `describeValue`: `a safe mock`), and a violation by what `onViolation`
- * receives.
- */
+/** Import-protection build cases main gets wrong, fixed today (KNOWN-BUGS.md). */
 import { describe, expect, test } from 'vitest'
 import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { startBundlers } from '../../build-harness'
@@ -16,10 +10,7 @@ import {
   reportedViolations,
 } from '../../importProtection/start-apps'
 
-/**
- * Start's import protection options of a build that denies `files` to the
- * client and fails on a violation.
- */
+/** Options of a build that denies `files` to the client and fails on a violation. */
 function denyToClient(files: Array<string>) {
   return { importProtection: { behavior: 'error', client: { files } } } as const
 }
@@ -37,11 +28,7 @@ const corpusModule = `function initialize() {
 export const corpus = /*#__PURE__*/ initialize()
 `
 
-/**
- * A client entry re-exporting a server fn of `layout.ts`, which also
- * exports a function using the denied-to-be `corpus.ts` that nothing calls.
- * Import protection checks the modules of the source directory (`src`).
- */
+/** The client entry re-exports a server fn of `layout.ts`, whose unused `size` uses `corpus.ts`. */
 const droppedCorpusFiles = {
   'src/corpus.ts': corpusModule,
   'src/layout.ts': `import { createServerFn } from '@tanstack/react-start'
@@ -53,9 +40,7 @@ export const nav = createServerFn().handler(async () => 1)
 }
 
 describe.each(startBundlers)('%s build', (bundler) => {
-  // On main, a denied module that a client-reachable module imports, but that
-  // the client never uses, still fails the build.
-  // Source: issue #8101 (closed without a reproduction).
+  // Main bug: an unused denied module fails the build (issue #8101).
   test('a denied module the client bundle drops does not fail the build', async () => {
     const { client } = await buildStart({
       bundler,
@@ -66,14 +51,8 @@ describe.each(startBundlers)('%s build', (bundler) => {
     expect(client.where('MARK_CORPUS')).toBe('nowhere')
   })
 
-  // On main, mock-mode builds ship mock code (a Proxy runtime) for unused
-  // imports, and report violations the client never reaches.
-  // Judged by what the user sees: no report on any channel, no code or effect
-  // of the module in the bundle; not by comparing the bundle's statements with
-  // another build's. The live-denial controls show the same harness sees a used
-  // mock: its report, its safe value, and the real value without protection.
+  // Main bug: mock code ships for unused imports, with reports. The `used` builds are controls.
   test('in mock mode, an unused denied module leaves nothing in the client bundle and no warning', async () => {
-    // (one build at a time: a Vite build runs in its app's directory)
     const mocked = await buildStart({
       bundler,
       files: droppedCorpusFiles,
@@ -107,7 +86,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
     expect(
       (await usedDisabled.client.run('return entry.size()')).result,
     ).toContain('MARK_CORPUS')
-    // Nothing reported, on any channel
     expect(reportedViolations(mocked)).toEqual([])
     expect(problems(mocked.diagnostics).map(({ text }) => text)).toEqual([])
     expect(mocked.client.where('MARK_CORPUS')).toBe('nowhere')
@@ -116,11 +94,8 @@ describe.each(startBundlers)('%s build', (bundler) => {
         .result,
     ).toBe(null)
   })
-})
 
-describe.each(startBundlers)('%s build', (bundler) => {
-  // On main, the real module ships to the client in a lazy chunk and runs
-  // there, without any error or warning.
+  // Main bug: the real module ships in a lazy chunk, silently (KNOWN-BUGS.md).
   test('a client dynamic import of a denied specifier fails the build, reporting one client violation', async () => {
     const error = await rejection(
       buildStart({
@@ -143,41 +118,7 @@ describe.each(startBundlers)('%s build', (bundler) => {
     ).toEqual(['client'])
   })
 
-  /**
-   * What the client gets in a mock-mode build of an entry that imports
-   * `secret` from the denied `file` (control: the mock-mode rows of
-   * build.test.ts, same harness).
-   */
-  async function mockModeOutcome(
-    file: string,
-    code: string,
-    importStatement: string,
-  ) {
-    const build = await buildStart({
-      bundler,
-      files: {
-        [`src/${file}`]: code,
-        'src/entry.ts': `${importStatement}
-export const read = () => secret
-`,
-      },
-      entry: 'src/entry.ts',
-      start: { importProtection: { behavior: 'mock', mockAccess: 'off' } },
-    })
-    const { client } = build
-    return {
-      warned: reportedViolations(inEnvironment(build, 'client')).length > 0,
-      hasRealCode: client.where('MARK_SECRET') !== 'nowhere',
-      read: (
-        await client.run(`${describeValuePrelude}
-return describeValue(entry.read(), 'MARK_SECRET')`)
-      ).result,
-    }
-  }
-
-  // On main, a mock-mode build ships the real content of a denied
-  // `*.server.json` (e.g. server configuration or credentials) to the client,
-  // and fails with a `*.server.cjs` the client imports instead of mocking it.
+  // Main bug: a denied `*.server.json` ships, and a `*.server.cjs` fails the build.
   test.for([
     [
       'json',
@@ -193,9 +134,26 @@ const secret = data.secret`,
   ])(
     'in mock mode, a denied .server.%s file is mocked, with a warning',
     async ([ext, code, use]) => {
-      expect(
-        await mockModeOutcome(`secret.server.${ext}`, code!, use!),
-      ).toEqual({ warned: true, hasRealCode: false, read: 'a safe mock' })
+      const build = await buildStart({
+        bundler,
+        files: {
+          [`src/secret.server.${ext}`]: code!,
+          'src/entry.ts': `${use}
+export const read = () => secret
+`,
+        },
+        entry: 'src/entry.ts',
+        start: { importProtection: { behavior: 'mock', mockAccess: 'off' } },
+      })
+      const { client } = build
+      expect({
+        warned: reportedViolations(inEnvironment(build, 'client')).length > 0,
+        hasRealCode: client.where('MARK_SECRET') !== 'nowhere',
+        read: (
+          await client.run(`${describeValuePrelude}
+return describeValue(entry.read(), 'MARK_SECRET')`)
+        ).result,
+      }).toEqual({ warned: true, hasRealCode: false, read: 'a safe mock' })
     },
   )
 })

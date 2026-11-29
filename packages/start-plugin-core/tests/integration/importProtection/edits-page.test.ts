@@ -1,11 +1,5 @@
-/**
- * The edits of edits.test.ts (SPEC J6.13, G10) seen by a
- * real browser page of a Start app on Vite's dev server: a component uses
- * the server-only `src/secret.server.ts` only in
- * `createIsomorphicFn().server()` (allowed), then also live (denied), then
- * only in `.server()` again; the target is deleted and recreated between
- * the steps (`describePageSteps`).
- */
+// Edits seen by a real page on Vite's dev server (SPEC J6.13, G10): a component uses the denied
+// file only in `.server()`, then also live, then only in `.server()`; the file is recreated between.
 import react from '@vitejs/plugin-react'
 import {
   hmrSyncModule,
@@ -28,7 +22,6 @@ import {
 } from './hosts'
 import type { PageStepOutcome } from './hosts'
 
-/** Runs every step once, shared by the tests. */
 let outcomes: Promise<Array<PageStepOutcome>> | undefined
 const run = () =>
   (outcomes ??= (async () => {
@@ -38,7 +31,6 @@ const run = () =>
       browser: true,
       config: { optimizeDeps: reactOptimizeDeps },
       plugins: [react()],
-      // The router module loads `src/hmr-sync.ts` (`settlePage`)
       files: {
         ...pageApp,
         'src/router.ts': `${pageApp['src/router.ts']}import './hmr-sync'\n`,

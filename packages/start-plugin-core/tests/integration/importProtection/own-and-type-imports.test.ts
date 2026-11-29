@@ -1,13 +1,7 @@
 /**
- * A client entry's own server-only marker is a violation whatever its form
- * and whatever the host's TypeScript makes of it (SWC drops
- * `export {} from`); an import of type specifiers only that
- * `verbatimModuleSyntax` keeps is one in a module that keeps nothing else
- * (a module of types, one whose export is inlined), and next to an import
- * of the same file whose binding the build drops; and `export {} from` a
- * denied file evaluates it as a bare import does (SPEC J6.4). Each case
- * built with protection on and off (off: the initializer ships), Vite and
- * Rsbuild.
+ * A client entry's own server-only marker in any form, a type-only import
+ * `verbatimModuleSyntax` keeps, and `export {} from` a denied file are each a
+ * violation (SPEC J6.4); built with protection on and off.
  */
 import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { describe, expect, test } from 'vitest'
@@ -18,7 +12,6 @@ import { db, outcome } from './kept-importer-cases'
 import type { KeptCase } from './kept-importer-cases'
 import type { StartBundler } from '../../build-harness'
 
-/** A module importing the denied file's type in one declaration and a value it never reads in another. */
 const adapterWithTypeImport = `import { type User } from './db.server'
 import { secret } from './db.server'
 export const unused = (u: User) => secret + u.name
@@ -32,8 +25,7 @@ const cases: Array<
   }
 > = [
   {
-    // (Oxc drops it whatever verbatimModuleSyntax says; SWC keeps
-    // `export {} from`)
+    // Oxc drops it whatever verbatimModuleSyntax says; SWC keeps `export {} from`.
     name: 'a re-export of type names only kept by verbatimModuleSyntax in a module whose export is inlined',
     files: {
       ...db,
@@ -78,11 +70,7 @@ const cases: Array<
     name: 'an import of type specifiers only kept by verbatimModuleSyntax, next to an import of the same file read only in an unused function',
     files: {
       ...db,
-      'src/adapter.ts': `import { type User } from './db.server'
-import { secret } from './db.server'
-export const unused = (u: User) => secret + u.name
-export const label = 'l'
-`,
+      'src/adapter.ts': adapterWithTypeImport,
       'src/entry.ts': `import { label } from './adapter'\nexport const read = () => label\n`,
     },
     verbatim: true,
@@ -123,7 +111,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
   })
 })
 
-/** The client error of a build that must fail: its text and the reported importers (with their positions). */
 async function failure(
   bundler: StartBundler,
   files: Record<string, string>,
@@ -178,7 +165,7 @@ describe.each(startBundlers)('%s build, the advice', (bundler) => {
   })
 })
 
-// (Vite: SWC drops a TypeScript `export {} from`, so Rsbuild builds)
+// Vite only: SWC drops a TypeScript `export {} from`, so Rsbuild builds.
 test('vite build: an empty re-export with a comment inside its braces suggests no `export type`', async () => {
   const { text } = await failure('vite', {
     'src/adapter.ts': `export { /* nothing */ } from './db.server'\nexport const label = 'l'\n`,

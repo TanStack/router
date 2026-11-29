@@ -1,10 +1,4 @@
-/**
- * Import protection in a real Start build (Vite and Rsbuild), continued
- * from build.test.ts (three files with build-markers.test.ts, to keep each
- * within the per-file time budget): mock mode. A mock is told by what it does (`mock-helpers.ts`,
- * `describeValue`: `a safe mock`), and a violation by what `onViolation`
- * receives.
- */
+/** Import protection in a real Start build (Vite and Rsbuild), mock mode (SPEC J6.3). */
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
 import {
@@ -27,15 +21,15 @@ import {
   reportedViolations,
   starReexportApps,
 } from '../../importProtection/start-apps'
-import { clientOnlyMarked, deniedModules, importersIn } from './hosts'
+import {
+  clientOnlyMarked,
+  deniedModules,
+  importersIn,
+  secretServerModule,
+} from './hosts'
 import type { Diagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 
-/**
- * `files` with each module recording that it ran (`globalThis.secretLoaded`),
- * after its marker import when it has one. For the mock-mode rows: a mock
- * runs no initializer of the denied module. (A side effect keeps a module
- * in a bundle, so the tree-shaking rows use the modules as they are.)
- */
+/** `files` with each module recording that it ran (`globalThis.secretLoaded`), after its marker import. */
 function recording(files: Record<string, string>): Record<string, string> {
   const record = `;(globalThis as any).secretLoaded = 'MARK_SECRET_LOADED'\n`
   return Object.fromEntries(
@@ -53,11 +47,6 @@ function recording(files: Record<string, string>): Record<string, string> {
   )
 }
 
-// `behavior: 'mock'` builds: a denied import is replaced with a mock (and
-// a warning); the real module's code stays out of the bundle and its
-// initializer never runs; `mockAccess` says whether using the mock is
-// reported in the console (SPEC J6.3: it applies wherever a mock is served,
-// a production build included; `off` for silence).
 describe.each(startBundlers)('%s build, mock mode', (bundler) => {
   interface MockedImport {
     /** The specifier `src/entry.ts` imports `secret` with. */
@@ -70,15 +59,9 @@ describe.each(startBundlers)('%s build, mock mode', (bundler) => {
   }
 
   /**
-   * What the environment that imports `secret` gets for it in a mock-mode
-   * build with `mockAccess`: whether the violation was reported (to
-   * `onViolation`, and printed as a warning at the importer's line of the
-   * import or of its use, or at a marked module's marker: SPEC J6.3,
-   * J6.5, J6.12), whether the real code is in the bundle and its
-   * initializer ran, what the import is (`a safe mock`), the severities of
-   * what using it (a call) logged to the console, and the texts of those
-   * that do not name the denied import (`mockAccessDiagnostics`; their
-   * prose is free).
+   * What the environment importing `secret` gets in a mock-mode build: whether
+   * it warned at the import, its use or the marker (SPEC J6.5), whether the real
+   * code shipped or ran, the mock, and what using it logged.
    */
   async function mockedRead(
     denied: MockedImport,
@@ -131,7 +114,6 @@ return { read, ran: globalThis.secretLoaded ?? null, logged }`)
         specifier: denied.importedAs,
         file: deniedFile,
       }).length > 0
-    // `src/entry.ts`: the other imports, then the import and its use
     const importLine = (denied.imports ?? '').split('\n').length
     const printedAt = [
       { file: 'src/entry.ts', line: importLine },
@@ -157,9 +139,7 @@ return { read, ran: globalThis.secretLoaded ?? null, logged }`)
       hasRealCode: built[env].where('MARK_SECRET') !== 'nowhere',
       ran,
       read,
-      /** The console severities a use of the mock logged with, each once. */
       loggedWith: distinct(diagnostics.map(({ severity }) => severity)),
-      /** What it logged that does not name the denied import. */
       unidentified: diagnostics
         .filter((diagnostic) => !identified(diagnostic))
         .map(({ text }) => text),
@@ -204,6 +184,13 @@ export const secret = () => 'MARK_SECRET'
       },
       env: 'ssr',
     },
+    // Main bug: a mock-mode Vite build ships and runs a marked module (KNOWN-BUGS.md).
+    'a server-only-marked module': deniedModules['a server-only-marked module'],
+    'a client-only-marked module imported by the server': {
+      importedAs: './marked',
+      files: clientOnlyMarked,
+      env: 'ssr',
+    },
   }
 
   test.each(Object.keys(deniedFiles))(
@@ -213,11 +200,7 @@ export const secret = () => 'MARK_SECRET'
     },
   )
 
-  // On main, in a production build with `behavior: { build: 'mock' }`, code
-  // that runs on a mocked import does so without any console diagnostic; the
-  // warning at build time is the only trace of it.
-  // The server rows: SPEC J6.3 (mock mode always logs: client and server, dev
-  // and build).
+  // Main bug: using a mock in a production build logs nothing (KNOWN-BUGS.md).
   test.each(
     (
       [
@@ -239,14 +222,11 @@ export const secret = () => 'MARK_SECRET'
     },
   )
 
-  // A production client mock reports only the denied import: nothing in the
-  // client bundle names the importer's source path (the dev report does:
-  // `mock-access.test.ts`).
   test('a production client mock carries no source path of its importer', async () => {
     const built = await buildStart({
       bundler,
       files: {
-        'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
+        'src/secret.server.ts': secretServerModule,
         'src/importer-path-mark.ts': `import { secret } from './secret.server'
 export const read = () => secret
 `,
@@ -264,7 +244,6 @@ console.error = (...args) => {
 entry.run()
 return logged`)
     expect({
-      // (a use of the mock is reported: the mock and its runtime are there)
       mocked: (result as Array<string>).some((text) =>
         mentionsFile(text, 'src/secret.server.ts', { root: built.root }),
       ),
@@ -272,10 +251,6 @@ return logged`)
     }).toEqual({ mocked: true, importerPath: 'nowhere' })
   })
 
-  // A denied file of a sibling workspace package, outside the app's root: a
-  // production client mock names it relative to the root, never by the
-  // build machine's absolute path (user name, CI workspace), and names
-  // nothing with `mockAccess: 'off'` (its runtime reports nothing).
   test.each(['warn', 'off'] as const)(
     'a production client mock of a file outside the root, mockAccess %s: no absolute path in the client',
     async (mockAccess) => {
@@ -321,31 +296,6 @@ return logged`)
     },
   )
 
-  const markedModules: Record<string, MockedImport> = {
-    'a server-only-marked module': deniedModules['a server-only-marked module'],
-    'a client-only-marked module imported by the server': {
-      importedAs: './marked',
-      files: clientOnlyMarked,
-      env: 'ssr',
-    },
-  }
-
-  // On main, a mock-mode Vite build ships the marked module's real code in the
-  // bundle of the environment it is denied to, and runs it (only a warning is
-  // logged).
-  // (Was a Vite pin; the
-  // Yuku host substitutes every importer's edge.)
-  const markerMockTest = test
-  markerMockTest.each(Object.keys(markedModules))(
-    '%s is mocked, with a warning',
-    async (name) => {
-      expect(await mockedRead(markedModules[name]!, 'off')).toEqual(mocked)
-    },
-  )
-
-  // A module that re-exports from a denied specifier is rewritten like a
-  // module that imports from it; re-exports of other modules keep their
-  // values.
   test('re-exports from a denied specifier are mocked; other re-exports keep their values', async () => {
     const { client } = await buildStart({
       bundler,
@@ -398,60 +348,43 @@ return entry.read().map((value) => describeValue(value, 'MARK_SECRET'))`)
     })
   })
 
-  // SPEC J6.8 (`export *` of a denied module): in a
-  // mock-mode build, a name a client module re-exports with `export *` from
-  // a denied module is a safe mock and the denied module's value is not in
-  // the bundle, or the build fails.
-  async function expectStarReexportMockedOrBuildFails({
-    files,
-    importProtection,
-  }: (typeof starReexportApps)[number]) {
-    let failure: StartBuildError | undefined
-    const built = await buildStart({
-      bundler,
-      files,
-      entry: 'src/c.ts',
-      start: {
-        importProtection: {
-          ...importProtection,
-          behavior: 'mock',
-          mockAccess: 'off',
+  // SPEC J6.8: a name `export *` re-exports from a denied module is a safe mock, or the build fails.
+  test.each(starReexportApps)(
+    'a name re-exported with `export *` from $name is a safe mock, or the build fails',
+    async ({ files, importProtection }) => {
+      let failure: StartBuildError | undefined
+      const built = await buildStart({
+        bundler,
+        files,
+        entry: 'src/c.ts',
+        start: {
+          importProtection: {
+            ...importProtection,
+            behavior: 'mock',
+            mockAccess: 'off',
+          },
         },
-      },
-    }).catch((error: unknown) => {
-      if (error instanceof StartBuildError) {
-        failure = error
-        return 'the build fails' as const
+      }).catch((error: unknown) => {
+        if (error instanceof StartBuildError) {
+          failure = error
+          return 'the build fails' as const
+        }
+        throw error
+      })
+      if (built === 'the build fails') {
+        expect(importersIn(failure!, 'client')).toEqual(['src/b.ts'])
+        return
       }
-      throw error
-    })
-    // (the build fails on the import protection's report of the module
-    // with the `export *`, not on any other error)
-    if (built === 'the build fails') {
-      expect(importersIn(failure!, 'client')).toEqual(['src/b.ts'])
-      return
-    }
-    expect({
-      secret: built.client.where('MARK_SECRET'),
-      v: (
-        await built.client.run(`${describeValuePrelude}
+      expect({
+        secret: built.client.where('MARK_SECRET'),
+        v: (
+          await built.client.run(`${describeValuePrelude}
 return describeValue(entry.v, 'MARK_SECRET')`)
-      ).result,
-    }).toEqual({ secret: 'nowhere', v: 'a safe mock' })
-  }
-  const starApp = (name: string) =>
-    starReexportApps.find((app) => app.name === name)!
-  test('a name re-exported with `export *` from a denied file is a safe mock, or the build fails', () =>
-    expectStarReexportMockedOrBuildFails(starApp('a denied file')))
-  // On main, a mock-mode Rsbuild build ships a client in which a name
-  // re-exported with `export *` from a denied package is `undefined`: using it
-  // throws instead of reaching a mock.
-  // SPEC J6.8 (the dev row is in start-dev-edits.test.ts).
-  test('a name re-exported with `export *` from a denied specifier is a safe mock, or the build fails', () =>
-    expectStarReexportMockedOrBuildFails(starApp('a denied specifier')))
+        ).result,
+      }).toEqual({ secret: 'nowhere', v: 'a safe mock' })
+    },
+  )
 
-  // The route module and its split component are two modules of the bundle
-  // that import the denied file for the same import of the source.
   test('a denied import of a route used by its loader and its split component is warned once', async () => {
     const route = `import { createFileRoute } from '@tanstack/react-router'
 import { secret } from '../secret.server'
@@ -474,14 +407,12 @@ export const getRouter = () => ({ routeTree })
       start: { importProtection: { behavior: 'mock' } },
     })
     expect(build.client.where('MARK_SECRET')).toBe('nowhere')
-    // One warning printed, naming the route file
     expectDiagnostic(build.diagnostics, {
       severity: 'warning',
       file: 'src/routes/index.tsx',
       root: build.root,
       times: 1,
     })
-    // At either use or at the import (SPEC J6.5)
     expectViolationsAt(inEnvironment(build, 'client'), [
       {
         environment: 'client',

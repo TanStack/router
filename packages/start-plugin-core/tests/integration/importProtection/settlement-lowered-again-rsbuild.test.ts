@@ -1,27 +1,9 @@
 /**
- * Rsbuild builds, watch builds and dev servers (RSC off) serve what a fresh
- * build of the source serves when the settlement of one compilation lowers
- * the same denied file twice: a module that leaves the compilation and
- * comes back is a new module with a new guess (SPEC J6.7).
- * The route reads `a.client.ts` through `readA.ts` (checked, a context) and
- * `b.client.ts` through `grantB.ts` (exempt). The real module of
- * `b.client.ts` brings `c.client.ts` through `grantC.ts` (exempt), whose
- * real module brings `ghost.ts` (exempt): it reads `low.client.ts` through
- * `pattern.ts` (checked, a context) and names it in an import the bundler
- * drops (`if (false)`). The real module of `a.client.ts` imports
- * `low.client.ts` through `grantLow.ts` (exempt). Each denied file is in a
- * layer of the server compiler's, `low.client.ts` with its two importers.
- * So `a.client.ts` and `low.client.ts` are their mocks, `b.client.ts` and
- * `c.client.ts` real: `SWITCH <mock> / B:C:<mock>`. The settlement lowers
- * `low.client.ts` (it left with `a.client.ts`'s imports), builds `b`, then
- * `c`, and lowers `low.client.ts` again: it came back with `ghost.ts`,
- * guessed real from the dropped import.
- * - `cold`: the route reads `a.client.ts` through `guessA.ts` (exempt),
- *   which reads it through `readA.ts` and names it in an import the bundler
- *   drops: `a.client.ts` is guessed real on the first compile.
- * - `clean`: the route reads `a.client.ts` through `grantA.ts` (exempt) and
- *   `low.client.ts` through `grantLow.ts`, then switches to `readA.ts` and
- *   `grantB.ts`.
+ * Rsbuild (RSC off) serves what a fresh build serves when one settlement
+ * lowers the same denied file twice: a module that leaves the compilation and
+ * comes back is a new module with a new guess (SPEC J6.7). `low.client.ts`
+ * leaves with `a.client.ts`'s imports and comes back through exempt
+ * `ghost.ts`'s dropped import (`if (false)`), guessed real.
  */
 import { describe, expect, test } from 'vitest'
 import { describeValuePrelude } from '../../importProtection/mock-helpers'
@@ -33,10 +15,10 @@ import {
 import { violationRecorder } from '../../importProtection/start-apps'
 import { documentRoot, mocked, reported, routerModule, texts } from './hosts'
 
-/** What a fixture renders for a mock (`describeValue`: by what it does, never by its label, SPEC §5.18). */
+/** What `describeValue` renders for a mock (SPEC §5.18). */
 const mock = 'a safe mock'
 
-/** A module reading `value` of `<name>.client.ts` through a context (no import the compiler reads). */
+/** A checked context reading `<name>.client.ts`. */
 const pattern = (
   name: string,
 ) => `const files = import.meta.webpackContext('./', {
@@ -46,12 +28,11 @@ const pattern = (
 export const read = () => files('./${name}.client.ts').value()
 `
 
-/** An exempt module reading `value` of `<name>.client.ts`. */
 const grant = (name: string) => `import { value } from './${name}.client'
 export const read = () => String(value())
 `
 
-/** The route: renders on the server `<tag> <first> / <second>`, of `read` of each module. */
+/** Renders `<tag> <first> / <second>` on the server. */
 const route = (
   tag: string,
   first: string,
@@ -107,7 +88,6 @@ const cold = {
   'src/routes/index.tsx': route('SWITCH', 'guessA', 'grantB'),
 }
 
-/** `cold` without `ghost.ts`'s dropped import: `low.client.ts` comes back guessed as its mock (the control). */
 const coldNoDead = {
   ...cold,
   'src/ghost.ts': `import { read as viaPattern } from './pattern'
@@ -121,15 +101,12 @@ const clean = {
   'src/routes/index.tsx': route('LIVE', 'grantA', 'grantLow'),
 }
 
-// (`mockAccess: 'off'`: a mock the server calls is not an error of the
-// compilation)
 const importProtection = {
   behavior: 'mock' as const,
   mockAccess: 'off' as const,
   exclude: ['**/grant*.ts', '**/ghost.ts', '**/guessA.ts'],
 }
 
-/** The server compiler's layers: one per denied file, `low.client.ts` with its importers. */
 const environments = {
   ssr: {
     tools: {
@@ -147,7 +124,6 @@ const environments = {
   },
 }
 
-/** What the final source reports: the two contexts, each reaching a mock. */
 const contexts = [
   { importer: 'src/pattern.ts', specifier: 'src/low.client.ts' },
   { importer: 'src/readA.ts', specifier: 'src/a.client.ts' },
@@ -214,7 +190,6 @@ describe('Rsbuild dev, a denied file the settlement lowers twice', () => {
       start: { importProtection: recorder.importProtection },
       files,
     })
-    /** The page, the errors reported since `since`, and the denied files reported so far. */
     const page = async (since: number) => {
       const response = await fetch(new URL('/', server.url))
       return {

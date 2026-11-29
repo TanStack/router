@@ -1,21 +1,8 @@
 /**
- * Importers import protection does not check, and the denied files only they
- * reach (oracle/KNOWN-BUGS.md, "Known incorrect rejections (accepted, R89)"
- * and "Accepted limits"). A denied file is judged at its own compile, from
- * the plain imports of it the compiler indexed:
- * - an importer outside `srcDirectory` (never compiled by import protection)
- *   importing an in-scope denied file with a plain import gets the mock
- *   instead of the real module (SPEC J6.7, J6.1; accepted, R89): pinned;
- * - a pattern import (`import.meta.glob`, a template-literal `import()`,
- *   Rsbuild's `import.meta.webpackContext`) is not covered (R142): an exempt
- *   importer reaching a denied file only through one gets the file as its
- *   plain importers make it served, here the mock.
- * Both fail safe: the client never runs the denied code. A dev server
- * reports the denied file (it knows no importer of it); a build prints one
- * warning per denied file (its importers are not checked: not a violation,
- * and the `error` behaviour does not fail the build). Controls: an exempt
- * importer's plain import gets the real module. Client environment, mock
- * mode; builds and dev servers (Vite, Vite's bundled dev, Rsbuild).
+ * Importers import protection does not check (outside `srcDirectory`, pattern
+ * imports) and the denied files only they reach: the file gets the mock, a
+ * build warns once per file and a dev server reports it (KNOWN-BUGS.md,
+ * accepted limits, R89/R142). Control: an exempt plain import is real.
  */
 import {
   captureDiagnostics,
@@ -40,7 +27,6 @@ import type { ImportProtectionOptions } from '../../importProtection/public-type
 
 const compileTimeout = 60_000
 
-/** The exempt directories: `exclude` matches one, `ignoreImporters` the other. */
 const exemptDirs = { exclude: 'excluded', ignoreImporters: 'ignored' } as const
 type Option = keyof typeof exemptDirs
 
@@ -51,17 +37,12 @@ const importProtection: ImportProtectionOptions = {
   ignoreImporters: ['**/ignored/*.ts'],
 }
 
-/** A denied module that records that it ran, then gives `MARK_<name>`. */
 const recording = (name: string) =>
   `;((globalThis as any).loaded ??= []).push('${name}')
 export const ${name} = () => 'MARK_${name}'
 `
 
-/**
- * How a use in `src/<dir>/` reaches its denied file
- * `src/denied/<dir>-<kind>.server.ts` (a template: `src/dyn/`, so that its
- * pattern matches no other file).
- */
+/** How `src/<dir>/` reaches `src/denied/<dir>-<kind>.server.ts` (a template: under `src/dyn/`). */
 const patterns: Record<string, (dir: string, name: string) => string> = {
   plain: (
     dir,
@@ -96,7 +77,6 @@ export default () => context.keys().map((key) => text(context(key).${name}()))
 }
 
 interface Use {
-  /** The use's key in `globalThis.uses`, and the denied module's export. */
   name: string
   importer: string
   denied: string
@@ -108,18 +88,12 @@ const exemptUse = (option: Option, kind: string): Use => ({
   denied: `src/${kind === 'template' ? 'dyn' : 'denied'}/${exemptDirs[option]}-${kind}.server.ts`,
 })
 
-/** Outside `srcDirectory` (`src`): import protection never checks it. */
 const outsideUse: Use = {
   name: 'outside',
   importer: 'lib/outside.ts',
   denied: 'src/denied/outside.server.ts',
 }
 
-/**
- * The app: each exempt directory has a plain import and every pattern
- * `kinds` lists; `lib/outside.ts` imports its denied file plainly. The entry
- * puts every use on `globalThis.uses`.
- */
 function appOf(kinds: Array<string>) {
   const files: Record<string, string> = {
     [outsideUse.denied]: recording(outsideUse.name),
@@ -156,9 +130,7 @@ interface Read {
 }
 
 interface Outcome extends Read {
-  /** The reported client files (the importer in a build, the denied file in dev). */
   reported: Array<string>
-  /** A build's warnings about unchecked importers (none in dev). */
   unchecked?: Array<string>
 }
 
@@ -199,7 +171,7 @@ async function viteDev(files: Record<string, string>): Promise<Outcome> {
   return outcome(result as Read, { root: server.root, ...recorder })
 }
 
-/** Full-bundle dev: a use got the real module when the client bundle holds its value. */
+/** A use got the real module when the client bundle holds its value. */
 async function viteBundledDev(
   files: Record<string, string>,
   uses: Array<Use>,
@@ -261,7 +233,6 @@ const hosts = [
   { name: 'rsbuild dev', kinds: rsbuildKinds, run: rsbuildDev },
 ]
 
-/** What `uses` got, and the reports naming their importers or denied files. */
 function about(result: Outcome, uses: Array<Use>) {
   const files = uses.flatMap(({ importer, denied }) => [importer, denied])
   return {
@@ -275,7 +246,6 @@ function about(result: Outcome, uses: Array<Use>) {
   }
 }
 
-/** The real module of each use, nothing reported. */
 const realModules = (uses: Array<Use>) => ({
   values: Object.fromEntries(uses.map(({ name }) => [name, `MARK_${name}`])),
   loaded: uses.map(({ name }) => name),
@@ -284,10 +254,6 @@ const realModules = (uses: Array<Use>) => ({
 
 const options = Object.keys(exemptDirs) as Array<Option>
 
-/**
- * A build's warnings about `uses` (R89 amendment), by the denied file of
- * each: how many name it, and whether one names its importer.
- */
 const warnings = (unchecked: Array<string>, uses: Array<Use>) =>
   Object.fromEntries(
     uses.map(({ importer, denied }) => {
@@ -302,7 +268,6 @@ const warnings = (unchecked: Array<string>, uses: Array<Use>) =>
     }),
   )
 
-/** What `warnings` gives when exactly the uses of `warned` among `uses` are warned about. */
 const warnedAbout = (uses: Array<Use>, warned: Array<Use>) =>
   Object.fromEntries(
     uses.map(({ denied }) => {
@@ -319,7 +284,6 @@ describe.each(hosts)('$name', ({ kinds, run, build: bundler }) => {
       ['plain', ...kinds].map((kind) => exemptUse(option, kind)),
     ),
   ]
-  /** The uses the accepted cases mock. */
   const mocked = [
     outsideUse,
     ...options.flatMap((option) =>
@@ -329,7 +293,6 @@ describe.each(hosts)('$name', ({ kinds, run, build: bundler }) => {
   let ran: Promise<Outcome> | undefined
   const result = () => (ran ??= run(files, allUses))
 
-  // Control: the same exempt importers, with a plain import.
   test.each(options)(
     'an importer exempted by %s gets the real module of a denied file it imports, and is not reported',
     async (option) => {
@@ -338,13 +301,7 @@ describe.each(hosts)('$name', ({ kinds, run, build: bundler }) => {
     },
   )
 
-  // Accepted (safe direction, R89): an importer outside the scope is not
-  // checked, and only gets the real module of a denied file outside the
-  // scope too: the in-scope denied file, judged at its own compile, is
-  // mocked (and reported in dev).
-  // Impact: code outside `srcDirectory`/`include` gets mocks of the app's
-  // server files; importing them from a module inside the scope gives the
-  // real modules.
+  // Accepted limit (R89, KNOWN-BUGS.md): the in-scope denied file is judged at its own compile and mocked.
   test.fails(
     'an importer outside srcDirectory gets the real module of an in-scope denied file it imports, and is not reported',
     async () => {
@@ -354,8 +311,6 @@ describe.each(hosts)('$name', ({ kinds, run, build: bundler }) => {
     },
   )
 
-  // R89 amendment: a build warns about each file the accepted cases mock;
-  // not a violation (`onViolation` is not called, the build does not fail).
   test.runIf(bundler)(
     'a build warns once about each denied file whose every importer is exempt or outside srcDirectory, naming it and its importers',
     async () => {
@@ -378,8 +333,6 @@ describe.each(hosts)('$name', ({ kinds, run, build: bundler }) => {
     },
   )
 
-  // Dev (unchanged): the dev server knows no importer of the denied file
-  // when it compiles it, and reports the file itself.
   test.skipIf(bundler)(
     'a dev server reports each denied file only an unchecked importer reaches',
     async () => {

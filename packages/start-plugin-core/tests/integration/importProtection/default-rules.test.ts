@@ -1,25 +1,7 @@
 /**
- * Import protection's default rules and its pattern matching, on a real
- * app (Vite dev server with Start's whole public plugin, mock mode): what a
- * user gets with no `importProtection` option (SPEC J6.1, J6.10; the guide's
- * options table), and how a configured glob or RegExp matches (J6.1,
- * J6.11). Read from what the dev server reports (`reportedImporters`: the
- * importer `onViolation` receives), in each environment.
- *
- * - The client denies the server entry of every Start framework
- *   (`@tanstack/{react,solid,vue}-start/server`) and every module marked
- *   server-only by any framework's marker; the server denies modules marked
- *   client-only by any framework's marker, and no specifier by default.
- * - Files under `node_modules` skip the file-pattern checks by default in
- *   both environments (`excludeFiles: ['**\/node_modules/**']`).
- *
- * The framework packages other than React are stand-ins in the app's
- * `node_modules` (this app is a React app): the rules name them by
- * specifier, so the app needs only modules for them to resolve to.
- *
- * Replaces the internal controls of the default rule lists and of the
- * matcher (main's `importProtection/defaults.test.ts`,
- * `matchers.test.ts`), which read today's rule objects.
+ * Import protection's default rules (SPEC J6.1, J6.10) and configured glob and
+ * RegExp matching (J6.11) on a Vite dev server, in each environment. The Solid
+ * and Vue packages are stand-ins the rules name by specifier.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -63,15 +45,7 @@ function plainPackage(name: string, files: Record<string, string>) {
   }
 }
 
-/**
- * A dependency whose own entries resolve to files named like environment
- * files (as `react-tweet` exports `index.client.js`): `dep-pkg/secret` is
- * `db.server.js`, `dep-pkg/widget` is `widget.client.js`. The app imports
- * both from `src/uses/dep.ts`, so the resolved targets the default
- * `excludeFiles` skip are what the app's own module imports (a dependency's
- * imports of its own files are outside Start's `srcDirectory`, which import
- * protection never checks).
- */
+/** A dependency whose entries resolve to `db.server.js` and `widget.client.js` (like `react-tweet`). */
 const dependencyFiles = {
   'node_modules/dep-pkg/package.json': JSON.stringify({
     name: 'dep-pkg',
@@ -88,12 +62,7 @@ export const useDep = () => [secret(), widget()]
 `,
 }
 
-/**
- * Asserts that the reports of `environment` (`located`, from
- * `reportedImporters`) are exactly the `expected` violations, each reported
- * (at least once) at one of its relevant files: the importer, or for a
- * marker violation the marked module (SPEC J6.5).
- */
+/** The reports of `environment` are exactly `expected`, each at one of its files (SPEC J6.5). */
 function expectReported(
   located: Array<string>,
   environment: 'client' | 'server',
@@ -127,10 +96,7 @@ describe('the default rules', () => {
       'server-only',
       'client-only',
     ]),
-    // A dependency whose own files are named like denied files: excluded by
-    // default in both environments
     ...dependencyFiles,
-    // Server entries of each framework (denied to the client by specifier)
     'src/uses/react-server.ts': `import { getRequest } from '@tanstack/react-start/server'
 export const reactServer = () => getRequest()
 `,
@@ -140,7 +106,6 @@ export const solidServer = () => value()
     'src/uses/vue-server.ts': `import { value } from '@tanstack/vue-start/server'
 export const vueServer = () => value()
 `,
-    // Modules marked server-only by each framework's marker
     'src/solid-marked.ts': `import '@tanstack/solid-start/server-only'
 export const solidMarked = () => 'MARK_SOLID_SERVER_ONLY'
 `,
@@ -153,7 +118,6 @@ export const useSolidMarked = () => solidMarked()
     'src/uses/vue-marked.ts': `import { vueMarked } from '../vue-marked'
 export const useVueMarked = () => vueMarked()
 `,
-    // Modules marked client-only by each framework's marker
     'src/solid-client-marked.ts': `import '@tanstack/solid-start/client-only'
 export const solidClient = () => 'MARK_SOLID_CLIENT_ONLY'
 `,
@@ -179,13 +143,11 @@ export * from './uses/dep'
   }
 
   let located: Promise<Array<string>> | undefined
-  /** The reports of both environments loading the app, read once. */
   const reports = () =>
     (located ??= (async () => {
       const server = await startProtectedDevServer(files, {
         mockAccess: 'off',
       })
-      // The client loads the app the way a browser does; the server runs it
       await server.load('/src/entry.ts', {
         skip: /(?:^|\/)node_modules\/|^node:|^\/@vite\//,
       })
@@ -220,12 +182,8 @@ export * from './uses/dep'
   })
 })
 
-// The default `excludeFiles` is what keeps the dependency's files out of
-// the reports above: with it replaced by `[]` (the guide: "If you need to
-// check third-party files, set `excludeFiles: []`"), the same imports must
-// be reported; both environments are pinned (bugs below). The default rows
-// above are not vacuous: without the exclusion, the server's mock rewrite of
-// `dep-pkg/widget` fails the app's SSR import, so their shared run fails.
+// Without the default exclusion the server's mock rewrite of `dep-pkg/widget`
+// fails the SSR import, so the default rows above are not vacuous.
 describe('excludeFiles: [] checks the files of a dependency', () => {
   const files = {
     ...dependencyFiles,
@@ -233,10 +191,7 @@ describe('excludeFiles: [] checks the files of a dependency', () => {
     'src/entry.ts': `export * from './uses/dep'\n`,
   }
 
-  // On main, the documented way to check third-party files still sends the
-  // dependency's server file to the browser, and the module reading it breaks.
-  // Fix-agnostic: the import is reported at its place only, and the client
-  // loads no code of the denied file.
+  // Main bug: the client still loads the dependency's server file (KNOWN-BUGS.md).
   test('the client reports the dependency file it denies, and does not load it', async () => {
     const server = await startProtectedDevServer(files, {
       mockAccess: 'off',
@@ -255,11 +210,7 @@ describe('excludeFiles: [] checks the files of a dependency', () => {
     ).toEqual([])
   })
 
-  // On main, the documented way to check third-party files does nothing on the
-  // server in `vite dev`, and in mock mode breaks the module that imports the
-  // file.
-  // Fix-agnostic: the server reports the import at the importer, and the app
-  // loads.
+  // Main bug: the server checks nothing in dev (KNOWN-BUGS.md).
   test('the server reports the dependency file it denies', async () => {
     const server = await startProtectedDevServer(files, {
       mockAccess: 'off',

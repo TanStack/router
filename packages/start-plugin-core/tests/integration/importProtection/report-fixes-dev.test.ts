@@ -1,15 +1,7 @@
 /**
- * What a dev server reports of a violation, and the fixes its report
- * suggests, applied (R101; the build side: report-fixes.test.ts). Real Vite
- * and Rsbuild dev servers of a Start app, client code in a browser page;
- * diagnostics are checked by severity, file and position only.
- *
- * - with `behavior: 'error'`, the importer's failure names the import's
- *   position, and nothing of Start's own code (an Rsbuild loader's failure
- *   was wrapped as the loader's, with the frames of the plugin's code, at
- *   `file:1:1`);
- * - the negative pattern a pattern import's report suggests leaves the
- *   denied file out: nothing is reported and the page runs without it.
+ * A dev server reports a violation at the import's position and none of the
+ * plugin's own code, and the negative pattern a glob's report suggests leaves
+ * the denied file out.
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -32,10 +24,7 @@ import {
 } from './client-pages'
 import type { RsbuildPlugin } from '@rsbuild/core'
 
-/**
- * The location of each compilation error and warning, as Rsbuild reads it
- * from its stats to print `File: <moduleName>:<loc>` (`:1:1` without one).
- */
+/** Each compilation error and warning's location, as Rsbuild prints `File: <moduleName>:<loc>`. */
 function recordLocations() {
   const seen: Array<{
     severity: string
@@ -63,7 +52,6 @@ function recordLocations() {
   }
   return { plugin, seen }
 }
-/** The built plugin's code (`packages/start-plugin-core/dist`). */
 const pluginDist = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../../../dist',
@@ -90,7 +78,6 @@ console.log(db())
 `,
       },
     })
-    // (the importer fails to build: the page throws the denial)
     await expect(runRsbuildClient(server)).rejects.toThrow(
       '[import-protection] Import denied',
     )
@@ -104,7 +91,6 @@ console.log(db())
       server.diagnostics.filter(({ text }) => text.includes(pluginDist)),
       reported,
     )
-    // the compilation's location of the failure (Rsbuild's `File:` line)
     expect(
       seen
         .filter(
@@ -123,7 +109,6 @@ const globbing = {
   'src/entry.ts': `const modules = import.meta.glob(['./lib/*.ts', '!./lib/db.server.ts'], { eager: true })
 ;(globalThis as any).read = () => Object.keys(modules)
 `,
-  // (the router entry of a Vite app: it reaches the client's modules)
   'src/router.ts': `import './entry'\nexport const getRouter = () => undefined\n`,
 }
 

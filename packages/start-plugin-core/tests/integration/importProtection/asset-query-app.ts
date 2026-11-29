@@ -1,10 +1,8 @@
-/**
- * What the asset-query tests share: apps around a denied file, the import
- * forms, and what a build emitted.
- */
+/** The asset-query tests' apps around a denied file, import forms, and emitted-file reads. */
 import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { buildStart } from '../../build-start'
+import { slug } from './hosts'
 import type { StartBundler } from '../../build-harness'
 
 /** The build hooks' timeout, and how long a dev server may take to compile. */
@@ -20,7 +18,6 @@ export const getRouter = () => undefined
 `,
 })
 
-/** A denied file by rule: `?raw` etc. are appended by each form. */
 export const byFileRule = {
   'src/secrets.server.ts': `export const s = '${CANARY}'\n`,
 }
@@ -95,28 +92,12 @@ export const buildApp = (
     start: { importProtection: options },
   })
 
-/**
- * The canary of form `index` of `formsApp` (`_` after the number: no
- * canary is a prefix of another).
- */
+/** `_` after the number: no canary is a prefix of another. */
 export const canaryOf = (index: number) => `${CANARY}_${index}_`
 
-/**
- * The directory of the form `name` in `formsApp`: `src/<name as a slug>/`,
- * so that an error of the shared build names the form.
- */
-export const formDir = (name: string) =>
-  `src/${name
-    .replace(/[^a-z0-9]+/gi, '-')
-    .replace(/^-|-$/g, '')
-    .toLowerCase()}`
+export const formDir = (name: string) => `src/${slug(name)}`
 
-/**
- * One app of several forms (`[name, entry, files]`, as `app` takes them):
- * form `i` is `formDir(name)`, its entry `entry.ts` and its files there,
- * with the canary `canaryOf(i)`; its reader is `globalThis.texts<i>`. The
- * app's entry imports every form's entry.
- */
+/** One app of several forms: form `i` in `formDir(name)`, canary `canaryOf(i)`, reader `globalThis.texts<i>`. */
 export function formsApp(forms: Array<[string, string, Files]>) {
   const files: Files = {}
   const dirs = new Set<string>()
@@ -147,11 +128,7 @@ export function formsApp(forms: Array<[string, string, Files]>) {
   )
 }
 
-/**
- * `readTexts` of form `index` of `formsApp` (`texts<index>`); `count`:
- * of each of the first `count` forms instead, by form, a form's reading or
- * `{ error }` when its reader throws.
- */
+/** `readTexts` of form `index`, or of each of the first `count` forms (`{ error }` when one throws). */
 export const readFormTexts = (
   forms: { index: number } | { count: number },
 ) => `const read = async (i) => {

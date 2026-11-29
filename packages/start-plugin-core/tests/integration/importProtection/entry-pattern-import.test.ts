@@ -1,9 +1,5 @@
-/**
- * An app entry named like a denied file (a server entry `src/entry.server.ts`,
- * Remix's name) that a client module's pattern import reaches
- * (`import.meta.glob`, Rsbuild's `import.meta.webpackContext`): the client
- * gets its mock and the build reports it, as for any denied file (SPEC J6.1).
- */
+// A server entry named like a denied file (`src/entry.server.ts`) that a client pattern import
+// reaches gets its mock and is reported, as any denied file (SPEC J6.1).
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../../build-harness'
 import { buildStart } from '../../build-start'

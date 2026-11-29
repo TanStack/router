@@ -1,17 +1,7 @@
 /**
- * Import protection through path aliases (SPEC J6.1, J6.5,
- * G11): a client module imports the denied file `src/secret.server.ts` as
- * `~/secret.server`, an alias of the app's `tsconfig.json` `paths`, and uses
- * it live. Rules match the file the alias resolves to, whichever resolver
- * resolves it: `vite-tsconfig-paths` before Start's plugin (the usual order
- * of a `vite.config.ts`) or after it, Vite's own `resolve.tsconfigPaths`, and
- * Rsbuild, which reads `paths` itself. Per resolver:
- * - a build (default `behavior`: error) fails, and its report names the
- *   specifier as written (`~/secret.server`) and the importer at an original
- *   line of the import or the use;
- * - dev (default `behavior`: mock) gives the importer a safe mock: no secret,
- *   no initializer of the denied file runs;
- * - dev with `behavior: { dev: 'error' }` reports the same violation.
+ * Import protection through a `tsconfig.json` `paths` alias (SPEC J6.1, J6.5, G11),
+ * per resolver: a build fails naming `~/secret.server` at an original line, dev
+ * gives a safe mock, and dev with `behavior: { dev: 'error' }` reports it.
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -44,7 +34,6 @@ import type { PluginOption } from 'vite'
 
 const compileTimeout = 60_000
 
-/** The directory the apps stand in for (where their imports resolve). */
 const testsDir = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../..',
@@ -54,12 +43,7 @@ const widget = `import { secret } from '~/secret.server'
 export const widget = () => secret()
 `
 
-/**
- * `src/components/widget.ts` uses the denied file through the alias `~/`
- * (`tsconfig.json` `paths`); the entry re-exports it, and gives it to the
- * page (`globalThis.widget`) for the Rsbuild dev runs. The denied file
- * records that it ran.
- */
+/** The entry re-exports the widget and gives it to the page (`globalThis.widget`). */
 const aliasApp = {
   'tsconfig.json': JSON.stringify({
     compilerOptions: {
@@ -81,11 +65,7 @@ export { widget }
 `,
 }
 
-/**
- * The report of the violation: the specifier as the importer wrote it, and
- * the importer, located (if at all, SPEC §5 item 14) at the import (line 1,
- * any column) or at the use of `secret` (SPEC J6.5).
- */
+/** Located, if at all (SPEC §5 item 14), at the import or the use (J6.5). */
 const expectedReport = {
   environment: 'client',
   specifier: '~/secret.server',
@@ -108,11 +88,6 @@ type ViteAlias =
   | 'vite-tsconfig-paths after Start'
   | 'resolve.tsconfigPaths'
 
-/**
- * Each Vite resolver of the alias: the app's `vite.config.ts` (loaded
- * before the harness's inline plugins, as a user's config file is) or the
- * inline configuration of a build; the plugins of a dev server, in order.
- */
 const viteAliases: Array<{
   alias: ViteAlias
   files: Record<string, string>
@@ -127,8 +102,7 @@ const viteAliases: Array<{
 export default { plugins: [tsconfigPaths()] }
 `,
     },
-    // `vite build` runs in the app directory: Vite loads the app's config
-    // file, whose plugins come before the inline ones (Start's).
+    // Vite loads the app's config file, whose plugins come before Start's.
     viteConfig: { configFile: 'vite.config.ts' },
     devPlugins: (start) => [tsconfigPaths(), start],
     devConfig: {},
@@ -149,11 +123,6 @@ export default { plugins: [tsconfigPaths()] }
   },
 ]
 
-/**
- * A Vite dev server with Start's whole plugin (as `@tanstack/react-start`
- * passes it) and the alias resolver of `alias`, in the order the app lists
- * them.
- */
 function startAliasDevServer(
   alias: (typeof viteAliases)[number],
   importProtection: ImportProtectionOptions,
@@ -178,10 +147,6 @@ function startAliasDevServer(
   })
 }
 
-/**
- * The violation reported is `expectedReport` (in dev with behavior "error",
- * each time the import resolves).
- */
 function expectAliasFailure(recorded: Recorded) {
   const reports = reportsOf(recorded)
   expect(reports).not.toEqual([])
@@ -190,26 +155,17 @@ function expectAliasFailure(recorded: Recorded) {
   }
 }
 
-// (Was a pin for vite-tsconfig-paths before Start: main reported the
-// specifier of the nested resolution, `src/secret.server`, and no location.
-// The Yuku host judges the raw specifier of the user's edge, whatever
-// resolves it.)
 describe.each(viteAliases)('vite: $alias', (alias) => {
-  const reportTest = test
-
-  reportTest(
-    'the build fails, reporting the aliased specifier at its original line',
-    async () => {
-      const error = await rejection(
-        buildStart({
-          files: { ...aliasApp, ...alias.files },
-          entry: 'src/entry.ts',
-          viteConfig: alias.viteConfig,
-        }),
-      )
-      expectAliasFailure(error)
-    },
-  )
+  test('the build fails, reporting the aliased specifier at its original line', async () => {
+    const error = await rejection(
+      buildStart({
+        files: { ...aliasApp, ...alias.files },
+        entry: 'src/entry.ts',
+        viteConfig: alias.viteConfig,
+      }),
+    )
+    expectAliasFailure(error)
+  })
 
   test('dev: the importer gets a safe mock, and the denied file never runs', async () => {
     const server = await startAliasDevServer(alias, {})
@@ -222,16 +178,13 @@ return { probe: probeMock(entry.widget(), 'MARK_SECRET'), loaded: globalThis.sec
     expect(result).toEqual({ probe: safeMock, loaded: null })
   })
 
-  reportTest(
-    'dev with behavior error: the load fails, reporting the aliased specifier at its original line',
-    async () => {
-      const server = await startAliasDevServer(alias, {
-        behavior: { dev: 'error' },
-      })
-      await rejection(server.load('/src/entry.ts'))
-      expectAliasFailure(server)
-    },
-  )
+  test('dev with behavior error: the load fails, reporting the aliased specifier at its original line', async () => {
+    const server = await startAliasDevServer(alias, {
+      behavior: { dev: 'error' },
+    })
+    await rejection(server.load('/src/entry.ts'))
+    expectAliasFailure(server)
+  })
 })
 
 describe('rsbuild: tsconfig paths', () => {
@@ -255,9 +208,7 @@ describe('rsbuild: tsconfig paths', () => {
       files: aliasApp,
       start: { importProtection: recorder.importProtection },
     })
-    // Nothing fails, on any channel
     expectNoDiagnostic(server.diagnostics, { severity: 'error' })
-    // The probe of `expectSafeMock`, run where the mock lives.
     const { result } = await captureDiagnostics(() =>
       runInClient(
         server,

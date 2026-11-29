@@ -1,9 +1,4 @@
-/**
- * Vite dev: an import of a denied specifier that `allowImport` allows, of a
- * dependency Vite's optimizer pre-bundles (a CommonJS package): the client
- * gets the dependency as every other importer does, through its pre-bundled
- * module (SPEC J6.1; docs: guide/import-protection.md, `allowImport`).
- */
+/** Vite dev: an allowed import of a pre-bundled CommonJS dependency gets its pre-bundled module (SPEC J6.1). */
 import { expect, test } from 'vitest'
 import { runViteClient, startBrowserProtectedDevServer } from './client-pages'
 

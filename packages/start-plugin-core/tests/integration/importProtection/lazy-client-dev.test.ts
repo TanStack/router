@@ -1,19 +1,7 @@
 /**
- * A route lazily importing a client-only component (`*.client.*`, denied in
- * the server environment by default, SPEC J6.1) on Vite and Rsbuild dev
- * servers of a Start app, with `behavior: 'error'` and `'mock'`, the pages
- * requested over HTTP as a browser requests them:
- * - `/explore` is tanstack.com's route: `ssr: false`, the component renders
- *   `lazy(() => import('~/components/game/IslandExplorer.client'))` inside
- *   `<ClientOnly>` and `<Suspense>`. The server never renders the component,
- *   so the dynamic import is not in any server module: nothing is reported
- *   and the page is served (main: the same);
- * - `/lazy-client` renders `lazy(() => import('../components/Widget.client'))`
- *   with SSR: the server's component module imports the denied file, which
- *   is reported (main: the same);
- * - `/` imports neither. Every page but the violating one is served whatever
- *   `behavior` is: a violation fails the module holding the import, never
- *   the route tree (main: `resolveId` of that import fails).
+ * A lazy import of a `*.client.*` file (denied on the server, SPEC J6.1) is
+ * reported only where the server renders it (`/lazy-client`, not `ssr: false`
+ * `/explore`), and every page is still served.
  */
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
@@ -25,21 +13,18 @@ import {
   violationRecorder,
   violationsOf,
 } from '../../importProtection/start-apps'
+import { routerFile } from '../../request-probe'
 import {
   startBrowserStartDevServer as startDevServer,
   startBrowserRsbuildStartDevServer as startRsbuildStartDevServer,
 } from './client-pages'
-import { documentRoot } from './hosts'
+import { documentRoot, pageApp } from './hosts'
 import type { ImportProtectionOptions } from '../../importProtection/public-types'
 import type { Recorded } from '../../importProtection/start-apps'
 
 const app = {
   ...startServerEntryFiles,
-  'harness/client-entry.ts': `import { createElement } from 'react'
-import { hydrateRoot } from 'react-dom/client'
-import { StartClient } from '@tanstack/react-start/client'
-hydrateRoot(document, createElement(StartClient))
-`,
+  'harness/client-entry.ts': pageApp['harness/client-entry.ts'],
   'tsconfig.json': JSON.stringify({
     compilerOptions: {
       target: 'ES2022',
@@ -50,10 +35,7 @@ hydrateRoot(document, createElement(StartClient))
     },
     include: ['src'],
   }),
-  'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export const getRouter = () => createRouter({ routeTree })
-`,
+  'src/router.ts': routerFile('@tanstack/react-router'),
   'src/routes/__root.tsx': documentRoot,
   'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/')({ component: () => <p>MARK_INDEX</p> })
@@ -112,7 +94,6 @@ function Page() {
 `,
 }
 
-/** `environment importer specifier` of each distinct reported violation. */
 const reportsOf = (recorded: Recorded) =>
   distinct(
     violationsOf(recorded).map(
@@ -124,7 +105,6 @@ const reportsOf = (recorded: Recorded) =>
 const lazyReport =
   'server src/routes/lazy-client.tsx ../components/Widget.client'
 
-/** The status and body of `pathname` (fresh requests, in order). */
 async function request(url: string, pathname: string) {
   const response = await fetch(new URL(pathname, url))
   return { status: response.status, body: await response.text() }
@@ -144,11 +124,7 @@ const hosts = {
       // Start serves the pages, not an HTML template.
       config: { tools: { htmlPlugin: false } },
       start: { importProtection },
-      files: {
-        ...app,
-        'harness/server-entry.ts':
-          startServerEntryFiles['harness/server-entry.ts'],
-      },
+      files: app,
     })
     return { url: server.url!, root: server.root }
   },
@@ -162,8 +138,6 @@ describe.each(['vite', 'rsbuild'] as const)('%s dev', (host) => {
 
       const index = await request(url, '/')
       const explore = await request(url, '/explore')
-      // the violating page answers too (its server render failed or read
-      // a mock: the client renders it)
       const lazyClient = await request(url, '/lazy-client')
       const indexAgain = await request(url, '/')
 
@@ -181,8 +155,6 @@ describe.each(['vite', 'rsbuild'] as const)('%s dev', (host) => {
   })
 })
 
-// A build (default `behavior`: error) reports the same import only: the
-// server bundle keeps `/lazy-client`'s, not `/explore`'s.
 describe.each(['vite', 'rsbuild'] as const)('%s build', (bundler) => {
   test('the build fails on the server-rendered lazy .client import only', async () => {
     const {

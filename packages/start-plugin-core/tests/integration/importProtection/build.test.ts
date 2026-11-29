@@ -1,10 +1,4 @@
-/**
- * Import protection in a real Start build (Vite and Rsbuild): what survives
- * into the client bundle is reported, and invalid markers fail the build.
- * Import protection checks the modules of the source directory (`src`).
- * A mock is told by what it does (`mock-helpers.ts`, `describeValue`:
- * `a safe mock`), and a violation by what `onViolation` receives.
- */
+/** Import protection in a real Start build (Vite and Rsbuild): violations, default rules and invalid markers. */
 import { describe, expect, test } from 'vitest'
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { closeAfterAll } from '../../file-end'
@@ -23,13 +17,11 @@ import {
   clientRead,
   deniedModules,
   everyChannel,
+  secretServerModule,
 } from './hosts'
 import type { StartBuild, StartBuildError } from '../../build-harness'
 
-/**
- * Start's import protection options of a build that fails on a violation,
- * denying `files` to the client.
- */
+/** Options of a build that fails on a violation, denying `files` to the client. */
 function importProtection(files: Array<string> = []) {
   return { importProtection: { behavior: 'error', client: { files } } } as const
 }
@@ -47,11 +39,7 @@ export const read = () => secret()
   }
 }
 
-/**
- * The one violation of a failed build (`onViolation`), and its rule; the
- * build's error output names its importer and location (SPEC §5.7: file and
- * position).
- */
+/** The one violation of a failed build and its rule, printed at its location (SPEC §5.7). */
 async function failureReport(build: Promise<StartBuild>) {
   const error = await rejection(build)
   const [report, ...others] = violationsOf(error)
@@ -61,11 +49,7 @@ async function failureReport(build: Promise<StartBuild>) {
 }
 
 describe.each(startBundlers)('%s build', (bundler) => {
-  // A denied pure re-export barrel whose export the client uses survives
-  // into the client bundle (as the code it re-exports), so it must be
-  // reported.
-  // Source: issue #8102 (closed without a reproduction: Rolldown may elide
-  // the barrel from `chunk.modules`).
+  // Issue #8102.
   test('a denied re-export barrel the client uses fails the build', async () => {
     const report = await failureReport(
       buildStart({
@@ -83,8 +67,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
     expect(report.importer).toMatch(/^src\/entry\.ts/)
   })
 
-  // Import protection's `include` may reach a dependency: it is judged like
-  // a module of the app, though its text names no Start API.
   test('a dependency import protection includes fails the build with the denied import it uses', async () => {
     const report = await failureReport(
       buildStart({
@@ -135,22 +117,13 @@ export const value = 1
   })
 })
 
-// Start's default import protection (no options): the defaults deny
-// `*.server.*` files, `@tanstack/<framework>-start/server` and modules marked
-// server-only to the client, and a build fails on a violation.
 describe.each(startBundlers)('%s build, default rules', (bundler) => {
-  /**
-   * The violations of the default rules, each case in a directory of its
-   * own of one failing build per environment (a build stops at the first
-   * environment that fails): `cases/<name>/` holds the denied module and its
-   * importer (the client's `entry.ts`, the server's `server.ts`), which the
-   * environment's entry re-exports. Each row reads its own case's report.
-   */
+  /** One failing build per environment; each case in `src/cases/<name>/`. */
   const failing = {
     file: {
       environment: 'client',
       files: {
-        'secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
+        'secret.server.ts': secretServerModule,
         'entry.ts': `import { secret } from './secret.server'
 export const read = () => secret()
 `,
@@ -211,7 +184,6 @@ export const read = () => secret()
       .join('')
   const failed: Partial<Record<'client' | 'server', Promise<StartBuildError>>> =
     {}
-  /** The failed build of the cases of `environment`. */
   const failedApp = (environment: 'client' | 'server') =>
     (failed[environment] ??= rejection(
       buildStart({
@@ -240,7 +212,6 @@ export const read = () => secret()
             : { client: 'src/client.ts', ssr: 'src/server.ts' },
       }),
     ))
-  /** The failed build's violations of case `name` (and its error output). */
   async function failureOf(name: Case) {
     const error = await failedApp(failing[name].environment)
     const own = error.violations.filter((v) =>
@@ -256,8 +227,6 @@ export const read = () => secret()
   const at = (name: Case, file: string, position = '') =>
     `src/cases/${name}/${file}${position}`
 
-  // (the rows read their own case's violation; the app as a whole fails
-  // with one violation per case, of its environment, and no other)
   test.each(['client', 'server'] as const)(
     'the failing %s app reports one violation per case, and nothing else',
     async (environment) => {
@@ -278,8 +247,7 @@ export const read = () => secret()
     },
   )
 
-  // Each violation carries the rule that matched (the file pattern, or the
-  // denied specifier; SPEC J6.5).
+  // SPEC J6.5: each violation carries the rule that matched.
   test.each<{ name: string; case: Case; rule: string }>([
     {
       name: 'a client import of a *.server.* file',
@@ -296,32 +264,27 @@ export const read = () => secret()
       case: 'specifier',
       rule: '@tanstack/react-start/server',
     },
+    {
+      name: 'a server import of a *.client.* file',
+      case: 'clientFile',
+      rule: '**/*.client.*',
+    },
   ])(
     '$name fails the build, naming the importer at the use or the import, and the rule',
     async ({ case: name, rule }) => {
       const { recorded, rule: matched } = await failureOf(name)
+      const { environment } = failing[name]
+      const file = environment === 'client' ? 'entry.ts' : 'server.ts'
       expectViolationsAt(recorded, [
         {
-          environment: 'client',
-          use: at(name, 'entry.ts', ':2:27'),
-          also: [at(name, 'entry.ts', ':1')],
+          environment,
+          use: at(name, file, ':2:27'),
+          also: [at(name, file, ':1')],
         },
       ])
       expect(matched).toContain(rule)
     },
   )
-
-  test('a server import of a *.client.* file fails the build, naming the importer at the use or the import, and the rule', async () => {
-    const { recorded, rule } = await failureOf('clientFile')
-    expectViolationsAt(recorded, [
-      {
-        environment: 'server',
-        use: at('clientFile', 'server.ts', ':2:27'),
-        also: [at('clientFile', 'server.ts', ':1')],
-      },
-    ])
-    expect(rule).toContain('**/*.client.*')
-  })
 
   test.for([
     [
@@ -349,9 +312,7 @@ export const read = () => secret()
     },
   )
 
-  // Several modules import the marked module (directly and through a
-  // re-export), so the marker check sees it imported after it has seen its
-  // marker; one build, each environment with its own marked module.
+  // The marker check sees the marked module imported after its marker.
   const severalImporters = (marker: 'server-only' | 'client-only') => ({
     [`src/${marker}/marked.ts`]: `import '@tanstack/react-start/${marker}'
 export const secret = () => 'MARK_SECRET'
@@ -365,7 +326,6 @@ import { d } from './c'
 export const read = () => secret() + '|' + d()
 `,
   })
-  // (shared by both rows: closed after the file)
   let several: Promise<StartBuild> | undefined
   const openSeveral = closeAfterAll()
   test.each([
@@ -403,10 +363,7 @@ export const read = () => secret() + '|' + d()
   })
 })
 
-// A build reports the denied imports that survive tree-shaking: "If an import
-// is eliminated from the final bundle, no violation is reported"
-// (guide/import-protection.md, "False Positives: Dev vs Build"; its example is a marked file
-// re-exported through a mixed barrel that the client never uses).
+// guide/import-protection.md: "If an import is eliminated from the final bundle, no violation is reported".
 describe.each(startBundlers)('%s build, tree-shaken imports', (bundler) => {
   test('a server-only-marked module re-exported by a barrel the client uses other exports of builds without any report', async () => {
     const build = await buildStart({

@@ -1,8 +1,4 @@
-/**
- * Pins: forms that reach a denied file's text past import protection, in a
- * client build, mock mode (KNOWN-BUGS "Remaining pins"). Each emits the text
- * without a report, as on main.
- */
+// Main bug: these forms emit a denied file's text in a mock-mode client build, unreported (KNOWN-BUGS.md).
 import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { expect, test } from 'vitest'
@@ -28,8 +24,13 @@ async function emitsCanary(dir: string): Promise<boolean> {
   return false
 }
 
-test.fails.each<[string, string, Record<string, string>]>([
+const router = `import './entry'
+export const getRouter = () => undefined
+`
+
+test.fails.each<['vite' | 'rsbuild', string, string, Record<string, string>]>([
   [
+    'vite',
     'a clean ?worker importing a denied file',
     `import W from './w.ts?worker'\nexport const m = new W()\n`,
     {
@@ -38,11 +39,13 @@ test.fails.each<[string, string, Record<string, string>]>([
     },
   ],
   [
+    'vite',
     'a denied file, new URL',
     `export const m = new URL('./secrets.server.ts', import.meta.url).href\n`,
     { 'src/secrets.server.ts': secrets },
   ],
   [
+    'vite',
     'a marked file of no language, ?raw',
     `import t from './S.mdx?raw'\nexport const m = t\n`,
     {
@@ -50,43 +53,27 @@ test.fails.each<[string, string, Record<string, string>]>([
     },
   ],
   [
+    'vite',
     'a marked file that does not parse, ?raw',
     `import t from './bad.ts?raw'\nexport const m = t\n`,
     {
       'src/bad.ts': `import '@tanstack/react-start/server-only'\nconst = {{ ${CANARY}\n`,
     },
   ],
-])('vite build: %s is mocked and reported', async (_name, entry, files) => {
-  const result = await buildStart({
-    bundler: 'vite',
-    files: {
-      ...files,
-      'src/entry.ts': entry,
-      'src/router.ts': `import './entry'
-export const getRouter = () => undefined
-`,
-    },
-    entry: 'src/entry.ts',
-    start: { importProtection: { behavior: 'mock', mockAccess: 'off' } },
-  })
-  expect(await emitsCanary(result.client.outDir)).toBe(false)
-  expect(importersIn(result, 'client')).toEqual(['src/entry.ts'])
-})
-
-test.fails(
-  'rsbuild build: a denied JSON file, plain webpackContext, is mocked and reported',
-  async () => {
-    const result = await buildStart({
-      bundler: 'rsbuild',
-      files: {
-        'src/a.server.json': `{"a":"${CANARY}"}`,
-        'src/entry.ts': `const c = (import.meta as any).webpackContext('./', { recursive: false, regExp: /server\\.json$/ });
+  [
+    'rsbuild',
+    'a denied JSON file, plain webpackContext,',
+    `const c = (import.meta as any).webpackContext('./', { recursive: false, regExp: /server\\.json$/ });
 ;(globalThis as any).m = c.keys().map((k: string) => c(k))
 `,
-        'src/router.ts': `import './entry'
-export const getRouter = () => undefined
-`,
-      },
+    { 'src/a.server.json': `{"a":"${CANARY}"}` },
+  ],
+])(
+  '%s build: %s is mocked and reported',
+  async (bundler, _name, entry, files) => {
+    const result = await buildStart({
+      bundler,
+      files: { ...files, 'src/entry.ts': entry, 'src/router.ts': router },
       entry: 'src/entry.ts',
       start: { importProtection: { behavior: 'mock', mockAccess: 'off' } },
     })

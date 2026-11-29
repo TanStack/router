@@ -1,11 +1,7 @@
 /**
- * An app module importing a package the client cannot resolve, on Start's
- * Vite dev server (client code in a browser page): import protection reads
- * the import as one it couldn't resolve (no file rule judges it, a specifier
- * rule does). What the client keeps only as a type is erased: the page
- * loads the module and none of the package; a specifier rule denying the
- * package serves the mock and reports the importer. The cases:
- * node-only-imports-cases.ts.
+ * Vite dev, a client import of a package the client cannot resolve: a
+ * type-only remainder loads none of the package; a specifier rule denying the
+ * package serves the mock and reports the importer.
  */
 import { loadedModulesExpression } from '@tanstack/compiler-test-utils/importers'
 import { describe, expect, test } from 'vitest'

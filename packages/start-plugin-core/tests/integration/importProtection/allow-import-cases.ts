@@ -1,9 +1,4 @@
-/**
- * `allowImport` and `onViolation` on real builds (Vite and Rsbuild), through
- * Start's public option: what the client gets, what is reported, and how many
- * times each callback runs, for each kind of violation and each answer.
- * Development: dev.test.ts, policy.test.ts, value-import-as-type.test.ts.
- */
+/** `allowImport` and `onViolation` on real builds: what the client gets, what is reported, and how often each runs. */
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
 import { rejection } from '../../importProtection/start-apps'

@@ -1,11 +1,7 @@
 /**
- * `allowImport` answers across edits on a dev server (Vite and Rsbuild): an
- * importer it allows keeps the real module and one it does not keeps the
- * mock after edits, after the importer is removed and added again, and
- * after the callback would answer otherwise for the re-created import (the
- * answer is asked once per import for the session, and remembered:
- * guide/import-protection.md "The `allowImport` Callback"). Under
- * `behavior: 'error'` too, an import it allows gets the real module.
+ * `allowImport` answers hold across dev-server edits, a removed and re-added
+ * importer, and a callback that would answer otherwise: asked once per import
+ * for the session (guide/import-protection.md "The `allowImport` Callback").
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -14,7 +10,8 @@ import {
   startBrowserStartDevServer as startDevServer,
   startBrowserRsbuildStartDevServer as startRsbuildStartDevServer,
 } from './client-pages'
-import { settledAcrossTurn } from './hosts'
+import { secretServerModule, settledAcrossTurn } from './hosts'
+import { app } from './asset-query-app'
 import type { ImportProtectionOptions } from '../../importProtection/public-types'
 
 const compileTimeout = 120_000
@@ -35,15 +32,11 @@ const entry = (
 ;(globalThis as any).uses = { ${withAllowed ? 'allowed, ' : ''}plain }
 `
 
-const files = {
-  'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
+const files = app(entry(true), {
+  'src/secret.server.ts': secretServerModule,
   'src/allowed.ts': importer('first'),
   'src/plain.ts': importer('first'),
-  'src/entry.ts': entry(true),
-  'src/router.ts': `import './entry'
-export const getRouter = () => undefined
-`,
-}
+})
 
 const readScript = `const out = {}
 for (const [name, use] of Object.entries(globalThis.uses)) {
@@ -63,7 +56,7 @@ const restored = {
 
 const expected = { allowed: 'MARK_SECRET', plain: 'mock' }
 
-/** `allowImport` allowing `src/allowed.ts` and not `src/plain.ts` (the other way round after `flip`), each call recorded by importer. */
+/** Allows `src/allowed.ts`, not `src/plain.ts` (the other way round after `flip`). */
 function answering() {
   let flipped = false
   const asked: Array<string> = []
@@ -90,7 +83,6 @@ function answering() {
 }
 
 describe.each(['vite', 'rsbuild'] as const)('%s dev', (bundler) => {
-  /** A dev server of `files`: `run` reads the client's uses, `edit` applies changes once the server settled. */
   async function serve(
     importProtection: ImportProtectionOptions,
     files: Record<string, string>,
@@ -148,8 +140,7 @@ describe.each(['vite', 'rsbuild'] as const)('%s dev', (bundler) => {
       removed: { plain: 'mock' },
       restored: expected,
     })
-    // once per import for the session (the denied file compiled under its
-    // own id once nothing allowed brings it is asked about itself)
+    // The denied file compiled under its own id is asked about itself.
     expect(asked.filter((file) => file !== 'secret.server.ts').sort()).toEqual([
       'allowed.ts',
       'plain.ts',
@@ -166,14 +157,18 @@ describe.each(['vite', 'rsbuild'] as const)('%s dev', (bundler) => {
         return file === 'allowed.ts'
       },
     }
-    const { run } = await serve(importProtection, {
-      'src/secret.server.ts': files['src/secret.server.ts'],
-      'src/allowed.ts': files['src/allowed.ts'],
-      'src/entry.ts': `import { use as allowed } from './allowed'
+    const { run } = await serve(
+      importProtection,
+      app(
+        `import { use as allowed } from './allowed'
 ;(globalThis as any).uses = { allowed }
 `,
-      'src/router.ts': files['src/router.ts'],
-    })
+        {
+          'src/secret.server.ts': secretServerModule,
+          'src/allowed.ts': importer('first'),
+        },
+      ),
+    )
     expect(await run()).toEqual({ allowed: 'MARK_SECRET' })
     expect(asked).toEqual(['allowed.ts'])
   })

@@ -1,10 +1,6 @@
 /**
- * A script imported under an asset query its bundler does not honour on a
- * script: the module is the file's code, as without the query (Vite:
- * `?inline`; Rsbuild: `?inline`, `?url`, `?sharedworker`, which only its
- * asset rules read). Start compiles it as the file: its server function is
- * the client's call (SPEC J4.1), and import protection judges its imports
- * (J6.1).
+ * A script imported under an asset query its bundler ignores on a script is the
+ * file's code, compiled by Start (SPEC J4.1) and judged by import protection (J6.1).
  */
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'

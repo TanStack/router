@@ -1,16 +1,9 @@
 /**
- * The bundler decides whether a value import used only as a type is an
- * edge (SPEC J6.2, J6.4): TypeScript erases it unless
- * `verbatimModuleSyntax` holds for the importer *as the bundler's own
- * TypeScript transform resolves it*: Vite's oxc reads the nearest tsconfig,
- * through `references` (a solution-style root, the stock Vite template) and
- * `extends`, unless `oxc.typescript.onlyRemoveTypeImports` overrides it;
- * Rsbuild's SWC never reads tsconfig (`tools.swc` decides). A dev server
- * reports exactly the imports its bundler keeps; a build reports what its
- * client bundle holds (SPEC J6.4): nothing reads the mock, so no chunk holds
- * it and the import is no violation, kept or erased. The client
- * never loads the denied file either way. Client environment, mock mode, Vite and Rsbuild,
- * builds and dev servers.
+ * A value import used only as a type is an edge iff the bundler's own
+ * TypeScript transform keeps it (SPEC J6.2, J6.4): Vite's oxc reads
+ * `verbatimModuleSyntax` from the nearest tsconfig (`references`, `extends`),
+ * Rsbuild's SWC only from `tools.swc`. Dev reports a kept import; a build
+ * reports nothing (no chunk holds the mock), and the client never loads it.
  */
 import { expectNoDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
@@ -57,11 +50,9 @@ interface Layout {
   name: string
   files: Record<string, string>
   importer: string
-  /** Whether oxc (Vite) keeps the import for this layout. */
   oxcKeeps: boolean
 }
 
-/** The research's five layouts (research-tsconfig-ip.md §A), each with the importer as `src/…`. */
 const layouts: Array<Layout> = [
   {
     name: 'solution-style root (stock Vite template): tsconfig.app.json has verbatimModuleSyntax',
@@ -152,57 +143,41 @@ function appOf(layout: Layout): Record<string, string> {
   }
 }
 
-/** The client never loads the denied file; `reported` iff the bundler kept the import. */
 const expected = (layout: Layout, kept: boolean) => ({
   typesLoaded: null,
   reported: kept ? [layout.importer] : [],
 })
 
-/** A build, whether the bundler kept the import or not: no violation (nothing reads the mock: no chunk holds it). */
 const expectedBuild = (_layout: Layout) => ({
   typesLoaded: null,
   reported: [],
 })
 
-async function viteBuild(
-  files: Record<string, string>,
-  viteConfig?: InlineConfig,
+async function build(
+  options: Pick<
+    Parameters<typeof buildStart>[0],
+    'bundler' | 'files' | 'viteConfig' | 'rsbuildConfig'
+  >,
 ) {
-  const build = await buildStart({
-    bundler: 'vite',
-    files,
+  const built = await buildStart({
+    ...options,
     entry: 'src/entry.ts',
     start: { importProtection: { behavior: 'mock', mockAccess: 'off' } },
-    viteConfig,
   })
-  const { result } = await build.client.run(
+  const { result } = await built.client.run(
     `return globalThis.typesLoaded ?? null`,
   )
   return {
     typesLoaded: result,
-    reported: importersIn(build, 'client'),
+    reported: importersIn(built, 'client'),
   }
 }
-
-async function rsbuildBuild(
+const viteBuild = (files: Record<string, string>, viteConfig?: InlineConfig) =>
+  build({ bundler: 'vite', files, viteConfig })
+const rsbuildBuild = (
   files: Record<string, string>,
   rsbuildConfig?: RsbuildConfig,
-) {
-  const build = await buildStart({
-    bundler: 'rsbuild',
-    files,
-    entry: 'src/entry.ts',
-    start: { importProtection: { behavior: 'mock', mockAccess: 'off' } },
-    rsbuildConfig,
-  })
-  const { result } = await build.client.run(
-    `return globalThis.typesLoaded ?? null`,
-  )
-  return {
-    typesLoaded: result,
-    reported: importersIn(build, 'client'),
-  }
-}
+) => build({ bundler: 'rsbuild', files, rsbuildConfig })
 
 async function viteDev(
   files: Record<string, string>,
@@ -228,11 +203,7 @@ async function viteDev(
   }
 }
 
-/**
- * Vite's full-bundle dev (`experimental.bundledDev`): Rolldown bundles the
- * client from the router entry. `typesLoaded` is the denied file's marker
- * when the client bundle holds the file's code (the client would load it).
- */
+/** `typesLoaded`: the denied file's marker when the client bundle holds its code. */
 async function viteBundledDev(
   files: Record<string, string>,
   config?: InlineConfig,
@@ -331,8 +302,6 @@ describe('the transformer option wins over tsconfig', () => {
 
 describe('behavior "error" in dev', () => {
   const solution = layouts[0]!
-  // A failing import keeps failing: the importer is not cached, and the
-  // next request asks the bundler for the edge module again.
   test('vite dev: an import oxc keeps fails to load on every request', async () => {
     const server = await startProtectedDevServer(
       appOf(solution),

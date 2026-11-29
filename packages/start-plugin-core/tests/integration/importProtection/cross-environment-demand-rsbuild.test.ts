@@ -1,14 +1,6 @@
 /**
- * An exempt importer's static import is real in the module the bundler
- * resolved it to, in whatever compile environment that module is (SPEC
- * J6.7): an Rsbuild build whose server compiler puts the denied target
- * (or the importer and the target) in layers of the user's, with and
- * without RSC. The twin guard (an exemption in one environment does not
- * make another environment's module of the file real) is
- * react-start-rsc's rsc-dual-layer-dev-rsbuild.test.ts.
- * A denied target whose real module brings another
- * through an exempt file, each in a layer of its own: the second one's
- * layer is found while the settlement builds the first.
+ * An exempt importer's static import is real in whatever compile environment and
+ * user layer the target is (SPEC J6.7), on an Rsbuild build with and without RSC.
  */
 import { describe, expect, test } from 'vitest'
 import { describeValuePrelude } from '../../importProtection/mock-helpers'
@@ -99,8 +91,6 @@ describe('Rsbuild build, a denied target in a layer of the user', () => {
     },
   )
 
-  // the target the settlement builds real calls a server fn of a file
-  // nothing else imports: the build's server-fn resolver has it.
   test("RSC: the exempt importer's real module calls a server fn only it imports: the page renders its value", async () => {
     const built = await build(
       {
@@ -139,8 +129,6 @@ export const denied = () => onlyFn()
     }).toEqual({ status: 200, label: ['LATE_FN_VALUE'] })
   })
 
-  // the RSC analogue: the exempt server component's marked module, moved to
-  // the user's layer, renders its value
   test("RSC: an exempt server component's client-only-marked module in a layer of the user renders", async () => {
     const built = await build(
       {
@@ -204,11 +192,7 @@ function Uc() {
   })
 })
 
-/**
- * `feature.ts` (exempt) imports `upper.client.ts`, whose real module imports
- * `bridge.ts` (exempt), which imports `lower.client.ts`: the route renders
- * `UP(LOW_REAL)` when both denied files are real.
- */
+/** Exempt `feature.ts` → `upper.client.ts` → exempt `bridge.ts` → `lower.client.ts`. */
 const nested = {
   ...files,
   'src/feature.ts': `import { value } from './upper.client'
@@ -240,8 +224,6 @@ const nestedLayouts = [
 ]
 
 describe('Rsbuild build, a denied target the real module of another brings through an exempt file', () => {
-  // (the two layouts whose second layer is known before the settlement: one
-  // row each)
   test.each([
     ...(['mock', 'error'] as const).flatMap((behavior) =>
       [false, true].map((rsc) => ({ ...nestedLayouts[0]!, behavior, rsc })),
@@ -266,13 +248,7 @@ describe('Rsbuild build, a denied target the real module of another brings throu
   )
 })
 
-/**
- * `feature.ts` (exempt) imports `upper.client.ts` (in the user's layer
- * `upper`), whose real module imports `ghost.ts` (exempt): it reads
- * `lower.client.ts` through `pattern.ts` (checked, a context), and names it
- * in an import the bundler drops (`if (false)`). Only the context reaches
- * the lower file, so it is its mock: the route renders `UP(<mock>)`.
- */
+/** Only a checked context (`pattern.ts`) reaches `lower.client.ts`, so it is a mock. */
 const lateGuess = {
   ...files,
   'src/feature.ts': `import { value } from './upper.client'
@@ -295,9 +271,6 @@ export const read = () => files('./lower.client.ts').value()
   'src/lower.client.ts': `export const value = () => 'LOW_REAL'\n`,
 }
 
-// the lower file is first built with the real module (an exempt file names
-// it), in the settlement's round that builds the upper file real, and first
-// corrected in the next round.
 describe('Rsbuild build, a denied file a round of the settlement brings, which only a checked context reaches', () => {
   test.each([false, true])(
     'RSC %s: the build serves its mock and reports the context import',
@@ -317,7 +290,6 @@ describe('Rsbuild build, a denied file a round of the settlement brings, which o
           specifier,
         })),
       }).toEqual({
-        // (`describeValue`: by what the mock does, never by its label)
         label: ['UP(a safe mock)'],
         violations: [
           { importer: 'src/pattern.ts', specifier: 'src/lower.client.ts' },

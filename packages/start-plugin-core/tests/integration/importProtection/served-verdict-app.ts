@@ -1,9 +1,4 @@
-/**
- * The apps and readers of the served-verdict tests (`served-verdict.test.ts`,
- * `served-demand.test.ts`): a denied file compiled under its own id, a plain
- * importer and a pattern importer (`import.meta.glob`,
- * `import.meta.webpackContext`) of it.
- */
+// Apps of the served-verdict tests: a denied file with a plain importer and a pattern importer.
 import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { StartBuildError } from '../../build-harness'
 import { importersIn } from './hosts'
@@ -11,19 +6,17 @@ import type { StartBuild } from '../../build-harness'
 import type { ImportProtectionOptions } from '../../importProtection/public-types'
 import type { Plugin } from 'vite'
 
-/** How long an Rsbuild dev server may take to compile an edit. */
 export const compileTimeout = 120_000
 
 export const denied = 'src/lib/db.server.ts'
 
 export const deniedModule = `export const secret = () => 'MARK_SECRET'\n`
 
-/** What a use reads: the real value's text, or `mock`. */
 export const text = `const text = (value: unknown) =>
   typeof value === 'string' && value.startsWith('MARK_') ? value : 'mock'
 `
 
-/** The pattern import of `src/lib/*.server.ts` from `src/<dir>/`, eager or lazy. */
+/** Pattern import of `src/lib/*.server.ts` from `src/<dir>/`. */
 export function patternImporter(
   bundler: 'vite' | 'rsbuild',
   depth: string,
@@ -41,7 +34,6 @@ const all = () => Promise.all(context.keys().map((key: string) => context(key)))
 `
 }
 
-/** A module that imports the denied file plainly (`dir`: its directory under `src/`, `''` for `src/`). */
 export const plainImporter = (
   dir: string,
 ) => `${text}import { secret } from '${dir ? '../' : './'}lib/db.server'
@@ -52,16 +44,12 @@ export interface Shape {
   bundler: 'vite' | 'rsbuild'
   /** Where the pattern importer lives: `generated` is exempt, `src` is checked. */
   glob: 'generated' | 'src'
-  /** Which importer the entry reaches first; the plain one is three modules deep when it comes second. */
+  /** Second, the plain importer is three modules deep. */
   first: 'plain' | 'pattern'
   lazy?: boolean
 }
 
-/**
- * The app: `src/generated/reg.ts` (exempt by `exclude`) imports the denied
- * file plainly; the pattern importer reaches it too. The entry exports both
- * uses and puts them on `globalThis.uses` (dev pages).
- */
+/** Exempt `src/generated/reg.ts` imports the denied file plainly, the pattern importer reaches it too. */
 export function app({ bundler, glob, first, lazy = false }: Shape) {
   const globFile =
     glob === 'generated' ? 'src/generated/glob.ts' : 'src/glob.ts'
@@ -104,18 +92,13 @@ export const options = (
   ...extra,
 })
 
-/**
- * `src/generated/reg.ts` checked (only `src/generated/glob.ts` exempt), its
- * import of the denied file allowed by `allowImport` (the pattern
- * importer's is not).
- */
+/** `src/generated/reg.ts` checked, its import allowed by `allowImport`. */
 export const allowedPlain = (behavior: 'mock' | 'error') =>
   options(behavior, {
     exclude: ['src/generated/glob.ts'],
     allowImport: (info) => info.importer.includes('generated/reg'),
   })
 
-/** What a build's two uses read. */
 export async function uses(build: StartBuild) {
   const { result } = await build.client.run(
     `return { plain: entry.viaPlain(), glob: await entry.viaGlob() }`,
@@ -123,7 +106,6 @@ export async function uses(build: StartBuild) {
   return result as { plain: string; glob: Array<string> }
 }
 
-/** A problem's severity, and the denied file when it names it. */
 export const named = ({
   severity,
   text,
@@ -132,11 +114,6 @@ export const named = ({
   text: string
 }) => (text.includes(denied) ? `${severity} ${denied}` : severity)
 
-/**
- * A build's outcome: the uses, the reported client importers and every
- * warning or error (its severity, and the denied file when it names it); a
- * failed build's errors.
- */
 export async function outcomeOf(build: () => Promise<StartBuild>) {
   try {
     const built = await build()
@@ -159,7 +136,6 @@ export async function outcomeOf(build: () => Promise<StartBuild>) {
   }
 }
 
-/** One module, real for both uses, and nothing reported. */
 export const realForBoth = {
   failed: false,
   uses: { plain: 'MARK_SECRET', glob: ['MARK_SECRET'] },
@@ -167,11 +143,7 @@ export const realForBoth = {
   problems: [],
 }
 
-/**
- * Holds the client environment's `load` of `held` until Start compiled
- * `first` (a module of the same build), in each build of a watch build and
- * on a dev server's first load: a user plugin that is slow on one file.
- */
+/** A user plugin that holds the client `load` of `held` until `first` is compiled, in each build. */
 export function holdUntilCompiled(held: string, first: string): Array<Plugin> {
   let release!: () => void
   let compiled!: Promise<void>
@@ -207,6 +179,5 @@ export function holdUntilCompiled(held: string, first: string): Array<Plugin> {
   ]
 }
 
-/** The dev page's two uses. */
 export const readScript = `const { plain, glob } = globalThis.uses
 return { plain: plain(), glob: await glob() }`

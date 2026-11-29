@@ -1,14 +1,7 @@
 /**
- * The server-only marker in a package's module, in real Start builds (Vite
- * and Rsbuild), node_modules policy decisions 1, 7 and 8 (SPEC J6.10): a
- * marker is honoured in every module the compiler is handed, whatever
- * package holds it, and it denies the file to every importer that is not
- * exempt (`exclude`, `ignoreImporters`) or allowed (`allowImport`). An
- * importer the compiler does not compile (a package barrel naming no Start
- * API) is a violation too, reported at its import of the file.
- *
- * Asserted per case: the build's outcome, the importer the report names
- * with its line, and what the client bundle holds.
+ * A server-only marker in a package's module denies it to every importer not
+ * exempt or allowed, including a package barrel the compiler does not compile,
+ * reported at its import (SPEC J6.10).
  */
 import { describe, expect, test } from 'vitest'
 import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
@@ -24,7 +17,6 @@ import type { PackageLayout, StartDeclaration } from '../../package-layouts'
 import type { StartBundler } from '../../build-harness'
 import type { ImportProtectionOptions } from '../../importProtection/public-types'
 
-/** `audit-lib`: a barrel re-exporting a marked module and a safe value. */
 const auditLib = (declaration: StartDeclaration, sideEffects?: boolean) => ({
   name: 'audit-lib',
   declaration,
@@ -35,7 +27,6 @@ const auditLib = (declaration: StartDeclaration, sideEffects?: boolean) => ({
   },
 })
 
-/** The app of `layout`, its client entry reading `use` of `audit-lib`. */
 function app(
   layout: PackageLayout,
   declaration: StartDeclaration,
@@ -60,7 +51,6 @@ function app(
   }
 }
 
-/** `layout` and declaration of each case of a marked module behind a package barrel. */
 const barrelCases: Array<[PackageLayout, StartDeclaration]> = [
   ['npm', 'peer'],
   ['pnpm', 'none'],
@@ -69,9 +59,7 @@ const barrelCases: Array<[PackageLayout, StartDeclaration]> = [
 ]
 
 describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
-  // On main, Vite fails these builds (its Rsbuild adapter ships the marked
-  // module); before the policy, the PR's compiler skipped markers under
-  // `node_modules` (`excludeFiles`) and shipped it on both hosts.
+  // Main bug: Rsbuild ships the marked module (KNOWN-BUGS.md).
   test.each(barrelCases)(
     'a marked module behind a package barrel (%s layout, %s declaration) fails the build at the barrel',
     async (layout, declaration) => {
@@ -90,8 +78,6 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
     },
   )
 
-  // An importer the user exempts is compiled: its imports are read, and the
-  // marked module it imports is the real one, with nothing reported.
   test.each<[string, ImportProtectionOptions]>([
     ['ignoreImporters', { ignoreImporters: ['**/audit-lib/index.js'] }],
     ['exclude', { exclude: ['**/audit-lib/index.js'] }],
@@ -112,9 +98,6 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
     },
   )
 
-  // Decision 8's contract: for an importer the compiler does not compile,
-  // `allowImport` is asked once about the marked file, with the file as
-  // `importer` and as `resolved`; allowing it gives the real module.
   test('allowImport is asked about the marked file with the file as importer and resolved; allowing it gives the real module', async () => {
     const { lib, options } = app('npm', 'none', 'secret')
     const asked: Array<{ importer: string; resolved?: string }> = []
@@ -137,8 +120,7 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
     expect(asked).toEqual([{ importer: secret, resolved: secret }])
   })
 
-  // `excludeFiles` skips the file-name rules only: a marked app file it
-  // matches is still denied (main's Vite behaviour).
+  // `excludeFiles` skips the file-name rules only.
   test('a marked app file matched by excludeFiles is denied', async () => {
     const error = await rejection(
       buildStart({
@@ -158,9 +140,7 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
     ).toContainEqual(expect.stringMatching(/^src\/entry\.ts:1:/))
   })
 
-  // A file name is a convention of the app's scope, not a statement: an
-  // unmarked `.server.js` imported inside a package or a workspace package
-  // builds (as main's Vite build). The marker is the statement.
+  // File-name rules apply to the app's own files only.
   test.each<PackageLayout>(['npm', 'workspace'])(
     'an unmarked .server.js imported inside a package (%s layout) builds',
     async (layout) => {
@@ -190,16 +170,10 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
   )
 })
 
-// A bare import of a marked module is a statement that its code runs: it is
-// a violation even where the app declares `"sideEffects": false` (the
-// bundler would drop the import, and the marked module with it). A barrel
-// that is itself marked and only re-exports stays as before.
-// On main, Vite fails this build; Rsbuild builds.
+// Main bug: Rsbuild builds these (KNOWN-BUGS.md).
 describe.each(startBundlers)(
   '%s build, the app free of side effects',
   (bundler) => {
-    // (also a file both marked and named `*.server.*`: the name's rule
-    // must not hide what the marker says of the bare import)
     test.each(['secret', 'secret.server'])(
       'a bare import of a server-only-marked module (%s.ts) fails the build at the import',
       async (name) => {
@@ -222,9 +196,6 @@ describe.each(startBundlers)(
   },
 )
 
-// A package under the source directory (`src/node_modules`) is in the
-// scope: its imports are checked by the specifier rules on Vite as on
-// Rsbuild (Vite's dependency filter let only Start text through).
 describe.each(startBundlers)('%s build, a package in the scope', (bundler) => {
   test('a specifier rule denies the import of a package under src/node_modules', async () => {
     const error = await rejection(
@@ -259,12 +230,49 @@ describe.each(startBundlers)('%s build, a package in the scope', (bundler) => {
   })
 })
 
-// An exemption's pattern matches a package hoisted above the app's root
-// (a monorepo's `node_modules`) as the public matcher does, by its
-// absolute path: the exempt barrel is compiled, so its marked module is
-// the real one, with nothing reported.
-// On main, Vite fails on the marker and Rsbuild gives the real module;
-// before the policy, the PR gave the real module on both hosts.
+/** A monorepo app reading the marked module of `ui-kit` at `<hoist>node_modules` (`repo/`: above the app). */
+const uiKitApp = (
+  bundler: StartBundler,
+  hoist: '' | 'repo/',
+  importProtection: ImportProtectionOptions,
+) => {
+  const kit = {
+    [`${hoist}node_modules/ui-kit/package.json`]: JSON.stringify({
+      name: 'ui-kit',
+      type: 'module',
+      exports: { '.': './index.js' },
+    }),
+    [`${hoist}node_modules/ui-kit/index.js`]: `export { secret } from './secret.js'\n`,
+    [`${hoist}node_modules/ui-kit/secret.js`]: `import '@tanstack/react-start/server-only'\nexport const secret = () => 'MARK_SECRET'\n`,
+  }
+  return buildStart({
+    bundler,
+    workspace: {
+      app: 'repo/apps/web',
+      files: {
+        'repo/package.json': JSON.stringify({
+          name: 'monorepo',
+          private: true,
+        }),
+        ...(hoist ? kit : {}),
+      },
+    },
+    packageJson: {
+      name: 'web',
+      private: true,
+      type: 'module',
+      dependencies: { 'ui-kit': '*' },
+    },
+    files: {
+      ...(hoist ? {} : kit),
+      'src/entry.ts': `import { secret } from 'ui-kit'\nexport const read = () => secret()\n`,
+    },
+    entry: 'src/entry.ts',
+    start: { importProtection },
+  })
+}
+
+// Main bug: Vite fails on the marker (KNOWN-BUGS.md).
 describe.each(startBundlers)('%s build, a hoisted package', (bundler) => {
   test.each<[string, ImportProtectionOptions]>([
     ['ignoreImporters', { ignoreImporters: ['**/ui-kit/index.js'] }],
@@ -272,36 +280,7 @@ describe.each(startBundlers)('%s build, a hoisted package', (bundler) => {
   ])(
     'the barrel listed in %s gets the real module, nothing reported',
     async (_, importProtection) => {
-      const build = await buildStart({
-        bundler,
-        workspace: {
-          app: 'repo/apps/web',
-          files: {
-            'repo/package.json': JSON.stringify({
-              name: 'monorepo',
-              private: true,
-            }),
-            'repo/node_modules/ui-kit/package.json': JSON.stringify({
-              name: 'ui-kit',
-              type: 'module',
-              exports: { '.': './index.js' },
-            }),
-            'repo/node_modules/ui-kit/index.js': `export { secret } from './secret.js'\n`,
-            'repo/node_modules/ui-kit/secret.js': `import '@tanstack/react-start/server-only'\nexport const secret = () => 'MARK_SECRET'\n`,
-          },
-        },
-        packageJson: {
-          name: 'web',
-          private: true,
-          type: 'module',
-          dependencies: { 'ui-kit': '*' },
-        },
-        files: {
-          'src/entry.ts': `import { secret } from 'ui-kit'\nexport const read = () => secret()\n`,
-        },
-        entry: 'src/entry.ts',
-        start: { importProtection },
-      })
+      const build = await uiKitApp(bundler, 'repo/', importProtection)
       expect(
         (await build.client.run(`return String(entry.read())`)).result,
       ).toBe('MARK_SECRET')
@@ -311,10 +290,6 @@ describe.each(startBundlers)('%s build, a hoisted package', (bundler) => {
   )
 })
 
-// A package module the compiler does not compile, importing a marked
-// package by its bare or scoped name (the other package's export map
-// points at the marked file): the report locates the import on its line,
-// with the specifier as written.
 describe.each(startBundlers)(
   '%s build, a package importing a marked package',
   (bundler) => {
@@ -339,7 +314,7 @@ describe.each(startBundlers)(
                 type: 'module',
                 exports: { '.': './index.js' },
               }),
-              // (a comment naming the package is no import)
+              // A comment naming the package is no import.
               'node_modules/wrapper-lib/index.js': `// re-exports '${name}'\nexport const VERSION = '1'\nexport { secret } from '${name}'\n`,
               'src/entry.ts': `import { secret } from 'wrapper-lib'\nexport const read = () => secret()\n`,
             },
@@ -357,45 +332,11 @@ describe.each(startBundlers)(
   },
 )
 
-// The id filter Vite's hook runs before the compile scope must let through
-// every module the public matcher exempts: a pattern it cannot say as an id
-// filter (a whole-pattern negation) lets every dependency script through,
-// and an empty pattern, which matches no path, is no error.
+// Exemption patterns Vite's id filter cannot express must still exempt.
 describe.each(startBundlers)('%s build, exemption patterns', (bundler) => {
   const app = (ignoreImporters: Array<string>) =>
-    buildStart({
-      bundler,
-      workspace: {
-        app: 'repo/apps/web',
-        files: {
-          'repo/package.json': JSON.stringify({
-            name: 'monorepo',
-            private: true,
-          }),
-        },
-      },
-      files: {
-        'node_modules/ui-kit/package.json': JSON.stringify({
-          name: 'ui-kit',
-          type: 'module',
-          exports: { '.': './index.js' },
-        }),
-        'node_modules/ui-kit/index.js': `export { secret } from './secret.js'\n`,
-        'node_modules/ui-kit/secret.js': `import '@tanstack/react-start/server-only'\nexport const secret = () => 'MARK_SECRET'\n`,
-        'src/entry.ts': `import { secret } from 'ui-kit'\nexport const read = () => secret()\n`,
-      },
-      packageJson: {
-        name: 'web',
-        private: true,
-        type: 'module',
-        dependencies: { 'ui-kit': '*' },
-      },
-      entry: 'src/entry.ts',
-      start: { importProtection: { ignoreImporters } },
-    })
+    uiKitApp(bundler, '', { ignoreImporters })
 
-  // (`./` before the negation, and twice: picomatch reads both as their
-  // root-relative pattern)
   test.each([
     '!**/apps/web/**',
     './!**/apps/web/**',

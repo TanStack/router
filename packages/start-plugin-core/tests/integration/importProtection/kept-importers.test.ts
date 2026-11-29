@@ -1,18 +1,5 @@
-/**
- * An import of a denied module that a package module the compiler does not
- * compile writes is judged by what the final client bundle holds (SPEC
- * J6.4): the file is mocked under its own id, and its mock runs under the
- * package's own `sideEffects`, so a surviving `import()` that reads nothing
- * of it is a violation (in a chunk of its own or folded into its importer's);
- * an importer the build drops (an unused module of a `sideEffects: false`
- * package, a package only a dead `import()` loads) reports nothing, as
- * protection off ships nothing of it. So does a bare import the bundler
- * drops in a used module of a `sideEffects: false` package; an unused
- * import in a package module that runs is a violation (its mock runs, as
- * the file does with protection off). Each case built with protection on
- * and off, Vite and Rsbuild, every case a directory of one app per
- * protection state (`outcomesOfCases`).
- */
+// A package module's import of a denied module is judged by what the final client bundle holds
+// (SPEC J6.4): an importer the build drops reports nothing, as protection off ships nothing of it.
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../../build-harness'
 import { dep, inCase, marked, outcomesOfCases } from './kept-importer-cases'
@@ -104,7 +91,6 @@ const cases: Array<KeptCase & { on: Array<string> | null; off: boolean }> = [
 ]
 
 describe.each(startBundlers)('%s build', (bundler) => {
-  // (every case in one app per protection state: `outcomesOfCases`)
   let outcomes: ReturnType<typeof outcomesOfCases> | undefined
   test.each(cases.map((c, i) => ({ ...c, i })))(
     '$name: protection on and off',
@@ -125,9 +111,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
     },
   )
 
-  // (a build's failure is the whole app's: the refusing cases' app fails
-  // with exactly their client importers, each once, and nothing on the
-  // server: the complete list, duplicates kept)
   test("the refusing cases' error-mode build fails with their importers, and no other", async () => {
     expect(
       (await (outcomes ??= outcomesOfCases(bundler, cases))).refused,

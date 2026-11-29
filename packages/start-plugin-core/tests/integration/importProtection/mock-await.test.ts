@@ -1,21 +1,19 @@
 /**
- * Awaiting the mock of a denied import, on real builds (the client in a
- * browser page, the server in a child process, both bounded): code that awaits
- * what it imported, a promise chain on what a mock returns, a value returned
- * from an async function. On a mock that resolves to itself each of those is
- * a microtask loop that freezes the tab or the whole server.
+ * Awaiting a denied import's mock in a real build settles: `await`, a promise
+ * chain and an async return each get a safe mock (a self-resolving mock would
+ * loop forever).
  */
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../../build-harness'
 import { buildStart } from '../../build-start'
 import { describeValuePrelude } from '../../importProtection/mock-helpers'
+import { secretServerModule } from './hosts'
 
 const script = `${describeValuePrelude}
 const logged = []
 console.error = (...args) => logged.push(String(args[0]?.message ?? args[0]))
 const mock = entry.read()
 const awaited = await mock
-// (a mocked import reports its first use: this is it)
 const before = logged.length
 awaited.deep.used()
 const reportedAfterAwait = logged.length > before
@@ -58,7 +56,7 @@ describe.each(startBundlers)('%s build, an awaited mock', (bundler) => {
       const built = await buildStart({
         bundler,
         files: {
-          [file]: `export const secret = () => 'MARK_SECRET'\n`,
+          [file]: secretServerModule,
           'src/entry.ts': `import { secret } from '${importedAs}'
 export const read = () => secret
 `,

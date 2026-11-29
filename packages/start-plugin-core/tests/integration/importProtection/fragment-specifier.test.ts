@@ -1,14 +1,10 @@
-/**
- * A specifier with a URL fragment (`./secrets.ts#x`): the bundler loads the
- * file, so import protection judges the file, whichever rule denies it (a
- * `server-only` marker, a file rule naming its extension), and Start
- * compiles it as the file. Vite's id keeps the fragment, which no id tells from a `#`
- * of a path: the rules judge the id and the id cut at its last `#`.
- */
+// A specifier with a URL fragment (`./secrets.ts#x`) is judged and compiled as the file: Vite's
+// id keeps the fragment, so the rules judge the id and the id cut at its last `#`.
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../../build-harness'
 import { buildStart } from '../../build-start'
 import { reportedViolations } from '../../importProtection/start-apps'
+import { secretServerModule } from './hosts'
 import type { StartBuildError, StartBundler } from '../../build-harness'
 import type { ImportProtectionOptions } from '../../importProtection/public-types'
 
@@ -26,7 +22,7 @@ const build = (
 
 const importer = expect.stringMatching(/^src\/entry\.ts\b/)
 
-/** The build's error, asserted (a pin fails on an assertion). */
+/** The build's error, asserted. */
 async function failure(build: Promise<unknown>): Promise<StartBuildError> {
   const error = await build.then(
     () => null,
@@ -39,40 +35,37 @@ async function failure(build: Promise<unknown>): Promise<StartBuildError> {
 describe.each(startBundlers)(
   '%s build: an import with a #fragment',
   (bundler) => {
-    test('of a file its server-only marker denies fails the build, naming the importer', async () => {
-      const error = await failure(
-        build(bundler, {
+    test.each<[string, Record<string, string>, ImportProtectionOptions?]>([
+      [
+        'its server-only marker',
+        {
           'src/secrets.ts': `import '@tanstack/react-start/server-only'
 export const API_KEY = 'MARK_SECRET'
 `,
           'src/entry.ts': `import { API_KEY } from './secrets.ts#x'
 ;(globalThis as any).key = API_KEY
 `,
-        }),
-      )
-      expect(reportedViolations(error)).toEqual([
-        { environment: 'client', importer },
-      ])
-    })
-
-    test('of a file a rule naming its extension denies fails the build, naming the importer', async () => {
-      const error = await failure(
-        build(
-          bundler,
-          {
-            'src/db.server.ts': `export const secret = () => 'MARK_SECRET'
-`,
-            'src/entry.ts': `import { secret } from './db.server.ts#x'
+        },
+      ],
+      [
+        'a rule naming its extension',
+        {
+          'src/db.server.ts': secretServerModule,
+          'src/entry.ts': `import { secret } from './db.server.ts#x'
 ;(globalThis as any).secret = secret
 `,
-          },
-          { client: { files: ['**/*.server.ts'] } },
-        ),
-      )
-      expect(reportedViolations(error)).toEqual([
-        { environment: 'client', importer },
-      ])
-    })
+        },
+        { client: { files: ['**/*.server.ts'] } },
+      ],
+    ])(
+      'of a file %s denies fails the build, naming the importer',
+      async (_, files, importProtection) => {
+        const error = await failure(build(bundler, files, importProtection))
+        expect(reportedViolations(error)).toEqual([
+          { environment: 'client', importer },
+        ])
+      },
+    )
 
     test('of a module defining a server function is its client call, without its handler', async () => {
       const { client } = await build(bundler, {

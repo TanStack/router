@@ -1,13 +1,6 @@
-/**
- * What an importer exempted from import protection gets for a denied file:
- * the real module (SPEC J6.7). Exempt means matched by
- * `ignoreImporters` or `exclude`, or outside `include`. Exempting a file
- * does more than silence the report; importers that are not exempt still get
- * the mock and a report. Client environment, mock mode. That nothing is
- * reported for an exempt importer is also checked in build-options.test.ts.
- * Same rule for a denied file `client.excludeFiles` / `server.excludeFiles`
- * match (end of the file): its importers get the real module.
- */
+// An importer exempted from import protection (`ignoreImporters`, `exclude`, outside `include`)
+// gets the real module of a denied file, and so do the importers of a denied file
+// `excludeFiles` matches (SPEC J6.7). Mock mode.
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { closeAfterAll } from '../../file-end'
 import { buildStartShared, startBundlers } from '../../build-harness'
@@ -21,12 +14,8 @@ import type { Recorded } from '../../importProtection/start-apps'
 import type { StartBuild, StartBundler } from '../../build-harness'
 import type { ImportProtectionOptions } from '../../importProtection/public-types'
 
-/**
- * What a use gives, described: the real value's text, `a safe mock`
- * (`mock-helpers.ts`), or what calling it threw.
- */
 const mockText = 'a safe mock'
-/** `read` for the scripts of a build (`describeValuePrelude`). */
+/** `read(use)`: the real value's text, `a safe mock`, or what calling it threw. */
 const readPrelude = `${describeValuePrelude}
 const read = (use) => {
   try {
@@ -41,11 +30,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/**
- * `src/exempt/a.ts` and `src/app/b.ts` both use the denied file
- * `src/secret.server.ts`, which records that it ran; the entry re-exports
- * both uses.
- */
+/** `src/exempt/a.ts` and `src/app/b.ts` both use the denied file, which records that it ran. */
 const files = {
   'src/secret.server.ts': `;(globalThis as any).secretLoaded = 'MARK_SECRET_LOADED'
 export const secret = () => 'MARK_SECRET'
@@ -61,7 +46,6 @@ export { otherRead } from './app/b'
 `,
 }
 
-/** Each way to exempt `src/exempt/a.ts` but not `src/app/b.ts`. */
 const exemptions: Array<{
   option: string
   importProtection: ImportProtectionOptions
@@ -75,20 +59,16 @@ const exemptions: Array<{
     importProtection: { exclude: ['src/exempt/**'] },
   },
   {
-    // The denied file is outside `include` too: see the NEW bug below.
+    // New bug: with `include`, a denied file outside the patterns is never mocked (KNOWN-BUGS.md).
     option: 'an importer outside include',
     importProtection: { include: ['src/app/**'] },
   },
 ]
 
-/**
- * The files of the reported violations (`onViolation`), `<environment>
- * <file>`, each once, sorted.
- */
+/** `<environment> <file>` of each reported violation, once, sorted. */
 const reportedFiles = (recorded: Recorded) =>
   [...new Set(reportedImporters(recorded))].sort()
 
-/** What each re-exported use returns, and whether the denied file ran. */
 const readScript = `${readPrelude}
 return {
   exempt: read(entry.exemptRead),
@@ -103,39 +83,27 @@ type Outcome = {
   reported: Array<string>
 }
 
-// On main, code a project exempts on purpose (tests, generated code) silently
-// gets a mock instead of the module it imports.
-const expectExemptGetsRealModule = (outcome: Outcome) =>
-  expect({
-    exempt: outcome.exempt,
-    loaded: outcome.loaded,
-    reported: outcome.reported,
-  }).toEqual({
-    exempt: 'MARK_SECRET',
-    loaded: 'MARK_SECRET_LOADED',
-    reported: ['client src/app/b.ts'],
+function exemptionTests(outcome: () => Promise<Outcome>) {
+  test('an importer that is not exempt gets the mock and is reported', async () => {
+    const { other, reported } = await outcome()
+    expect({ other, reported }).toEqual({
+      other: mockText,
+      reported: expect.arrayContaining(['client src/app/b.ts']),
+    })
   })
-
-// Control: the importer that is not exempt gets the mock and is reported.
-// NEW bug (`include` rows): with `importProtection.include`, a denied file
-// outside the patterns is never mocked, because its own transform skips
-// files out of scope before the self-denial
-// (main's vite/import-protection-plugin/plugin.ts:2139 `shouldCheckImporter(file)`;
-// Rsbuild: same outcome). An included importer is reported, but a mock-mode
-// build ships the real server-only module to the client, and in Vite dev the
-// importer's rewrite (`import __tss_deny_0 from '/src/secret.server.ts'`)
-// reads a default export the real file lacks, so the page fails to load.
-// Impact: server-only code in the client bundle in mock mode (the dev
-// default, and `behavior: { build: 'mock' }`), or a broken dev page.
-const expectOtherGetsMock = (outcome: Outcome) =>
-  expect({ other: outcome.other, reported: outcome.reported }).toEqual({
-    other: mockText,
-    reported: expect.arrayContaining(['client src/app/b.ts']),
+  // Main bug: code a project exempts on purpose silently gets a mock (KNOWN-BUGS.md).
+  test('the exempt importer gets the real module, and is not reported', async () => {
+    const { exempt, loaded, reported } = await outcome()
+    expect({ exempt, loaded, reported }).toEqual({
+      exempt: 'MARK_SECRET',
+      loaded: 'MARK_SECRET_LOADED',
+      reported: ['client src/app/b.ts'],
+    })
   })
+}
 
 describe.each(startBundlers)('%s build', (bundler) => {
   describe.each(exemptions)('$option', ({ importProtection }) => {
-    // One build for both tests.
     let built: Promise<StartBuild> | undefined
     const openBuilt = closeAfterAll()
     const app = () =>
@@ -150,54 +118,29 @@ describe.each(startBundlers)('%s build', (bundler) => {
         }),
       ))
 
-    async function outcome(): Promise<Outcome> {
+    exemptionTests(async () => {
       const build = await app()
       const { result } = await build.client.run(readScript)
       return {
         ...(result as Omit<Outcome, 'reported'>),
-        // What the build reported for the client
         reported: reportedFiles(inEnvironment(build, 'client')),
       }
-    }
-
-    test('an importer that is not exempt gets the mock and is reported', async () => {
-      expectOtherGetsMock(await outcome())
-    })
-    test('the exempt importer gets the real module, and is not reported', async () => {
-      expectExemptGetsRealModule(await outcome())
     })
   })
 })
 
 describe.each(exemptions)('vite dev: $option', ({ importProtection }) => {
-  /** Loads the entry as a browser would; what it reads, and the logs. */
-  async function outcome(): Promise<Outcome> {
+  exemptionTests(async () => {
     const server = await startBrowserProtectedDevServer(files, importProtection)
     const { result } = await runViteClient(server, '/src/entry.ts', readScript)
     return {
       ...(result as Omit<Outcome, 'reported'>),
       reported: reportedFiles(server),
     }
-  }
-
-  test('an importer that is not exempt gets the mock and is reported', async () => {
-    expectOtherGetsMock(await outcome())
-  })
-  test('the exempt importer gets the real module, and is not reported', async () => {
-    expectExemptGetsRealModule(await outcome())
   })
 })
 
-/**
- * `client.excludeFiles` / `server.excludeFiles` (SPEC J6.7): a
- * denied file the patterns match is not checked, so its importers get the
- * real module and nothing is reported. Each use records whether its denied
- * file ran:
- * - `vendor`: `src/vendor/secret.server.ts`, denied to the client;
- * - `widget`: `src/vendor/widget.client.ts`, denied to the server (SSR);
- * - `package`: the `*.server.*` entry of the dependency `server-pkg`, which
- *   the default patterns (`**\/node_modules/**`) match.
- */
+/** Each denied file records that it ran; the default patterns match `server-pkg`'s. */
 const excludedFiles = {
   'src/vendor/secret.server.ts': `;(globalThis as any).vendorLoaded = 'MARK_VENDOR_LOADED'
 export const secret = () => 'MARK_VENDOR'
@@ -230,7 +173,6 @@ export { packageRead } from './app/package-user'
 
 type Use = { read: string; loaded: unknown }
 
-/** Each use of `excludedFiles`: what it returns, and whether its file ran. */
 type ExcludedOutcome = Record<'vendor' | 'widget' | 'package', Use> & {
   reported: Array<string>
 }
@@ -243,16 +185,13 @@ return {
   package: use(entry.packageRead, 'packageLoaded'),
 }`
 
-/** The real module of a use: its value, and its file ran. */
 const realModule = (name: string): Use => ({
   read: `MARK_${name.toUpperCase()}`,
   loaded: `MARK_${name.toUpperCase()}_LOADED`,
 })
 
-/** A mock: it converts to the mock's text, and the denied file never ran. */
 const mockedModule = { read: mockText, loaded: null }
 
-/** Custom patterns that match `src/vendor`; `node_modules` stays excluded. */
 const vendorExcluded = ['**/vendor/**', '**/node_modules/**']
 
 const vendorExcludedOptions: ImportProtectionOptions = {
@@ -260,11 +199,7 @@ const vendorExcludedOptions: ImportProtectionOptions = {
   server: { excludeFiles: vendorExcluded },
 }
 
-/**
- * One mock-mode build of `excludedFiles` with `importProtection`, shared by
- * the tests of the enclosing `describe`; what an environment's uses read,
- * and the files it reports.
- */
+/** One shared mock-mode build of `excludedFiles`: what an environment's uses read, and its reports. */
 function excludedBuild(
   bundler: StartBundler,
   importProtection: ImportProtectionOptions,
@@ -286,7 +221,6 @@ function excludedBuild(
     const { result: read } = await build[environment].run(excludedReadScript)
     return {
       ...(read as Omit<ExcludedOutcome, 'reported'>),
-      // What the build reported for the environment
       reported: reportedFiles(
         inEnvironment(build, environment === 'ssr' ? 'server' : 'client'),
       ),
@@ -298,40 +232,37 @@ describe.each(startBundlers)('%s build: excludeFiles', (bundler) => {
   describe('custom patterns', () => {
     const outcome = excludedBuild(bundler, vendorExcludedOptions)
 
-    test('client: the importer of a denied file client.excludeFiles matches gets the real module, and nothing is reported', async () => {
-      const { vendor, reported } = await outcome('client')
-      expect({ vendor, reported }).toEqual({
-        vendor: realModule('vendor'),
-        reported: [],
-      })
-    })
-    test('ssr: the importer of a denied file server.excludeFiles matches gets the real module, and nothing is reported', async () => {
-      const { widget, reported } = await outcome('ssr')
-      expect({ widget, reported }).toEqual({
-        widget: realModule('widget'),
-        reported: [],
-      })
-    })
+    test.each([
+      ['client', 'client', 'vendor'],
+      ['ssr', 'server', 'widget'],
+    ] as const)(
+      '%s: the importer of a denied file %s.excludeFiles matches gets the real module, and nothing is reported',
+      async (environment, _, use) => {
+        const ran = await outcome(environment)
+        expect({ [use]: ran[use], reported: ran.reported }).toEqual({
+          [use]: realModule(use),
+          reported: [],
+        })
+      },
+    )
   })
 
   describe('default patterns', () => {
     const outcome = excludedBuild(bundler, {})
 
-    // Controls: the same files, which the default patterns do not match.
-    test('client: the importer of the same denied file outside the patterns gets the mock and is reported', async () => {
-      const { vendor, reported } = await outcome('client')
-      expect({ vendor, reported }).toEqual({
-        vendor: mockedModule,
-        reported: expect.arrayContaining(['client src/app/vendor-user.ts']),
-      })
-    })
-    test('ssr: the importer of the same denied file outside the patterns gets the mock and is reported', async () => {
-      const { widget, reported } = await outcome('ssr')
-      expect({ widget, reported }).toEqual({
-        widget: mockedModule,
-        reported: expect.arrayContaining(['server src/app/widget-user.ts']),
-      })
-    })
+    test.each([
+      ['client', 'vendor', 'client src/app/vendor-user.ts'],
+      ['ssr', 'widget', 'server src/app/widget-user.ts'],
+    ] as const)(
+      '%s: the importer of the same denied file outside the patterns gets the mock and is reported',
+      async (environment, use, importer) => {
+        const ran = await outcome(environment)
+        expect({ [use]: ran[use], reported: ran.reported }).toEqual({
+          [use]: mockedModule,
+          reported: expect.arrayContaining([importer]),
+        })
+      },
+    )
     test('client: the importer of a denied file of a dependency gets the real module, and is not reported', async () => {
       const { package: used, reported } = await outcome('client')
       expect({ package: used, reported }).toEqual({
@@ -345,7 +276,6 @@ describe.each(startBundlers)('%s build: excludeFiles', (bundler) => {
 })
 
 describe('vite dev: excludeFiles', () => {
-  /** Loads the entry as a browser would; what its uses read, and the logs. */
   async function outcome(
     importProtection: ImportProtectionOptions,
   ): Promise<Omit<ExcludedOutcome, 'widget'>> {

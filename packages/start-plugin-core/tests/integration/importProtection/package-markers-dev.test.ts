@@ -1,13 +1,7 @@
 /**
- * Markers in packages on a Vite dev server and on the server side of a
- * build (node_modules policy, decisions 1 and 12):
- * - a package barrel whose other module reads `@tanstack/react-start/server`
- *   (a server-only-marked module), the client using another export: the dev
- *   server serves the entry as its mock (it does not tree-shake), the
- *   client's export works, and the entry is reported once;
- * - a package's `client-only`-marked module on the server: an export of the
- *   barrel the server does not use builds; a use fails at the barrel's
- *   import, in the server environment.
+ * Markers inside packages: Vite dev serves a server-only module behind a
+ * package barrel as its mock and reports it once; a build whose server uses a
+ * package's client-only export fails at the barrel's import.
  */
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../../build-harness'

@@ -1,10 +1,4 @@
-/**
- * Rsbuild dev, `behavior: 'error'`: a denied file reached as an asset by an
- * import the compiler does not read (`import.meta.webpackContext` of
- * `?raw`). The asset's failure is import protection's error, located at the
- * denied file, as a module's is (its record holds the located errors: the
- * asset and the module outcomes map to one record), not a loader's crash.
- */
+/** Rsbuild dev, `behavior: 'error'`: a denied `?raw` asset of a `webpackContext` fails at the denied file, not as a loader crash. */
 import { expect, test } from 'vitest'
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { startRsbuildDevServer } from '../../rsbuild-dev-server'
@@ -17,8 +11,6 @@ test('rsbuild dev: a denied asset fails at the denied file', async () => {
     files: app(webpackContext('/secrets.*\\.ts$/'), byFileRule),
   })
   expect(server.errors.length).toBeGreaterThan(0)
-  // (Rspack's own wrapper of an error a loader threw, which a located
-  // record replaces)
   expect(server.errors.filter((e) => /Module build failed/.test(e))).toEqual([])
   expectDiagnostic(server.diagnostics, {
     severity: 'error',

@@ -1,13 +1,7 @@
 /**
- * Policy branches of import protection on dev servers with Start's whole
- * plugin (SPEC J6.6, J6.7, J6.9): per importer of the same
- * denied file, an importer `ignoreImporters` exempts and one `onViolation`
- * allows (returning `false`, or `Promise<false>`) get the real module and
- * are not reported (SPEC J6.7; J6.6 "real module,
- * no mock, no report"); any other importer gets a safe mock and is reported.
- * Every entry counts: the app's own client entry `src/client.ts` and server
- * entry `src/server.ts`. Rsbuild dev, and the `Promise<false>` row on Vite
- * dev (its sync twin is pinned in dev.test.ts).
+ * Per importer of one denied file in dev (SPEC J6.6, J6.7, J6.9): one that
+ * `ignoreImporters` exempts or `allowImport` allows gets the real module
+ * unreported; any other gets a safe mock and is reported.
  */
 import { describe, expect, test } from 'vitest'
 import { closeAfterAll } from '../../file-end'
@@ -28,16 +22,9 @@ import type { ImportProtectionOptions } from '../../importProtection/public-type
 
 const compileTimeout = 60_000
 
-/** A module using `name` of the denied file `target` (a default export). */
 const use = (target: string, name: string) =>
   `import { ${name} } from '${target}'\nexport default () => ${name}()\n`
 
-/**
- * Importers of the denied file `src/secret.server.ts`, each in a module of
- * its own, which the app's client entry gives to the page
- * (`globalThis.uses`); the app's server entry answers with what
- * `src/app/handler.ts` gets from the denied file `src/widget.client.ts`.
- */
 const app = {
   'src/secret.server.ts': `;((globalThis as any).loaded ??= []).push('secret')
 export const secret = () => 'MARK_SECRET'
@@ -62,7 +49,6 @@ export default { fetch: () => new Response(String(handler())) }
 `,
 }
 
-/** Whether a violation's importer is the app file `file`. */
 const importerIs = (info: { importer: string }, file: string) =>
   info.importer.split('?')[0]!.endsWith(`/${file}`)
 
@@ -80,7 +66,6 @@ const importProtection: ImportProtectionOptions = {
   },
 }
 
-/** A script (`describeValuePrelude`): what each use returns, described. */
 const readScript = `${describeValuePrelude}
 const values = {}
 for (const [name, use] of Object.entries(globalThis.uses)) {
@@ -95,7 +80,6 @@ return values`
 const mocked = { value: 'a safe mock', reported: true }
 
 describe('rsbuild dev', () => {
-  // One dev server for every row.
   let started: ReturnType<typeof startRsbuildStartDevServer> | undefined
   const openStarted = closeAfterAll()
   const recorder = violationRecorder(importProtection)
@@ -111,7 +95,6 @@ describe('rsbuild dev', () => {
       }),
     ))
 
-  /** What a use of the client returns, and whether its importer is reported. */
   async function client(name: string, importer: string) {
     const server = await start()
     const ran = await runInClient(server, readScript)
@@ -129,7 +112,6 @@ describe('rsbuild dev', () => {
     expect(await client('plain', 'src/app/plain.ts')).toEqual(mocked)
   })
 
-  /** The importers exempted or allowed, by how. */
   const permitted = [
     { how: 'ignoreImporters exempts', name: 'exempt', file: 'src/exempt/a.ts' },
     {
@@ -144,10 +126,6 @@ describe('rsbuild dev', () => {
     },
   ]
 
-  // Code a project exempts on purpose, or an import it allows with
-  // `allowImport`, gets the real module, silently. The Rsbuild dev twin of
-  // the Vite dev and build tests (exemptions.test.ts; dev.test.ts and
-  // build-markers.test.ts "allowImport returning true").
   test.each(permitted)(
     'an importer $how gets the real module and is not reported',
     async ({ name, file }) => {
@@ -175,11 +153,6 @@ describe('rsbuild dev', () => {
 })
 
 describe('vite dev: allowImport returning Promise<true>', () => {
-  /**
-   * `src/app/allowed-async.ts` uses the denied file; Start's router entry
-   * reaches it (as a router reaches its routes), and `allowImport` allows it
-   * with `Promise<true>`.
-   */
   const viteApp = {
     'src/secret.server.ts': app['src/secret.server.ts'],
     'src/app/allowed-async.ts': app['src/app/allowed-async.ts'],
@@ -193,7 +166,6 @@ export const getRouter = () => undefined
   const openStarted2 = closeAfterAll()
   const recorder = violationRecorder(importProtection)
 
-  /** What the client gets, and the importers reported for the client. */
   async function outcome() {
     const server = await (started ??= openStarted2(() =>
       startDevServerShared({
@@ -217,8 +189,6 @@ export const getRouter = () => undefined
     }
   }
 
-  // An import allowed by an async `allowImport` is the real module in the
-  // browser, without a report.
   test('the client gets the real module, and the import is not reported', async () => {
     expect(await outcome()).toEqual({ value: 'MARK_SECRET', reported: [] })
   })

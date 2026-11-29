@@ -1,14 +1,8 @@
 /**
- * `@tanstack/<fw>-start/server` is a server-only-marked module: the marker denies it to every client importer that
- * is not exempt, a package's module included, not only to the app's files
- * the built-in specifier rule checks. Real Start builds, Vite and Rsbuild;
- * React, Solid and Vue (the framework packages' emitted entries carry the
- * marker import).
- *
- * A package's use the client keeps fails the build at the package's
- * import; a use the compiler erases (`createIsomorphicFn().server()`, a
- * server fn's handler), an export the client does not use, and a type-only
- * import build, with nothing of Start's server runtime in the client.
+ * `@tanstack/<fw>-start/server` is server-only-marked: the marker denies it to
+ * every non-exempt client importer, package modules included. A use the
+ * client keeps fails the build at the import; an erased use, an unused export
+ * or a type-only import builds without Start's server runtime in the client.
  */
 import { describe, expect, test } from 'vitest'
 import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
@@ -26,10 +20,9 @@ import type { TestPackage } from '../../package-layouts'
 type Framework = 'react' | 'solid' | 'vue'
 const frameworks: ReadonlyArray<Framework> = ['react', 'solid', 'vue']
 
-/** Start's server runtime in the client: its request storage (`node:async_hooks`). */
+// Start's request storage (`node:async_hooks`).
 const SERVER_RUNTIME = 'AsyncLocalStorage'
 
-/** `req-lib`, declaring Start, with `files` importing the server entry of `framework`. */
 const reqLib = (
   framework: Framework,
   files: (entry: string) => Record<string, string>,
@@ -39,7 +32,6 @@ const reqLib = (
   files: files(`@tanstack/${framework}-start`),
 })
 
-/** Builds an app whose client entry is `entry`, with `pkg` installed. */
 function buildWith(
   bundler: StartBundler,
   framework: Framework,
@@ -60,14 +52,12 @@ function buildWith(
     }),
     entry: 'src/entry.ts',
     start,
-    // (Solid's JSX compiler for the harness's own route files)
     ...(framework === 'solid' && solidAppConfig),
   })
 }
 
 describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
-  // On main, Vite builds with Start's server runtime in the client (the
-  // page fails when it loads it) and Rsbuild fails on `node:async_hooks`.
+  // Main bug: Vite ships Start's server runtime to the client, Rsbuild fails on `node:async_hooks`.
   test.each(frameworks)(
     '%s: a package module whose client use of the server entry is kept fails the build at its import',
     async (framework) => {
@@ -116,8 +106,7 @@ export const host = createIsomorphicFn()
     },
   )
 
-  // On main, Rsbuild fails on `node:async_hooks` for an import the client
-  // drops; Vite builds with four warnings.
+  // Main bug: Rsbuild fails on `node:async_hooks`, Vite warns four times.
   test('react: a package barrel whose unused export uses the server entry builds, with no warning', async () => {
     const pkg = reqLib('react', (start) => ({
       'index.js': `export { host } from './host.js'\nexport const SAFE = 'MARK_SAFE'\n`,
@@ -136,8 +125,7 @@ export const host = createIsomorphicFn()
     expect(problems(build.diagnostics).map(({ text }) => text)).toEqual([])
   })
 
-  // `@tanstack/react-form-start`'s shape: the entry read inside a server fn's
-  // handler, which the client compile erases.
+  // `@tanstack/react-form-start`'s shape.
   test('react: a package server fn whose handler reads the request builds, with nothing of the server runtime in the client', async () => {
     const pkg = reqLib('react', (start) => ({
       'index.js': `import { createServerFn } from '${start}'
@@ -155,8 +143,6 @@ export const hostFn = createServerFn().handler(async () => getRequestHeaders().g
     expect(reportedViolations(build)).toEqual([])
   })
 
-  // A workspace file outside the app's source directory may import the
-  // entry's types.
   test('react: a workspace module importing only types of the server entry builds', async () => {
     const build = await buildStart({
       bundler,

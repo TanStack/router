@@ -1,26 +1,7 @@
 /**
- * The fix an import-protection report suggests for a browser-only
- * (`*.client.*`) component a route file's `component` option renders on
- * the server, read from the printed report (the code it gives, not its
- * wording) and applied as written.
- * The route is code-split as an app's routes are: the server reports the
- * route's split module, where the option's value is generated code. Each
- * value is one a route can name a component by:
- * - `Chart`: the report gave function fixes only, no `<ClientOnly>`;
- * - `chart`, a lowercase binding: the report wrote `<chart {...props} />`,
- *   which builds and renders an empty `<chart>` element;
- * - `Screens['chart-panel']`, `Screens?.['chart-panel']` and `UI?.Chart`:
- *   the report wrote them as JSX tag names, which does not parse (or
- *   drops the optional chain).
- * - `errorComponent: Oops` of a route whose loader throws: the router gives
- *   the error component its props (the error), and the suggested wrapper
- *   passes them on (the wrapper dropped the props, and the error component
- *   read `undefined.message`).
- * Applied, each fix builds with no violation, the server renders the
- * fallback, and the browser hydrates the chart, which responds to a click,
- * or the error component, which shows the route's error.
- * Production builds on Vite and Rsbuild with import protection on, served
- * as each bundler's preview serves them, in a browser.
+ * The `<ClientOnly>` fix a report prints for a `*.client.*` component a split
+ * route option renders on the server, applied as written, builds, serves the
+ * fallback and hydrates the component in a browser, for each way of naming it.
  */
 import { describe, expect, test } from 'vitest'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
@@ -51,7 +32,6 @@ function Root() {
 }
 `
 
-/** A browser-only chart (it reads `window` while rendering), also exported under a string name. */
 const chart = `import { useState } from 'react'
 export function Chart() {
   const [clicks, setClicks] = useState(0)
@@ -64,14 +44,12 @@ export function Chart() {
 export { Chart as 'chart-panel' }
 `
 
-/** A browser-only error component: it shows the error the router gives it. */
 const oops = `import type { ErrorComponentProps } from '@tanstack/react-router'
 export function Oops({ error }: ErrorComponentProps) {
   return <p data-testid="oops">{window.location.pathname}: {error.message}</p>
 }
 `
 
-/** The route files: path → the import, the option (`component` unless named) and its value. */
 const routes: Record<
   string,
   { imports: string; value: string; option?: 'errorComponent' }
@@ -100,7 +78,6 @@ const routes: Record<
   },
 }
 
-/** A route file; `option` is the option's text, `key: value`. */
 const routeFile = (name: string, between: string, option: string) =>
   `import { createFileRoute } from '@tanstack/react-router'
 ${routes[name]!.imports}
@@ -122,14 +99,12 @@ const app = (route: (name: string) => string) => ({
   ),
 })
 
-/** What the report of a failed build gives for a route's option: a declaration to add, the option, and its value. */
 interface PrintedFix {
   declaration: string | null
   option: string
   value: string
 }
 
-/** The fixes the reports print, by route file (`src/routes/<name>.tsx`). */
 function printedFixes(error: {
   diagnostics: Array<{ text: string }>
 }): Map<string, PrintedFix> {
@@ -148,7 +123,6 @@ function printedFixes(error: {
   return fixes
 }
 
-/** Builds the app with the printed fixes, and the URL its preview serves. */
 async function previewFixed(
   bundler: StartBundler,
   files: Record<string, string>,

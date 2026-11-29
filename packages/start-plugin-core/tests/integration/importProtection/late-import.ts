@@ -1,15 +1,9 @@
-/**
- * A plugin of each host that adds code at the top of `src/late.ts` or
- * `src/late.js` after Start's compile (an import the compiler never reads), for
- * `bare-imports.test.ts` and `plugin-added-imports.test.ts`.
- */
 import type { Plugin } from 'vite'
 import type { RsbuildConfig, RsbuildPlugin } from '@rsbuild/core'
 
 /**
- * A plugin that adds `code` at the top of `src/late.ts` (or `.js`) after
- * Start's compile; `byDirectory`: for each directory `dir`, its code at the
- * top of `src/<dir>/late.ts` (or `.js`) instead.
+ * Vite and Rsbuild plugins that add `code` at the top of `src/late.[jt]s` after
+ * Start's compile; a record maps `dir` to the code of `src/<dir>/late.[jt]s`.
  */
 export const lateImport = (
   code: string | Record<string, string>,

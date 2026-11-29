@@ -1,14 +1,6 @@
-/**
- * A file with a `<Hydrate>` boundary and a function only a server fn's
- * handler calls, which assigns module state a kept function reads. The client erases the
- * handler, so the function and its import of a denied server file go too
- * (SPEC J6, the removal rule), from the file and from the boundary's chunk.
- * Second case: only the boundary's children call the kept reader, so
- * it lives in the chunk. On Start's Vite and Rsbuild dev servers (no
- * tree-shaking: what the compiler keeps is what the browser loads), the
- * page renders the boundary (its chunk loads) and import protection in mock
- * mode reports no importer of the denied file.
- */
+// A function only a server fn's handler calls assigns module state a kept function of a
+// `<Hydrate>` file reads: the client erases it and its denied import, from the file and the
+// boundary's chunk (SPEC J6). Dev servers: what the compiler keeps is what the browser loads.
 import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { describe, expect, test } from 'vitest'
 import { violationRecorder } from '../../importProtection/start-apps'
@@ -25,7 +17,6 @@ const compileTimeout = 60_000
 const shared = {
   'src/db.server.ts': `export const db = { ok: (s: string) => 'db ' + s }\n`,
   'src/chart.tsx': `export const Chart = (props: { c?: unknown }) => <p data-chart>{props.c ? 'cache' : 'chart'}</p>\n`,
-  // the page renders the boundary, whose chunk loads
   'src/entry.ts': `import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Page } from './page'
@@ -44,19 +35,17 @@ function clear() { cache = null; return db.ok('clear') }
 `
 
 const cases = {
-  // L1: the kept reader is an export (head: the file keeps `clear` and the import)
   'the kept reader is an export': `${header}export function getCache() { return (cache ??= new Map()) }
 export const reset = createServerFn().handler(async () => clear())
 export function Page() { return <Hydrate when={load()}><Chart /></Hydrate> }
 `,
-  // L4: only the children call the kept reader (head: the chunk keeps them)
   'only the children call the kept reader': `${header}function getCache() { return (cache ??= new Map()) }
 export const reset = createServerFn().handler(async () => clear())
 export function Page() { return <Hydrate when={load()}><Chart c={getCache()} /></Hydrate> }
 `,
 }
 
-/** The text of the boundary's children once they render (null after 5 s): an observer of the document, not a poll. */
+/** The text of the boundary's children once they render (null after 5 s). */
 const readChart = `const chart =
   document.querySelector('[data-chart]') ??
   (await new Promise((resolve) => {

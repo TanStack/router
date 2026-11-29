@@ -1,25 +1,6 @@
 /**
- * What a build reports of a violation, and the fixes its report suggests,
- * applied (R101: a message fires where the problem is, and the fix it gives
- * works). Real Vite and Rsbuild builds of a Start app; diagnostics are
- * checked by severity, file and position only (the wording is not).
- *
- * - every surviving violation is reported, not only the first;
- * - a pattern import (`import.meta.glob`) of a denied file is reported at
- *   the pattern import; its suggested fix, a negative pattern, leaves the
- *   file out;
- * - a server render of a browser-only (`*.client.*`) component is
- *   reported at its import (also as a route option through `Widget<P>` or
- *   `UI?.Widget`); the suggested fix, rendering it inside `<ClientOnly>`
- *   (React and Solid, `<UI.Widget />` for a namespace member), builds, and
- *   the server output has none of the component;
- * - a module importing both markers fails at the second marker;
- * - a `require()` of a denied file is reported at the call, as the import it
- *   is; its fix, the call inside
- *   `createServerOnlyFn` or a server function's handler, keeps the file out of
- *   the client; a webpack context written through a cast of `import.meta`
- *   (Rsbuild) is reported at the context (of two, the one reading the
- *   file's directory), and narrowing its `regExp` leaves the file out.
+ * A build reports each violation where the problem is (by severity, file and
+ * position), and the fix its report suggests builds without the denied code.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -35,10 +16,9 @@ import {
 } from '../../importProtection/start-apps'
 import { solidAppConfig } from '../hydrate-pages'
 
-/** A denied file whose code a bundle holding it shows (`MARK_DB`). */
 const db = `export const db = () => 'MARK_DB'\n`
+const util = { 'src/lib/util.ts': `export const util = () => 'util'\n` }
 
-/** A browser-only component (its code: `MARK_WIDGET`). */
 const widget = `export function Widget() {
   return <span data-mark="MARK_WIDGET">{window.location.host}</span>
 }
@@ -61,7 +41,6 @@ export const read = () => [a(), other()]
         entry: 'src/entry.ts',
       }),
     )
-    // (`expectViolationsAt` also checks each is printed as an error at its position)
     expectViolationsAt(error, [
       { environment: 'client', use: 'src/a.ts:1:20' },
       { environment: 'client', use: 'src/entry.ts:2:23' },
@@ -70,14 +49,12 @@ export const read = () => [a(), other()]
 
   const globbing = (patterns: string) => ({
     'src/lib/db.server.ts': db,
-    'src/lib/util.ts': `export const util = () => 'util'\n`,
+    ...util,
     'src/entry.ts': `const modules = import.meta.glob(${patterns}, { eager: true })
 export const read = () => Object.keys(modules)
 `,
   })
 
-  // Every form of the call: a list of patterns (with a negation of another
-  // file), type arguments, and a commented-out call before it.
   test.each([
     {
       name: 'one pattern',
@@ -131,12 +108,7 @@ export const read = () => Object.keys(modules)
     expect(result).toEqual(['./lib/util.ts'])
   })
 
-  // A denied file whose name holds glob metacharacters (file-routed
-  // content: `[draft]`, `{draft}`, `(1)`): the negative pattern the report
-  // prints, applied as printed, leaves that file out and keeps its
-  // siblings, among them one the unescaped name would match as a pattern
-  // (`d.server.ts`, exempt here). Rspack reads no `\(` (the parenthesised
-  // name: a parenthesis the report writes for both bundlers).
+  // `d.server.ts` (exempt) is what the unescaped name would match as a pattern.
   test.each([
     '[draft].server.ts',
     '{draft}.server.ts',
@@ -166,8 +138,6 @@ export const read = () => Object.keys(modules).sort()
       expectViolationsAt(error, [
         { environment: 'client', use: 'src/entry.ts:1:17' },
       ])
-      // the suggested call's patterns, as the report prints them (a
-      // JavaScript list of string literals)
       const printed = error.diagnostics
         .map(({ text }) =>
           /import\.meta\.glob\((\[[^\n]*\]), \.\.\.\)/.exec(text),
@@ -233,7 +203,7 @@ export const load = ${load}
 
   const context = (regExp: string) => ({
     'src/lib/db.server.ts': db,
-    'src/lib/util.ts': `export const util = () => 'util'\n`,
+    ...util,
     'src/entry.ts': `const ctx = (import.meta as any).webpackContext('./lib', { recursive: false, regExp: ${regExp} })
 export const read = () => ctx.keys()
 `,
@@ -264,8 +234,6 @@ export const read = () => ctx.keys()
     },
   )
 
-  // Two contexts of one module: the report is at the one whose directory
-  // holds the denied file, so narrowing the context it names is the fix.
   test.runIf(bundler === 'rsbuild')(
     'of two webpack contexts, the one reading the directory of the denied file fails the build, and narrowing its regExp leaves the file out',
     async () => {
@@ -278,7 +246,7 @@ export const read = () => [...locales.keys(), ...lib.keys()]
       const files = (regExp: string) => ({
         'src/locales/en.ts': `export const en = 'en'\n`,
         'src/lib/db.server.ts': db,
-        'src/lib/util.ts': `export const util = () => 'util'\n`,
+        ...util,
         'src/entry.ts': entry(regExp),
       })
       const error = await rejection(
@@ -306,7 +274,6 @@ export const read = () => [...locales.keys(), ...lib.keys()]
     },
   )
 
-  // webpack's own form of the context
   test.runIf(bundler === 'rsbuild')(
     'a require.context of a denied file fails the build at the context',
     async () => {
@@ -319,7 +286,7 @@ export const read = () => ctx.keys()
           bundler,
           files: {
             'src/lib/db.server.ts': db,
-            'src/lib/util.ts': `export const util = () => 'util'\n`,
+            ...util,
             'src/entry.ts': entry,
           },
           entry: 'src/entry.ts',
@@ -364,7 +331,6 @@ export const both = 1
           `'@tanstack/react-start/client-only'`,
         ),
       })
-      // the first marker, as the position of a denial names it
       const first = diagnosticPosition(
         both,
         `'@tanstack/react-start/server-only'`,
@@ -375,8 +341,6 @@ export const both = 1
     },
   )
 
-  // The report names where the marked module imports its marker, not a
-  // quoted mention of it in a comment before.
   test('a marker violation reports the marker import of the marked module, not a mention in a comment', async () => {
     const marked = `// a file that imports '@tanstack/react-start/client-only' is client-only
 import { useState } from 'react'
@@ -474,10 +438,7 @@ ${page}
     )
   })
 
-  // React only below: the analysis choosing the suggestion is the same for
-  // every framework. A route option's value through what passes it on
-  // unchanged: the report suggests `<ClientOnly>` (the fixes above and
-  // below), not `createClientOnlyFn`
+  // React only below: the analysis choosing the suggestion is the same for every framework.
   test.each([
     {
       value: 'an instantiation expression',
@@ -533,9 +494,6 @@ export const options = {
     expect(build.client.where('MARK_WIDGET')).not.toBe('nowhere')
   })
 
-  // A component rendered in code the server output erases (the body of
-  // `createClientOnlyFn`) and as a route option: the report names the
-  // option, the use the server renders, and wrapping it builds.
   test('a component rendered in erased client-only code and as a route option: the report names the option, and wrapping it builds', async () => {
     const entry = (
       errorComponent: string,

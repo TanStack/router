@@ -1,12 +1,5 @@
-/**
- * An import another plugin's transform adds to a module, after Start's
- * compiler read it (an auto-import; R92, R102.2): import protection does not
- * judge the import, but a denied file it reaches is still its own violation.
- * The client gets the mock (`behavior: 'mock'`) and the build reports the
- * module the import was added to; with the `error` behaviour the build fails
- * there. Real Vite and Rsbuild builds; diagnostics by severity, file and
- * position only.
- */
+// An import another plugin's transform adds after Start's compiler read the module (an
+// auto-import) is not judged, but a denied file it reaches is still that module's violation.
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../../build-harness'
 import { buildStart } from '../../build-start'
@@ -19,9 +12,7 @@ import type { StartBuildOptions } from '../../build-harness'
 
 const files = {
   'src/db.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
-  // the plugin below prepends `import { secret } from './db.server'` (plain
-  // JavaScript: a TypeScript transform after it would drop the import of a
-  // name only a declaration types)
+  // plain JavaScript: a TypeScript transform would drop the added import of a name it never sees
   'src/inj.js': `export const read = () => secret()\n`,
   'src/entry.ts': `export { read } from './inj'\n`,
 }
@@ -29,7 +20,6 @@ const files = {
 const injected = `import { secret } from './db.server'\n`
 const isInjected = (id: string) => /[\\/]src[\\/]inj\.js$/.test(id)
 
-/** A later plugin adding an import to `src/inj.js`, as an auto-import plugin does. */
 const vitePlugin: Plugin = {
   name: 'test:add-import',
   transform(code, id) {
@@ -61,8 +51,6 @@ try {
 }`
 
 describe.each(startBundlers)('%s build', (bundler) => {
-  // the report's fix, applied: no plugin adds the import; the module imports
-  // the file itself, inside createServerOnlyFn
   test('the fixed app (the import written in the module, inside createServerOnlyFn) builds with the error behaviour, and the client has none of the file', async () => {
     const build = await buildStart({
       bundler,

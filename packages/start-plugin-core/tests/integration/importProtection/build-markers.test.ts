@@ -1,10 +1,7 @@
 /**
- * Import protection in a real Start build (Vite and Rsbuild), continued
- * from build.test.ts and build-mock.test.ts (three files, to keep each
- * within the per-file time budget): an `allowImport` that returns true,
- * and the server-only marker. A mock is told by what it does
- * (`mock-helpers.ts`, `describeValue`: `a safe mock`), and a violation by
- * what `onViolation` receives.
+ * Which client imports of a server-only-marked module a real Start build checks:
+ * each in-scope importer is reported; an `ignoreImporters` exempt is neither
+ * reported nor mocked (SPEC J6.7).
  */
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -27,19 +24,10 @@ import {
 import { clientRead, deniedModules, everyChannel } from './hosts'
 import type { ViolationInfo } from '../../importProtection/public-types'
 
-// Which client imports of a server-only-marked module are checked: a
-// marker violation is reported for each importer that is in scope and
-// compiles, whatever kind of module imports it; an importer `ignoreImporters`
-// exempts is neither reported nor mocked (SPEC J6.7).
 describe.each(startBundlers)('%s build, server-only marker', (bundler) => {
   const marked = deniedModules['a server-only-marked module'].files
 
-  /**
-   * The importer a violation blames, relative to the app root: `Importer:`
-   * when it is not the marked module itself, else the trace step that
-   * imports the marked module (a marker violation may be reported at
-   * either, SPEC J6.5).
-   */
+  /** The importer a violation blames: the importer, or the trace step importing the marked module (SPEC J6.5). */
   const blamedImporter = (info: ViolationInfo) => {
     const fromRoot = (file: string | undefined) =>
       file
@@ -52,10 +40,6 @@ describe.each(startBundlers)('%s build, server-only marker', (bundler) => {
       : importer
   }
 
-  /**
-   * `src/ignored.ts` (exempt) and `src/other.ts` both use the marked
-   * module; the entry re-exports both.
-   */
   const ignoredAndOther = {
     ...marked,
     'src/ignored.ts': `import { secret } from './marked'\nexport const a = () => secret()\n`,
@@ -72,17 +56,12 @@ describe.each(startBundlers)('%s build, server-only marker', (bundler) => {
         start: { importProtection: { ignoreImporters: ['**/ignored.ts'] } },
       }),
     )
-    // (the exempt importer is never reported; with behavior "error",
-    // `onViolation` may get the other violation more than once)
     const importers = reportedImporters(error)
     expect(importers).not.toEqual([])
     expect(importers).not.toContain('client src/ignored.ts')
   })
 
-  // On main, on Rsbuild, the report of a server-only-marked module imported by
-  // an exempt importer and another one blames the exempt importer; the user
-  // looks at code the project ignores on purpose, and the real importer is not
-  // named.
+  // Main bug: Rsbuild blames the exempt importer (KNOWN-BUGS.md).
   test('imported by an ignored importer and, further from the entry, another importer: the violation blames the other importer', async () => {
     const seen: Array<ViolationInfo> = []
     await rejection(
@@ -108,12 +87,6 @@ describe.each(startBundlers)('%s build, server-only marker', (bundler) => {
     expect(distinct(seen.map(blamedImporter))).toEqual(['src/other.ts'])
   })
 
-  // (Was a Vite pin: main's Vite adapter reported a marker violation for the
-  // marked module itself, so `ignoreImporters` could not exempt its
-  // importers. The Yuku host judges a marked module through its importers;
-  // only a marked entry is its own violation.)
-  const ignoredTest = test
-
   /** Only the exempt `src/ignored.ts` imports the marked module. */
   const ignoredOnly = {
     ...marked,
@@ -121,23 +94,18 @@ describe.each(startBundlers)('%s build, server-only marker', (bundler) => {
     'src/entry.ts': `export { read } from './ignored'\n`,
   }
 
-  ignoredTest(
-    'imported only by an ignored importer does not fail the build',
-    async () => {
-      const build = await buildStart({
-        bundler,
-        files: ignoredOnly,
-        entry: 'src/entry.ts',
-        start: { importProtection: { ignoreImporters: ['**/ignored.ts'] } },
-      })
-      // Nothing reported, on any channel
-      expect(reportedViolations(build)).toEqual([])
-      expect(problems(build.diagnostics).map(({ text }) => text)).toEqual([])
-    },
-  )
+  test('imported only by an ignored importer does not fail the build', async () => {
+    const build = await buildStart({
+      bundler,
+      files: ignoredOnly,
+      entry: 'src/entry.ts',
+      start: { importProtection: { ignoreImporters: ['**/ignored.ts'] } },
+    })
+    expect(reportedViolations(build)).toEqual([])
+    expect(problems(build.diagnostics).map(({ text }) => text)).toEqual([])
+  })
 
-  // On main, code a project exempts on purpose silently gets a mock instead of
-  // the module it imports.
+  // Main bug: an exempt importer gets a mock (KNOWN-BUGS.md).
   test('imported only by an ignored importer: the ignored importer gets the real module', async () => {
     expect(
       await clientRead(bundler, ignoredOnly, {
@@ -149,18 +117,13 @@ describe.each(startBundlers)('%s build, server-only marker', (bundler) => {
     ).toEqual({ hasRealCode: true, ranReal: true, warnings: [] })
   })
 
-  // On main, exemptions either stop working (Rsbuild) or leak the denied real
-  // value to the importer that is not exempt (Vite).
-  // Blame is read from onViolation/trace: marker-origin display is allowed.
+  // Main bug: exemptions stop working (Rsbuild) or leak to the other importer (Vite).
   test('in mock mode, an ignored importer gets the real module, another importer a safe mock, and only the other importer is reported', async () => {
     for (const entry of [
-      // The other importer nearer the entry, in both orders
       `export { b } from './other'\nexport { a } from './mid-ignored'\n`,
       `export { a } from './mid-ignored'\nexport { b } from './other'\n`,
-      // Side by side, in both orders
       `export { a } from './ignored'\nexport { b } from './other'\n`,
       `export { b } from './other'\nexport { a } from './ignored'\n`,
-      // The ignored importer nearer the entry
       `export { a } from './ignored'\nexport { b } from './mid'\n`,
     ]) {
       const seen: Array<ViolationInfo> = []
@@ -244,15 +207,13 @@ console.log('client')
         entry: 'src/entry.ts',
       }),
     )
-    // At the client entry's marker import, line 1 (any column)
     expect(reportedViolations(error)).toHaveLength(1)
     expectViolationsAt(error, [
       { environment: 'client', use: 'src/client.ts:1' },
     ])
   })
 
-  // The build fails and names the broken file at its line (an actionable
-  // error, SPEC G5); other diagnostics may come with it.
+  // SPEC G5.
   test('imported by a module that fails to compile: the build fails, naming the broken file and line', async () => {
     const error = await rejection(
       buildStart({

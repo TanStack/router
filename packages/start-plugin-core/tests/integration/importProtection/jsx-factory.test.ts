@@ -1,11 +1,5 @@
-/**
- * An import a module reads only as the JSX factory (a classic-runtime pragma)
- * is an import edge of the module like any other (SPEC J6.1, J6.4): on dev
- * servers (client, mock mode, Vite and Rsbuild) the import of a denied file
- * is reported and the client never loads the file. Alike for a module the
- * compiler only reads the imports of and one whose Start code it rewrites (a
- * server fn).
- */
+// An import a module reads only as the JSX factory is an edge like any other (SPEC J6.1, J6.4):
+// reported, and never loaded by the client, whether or not the compiler rewrites the module.
 import { expectNoDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { describe, expect, test } from 'vitest'

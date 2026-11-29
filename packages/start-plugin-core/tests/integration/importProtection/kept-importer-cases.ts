@@ -1,19 +1,12 @@
-/**
- * The cases of `kept-importers.test.ts` and `own-and-type-imports.test.ts`:
- * an app whose client reaches a denied module only through an import the
- * compiler does not decide alone (a package module, another plugin's
- * import, an entry's own marker, an import of type specifiers only), each
- * built with protection on (`behavior: 'error'`) and off. Protection off
- * shows what the bundler itself keeps: the denied module's initializer
- * (`MARK_DB`) in the client output or not.
- */
+// Apps whose client reaches a denied module only through an import the compiler does not decide
+// alone, built with protection on and off: off shows whether the bundler keeps `MARK_DB`.
 import { StartBuildError } from '../../build-harness'
 import { buildStart } from '../../build-start'
 import { reportedViolations } from '../../importProtection/start-apps'
+import { slug } from './hosts'
 import { lateImport } from './late-import'
 import type { StartBundler } from '../../build-harness'
 
-/** A denied module of the app with an initializer. */
 export const db = {
   'src/db.server.ts': `;(globalThis as Record<string, unknown>).connected = 'MARK_DB'
 export interface User {
@@ -23,7 +16,7 @@ export const secret = 'MARK_SECRET'
 `,
 }
 
-/** A package `dep` of `files`, its `package.json` from `manifest`. */
+/** A package `dep` of `files`. */
 export const dep = (
   files: Record<string, string>,
   manifest: Record<string, unknown> = {},
@@ -52,17 +45,12 @@ export const secret = 'MARK_SECRET'
 export interface KeptCase {
   name: string
   files: Record<string, string>
-  /** Code another plugin adds at the top of `src/late.js` (after Start's compile). */
+  /** Code another plugin adds at the top of `src/late.js`. */
   late?: string
-  /** TypeScript keeps imports as written (tsconfig for Vite, `tools.swc` for Rsbuild). */
   verbatim?: boolean
 }
 
-/**
- * A build of `c` with protection on or off: the client violations that
- * failed it (root-relative importers, position cut; null when it built),
- * and whether the client output holds the denied initializer.
- */
+/** A build of `c`: the client importers that failed it (null when it built), and whether `MARK_DB` shipped. */
 export async function outcome(
   bundler: StartBundler,
   c: KeptCase,
@@ -115,34 +103,16 @@ export async function outcome(
   }
 }
 
-/** The directory of the case `name` of `outcomesOfCases` (its name as a slug: an error of the shared app names it). */
-const caseDir = (name: string) =>
-  name
-    .replace(/[^a-z0-9]+/gi, '-')
-    .replace(/^-|-$/g, '')
-    .toLowerCase()
-
-/** The paths of the case `name` of `outcomesOfCases`: `src/` under `src/<case>/`, the package `dep` as `dep-<case>`. */
+/** A path of the case `name` in a shared app: under `src/<case>/`, the package as `dep-<case>`. */
 export const inCase = (name: string, file: string) =>
   file
-    .replace(/^src\//, `src/${caseDir(name)}/`)
-    .replace(/^node_modules\/dep\//, `node_modules/dep-${caseDir(name)}/`)
+    .replace(/^src\//, `src/${slug(name)}/`)
+    .replace(/^node_modules\/dep\//, `node_modules/dep-${slug(name)}/`)
 
 /**
- * `outcome` of each of `cases` (none `verbatim`; `on`: the case's refused
- * importers, null when its error-mode build succeeds) from shared apps: a
- * case in `src/<case>/` with its package as `dep-<case>` (`inCase`) and its
- * initializer `MARK_DB_<i>_`, an app's entry re-exporting each of its cases'
- * entries as a namespace, each case's `late` code added to its own
- * `src/<case>/late.js`. Protection on in error mode, two apps (a build's
- * success or failure is the whole app's): the refused cases' (`failedAt`:
- * the case's own client violations, root-relative, position cut; null when
- * it has none; `refused`: every violation of that app, client and server,
- * as `<environment> <importer>`, duplicates kept) and the allowed cases'
- * (`failedAt`: null when it builds, else every violation of the app, as
- * `refused` gives them). Protection on in mock mode (what ships with
- * protection on, and the case's own client reports) and off (what the
- * bundler itself keeps): one app of every case each.
+ * `outcome` of each of `cases` from shared apps (`inCase`): error mode in two apps, the refusing
+ * cases' and the allowed cases' (a build fails as a whole; `refused`: every violation of the
+ * first), mock mode and protection off in one app each.
  */
 export async function outcomesOfCases(
   bundler: StartBundler,
@@ -165,23 +135,20 @@ export async function outcomesOfCases(
         inCase(c.name, file),
         text
           .replaceAll('MARK_DB', `MARK_DB_${i}_`)
-          .replace(/(['"])dep\1/g, `$1dep-${caseDir(c.name)}$1`),
+          .replace(/(['"])dep\1/g, `$1dep-${slug(c.name)}$1`),
       ]),
     )
   }
-  /** The app of the cases `of` (indexes). */
   const appOf = (of: Array<number>): Record<string, string> => ({
     ...Object.assign({}, ...of.map(caseFiles)),
     'src/entry.ts': of
-      .map(
-        (i) => `export * as c${i} from './${caseDir(cases[i]!.name)}/entry'\n`,
-      )
+      .map((i) => `export * as c${i} from './${slug(cases[i]!.name)}/entry'\n`)
       .join(''),
   })
   const late = lateImport(
     Object.fromEntries(
       cases.flatMap((c) =>
-        c.late === undefined ? [] : [[caseDir(c.name), c.late]],
+        c.late === undefined ? [] : [[slug(c.name), c.late]],
       ),
     ),
   )
@@ -207,11 +174,7 @@ export async function outcomesOfCases(
         .map((v) => v.importer.replace(/:\d+(:\d+)?$/, '')),
     ),
   ]
-  /**
-   * What an error-mode build of `of` failed with: its client importers
-   * (`client`) and every violation (`all`, `<environment> <importer>`,
-   * position cut, sorted, duplicates kept); null when it built.
-   */
+  /** An error-mode build's client importers and every violation (sorted, duplicates kept); null when it built. */
   const errorBuild = (of: Array<number>) =>
     of.length === 0
       ? Promise.resolve(null)
@@ -241,8 +204,8 @@ export async function outcomesOfCases(
   const mockReported = clientImporters(mocked)
   const off = await build(all, { enabled: false })
   const own = (i: number) => (file: string) =>
-    file.startsWith(`src/${caseDir(cases[i]!.name)}/`) ||
-    file.startsWith(`node_modules/dep-${caseDir(cases[i]!.name)}/`)
+    file.startsWith(`src/${slug(cases[i]!.name)}/`) ||
+    file.startsWith(`node_modules/dep-${slug(cases[i]!.name)}/`)
   return {
     of: (i) => {
       const failedAt = (refusal?.client ?? []).filter(own(i))

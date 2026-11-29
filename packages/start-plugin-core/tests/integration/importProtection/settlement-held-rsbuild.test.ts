@@ -1,23 +1,9 @@
 /**
- * Rsbuild builds, watch builds and dev servers (RSC off) judge a module
- * the compilation holds by itself as in the app, however it is held, and
- * no other module with no importer (SPEC J6.7: "in the app" is reached
- * from what the compilation holds by itself).
- * A plugin of the server compiler's holds `r.ts` (exempt) by itself: a
- * global include (`compilation.addInclude` with no entry: no entry data
- * lists it), an include of the server entry, or an unnamed `EntryPlugin`
- * entry. `r.ts` imports `d.client.ts` (denied), so it is real whatever
- * imports `r.ts`. `w.client.ts` (denied) is read through `wPattern.ts`
- * (checked, a context) from `g.ts` (exempt), which also names it in an
- * import the bundler drops (`if (false)`): guessed real on the first
- * compile, then lowered. Its real module imports `r.ts`: a module that is a
- * root only while nothing imports it would support `d.client.ts` and lose
- * it again with `w.client.ts`.
- * So `d.client.ts` is real, `w.client.ts` its mock, and the one report is
- * the context's. An include is bundled, not run: the rows read the server
- * output and the reports.
- * The include at stage 0 enters after the settlement's first run: its last
- * run judges it.
+ * Rsbuild (RSC off) judges a module the compilation holds by itself (an
+ * include, an entry include, an unnamed entry) as in the app (SPEC J6.7):
+ * exempt `r.ts` keeps denied `d.client.ts` real, while `w.client.ts`, reached
+ * through a checked context and importing `r.ts`, is its mock and the one
+ * report.
  */
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
@@ -65,26 +51,19 @@ export const value = () => 'W_REAL'
 `,
 }
 
-/** `g.ts` edited (a comment): the next compilation builds it again. */
 const touched = {
   'src/g.ts': `${files['src/g.ts']}// touched\n`,
 }
 
-// (`mockAccess: 'off'`: a mock the server calls is not an error of the
-// compilation)
 const importProtection = {
   behavior: 'mock' as const,
   mockAccess: 'off' as const,
   exclude: ['**/r.ts', '**/g.ts'],
 }
 
-/**
- * How the server compiler holds `r.ts` (`late`: a global include at
- * `finishMake` stage 0, after the settlement's first run).
- */
+/** `late`: a global include after the settlement's first run. */
 type Hold = 'global include' | 'entry include' | 'unnamed entry' | 'late'
 
-/** The server environment's config: a plugin holding `r.ts` as `hold` says. */
 const environments = (hold: Hold) => ({
   ssr: {
     tools: {
@@ -115,7 +94,6 @@ const environments = (hold: Hold) => ({
   },
 })
 
-/** Whether `diagnostics` hold R147 or an internal error of the settlement. */
 const settlementErrors = (diagnostics: ReadonlyArray<ChannelDiagnostic>) =>
   diagnostics
     .map(({ text }) => text)
@@ -123,7 +101,6 @@ const settlementErrors = (diagnostics: ReadonlyArray<ChannelDiagnostic>) =>
       /Reached by checked importers|did not settle|could not settle/.test(text),
     )
 
-/** What the source serves: `d.client.ts` real, `w.client.ts` its mock, the context's report. */
 const expected = {
   errors: [],
   served: { d: true, w: false },
@@ -163,9 +140,7 @@ describe('rsbuild build --watch, the same source after an edit of the exempt imp
         bundler: 'rsbuild',
         files,
         entry: 'src/entry.ts',
-        rsbuildConfig: {
-          environments: environments(hold),
-        } as never,
+        rsbuildConfig: { environments: environments(hold) } as never,
         start: { importProtection } as never,
         watchEdits: touched,
       })

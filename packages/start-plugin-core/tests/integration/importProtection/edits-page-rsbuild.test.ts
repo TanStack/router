@@ -1,12 +1,4 @@
-/**
- * The edits of edits-page.test.ts (SPEC J6.13, G10) seen
- * by a real browser page of a Start app on Rsbuild's dev server (Start's
- * whole Rsbuild plugin, `@rsbuild/plugin-react` for React Refresh, as the
- * hydrate-dev Rsbuild rows): the component uses the server-only
- * `src/secret.server.ts` only in `createIsomorphicFn().server()` (allowed),
- * then also live (denied), then only in `.server()` again; the target is
- * deleted and recreated between the steps (`describePageSteps`).
- */
+// The page edits of edits-page.test.ts on Rsbuild's dev server (SPEC J6.13, G10).
 import { pluginReact } from '@rsbuild/plugin-react'
 import { openTestPage } from '../../test-page'
 import { startRsbuildStartDevServer } from '../../rsbuild-dev-server'
@@ -26,7 +18,6 @@ import type { PageStepOutcome } from './hosts'
 
 const compileTimeout = 60_000
 
-/** Runs every step once, shared by the tests. */
 let outcomes: Promise<Array<PageStepOutcome>> | undefined
 const run = () =>
   (outcomes ??= (async () => {
@@ -35,10 +26,8 @@ const run = () =>
       compileTimeout,
       hmr: true,
       browser: true,
-      // Start serves the pages, not an HTML template.
       config: { tools: { htmlPlugin: false }, plugins: [pluginReact()] },
-      // `log: 'always'`: each compile reports what it finds, so a stale
-      // violation shows in the compile of the step that removed it.
+      // `log: 'always'`: a stale violation shows in the compile of the step that removed it.
       start: { importProtection: recorder.importProtection },
       files: pageApp,
     })
@@ -47,12 +36,7 @@ const run = () =>
     for (const { step, live } of pageSteps) {
       let since = 0
       if (step > 1) {
-        // The deletion and the recreation each in their own edit, settled:
-        // a removal landing while Rspack compiles is lost (watchpack 2.5.2
-        // vendored by Rspack; KNOWN-BUGS.md, upstream issues).
-        // Merge the steps back once Rspack bundles watchpack >= 2.6.
-        // (Settled first too: a compile the previous step still has
-        // pending would pause the watcher while the removal lands.)
+        // Each edit settled: a removal landing while Rspack compiles is lost (KNOWN-BUGS.md).
         await settledAcrossTurn(server)
         await server.edit({ 'src/secret.server.ts': null })
         await settledAcrossTurn(server)
@@ -74,7 +58,6 @@ const run = () =>
         ...(live && { live: await readLiveSecret(browser) }),
         loads: browser.loads(),
         servedSecret: client.some((code) => code.includes('MARK_SECRET')),
-        // Every compile in this state, excluding target-missing intermediates.
         reported: importersIn(
           recordedSince({ root: server.root, ...recorder }, since),
           'client',

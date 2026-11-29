@@ -1,14 +1,7 @@
 /**
- * Asset queries on denied files (`?raw`, `?url`, `?inline`, `?worker`), in the
- * client environment, mock mode: the module is the file's text, never compiled
- * (or, under a query the bundler ignores on a script, the file's code:
- * asset-query-code.test.ts), whichever import form brought it (static, `import.meta.glob`,
- * template-literal `import()`, `import.meta.webpackContext`) and whichever rule
- * denies the file (file rule, `server-only` marker). The file's text never
- * reaches the client, in any emitted file, and the import is reported. Builds
- * with the `error` behaviour fail; `allowImport`, an exempt importer of a static
- * import and `excludeFiles` give the real text; a file that is not denied keeps
- * it, byte for byte. A server gets the text or URL of a client-only marked file.
+ * Asset queries (`?raw`, `?url`, `?inline`, `?worker`) on denied files, client,
+ * mock mode: the file's text never reaches the client in any import form, and
+ * the import is reported; the exemptions give the real text.
  */
 import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
@@ -172,19 +165,13 @@ const rsbuildOnly: Array<[string, string, Files]> = [
   ],
 ]
 
-/** `forms` with each form's index (its canary and reader in `formsApp`). */
 const indexed = (forms: Array<[string, string, Files]>) =>
   forms.map(([name, entry, files], i) => [name, entry, files, i] as const)
 
-/** Whether `file` is one of the form `name` of `formsApp`. */
 const inForm = (name: string) => (file: string) =>
   file.startsWith(`${formDir(name)}/`)
 
-/**
- * Who a dev server reports for the form `name`: the importer of a static
- * import; for a pattern import, which has no report of its own (SPEC J6.7),
- * the denied file it reaches, served as its mock.
- */
+/** A pattern import has no report of its own (SPEC J6.7): the denied file it reaches is reported. */
 const devReported = (name: string, entry: string, files: Files) =>
   entry.startsWith('import * as module from')
     ? [`${formDir(name)}/entry.ts`]
@@ -196,8 +183,6 @@ describe.each<[StartBundler, Array<[string, string, Files]>]>([
   ['vite', [...bothHosts, ...viteOnly, ...viteBuildOnly]],
   ['rsbuild', [...bothHosts, ...rsbuildOnly]],
 ])('%s build', (bundler, forms) => {
-  // every form in one app: what each emitted file holds of each form's
-  // canary (all output, `data:` URLs decoded), and the importers reported
   let emitted: Array<Awaited<ReturnType<typeof emittedCanaries>>>
   let importers: ReturnType<typeof importersIn>
   const opening = closeAfterAll()
@@ -266,7 +251,6 @@ describe.each<[StartBundler, Array<[string, string, Files]>]>([
       watchEdits: { 'src/marked.ts': `export const s = '${CANARY}'\n` },
     })
     expect(await emittedCanaries(result.client.outDir)).not.toEqual([])
-    // (what the rebuild reported)
     expect(clientViolations(result)).toBe(0)
   })
 
@@ -287,12 +271,11 @@ describe.each<[StartBundler, Array<[string, string, Files]>]>([
         `import url from './logo.png?url'
 ;(globalThis as any).url = url
 `,
-        // a byte order mark: a loader decoding the file would drop it
+        // A byte order mark: a loader decoding the file would drop it.
         { 'src/logo.png': `\uFEFF${'0123456789'.repeat(1024)}` },
       ),
       entry: 'src/entry.ts',
-      // (a production client of one asset module reads a Rspack runtime
-      // name the harness's dangling-name check rejects; bytes are the same)
+      // A production client trips the harness's dangling-name check on Rspack.
       mode: 'development',
       start: { importProtection },
     })
@@ -309,9 +292,6 @@ describe.each<[StartBundler, Array<[string, string, Files]>]>([
 
 describe('vite dev', () => {
   const forms = [...bothHosts, ...viteOnly]
-  // every form in one app: the importers reported once a page ran every
-  // reader (lazy imports included), before any row reads them; each row
-  // then reads its own form in a page of its own
   let served: { server: DevServer; importers: Array<string> }
   const opening = closeAfterAll()
   beforeAll(async () => {
@@ -344,7 +324,6 @@ describe('vite dev', () => {
         '/src/router.ts',
         readFormTexts({ index: i }),
       )
-      // (the reader read something: a value, a URL's content)
       expect(result).toMatch(/./)
       expect(result).not.toContain(canaryOf(i))
       expect(importers.filter(inForm(name))).toEqual(
@@ -413,8 +392,6 @@ test('vite bundledDev: a glob ?raw of a denied file is mocked and reported', asy
 
 describe('rsbuild dev', () => {
   const forms = [...bothHosts, ...rsbuildOnly]
-  // every form in one app (as on Vite): the reports once a page ran every
-  // reader, then a page of its own per row
   let served: { server: RsbuildDevServer; importers: Array<string> }
   const opening = closeAfterAll()
   beforeAll(async () => {
@@ -444,7 +421,6 @@ describe('rsbuild dev', () => {
       const { result } = await captureDiagnostics(() =>
         clientResult(server, readFormTexts({ index: i })),
       )
-      // (the reader read something: a value, a URL's content)
       expect(result).toMatch(/./)
       expect(result).not.toContain(canaryOf(i))
       expect(importers.filter(inForm(name))).toEqual(
@@ -488,7 +464,7 @@ describe.each(patternImports)(
       expect(await emittedCanaries(result.client.outDir)).not.toEqual([])
     })
 
-    // (a file name only: `excludeFiles` never hides a marker, SPEC J6.1)
+    // `excludeFiles` never hides a marker (SPEC J6.1).
     if (rule === 'a file rule') {
       test('`excludeFiles` gives the real text, unreported', async () => {
         const result = await buildApp(bundler, entry, denied, {

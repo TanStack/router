@@ -1,13 +1,7 @@
 /**
- * Where import protection tells the user a violation is: the location it
- * reports for the importer (its `file:line:column`) should be the use
- * of the denied import that leaks into the environment, in the user's
- * source. Read from what a real app reports with Start's default rules: the
- * Vite dev server's warnings (mock mode), and the errors of an Rsbuild dev
- * server and of Vite and Rsbuild builds (error mode), each case a module of
- * one app per channel. Each adapter finds the use through its own source
- * maps and compiled code, so each case runs on every channel. The chain and
- * the code frame of a report: reported-location-trace.test.ts.
+ * The importer location a violation reports is the leaking use of the denied
+ * import in the user's source, or the import's line (SPEC J6.5), on every
+ * dev server and build.
  */
 import { describe, expect, test } from 'vitest'
 import { locationParts } from '../../importProtection/start-apps'
@@ -24,12 +18,6 @@ import type { Channel } from './reported-location-app'
 interface LocationCase {
   name: string
   code: string
-  /**
-   * The places the report may point at: the genuine surviving uses
-   * (`src/a.tsx:line:column`, or `src/a.tsx:line` for any column of the
-   * line) and the line of the static import of the denied module
-   * (`expectRelevantLocation`).
-   */
   expected: Array<string>
 }
 
@@ -55,8 +43,6 @@ const jsxElement = `import Secret from './secret.server'
 export const Page = () => <Secret />
 `
 
-// A value named like a server fn builder (`*ServerFn`) is not one: the
-// client keeps its `handler` callback and the use inside it.
 const lookAlike = `import { secret } from './secret.server'
 const myServerFn = { handler: (fn: () => unknown) => fn() }
 export const fn = myServerFn.handler(() => secret())
@@ -72,8 +58,7 @@ const unicode =
   '// 👨‍👩‍👧 𝒳𝒴 日本語\r\n' +
   "\texport const label = '🎉'; export const value = () => secret()\r\n"
 
-// (Each shadowing binding is read like the real use, so a lookup that
-// prefers calls cannot step over a shadow it does not see.)
+// Each shadow is read like the real use, so a lookup preferring calls cannot skip it.
 const catchShadow = `import { secret } from './secret.server'
 export const run = () => {
   try { return 1 } catch (secret) { console.log(secret) }
@@ -143,15 +128,12 @@ const cases: Record<string, LocationCase> = {
     code: isomorphicClient,
     expected: [at(isomorphicClient, 3, 'secret()'), 'src/a.tsx:2'],
   },
-  // A lone CR is a line terminator, like LF.
   loneCr: {
     name: 'a use after a server fn handler, in a file with lone CR line endings',
     code: afterHandler.replaceAll('\n', '\r'),
     expected: [at(afterHandler, 4, 'secret()'), 'src/a.tsx:2'],
   },
-  // Ported from the internal usage lookup: columns count UTF-16
-  // code units (what editors and source maps count) after astral
-  // characters, a tab and CRLF line endings.
+  // Columns count UTF-16 code units.
   unicode: {
     name: 'a use after astral characters and a tab, with CRLF line endings',
     code: unicode,
@@ -167,16 +149,11 @@ const cases: Record<string, LocationCase> = {
     code: scopeShadow,
     expected: [at(scopeShadow, 9, 'secret'), 'src/a.tsx:1'],
   },
-  // The client compile removes a `createServerOnlyFn(...)` call whatever
-  // its argument is, so a use inside a wrapped function is gone (replacing
-  // the internal pin on the original-source lookup).
   wrappedBoundary: {
     name: 'a use after a createServerOnlyFn whose function is wrapped in a call',
     code: wrappedBoundary,
     expected: [at(wrappedBoundary, 6, 'secret()'), 'src/a.tsx:2'],
   },
-  // Other import forms: the dynamic import (with import
-  // attributes) and the re-export are the uses, on their line.
   dynamicImport: {
     name: 'a dynamic import with import attributes',
     code: dynamicImport,
@@ -189,16 +166,7 @@ const cases: Record<string, LocationCase> = {
   },
 }
 
-/** The rows of `cases` on `channels`. */
-const rows = (names: Array<string>, on: Array<Channel>) =>
-  names.flatMap((name) =>
-    on.map((channel) => ({ ...cases[name]!, key: name, channel })),
-  )
-
-/**
- * What each channel reports for every case, in one app per channel
- * (`reportedLocationsOfCases`), read by the first row that needs it.
- */
+// Every case in one app per channel, built by the first row that needs it.
 const reportsOn = new Map<
   Channel,
   ReturnType<typeof reportedLocationsOfCases>
@@ -218,17 +186,13 @@ const reportsOf = (channel: Channel) => {
 }
 
 describe('the reported location of a violation is the leaking use or the import', () => {
-  test.each([
-    ...rows(['afterHandler', 'loneCr', 'isomorphicClient'], channels),
-    ...rows(['unicode', 'catchShadow', 'scopeShadow', 'reExport'], channels),
-    ...rows(['wrappedBoundary', 'dynamicImport'], channels),
-    ...rows(['lookAlike'], channels),
-    ...rows(['typePosition', 'jsxElement'], channels),
-    ...rows(['memberProperty'], channels),
-  ])('$channel: $name', async ({ channel, key, expected }) => {
+  test.each(
+    Object.entries(cases).flatMap(([key, c]) =>
+      channels.map((channel) => ({ ...c, key, channel })),
+    ),
+  )('$channel: $name', async ({ channel, key, expected }) => {
     expectRelevantLocation(
       (await reportsOf(channel)).of(key),
-      // (each case is `src/<key>/a.tsx` of the shared app)
       expected.map((place) => place.replace('src/a.tsx', caseFile(key))),
     )
   })
@@ -243,13 +207,9 @@ describe('the reported location of a violation is the leaking use or the import'
   )
 })
 
-// On main, the importer is named `webpack:/src/a.tsx:...`, a path that is no
-// file of the app (editors and terminals do not open it), only for the imports
-// found in the compiled code (here a JSX element; the same happens to an import
-// `source.transformImport` rewrote).
+// Main bug: Rsbuild names an import found in compiled code `webpack:/src/a.tsx:…` (KNOWN-BUGS.md).
 describe('the reported importer is a file of the app, whatever source maps it has', () => {
   const jsx = cases.jsxElement!.code
-  /** The files the reports name as the importer. */
   const reportedFiles = async (
     channel: Channel,
     options: { sourcemap?: boolean } = {},
@@ -258,7 +218,6 @@ describe('the reported importer is a file of the app, whatever source maps it ha
       (importer) => locationParts(importer).file,
     )
 
-  // (the location itself is pinned above, "a JSX element")
   test('rsbuild build without source maps: a JSX element (control)', async () => {
     expect(await reportedFiles('rsbuild build')).toEqual(['src/a.tsx'])
   })

@@ -1,7 +1,6 @@
 /**
- * A denied file whose own import the environment cannot resolve (a package
- * with only `node` exports, on the client): the normal denial, live or dead,
- * and no resolver error from reading what the mock of the denied file must be.
+ * A denied file whose own import the client cannot resolve gets the normal
+ * denial, live or dead, with no resolver error from building its mock.
  */
 import { findDiagnostics } from '@tanstack/compiler-test-utils/diagnostics'
 import { describe, expect, test } from 'vitest'
@@ -11,14 +10,11 @@ import {
   rejection,
   reportedViolations,
 } from '../../importProtection/start-apps'
+import { nodeOnlyPackage } from './node-only-imports-cases'
 
 const nodeOnly = {
-  'node_modules/node-only-pkg/package.json': JSON.stringify({
-    name: 'node-only-pkg',
-    version: '1.0.0',
-    type: 'module',
-    exports: { node: './i.js' },
-  }),
+  'node_modules/node-only-pkg/package.json':
+    nodeOnlyPackage['node_modules/node-only-pkg/package.json'],
   'node_modules/node-only-pkg/i.js': `export const db = () => 'x'\n`,
   'src/s.server.ts': `import { db } from 'node-only-pkg'
 export const secret = () => db() + 'MARK_SECRET'

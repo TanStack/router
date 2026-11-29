@@ -1,12 +1,8 @@
-/**
- * The apps of `dropped-imports.test.ts` and `dropped-imports-shapes.test.ts`:
- * a barrel the client uses one export of, re-exporting a denied module, and
- * what a build of one shipped, ran and reported.
- */
+// A barrel the client uses one export of, re-exporting a denied module.
 import { reportedViolations } from '../../importProtection/start-apps'
 import type { StartBuild } from '../../build-harness'
 
-/** A barrel the client uses `label` of, re-exporting `reexport` (a statement of `src/lib/users.server.ts`). */
+/** A barrel the client uses `label` of, re-exporting `reexport`. */
 export const barrelApp = (
   denied: Record<string, string>,
   reexport = `export { listUsers } from './users.server'\n`,
@@ -18,7 +14,6 @@ export const read = () => [label(), (globalThis as Record<string, unknown>).conn
 `,
 })
 
-/** The denied module with a top-level effect: a call of an imported function. */
 export const effectful = {
   'src/lib/db.ts': `export const connect = () => {
   ;(globalThis as Record<string, unknown>).connected = 'MARK_DB'

@@ -1,12 +1,7 @@
 /**
- * Import protection reports a violating client import iff the import
- * survives the build's tree-shaking (SPEC J6.4), on real production builds
- * of each bundler through Start's public plugin: each case of
- * `survival-cases.ts` is an app of its own under `src/cases/<n>/` of one
- * app (its entry imported on demand by the app's entry), so the matrix
- * builds once per bundler. `onViolation` hears of each surviving edge once,
- * never of a dead one. An import `allowImport` allows gets the real module;
- * in error mode, a surviving edge fails the build and a dead one does not.
+ * Import protection reports a violating client import iff it survives the
+ * build's tree-shaking (SPEC J6.4): every `survival-cases.ts` case under
+ * `src/cases/c<n>/` of one app, built once per bundler.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from '../../file-end'
@@ -17,10 +12,8 @@ import { cases } from './survival-cases'
 import type { StartBuild } from '../../build-harness'
 import type { SurvivalCase } from './survival-cases'
 
-/** The directory of case `index`. */
 const dirOf = (index: number) => `src/cases/c${index}`
 
-/** A case's files and globs under its directory. */
 function placed(c: SurvivalCase, index: number) {
   const at = (file: string) => file.replace(/^src\//, `${dirOf(index)}/`)
   return {
@@ -33,11 +26,7 @@ function placed(c: SurvivalCase, index: number) {
   }
 }
 
-/**
- * One app of `selected` cases: the app's entry exports `load(n)`, which
- * imports case `n`'s entry, and the client file rule is the default one
- * plus each case's own.
- */
+/** One app of `selected` cases; its entry's `load(n)` imports case `n`'s entry. */
 function appOf(selected: Array<[SurvivalCase, number]>) {
   const files: Record<string, string> = {}
   const denied: Array<string> = []
@@ -64,7 +53,6 @@ export const load = (n: keyof typeof cases) => cases[n]()
   }
 }
 
-/** `importer -> specifier` of each client violation, the importer relative to the app root. */
 function edgesOf(build: Pick<StartBuild, 'root' | 'violations'>) {
   return build.violations
     .filter((info) => info.envType === 'client')
@@ -74,7 +62,6 @@ function edgesOf(build: Pick<StartBuild, 'root' | 'violations'>) {
     )
 }
 
-/** The case's expected verdicts, by edge as `edgesOf` names them. */
 function expectedOf(c: SurvivalCase, index: number, bundler: string) {
   const { at } = placed(c, index)
   const expected = {
@@ -111,7 +98,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
       const prefix = `${dirOf(index)}/`
       const own = edges.filter((edge) => edge.startsWith(prefix))
       const expected = expectedOf(c, index, bundler)
-      // once per surviving edge, never for a dead one, nothing unexpected
       expect(own).toEqual(distinct(own))
       for (const edge of own) {
         expect(
@@ -132,11 +118,8 @@ describe.each(startBundlers)('%s build', (bundler) => {
     },
   )
 
-  /** Cases by name, for the rows below. */
   const named = (name: string) => indexed.find(([c]) => c.name === name)!
 
-  // The allowed import gets the real module, from the only pass; every other
-  // edge is judged as usual.
   test.each([
     {
       name: 'a named import, used',
@@ -145,22 +128,18 @@ describe.each(startBundlers)('%s build', (bundler) => {
       out: 'OUT MARK_SECRET',
     },
     {
-      // the allowed denied module is real; its own denied import is judged
       name: 'a denied module importing a denied module',
       allow: ['src/entry.ts -> ./secret.server'],
       reported: ['src/secret.server.ts -> ./inner.server'],
-      // (`describeValue`: by what the mock does, never by its label)
       out: 'OUT MARK_SECRET a safe mock',
     },
     {
-      // a live binding stays live through the allowed import
       name: 'a live binding',
       allow: ['src/entry.ts -> ./counter.server'],
       reported: [],
       out: 'OUT 1',
     },
     {
-      // a cycle entered at the target: no TDZ through the allowed import
       name: 'a cycle entered at the target',
       allow: ['src/a.ts -> ./secret.server'],
       reported: [],

@@ -1,14 +1,6 @@
-/**
- * A build reports only what is in its final client bundle (SPEC J6.4): an
- * import is a violation when its mock is in a chunk, whatever the denied
- * module itself would do; a bare import (`import './x.server'`) is one
- * wherever its importer is evaluated. A mock the bundler dropped reports
- * nothing (no `onViolation`, no failure under `behavior: 'error'`, no
- * warning), and nothing of the module ships. Dev reports every mock it
- * serves, so it reports such an import once, as a violation. Vite and
- * Rsbuild builds, Vite dev. The shapes the removed effect model judged
- * wrong: `dropped-imports-shapes.test.ts`.
- */
+// A build reports only what is in its final client bundle (SPEC J6.4): a mock the bundler dropped
+// reports nothing and ships nothing; a bare import is a violation wherever its importer runs.
+// Dev reports every mock it serves.
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../../build-harness'
 import { buildStart } from '../../build-start'
@@ -25,7 +17,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
       bundler,
       files: {
         ...barrelApp(effectful),
-        // a second importer whose mock is dropped too: still one warning
         'src/lib/admin.ts': `export { listUsers as listAdmins } from './users.server'\nexport const title = () => 'admin'\n`,
         'src/entry.ts': `import { label } from './lib'
 import { title } from './lib/admin'

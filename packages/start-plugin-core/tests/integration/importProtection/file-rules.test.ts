@@ -1,16 +1,6 @@
-/**
- * `client.files` and `server.files` replace the default file rules (SPEC
- * J6.1, docs table "replaces defaults"): with `client.files:
- * ['**\/private/**']`, a live client import of `src/private/db.ts` is denied,
- * and one of `src/db.server.ts` no longer is (the client gets the real
- * module, nothing is reported); the marker and specifier rules still apply.
- * Mirror on the server with `server.files: ['**\/browser/**']`:
- * `src/browser/storage.ts` is denied, `src/widget.client.ts` no longer is,
- * and the client-only marker still applies. Each use lives in a module of
- * its own (`src/uses/<name>.ts`), so the reports tell the edges apart. Mock
- * mode (dev default; `behavior: 'mock'` in builds), Vite and Rsbuild, builds
- * and dev servers with Start's whole plugin.
- */
+// `client.files` and `server.files` replace the default file rules (SPEC J6.1): the configured
+// files are denied, the default ones no longer are, marker and specifier rules still apply.
+// Each use lives in a module of its own (`src/uses/<name>.ts`). Mock mode.
 import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { afterEach, describe, expect, test } from 'vitest'
 import { closeAfterAll } from '../../file-end'
@@ -50,21 +40,15 @@ export const ${name} = () => '${value}'
 `
 
 const app = {
-  // Denied to the client by the default rule only
   'src/db.server.ts': recording('db', 'MARK_DB'),
-  // Denied to the client by the configured rule
   'src/private/db.ts': recording('privateDb', 'MARK_PRIVATE'),
-  // Denied to the client by its marker
   'src/marked.ts': recording(
     'marked',
     'MARK_MARKED',
     `import '@tanstack/react-start/server-only'\n`,
   ),
-  // Denied to the server by the default rule only
   'src/widget.client.ts': recording('widget', 'MARK_WIDGET'),
-  // Denied to the server by the configured rule
   'src/browser/storage.ts': recording('storage', 'MARK_STORAGE'),
-  // Denied to the server by its marker
   'src/client-marked.ts': recording(
     'clientMarked',
     'MARK_CLIENT_MARKED',
@@ -73,7 +57,6 @@ const app = {
   'src/uses/db.ts': `import { db } from '../db.server'\nexport default () => db()\n`,
   'src/uses/private.ts': `import { privateDb } from '../private/db'\nexport default () => privateDb()\n`,
   'src/uses/marked.ts': `import { marked } from '../marked'\nexport default () => marked()\n`,
-  // Denied to the client by the default specifier rule
   'src/uses/request.ts': `import { getRequest } from '@tanstack/react-start/server'\nexport default () => getRequest()\n`,
   'src/uses/widget.ts': `import { widget } from '../widget.client'\nexport default () => widget()\n`,
   'src/uses/storage.ts': `import { storage } from '../browser/storage'\nexport default () => storage()\n`,
@@ -87,23 +70,17 @@ import storage from './uses/storage'
 import clientMarked from './uses/client-marked'
 ;(globalThis as any).uses = { db, privateDb, marked, request, widget, storage, clientMarked }
 `,
-  // Start's router entry reaches the app's modules, as a router reaches its
-  // routes.
   'src/router.ts': `import './entry'
 export const getRouter = () => undefined
 `,
 }
 
-/** The uses each environment calls (`getRequest` needs no server here). */
 const usesOf = {
   client: ['db', 'privateDb'],
   server: ['widget', 'storage'],
 } as const
 
-/**
- * A script (`describeValuePrelude`) giving what each use of `names` returns,
- * described (`a safe mock`, or the value's text), and the modules that ran.
- */
+/** What each use of `names` returns, described, and the modules that ran. */
 const readScript = (names: ReadonlyArray<string>) => `${describeValuePrelude}
 const values = {}
 for (const name of ${JSON.stringify(names)}) {
@@ -120,10 +97,7 @@ interface Read {
   loaded: Array<string>
 }
 
-/**
- * What one environment's run shows: per use, its value and whether its
- * module ran, and per denied edge whether it is reported.
- */
+/** Per use, its value and whether its module ran; per denied edge, whether it is reported (or at the marked module, SPEC J6.5). */
 function outcome(
   environment: 'client' | 'server',
   read: Read,
@@ -145,8 +119,6 @@ function outcome(
         ran: read.loaded.includes('privateDb'),
         reported: isReported('src/uses/private.ts'),
       },
-      // A marker violation may be reported at the marked module (SPEC
-      // J6.5).
       'the server-only marker': {
         reported: isReported('src/uses/marked.ts', 'src/marked.ts'),
       },
@@ -209,7 +181,6 @@ describe.each(startBundlers)('%s build (mock mode)', (bundler) => {
         bundler,
         files: {
           ...app,
-          // A real router (the server's requests need one; `request-probe.ts`)
           'src/router.ts': `import { createRouter } from '@tanstack/react-router'
 import './entry'
 import { routeTree } from './routeTree.gen'
@@ -221,17 +192,17 @@ export const getRouter = () => createRouter({ routeTree })
       }),
     ))
 
-  test('client.files replaces the default file rule of the client', async () => {
-    const built = await build()
-    const { result } = await built.client.run(readScript(usesOf.client))
-    expect(outcome('client', result as Read, built)).toEqual(expected.client)
-  })
-
-  test('server.files replaces the default file rule of the server', async () => {
-    const built = await build()
-    const { result } = await built.ssr.run(readScript(usesOf.server))
-    expect(outcome('server', result as Read, built)).toEqual(expected.server)
-  })
+  test.for([
+    { env: 'client', rule: 'client.files', output: 'client' },
+    { env: 'server', rule: 'server.files', output: 'ssr' },
+  ] as const)(
+    '$rule replaces the default file rule of the $env',
+    async ({ env, output }) => {
+      const built = await build()
+      const { result } = await built[output].run(readScript(usesOf[env]))
+      expect(outcome(env, result as Read, built)).toEqual(expected[env])
+    },
+  )
 })
 
 describe('vite dev', () => {
@@ -240,12 +211,10 @@ describe('vite dev', () => {
     delete (globalThis as Record<string, unknown>).uses
   })
 
-  // One dev server for both environments.
   let started: ReturnType<typeof startDevServer> | undefined
   const openStarted = closeAfterAll()
   const recorder = violationRecorder(importProtection)
 
-  /** Runs the app from Start's router entry in `environment`. */
   async function run(environment: 'client' | 'server') {
     const server = await (started ??= openStarted(() =>
       startDevServerShared({
@@ -284,13 +253,15 @@ describe('vite dev', () => {
     })
   }
 
-  test('client.files replaces the default file rule of the client', async () => {
-    expect(await run('client')).toEqual(expected.client)
-  })
-
-  test('server.files replaces the default file rule of the server', async () => {
-    expect(await run('server')).toEqual(expected.server)
-  })
+  test.for([
+    { env: 'client', rule: 'client.files' },
+    { env: 'server', rule: 'server.files' },
+  ] as const)(
+    '$rule replaces the default file rule of the $env',
+    async ({ env }) => {
+      expect(await run(env)).toEqual(expected[env])
+    },
+  )
 })
 
 describe('rsbuild dev', () => {
@@ -311,10 +282,10 @@ describe('rsbuild dev', () => {
     ))
 
   test.for([
-    { env: 'client', run: runInClient },
-    { env: 'server', run: runRsbuildSsr },
+    { env: 'client', rule: 'client.files', run: runInClient },
+    { env: 'server', rule: 'server.files', run: runRsbuildSsr },
   ] as const)(
-    '$env.files replaces the default file rule of the $env',
+    '$rule replaces the default file rule of the $env',
     async ({ env, run }) => {
       const server = await start()
       const ran = await run(server, readScript(usesOf[env]))

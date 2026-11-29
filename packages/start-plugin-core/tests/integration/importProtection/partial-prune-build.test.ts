@@ -1,10 +1,4 @@
-/**
- * A denied import the client keeps only part of, in real Start builds (Vite
- * and Rsbuild): it is judged like an import kept whole (SPEC J6.4). Mock
- * mode serves the mock in its place and reports each importer; error mode
- * fails the build, naming each importer. Alike on the server for a
- * client-only file. The cases: partial-prune-cases.ts.
- */
+// A denied import the client keeps only part of is judged like one kept whole, in builds (SPEC J6.4).
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../../build-harness'
 import { buildStart } from '../../build-start'

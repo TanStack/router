@@ -1,10 +1,7 @@
 /**
- * Server import protection of an Rsbuild RSC build, whose server environment
- * compiles a module in two layers: SSR (what routes render) and RSC (what
- * server components and server fns run). A `'use client'` component is
- * rendered by SSR, and in the RSC layer it is a client reference: only its
- * SSR use keeps what it imports. Its denied import is reported whichever
- * layer compiles it first.
+ * Rsbuild RSC build, whose server environment compiles a `'use client'`
+ * component in two layers (SSR renders it, RSC holds a client reference): its
+ * denied import is reported once, whichever layer compiles it first.
  */
 import { describe, expect, test } from 'vitest'
 import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
@@ -22,12 +19,7 @@ import type {
   StartBuildOptions,
 } from '../../build-harness'
 
-/**
- * An RSC app whose `'use client'` `ClientBox` imports a `.client` file
- * (denied on the server by default). A server component renders it inside
- * a server fn's RSC payload; with `routeImports`, the `/uc` route renders
- * it directly too (the SSR layer compiles it before the RSC layer).
- */
+/** `ClientBox` imports a `.client` file and a server component renders it; with `routeImports` `/uc` renders it too (SSR layer first). */
 function rscApp(routeImports: boolean): Record<string, string> {
   return {
     'src/router.tsx': routerModule,
@@ -82,10 +74,9 @@ function Uc() {
   }
 }
 
-/** `@tanstack/react-start`'s RSC option (not one of every framework's Start config). */
+// A spread: `rsc` is a React Start option, not in the shared config type.
 const rscEnabled = { rsc: { enabled: true } }
 
-/** A build of the RSC app with import protection's `behavior`. */
 function buildRscApp(
   routeImports: boolean,
   behavior: 'error' | 'mock',
@@ -101,11 +92,7 @@ function buildRscApp(
   })
 }
 
-/**
- * The build reported one violation, `ClientBox.tsx` importing
- * `./browser.client` on the server, to `onViolation` and printed at the
- * importer with `severity` (and nothing else as a warning or error).
- */
+/** One violation (`ClientBox.tsx` → `./browser.client`), told and printed with `severity`, and nothing else. */
 function expectClientBoxReport(
   recorded: StartBuild | StartBuildError,
   severity: 'error' | 'warning',
@@ -141,8 +128,6 @@ describe.each([
 })
 
 describe('Rsbuild RSC build restored from the persistent cache, SSR layer first', () => {
-  // (the second build restores the SSR layer's component and replays its
-  // record; the RSC layer's is compiled again)
   test("behavior 'mock' warns once and tells onViolation once", async () => {
     const warm = await buildRscApp(true, 'mock', {
       builds: 2,

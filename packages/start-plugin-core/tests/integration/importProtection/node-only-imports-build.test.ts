@@ -1,11 +1,7 @@
 /**
- * An app module importing a package the client cannot resolve, in real
- * Start builds (Vite and Rsbuild): import protection reads the import as one
- * it couldn't resolve (no file rule judges it, a specifier rule does), and
- * the bundler decides on it. What the client keeps only as a type is erased
- * and the client build has none of the package; an import the client keeps
- * (whole, or through `verbatimModuleSyntax`) fails the build in the
- * bundler's own resolution (SPEC J6.1). The cases: node-only-imports-cases.ts.
+ * Builds with a client import of a package the client cannot resolve (SPEC
+ * J6.1): a type-only remainder is erased, a kept import fails in the bundler's
+ * own resolution, and a specifier rule denying the package judges it.
  */
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -25,15 +21,11 @@ import {
   typeRemainder,
   valueRemainder,
 } from './node-only-imports-cases'
-import { importersIn } from './hosts'
+import { importersIn, secretServerModule } from './hosts'
 import type { Plugin } from 'vite'
 import type { StartBuildError, StartBundler } from '../../build-harness'
 
-/**
- * `verbatimModuleSyntax` as each bundler's TypeScript transform reads it:
- * Vite from `tsconfig.json`, Rsbuild from its SWC options (it does not read
- * the option from `tsconfig.json`).
- */
+// Rsbuild reads `verbatimModuleSyntax` from its SWC options, not `tsconfig.json`.
 const verbatim: Record<
   StartBundler,
   Pick<Parameters<typeof buildStart>[0], 'files' | 'rsbuildConfig'>
@@ -53,11 +45,7 @@ const verbatim: Record<
   },
 }
 
-/**
- * The build failed in the bundler's resolution of the import: no violation,
- * and not in a resolution of Start's compile (`this.resolve` of a plugin:
- * Rolldown's "Errored while resolving", as node-only-target.test.ts checks).
- */
+/** No violation, and not Rolldown's "Errored while resolving" of Start's compile. */
 function expectBundlerFailure(error: StartBuildError) {
   expect({
     violations: error.violations.length,
@@ -164,11 +152,7 @@ describe.each(startBundlers)('%s build', (bundler) => {
   })
 })
 
-/**
- * An app's resolver plugin that throws when the client first asks it for
- * `#secret` (the compile's resolution of the import), then resolves it to
- * the denied `src/secret.server.ts` (the bundler's own resolution).
- */
+/** Throws on the client's first `#secret` resolution (the compile's), then resolves it to the denied file. */
 function throwsOnceForSecret(): Plugin {
   let root = ''
   let thrown = false
@@ -196,7 +180,7 @@ describe('vite build', () => {
     const error = await rejection(
       buildStart({
         files: {
-          'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
+          'src/secret.server.ts': secretServerModule,
           'src/entry.ts': `import { secret } from '#secret'
 export const read = () => secret()
 `,

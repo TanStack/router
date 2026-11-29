@@ -1,17 +1,9 @@
 /**
- * Rsbuild builds (RSC off) with a denied file as a server entry of its own:
- * its mock ships, and no import reports it, so the build accounts for it
- * with the compiler's invariant (a warning in users' builds; our test runs
- * fail the build with it). A checked file that names it in an import the
- * bundler drops (`if (false) import()`, an unused static import) is no
- * importer of it in the build's graph: the invariant holds as without that
- * file. A module a file-less holder holds that imports it is an importer,
- * outside the app: nothing reports it, as in dev
- * (`settlement-each-compilation-rsbuild.test.ts`, the provide-shared rows).
- * So is the holder itself when it holds the mock directly (a Module
- * Federation container exposing it, a provide-shared module providing it):
- * the mock is imported, outside the app, and the build has no invariant to
- * break, with or without a checked reader's dropped import.
+ * Rsbuild builds with a denied file as a server entry of its own: no import
+ * reports its mock, so the build accounts for it with the compiler's invariant
+ * (which fails test builds); a dropped import in a checked reader changes
+ * nothing. A file-less holder (Module Federation container, provide-shared
+ * module) holding the mock imports it, so the build serves the mock.
  */
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -85,11 +77,7 @@ describe('a mock nothing imports in the build graph', () => {
 })
 
 describe('a mock a file-less holder imports directly', () => {
-  /**
-   * The provided module's `value`, as the route renders it on the server:
-   * read from the default share scope (no import of the held file),
-   * described (`describeValue`: a mock by what it does, never by its label).
-   */
+  // Renders the provided module's `value`, read from the share scope.
   const sharedReader = `import { createFileRoute } from '@tanstack/react-router'
 import { createIsomorphicFn } from '@tanstack/react-start'
 ${describeValuePrelude}
@@ -98,7 +86,6 @@ const shared = createIsomorphicFn()
     await __webpack_init_sharing__('default')
     const offered = (__webpack_share_scopes__ as any).default.offered
     const held = (await (Object.values(offered)[0] as any).get())()
-    // (no secret given: the test reads the real code's bytes instead)
     return describeValue(held.value)
   })
   .client(() => 'client control')
@@ -111,11 +98,6 @@ function Home() {
 }
 `
 
-  /**
-   * Whether the module the container `container.cjs` (in `outDir`) exposes
-   * as `./d` exports a safe mock as `value`, read in Node as a consumer of
-   * the container reads it.
-   */
   async function containerValueIsSafeMock(outDir: string) {
     const { stdout } = await runNodeProgram(
       `${probeMockPrelude}
@@ -135,7 +117,6 @@ console.log('IP_HELD:' + JSON.stringify(isSafeMock(held.value, 'ORPHAN_REAL')))
     return JSON.parse(line.slice('IP_HELD:'.length)) as boolean
   }
 
-  /** The server environment's plugin holding `d.client.ts` itself. */
   const holders = {
     container: (rspack: any) =>
       new rspack.container.ContainerPlugin({
@@ -193,8 +174,6 @@ console.log('IP_HELD:' + JSON.stringify(isSafeMock(held.value, 'ORPHAN_REAL')))
         } as never,
       })
       const server = built.ssr.chunks.map(({ code }) => code).join('\n')
-      // the holder's consumer gets a safe mock (the container's, in Node;
-      // the share scope's, in the route), and no real code ships
       let mock: boolean
       if (holder === 'container') {
         mock = await containerValueIsSafeMock(built.ssr.outDir)

@@ -1,17 +1,8 @@
 /**
- * Assumption test. The assumption: a bundler's chunk lists after linking tell
- * whether a module is in the output (Rolldown's `chunk.modules` with
- * rendered code, Rspack's chunk graph with the inner modules of a
- * `ConcatenatedModule`), which neither bundler documents as a contract. The
- * code relying on it: import protection's chunk-list readers
- * (start-plugin-core `import-protection/chunk-lists.ts`, SPEC J6.4), which
- * report an import a production build mocked when its mock is in a chunk.
- * Here that structural answer is compared with the emitted text: each
- * importer imports a denied file of its own, and a production mock carries
- * its denied file's path (unless `mockAccess` is `off`), so it is in a chunk
- * exactly when the import was reported.
- * Fails when the bundler's chunk lists change shape (a scope-hoisted module,
- * an async chunk). No upstream issue.
+ * Assumption test: a bundler's chunk lists after linking tell whether a module is
+ * in the output (undocumented; import protection's chunk-list readers, SPEC J6.4,
+ * rely on it). A production mock carries its denied file's path, so it is in the
+ * text exactly when its import was reported. No upstream issue.
  */
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../../build-harness'
@@ -23,12 +14,7 @@ const deniedA = `export const a = () => 'MARK_A'
 export const unused = 1
 `
 
-/**
- * Checked importers of denied files: used, unused, an effect, and the same
- * in an async chunk; and an unused import of a denied file another importer
- * uses (`src/unused-shared.ts`: the lists answer per import, not per
- * denied file; the text cannot tell its mock from `src/used.ts`'s).
- */
+/** Used, unused, an effect, async; `unused-shared.ts`: an unused import of a file another importer uses. */
 const files = {
   'src/lib/used.server.ts': deniedA,
   'src/lib/unused.server.ts': deniedA,
@@ -74,7 +60,7 @@ const importers = [
   'src/lazy-unused.ts',
 ]
 
-/** The importer's denied file as a mock of its import holds it: the path, quoted. */
+/** The importer's denied file's path, quoted. */
 const mockOf = (importer: string) =>
   new RegExp(
     `["'\`]${importer.replace(/^src\/(.*)\.ts$/, 'src/lib/$1.server.ts').replace(/[.]/g, '\\.')}["'\`]`,

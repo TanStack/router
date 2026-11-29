@@ -1,20 +1,7 @@
 /**
- * Only surviving edges are reported (SPEC J6.4): a denied import used only
- * inside code the Start compiler removes from an environment (a safe
- * boundary: a server fn handler, `createServerOnlyFn`, a middleware's
- * `.server()`, `createIsomorphicFn().server()` on the client;
- * `createClientOnlyFn`, `createIsomorphicFn().client()` on the server) is no
- * edge of that environment, so a dev server reports nothing for it, whatever
- * way the boundary is written; a use the environment keeps is reported (one
- * per environment: `src/cases/leaky.ts`, `src/cases/server-leaky.ts`), and
- * the server keeps a handler's use (the handler runs with the real module).
- * Read on dev servers with Start's whole public plugin (mock mode), Vite
- * and Rsbuild, from what each reports through `onViolation`. Each case is a
- * module of its own under `src/cases/`.
- *
- * Replaces the former internal control that compiled each case with today's
- * compiler and read its imports. Where a surviving use is reported:
- * `reported-location.test.ts`.
+ * Only surviving edges are reported (SPEC J6.4): a denied import used only inside
+ * code the Start compiler removes from an environment is not reported by a Vite
+ * or Rsbuild dev server, however the boundary is written; a kept use is.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from '../../file-end'
@@ -48,10 +35,7 @@ const header = (
 import { denied } from '${sdkName}'
 `
 
-/**
- * Uses of `server-sdk` (denied to the client) inside a boundary the client
- * drops.
- */
+/** Uses of `server-sdk` (denied to the client) inside a boundary the client drops. */
 const clientBoundaries: Record<string, string> = {
   'createServerFn().handler': `export const fn = createServerFn().handler(async () => denied())`,
   'a parenthesized createServerFn().handler argument': `export const fn = createServerFn().handler((() => denied()))`,
@@ -71,10 +55,7 @@ export const fn = Start.createServerOnlyFn(() => denied())`,
   'createIsomorphicFn().server': `export const fn = createIsomorphicFn().server(() => denied())`,
 }
 
-/**
- * Uses of `browser-sdk` (denied to the server) inside a boundary the server
- * drops.
- */
+/** Uses of `browser-sdk` (denied to the server) inside a boundary the server drops. */
 const serverBoundaries: Record<string, string> = {
   createClientOnlyFn: `export const fn = createClientOnlyFn(() => denied())`,
   'a createClientOnlyFn argument with a satisfies clause': `export const fn = createClientOnlyFn((() => denied()) satisfies () => unknown)`,
@@ -123,17 +104,8 @@ const importProtection = {
   mockAccess: 'off' as const,
 }
 
-/** `importProtection`, recording what Start reports (`violations`). */
-const recording = () => violationRecorder(importProtection)
-
 describe('vite dev', () => {
-  const recorded = recording()
-  /**
-   * The dev server (router entry `src/entry.ts`), started once for the
-   * file, with the client and the server having loaded the app. The router
-   * entry also exports the app's router (`startRequestFiles`), which serves
-   * the request a handler runs in (`inDevRequest`).
-   */
+  const recorded = violationRecorder(importProtection)
   let server: DevServer
   const opening = closeAfterAll()
   beforeAll(async () => {
@@ -154,21 +126,20 @@ describe('vite dev', () => {
     await server.import('/src/entry.ts', 'ssr')
   })
 
-  test('the client reports only the use it keeps, not the uses inside the boundaries it drops', () => {
-    const { root } = server
-    const reported = distinct(reportedImporters({ root, ...recorded }))
-    expect(reported.filter((entry) => entry.startsWith('client '))).toEqual([
-      'client src/cases/leaky.ts',
-    ])
-  })
-
-  test('the server reports only the use it keeps, not the uses inside the boundaries it drops', () => {
-    const { root } = server
-    const reported = distinct(reportedImporters({ root, ...recorded }))
-    expect(reported.filter((entry) => entry.startsWith('server '))).toEqual([
-      'server src/cases/server-leaky.ts',
-    ])
-  })
+  test.each([
+    ['client', 'leaky'],
+    ['server', 'server-leaky'],
+  ])(
+    'the %s reports only the use it keeps, not the uses inside the boundaries it drops',
+    (env, file) => {
+      const reported = distinct(
+        reportedImporters({ root: server.root, ...recorded }),
+      )
+      expect(reported.filter((entry) => entry.startsWith(`${env} `))).toEqual([
+        `${env} src/cases/${file}.ts`,
+      ])
+    },
+  )
 
   test("the server keeps a handler's use: the handler runs with the real module", async () => {
     const { fn } = await server.import(
@@ -181,7 +152,7 @@ describe('vite dev', () => {
 
 describe('rsbuild dev', () => {
   test('each environment reports only the use it keeps', async () => {
-    const recorded = recording()
+    const recorded = violationRecorder(importProtection)
     const server = await startRsbuildDevServer({
       files,
       importProtection: recorded.importProtection,

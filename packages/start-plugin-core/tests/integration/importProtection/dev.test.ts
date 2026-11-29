@@ -1,11 +1,6 @@
-/**
- * Import protection on a Vite dev server (Start's import-protection plugin
- * after the Start compiler, with Start's entries registered): what the
- * browser gets for a denied import, and the warnings the dev server logs,
- * including after edits (without a restart). The client loads modules the way
- * a browser does: from the app's router entry `src/entry.ts`, an importer
- * before the modules it imports.
- */
+// Import protection on a Vite dev server: what the client gets for a denied import and what
+// the dev server logs, after edits too (SPEC J6). The client loads modules from the router
+// entry `src/entry.ts` the way a browser does.
 import path from 'node:path'
 import mdx from '@mdx-js/rollup'
 import { findDiagnostics } from '@tanstack/compiler-test-utils/diagnostics'
@@ -45,7 +40,7 @@ import {
   runViteClient,
   startBrowserProtectedDevServer,
 } from './client-pages'
-import { modulesContaining } from './hosts'
+import { modulesContaining, secretServerModule } from './hosts'
 import type {
   ExpectedViolation,
   ProtectedDevServer,
@@ -62,10 +57,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/**
- * Starts a dev server with Start's whole plugin (without HMR), recording
- * the violations Start reports through `onViolation` (`violations`).
- */
+/** A dev server with Start's whole plugin (no HMR), recording `onViolation` in `violations`. */
 async function startRecordingApp(files: Record<string, string>) {
   const recorder = violationRecorder()
   const server = await startDevServer({
@@ -85,11 +77,7 @@ function loggedViolations(recorded: Recorded) {
   )
 }
 
-/**
- * The warnings the dev server printed (on any channel) that name `file`
- * (relative to the app root), from `since` (a `server.diagnostics.length`
- * mark) on: what `log` governs (SPEC J6.5).
- */
+/** The warnings printed naming `file`, from the `since`th diagnostic on (SPEC J6.5). */
 function warningsNaming(server: ProtectedDevServer, file: string, since = 0) {
   return findDiagnostics(server.diagnostics.slice(since), {
     severity: 'warning',
@@ -109,11 +97,7 @@ function distinctReports(recorded: Recorded): Array<Violation> {
   })
 }
 
-/**
- * Nothing is reported about `files` (relative to the app root): no
- * violation `onViolation` received, and no warning or error naming them on
- * any channel, whatever its wording.
- */
+/** No violation and no warning or error on any channel names `files`. */
 function expectNothingReportedAbout(
   server: ProtectedDevServer,
   files: Array<string>,
@@ -126,34 +110,48 @@ function expectNothingReportedAbout(
 const traceModules = (report: Violation) =>
   report.trace.map(({ at }) => at.replace(/(?::\d+)+$/, ''))
 
-/**
- * `src/a.ts` uses `secret` of the denied file `src/secret.server.ts`; the
- * router entry re-exports `src/a.ts`.
- */
+const widgetClient = `export const widget = () => 'MARK_CLIENT'\n`
+
+/** Uses the denied file and the denied specifier `@tanstack/react-start/server`. */
+const secretAndRequest = `import { secret } from './secret.server'
+import { getRequest } from '@tanstack/react-start/server'
+export const read = () => secret()
+export const request = () => getRequest()
+`
+
+/** The router entry re-exports `src/a.ts`, which uses the denied file. */
 const deniedFileApp = {
-  'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
+  'src/secret.server.ts': secretServerModule,
   'src/a.ts': `import { secret } from './secret.server'
 export const read = () => secret()
 `,
   'src/entry.ts': `export * from './a'\n`,
 }
 
-/** The location of `src/a.ts`'s use of `secret`. */
 const deniedFileUse = 'src/a.ts:2:27'
 
-/**
- * `make`'s result, made by the first call: the rows that read one run of
- * the same app and options share it (each its own assertions).
- */
+/** `deniedFileApp` reached from the router entry through `src/routes/page.ts`. */
+const routesApp = {
+  ...deniedFileApp,
+  'src/routes/page.ts': `export { read } from '../a'\n`,
+  'src/entry.ts': `export * from './routes/page'\n`,
+}
+
+/** `src/a.ts` uses `getRequest` of the denied specifier. */
+const deniedSpecifierOnlyApp = {
+  'src/a.ts': `import { getRequest } from '@tanstack/react-start/server'
+export const read = () => getRequest()
+`,
+  'src/entry.ts': `export * from './a'\n`,
+}
+
+/** `make`'s result, made once and shared by the tests that read one run. */
 function once<T>(make: () => Promise<T>): () => Promise<T> {
   let made: Promise<T> | undefined
   return () => (made ??= make())
 }
 
-/**
- * The violation of `deniedFileApp`, reported at the use of `secret` or at
- * the import of the denied file (SPEC J6.5).
- */
+/** At the use of `secret` or the import of the denied file (SPEC J6.5). */
 const deniedFileViolation: ExpectedViolation = {
   environment: 'client',
   use: deniedFileUse,
@@ -168,10 +166,6 @@ describe('a client import of a denied file', () => {
     expectViolationsAt(server, [deniedFileViolation])
   })
 
-  /**
-   * Starts the app with a `src/a.ts` that imports nothing, loads it, then
-   * edits `src/a.ts` to import the denied file and loads it again.
-   */
   const addDeniedImportByAnEdit = once(async () => {
     const server = await startProtectedDevServer({
       ...deniedFileApp,
@@ -188,10 +182,7 @@ describe('a client import of a denied file', () => {
     expect(modulesContaining(client, 'MARK_SECRET')).toEqual([])
   })
 
-  // On main, in dev (mock mode), a denied import added to an existing module by
-  // an edit is mocked without any warning; with `log: 'always'`, a violation is
-  // not logged again after an edit (the 'always' pin below).
-  // A scratch run that keeps the incoming edges passes both pins.
+  // Main bug: a denied import added by an edit is mocked without a warning (KNOWN-BUGS.md).
   test('added by an edit of the importer is logged at its original import or surviving use, with a trace from the entry', async () => {
     const { server } = await addDeniedImportByAnEdit()
     const reports = violationsOf(server)
@@ -226,23 +217,27 @@ describe('a client import of a denied file', () => {
 })
 
 describe('the trace of a client import of a denied file', () => {
-  // A module under `src/routes` is not an entry: the trace goes on to the
-  // router entry.
-  test('leads from the router entry through a module of src/routes to the importer', async () => {
-    const server = await startProtectedDevServer({
-      ...deniedFileApp,
-      'src/routes/page.ts': `export { read } from '../a'\n`,
-      'src/entry.ts': `export * from './routes/page'\n`,
-    })
-    await server.load('/src/entry.ts')
+  test.each<[string, Record<string, string>, string, Array<string>]>([
+    [
+      'leads from the router entry through a module of src/routes to the importer',
+      routesApp,
+      '/src/entry.ts',
+      ['src/entry.ts', 'src/routes/page.ts', 'src/a.ts'],
+    ],
+    // Start's client runtime imports the router entry in every app.
+    [
+      'starts at the router entry when another module imports the router entry',
+      { ...deniedFileApp, 'src/main.ts': `export * from './entry'\n` },
+      '/src/main.ts',
+      ['src/entry.ts', 'src/a.ts'],
+    ],
+  ])('%s', async (_, files, entry, trace) => {
+    const server = await startProtectedDevServer(files)
+    await server.load(entry)
     const reports = violationsOf(server)
     expect(reports).not.toEqual([])
     for (const report of reports) {
-      expect(traceModules(report)).toEqual([
-        'src/entry.ts',
-        'src/routes/page.ts',
-        'src/a.ts',
-      ])
+      expect(traceModules(report)).toEqual(trace)
     }
   })
 
@@ -254,16 +249,12 @@ describe('the trace of a client import of a denied file', () => {
     await server.load('/src/entry.ts')
     await server.edit({ 'src/a.ts': deniedFileApp['src/a.ts'] })
     await rejection(server.load('/src/entry.ts'))
-    // (one violation)
     const [report, ...others] = distinctReports(server)
     expect(others).toEqual([])
     expectViolationsAt(server, [deniedFileViolation])
     expect(traceModules(report!)).toEqual(['src/entry.ts', 'src/a.ts'])
   })
 
-  // `onViolation`'s event is the app's to keep (a collector, an overlay): its
-  // trace stays the chain that brought the import once read, as main's
-  // array did, though an edit later reaches the importer another way.
   test("a kept onViolation event's trace stays the chain it was read with after an edit changes the chain", async () => {
     const server = await startProtectedDevServer({
       ...deniedFileApp,
@@ -279,36 +270,17 @@ describe('the trace of a client import of a denied file', () => {
     await server.edit({
       'src/right.ts': `export * from './a'\n`,
       'src/entry.ts': `export * from './right'\n`,
-      // (deleted in the same edit: the importer's plan of its old text,
-      // judged by the removal, held a stale path no rebuild took)
       'src/left.ts': null,
     })
     await server.load('/src/entry.ts')
     expect(keptTrace()).toEqual([['src/entry.ts', 'src/left.ts', 'src/a.ts']])
   })
 
-  // In every Start app, a module imports the router entry: Start's client
-  // runtime. The trace still starts at the router entry.
-  test('starts at the router entry when another module imports the router entry', async () => {
-    const server = await startProtectedDevServer({
-      ...deniedFileApp,
-      'src/main.ts': `export * from './entry'\n`,
-    })
-    await server.load('/src/main.ts')
-    const reports = violationsOf(server)
-    expect(reports).not.toEqual([])
-    for (const report of reports) {
-      expect(traceModules(report)).toEqual(['src/entry.ts', 'src/a.ts'])
-    }
-  })
-
-  // The dev twin of the build test in reported-location.test.ts "the trace is
-  // a real import chain from the entry to the importer": any real chain will
-  // do, not necessarily the shortest (SPEC J6.5).
+  // Any real chain will do, not necessarily the shortest (SPEC J6.5).
   test('is a real import chain from the entry to the importer', async () => {
     const server = await startProtectedDevServer(
       {
-        'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
+        'src/secret.server.ts': secretServerModule,
         'src/s.ts': `import { secret } from './secret.server'
 export const s = () => secret()
 `,
@@ -320,10 +292,8 @@ export const page = () => c() + s()
         'src/entry.ts': `export * from './a'\n`,
       },
       {},
-      // Without Vite's pre-transforms, the client transforms `src/c.ts`
-      // before `src/s.ts` (`load()` goes breadth first), so both chains
-      // are in the dev server's module graph when the violation is
-      // reported, whatever the timing.
+      // Without pre-transforms the client transforms src/c.ts before src/s.ts,
+      // so both chains are in the module graph when the violation is reported.
       { config: { server: { preTransformRequests: false } } },
     )
     await server.load('/src/entry.ts')
@@ -338,8 +308,6 @@ export const page = () => c() + s()
   })
 })
 
-// Edits in the order people make them: a module, then the module importing
-// it, each loaded by the client in between.
 test('an edit of a module, then of its importer, updates both without an error', async () => {
   const server = await startBrowserProtectedDevServer({
     'src/b.ts': `export const b = () => 'b1'\n`,
@@ -364,8 +332,6 @@ test('an edit of a module, then of its importer, updates both without an error',
   ).toBe('a2b2')
 })
 
-// Import protection checks only JavaScript and TypeScript modules; edits of
-// the app's other modules update as usual.
 test('an edit of a CSS module and a JSON module the app imports updates them without an error', async () => {
   const server = await startProtectedDevServer({
     'src/style.css': `.page { color: red }\n`,
@@ -385,8 +351,7 @@ export const count = () => data.count
   expect(server.logs.slice(logged)).toEqual([])
 })
 
-// A CSS file that another one `@import`s is in Vite's module graph only as
-// a file (a module without an id).
+// An `@import`ed CSS file is in Vite's module graph only as a file (a module without an id).
 test('an edit of a CSS file another CSS module @imports updates it without an error', async () => {
   const server = await startProtectedDevServer({
     'src/base.css': `.page { color: red }\n`,
@@ -404,21 +369,14 @@ test('an edit of a CSS file another CSS module @imports updates it without an er
 })
 
 describe('log', () => {
-  /**
-   * How many warnings naming the importer `src/a.ts` are printed when the
-   * client loads the app, and when it loads it again after an edit of
-   * `src/a.ts` that keeps the denied import.
-   */
+  /** Warnings naming `src/a.ts` on the first load, and on a load after an edit keeping the denied import. */
   async function logsAroundAnEditOf(log: 'once' | 'always') {
     const server = await startProtectedDevServer(deniedFileApp, { log })
     await server.load('/src/entry.ts')
     const first = warningsNaming(server, 'src/a.ts').length
     const mark = server.diagnostics.length
     await server.edit({
-      'src/a.ts': `import { secret } from './secret.server'
-export const read = () => secret()
-export const other = 1
-`,
+      'src/a.ts': `${deniedFileApp['src/a.ts']}export const other = 1\n`,
     })
     await server.load('/src/entry.ts')
     return {
@@ -426,36 +384,27 @@ export const other = 1
       afterEdit: warningsNaming(server, 'src/a.ts', mark).length,
     }
   }
-  const logsAroundAnEditRuns = {
+  const logsAroundAnEdit = {
     once: once(() => logsAroundAnEditOf('once')),
     always: once(() => logsAroundAnEditOf('always')),
   }
-  const logsAroundAnEdit = (log: 'once' | 'always') =>
-    logsAroundAnEditRuns[log]()
 
   test("'once' does not log a violation again after an edit", async () => {
-    const { first, afterEdit } = await logsAroundAnEdit('once')
+    const { first, afterEdit } = await logsAroundAnEdit.once()
     expect(first).toBeGreaterThan(0)
     expect(afterEdit).toBe(0)
   })
 
-  // On main, with `log: 'always'`, a violation is not logged again after an
-  // edit of its module.
+  // Main bug: with `log: 'always'`, a violation is not logged again after an edit (KNOWN-BUGS.md).
   test("'always' logs a violation again after an edit", async () => {
-    const { first, afterEdit } = await logsAroundAnEdit('always')
+    const { first, afterEdit } = await logsAroundAnEdit.always()
     expect(first).toBeGreaterThan(0)
     expect(afterEdit).toBeGreaterThan(0)
   })
 
   /**
-   * How many warnings naming the importer `src/a.ts` are printed when the
-   * client loads the app, and when it loads it again after an edit of
-   * `tsconfig.json`, which changes
-   * no module: Vite invalidates every module for it (as when it
-   * re-optimizes dependencies), so the client's next load transforms them
-   * again. Whether Vite also tells the page to reload is Vite's business
-   * (SPEC G10: no test requires a full reload); the `'always'` row is the
-   * control that the modules were transformed again.
+   * As `logsAroundAnEditOf`, around an edit of `tsconfig.json`: Vite invalidates every module,
+   * so the next load transforms them again (SPEC G10 requires no full reload).
    */
   async function logsAroundAReload(log: 'once' | 'always') {
     const server = await startProtectedDevServer(
@@ -471,7 +420,6 @@ export const other = 1
     return {
       first,
       afterReload: warningsNaming(server, 'src/a.ts', mark).length,
-      /** `onViolation` calls since the edit (the modules compile again from their cached plans). */
       askedAgain: server.violations.length - asked,
     }
   }
@@ -487,14 +435,10 @@ export const other = 1
     const { first, afterReload, askedAgain } = await logsAroundAReload('always')
     expect(first).toBeGreaterThan(0)
     expect(afterReload).toBeGreaterThan(0)
-    // (each compile asks `onViolation`, those from a cached plan included)
     expect(askedAgain).toBe(afterReload)
   })
 
-  // A module that failed (`behavior: 'error'`) is not cached by Vite: the
-  // next request compiles it again, from its cached plan. With `'always'`
-  // that compile asks `onViolation` again (main asks at every request); with
-  // `'once'` never again. Both fail the request again.
+  // Vite does not cache a failed module: the next request compiles it again.
   test.each([
     { log: 'once' as const, again: 0 },
     { log: 'always' as const, again: 1 },
@@ -531,35 +475,23 @@ export { b } from './b'
     expect(warningsNaming(server, 'src/a.ts')).toHaveLength(first)
   })
 
-  // On main, every violation of a denied file appears twice in the dev server
-  // output, the second time naming the resolved path as the import.
-  test("'once' logs one warning for one import", async () => {
-    // ('once' is the default; the first load of `logsAroundAnEdit`)
-    expect((await logsAroundAnEdit('once')).first).toBe(1)
-  })
-
-  // On main, with 'always', the dev server output repeats each violation of a
-  // denied file three times per load of its module.
-  test("'always' logs one warning for one import each time its module is loaded", async () => {
-    // (the first load of `logsAroundAnEdit`)
-    expect((await logsAroundAnEdit('always')).first).toBe(1)
+  test.each([
+    // Main bug: each violation of a denied file is printed twice (KNOWN-BUGS.md).
+    ["'once' logs one warning for one import", 'once'],
+    // Main bug: with 'always', each is printed three times per load (KNOWN-BUGS.md).
+    [
+      "'always' logs one warning for one import each time its module is loaded",
+      'always',
+    ],
+  ] as const)('%s', async (_, log) => {
+    expect((await logsAroundAnEdit[log]()).first).toBe(1)
   })
 })
 
 describe('a client import of a denied specifier', () => {
-  /**
-   * `src/a.ts` uses the denied file `src/secret.server.ts` and the denied
-   * specifier `@tanstack/react-start/server`.
-   */
-  const deniedSpecifierApp = {
-    'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
-    'src/a.ts': `import { secret } from './secret.server'
-import { getRequest } from '@tanstack/react-start/server'
-export const read = () => secret()
-export const request = () => getRequest()
-`,
-    'src/entry.ts': `export * from './a'\n`,
-  }
+  const deniedSpecifierApp = { ...deniedFileApp, 'src/a.ts': secretAndRequest }
+  const probeBoth = `${probeMockPrelude}
+return [probeMock(entry.request(), 'MARK_SECRET'), probeMock(entry.read(), 'MARK_SECRET')]`
 
   test('is logged at its original import or surviving use, alongside the denied file', async () => {
     const server = await startProtectedDevServer(deniedSpecifierApp)
@@ -575,8 +507,7 @@ export const request = () => getRequest()
     const { result, diagnostics } = await runViteClient(
       server,
       '/src/entry.ts',
-      `${probeMockPrelude}
-return [probeMock(entry.request(), 'MARK_SECRET'), probeMock(entry.read(), 'MARK_SECRET')]`,
+      probeBoth,
     )
     expect(result).toEqual([safeMock, safeMock])
     const access = { severity: 'error' } as const
@@ -593,8 +524,6 @@ return [probeMock(entry.request(), 'MARK_SECRET'), probeMock(entry.read(), 'MARK
     })
   })
 
-  // `mockAccess` (guide/import-protection.md): how the dev client mocks
-  // report their use.
   test.each([
     { mockAccess: 'warn', severities: ['warning'] },
     { mockAccess: 'off', severities: [] },
@@ -607,8 +536,7 @@ return [probeMock(entry.request(), 'MARK_SECRET'), probeMock(entry.read(), 'MARK
       const { result, diagnostics } = await runViteClient(
         server,
         '/src/entry.ts',
-        `${probeMockPrelude}
-return [probeMock(entry.request(), 'MARK_SECRET'), probeMock(entry.read(), 'MARK_SECRET')]`,
+        probeBoth,
       )
       expect(result).toEqual([safeMock, safeMock])
       const logged = warningsAndErrors(diagnostics)
@@ -632,7 +560,6 @@ export const read = () => [getRequest()]
 `,
       'src/entry.ts': `export * from './a'\n`,
     })
-    // (what the mocks log is silenced: the rows above check it)
     const described = async () =>
       (
         await runViteClient(
@@ -652,16 +579,11 @@ export const read = () => [getRequest(), getResponse()]
   })
 })
 
-// A module another Vite plugin compiles to JavaScript from a file that is
-// not JavaScript or TypeScript (MDX, Vue and Svelte components...): the
-// real MDX plugin (`@mdx-js/rollup`), before the Start plugins like a user
-// lists it; its output imports React's JSX runtime.
+// A module another plugin compiles to JavaScript: the real `@mdx-js/rollup`, listed before
+// Start's plugins. It emits source maps, so reports can be located in `src/page.mdx`.
 describe('a module of another compiler (`.mdx`)', () => {
-  // `@mdx-js/rollup` always emits source maps: report positions can be in
-  // `src/page.mdx`.
   const mdxPlugin: Plugin = { enforce: 'pre', ...mdx() }
   const plugins = [mdxPlugin]
-  /** An MDX page whose import and use of the denied file follow prose. */
   const page = `# Title
 
 Some *prose* before the code.
@@ -670,31 +592,23 @@ import { secret } from './secret.server'
 import { leak } from './leak'
 export const read = () => secret() + leak()
 `
-  /**
-   * The page, located at the import of the denied module (line 5) or at
-   * its use (7:27), with a column; never at a position of MDX's compiled
-   * JavaScript.
-   */
+  const mdxApp = (leak: string) => ({
+    'src/secret.server.ts': secretServerModule,
+    'src/leak.ts': leak,
+    'src/page.mdx': page,
+    'src/entry.ts': `export * from './page.mdx'\n`,
+  })
+  /** At the import (line 5) or the use (7:27) in the page, never in MDX's compiled code. */
   const inPage = () => originalLocation('src/page.mdx:7:27', 5)
   test('importing a denied file, directly or through a module, gets the mock, and the dev server logs a warning at each importer', async () => {
     const leak = `import { secret } from './secret.server'
 export const leak = () => secret()
 `
-    const server = await startProtectedDevServer(
-      {
-        'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
-        'src/leak.ts': leak,
-        'src/page.mdx': page,
-        'src/entry.ts': `export * from './page.mdx'\n`,
-      },
-      {},
-      { plugins },
-    )
+    const server = await startProtectedDevServer(mdxApp(leak), {}, { plugins })
     const client = await server.load('/src/entry.ts')
     expect(Object.keys(client)).toContain('/src/page.mdx')
     expect(modulesContaining(client, 'MARK_SECRET')).toEqual([])
     const importers = reportedViolations(server).map(({ importer }) => importer)
-    // (located at the import or the use)
     expect(importers).toContainEqual(inPage())
     expect(importers).toContainEqual(
       originalLocation(locationIn('src/leak.ts', leak, 2, 'secret()'), 1),
@@ -704,15 +618,10 @@ export const leak = () => secret()
     }
   })
 
-  // On main, the user cannot navigate to the offending original source.
+  // Main bug: the warning does not lead to the original source (KNOWN-BUGS.md).
   test('importing a denied file, the warning names the .mdx page, located in its original mapped source', async () => {
     const server = await startProtectedDevServer(
-      {
-        'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
-        'src/leak.ts': `export const leak = () => ''\n`,
-        'src/page.mdx': page,
-        'src/entry.ts': `export * from './page.mdx'\n`,
-      },
+      mdxApp(`export const leak = () => ''\n`),
       {},
       { plugins },
     )
@@ -722,9 +631,7 @@ export const leak = () => secret()
     ])
   })
 
-  // On main, in dev, an `.mdx` (or other non-JS) module that imports a denied
-  // specifier fails to load with that internal error, instead of getting the
-  // mock and a warning.
+  // Main bug: an `.mdx` module importing a denied specifier fails to load with an internal error (KNOWN-BUGS.md).
   test('importing a denied specifier gets the mock, and the dev server logs a warning naming it', async () => {
     const server = await startBrowserProtectedDevServer(
       {
@@ -744,8 +651,6 @@ export const request = () => getRequest()
 return probeMock(entry.request(), 'MARK_')`,
     )
     expect(result).toEqual(safeMock)
-    // (the page, located at the import, line 2, or at the use
-    // `getRequest()`, 3:30, of the .mdx source)
     expect(
       reportedViolations(server).map(({ importer }) => importer),
     ).toContainEqual(originalLocation('src/page.mdx:3:30', 2))
@@ -753,7 +658,6 @@ return probeMock(entry.request(), 'MARK_')`,
 })
 
 describe('onViolation and allowImport', () => {
-  // What the client then gets is tested below.
   test('allowImport returning true silences the warning; it receives the importer', async () => {
     const importers: Array<string> = []
     const server = await startProtectedDevServer(deniedFileApp, {
@@ -771,14 +675,18 @@ describe('onViolation and allowImport', () => {
     ).toEqual(['src/a.ts'])
   })
 
-  // Impact: an import a project allows with `allowImport` (documented:
-  // guide/import-protection.md) would be a mock in the browser, whose calls
-  // return mocks, without any warning.
-  test('allowImport returning true: the client gets the real module', async () => {
+  // The real module's value, in the browser: a mock gives none.
+  test.each<[string, ImportProtectionOptions]>([
+    ['allowImport returning true: the client gets the real module', {}],
+    [
+      'with behavior "error", an import of a denied file it allows gets the real module',
+      { behavior: 'error' },
+    ],
+  ])('%s', async (_, options) => {
     const server = await startBrowserProtectedDevServer(deniedFileApp, {
+      ...options,
       allowImport: () => true,
     })
-    // The real module's value, in the browser (a mock gives none)
     const { result } = await runViteClient(
       server,
       '/src/entry.ts',
@@ -787,18 +695,9 @@ describe('onViolation and allowImport', () => {
     expect(result).toBe('MARK_SECRET')
   })
 
-  // Control for the pin below (same harness).
   test.each([
     { name: 'a denied file', files: deniedFileApp },
-    {
-      name: 'a denied specifier',
-      files: {
-        'src/a.ts': `import { getRequest } from '@tanstack/react-start/server'
-export const read = () => getRequest()
-`,
-        'src/entry.ts': `export * from './a'\n`,
-      },
-    },
+    { name: 'a denied specifier', files: deniedSpecifierOnlyApp },
   ])(
     'with behavior "error", an import of $name it allows loads',
     async ({ files }) => {
@@ -806,8 +705,7 @@ export const read = () => getRequest()
         behavior: 'error',
         allowImport: () => true,
       })
-      // The app's modules: `@tanstack/react-start/server` itself imports
-      // Start's entries, which only Start's whole plugin provides.
+      // `@tanstack/react-start/server` imports Start's entries, which only Start's whole plugin provides.
       const client = await server.load('/src/entry.ts', {
         skip: /^\/@(vite|fs)\//,
       })
@@ -816,22 +714,6 @@ export const read = () => getRequest()
     },
   )
 
-  // Impact: an allowed import would be a mock in the browser.
-  test('with behavior "error", an import of a denied file it allows gets the real module', async () => {
-    const server = await startBrowserProtectedDevServer(deniedFileApp, {
-      behavior: 'error',
-      allowImport: () => true,
-    })
-    // The real module's value, in the browser (a mock gives none)
-    const { result } = await runViteClient(
-      server,
-      '/src/entry.ts',
-      'return String(entry.read())',
-    )
-    expect(result).toBe('MARK_SECRET')
-  })
-
-  // `onViolation` only reports (guide/import-protection.md).
   test('onViolation keeps the warning; it receives the importer', async () => {
     const importers: Array<string> = []
     const server = await startProtectedDevServer(deniedFileApp, {
@@ -853,12 +735,7 @@ export const read = () => getRequest()
     { name: 'a denied file', files: deniedFileApp, use: deniedFileUse },
     {
       name: 'a denied specifier',
-      files: {
-        'src/a.ts': `import { getRequest } from '@tanstack/react-start/server'
-export const read = () => getRequest()
-`,
-        'src/entry.ts': `export * from './a'\n`,
-      },
+      files: deniedSpecifierOnlyApp,
       use: 'src/a.ts:2:27',
     },
   ])(
@@ -877,42 +754,31 @@ export const read = () => getRequest()
 })
 
 describe('a client import of a server-only-marked module', () => {
-  /**
-   * `src/a.ts` imports `src/b.ts`, which starts with `marker`; the router
-   * entry re-exports `src/a.ts`.
-   */
-  const markedApp = (marker: string) => ({
-    'src/b.ts': `${marker}export const secret = () => 'MARK_B_CODE'\n`,
+  const serverOnly = `import '@tanstack/react-start/server-only'\n`
+  const markedApp = {
+    'src/b.ts': `${serverOnly}export const secret = () => 'MARK_B_CODE'\n`,
     'src/a.ts': `import { secret } from './b'
 export const read = () => secret()
 `,
     'src/entry.ts': `export * from './a'\n`,
-  })
-  const serverOnly = `import '@tanstack/react-start/server-only'\n`
+  }
 
-  /**
-   * A logged report of the client import of the marked `src/<marked>.ts` by
-   * `src/<importer>.ts` (whose line 1 imports it and whose line 2 uses it at
-   * column 27): at the importer's use, at its import, or at the marked
-   * module (SPEC J6.5).
-   */
+  /** At the importer's use (2:27) or import, or at the marked module (SPEC J6.5). */
   const markerReport = (importer: string, marked: string) =>
     originalLocation(`client src/${importer}.ts:2:27`, 1, {
       others: [`src/${marked}.ts:1`, `src/${marked}.ts`],
     })
 
-  // Control for the pins below (same harness): once the server knows the
-  // module is server-only, its importers get a mock.
+  // Control: once the server knows the module is server-only, its importers get a mock.
   test('is mocked when the client loaded the module before its importer', async () => {
-    const server = await startProtectedDevServer(markedApp(serverOnly))
+    const server = await startProtectedDevServer(markedApp)
     await server.load('/src/b.ts')
     const client = await server.load('/src/entry.ts')
     expect(modulesContaining(client, 'MARK_B_CODE')).toEqual([])
   })
 
-  /** The app loaded importer first (its server and what the client loaded). */
   const importerFirst = once(async () => {
-    const server = await startProtectedDevServer(markedApp(serverOnly))
+    const server = await startProtectedDevServer(markedApp)
     const client = await server.load('/src/entry.ts')
     return { server, client }
   })
@@ -924,7 +790,7 @@ export const read = () => secret()
 
   test('the importers of each of several server-only-marked modules are logged when the client loads the importers first', async () => {
     const server = await startProtectedDevServer({
-      ...markedApp(serverOnly),
+      ...markedApp,
       'src/d.ts': `${serverOnly}export const other = () => 'MARK_D_CODE'\n`,
       'src/c.ts': `import { other } from './d'
 export const peek = () => other()
@@ -937,20 +803,14 @@ export const peek = () => other()
     )
   })
 
-  // On main, in dev, the browser runs the real code of server-only-marked
-  // modules (in mock mode the import should be a mock), unlike the build, which
-  // fails; whether the client gets the mock depends on load order.
+  // Main bug: the browser runs a server-only-marked module's real code, depending on load order (KNOWN-BUGS.md).
   test('is mocked when the client loads the importer first', async () => {
     const { client } = await importerFirst()
     expect(modulesContaining(client, 'MARK_B_CODE')).toEqual([])
   })
 
-  // A file the user empties is an empty module once the save settled, with
-  // no marker (an editor's in-place save, which empties the file for a
-  // moment, gets the text it then writes: start-compiler-dev-server.test.ts
-  // "a factory saved in place").
   test('after an edit empties the marked module, its importer loads without a violation', async () => {
-    const server = await startProtectedDevServer(markedApp(serverOnly), {
+    const server = await startProtectedDevServer(markedApp, {
       behavior: 'error',
     })
     await rejection(server.load('/src/entry.ts'))
@@ -961,16 +821,25 @@ export const peek = () => other()
   })
 })
 
-test('an SSR import of a client-only-marked module the server already transformed is mocked and logged', async () => {
-  const server = await startProtectedDevServer({
-    'src/b.ts': `import '@tanstack/react-start/client-only'
+/** `src/a.ts` imports the client-only-marked `src/b.ts`. */
+const clientOnlyApp = {
+  'src/b.ts': `import '@tanstack/react-start/client-only'
 export const widget = () => 'MARK_B_CODE'
 `,
-    'src/a.ts': `import { widget } from './b'
+  'src/a.ts': `import { widget } from './b'
 export const read = () => widget()
 `,
-    'src/entry.ts': `export * from './a'\n`,
-  })
+  'src/entry.ts': `export * from './a'\n`,
+}
+
+/** At `a`'s use of `widget` or import of `./b`, or at `b`'s marker (SPEC J6.5). */
+const clientOnlyImporter = {
+  a: { environment: 'server', use: 'src/a.ts:2:27', also: ['src/a.ts:1'] },
+  marker: { environment: 'server', use: 'src/b.ts:1:8', also: ['src/b.ts:1'] },
+} satisfies Record<string, ExpectedViolation>
+
+test('an SSR import of a client-only-marked module the server already transformed is mocked and logged', async () => {
+  const server = await startProtectedDevServer(clientOnlyApp)
   await server.load('/src/b.ts', { environment: 'ssr' })
   const served = await server.load('/src/entry.ts', { environment: 'ssr' })
   expect(modulesContaining(served, 'MARK_B_CODE')).toEqual([])
@@ -979,33 +848,12 @@ export const read = () => widget()
   )
 })
 
-/**
- * The SSR violations of an app whose `src/a.ts` imports the client-only
- * marked `src/b.ts`: at `a`'s use of `widget` or its import of `./b`, or
- * at `b`'s marker import (SPEC J6.5).
- */
-const clientOnlyImporter = {
-  a: { environment: 'server', use: 'src/a.ts:2:27', also: ['src/a.ts:1'] },
-  marker: { environment: 'server', use: 'src/b.ts:1:8', also: ['src/b.ts:1'] },
-} satisfies Record<string, ExpectedViolation>
-
-// A marker violation may also be reported at the marker (SPEC J6.5); the
-// use in the importer must be logged.
 test("an SSR load of a client-only-marked module through its importer is logged at the importer's use or import", async () => {
-  const server = await startProtectedDevServer({
-    'src/b.ts': `import '@tanstack/react-start/client-only'
-export const widget = () => 'MARK_B_CODE'
-`,
-    'src/a.ts': `import { widget } from './b'
-export const read = () => widget()
-`,
-    'src/entry.ts': `export * from './a'\n`,
-  })
+  const server = await startProtectedDevServer(clientOnlyApp)
   await server.load('/src/entry.ts', { environment: 'ssr' })
   const expected = [clientOnlyImporter.a, clientOnlyImporter.marker]
   const logged = relevantViolations(server, expected)
   expect(logged).toContain(violationLabel(clientOnlyImporter.a))
-  // (any other report is at the marker)
   expect(
     logged.filter(
       (violation) => !expected.map(violationLabel).includes(violation),
@@ -1013,11 +861,9 @@ export const read = () => widget()
   ).toEqual([])
 })
 
-// The provider environment of a React Start app with RSC enabled (its
-// `rsc` environment, `tanstackStart({ rsc: { enabled: true } })`).
 test('the server fn provider environment (rsc) mocks and logs an import of a .client file', async () => {
   const server = await startRscProtectedDevServer({
-    'src/widget.client.ts': `export const widget = () => 'MARK_CLIENT'\n`,
+    'src/widget.client.ts': widgetClient,
     'src/fn.ts': `import { widget } from './widget.client'
 export const read = () => widget()
 `,
@@ -1030,9 +876,7 @@ export const read = () => widget()
   ])
 })
 
-// Dependencies (SPEC J6.10): a dependency's marker is honoured like the
-// app's, whatever `excludeFiles` says (it skips file-name rules only). The
-// build rows are in build-options.test.ts ("excludeFiles").
+// A dependency's marker is honoured whatever `excludeFiles` says (SPEC J6.10).
 describe('a client import of a dependency that marks itself server-only', () => {
   const app = {
     'node_modules/db-lib/package.json': JSON.stringify({
@@ -1048,17 +892,10 @@ export const read = () => query()
 `,
     'src/entry.ts': `export * from './a'\n`,
   }
-  /** What the client evaluates without loading: Vite's client only. */
-  /**
-   * The dependency is served as it is, not pre-bundled (as for a package
-   * an app lists in `optimizeDeps.exclude`; the harness pre-bundles
-   * nothing).
-   */
+  /** Served as it is, not pre-bundled. */
   const options = { config: { optimizeDeps: { exclude: ['db-lib'] } } }
 
-  // On main, in dev, a client module importing a dependency that marks itself
-  // server-only and is not pre-bundled (`optimizeDeps.exclude`) fails to load
-  // with an internal error, by default and with `excludeFiles: []` alike.
+  // Main bug: a client module importing such a dependency fails to load with an internal error (KNOWN-BUGS.md).
   test.each<[string, Record<string, unknown>]>([
     ['by default', {}],
     ['with excludeFiles: []', { client: { excludeFiles: [] } }],
@@ -1075,8 +912,6 @@ export const read = () => query()
 return probeMock(entry.read(), 'MARK_LIB')`,
     )
     expect(result).toEqual(safeMock)
-    // (at the importer's import or use, or at the dependency's marker
-    // import, SPEC J6.5)
     expect(loggedViolations(server)).toEqual([
       originalLocation('client src/a.ts:2:27', 1, {
         others: [
@@ -1088,13 +923,11 @@ return probeMock(entry.read(), 'MARK_LIB')`,
   })
 })
 
-// The violations a dev server logs for a module both environments load do
-// not depend on which environment transforms it first (SPEC J6.11).
+// Which environment transforms a shared module first changes nothing (SPEC J6.11).
 describe('a module the client and the server both load', () => {
-  /** `src/a.ts` uses a denied file of each environment. */
   const app = {
-    'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
-    'src/widget.client.ts': `export const widget = () => 'MARK_CLIENT'\n`,
+    'src/secret.server.ts': secretServerModule,
+    'src/widget.client.ts': widgetClient,
     'src/a.ts': `import { secret } from './secret.server'
 import { widget } from './widget.client'
 export const read = () => [secret(), widget()]
@@ -1127,22 +960,15 @@ export const read = () => [secret(), widget()]
   )
 })
 
-// `mockAccess` applies wherever a mock is served, the server environments
-// included (SPEC J6.3; schema.ts documents it for `behavior: 'mock'`
-// without a client restriction): the mock an SSR import of a `.client` file
-// gets reports its use in the server console as configured.
+// `mockAccess` applies wherever a mock is served, server environments included (SPEC J6.3).
 describe('an SSR import of a .client file: mockAccess', () => {
-  /**
-   * Imports the app in the SSR environment and calls the mocked `widget`;
-   * what it is, the severities of what the call logged, and whether each
-   * names the denied import, with `mockAccess`.
-   */
+  /** Calls the SSR mock of `widget`: what it is, the severities logged, and the logs not naming the import. */
   async function useOnTheServer(
     mockAccess: 'error' | 'warn' | 'off' | undefined,
   ) {
     const server = await startProtectedDevServer(
       {
-        'src/widget.client.ts': `export const widget = () => 'MARK_CLIENT'\n`,
+        'src/widget.client.ts': widgetClient,
         'src/a.ts': `import { widget } from './widget.client'
 export const read = () => widget()
 `,
@@ -1156,8 +982,6 @@ export const read = () => widget()
         ({ environment }) => environment === 'server',
       ),
     ).toBe(true)
-    // (described inside: a mock is a thenable that resolves to itself, never
-    // awaited)
     const { result: read, diagnostics } = await captureDiagnostics(() =>
       describeValue(module.read(), 'MARK_'),
     )
@@ -1177,7 +1001,6 @@ export const read = () => widget()
     }
   }
 
-  // Control for the pins below (same harness): a safe mock, silent.
   test('off: the server gets a safe mock, and using it is not reported', async () => {
     expect(await useOnTheServer('off')).toEqual({
       read: 'a safe mock',
@@ -1186,10 +1009,7 @@ export const read = () => widget()
     })
   })
 
-  // On main, on the server (SSR, the server fn provider), code that runs on a
-  // mocked client-only import does so without any console diagnostic; the
-  // violation warning of the dev server is the only trace of it.
-  // SPEC J6.3: mock mode always logs.
+  // Main bug: server code using a mocked client-only import logs nothing (KNOWN-BUGS.md).
   test.each([
     { mockAccess: undefined, severity: 'error' },
     { mockAccess: 'error', severity: 'error' },
@@ -1216,12 +1036,7 @@ describe('reachability from the router entry', () => {
     ])
   })
 
-  /**
-   * `serverFnFactoryApp` without the leak, whose server fn factory module
-   * uses a helper `src/helper.ts` (which uses the denied file and the denied
-   * specifier) only inside `createMiddleware().server()`: the client never
-   * imports the helper.
-   */
+  /** `serverFnFactoryApp` without the leak; its factory uses `src/helper.ts` only inside `.server()`. */
   const handlerOnlyHelperApp = () => {
     const app: Record<string, string> = {
       ...serverFnFactoryApp(),
@@ -1242,31 +1057,9 @@ export const createSecretFn = createServerFn().middleware([mw])
     return app
   }
 
-  // Control for the pin below: without Vite's pre-transform requests, the
-  // helper is never transformed for the client, and nothing is logged.
-  test('with preTransformRequests off, a helper a server fn factory module uses only inside .server() is not logged', async () => {
-    const server = await startProtectedDevServer(
-      handlerOnlyHelperApp(),
-      {},
-      { config: { server: { preTransformRequests: false } } },
-    )
-    const client = await server.load('/src/entry.ts')
-    // (what the transforms Vite runs in the background log)
-    await server.idle()
-    expect(Object.keys(client)).not.toContain('/src/helper.ts')
-    expect(modulesContaining(client, 'MARK_SECRET')).toEqual([])
-    expectNothingReportedAbout(server, ['src/helper.ts'])
-  })
-
   /**
-   * Orders two transforms of the client environment the way a loaded
-   * machine may: holds the client transform of `src/factory.ts` (the module
-   * itself, not the Start compiler's lookup of it) until the client has
-   * transformed `src/helper.ts`, which the lookup's import analysis
-   * pre-transforms. Fix-agnostic: with the bug fixed, the order does not
-   * matter. The hold is Vite's own barrier (`waitForRequestsIdle`): it ends
-   * when the environment has no other request in flight, so after the
-   * helper's transform when one was requested, at once when none was.
+   * Holds the client transform of `src/factory.ts` until the client transformed `src/helper.ts`
+   * (the order a loaded machine may take), with Vite's own barrier `waitForRequestsIdle`.
    */
   function helperBeforeFactory(): Plugin {
     let root = ''
@@ -1289,29 +1082,33 @@ export const createSecretFn = createServerFn().middleware([mw])
     }
   }
 
-  // On main, in dev (Vite's defaults), a module a server fn factory uses only
-  // inside `.server()` is logged as a client violation, with a trace through an
-  // import the client never has; the client is correct (it never loads the
-  // helper).
-  test('a helper a server fn factory module uses only inside .server() is not logged', async () => {
-    const server = await startProtectedDevServer(
-      handlerOnlyHelperApp(),
-      {},
-      { plugins: [helperBeforeFactory()] },
-    )
-    const client = await server.load('/src/entry.ts')
-    // (what the transforms Vite runs in the background log)
-    await server.idle()
-    expect(Object.keys(client)).not.toContain('/src/helper.ts')
-    expect(modulesContaining(client, 'MARK_SECRET')).toEqual([])
-    expectNothingReportedAbout(server, ['src/helper.ts'])
-  })
+  test.each([
+    // Control: without pre-transforms the helper is never transformed for the client.
+    [
+      'with preTransformRequests off, ',
+      { config: { server: { preTransformRequests: false } } },
+    ],
+    // Main bug: the helper is logged as a client violation, with a trace the client never has (KNOWN-BUGS.md).
+    ['', { plugins: [helperBeforeFactory()] }],
+  ])(
+    '%sa helper a server fn factory module uses only inside .server() is not logged',
+    async (_, options) => {
+      const server = await startProtectedDevServer(
+        handlerOnlyHelperApp(),
+        {},
+        options,
+      )
+      const client = await server.load('/src/entry.ts')
+      await server.idle()
+      expect(Object.keys(client)).not.toContain('/src/helper.ts')
+      expect(modulesContaining(client, 'MARK_SECRET')).toEqual([])
+      expectNothingReportedAbout(server, ['src/helper.ts'])
+    },
+  )
 
-  // The start entry (`src/start.ts`) is an entry like the router entry: the
-  // client loads it, and so what it imports.
   test('a denied import reached only from the start entry is mocked and logged', async () => {
     const server = await startProtectedDevServer({
-      'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
+      'src/secret.server.ts': secretServerModule,
       'src/leak.ts': `import { secret } from './secret.server'
 export const leak = () => secret()
 `,
@@ -1352,12 +1149,7 @@ export const startInstance = { leak }
     ])
   })
 
-  /**
-   * `serverFnFactoryApp` without the leak, whose server fn factory module
-   * re-exports `request` of `src/other.ts`, which calls the denied
-   * `getRequest()` at the top level. The client loads the app. Returns the
-   * reports, the warnings printed naming `src/other.ts` and the use in it.
-   */
+  /** The factory re-exports `src/other.ts`, which calls `getRequest()` at the top level. */
   async function reExportedByAFactory(preTransformRequests?: boolean) {
     const other = `import { getRequest } from '@tanstack/react-start/server'
 ${factoryTopLevelCall}`
@@ -1393,9 +1185,7 @@ ${factoryTopLevelCall}`
     ])
   })
 
-  // On main, in dev, the warning for a module a server fn factory module
-  // re-exports names `other.ts:2:24` instead of `src/other.ts:2:24` (low:
-  // diagnostics only; an editor link does not open the file).
+  // Main bug: the warning names `other.ts:2:24` without its `src/` path (KNOWN-BUGS.md).
   test('a denied import of a module a server fn factory module re-exports is reported at its original import or use, with its path', async () => {
     for (const preTransformRequests of [false, true]) {
       const { reports, use } = await reExportedByAFactory(preTransformRequests)
@@ -1405,9 +1195,6 @@ ${factoryTopLevelCall}`
     }
   })
 
-  // The factory module's
-  // violations wait for its compiled imports (the Start compiler looked it
-  // up), and its denied file import comes before its denied specifier.
   test('a server fn factory module calling a denied file and a denied specifier at the top level reports both at their original imports or uses', async () => {
     const factory = `import { createMiddleware, createServerFn } from '@tanstack/react-start'
 import { getSecret } from './secret.server'
@@ -1438,18 +1225,9 @@ export const request = getRequest()
     ])
   })
 
-  /**
-   * `src/p.ts` uses the denied file `src/secret.server.ts` and the denied
-   * specifier `@tanstack/react-start/server`; its only importer `src/q.ts`,
-   * which the router entry re-exports, also imports `src/slow.ts`.
-   */
   const overlapApp = {
-    'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
-    'src/p.ts': `import { secret } from './secret.server'
-import { getRequest } from '@tanstack/react-start/server'
-export const read = () => secret()
-export const request = () => getRequest()
-`,
+    'src/secret.server.ts': secretServerModule,
+    'src/p.ts': secretAndRequest,
     'src/slow.ts': `export const slow = 1\n`,
     'src/q.ts': `import { read, request } from './p'
 import { slow } from './slow'
@@ -1459,12 +1237,8 @@ export const q = () => [read(), request(), slow]
   }
 
   /**
-   * Serves `src/p.ts` while its only importer `src/q.ts` is still being
-   * transformed, as overlapping requests do (Vite's `server.warmup`,
-   * parallel requests, a slow resolver): a resolver plugin holds the
-   * resolution of `src/q.ts`'s import of `./slow` until `src/p.ts` and its
-   * imports are served. Then the client loads the app. Returns the modules
-   * served for `src/p.ts`.
+   * Serves `src/p.ts` while its only importer `src/q.ts` is still being transformed (as
+   * `server.warmup` or parallel requests do): a resolver holds `src/q.ts`'s import of `./slow`.
    */
   async function serveWhileItsImporterTransforms() {
     let release!: () => void
@@ -1518,21 +1292,21 @@ export const q = () => [read(), request(), slow]
       },
     ])
     for (const report of violationsOf(server)) {
-      expect(
-        report.trace.map(({ at }) => at.replace(/(?::\d+)+$/, '')),
-      ).toEqual(['src/entry.ts', 'src/q.ts', 'src/p.ts'])
+      expect(traceModules(report)).toEqual([
+        'src/entry.ts',
+        'src/q.ts',
+        'src/p.ts',
+      ])
     }
   })
 
-  // On main, in dev (mock mode), denied imports of warmed-up modules are mocked
-  // without any warning (the build still reports them).
+  // Main bug: denied imports of warmed-up modules are mocked without a warning (KNOWN-BUGS.md).
   test('a denied import of a module warmed up before its importers is logged once the client loads the app', async () => {
     const server = await startProtectedDevServer(
       deniedFileApp,
       {},
       { config: { server: { warmup: { clientFiles: ['./src/a.ts'] } } } },
     )
-    // (waits for the warmup's transform of the module)
     await server.transform('/src/a.ts')
     const client = await server.load('/src/entry.ts')
     expect(modulesContaining(client, 'MARK_SECRET')).toEqual([])
@@ -1541,91 +1315,52 @@ export const q = () => [read(), request(), slow]
     ])
   })
 
-  /**
-   * `src/late.ts` uses the denied file `src/secret.server.ts`; `src/a.ts`,
-   * which the router entry re-exports, imports it dynamically. The client
-   * loads the app, the server renders it (`ssr`), then the client loads
-   * `src/late.ts`. The violations logged.
-   */
-  async function logsOfALateModule(perEnvironmentStartEndDuringDev: boolean) {
-    const server = await startProtectedDevServer(
-      {
-        'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
-        'src/late.ts': `import { secret } from './secret.server'
+  test.each([
+    ['', false],
+    // Main bug: with this option, modules loaded after the first server request are mocked without a warning (KNOWN-BUGS.md).
+    ['with perEnvironmentStartEndDuringDev, ', true],
+  ])(
+    '%sa denied import of a module the client loads after the server rendered is logged',
+    async (_, perEnvironmentStartEndDuringDev) => {
+      const server = await startProtectedDevServer(
+        {
+          'src/secret.server.ts': secretServerModule,
+          'src/late.ts': `import { secret } from './secret.server'
 export const read = () => secret()
 `,
-        'src/a.ts': `export const late = () => import('./late')\n`,
-        'src/entry.ts': `export * from './a'\n`,
-      },
-      {},
-      { config: { server: { perEnvironmentStartEndDuringDev } } },
-    )
-    // The client loads the app as a page does at start: the modules it
-    // imports statically (`load()` would also load what they import
-    // lazily, `src/late.ts`, which the page requests only later)
-    await server.transform('/src/entry.ts')
-    await server.transform('/src/a.ts')
-    await server.load('/src/entry.ts', { environment: 'ssr' })
-    await server.load('/src/late.ts')
-    return loggedViolations(server)
-  }
-
-  // Control for the pin below (same harness).
-  test('a denied import of a module the client loads after the server rendered is logged', async () => {
-    expect(await logsOfALateModule(false)).toEqual([
-      originalLocation('client src/late.ts:2:27', 1),
-    ])
-  })
-
-  // On main, with that Vite option, dev import protection mocks the denied
-  // imports of modules loaded after the first server request without any
-  // warning (low: opt-in option).
-  test('with perEnvironmentStartEndDuringDev, a denied import of a module the client loads after the server rendered is logged', async () => {
-    expect(await logsOfALateModule(true)).toEqual([
-      originalLocation('client src/late.ts:2:27', 1),
-    ])
-  })
+          'src/a.ts': `export const late = () => import('./late')\n`,
+          'src/entry.ts': `export * from './a'\n`,
+        },
+        {},
+        { config: { server: { perEnvironmentStartEndDuringDev } } },
+      )
+      // What a page loads at start: `load()` would also load the lazy `src/late.ts`.
+      await server.transform('/src/entry.ts')
+      await server.transform('/src/a.ts')
+      await server.load('/src/entry.ts', { environment: 'ssr' })
+      await server.load('/src/late.ts')
+      expect(loggedViolations(server)).toEqual([
+        originalLocation('client src/late.ts:2:27', 1),
+      ])
+    },
+  )
 })
 
 describe("an app's client entry, with Start's whole plugin", () => {
-  /**
-   * An app whose `src/leak.ts` uses the denied file `src/secret.server.ts`,
-   * imported by the app's client entry `src/client.tsx` or by its router
-   * entry `src/router.ts`.
-   */
-  const leakApp = (importer: 'src/client.tsx' | 'src/router.ts') => ({
-    'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
-    'src/leak.ts': `import { secret } from './secret.server'
+  const leak = `import { secret } from './secret.server'
 export const leak = () => secret()
-`,
-    'src/client.tsx':
-      importer === 'src/client.tsx'
-        ? `import { leak } from './leak'\nexport const read = () => leak()\n`
-        : `export {}\n`,
-    'src/router.ts':
-      importer === 'src/router.ts'
-        ? `import { leak } from './leak'\nexport const getRouter = () => leak\n`
-        : `export const getRouter = () => undefined\n`,
-  })
+`
+  /** The router entry imports `src/leak.ts`, which uses the denied file. */
+  const leakApp = {
+    'src/secret.server.ts': secretServerModule,
+    'src/leak.ts': leak,
+    'src/client.tsx': `export {}\n`,
+    'src/router.ts': `import { leak } from './leak'\nexport const getRouter = () => leak\n`,
+  }
+  const leakUse = locationIn('src/leak.ts', leak, 2, 'secret()')
 
-  /** The use of `secret` in `src/leak.ts`. */
-  const leakUse = locationIn(
-    'src/leak.ts',
-    leakApp('src/client.tsx')['src/leak.ts'],
-    2,
-    'secret()',
-  )
-
-  /**
-   * Starts a dev server with Start's whole plugin (without HMR, so that its
-   * dev client entry imports the app's client entry statically).
-   */
-  const startApp = startRecordingApp
-
-  // The router entry counts; its client entry twin is pinned in
-  // dev-page.test.ts.
   test('a denied import of a module the router entry imports is mocked and logged', async () => {
-    const server = await startApp(leakApp('src/router.ts'))
+    const server = await startRecordingApp(leakApp)
     const client = await server.load('/src/router.ts')
     expect(Object.keys(client)).toContain('/src/leak.ts')
     expect(modulesContaining(client, 'MARK_SECRET')).toEqual([])
@@ -1634,9 +1369,6 @@ export const leak = () => secret()
     ])
   })
 
-  // The `importProtection` option of `tanstackStart()` reaches the plugin
-  // (the adapter harness above wires the plugin by hand): `onViolation`
-  // receives the violation, `mockAccess: 'off'` silences the mock's use.
   test("Start's plugin passes the importProtection option on: onViolation and mockAccess apply", async () => {
     const violations: Array<ViolationInfo> = []
     const server = await startDevServer({
@@ -1650,7 +1382,7 @@ export const leak = () => secret()
           },
         },
       },
-      files: leakApp('src/router.ts'),
+      files: leakApp,
       config: { server: { hmr: false } },
     })
     const { result, diagnostics } = await runViteClient(
@@ -1665,70 +1397,41 @@ return probeMock(entry.getRouter()(), 'MARK_')`,
       originalLocation(`client ${leakUse}`, 1),
     ])
   })
-
-  // The app's client entry, loaded by a real page: dev-page.test.ts.
 })
 
 describe("an app's server entry, with Start's whole plugin", () => {
   const handler = `import { widget } from './widget.client'
 export const handler = () => widget()
 `
-  /**
-   * An app whose `src/handler.ts` uses the client-only file
-   * `src/widget.client.ts`, imported by the app's server entry
-   * `src/server.ts` or by its router entry `src/router.ts`.
-   */
-  const handlerApp = (importer: 'src/server.ts' | 'src/router.ts') => ({
-    'src/widget.client.ts': `export const widget = () => 'MARK_CLIENT'\n`,
-    'src/handler.ts': handler,
-    ...(importer === 'src/server.ts' && {
-      'src/server.ts': `import { handler } from './handler'
-export default { fetch: () => new Response(String(handler())) }
-`,
-    }),
-    'src/router.ts':
-      importer === 'src/router.ts'
-        ? `import { handler } from './handler'\nexport const getRouter = () => handler\n`
-        : `export const getRouter = () => undefined\n`,
-  })
-  const handlerUse = `server ${locationIn('src/handler.ts', handler, 2, 'widget()')}`
-
-  const startApp = startRecordingApp
-
-  // The router entry counts; its server entry twin is pinned in
-  // dev-page.test.ts.
   test('a client-only import of a module the router entry imports is mocked on the server and logged', async () => {
-    const server = await startApp(handlerApp('src/router.ts'))
+    const server = await startRecordingApp({
+      'src/widget.client.ts': widgetClient,
+      'src/handler.ts': handler,
+      'src/router.ts': `import { handler } from './handler'\nexport const getRouter = () => handler\n`,
+    })
     const router = await server.import('/src/router.ts')
     expect(String(router.getRouter()())).not.toContain('MARK_CLIENT')
-    expect(loggedViolations(server)).toEqual([originalLocation(handlerUse, 1)])
+    expect(loggedViolations(server)).toEqual([
+      originalLocation(
+        `server ${locationIn('src/handler.ts', handler, 2, 'widget()')}`,
+        1,
+      ),
+    ])
   })
-
-  // The app's server entry, run by a request: dev-page.test.ts.
 })
 
-// Vite's full-bundle dev (`experimental.bundledDev`), which Start supports:
-// Rolldown bundles the client, so a module can be transformed before its
-// importers.
+// Vite's full-bundle dev (`experimental.bundledDev`): Rolldown bundles the client, so a module
+// can be transformed before its importers.
 describe('full-bundle dev', () => {
+  const bundled = { bundledDev: { entry: 'src/entry.ts' } }
+
   test.each([
     { name: 'its router entry', files: deniedFileApp },
-    {
-      name: 'a module of src/routes',
-      files: {
-        ...deniedFileApp,
-        'src/routes/page.ts': `export { read } from '../a'\n`,
-        'src/entry.ts': `export * from './routes/page'\n`,
-      },
-    },
+    { name: 'a module of src/routes', files: routesApp },
   ])(
     'a denied file imported from $name is mocked in the client bundle and logged at its original import or use',
     async ({ files }) => {
-      const server = await startProtectedDevServer(
-        files,
-        {},
-        { bundledDev: { entry: 'src/entry.ts' } },
-      )
+      const server = await startProtectedDevServer(files, {}, bundled)
       const bundle = await server.clientBundle()
       expect(modulesContaining(bundle, 'MARK_SECRET')).toEqual([])
       expect(loggedViolations(server)).toEqual([
@@ -1748,7 +1451,7 @@ export const request = () => getRequest()
         'src/entry.ts': `export * from './a'\nexport * from './x'\n`,
       },
       {},
-      { bundledDev: { entry: 'src/entry.ts' } },
+      bundled,
     )
     const bundle = await server.clientBundle()
     expect(modulesContaining(bundle, 'MARK_SECRET')).toEqual([])
@@ -1761,80 +1464,56 @@ export const request = () => getRequest()
     ])
   })
 
-  /** The modules of the trace of each violation of `recorded`. */
-  const traces = (recorded: Recorded) =>
-    violationsOf(recorded).map(traceModules)
-
-  test('the trace of a denied file imported through a chain of modules leads from the router entry', async () => {
-    const server = await startProtectedDevServer(
+  test.each<[string, Record<string, string>, 'client' | 'ssr', Array<string>]>([
+    [
+      'the trace of a denied file imported through a chain of modules leads from the router entry',
       {
-        'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
+        'src/secret.server.ts': secretServerModule,
         'src/lib/a.ts': `import { secret } from '../secret.server'
 export const read = () => secret()
 `,
         'src/b.ts': `export { read } from './lib/a'\n`,
         'src/entry.ts': `export * from './b'\n`,
       },
-      {},
-      { bundledDev: { entry: 'src/entry.ts' } },
-    )
-    await server.clientBundle()
-    const logged = traces(server)
-    expect(logged).not.toEqual([])
-    for (const trace of logged) {
-      expect(trace).toEqual(['src/entry.ts', 'src/b.ts', 'src/lib/a.ts'])
-    }
-  })
-
-  // On main, in full-bundle dev, the trace of a violation under a route starts
-  // at the route module: it does not show how the app reaches the route
-  // (unbundled dev and builds start at the router entry).
-  test('the trace of a denied file imported from a module of src/routes leads from the router entry', async () => {
-    const server = await startProtectedDevServer(
+      'client',
+      ['src/entry.ts', 'src/b.ts', 'src/lib/a.ts'],
+    ],
+    // Main bug: the trace starts at the route module, not the router entry (KNOWN-BUGS.md).
+    [
+      'the trace of a denied file imported from a module of src/routes leads from the router entry',
+      routesApp,
+      'client',
+      ['src/entry.ts', 'src/routes/page.ts', 'src/a.ts'],
+    ],
+    // The server still loads modules one by one.
+    [
+      'the SSR trace of a .client file imported from a module of src/routes leads from the router entry',
       {
-        ...deniedFileApp,
-        'src/routes/page.ts': `export { read } from '../a'\n`,
-        'src/entry.ts': `export * from './routes/page'\n`,
-      },
-      {},
-      { bundledDev: { entry: 'src/entry.ts' } },
-    )
-    await server.clientBundle()
-    const logged = traces(server)
-    expect(logged).not.toEqual([])
-    for (const trace of logged) {
-      expect(trace).toEqual(['src/entry.ts', 'src/routes/page.ts', 'src/a.ts'])
-    }
-  })
-
-  // Full-bundle dev bundles only the client: the server still loads modules
-  // one by one, and its traces do not change.
-  test('the SSR trace of a .client file imported from a module of src/routes leads from the router entry', async () => {
-    const server = await startProtectedDevServer(
-      {
-        'src/widget.client.ts': `export const widget = () => 'MARK_CLIENT'\n`,
+        'src/widget.client.ts': widgetClient,
         'src/a.ts': `import { widget } from './widget.client'
 export const read = () => widget()
 `,
         'src/routes/page.ts': `export { read } from '../a'\n`,
         'src/entry.ts': `export * from './routes/page'\n`,
       },
-      {},
-      { bundledDev: { entry: 'src/entry.ts' } },
-    )
-    await server.load('/src/entry.ts', { environment: 'ssr' })
-    const logged = traces(server)
+      'ssr',
+      ['src/entry.ts', 'src/routes/page.ts', 'src/a.ts'],
+    ],
+  ])('%s', async (_, files, environment, trace) => {
+    const server = await startProtectedDevServer(files, {}, bundled)
+    if (environment === 'ssr') {
+      await server.load('/src/entry.ts', { environment })
+    } else {
+      await server.clientBundle()
+    }
+    const logged = violationsOf(server).map(traceModules)
     expect(logged).not.toEqual([])
-    for (const trace of logged) {
-      expect(trace).toEqual(['src/entry.ts', 'src/routes/page.ts', 'src/a.ts'])
+    for (const each of logged) {
+      expect(each).toEqual(trace)
     }
   })
 
-  /**
-   * An app whose server fn factory module is a denied file
-   * (`src/factory.server.ts`); `src/usage.ts`, which the router entry
-   * re-exports, defines a server fn with it.
-   */
+  /** The server fn factory module is a denied file; `src/usage.ts` defines a server fn with it. */
   const deniedFactoryApp = {
     'src/factory.server.ts': `import { createMiddleware, createServerFn } from '@tanstack/react-start'
 const mw = createMiddleware({ type: 'function' }).server(({ next }) => next())
@@ -1846,49 +1525,36 @@ export const fn = createSecretFn().handler(async () => 'data')
 `,
     'src/entry.ts': `export { fn } from './usage'\n`,
   }
-  const deniedFactoryUse = 'src/usage.ts:2:19'
 
-  test('a server fn built with a factory of a denied file gets the mock in the client bundle and is logged at its original import or use', async () => {
-    const server = await startProtectedDevServer(
-      deniedFactoryApp,
-      {},
-      { bundledDev: { entry: 'src/entry.ts' } },
-    )
-    const bundle = await server.clientBundle()
-    expect(modulesContaining(bundle, 'MARK_SECRET')).toEqual([])
-    expect(loggedViolations(server)).toContainEqual(
-      originalLocation(`client ${deniedFactoryUse}`, 1),
-    )
-  })
+  test.each<[string, ImportProtectionOptions]>([
+    ['', {}],
+    // Main bug: with `mockAccess: 'off'`, the client fails to bundle (UNLOADABLE_DEPENDENCY, KNOWN-BUGS.md).
+    ['with mockAccess off, ', { mockAccess: 'off' }],
+  ])(
+    '%sa server fn built with a factory of a denied file gets the mock in the client bundle and is logged at its original import or use',
+    async (_, options) => {
+      const server = await startProtectedDevServer(
+        deniedFactoryApp,
+        options,
+        bundled,
+      )
+      const bundle = await server.clientBundle()
+      expect(modulesContaining(bundle, 'MARK_SECRET')).toEqual([])
+      expect(loggedViolations(server)).toContainEqual(
+        originalLocation('client src/usage.ts:2:19', 1),
+      )
+    },
+  )
 
-  // On main, in full-bundle dev with `mockAccess: 'off'`, an app with a server
-  // fn built from a factory in a denied file fails to bundle the client
-  // (UNLOADABLE_DEPENDENCY).
-  test('with mockAccess off, a server fn built with a factory of a denied file gets the mock in the client bundle and is logged at its original import or use', async () => {
-    const server = await startProtectedDevServer(
-      deniedFactoryApp,
-      { mockAccess: 'off' },
-      { bundledDev: { entry: 'src/entry.ts' } },
-    )
-    const bundle = await server.clientBundle()
-    expect(modulesContaining(bundle, 'MARK_SECRET')).toEqual([])
-    expect(loggedViolations(server)).toContainEqual(
-      originalLocation(`client ${deniedFactoryUse}`, 1),
-    )
-  })
-
-  // Start's virtual client entry, the bundle's input, imports the app's
-  // `src/client.tsx`, which may import modules before the router entry's
-  // imports reach them.
+  // Start's client entry, the bundle's input, imports `src/client.ts`, which may reach
+  // modules before the router entry's imports do.
   test('a denied import of a module the bundle input imports before the router entry reaches it is logged at its original import or use', async () => {
     let release!: () => void
     const released = new Promise<void>((resolve) => {
       release = resolve
     })
-    // Holds the router entry until the bundle has asked for `src/a.ts`'s
-    // import of the denied file (its resolution, which happens whatever
-    // the compiler then serves: the real file, a mock, a virtual module),
-    // or for at most 5 s: fix-agnostic, and it never hangs.
+    // Holds the router entry until the bundle resolves src/a.ts's import of the
+    // denied file, or 5 s at most.
     const slowEntry: Plugin = {
       name: 'slow-entry',
       enforce: 'pre',
@@ -1929,10 +1595,6 @@ export const app = [read, router]
   })
 })
 
-// A split route component, rendered by a real page: dev-page.test.ts.
-
-// The route module the router plugin compiles (with route HMR in dev): a
-// violation is located in the route file as the user wrote it.
 test("a denied import used in a route module is located in the route file's source, with Start's whole plugin", async () => {
   const route = `import { createFileRoute } from '@tanstack/react-router'
 import { secret } from '../secret.server' /* ORIGINAL_IMPORT */
@@ -1944,7 +1606,7 @@ export const Route = createFileRoute('/')({
 })
 `
   const server = await startRecordingApp({
-    'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
+    'src/secret.server.ts': secretServerModule,
     'src/routes/index.tsx': route,
     'src/router.ts': `import { routeTree } from './routeTree.gen'
 export const getRouter = () => ({ routeTree })
@@ -1953,7 +1615,6 @@ export const getRouter = () => ({ routeTree })
   await server.load('/src/router.ts')
   await server.idle()
   const use = locationIn('src/routes/index.tsx', route, 6, 'secret()')
-  // At the use or the import (SPEC J6.5).
   expectViolationsAt(server, [
     { environment: 'client', use, also: ['src/routes/index.tsx:2'] },
   ])
@@ -1996,8 +1657,7 @@ export const Page = () => <div>{String(1)}</div>
       environment: 'ssr',
       importProtection: {},
       expected: 'server src/a.tsx:1:8',
-      // A marker violation may be reported at the importer's use instead
-      // (SPEC J6.5): a report in `src/a.tsx` must be at the marker.
+      // A report in `src/a.tsx` must be at the marker (SPEC J6.5).
       marker: true,
     },
   ])(
@@ -2005,7 +1665,7 @@ export const Page = () => <div>{String(1)}</div>
     async ({ a, environment, importProtection, expected, marker }) => {
       const server = await startProtectedDevServer(
         {
-          'src/private/db.ts': `export const secret = () => 'MARK_SECRET'\n`,
+          'src/private/db.ts': secretServerModule,
           'src/a.tsx': a,
           'src/entry.ts': `export * from './a'\n`,
         },
@@ -2016,8 +1676,7 @@ export const Page = () => <div>{String(1)}</div>
         violation.includes(' src/a.tsx'),
       )
       if (marker) {
-        // (or at the importer's import of the marked module, SPEC J6.5:
-        // the only report on this head)
+        // or at the importer's import of the marked module (SPEC J6.5)
         expect(distinct(loggedViolations(server))).toEqual([
           originalLocation(expected, 1, { others: ['src/entry.ts:1'] }),
         ])
@@ -2027,9 +1686,7 @@ export const Page = () => <div>{String(1)}</div>
     },
   )
 
-  // On main, in dev, the warning for a denied file imported through an alias in
-  // a JSX module points at a line that is not in the source (here 4:77 of a
-  // two-line module).
+  // Main bug: the warning points at a line that is not in the source (KNOWN-BUGS.md).
   test('in a JSX module, a use of a denied file imported through a subpath import alias is located on its source line', async () => {
     const server = await startProtectedDevServer({
       'package.json': JSON.stringify({
@@ -2037,7 +1694,7 @@ export const Page = () => <div>{String(1)}</div>
         type: 'module',
         imports: { '#secret': './src/secret.server.ts' },
       }),
-      'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
+      'src/secret.server.ts': secretServerModule,
       'src/a.tsx': `import { secret } from '#secret'
 export const Page = () => <div>{String(secret())}</div>
 `,
@@ -2045,8 +1702,7 @@ export const Page = () => <div>{String(secret())}</div>
     })
     const client = await server.load('/src/entry.ts')
     expect(modulesContaining(client, 'MARK_SECRET')).toEqual([])
-    // (the reports with a location: the one naming the resolved path
-    // has none, see the 'once' pin of `log`)
+    // the report naming the resolved path has no location
     expect(loggedViolations(server).filter((v) => /:\d+:\d+$/.test(v))).toEqual(
       [originalLocation('client src/a.tsx:2:40', 1)],
     )
@@ -2074,22 +1730,19 @@ export const Page = () => <div>{String(secret())}</div>
     ])
   })
 
-  /**
-   * The client imports `src/secret.server.ts` through a chain of modules
-   * (`src/b.ts` uses it).
-   */
-  const chainApp = {
-    'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
-    'src/b.ts': `import { secret } from './secret.server'
+  /** The trace steps of each violation; `src/b.ts` uses the denied file, through `src/a.ts`. */
+  async function tracesOfRun(importProtection: ImportProtectionOptions) {
+    const server = await startProtectedDevServer(
+      {
+        'src/secret.server.ts': secretServerModule,
+        'src/b.ts': `import { secret } from './secret.server'
 export const read = () => secret()
 `,
-    'src/a.ts': `import { read } from './b'\nexport const page = () => read()\n`,
-    'src/entry.ts': `export * from './a'\n`,
-  }
-
-  /** The trace steps of each warning logged when the client loads the app. */
-  async function tracesOfRun(importProtection: ImportProtectionOptions) {
-    const server = await startProtectedDevServer(chainApp, importProtection)
+        'src/a.ts': `import { read } from './b'\nexport const page = () => read()\n`,
+        'src/entry.ts': `export * from './a'\n`,
+      },
+      importProtection,
+    )
     await server.load('/src/entry.ts')
     const reports = violationsOf(server)
     expect(reports).not.toEqual([])
@@ -2113,10 +1766,8 @@ export const read = () => secret()
     }
   })
 
-  // On main, in dev, `maxTraceDepth` does not cut traces (low: diagnostics
-  // only).
+  // Main bug: `maxTraceDepth` does not cut traces (KNOWN-BUGS.md).
   test('with maxTraceDepth, a deeper trace is cut, keeping the importer', async () => {
-    // (which steps a cut keeps, besides the importer, is not specified)
     for (const trace of await cutTraces()) {
       expect(trace.length).toBeLessThanOrEqual(1 + 1)
       expect(trace.at(-1)?.file).toBe('src/b.ts')

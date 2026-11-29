@@ -1,11 +1,6 @@
 /**
- * The file rule judges the denied file itself, wherever it lives; the scope is
- * about importers. On a client, a pattern reaching a denied file outside the
- * scope or exempted by `exclude`, a plain glob of a denied data file and
- * Rsbuild's `new URL` of a denied text file or script are mocked and reported. An importer
- * outside the scope keeps the real module of a denied file outside it too
- * (J6.7), `excludeFiles` skips the file rule and the marker, a dependency's own
- * files stay out of it, and other plugins' virtual assets load untouched.
+ * The file rule judges the denied file wherever it lives; the scope is about
+ * importers (SPEC J6.7). `excludeFiles` skips the file rule and the marker.
  */
 import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { describe, expect, test } from 'vitest'
@@ -110,8 +105,7 @@ const rsbuildRows: Array<[string, string, Files, Record<string, unknown>?]> = [
     exposing(`[new URL('./notes.server.txt', import.meta.url).href]`),
     textFile,
   ],
-  // (Rspack types it `asset/resource`; Start's loader rules leave it to the
-  // asset pass.)
+  // Rspack types it `asset/resource`.
   [
     'a denied script, new URL',
     exposing(`[new URL('./s.server.ts', import.meta.url).href]`),
@@ -142,7 +136,6 @@ describe('vite', () => {
         readTexts,
       )
       await server.idle()
-      // (the reader read something: a value, a URL's content)
       expect(result).toMatch(/./)
       expect(result).not.toContain(CANARY)
       expect(clientViolations(recorder)).toBeGreaterThan(0)
@@ -172,7 +165,6 @@ describe('rsbuild', () => {
       const { result } = await captureDiagnostics(() =>
         clientResult(server, readTexts),
       )
-      // (the reader read something: a value, a URL's content)
       expect(result).toMatch(/./)
       expect(result).not.toContain(CANARY)
       expect(clientViolations(recorder)).toBeGreaterThan(0)
@@ -273,7 +265,7 @@ test('a server keeps a client-only named file outside the source directory, and 
   expect(await emittedCanaries(result.ssr.outDir)).not.toEqual([])
 })
 
-/** A plugin's own virtual assets: never files, and never judged by reading them back through the host. */
+/** A plugin's own virtual assets, never files. */
 const virtualAssets = (id: string, code: string) => ({
   name: 'virtual-asset',
   resolveId: (source: string) => (source === id ? id : null),

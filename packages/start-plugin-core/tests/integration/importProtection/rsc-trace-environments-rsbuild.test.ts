@@ -1,10 +1,7 @@
 /**
- * The trace `onViolation` receives in an Rsbuild RSC build where one file
- * is a module of several compile environments (the RSC layer and layers
- * of the user's), each resolving its imports its own way: every step is
- * a module of one environment, and the walk goes on through that module's
- * own importers (SPEC J6.5), so a trace is a chain the build has. A file
- * that is an entry in one environment is no entry of another.
+ * The trace `onViolation` gets in an Rsbuild RSC build where one file is a
+ * module of several layers: every step is a module of the reported module's
+ * environment, walked through its own importers (SPEC J6.5).
  */
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
@@ -126,7 +123,7 @@ const build = (options: {
     } as never,
   })
 
-/** The files of a violation's trace, each once in a row (a module and its split modules). */
+/** The files of each `./browser.client` trace, consecutive repeats (split modules) merged. */
 async function tracedFiles(
   built: Promise<unknown>,
 ): Promise<Array<Array<string>>> {
@@ -141,8 +138,33 @@ async function tracedFiles(
 }
 
 describe('Rsbuild RSC build, a file of several compile environments', () => {
-  // decoy[reports] → Twin[reports] → safe; ucServer[rsc] → Twin[rsc] → actual[reports]
-  test("a trace is the chain of the reported module's own environment", async () => {
+  // decoy → Twin → safe in another layer; ucServer[rsc] → Twin[rsc] → actual
+  const twinRule = {
+    test: /Twin\.ts$/,
+    issuerLayer: 'reports',
+    resolve: { conditionNames: ['node', 'default'] },
+  }
+  test.each([
+    [
+      "a trace is the chain of the reported module's own environment",
+      [{ test: /actual\.ts$/, layer: 'reports' }, twinRule],
+      'reports',
+    ],
+    [
+      // decoy is an RSC-layer entry whose import of Twin.ts resolves to the other layer's module
+      "a trace does not go through an import of the file that another layer's module of it has",
+      [
+        {
+          test: /Twin\.ts$/,
+          issuer: /decoy\.ts$/,
+          layer: 'reports',
+          resolve: { conditionNames: ['node', 'default'] },
+        },
+        twinRule,
+      ],
+      'react-server-components',
+    ],
+  ])('%s', async (_, rules, layer) => {
     const traces = await tracedFiles(
       build({
         files: {
@@ -158,15 +180,8 @@ export const read = () => detail()
           'react-server': './src/utils/actual.ts',
           default: './src/utils/safe.ts',
         },
-        rules: [
-          { test: /actual\.ts$/, layer: 'reports' },
-          {
-            test: /Twin\.ts$/,
-            issuerLayer: 'reports',
-            resolve: { conditionNames: ['node', 'default'] },
-          },
-        ],
-        entry: entryIn('./src/utils/decoy.ts', 'reports'),
+        rules,
+        entry: entryIn('./src/utils/decoy.ts', layer),
       }),
     )
     expect(traces).toHaveLength(1)
@@ -178,52 +193,7 @@ export const read = () => detail()
     ])
   })
 
-  // decoy[rsc] (an entry) → Twin[reports] → safe; ucServer[rsc] → Twin[rsc]
-  // → actual[rsc]: the RSC layer's records have decoy's import of Twin.ts,
-  // which the bundler resolved to the other layer's module.
-  test("a trace does not go through an import of the file that another layer's module of it has", async () => {
-    const traces = await tracedFiles(
-      build({
-        files: {
-          ...app('Twin', 'read'),
-          'src/utils/Twin.ts': `import { detail } from '#impl'
-export const read = () => detail()
-`,
-          'src/utils/decoy.ts': `import { read } from './Twin'
-;(globalThis as any).decoy = read()
-`,
-        },
-        imports: {
-          'react-server': './src/utils/actual.ts',
-          default: './src/utils/safe.ts',
-        },
-        rules: [
-          {
-            test: /Twin\.ts$/,
-            issuer: /decoy\.ts$/,
-            layer: 'reports',
-            resolve: { conditionNames: ['node', 'default'] },
-          },
-          {
-            test: /Twin\.ts$/,
-            issuerLayer: 'reports',
-            resolve: { conditionNames: ['node', 'default'] },
-          },
-        ],
-        entry: entryIn('./src/utils/decoy.ts', 'react-server-components'),
-      }),
-    )
-    expect(traces).toHaveLength(1)
-    expect(traces[0]).not.toContain('src/utils/decoy.ts')
-    expect(traces[0]!.slice(-3)).toEqual([
-      'src/utils/ucServer.tsx',
-      'src/utils/Twin.ts',
-      'src/utils/actual.ts',
-    ])
-  })
-
-  // relay[independent] is an entry resolving `#impl` to safe; relay[rsc] is
-  // not, and resolves it to actual
+  // relay[independent] is an entry resolving `#impl` to safe; relay[rsc] resolves it to actual
   test("a file that is an entry of another environment is no entry of the reported module's", async () => {
     const traces = await tracedFiles(
       build({

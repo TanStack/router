@@ -1,19 +1,8 @@
 /**
- * The fix an import-protection report suggests for a browser-only component
- * a Vue SFC's template renders on the server, applied as written (R101: the
- * fix a message gives works): the report's
- * `const X = defineAsyncComponent(createClientOnlyFn(() => import(...)))`,
- * read from the printed report (the code it gives, not its wording), with
- * `<ClientOnly><X /></ClientOnly>` in the template, builds and hydrates the
- * component the SFC imported:
- * - a named export of a `*.client.*` module whose default export is another
- *   component (the fix loaded the default);
- * - an SFC marked client-only (`@tanstack/vue-start/client-only`) that
- *   another SFC imports by hand, reported at that importer (Rsbuild named
- *   the marked SFC itself; both said another plugin added the import).
- * Production builds on Vite and Rsbuild with import protection on, served
- * as each bundler's preview serves them, in a browser; both cases are
- * routes of one app, built failing once and fixed once.
+ * The `defineAsyncComponent(createClientOnlyFn(...))` fix a report prints for
+ * a browser-only component a Vue SFC renders on the server, applied as
+ * printed, builds and hydrates that component (R101): a named export of a
+ * `*.client.*` module, and a client-only-marked SFC imported by hand.
  */
 import vue from '@vitejs/plugin-vue'
 import { pluginVue } from '@rsbuild/plugin-vue'
@@ -31,7 +20,6 @@ import {
 } from '../../importProtection/start-apps'
 import type { StartBuildError, StartBundler } from '../../build-harness'
 
-/** The two cases' pages: a route each (`/named`, `/marked`). */
 const app = {
   'src/routes/__root.tsx': `import { defineComponent, h } from 'vue'
 import { Body, HeadContent, Html, Outlet, Scripts, createRootRoute } from '@tanstack/vue-router'
@@ -52,7 +40,7 @@ export const Route = createFileRoute('/marked')({ component: Page })
 `,
 }
 
-/** The Rsbuild app's own entries: the harness's client entry hydrates nothing. */
+// The harness's client entry hydrates nothing.
 const rsbuildEntries = {
   'src/client.ts': `import { createSSRApp } from 'vue'
 import { StartClient, hydrateStart } from '@tanstack/vue-start/client'
@@ -68,10 +56,6 @@ const bundlerConfig = (bundler: StartBundler) =>
     ? { viteConfig: { plugins: [vue()] } }
     : { rsbuildConfig: { plugins: [pluginVue()] } }
 
-/**
- * A named export of a `*.client.*` module whose default export is another
- * component (the fix loaded the default), used by `src/Named.vue`.
- */
 const ui = `import { defineComponent, h } from 'vue'
 export const Chart = defineComponent({ setup: () => () => h('b', { id: 'chart' }, 'VISIBLE CHART') })
 export default defineComponent({ setup: () => () => h('i', { id: 'other' }, 'DIFFERENT WIDGET') })
@@ -82,7 +66,6 @@ import { Chart } from './ui.client'
 <template><main><Chart /></main></template>
 `
 
-/** An SFC marked client-only that `src/Marked.vue` imports by hand. */
 const chart = `<script setup>
 // a chart that draws in the browser
 import '@tanstack/vue-start/client-only'
@@ -95,11 +78,6 @@ import Chart from './Chart.vue'
 <template><main><Chart /></main></template>
 `
 
-/**
- * The fix a report of the failed build gives for the import of `specifier`
- * (a build may print both cases' reports in one error): its declaration, and
- * the component's name.
- */
 function printedFix(
   error: { diagnostics: Array<{ text: string }> },
   specifier: string,
@@ -121,7 +99,6 @@ function printedFix(
   }
 }
 
-/** A page with the fix applied as the report gives it. */
 const fixedPage = ({ name, declaration }: ReturnType<typeof printedFix>) =>
   `<script setup>
 import { defineAsyncComponent } from 'vue'
@@ -132,7 +109,6 @@ ${declaration}
 <template><main><ClientOnly><${name} /></ClientOnly></main></template>
 `
 
-/** `files` (with the fixes), built for production. */
 const fixedApp = (bundler: StartBundler, files: Record<string, string>) =>
   bundler === 'vite'
     ? createStartHost({
@@ -149,8 +125,6 @@ const fixedApp = (bundler: StartBundler, files: Record<string, string>) =>
       })
 
 describe.each(startBundlers)('%s build', (bundler) => {
-  // both cases in one app: the failed build, then the build with both
-  // printed fixes applied (shared by the two rows, closed after the file)
   let built: Promise<{ error: StartBuildError; url: string }> | undefined
   const openFixed = closeAfterAll()
   const both = () =>
@@ -183,10 +157,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
       }
       return { error, url: (await fixed.preview()).url }
     })())
-  /**
-   * The violations of the failed build whose importer is `file`
-   * (`reportedViolations`: root-relative, `/`-separated, one per violation).
-   */
   const reportsOf = (error: StartBuildError, file: string) => {
     const importers = reportedViolations(error).map(
       ({ importer }) => locationParts(importer).file,
@@ -197,7 +167,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
       violations: error.violations.filter((_, i) => importers[i] === file),
     }
   }
-  /** `file:line:column` of `needle` (the import's specifier) in `source`. */
   const importAt = (file: string, source: string, needle: string) => {
     const { line, column } = diagnosticPosition(source, needle)
     return `${file}:${line}:${column}`
@@ -221,7 +190,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
 
   test('a client-only SFC imported by hand is reported at its importer, and the fix hydrates it', async () => {
     const { error, url } = await both()
-    // (located at the import that names the marked file)
     expectViolationsAt(reportsOf(error, 'src/Marked.vue'), [
       {
         environment: 'server',
@@ -233,12 +201,8 @@ describe.each(startBundlers)('%s build', (bundler) => {
     expect(await browser.text('main')).not.toContain('VISIBLE CHART')
   })
 
-  // (an absence is a property of the whole build: the rows above read
-  // their own importer's report)
   test('the failed build reports both importers, and nothing else', async () => {
     const { error } = await both()
-    // (every callback, duplicates kept: `expectViolationsAt` compares the
-    // distinct ones)
     expect(
       reportedViolations(error)
         .map(

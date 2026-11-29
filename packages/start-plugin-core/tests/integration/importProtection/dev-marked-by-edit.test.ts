@@ -1,12 +1,6 @@
 /**
- * Import protection on a Vite dev server: an edit that marks an imported
- * module server-only, the importer unchanged. The client loads the app as a
- * browser does (an importer before the modules it imports): the importer is
- * compiled again first and takes the mock, so the marked module is not
- * loaded and reported on its own, only at the import.
- * Mirrors rsbuild/import-protection.test.ts "an edit that marks an imported
- * module server-only, the importer unchanged, is reported and the importer
- * gets the mock" (Rsbuild builds the marked module first).
+ * Vite dev: an edit marks an imported module server-only, the importer unchanged.
+ * The importer is compiled again first and takes the mock: reported at the import only.
  */
 import { describe, expect, test } from 'vitest'
 import {

@@ -63,7 +63,6 @@ describe.each(startBundlers)('%s public import rules', (bundler) => {
           specifier: 'private-sdk',
         }),
       ])
-      // (at the use, or the import on line 1)
       expect(receivedViolations(error.violations, error.root)).toEqual([
         originalLocation('client src/entry.ts:2:21', 1),
       ])
@@ -141,8 +140,6 @@ return [probeMock(mock.constructor), probeMock(mock.__proto__)]`)
   })
 })
 
-// A bare side-effect import is reachable user code in dev too (no build
-// tree-shaking can remove it before the adapter sees the edge).
 test('an extglob denies a bare client import of private-sdk', async () => {
   const files = {
     ...packageFiles('private-sdk'),
@@ -153,7 +150,6 @@ test('an extglob denies a bare client import of private-sdk', async () => {
     client: { specifiers: ['@(private-sdk|internal-sdk)'] },
   })
   await rejection(server.load('/src/entry.ts'))
-  // (each time the dev server resolves the import, with behavior "error")
   const reported = violationsOf(server)
   expect(reported).not.toEqual([])
   for (const violation of reported) {
@@ -164,14 +160,12 @@ test('an extglob denies a bare client import of private-sdk', async () => {
       }),
     )
   }
-  // (at the bare import, line 1)
   expect(receivedViolations(server.violations, server.root)).toEqual([
     originalLocation('client src/entry.ts:1:1', 1),
   ])
 })
 
-// J6.11: stateful RegExp flags must not make repeated public edges alternate
-// between permitted and denied.
+// J6.11: a stateful RegExp does not alternate between permitted and denied.
 test.each([/^private-sdk$/g, /^private-sdk$/y])(
   'a stateful %s rule denies every client importer',
   async (pattern) => {
@@ -196,7 +190,6 @@ test.each([/^private-sdk$/g, /^private-sdk$/y])(
 return entry.readAll().map((value) => probeMock(value, 'REAL_private-sdk'))`,
     )
     expect(result).toEqual([safeMock, safeMock, safeMock])
-    // (each at its use, or its import on line 1)
     expect(receivedViolations(server.violations, server.root).sort()).toEqual(
       ['a', 'b', 'c'].map((name) =>
         originalLocation(`client src/${name}.ts:2:24`, 1),

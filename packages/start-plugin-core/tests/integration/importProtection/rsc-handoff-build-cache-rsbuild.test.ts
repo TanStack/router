@@ -1,24 +1,14 @@
 /**
- * An Rsbuild RSC build on the persistent cache (`performance.buildCache`)
- * whose route and server component import a denied `'use client'` file
- * (rsc-use-client-handoff.test.ts in react-start-rsc: the import is asked
- * and reported in `rsc`): a second build restores the modules from the
- * cache, replaying the server component's import (a handoff, which no
- * edge module records) and the file's mark of client references, and asks
- * `allowImport` about the import again: a policy that changed between the
- * builds decides, as in a cold build.
- * In these apps the
- * second build compiles the RSC layer's provider modules again (the
- * server-fn resolver's rebuild), so the import is asked by its compile; the
- * last row restores the importer itself (another entry of the RSC layer
- * brings it before the resolver's rebuild): its replayed import is asked.
+ * An Rsbuild RSC build restored from the persistent cache asks `allowImport`
+ * again about a server component's import of a denied `'use client'` file, so
+ * a policy changed between builds decides as in a cold build.
  */
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
 import { rejection, violationsOf } from '../../importProtection/start-apps'
 import { rsbuildRscLinks } from '../../start-plugins'
-import { documentRoot, routerModule } from './hosts'
+import { documentRoot, routerModule, texts } from './hosts'
 
 /** `ClientBox` rendered by the server component of `getUc`, and by the route `/uc` too with `route`. */
 function app(route: boolean): Record<string, string> {
@@ -71,11 +61,7 @@ interface Asked {
   specifier: string
 }
 
-/**
- * Builds the app allowing every import; `again` builds it again on its
- * cache with `allow` (`asked`: what that build asked `allowImport`, by
- * environment and importer file).
- */
+/** Builds the app allowing every import; `again` rebuilds it on its cache with `allow`. */
 async function cached(route: boolean, allow: (info: Asked) => boolean) {
   let policy: (info: Asked) => boolean = () => true
   const asked: Array<string> = []
@@ -106,13 +92,9 @@ async function cached(route: boolean, allow: (info: Asked) => boolean) {
   }
 }
 
-/** The texts of the client boxes of `/uc`. */
 async function boxes(build: { preview: () => Promise<{ url: string }> }) {
   const { url } = await build.preview()
-  const html = await (await fetch(new URL('/uc', url))).text()
-  return [...html.matchAll(/data-testid="client-box">([^<]*)</g)].map(
-    (m) => m[1],
-  )
+  return texts(await (await fetch(new URL('/uc', url))).text(), 'client-box')
 }
 
 describe('Rsbuild RSC build on the persistent cache', () => {
@@ -182,7 +164,7 @@ export function Nested() {
       rsbuildConfig: {
         performance: { buildCache: true },
         environments: {
-          // (an RSC entry needs its client entry of the same name)
+          // An RSC entry needs a client entry of the same name.
           client: {
             tools: {
               rspack: (config: { plugins?: Array<unknown> }) => {

@@ -1,29 +1,10 @@
 /**
- * Rsbuild builds, watch builds and dev servers (RSC off): every compilation
- * settles the modules it builds, a child compilation's included, with the
- * modules that enter it late (SPEC J6.7: a denied file is served as it is
- * only when an exempt or allowed import the app reaches arrives at it).
- * - A child compiler of the server's (a worker plugin's, run in `make`, in
- *   `finishMake` or in `processAssets`) builds `r.ts` (exempt), which reads `w.client.ts`
- *   (denied) through `pattern.ts` (checked, a context) and names it in an
- *   import the bundler drops (`if (false)`): guessed real on its compile.
- *   No other import arrives at it, so it is its mock, which a child
- *   compiler cannot load: the build fails with the context's violation,
- *   traced through the child's graph (`r.ts` → `pattern.ts` → the file).
- *   A child that fails before its settlement (another plugin's tap) still
- *   reports what it requested, whether the plugin running it goes on or
- *   fails with it, into the run that ran it and no other: a child run in a
- *   `done` tap after Start's fails its run, not the next one, and a run
- *   that fails has `onViolation` answered before the compiler's next run
- *   begins and before the build returns (a rejection of it is handled).
- *   A barrel the child reads, side-effect-free, imports the denied file
- *   and re-exports its binding (two requests of one violation): one error.
- * - `ProvideSharedPlugin` provides `r.ts` (exempt), which imports
- *   `d.client.ts` (denied); the route renders the shared module's value.
- *   The provide-shared module (no file) holds `r.ts`, which the
- *   compilation does not hold by itself, and adds it after the
- *   settlement's first run: `d.client.ts` is its mock, cold, from the
- *   persistent cache, after a watch edit and in dev.
+ * Rsbuild (RSC off): every compilation settles the modules it builds, a child
+ * compilation's included, with modules that enter it late (SPEC J6.7). A
+ * child compiler's exempt `r.ts` reaches denied `w.client.ts` only through a
+ * checked context, so the build fails with the context's violation, reported
+ * into the run that ran it; a module `ProvideSharedPlugin` adds late serves
+ * the mock.
  */
 import { describe, expect, test } from 'vitest'
 import { describeValuePrelude } from '../../importProtection/mock-helpers'
@@ -37,10 +18,10 @@ import {
   violationRecorder,
   violationsOf,
 } from '../../importProtection/start-apps'
-import { documentRoot, mocked, routerModule } from './hosts'
+import { documentRoot, mocked, routerModule, texts } from './hosts'
 import type { Recorded } from '../../importProtection/start-apps'
 
-/** What a fixture renders for a mock (`describeValue`: by what it does, never by its label, SPEC §5.18). */
+/** What `describeValue` renders for a mock (SPEC §5.18). */
 const mock = 'a safe mock'
 
 const app = {
@@ -50,13 +31,11 @@ const app = {
   'tsconfig.json': JSON.stringify({ compilerOptions: { jsx: 'react-jsx' } }),
 }
 
-/** Whether `texts` hold R147 or an internal error of the settlement. */
 const settlementErrors = (texts: ReadonlyArray<string>) =>
   texts.filter((text) =>
     /Reached by checked importers|did not settle|could not settle/.test(text),
   )
 
-/** The distinct traces `onViolation` received of the violations `recorded` reports, entry first. */
 const traces = (recorded: Recorded) =>
   [
     ...new Set(
@@ -66,8 +45,6 @@ const traces = (recorded: Recorded) =>
     ),
   ].map((trace) => JSON.parse(trace) as Array<string>)
 
-// (`mockAccess: 'off'`: a mock the server calls is not an error of the
-// compilation)
 const importProtection = {
   behavior: 'mock' as const,
   mockAccess: 'off' as const,
@@ -83,11 +60,7 @@ function Home() {
   return <main>${caption}</main>
 }
 `
-  /**
-   * An edit of the route: the next compilation runs the child compiler
-   * again (an edit of a file only a failed child compilation read starts
-   * no compilation of the dev server).
-   */
+  // A route edit: an edit of a file only a failed child read starts no dev compilation.
   const edited = { 'src/routes/index.tsx': route('edited') }
   const childFiles = (dropped: boolean) => ({
     ...app,
@@ -105,15 +78,9 @@ export const read = () => files('./w.client.ts').value()
     'src/w.client.ts': `export const value = () => 'CHILD_BODY'\n`,
   })
 
-  /** When the server compilation runs the child compiler. */
   type When = 'make' | 'finishMake' | 'processAssets'
 
-  /**
-   * The server environment's config: a plugin running a child compiler of
-   * `r.ts` at `when`. `aborted`: another tap of the child's `finishMake`
-   * fails before the settlement's (stage −100), and the plugin goes on
-   * (`recover`) or fails with the child's error (`propagate`).
-   */
+  /** A plugin running a child compiler of `r.ts` at `when`; `aborted`: a child `finishMake` tap throws before the settlement's. */
   const environments = (when: When, aborted?: 'recover' | 'propagate') => ({
     ssr: {
       tools: {
@@ -174,7 +141,6 @@ export const read = () => files('./w.client.ts').value()
     },
   })
 
-  /** How a build of the child that fails is seen: the denied files reported, no settlement error. */
   async function failure(build: Promise<unknown>) {
     const error = await build.catch((e: unknown) => e)
     expect(error, 'the build fails').toBeInstanceOf(StartBuildError)
@@ -194,7 +160,6 @@ export const read = () => files('./w.client.ts').value()
     errors: [],
     reported: ['src/w.client.ts'],
     context: true,
-    // (through the context the child's graph holds, not the dropped import)
     traces: [['src/r.ts:1:22', 'src/pattern.ts', 'src/w.client.ts']],
   }
 
@@ -295,31 +260,16 @@ export const read = () => files('./w.client.ts').value()
   })
 
   describe('what a child requested is reported into the run that ran it', () => {
-    /** A promise of the end of `ms` milliseconds. */
     const delay = (ms: number) =>
       new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-    /**
-     * How long an `onViolation` waits for what must not happen before it
-     * answers (the next run beginning, the build returning): a run that does
-     * not wait for the answer begins or returns within milliseconds; a run
-     * that waits does neither, so the bound is the time each of those tests
-     * takes.
-     */
+    // How long `onViolation` waits for what must not happen first (the next run, the build returning).
     const answerBound = 250
 
-    /** What one run of the server compiler ended with: whether its errors name the denied file, or `failed`. */
+    /** Whether a run's errors name the denied file, or `failed`. */
     type Outcome = boolean | 'failed'
 
-    /**
-     * The server environment's config: a plugin running a child compiler of
-     * `r.ts` in the compiler's first run only, at `when` (`make`, or a
-     * `done` tap after Start's), whose `finishMake` fails before the
-     * settlement's (stage −100, `aborted`: the plugin goes on, `recover`, or
-     * fails with the child's error, `propagate`). `outcomes`: each run's
-     * outcome, as the compiler's last `done` tap sees it; `onCompilation`:
-     * called when a compilation of the compiler begins.
-     */
+    /** `environments`, the child in the compiler's first run only (`make` or a late `done` tap), recording each run's outcome. */
     const firstRunChild = (options: {
       when: 'make' | 'done'
       aborted?: 'recover' | 'propagate'
@@ -399,7 +349,6 @@ export const read = () => files('./w.client.ts').value()
       },
     })
 
-    /** Two runs of one compiler of the app (`createCompiler()`, `files` over the child's), the child in the first: what the last one gave. */
     const twoRuns = (
       environments: ReturnType<typeof firstRunChild>,
       onViolation?: (info: { specifier: string }) => Promise<void>,
@@ -478,7 +427,6 @@ export const read = () => files('./w.client.ts').value()
             return Promise.reject(new Error('CALLBACK_REJECTED'))
           },
           {
-            // (`two.ts`, checked, imports two denied files)
             'src/r.ts': `import { read } from './two'
 ;(globalThis as any).readHeld = () => String(read())
 export {}
@@ -490,7 +438,6 @@ export const read = () => w() + v()
             'src/v.client.ts': `export const value = () => 'OTHER_BODY'\n`,
           },
         )
-        // (a rejection is unhandled once the microtasks after it ran)
         await delay(0)
         expect({ outcomes, told: told.sort(), last, unhandled }).toEqual({
           outcomes: ['failed', false],
@@ -545,8 +492,6 @@ export const read = () => w() + v()
     })
 
     test('Rsbuild build, side-effect-free, the child reading a barrel that imports the denied file and re-exports its binding: the build fails with one error of the violation', async () => {
-      // (Rspack resolves the barrel's import of the denied file twice when
-      // the package is side-effect-free: the import and the re-export)
       const error = await buildStart({
         bundler: 'rsbuild',
         files: {
@@ -600,8 +545,6 @@ function Home() {
   const files = {
     ...app,
     'src/routes/index.tsx': route('FIRST'),
-    // (`describeValue` without a secret: the test reads the real code's
-    // bytes, `real`)
     'src/r.ts': `import { marker } from './d.client'
 ${describeValuePrelude}
 export const run = () => describeValue(marker())
@@ -610,7 +553,6 @@ export const run = () => describeValue(marker())
   }
   const edited = { 'src/routes/index.tsx': route('SECOND') }
 
-  /** The server environment's config: `r.ts` provided to the default share scope. */
   const environments = {
     ssr: {
       tools: {
@@ -631,12 +573,6 @@ export const run = () => describeValue(marker())
       },
     },
   }
-
-  /** The texts of the elements of `html` with `data-testid` `id`. */
-  const texts = (html: string, id: string) =>
-    [...html.matchAll(new RegExp(`data-testid="${id}">([^<]*)<`, 'g'))].map(
-      (m) => m[1],
-    )
 
   const build = (
     options: { builds?: number; watchEdits?: Record<string, string> } = {},
