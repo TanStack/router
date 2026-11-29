@@ -74,7 +74,7 @@ function denyServer(verdicts: Array<string>): Planner {
       for (const e of edges[output] ?? []) {
         const target = await ctx.resolve(e.specifier)
         if (target !== null) {
-          await ctx.targetFacts(target)
+          await ctx.parts.names(target)
         }
         const verdict =
           target === null

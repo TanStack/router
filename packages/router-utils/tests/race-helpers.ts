@@ -153,7 +153,7 @@ export function exportsReader(held = false) {
         reached.open()
         await proceed.opened
       }
-      const { exportNames } = await ctx.targetFacts(id!)
+      const exportNames = await ctx.parts.names(id!)
       ctx.diagnostic({
         severity: 'warning',
         by: 'exports',

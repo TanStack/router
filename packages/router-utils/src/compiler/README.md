@@ -319,12 +319,24 @@ an output would make it lead (`Renderer.keepPragmasLate`, J2.16).
   read no route file.
 - `RawFactsCache` retains, per canonical id, the facts of one read and its revision, and serves summaries and
   import-protection _target facts_ (marker, export names, evaluation and lazy imports) from it.
+- **Parts.** A planner reaches another file only through its context's reads, never the raw facts (`PlannerHost`
+  holds no `rawFacts`): `FileParts` (`marker`, `readable`, `shape`, `names`), a lookup of an export through the
+  `ExportResolver` (an `entry` per name), and `resolve`. Each read returns one part of the file and records its key:
+  the **marker** (a text without a marker literal is not parsed); **readable**, whether it has a summary (a
+  pre-bundled dependency's text without a marker literal has none, unparsed); the **shape** (its `export *` list,
+  whether it is an ES module, `'use client'`: `shapeKey`); its **names** (its own export names, also of a file
+  without a summary: `namesKey`); an **entry** (`exportKeyOf`: the export's kind, binding and value, sites
+  stripped; a re-export's specifier and source name). A lookup reads `readable`, the entry, and the shape only past a
+  missing entry; a namespace's values read `readable`, then the names, each entry and the shape; a mock reads the
+  names and shape of each file it lists; a client reference the shape. No part holds a file's `imports` or
+  `lazyImports` (only the Vite handler reach reads them, a fold per build) or a position inside a value. A body edit
+  changes no part; an export added or removed changes its entry and the names.
 
 ## Pipeline (`pipeline.ts` `settleModule`)
 
 | phase | what                                                                                                                                                                                                                                                                                                        |
 | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A     | identify (canonical id = host id minus compiler-owned query keys), validated plan-cache lookup, parse, Tier 0 analysis (imports/exports/edges/markers), each planner's `gate`, async `prefetch` (resolutions, summaries, target facts; may withdraw the planner)                                            |
+| A     | identify (canonical id = host id minus compiler-owned query keys), validated plan-cache lookup, parse, Tier 0 analysis (imports/exports/edges/markers), each planner's `gate`, async `prefetch` (resolutions, other files' parts; may withdraw the planner)                                                 |
 | B     | synchronous `plan` of every planner in order on an `AnalysisPlan`, `resolve()` (claims, clusters, roots, homes, glue, the removal), `freeze()` (`freeze.ts`) into a plain-data `EmitPlan`, beside the per-output edges the policies read (`edges.ts`, one builder for both tiers; not cached with the plan) |
 | C     | per-output edge `policy` (import protection substitutes specifiers), snapshot validation of every dependency, publication to the cache                                                                                                                                                                      |
 | D     | emission of the requested output, on demand                                                                                                                                                                                                                                                                 |
@@ -345,9 +357,8 @@ text compiles waits for it and emits its own output from the result.
 - `PlanCache`: one plan per (env, canonical id, config key; the late pass is a second config key of a file), the latest revision only. A hit is _validated_ (same canonical identity,
   input hash, config/env digest, and every dependency fingerprint still current). Live keys (published, or with a
   request in progress) are indexed by path, so `invalidate()` finds a changed file's plans without scanning.
-- `DependencyLedger`: dependencies are recorded as facts are acquired (resolutions, the exports a lookup read and a
-  module's `export *` list when a lookup went through it, whole summaries for a listing of a namespace's exports or a
-  module without a summary, target facts, route registry digests, failed resolutions), and a `DependentsIndex` maps a
+- `DependencyLedger`: dependencies are recorded as facts are acquired (resolutions, failed ones included, the parts
+  read of each file, route registry digests), and a `DependentsIndex` maps a
   published (or restored) plan's dependencies back to it, until it is evicted or replaced. An event checks the plans
   that depend on its path; a compile running has no rows: its snapshot check asks again what the event moved (the file
   set, the raw facts), and refuses or accepts in its own turn.
@@ -418,12 +429,11 @@ text compiles waits for it and emits its own output from the result.
     stale, and its dependents are re-validated. It moves no file: no resolution is asked again. One nothing read
     changes nothing. A Vite watch rebuild tells no virtual module's change: each environment's `buildStart` expires
     the virtual modules it read and evicts its plans that read one (`expireVirtual`): the rebuild loads them again.
-  - **Summaries.** A summary change invalidates an importer only when what it read changed: the digest of an export
-    it looked up (`exportKeyOf`; an absent name appearing counts), the `export *` list a lookup walked, or the whole
-    export-facts digest for a listing. An export added to a widely imported module re-plans none of its importers. A
-    published plan keeps one `exports` record per module it looked names up in: the names and their keys, or none
-    when the module exports none of them (a barrel's star targets are visited for every name, so one record per name
-    grew with names × targets), and the module's `export *` list when a lookup walked it.
+  - **Parts.** A change of a file invalidates an importer only when a part it read changed (an absent name appearing
+    counts: its entry was read as none). An export added to a widely imported module re-plans none of its importers
+    but those that list its names. A published plan keeps one `parts` record per file it read: the key of each part,
+    and the entry names with their keys, or none when the file exports none of them (a barrel's star targets are
+    visited for every name, so one record per name grew with names × targets).
 - **One snapshot check** (`stable(snapshot)`, for an attempt before publication, a plan hit and `restorePlans`): a
   snapshot is the dependencies read plus the `fileSetVersion` and
   `RawFactsCache.version` they were checked at (`CacheEntry.resolvedAt`, `factsAt`). The asynchronous part asks what
@@ -535,7 +545,7 @@ builder (`routerPlannerConfigFrom`) are exported from `@tanstack/router-plugin/p
    optional async `prefetch` (everything cross-module happens here and is recorded as a dependency; resolve to
    `false` to withdraw), an optional `plan(ctx)` (synchronous: register regions, emit edits, `declareOutput`/`addRoot` for
    derived modules, `setFacts`, `diagnostic`), and an optional per-output `policy` (async: it may resolve and read
-   target facts and markers too, recorded as dependencies the same way).
+   other files' parts too, recorded as dependencies the same way).
 2. Never walk the whole AST when a semantic query from the import table or a binding's references answers the
    question; never keep a Yuku node beyond `plan()`; facts must be JSON data.
 3. Declare its `PlannerData` entry (`host.ts`: the types of its config, prefetch result and facts, by its name) next
@@ -565,8 +575,7 @@ nothing per compile.
 
 - `TSR_COMPILER_NO_CACHE=<list>`: disables caches, comma-separated: `plans` (no plan is a hit, every request
   compiles again; a published plan is kept for all else, so an edit still reports the modules that read it, an event
-  of the text it was compiled from keeps it, and a request is compared with its text), `facts` (every raw-facts read of a file re-reads and re-analyses it), `targets` (target facts of
-  imported modules are rebuilt on every read), `registry` (a route file's `Route` is read from the file instead of
+  of the text it was compiled from keeps it, and a request is compared with its text), `facts` (every raw-facts read of a file re-reads and re-analyses it), `registry` (a route file's `Route` is read from the file instead of
   answered from the route registry's `routerConstructor`), or `all`. Output must be identical with any combination; only speed
   changes. Use it on a report of stale or wrong output after an edit (HMR serving old code, a split that ignores a
   changed dependency, a dev/build mismatch): if `all` fixes it, an invalidation is missing; bisect with the single

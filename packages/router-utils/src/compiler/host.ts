@@ -35,7 +35,7 @@ import type {
   PlanFacts,
 } from './plan'
 import type { OutputId } from './rewrite'
-import type { EventRead, RawFacts, RawFactsCache } from './facts'
+import type { EventRead, RawFactsCache, Shape, TargetFacts } from './facts'
 import type { ExportResolver } from './resolve'
 import type { RawSourceMap } from './output-builder'
 import type { ServerOnlyText } from './server-code'
@@ -258,6 +258,29 @@ export interface HostServices {
   services?: PlannerServices
 }
 
+/**
+ * What planners get of their host: no raw facts and no resolver. A planner
+ * reaches another file only through its context's reads (`FileParts`, the
+ * `ExportResolver`, `resolve`), which record what it read.
+ */
+export type PlannerHost = Pick<HostServices, 'routes' | 'services'>
+
+/**
+ * The parts of another file a planner reads (README.md, "Values and
+ * summaries"); each read records the part's key. A lookup of an export
+ * (`ExportResolver`) reads the entries.
+ */
+export interface FileParts {
+  /** The file's environment marker. */
+  marker: (canonicalId: string) => Promise<TargetFacts['marker']>
+  /** Whether the file has a summary (an unreadable or opaque one has none: it exports nothing to look up). */
+  readable: (canonicalId: string) => Promise<boolean>
+  /** Its `export *` list, whether it is an ES module, its `'use client'`. */
+  shape: (canonicalId: string) => Promise<Shape>
+  /** Its own export names (`default` included; sorted), also of a file without a summary. */
+  names: (canonicalId: string) => Promise<ReadonlyArray<string>>
+}
+
 export interface GateContext<TName extends string = string> {
   identity: SourceIdentity
   config: PlannerConfig<TName>
@@ -265,9 +288,10 @@ export interface GateContext<TName extends string = string> {
 
 export interface PrefetchContext<TName extends string = string> {
   identity: SourceIdentity
-  host: HostServices
+  host: PlannerHost
   ledger: DependencyLedger
   resolver: ExportResolver
+  parts: FileParts
   /** Resolves a specifier from this module (records a resolution fingerprint); returns the canonical id or null. */
   resolve: (specifier: string) => Promise<string | null>
   /** Resolves a specifier from another module (a re-export chain's importer); records the fingerprint. */
@@ -284,7 +308,7 @@ export interface PolicyContext<TName extends string = string> {
   env: EnvInfo
   /** The planner's configuration of this compile (`CompileConfig.perPlanner`), as the gate's. */
   config: PlannerConfig<TName>
-  host: HostServices
+  host: PlannerHost
   /** The input text of this compile (the plan's offsets index it). */
   code: string
   /**
@@ -299,11 +323,7 @@ export interface PolicyContext<TName extends string = string> {
     specifier: string,
     importerCanonicalId?: string,
   ) => Promise<string | null>
-  targetFacts: (canonicalId: string) => Promise<RawFacts['targetFacts']>
-  /** The target's environment marker only (records a marker fingerprint: no other target fact invalidates the plan). */
-  targetMarker: (
-    canonicalId: string,
-  ) => Promise<RawFacts['targetFacts']['marker']>
+  parts: FileParts
   /** Replaces the specifier literal of an edge in this output's recipe. */
   substitute: (edgeKey: string, specifier: string) => void
   diagnostic: (d: Diagnostic) => void
@@ -791,12 +811,7 @@ export function dependencyPaths(
     }
   }
   for (const fp of dependencies) {
-    if (
-      fp.kind === 'summary' ||
-      fp.kind === 'exports' ||
-      fp.kind === 'target-facts' ||
-      fp.kind === 'target-marker'
-    ) {
+    if (fp.kind === 'parts') {
       addModule(fp.canonicalId)
     } else if (fp.kind === 'route-registry') {
       out.add(fp.path)
@@ -916,9 +931,9 @@ export function fingerprintSourceFor(
   env: string,
 ): FingerprintSource {
   return {
-    summary: async (id) => (await caches.rawFacts.get(id, env)).summary,
-    targetDigest: (id) => caches.rawFacts.targetDigestOf(id, env),
-    targetMarker: (id) => caches.rawFacts.marker(id, env),
+    facts: (id) => caches.rawFacts.get(id, env),
+    target: (id) => caches.rawFacts.getTarget(id, env),
+    marker: (id) => caches.rawFacts.marker(id, env),
     routeRegistryDigest: (path) => host.routes?.digestFor(path) ?? null,
     resolution: (importer, specifier) =>
       resolveForAnalysis(caches, host, env, importer, specifier),

@@ -1,7 +1,7 @@
 /**
- * Module summaries and the export-facts digest. A summary is a function of the
- * module's raw text, env-independent, holds no AST, and its digest covers only
- * what importers can observe.
+ * Module summaries and the key of each export. A summary is a function of the
+ * module's raw text, env-independent, holds no AST, and an export's key
+ * covers only what an importer reading it can observe.
  */
 import { digestOf } from './identity'
 import { ownEntry } from './strings'
@@ -14,7 +14,7 @@ import type { ModuleAnalysis } from './analysis'
  * `export default` expression or snapshot): two names of one binding are one
  * binding where stars join (ECMAScript ResolveExport).
  */
-type ExportFact =
+export type ExportFact =
   | { kind: 'local'; local: string; value: AbstractValue }
   | { kind: 'reExport'; specifier: string; fromName: string }
   | { kind: 'namespace'; specifier: string }
@@ -32,8 +32,6 @@ export interface ModuleSummary {
    * has no entry.
    */
   readonly exportKeyMemo: Record<string, string>
-  /** `summaryDigest`'s answer, once asked (set at build for a known package's synthetic summary). */
-  digestMemo?: string
 }
 
 /** The binding an `export default` expression creates (no source name can spell it). */
@@ -61,21 +59,6 @@ export function exportKeyOf(
     return null
   }
   return (summary.exportKeyMemo[name] = exportKey(f))
-}
-
-/** EXPORT-FACTS DIGEST over {exportKeys, stars, marker}: what a reader of the whole summary (a listing of its exports) depends on. */
-export function summaryDigest(summary: ModuleSummary): string {
-  if (summary.digestMemo === undefined) {
-    for (const name of Object.keys(summary.exports)) {
-      exportKeyOf(summary, name)
-    }
-    summary.digestMemo = digestOf({
-      exports: summary.exportKeyMemo,
-      stars: summary.stars,
-      marker: summary.marker,
-    })
-  }
-  return summary.digestMemo
 }
 
 /** Every export's key, computed now (a known package's synthetic summary). */

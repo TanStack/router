@@ -31,7 +31,7 @@
  * virtual module's miss is kept, as its text would be (no file event names
  * it).
  */
-import { digestOf, identify, isCommonJsPath, revision } from './identity'
+import { identify, isCommonJsPath, revision } from './identity'
 import { parseModule } from './source'
 import { DEFAULT_MARKERS, ModuleAnalysis } from './analysis'
 import { buildSummary, exportKeysOf } from './summary'
@@ -58,8 +58,23 @@ export interface TargetFacts {
   esm: boolean
   /** Its directive prologue holds `'use client'`: where server components render, an import of it is a client reference. */
   useClient: boolean
-  digest: string
 }
+
+/**
+ * The parts of a file a compile reads of it (README.md, "Values and
+ * summaries"): its marker, whether it has a summary, its shape, its names
+ * and an entry per name. Each part has one key, computed by the same
+ * function where a compile reads it and where a check asks it again.
+ */
+export type Shape = Pick<TargetFacts, 'stars' | 'esm' | 'useClient'>
+
+/** The key of a file's shape: its `export *` list, whether it is an ES module, its `'use client'`. */
+export const shapeKey = (t: Shape): string =>
+  `${t.esm ? 1 : 0}${t.useClient ? 1 : 0}${t.stars.join('\0')}`
+
+/** The key of a file's own export names (sorted). */
+export const namesKey = (t: Pick<TargetFacts, 'exportNames'>): string =>
+  t.exportNames.join('\0')
 
 export interface RawFacts {
   summary: ModuleSummary | null
@@ -134,7 +149,7 @@ export function summaryParse(canonicalId: string): ParseModuleOptions | null {
 }
 
 /** The target facts of an opaque module before anyone asks for them: exists, no marker, otherwise unknown. */
-const OPAQUE_TARGET: Omit<TargetFacts, 'digest'> = {
+const OPAQUE_TARGET: TargetFacts = {
   exists: true,
   marker: null,
   exportNames: [],
@@ -145,7 +160,7 @@ const OPAQUE_TARGET: Omit<TargetFacts, 'digest'> = {
   useClient: false,
 }
 
-const MISSING_TARGET: Omit<TargetFacts, 'digest'> = {
+const MISSING_TARGET: TargetFacts = {
   exists: false,
   marker: null,
   exportNames: [],
@@ -157,7 +172,7 @@ const MISSING_TARGET: Omit<TargetFacts, 'digest'> = {
 }
 
 /** The target facts of a module that does not parse: it exists, nothing else is known (an empty CommonJS file's too). */
-const UNREADABLE_FACTS: Omit<TargetFacts, 'digest'> = {
+const UNREADABLE_TARGET: TargetFacts = {
   exists: true,
   marker: null,
   exportNames: [],
@@ -167,16 +182,6 @@ const UNREADABLE_FACTS: Omit<TargetFacts, 'digest'> = {
   esm: false,
   useClient: false,
 }
-const UNREADABLE_TARGET: TargetFacts = {
-  ...UNREADABLE_FACTS,
-  digest: digestOf(UNREADABLE_FACTS),
-}
-/** The target facts' digest of an empty file parsed as a module (`heldModule`). */
-const EMPTY_MODULE_DIGEST = digestOf({ ...UNREADABLE_FACTS, esm: true })
-
-/** (computed once: an opaque module's read is on every pre-bundled module's path) */
-const OPAQUE_DIGEST = digestOf(OPAQUE_TARGET)
-const MISSING_DIGEST = digestOf(MISSING_TARGET)
 
 /**
  * `read` again for a moment while it finds the file empty: an in-place save
@@ -229,12 +234,11 @@ export class RawFactsCache {
   /** Path → keys of `entries` at it (`markStale`/`forget` without a scan; every environment's entry of a virtual id). */
   private readonly byPath = new Map<string, Set<string>>()
   /**
-   * `TSR_COMPILER_NO_CACHE=facts|targets`: every read rebuilds (measurement
-   * knobs); `facts` keeps each entry for all but its reuse, and both keep
-   * the facts a file last parsed to while it does not parse.
+   * `TSR_COMPILER_NO_CACHE=facts`: every read rebuilds (a measurement knob);
+   * each entry is kept for all but its reuse, and a file that does not parse
+   * keeps the facts it last parsed to.
    */
   private readonly noFacts = cacheDisabled('facts')
-  private readonly noTargets = cacheDisabled('targets')
   /**
    * Path → the revision of the text the last file event that changed it
    * read, while every read since read the same (`UNKNOWN` once a read was
@@ -545,7 +549,7 @@ export class RawFactsCache {
       const built = this.build(canonicalId, text ?? null)
       // A file that stops parsing (saved mid-edit) keeps the last facts it
       // parsed to: its importers' decisions stand until it parses again (a
-      // changed digest would evict their plans and hot-update modules that
+      // changed part would evict their plans and hot-update modules that
       // cannot accept, e.g. a route tree, into a full reload). A file that
       // never parsed is unknown. One that still reads empty after
       // `readSaved`'s retries is empty.
@@ -625,7 +629,7 @@ export class RawFactsCache {
   ): Promise<TargetFacts['marker']> {
     const key = this.keyOf(canonicalId, env)
     const e = this.entries.get(key)
-    if (e && !this.noTargets) {
+    if (e) {
       if (e.facts && !e.stale) {
         return e.facts.targetFacts.marker
       }
@@ -671,11 +675,7 @@ export class RawFactsCache {
       ).targetFacts.marker
     }
     if (this.changes === changes) {
-      if (
-        text !== undefined &&
-        (text !== null || isVirtualId(canonicalId)) &&
-        !this.noTargets
-      ) {
+      if (text !== undefined && (text !== null || isVirtualId(canonicalId))) {
         // (a virtual module's miss is kept as its text would be: no file
         // event names it, only its host's update or `expireVirtual`. A load
         // that threw is no evidence: its entry stays, not markerless)
@@ -706,7 +706,7 @@ export class RawFactsCache {
     return false
   }
 
-  /** The facts J6 target facts are taken from (`get`, or a fresh read when the target-facts knob is off). */
+  /** The facts J6 target facts are taken from: `get`'s, parsed in full for an opaque module. */
   getTarget(canonicalId: string, env: string): Promise<RawFacts> {
     return this.targetOf(canonicalId, env, null)
   }
@@ -717,28 +717,14 @@ export class RawFactsCache {
     env: string,
     taken: Promise<Text> | null,
   ): Promise<RawFacts> {
-    if (this.noTargets && !this.isKnownSpecifier(canonicalId)) {
-      // the entry as `get` keeps it, and the target facts rebuilt from a
-      // fresh read, but for a file that stops parsing: it keeps the facts it
-      // last parsed to, as with the knob off
-      const kept = await this.factsOf(canonicalId, env, taken)
-      const text = await this.read(canonicalId, env)
-      const built = this.build(canonicalId, text ?? null, true)
-      return text != null &&
-        !built.opaque &&
-        built.summary === null &&
-        kept.summary
-        ? kept
-        : built
-    }
     const facts = await this.factsOf(canonicalId, env, taken)
     if (!facts.opaque) {
       return facts
     }
     // an opaque module's target facts are asked for (a mock of it): parsed
     // now, once. Its summary stays null: the module is opaque to the
-    // summaries whether or not a mock asked about it, so the digest plans
-    // recorded (`null`) stays current and nothing is evicted by the question
+    // summaries whether or not a mock asked about it, so its `readable`
+    // part stays the same and nothing is evicted by the question
     const key = this.keyOf(canonicalId, env)
     const e = this.entries.get(key)
     const text = await (taken ?? this.read(canonicalId, env))
@@ -750,11 +736,6 @@ export class RawFactsCache {
       e.facts = full
     }
     return full
-  }
-
-  async targetDigestOf(canonicalId: string, env: string): Promise<string> {
-    const f = await this.getTarget(canonicalId, env)
-    return f.targetFacts.digest
   }
 
   /** Sizes for `compilerStats()`. */
@@ -802,8 +783,7 @@ export class RawFactsCache {
       exportFacts[name] = { kind: 'local', local: name, value }
     }
     const exportNames = Object.keys(exportFacts).sort()
-    const digest = digestOf({ known: specifier, exports: exportNames })
-    const tf: Omit<TargetFacts, 'digest'> = {
+    const targetFacts: TargetFacts = {
       exists: true,
       marker: null,
       exportNames,
@@ -819,9 +799,8 @@ export class RawFactsCache {
         stars: [],
         marker: null,
         exportKeyMemo: exportKeysOf(exportFacts),
-        digestMemo: digest,
       },
-      targetFacts: { ...tf, digest: digestOf(tf) },
+      targetFacts,
     }
   }
 
@@ -924,14 +903,21 @@ export class RawFactsCache {
     )
   }
 
-  /** Whether `facts` are of a module other than an empty file's. */
+  /** Whether `facts` are of a module other than an empty file's (parsed as a module unless its path is CommonJS). */
   private heldModule(canonicalId: string, facts: RawFacts): boolean {
+    const t = facts.targetFacts
     return (
       !facts.opaque &&
-      facts.targetFacts.digest !==
-        (summaryParse(canonicalId)?.sourceType === 'commonjs'
-          ? UNREADABLE_TARGET.digest
-          : EMPTY_MODULE_DIGEST)
+      !(
+        t.exists &&
+        t.marker === null &&
+        t.exportNames.length === 0 &&
+        t.stars.length === 0 &&
+        t.imports.length === 0 &&
+        t.lazyImports.length === 0 &&
+        !t.useClient &&
+        t.esm === (summaryParse(canonicalId)?.sourceType !== 'commonjs')
+      )
     )
   }
 
@@ -942,19 +928,12 @@ export class RawFactsCache {
     full = false,
   ): RawFacts {
     if (text === null) {
-      return {
-        summary: null,
-        targetFacts: { ...MISSING_TARGET, digest: MISSING_DIGEST },
-      }
+      return { summary: null, targetFacts: MISSING_TARGET }
     }
     const id = identify(canonicalId)
     const parse = summaryParse(canonicalId)
     if (!full && this.opts.opaque?.(id.path) && !this.mayHaveMarker(text)) {
-      return {
-        summary: null,
-        targetFacts: { ...OPAQUE_TARGET, digest: OPAQUE_DIGEST },
-        opaque: true,
-      }
+      return { summary: null, targetFacts: OPAQUE_TARGET, opaque: true }
     }
     // (a module whose analysis cannot be built, e.g. a chain too deep for
     // the value analysis' recursion, is read as one that does not parse:
@@ -972,7 +951,7 @@ export class RawFactsCache {
     } catch {
       // read below as a module without facts
     }
-    return { summary: null, targetFacts: { ...UNREADABLE_TARGET } }
+    return { summary: null, targetFacts: UNREADABLE_TARGET }
   }
 
   private fromAnalysis(analysis: ModuleAnalysis): RawFacts {
@@ -1000,7 +979,7 @@ export class RawFactsCache {
     const lazyImports = [
       ...new Set(analysis.dynamicEdges.map((e) => e.specifier)),
     ].filter((spec) => !isMarker(spec))
-    const tf: Omit<TargetFacts, 'digest'> = {
+    const targetFacts: TargetFacts = {
       exists: true,
       marker: analysis.markers,
       exportNames,
@@ -1012,10 +991,7 @@ export class RawFactsCache {
         (d) => d.value === 'use client',
       ),
     }
-    return {
-      summary,
-      targetFacts: { ...tf, digest: digestOf(tf) },
-    }
+    return { summary, targetFacts }
   }
 }
 

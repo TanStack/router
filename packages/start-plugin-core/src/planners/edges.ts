@@ -467,7 +467,7 @@ export function importEdgesPlanner(
               config,
               envType,
               target,
-              (id) => ctx.targetMarker(markerIdOf(envType, id)),
+              (id) => ctx.parts.marker(markerIdOf(envType, id)),
             )
             if (targetRule !== null) {
               rule = targetRule
@@ -476,7 +476,7 @@ export function importEdgesPlanner(
               // import hands it to SSR (read only for a denied target:
               // other edges keep the marker-only fingerprint)
               handoff =
-                clientReferences && (await ctx.targetFacts(target)).useClient
+                clientReferences && (await ctx.parts.shape(target)).useClient
               break
             }
           }
@@ -748,8 +748,8 @@ export function importEdgesPlanner(
 
   /**
    * What a mock of `resolved` must export: its export names, following
-   * `export *`. Every consulted module is a target-facts/resolution
-   * fingerprint of this plan (J6.13).
+   * `export *`. The plan reads the names and the shape of every consulted
+   * module, and its resolutions (J6.13).
    */
   async function describeTarget(
     resolved: string,
@@ -761,21 +761,24 @@ export function importEdgesPlanner(
       return { names: [], hasDefault: true }
     }
     const names = new Set<string>()
-    const top = await ctx.targetFacts(resolved)
+    const top = {
+      names: await ctx.parts.names(resolved),
+      shape: await ctx.parts.shape(resolved),
+    }
     const visitedStars = new Set<string>()
     const collect = async (id: string, isTop: boolean): Promise<void> => {
       if (visitedStars.has(id)) {
         return
       }
       visitedStars.add(id)
-      const facts = isTop ? top : await ctx.targetFacts(id)
-      for (const n of facts.exportNames) {
+      for (const n of isTop ? top.names : await ctx.parts.names(id)) {
         if (!isTop && n === 'default') {
           continue
         }
         names.add(n)
       }
-      for (const star of facts.stars) {
+      const { stars } = isTop ? top.shape : await ctx.parts.shape(id)
+      for (const star of stars) {
         const r = await ctx.resolve(star, id)
         if (r !== null) {
           await collect(r, false)
@@ -785,7 +788,7 @@ export function importEdgesPlanner(
     await collect(resolved, true)
     return {
       names: [...names].filter((n) => n !== 'default'),
-      hasDefault: top.exportNames.includes('default') || !top.esm,
+      hasDefault: top.names.includes('default') || !top.shape.esm,
     }
   }
 }

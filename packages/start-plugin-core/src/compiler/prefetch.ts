@@ -421,8 +421,11 @@ export async function prefetchStartValues(
         ? id
         : null
     }
-    const summary = await ctx.resolver.summary(id)
-    for (const name of Object.keys(summary?.exports ?? {})) {
+    // (a module without a summary exports nothing to follow)
+    if (!(await ctx.parts.readable(id))) {
+      return null
+    }
+    for (const name of await ctx.parts.names(id)) {
       const v = await exportValue(id, name, LookupPath.start())
       const open = takesServerCode(table, v)
         ? name
@@ -431,7 +434,7 @@ export async function prefetchStartValues(
         return open
       }
     }
-    for (const star of summary?.stars ?? []) {
+    for (const star of (await ctx.parts.shape(id)).stars) {
       const target = await ctx.resolveFrom(star, id)
       const open = target !== null && (await openExport(target, seen))
       if (open) {
@@ -607,7 +610,7 @@ export async function prefetchStartValues(
   ) => {
     const id = await ctx.resolveFrom(specifier, ctx.identity.canonicalId)
     // a module without a summary (unreadable, or a host's opaque pre-bundle) exports nothing to follow: every member reads as unknown
-    if (id !== null && (await ctx.resolver.readable(id))) {
+    if (id !== null && (await ctx.parts.readable(id))) {
       await followNamespace(
         specifier,
         id,

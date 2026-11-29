@@ -5,39 +5,37 @@
  * retained.
  */
 import { pathOfId, planKeyString } from './identity'
-import { exportKeyOf, summaryDigest } from './summary'
+import { exportKeyOf } from './summary'
+import { namesKey, shapeKey } from './facts'
 import { approxBytes, cacheDisabled } from './stats'
 import type { OutputId } from './rewrite'
 import type { PlanKey } from './identity'
 import type { EmitPlan } from './plan'
-import type { TargetFacts } from './facts'
-import type { ModuleSummary } from './summary'
+import type { RawFacts, TargetFacts } from './facts'
 import type { Diagnostic } from './diagnostics'
 
-export type DependencyFingerprint =
-  /** The whole summary (a listing of the module's exports, or a module without one: null). */
-  | { kind: 'summary'; canonicalId: string; digest: string | null }
+/** What a compile read of one file: the key of each part it read (README.md, "Values and summaries"). */
+export interface PartsRead {
+  /** Its marker (null: none). Absent: not read. */
+  marker?: TargetFacts['marker']
+  /** Whether it has a summary. */
+  readable?: boolean
+  /** `shapeKey`. */
+  shape?: string
+  /** `namesKey`. */
+  names?: string
   /**
-   * The exports a plan read of one module, one record however many names it
-   * read: per name, its `exportKeyOf` answer (null: the module
-   * has no such export); `keys` is null when the module has none of them (a
-   * star target a lookup passed through). `stars`: the module's `export *`
-   * list, when a lookup of a name it does not export itself went through it.
+   * The entries read, by name, with `keys` in the same order: each name's
+   * `exportKeyOf` answer (null: no such export); `keys` is null when the
+   * file has none of them (a star target a lookup passed through).
    */
-  | {
-      kind: 'exports'
-      canonicalId: string
-      names: ReadonlyArray<string>
-      keys: ReadonlyArray<string | null> | null
-      stars?: ReadonlyArray<string>
-    }
-  | { kind: 'target-facts'; canonicalId: string; digest: string }
-  /** Only the target's environment marker (a consumer that reads nothing else). */
-  | {
-      kind: 'target-marker'
-      canonicalId: string
-      marker: TargetFacts['marker']
-    }
+  entries?: ReadonlyArray<string>
+  keys?: ReadonlyArray<string | null> | null
+}
+
+export type DependencyFingerprint =
+  /** The parts a plan read of one file, one record however many it read. */
+  | ({ kind: 'parts'; canonicalId: string } & PartsRead)
   | { kind: 'route-registry'; path: string; digest: string | null }
   | {
       kind: 'resolution'
@@ -50,14 +48,8 @@ export type DependencyFingerprint =
 
 function fingerprintId(fp: DependencyFingerprint): string {
   switch (fp.kind) {
-    case 'summary':
-      return `summary:${fp.canonicalId}`
-    case 'exports':
-      return `exports:${fp.canonicalId}`
-    case 'target-facts':
-      return `target:${fp.canonicalId}`
-    case 'target-marker':
-      return `marker:${fp.canonicalId}`
+    case 'parts':
+      return `parts:${fp.canonicalId}`
     case 'route-registry':
       return `route:${fp.path}`
     case 'resolution':
@@ -68,10 +60,7 @@ function fingerprintId(fp: DependencyFingerprint): string {
 /** The path a fingerprint depends on (for the dependents index and `invalidate`). */
 export function fingerprintPath(fp: DependencyFingerprint): string | null {
   switch (fp.kind) {
-    case 'summary':
-    case 'exports':
-    case 'target-facts':
-    case 'target-marker':
+    case 'parts':
       return pathOfId(fp.canonicalId)
     case 'route-registry':
       return fp.path
@@ -120,11 +109,11 @@ export interface PersistedPlan {
   dependencies: ReadonlyArray<DependencyFingerprint>
 }
 
-/** The current values fingerprints are validated against. */
+/** The current values fingerprints are validated against: a file's raw facts as `RawFactsCache` answers them. */
 export interface FingerprintSource {
-  summary: (canonicalId: string) => Promise<ModuleSummary | null>
-  targetDigest: (canonicalId: string) => Promise<string | null>
-  targetMarker: (canonicalId: string) => Promise<TargetFacts['marker']>
+  facts: (canonicalId: string) => Promise<RawFacts>
+  target: (canonicalId: string) => Promise<RawFacts>
+  marker: (canonicalId: string) => Promise<TargetFacts['marker']>
   routeRegistryDigest: (path: string) => string | null
   /** Resolves through the environment's own resolver (the source is per environment: aliases and conditions differ). */
   resolution: (importer: string, specifier: string) => Promise<string | null>
@@ -135,32 +124,50 @@ export async function fingerprintCurrent(
   src: FingerprintSource,
 ): Promise<boolean> {
   switch (fp.kind) {
-    case 'summary': {
-      const summary = await src.summary(fp.canonicalId)
-      return (summary ? summaryDigest(summary) : null) === fp.digest
-    }
-    case 'exports': {
-      const summary = await src.summary(fp.canonicalId)
-      const stars = fp.stars
-      return (
-        summary !== null &&
-        fp.names.every(
-          (n, i) => exportKeyOf(summary, n) === (fp.keys?.[i] ?? null),
-        ) &&
-        (stars === undefined ||
-          (summary.stars.length === stars.length &&
-            summary.stars.every((s, i) => s === stars[i])))
-      )
-    }
-    case 'target-facts':
-      return (await src.targetDigest(fp.canonicalId)) === fp.digest
-    case 'target-marker':
-      return (await src.targetMarker(fp.canonicalId)) === fp.marker
+    case 'parts':
+      return partsCurrent(fp, src)
     case 'route-registry':
       return src.routeRegistryDigest(fp.path) === fp.digest
     case 'resolution':
       return (await src.resolution(fp.importer, fp.specifier)) === fp.resolved
   }
+}
+
+/** Whether every part a plan read of a file has the key it read. */
+async function partsCurrent(
+  fp: Extract<DependencyFingerprint, { kind: 'parts' }>,
+  src: FingerprintSource,
+): Promise<boolean> {
+  const id = fp.canonicalId
+  if (fp.marker !== undefined && (await src.marker(id)) !== fp.marker) {
+    return false
+  }
+  if (fp.readable !== undefined || fp.entries !== undefined) {
+    const { summary } = await src.facts(id)
+    if (fp.readable !== undefined && (summary !== null) !== fp.readable) {
+      return false
+    }
+    const entries = fp.entries
+    if (
+      entries !== undefined &&
+      (summary === null ||
+        !entries.every(
+          (n, i) => exportKeyOf(summary, n) === (fp.keys?.[i] ?? null),
+        ))
+    ) {
+      return false
+    }
+  }
+  if (fp.shape !== undefined || fp.names !== undefined) {
+    const { targetFacts } = await src.target(id)
+    if (
+      (fp.shape !== undefined && shapeKey(targetFacts) !== fp.shape) ||
+      (fp.names !== undefined && namesKey(targetFacts) !== fp.names)
+    ) {
+      return false
+    }
+  }
+  return true
 }
 
 /**
@@ -576,8 +583,8 @@ function parentOf(path: string): string | null {
 export class DependencyLedger {
   readonly entries: Array<DependencyFingerprint> = []
   private readonly byId = new Map<string, DependencyFingerprint>()
-  /** What lookups read of a module: name → `exportKeyOf` answer (null: no such export), and its `export *` list if they walked it. */
-  private readonly exportReads = new Map<string, ExportReads>()
+  /** What the attempt read of each file: the key of each part, the first read's. */
+  private readonly parts = new Map<string, PartReads>()
 
   record(fp: DependencyFingerprint): void {
     const id = fingerprintId(fp)
@@ -588,72 +595,87 @@ export class DependencyLedger {
     this.entries.push(fp)
   }
 
-  /** A lookup read export `name` of a module (`key`: its `exportKeyOf` answer, null when it has none). */
-  recordExport(canonicalId: string, name: string, key: string | null): void {
-    const { keys } = this.readsOf(canonicalId)
+  /** A read of one part of a file, with its key. */
+  recordPart<TPart extends 'marker' | 'readable' | 'shape' | 'names'>(
+    canonicalId: string,
+    part: TPart,
+    key: Exclude<PartsRead[TPart], undefined>,
+  ): void {
+    const reads: Record<string, unknown> = this.readsOf(canonicalId)
+    if (reads[part] === undefined) {
+      reads[part] = key
+    }
+  }
+
+  /** A lookup read the entry `name` of a file (`key`: its `exportKeyOf` answer, null when it has none). */
+  recordEntry(canonicalId: string, name: string, key: string | null): void {
+    const keys = (this.readsOf(canonicalId).keys ??= new Map())
     if (!keys.has(name)) {
       keys.set(name, key)
     }
   }
 
-  /** A lookup walked the module's `export *` list (a name it does not export itself). */
-  recordStars(canonicalId: string, stars: ReadonlyArray<string>): void {
-    const reads = this.readsOf(canonicalId)
-    // a copy: the plan keeps it, the cache may drop its summary (most star
-    // targets of a barrel have no stars: one list for all of them)
-    reads.stars ??= stars.length === 0 ? NO_STARS : [...stars]
-  }
-
-  private readsOf(canonicalId: string): ExportReads {
-    let reads = this.exportReads.get(canonicalId)
+  private readsOf(canonicalId: string): PartReads {
+    let reads = this.parts.get(canonicalId)
     if (!reads) {
-      reads = { keys: new Map(), stars: undefined }
-      this.exportReads.set(canonicalId, reads)
+      reads = { keys: undefined }
+      this.parts.set(canonicalId, reads)
     }
     return reads
   }
 
   /**
    * Every fact recorded, as a published plan keeps it: what was read of a
-   * module is one `exports` record. Names are sorted, so the star targets a
-   * lookup visited for the same names share one list.
+   * file is one `parts` record. Entry names are sorted, so the star targets
+   * a lookup visited for the same names share one list.
    */
   published(): Array<DependencyFingerprint> {
     const out = [...this.entries]
     const lists =
-      this.exportReads.size > 1
-        ? new Map<string, ReadonlyArray<string>>()
-        : null
-    for (const [canonicalId, { keys, stars }] of this.exportReads) {
-      let names: ReadonlyArray<string> = [...keys.keys()].sort()
-      if (lists) {
-        const listId = names.join('\0')
-        const shared = lists.get(listId)
-        if (shared) {
-          names = shared
-        } else {
-          lists.set(listId, names)
-        }
+      this.parts.size > 1 ? new Map<string, ReadonlyArray<string>>() : null
+    for (const [canonicalId, reads] of this.parts) {
+      const fp: Extract<DependencyFingerprint, { kind: 'parts' }> = {
+        kind: 'parts',
+        canonicalId,
       }
-      // (sized once: a pushed array keeps room it does not use)
-      const read = names.map((n) => keys.get(n) ?? null)
-      const kept = read.some((k) => k !== null) ? read : null
-      out.push(
-        stars
-          ? { kind: 'exports', canonicalId, names, keys: kept, stars }
-          : { kind: 'exports', canonicalId, names, keys: kept },
-      )
+      if (reads.marker !== undefined) {
+        fp.marker = reads.marker
+      }
+      if (reads.readable !== undefined) {
+        fp.readable = reads.readable
+      }
+      if (reads.shape !== undefined) {
+        fp.shape = reads.shape
+      }
+      if (reads.names !== undefined) {
+        fp.names = reads.names
+      }
+      const keys = reads.keys
+      if (keys) {
+        let names: ReadonlyArray<string> = [...keys.keys()].sort()
+        if (lists) {
+          const listId = names.join('\0')
+          const shared = lists.get(listId)
+          if (shared) {
+            names = shared
+          } else {
+            lists.set(listId, names)
+          }
+        }
+        // (sized once: a pushed array keeps room it does not use)
+        const read = names.map((n) => keys.get(n) ?? null)
+        fp.entries = names
+        fp.keys = read.some((k) => k !== null) ? read : null
+      }
+      out.push(fp)
     }
     return out
   }
 }
 
-interface ExportReads {
-  keys: Map<string, string | null>
-  stars: ReadonlyArray<string> | undefined
+type PartReads = Omit<PartsRead, 'entries' | 'keys'> & {
+  keys: Map<string, string | null> | undefined
 }
-
-const NO_STARS: ReadonlyArray<string> = Object.freeze([])
 
 /** The dependents-index buckets of a plan's dependencies. */
 function indexKeysOf(

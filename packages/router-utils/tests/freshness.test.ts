@@ -487,13 +487,13 @@ describe('a cache knob and what a dependency save reaches', () => {
       for (const e of edges[output] ?? []) {
         const target = await ctx.resolve(e.specifier)
         if (target !== null) {
-          await ctx.targetFacts(target)
+          await ctx.parts.names(target)
         }
       }
     },
   })
   it.for(
-    ['', 'plans', 'facts', 'targets', 'all'].flatMap((knob) =>
+    ['', 'plans', 'facts', 'all'].flatMap((knob) =>
       (
         [
           ['broken', 'export const make = \n', []],
@@ -764,13 +764,13 @@ describe('two reads of one dependency during a save and its revert', () => {
       tier: 0,
       gate: () => true,
       async policy(_plan, _output, _edges, ctx) {
-        const a = (await ctx.targetFacts('/app/dep.ts')).exportNames
+        const a = await ctx.parts.names('/app/dep.ts')
         const held = hold
         if (held) {
           first.open()
           await next.opened
         }
-        const b = (await ctx.targetFacts('/app/dep.ts')).exportNames
+        const b = await ctx.parts.names('/app/dep.ts')
         if (held) {
           hold = false
           second.open()
@@ -935,7 +935,7 @@ describe("a virtual module's marker read as missing, and the module loading", ()
     tier: 0,
     gate: () => true,
     async policy(_plan, _output, _edges, ctx) {
-      const marker = await ctx.targetMarker('virtual:generated')
+      const marker = await ctx.parts.marker('virtual:generated')
       await held?.()
       if (marker) {
         ctx.diagnostic({
@@ -1214,7 +1214,7 @@ describe("an empty read after a file's event", () => {
     gate: () => true,
     async policy(_plan, _output, _edges, ctx) {
       const id = await ctx.resolve(spec)
-      await ctx.targetMarker(id!)
+      await ctx.parts.marker(id!)
     },
   })
   const own = (): Planner => ({

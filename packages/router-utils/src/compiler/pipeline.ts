@@ -32,9 +32,10 @@ import {
   planCacheFor,
   resolveForAnalysis,
 } from './host'
-import { isVirtualId } from './facts'
+import { isVirtualId, namesKey, shapeKey } from './facts'
 import { registerCompilerStats } from './stats'
-import { exportKeyOf, summaryDigest } from './summary'
+import { exportKeyOf } from './summary'
+import { ownEntry } from './strings'
 import {
   SELF_CHECKS,
   internalError,
@@ -63,6 +64,7 @@ import type {
   CompileInput,
   CompileOutput,
   CompilerCaches,
+  FileParts,
   HostServices,
   InputSourceMap,
   Planner,
@@ -684,59 +686,54 @@ async function runAttempt(
     host.awaitVirtual && isVirtualId(canonicalId)
       ? host.awaitVirtual(canonicalId, read)
       : read
-  const rawFactsOf = (canonicalId: string) =>
+  const factsOf = (canonicalId: string) =>
     once(`facts\0${canonicalId}`, () =>
       awaitFacts(canonicalId, host.rawFacts.get(canonicalId, env.name)),
     )
-  const summaryOf = async (canonicalId: string) => {
-    const facts = await rawFactsOf(canonicalId)
-    ledger.record({
-      kind: 'summary',
-      canonicalId,
-      digest: facts.summary ? summaryDigest(facts.summary) : null,
-    })
-    return facts.summary
-  }
-  // a lookup depends on the export it reads, not on the module's others
-  const exportOf = async (canonicalId: string, name: string) => {
-    const { summary } = await rawFactsOf(canonicalId)
-    if (summary === null) {
-      ledger.record({ kind: 'summary', canonicalId, digest: null })
-    } else {
-      ledger.recordExport(canonicalId, name, exportKeyOf(summary, name))
-    }
-    return summary
-  }
-  const targetFactsOf = async (canonicalId: string) => {
-    const facts = await once(`target\0${canonicalId}`, () =>
+  const targetOf = (canonicalId: string) =>
+    once(`target\0${canonicalId}`, () =>
       awaitFacts(canonicalId, host.rawFacts.getTarget(canonicalId, env.name)),
     )
-    ledger.record({
-      kind: 'target-facts',
-      canonicalId,
-      digest: facts.targetFacts.digest,
-    })
-    return facts.targetFacts
+  // The reads of another file's parts: each returns one part and records
+  // its key (README.md, "Values and summaries")
+  const readableOf = async (canonicalId: string) => {
+    const readable = (await factsOf(canonicalId)).summary !== null
+    ledger.recordPart(canonicalId, 'readable', readable)
+    return readable
   }
-  const targetMarkerOf = async (canonicalId: string) => {
-    const marker = await once(`marker\0${canonicalId}`, () =>
-      awaitFacts(canonicalId, host.rawFacts.marker(canonicalId, env.name)),
-    )
-    ledger.record({ kind: 'target-marker', canonicalId, marker })
-    return marker
+  const parts: FileParts = {
+    marker: async (canonicalId) => {
+      const marker = await once(`marker\0${canonicalId}`, () =>
+        awaitFacts(canonicalId, host.rawFacts.marker(canonicalId, env.name)),
+      )
+      ledger.recordPart(canonicalId, 'marker', marker)
+      return marker
+    },
+    readable: readableOf,
+    shape: async (canonicalId) => {
+      const { targetFacts } = await targetOf(canonicalId)
+      ledger.recordPart(canonicalId, 'shape', shapeKey(targetFacts))
+      return targetFacts
+    },
+    names: async (canonicalId) => {
+      const { targetFacts } = await targetOf(canonicalId)
+      ledger.recordPart(canonicalId, 'names', namesKey(targetFacts))
+      return targetFacts.exportNames
+    },
   }
   const resolver = new ExportResolver({
-    summaryOf,
-    exportOf,
-    starsOf: (canonicalId, summary) =>
-      ledger.recordStars(canonicalId, summary.stars),
-    readableOf: async (canonicalId) => {
-      const { summary } = await rawFactsOf(canonicalId)
+    // a lookup reads whether the file is readable and that entry, not the
+    // file's others; its stars (the shape) only past a missing entry
+    entryOf: async (canonicalId, name) => {
+      const { summary } = await factsOf(canonicalId)
+      ledger.recordPart(canonicalId, 'readable', summary !== null)
       if (summary === null) {
-        ledger.record({ kind: 'summary', canonicalId, digest: null })
+        return undefined
       }
-      return summary !== null
+      ledger.recordEntry(canonicalId, name, exportKeyOf(summary, name))
+      return ownEntry(summary.exports, name) ?? null
     },
+    starsOf: async (canonicalId) => (await parts.shape(canonicalId)).stars,
     resolveSpecifier: (spec, importer) => resolveFrom(spec, importer),
   })
   const withdrawn = new Set<string>()
@@ -750,6 +747,7 @@ async function runAttempt(
         host,
         ledger,
         resolver,
+        parts,
         resolve: (spec) => resolveFrom(spec, identity.canonicalId),
         resolveFrom,
         set: (data) => prefetched.set(p.name, data),
@@ -877,8 +875,7 @@ async function runAttempt(
         analysis: t0,
         inputMap: readInputMap,
         resolve: (spec, importer) => resolveFrom(spec, importer ?? importerId),
-        targetFacts: targetFactsOf,
-        targetMarker: targetMarkerOf,
+        parts,
         substitute: (edgeKey, specifier) => {
           // one record per logical edge, with every location of it
           const edge = edges[output]?.find((e) => e.edgeKey === edgeKey)

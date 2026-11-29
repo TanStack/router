@@ -5,8 +5,7 @@
  * are tainted and not memoised; untainted results are memoised per resolver,
  * and every result is reused within its top-level lookup.
  */
-import { ownEntry } from './strings'
-import type { ModuleSummary } from './summary'
+import type { ExportFact } from './summary'
 import type { AbstractValue } from './values'
 
 /**
@@ -74,14 +73,13 @@ type ResolveOutcome =
   | { k: 'cycleUnknown' }
 
 interface ResolverDeps {
-  /** The raw-domain summary of a canonical id (null when the module cannot be read). Records the whole summary as a dependency. */
-  summaryOf: (canonicalId: string) => Promise<ModuleSummary | null>
-  /** The same summary, recording only its export `name` as read (the whole summary when the module has none). */
-  exportOf: (canonicalId: string, name: string) => Promise<ModuleSummary | null>
-  /** Records the `export *` list of a module's summary as read. */
-  starsOf: (canonicalId: string, summary: ModuleSummary) => void
-  /** Whether the module has a summary, recording only a missing one (the whole null summary) as read. */
-  readableOf: (canonicalId: string) => Promise<boolean>
+  /** The module's own entry `name` (null: none; undefined: the module has no summary), recorded as read. */
+  entryOf: (
+    canonicalId: string,
+    name: string,
+  ) => Promise<ExportFact | null | undefined>
+  /** The module's `export *` list (its shape), recorded as read. */
+  starsOf: (canonicalId: string) => Promise<ReadonlyArray<string>>
   /** Resolves a specifier from an importer to a canonical id (null when unresolvable/external). */
   resolveSpecifier: (
     specifier: string,
@@ -96,20 +94,6 @@ export class ExportResolver {
 
   resolve(canonicalId: string, name: string): Promise<ResolveOutcome> {
     return this.walk(canonicalId, name, LookupPath.start())
-  }
-
-  /** The module's summary, for a caller listing what it exports. */
-  summary(canonicalId: string): Promise<ModuleSummary | null> {
-    return this.deps.summaryOf(canonicalId)
-  }
-
-  /**
-   * Whether the module has a summary (an unreadable or opaque one exports
-   * nothing to look up). A readable module's answer depends on nothing but
-   * what the caller then reads of it, which records itself.
-   */
-  readable(canonicalId: string): Promise<boolean> {
-    return this.deps.readableOf(canonicalId)
   }
 
   /**
@@ -152,11 +136,10 @@ export class ExportResolver {
     if (!inner) {
       return { k: 'cycleUnknown' }
     }
-    const summary = await this.deps.exportOf(canonicalId, name)
-    if (!summary) {
+    const fact = await this.deps.entryOf(canonicalId, name)
+    if (fact === undefined) {
       return { k: 'absent' }
     }
-    const fact = ownEntry(summary.exports, name)
     if (fact) {
       if (fact.kind === 'local') {
         return this.settle(key, inner, {
@@ -205,8 +188,7 @@ export class ExportResolver {
     }
     let found: Extract<ResolveOutcome, { k: 'found' }> | null = null
     let ambiguous = false
-    this.deps.starsOf(canonicalId, summary)
-    for (const star of summary.stars) {
+    for (const star of await this.deps.starsOf(canonicalId)) {
       const target = await this.deps.resolveSpecifier(star, canonicalId)
       if (target === null) {
         continue
