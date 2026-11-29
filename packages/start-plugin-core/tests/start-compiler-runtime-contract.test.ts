@@ -1,11 +1,6 @@
 /**
- * One module through the whole of Start's runtime, served by the public
- * Start host (`./start-host`): a server fn with a function middleware and
- * an isomorphic fn, called from the client in a real page (Start's client
- * RPC sends its request to the dev server, whose server entry runs the
- * middleware and the handler) and from server code in a real request; and
- * a failing handler, whose error reaches both callers. The same module in a
- * Solid app.
+ * One module (a server fn with a function middleware, an isomorphic fn, a failing handler) through Start's whole
+ * runtime, from the page and from server code; then the same in a Solid app.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from './file-end'
@@ -67,7 +62,6 @@ export const env = () => where()`
       ...files,
     })
     expect(served.code.client).not.toContain('MARK_MIDDLEWARE_SERVER')
-    // The client: its middleware's `.client()` runs in the browser.
     expect(
       await inPage(
         served,
@@ -77,14 +71,13 @@ export const env = () => where()`
     expect(await callFromClient(served, 'module.getUser', { n: 1 })).toEqual(
       expected('client'),
     )
-    // Server code: `.client()` runs on the server, then the handler.
     expect((await served.ssr()).env()).toBe('server')
     expect(await callOnServer(served, 'module.getUser', { n: 1 })).toEqual(
       expected('server'),
     )
   })
 
-  // The factories of `@tanstack/solid-start` (SPEC J4.5), in a Solid app.
+  // SPEC J4.5
   test('runs on Start’s runtime in a Solid app', async () => {
     const served = await serveCase(solidHost, {
       'module.tsx': code.replace(
@@ -101,11 +94,7 @@ export const env = () => where()`
     expect((await served.ssr()).env()).toBe('server')
   })
 
-  // The progressive-enhancement form post Start documents (`FormData` sent
-  // to the server fn's `url`, as an HTML form without JavaScript does): no
-  // client middleware runs; the server middleware and the handler run with
-  // the request's data and an empty client context, and the handler's
-  // `Response` ("Raw Responses") reaches the caller as is.
+  // Start's progressive-enhancement form post: no client middleware, the server's run, the `Response` reaches the caller
   test('an HTTP call by id without client context runs the server middleware and the handler', async () => {
     const served = await serveCase(host, {
       'module.tsx': `import { createIsomorphicFn, createMiddleware, createServerFn } from '@tanstack/react-start'

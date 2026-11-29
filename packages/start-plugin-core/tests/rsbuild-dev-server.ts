@@ -1,10 +1,4 @@
-/**
- * An Rsbuild dev server of a temporary Start app with the plugins its
- * `rsbuild.config.ts` would list: `tanstackStart()` of the built framework
- * package and (React) `@rsbuild/plugin-react` unless the test gives it.
- * `runInClient()` / `runRsbuildClient()` run the client code in a real page
- * of a server started with `clientPage`.
- */
+/** Rsbuild dev server of a temporary Start app with `tanstackStart()` and (React) `@rsbuild/plugin-react`. */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { openPage } from '@tanstack/compiler-test-utils/browser'
@@ -15,6 +9,7 @@ import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 import { vi } from 'vitest'
 import { SettleTimeout } from '@tanstack/compiler-test-utils/run-node'
 import { startRuntimeLinks } from './build-harness'
+import { rootRouteFile } from './request-probe'
 import { startRsbuildPluginFactory, withHarnessEntries } from './start-plugins'
 import type { StartFramework } from './start-plugins'
 import type { TanStackStartInputConfig } from '../src'
@@ -28,7 +23,6 @@ import type {
 
 const harnessDir = path.dirname(fileURLToPath(import.meta.url))
 
-/** `startRsbuildStartDevServer` with only Start's `importProtection` option. */
 export function startRsbuildDevServer(
   options: Omit<RsbuildDevServerOptions, 'dir' | 'plugins'> & {
     importProtection?: TanStackStartInputConfig['importProtection']
@@ -41,7 +35,6 @@ export function startRsbuildDevServer(
   })
 }
 
-/** The initial JavaScript files of the client entry's last compile (URL paths), and whether they are ES modules. */
 interface ClientEntry {
   files: Array<string>
   module: boolean
@@ -49,7 +42,6 @@ interface ClientEntry {
 
 const clientEntries = new WeakMap<object, ClientEntry>()
 
-/** `first`, whose `close` also closes the servers its restarts started, newest first. */
 function closingRestarts(first: RsbuildDevServer): RsbuildDevServer {
   const closes: Array<() => Promise<void>> = []
   const close = async () => {
@@ -68,7 +60,6 @@ function closingRestarts(first: RsbuildDevServer): RsbuildDevServer {
   return own(first)
 }
 
-/** The initial JavaScript files of the client entry's last compile, relative to the client output directory. */
 export function clientEntryFiles(
   server: Pick<RsbuildDevServer, 'url'>,
 ): Array<string> {
@@ -79,7 +70,6 @@ export function clientEntryFiles(
   return entry.files.map((file) => file.replace(/^\/+/, ''))
 }
 
-/** The errors a dev server reported on every channel (SPEC §5.7) since `since`, by text. */
 export function reportedErrors(
   server: Pick<RsbuildDevServer, 'diagnostics'>,
   since = 0,
@@ -116,20 +106,13 @@ function recordClientEntry(entry: ClientEntry): RsbuildPlugin {
   }
 }
 
-/**
- * An Rsbuild dev server with Start's Rsbuild plugin, closed when the current
- * test finishes. Both harness entries import `src/entry.ts` (the server one
- * re-exports Start's default server entry); router and root route are stubs
- * unless the app has them. A Solid or Vue app's own plugins come from
- * `config`.
- */
+/** Closed when the current test finishes; router and root route are stubs unless the app has them. */
 export function startRsbuildStartDevServer(
   options: RsbuildStartDevServerOptions,
 ): Promise<RsbuildDevServer> {
   return closeAtEnd(() => openRsbuildStartDevServer(options))
 }
 
-/** `startRsbuildStartDevServer` for a server several tests share: the caller closes it. */
 export function startRsbuildStartDevServerShared(
   options: RsbuildStartDevServerOptions,
 ): Promise<RsbuildDevServer> {
@@ -140,9 +123,7 @@ type RsbuildStartDevServerOptions = Omit<
   RsbuildDevServerOptions,
   'dir' | 'plugins'
 > & {
-  /** The app's Start options (`tanStackStart(options)`). */
   start?: TanStackStartRsbuildInputConfig
-  /** The Start framework package of the app (default `react`). */
   framework?: StartFramework
   /** Lists Start's plugin after the plugins of `config` (default: first). */
   startLast?: boolean
@@ -179,9 +160,7 @@ async function openRsbuildStartDevServer(
 export { default } from '@tanstack/${framework}-start/server-entry'
 `,
       'src/router.ts': `export const getRouter = () => undefined\n`,
-      'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute()
-`,
+      'src/routes/__root.tsx': rootRouteFile('@tanstack/react-router'),
       ...files,
     },
     plugins: ({ root }) => {
@@ -205,18 +184,13 @@ export const Route = createRootRoute()
   })
 }
 
-/** `src/hmr-sync.ts` of an Rsbuild app (`clientCompileSync`): exposes the hash of the compile the page runs. */
 export const clientCompileModule = `declare const __webpack_hash__: string
 if (typeof window !== 'undefined') {
   ;(window as any).__harnessHash = () => __webpack_hash__
 }
 `
 
-/**
- * `settlePage` waits until a page runs the client's last compile with its
- * document complete, `ready()` and nothing in flight. The app imports
- * `clientCompileModule`; `plugin` records each client compile's hash.
- */
+/** `settlePage` waits until a page runs the client's last compile, complete, `ready()` and idle. */
 export function clientCompileSync() {
   let clientHash: string | undefined
   const state = (page: BrowserPage) =>
@@ -263,10 +237,8 @@ export function clientCompileSync() {
   }
 }
 
-/** Options of a dev server whose client code a test runs (`runInClient`, `runRsbuildClient`). */
 export const clientPage = { browser: true, hmr: false } as const
 
-/** Runs before the page's code: records its `console` calls and uncaught errors. */
 const recorderScript = `(() => {
   const text = (arg) =>
     typeof arg === 'object' && arg !== null && 'message' in arg
@@ -297,16 +269,13 @@ export interface ClientRun {
   uncaught: Array<string>
 }
 
-/** A page `withRecordedPage` opened, recording from its first statement on. */
 export interface RecordedPage {
   page: BrowserPage['page']
-  /** What the page's code logged and did not catch so far. */
   record: () => Promise<ClientRun>
   /** Waits a turn of the page's event loop, then rejects with the uncaught errors so far. */
   settled: () => Promise<void>
 }
 
-/** Throws the errors the page's code did not catch so far, if any. */
 export function throwUncaught({ uncaught }: Pick<ClientRun, 'uncaught'>) {
   if (uncaught.length > 0) {
     throw new Error(
@@ -315,11 +284,7 @@ export function throwUncaught({ uncaught }: Pick<ClientRun, 'uncaught'>) {
   }
 }
 
-/**
- * Opens `url` in a Chromium page recording its console calls and uncaught
- * errors from its first statement on, runs `run` and closes it. `html`: the
- * document of `url` instead of what the server answers.
- */
+/** Opens `url` recording console calls and uncaught errors from the first statement; `html` replaces the document. */
 export async function withRecordedPage<T>(
   url: string,
   options: { html?: string },
@@ -348,12 +313,7 @@ export async function withRecordedPage<T>(
   }
 }
 
-/**
- * Opens a page whose document loads the client entry's initial files from a
- * dev server started with `clientPage`, runs `run` once it loaded, and closes
- * it; rejects with uncaught errors or a file that did not load. Not for HMR:
- * the test fulfils the document, so the HMR client never connects.
- */
+/** A page loading the client entry's initial files (not for HMR: the test fulfils the document). */
 async function withClientPage<T>(
   server: Pick<RsbuildDevServer, 'url'>,
   run: (page: RecordedPage) => Promise<T>,
@@ -389,11 +349,7 @@ ${scripts}
   )
 }
 
-/**
- * Runs `script` (an async function body) in a client page (`withClientPage`):
- * its `result`, or the message of what it throws. Never await an
- * import-protection mock: it is a thenable that never settles.
- */
+/** Runs `script` in a client page: its `result`, or the message it throws (never await a mock: it never settles). */
 export function runInClient(
   server: Pick<RsbuildDevServer, 'url'>,
   script: string,
@@ -414,10 +370,7 @@ export function runInClient(
   )
 }
 
-/**
- * Loads the client code in a client page (`withClientPage`) and returns its
- * console messages, one per call, prefixed `warn: ` etc. with `levels`.
- */
+/** Loads the client code in a client page; its console messages, one per call (`levels`: prefixed `warn: ` etc.). */
 export function runRsbuildClient(
   server: Pick<RsbuildDevServer, 'url'>,
   options: { levels?: boolean } = {},

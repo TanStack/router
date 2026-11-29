@@ -1,9 +1,4 @@
-/**
- * Where a `createServerFn` can be written (SPEC J4.6):
- * top-level server fns work everywhere; any other position works or is
- * rejected with a clear error at the call, and never ships its handler to
- * the client (the positions themselves: load-positions.test.ts).
- */
+/** SPEC J4.6: where a `createServerFn` can be written (positions themselves: load-positions.test.ts). */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { expectNotLoaded } from '@tanstack/compiler-test-utils/importers'
 import { closeAfterAll } from '../file-end'
@@ -42,13 +37,11 @@ const inSwitchCase = `export function pick(kind: string) {
   }
 }`
 
-/** The server-only module the placement handlers read, as a real file. */
 const dbFiles = {
   'db.server.ts': `export const db = { inner: () => 'inner', top: () => 'top' }\n`,
 }
 
-// An environment either rejects the module clearly or serves a working
-// module, and an adjacent top-level server function still executes.
+// rejected clearly or a working module; an adjacent top-level server fn still runs
 test.each([
   {
     name: 'a function',
@@ -116,11 +109,7 @@ export const fn = wrap(wrap(createServerFn().handler(async () => db.inner() ?? '
   },
 )
 
-// SPEC J4.6: a server fn nested in a function is a compile error; when its
-// chain reads a binding of the enclosing function (in the handler, the
-// options, the middleware or the validator), the error is at the binding and
-// names it, in every environment: never a silent leak or a handler running
-// with another closure.
+// SPEC J4.6: a nested server fn reading a binding of its function is a compile error at the binding
 describe('a nested server fn capturing a binding of its function', () => {
   test.each([
     {
@@ -171,10 +160,7 @@ describe('a nested server fn capturing a binding of its function', () => {
   )
 })
 
-// Malformed-input diagnostic control (SPEC §8, G5): `.validator()` without
-// a validator is a type error (tsc against the real declarations: TS2554
-// "Expected 1 arguments, but got 0"). It only has to fail; a position is
-// not required of input the types reject.
+// SPEC §8, G5: `.validator()` without a validator (TS2554) only has to fail
 test('rejects a validator call without a validator', async () => {
   const source = `import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
 export const fn = createServerFn().validator().handler(async () => 1)`
@@ -208,8 +194,7 @@ export const fn = createServerFn({ method: 'GET' })${handler}`,
   )
 })
 
-// Compiling it like a plain chain (an RPC on the client, the handler on the
-// server) or rejecting it with a clear error at the call both pass.
+// compiled like a plain chain or rejected clearly
 test('a server fn created through an optional call chain compiles like a plain chain or is rejected', async () => {
   const code = `${head}import { db } from './db.server'
 export const fn = createServerFn()?.handler(async () => db.inner() ?? 'MARK_INNER_HANDLER')`
@@ -232,13 +217,8 @@ export const fn = createServerFn()?.handler(async () => db.inner() ?? 'MARK_INNE
   expect(await callServerFnThroughCallers(served, 'module.fn')).toBe('inner')
 })
 
-// SPEC J4.6: a server fn nested in a function whose chain needs what only
-// the enclosing function's call provides (its `this`, `arguments`,
-// `new.target`, an `await` of it), or that sits in a top-level block above
-// a declaration its chain reads, either keeps its semantics (the client
-// gets an RPC, server code and the client get the enclosing call's result)
-// or is a compile error at that code, in every environment. Never a handler
-// that ships to the client or runs with other values.
+// SPEC J4.6: a nested chain needing its function's call (`this`, `arguments`, `new.target`, `await`) or a later
+// declaration keeps its semantics or is a compile error there, in every environment
 describe('a nested server fn whose chain cannot move out of its function', () => {
   test.each([
     {
@@ -316,8 +296,7 @@ function check(value: unknown) {
         const served = await serveCase(host, { 'module.tsx': source })
         expect(await callServerFnThroughCallers(served, read)).toEqual(result)
       } else if (failures.client === undefined) {
-        // The server refuses the module, so no call reaches a handler: the
-        // client still gives the page a server fn (an RPC), not the handler
+        // the server refuses the module; the client still gives an RPC
         expect(
           await inPage(
             startCase,
@@ -332,11 +311,7 @@ function check(value: unknown) {
   )
 })
 
-// SPEC J4.6, G1: server fns at many declaration sites of one module (object
-// properties, nested and quoted, an array, a class static field, a default
-// export, two calls of one statement kind, two objects with the same key)
-// each get their own id: every call, from the client (an RPC) and from
-// server code, runs its own handler, and no handler reaches the client.
+// SPEC J4.6, G1: each declaration site gets its own id and runs its own handler
 test('server fns at many declaration sites of one module each run their own handler', async () => {
   const sites = {
     object: `export const object = {
@@ -378,9 +353,7 @@ export const quoted = { 'get-it': createServerFn().handler(async () => 'SITE_quo
   expect(results).toEqual(reads)
 })
 
-// The second `x` of a module and a property named `'x#1'` are distinct
-// server fns: each call runs its own handler, also where their dev ids are
-// built from the module and a per-module key.
+// the second `x` and a property named `'x#1'` are distinct server fns
 test("a property named 'x#1' beside two server fns named x: each runs its own handler", async () => {
   const served = await serveCase(host, {
     'module.tsx': `${head}export const one = { x: createServerFn().handler(async () => 'one.x') }

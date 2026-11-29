@@ -5,10 +5,7 @@ import { DB, SO, checkRow } from './removal-cases'
 import type { StartHost } from './start-host'
 import type { Row } from './removal-cases'
 
-// What a type the client erases names (SPEC G16): along erased text a type
-// declaration is a name, read by TypeScript's spaces (the value, the type, the
-// namespace), and an ambient declaration is its value's own text. The rows and
-// how they are checked: `./removal-cases`.
+// SPEC G16: what a type the client erases names. Rows and checks: `./removal-cases`.
 
 let host: StartHost
 const openHost = closeAfterAll()
@@ -17,7 +14,6 @@ beforeAll(async () => {
 }, 60_000)
 const check = (row: Row) => checkRow(host, row)
 
-/** `DB`, a server value `db`, a `seen` log and a value `registered` that logs. */
 const READY = `${DB}const seen: Array<string> = []
 const db = getServerDb()
 const registered = seen.push('ready')
@@ -135,9 +131,7 @@ export function run() {
 // that reads the value keeps it.
 describe('type exports', () => {
   test.each<Row>([
-    // Each module declares `sv` from the server module, then `decl`; a `run`
-    // that reads `sv` gives 'object' and keeps it, every other row frees
-    // `./db.server`.
+    // a `run` reading `sv` gives 'object' and keeps it; every other row frees `./db.server`
     ...(
       [
         [
@@ -263,9 +257,7 @@ describe('type exports', () => {
             'export function factory() { type Local = typeof sv; class K { m(x: Local): void; m(x: unknown) {} } return K }',
             '(factory(), 1)',
           ],
-          // `export { x }` and `export default x` of an ambient name: the
-          // statement is the host's, what the declaration's types name is
-          // erased text
+          // `export { x }` / `export default x` of an ambient name
           [
             'an export specifier of a declare const',
             'declare const x: typeof sv\nexport { x }',

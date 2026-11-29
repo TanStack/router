@@ -1,26 +1,14 @@
-/**
- * Places a `createServerFn` can be written other than a top-level `const`
- * declarator. Each handler reads the server-only module (`db.inner()`; some
- * also hold the marker `MARK_INNER_HANDLER`, a fallback they never return).
- */
+/** A `createServerFn` placement other than a top-level `const`; each handler reads `db.inner()`. */
 export interface Placement {
   name: string
   code: string
-  /**
-   * The server fn in the module of the placement's code: a JavaScript
-   * expression with the module namespace as `module`.
-   */
+  /** The server fn, an expression of `module`. */
   read?: string
-  /** The server fn is created inside a function. */
   nested?: boolean
-  /**
-   * The server fn initializes a variable declarator below the module top
-   * level (in a function body, a switch case or a block).
-   */
+  /** Initializes a declarator below the top level. */
   declarator?: boolean
 }
 
-/** The import heads the placements are compiled under. */
 export const placementHeads = {
   'createServerFn alone': {
     head: `import { createServerFn } from '@tanstack/react-start'\nimport { db } from './db.server'\n`,
@@ -34,7 +22,6 @@ export const placementHeads = {
 
 export type PlacementHead = keyof typeof placementHeads
 
-/** `code` of a placement under an import head. */
 export function placementModule(head: PlacementHead, code: string) {
   const { head: imports, tail } = placementHeads[head]
   return `${imports}${code}${tail}`
@@ -84,8 +71,7 @@ export function make() {
     nested: true,
   },
   {
-    // SPEC J4.6 ("other positions (…, block) likewise work or error
-    // clearly").
+    // SPEC J4.6
     name: 'a block at the module top level',
     code: `export const registry: Array<unknown> = []
 {
@@ -140,7 +126,6 @@ register(createServerFn().handler(async () => db.inner()))`,
     code: `export function Page() {
   return <form action={createServerFn().handler(async () => db.inner()) as any} />
 }`,
-    // The element the page renders (React's), its `action` prop.
     read: 'module.Page().props.action',
   },
   {
@@ -160,13 +145,7 @@ register(createServerFn().handler(async () => db.inner()))`,
   },
 ]
 
-/**
- * A server fn nested in a function whose handler reads a local of that
- * function (`id`): it cannot be hoisted as it is. The compiler either keeps
- * the complete RPC semantics safely (each `make(id)` instance calls a server
- * handler that sees its own `id`, and nothing leaks) or rejects it with a
- * clear error naming the capture (SPEC J4.6, §5.13).
- */
+/** SPEC J4.6, §5.13: a nested server fn reading its function's `id`: kept safely per `make(id)` or rejected naming the capture. */
 export const capturingPlacement: Placement = {
   name: 'a function body, with a handler reading a local of the function',
   code: `export function make(id: string) {

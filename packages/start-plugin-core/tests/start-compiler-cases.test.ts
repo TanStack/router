@@ -1,11 +1,4 @@
-/**
- * Start compiler cases main gets wrong (oracle/KNOWN-BUGS.md), through the
- * public Start host (`./start-host`: a real dev server, a Chromium page for
- * client code, Start's server entry and request context): what a page that
- * imports the module loads and gets, what the server gets, and server fns
- * called from the client and from server code. Each case is a directory of
- * real files.
- */
+/** Start compiler cases main gets wrong (oracle/KNOWN-BUGS.md), through the public Start host (`./start-host`). */
 
 import { beforeAll, describe, expect, test } from 'vitest'
 import { findDiagnostics } from '@tanstack/compiler-test-utils/diagnostics'
@@ -67,12 +60,7 @@ async function newCase(files: Record<string, string>) {
   return host.case({ 'db.server.ts': dbFile, ...files })
 }
 
-/**
- * Serves a case of `files` (every environment serves and evaluates its
- * module) and calls every server fn the module exports from the client, by
- * id through the dev server (the server runs each handler). Returns the case
- * and the results of the calls.
- */
+/** Serves a case and calls every server fn the module exports from the client, by id through the dev server. */
 async function callServerFns(files: Record<string, string>) {
   const served = await serveCase(host, {
     'db.server.ts': dbFile,
@@ -91,11 +79,7 @@ return results`,
   return { served, results }
 }
 
-/**
- * What `expression` (a page expression with the module as `module`) gives
- * in the page: its value (`shapeOf`: functions spelled `'<function>'`), or
- * a `Thrown` with what it throws.
- */
+/** What page expression `expression` gives (`shapeOf`), or a `Thrown`. */
 async function clientValue(
   startCase: StartCase,
   expression: string,
@@ -110,7 +94,6 @@ async function clientValue(
   )
 }
 
-/** `read` of a placement: a page expression, or a function of the module. */
 function readOf(
   read: string | ((module: Record<string, any>) => unknown) | undefined,
 ) {
@@ -138,7 +121,6 @@ export const fn = createServerFn().handler(async () => db.x(input))`,
     expectNotLoaded(await served.loads('fns.ts'), [serverOnly])
   })
 
-  // the client keeps no server-only import, and `expression` gives `expected`
   test.each<{
     name: string
     files: Record<string, string>
@@ -188,8 +170,7 @@ export const fn = iso.server(() => db.x()).client(() => 'client')`,
       check: { expression: 'module.fn()', expected: 'client' },
     },
     {
-      // the module's text names no factory, which the bundler plugins' text
-      // detection before compiling must not skip
+      // the text names no factory: the plugins' text detection must not skip it
       name: 'a renamed createServerOnlyFn re-export',
       files: {
         'env.ts': `export { createServerOnlyFn as serverOnly } from '@tanstack/react-start'`,
@@ -210,8 +191,6 @@ export const read = serverOnly(() => db.x())`,
     },
   )
 
-  // the client keeps no server-only import and calls the server fn through
-  // an RPC (a public `url`), which reaches the handler on the server
   test.each([
     {
       name: 'a builder imported by name',
@@ -266,8 +245,7 @@ export const fn = authed().handler(async () => db.x())`,
     expect(await callFromClient(startCase, 'module.fn')).toBe('from the server')
   })
 
-  // a builder passed through a user's helper is not traced through the call:
-  // the client build fails at the argument
+  // a builder passed through a user's helper is not traced: the client build fails at the argument
   test('a server fn whose builder passes through a helper function fails the client', async () => {
     const code = `${head}import { schema } from './schema'
 function applyStep<T>(builder: T) {
@@ -287,10 +265,7 @@ export const fn = applyStep(
     })
   })
 
-  // Known bug: the inner `createIsomorphicFn().server(f)` compiles on its own
-  // into a plain function, so the module throws when it loads
-  // ("withBuilder(...).client is not a function"), on the client and on the
-  // server. A build error at the helper is a fix too.
+  // Known bug: the inner `.server(f)` compiles on its own, so the module throws when it loads.
   test.fails(
     'each output keeps its implementation of an isomorphic fn whose chain passes through a helper function',
     async () => {
@@ -308,8 +283,6 @@ export const getEnv = withBuilder(
       }
       const client = await clientValue(startCase, 'module.getEnv()').catch(
         (error: unknown) => {
-          // The bug fails the pin's assertion; any other failure of the
-          // page run fails the pin as the error it is
           expect(String(error), 'the module loads in the page').not.toMatch(
             /withBuilder\(\.\.\.\)\.client is not a function/,
           )
@@ -323,9 +296,7 @@ export const getEnv = withBuilder(
     },
   )
 
-  // the client does not load the server-only module, and `fn` is a function
-  // there that throws the server-only error when `read` calls it; server code
-  // calling `read` gets the server's value
+  // the client does not load the server-only module; `fn` throws the server-only error there
   test.each([
     {
       name: 'a renamed import in a function body',
@@ -374,10 +345,7 @@ export const read = () => getRead()()`,
     },
   )
 
-  /**
-   * The server-only module of the call shapes: `x` and `secret` record a
-   * call in its exported `calls`.
-   */
+  /** `x` and `secret` record each call in `calls`. */
   const callShapeDb = `export const calls: Array<string> = []
 export const db = {
   x: () => {
@@ -391,10 +359,7 @@ export const db = {
 }
 `
 
-  /**
-   * A module whose server code a compiler may not recognise (SPEC J4.5,
-   * J4.6, J4.12), and what each environment must do if it compiles.
-   */
+  /** A module whose server code a compiler may not recognise (SPEC J4.5, J4.6, J4.12). */
   interface CallShape {
     name: string
     code: string
@@ -404,29 +369,14 @@ export const db = {
     body: string
     /** A page expression on the client module, and what it must give. */
     client: { expression: string; expected: unknown }
-    /**
-     * Checks the module the SSR environment evaluated (`calls`: the
-     * server-only calls it made).
-     */
     ssr?: (
       module: Record<string, any>,
       calls: Array<string>,
     ) => void | Promise<void>
-    /**
-     * The server fn (a page and server expression): when both environments
-     * compiled the module, calling it from the client and from server code
-     * gives what the handler returns.
-     */
     serverFn?: string
   }
 
-  /**
-   * Each environment serving `shape.code` either rejects it with a compile
-   * error at the call (`expectCompileError`: the line of `at`), or follows its
-   * contract: the client neither loads the server-only module nor holds the
-   * server code, and each environment runs what the runtime contract
-   * promises.
-   */
+  /** Each environment rejects `shape.code` at the call (line of `at`) or follows the runtime contract. */
   async function expectWorksOrRejectedAtCall(shape: CallShape) {
     const startCase = await newCase({
       'db.server.ts': callShapeDb,
@@ -467,9 +417,7 @@ export const db = {
     }
   }
 
-  // SPEC J4.5 ("unrecognised shapes must not silently leak"), J4.12. tsc
-  // accepts every row. The request middleware shape is in
-  // integration/start-build-call-shapes.test.ts (it needs a start entry).
+  // SPEC J4.5, J4.12 (request middleware: integration/start-build-call-shapes.test.ts)
   test.each<CallShape>([
     {
       name: 'a server fn handler called through a computed member',
@@ -544,8 +492,7 @@ export let read: () => unknown
     )
   })
 
-  // SPEC G5 ("errors about the user's source carry a position/code frame"),
-  // J4.6.
+  // SPEC G5, J4.6
   test.each(placements.filter((placement) => !placement.declarator))(
     'with another Start factory imported, a server fn in $name works or is rejected at the call',
     async ({ code, read }) => {
@@ -557,8 +504,7 @@ export let read: () => unknown
     },
   )
 
-  // each environment rejects at the capture or preserves each make(id)
-  // closure; SSR may keep the closure inline even when the client rejects it
+  // rejects at the capture or preserves each make(id) closure; SSR may keep it when the client rejects
   test.each(Object.keys(placementHeads) as Array<PlacementHead>)(
     'with %s imported, a nested server fn whose handler reads a local of its function is supported or rejected at the capture',
     async (importHead) => {
@@ -607,8 +553,6 @@ export let read: () => unknown
 export { wrap as denied } from './client'`,
       'server.ts': `export { createServerOnlyFn as wrap } from '@tanstack/react-start'`,
       'client.ts': `export { createClientOnlyFn as wrap } from '@tanstack/react-start'`,
-      // The direct createServerOnlyFn call makes the module a candidate of
-      // the compiler's text detection.
       'module.tsx': `import { createServerOnlyFn } from '@tanstack/react-start'
 import { allowed, denied } from './barrel'
 export const a = allowed(() => 'server-value')
@@ -628,10 +572,6 @@ export const c = createServerOnlyFn(() => 'direct')`,
     })
   })
 
-  /**
-   * Calls the exports of the shadowing module below with the stand-ins of
-   * the shadowed factories (a page script, also run on the server).
-   */
   const shadowingProbe = `const identity = (fn) => fn
 const builder = {
   server: (server) => ({ client: (client) => [server(), client()] }),
@@ -721,13 +661,8 @@ export const fn = createServerFn().handler(async () => 'from the server')`,
   })
 
   /**
-   * The names the compiler introduces into what it serves for a module with
-   * a server fn: bindings of the served client and SSR code that neither the
-   * source nor a control module (the same imports, nothing to compile, served
-   * by the same pipeline) has; digits are ignored when comparing with the
-   * control, so the dev pipeline's own numbered names never count. Read from
-   * the served code, not assumed: the probe follows any compiler's
-   * naming.
+   * Names the compiler introduces into served client and SSR code that neither the source nor a control module (same
+   * imports, nothing to compile) has; digits ignored, so the dev pipeline's numbered names never count.
    */
   async function introducedNames() {
     const source = `${head}export const fn = createServerFn().handler(async () => 'from the server')`
@@ -735,8 +670,6 @@ export const fn = createServerFn().handler(async () => 'from the server')`,
     const probe = await serveCase(host, { 'module.tsx': source })
     const plain = await serveCase(host, { 'module.tsx': control })
     const shape = (name: string) => name.replace(/\d+/g, '')
-    // Vite's SSR transform turns `import { x } from 'm'` into reads of
-    // `__vite_ssr_import_<n>__.x`: those `x` are the module's imported names
     const ssrNames = (code: string) => [
       ...bindingNames(code),
       ...[...code.matchAll(/__vite_ssr_import_\d+__\.([A-Za-z_$][\w$]*)/g)].map(
@@ -750,8 +683,6 @@ export const fn = createServerFn().handler(async () => 'from the server')`,
         ...ssrNames(plain.code.ssr),
       ].map(shape),
     )
-    // Vite's own SSR wrapper names (`__vite_ssr_import_meta__` for a module
-    // using `import.meta`) are Vite's, whatever compiles the module
     return [
       ...new Set([
         ...bindingNames(probe.code.client),
@@ -762,7 +693,6 @@ export const fn = createServerFn().handler(async () => 'from the server')`,
     )
   }
 
-  // 30 s: a server fn call for each name the compiler introduces, in each form
   test('no name the compiler introduces collides with a user binding or a server fn of that name', async () => {
     const names = await introducedNames()
     expect(names.length, 'names the compiler introduced').toBeGreaterThan(0)
@@ -795,9 +725,7 @@ export const fn = createServerFn().handler(async () => 'from the server')`,
     expect(failures).toEqual([])
   }, 30_000)
 
-  // SPEC J4.1, J4.2, G5: a call from either side returns what the
-  // handler returns (how the call reaches it is free), or the module is
-  // reported: a compile error, or in dev a warning, naming the file.
+  // SPEC J4.1, J4.2, G5: a call returns what the handler returns, or the module is reported naming the file
   test.each(['client', 'ssr'] as const)(
     '%s: a server fn whose handler is a createServerOnlyFn call returns the handler result, or is reported',
     async (environment) => {
@@ -854,10 +782,6 @@ export const fn = createServerFn().handler(async () => 1)`,
     },
   )
 
-  /**
-   * A server-only module that fails loudly when a client module loads it
-   * (the server may load it).
-   */
   const throwingServerModule = `if (typeof window !== 'undefined') {
   throw new Error('server module loaded on the client')
 }
@@ -1014,8 +938,6 @@ export const read = createServerOnlyFn(() => get())`,
         'module.tsx': code,
         'db.server.ts': throwingServerModule,
       })
-      // (the page gets a mock of a `.server` module the client imports: the
-      // module graph still holds the denied import)
       expectNotLoaded(await startCase.loads(), [serverOnly])
       expect(await clientValue(startCase, check.expression)).toEqual(
         check.expected,
@@ -1023,22 +945,12 @@ export const read = createServerOnlyFn(() => get())`,
     },
   )
 
-  /**
-   * A tsconfig.json of a case: TypeScript erased with or without
-   * `verbatimModuleSyntax` (the app's own setting, which Vite's TypeScript
-   * transform reads).
-   */
   const tsconfig = (verbatimModuleSyntax: boolean) =>
     JSON.stringify({ compilerOptions: { verbatimModuleSyntax } })
 
   /** The server-only `./auth` module of the rows below. */
   const authFile = `export const auth = { get: () => 'auth', session: 'session' }\n`
 
-  /**
-   * What the client of a case of `code` loads when TypeScript is erased with
-   * `verbatimModuleSyntax` (only `import type` declarations and `type`
-   * specifiers are dropped).
-   */
   async function verbatimLoads(code: string) {
     const startCase = await host.case({
       'tsconfig.json': tsconfig(true),
@@ -1049,10 +961,7 @@ export const read = createServerOnlyFn(() => get())`,
     return { startCase, loads: await startCase.loads() }
   }
 
-  // With `verbatimModuleSyntax`, `import { type Db } from './db.server'`
-  // keeps the module as a side-effect import (`import {} from`); the client
-  // must still not load the server-only module for code it keeps that only
-  // mentions the type.
+  // `import { type Db }` stays as `import {} from` under verbatimModuleSyntax; the client must still not load it
   test('client: a server-only module imported only for a type specifier is not loaded with verbatimModuleSyntax', async () => {
     const { startCase, loads } =
       await verbatimLoads(`${head}import { type Db } from './db.server'
@@ -1083,11 +992,6 @@ export const setTheme = createServerFn({ method: 'POST' })
     expectNotLoaded(await startCase.loads(), ['zod'])
   })
 
-  /**
-   * A case of `code` whose TypeScript is erased without
-   * `verbatimModuleSyntax` (imports nothing reads go too), with the
-   * client-only chart module.
-   */
   async function erasedCase(code: string) {
     return host.case({
       'tsconfig.json': tsconfig(false),

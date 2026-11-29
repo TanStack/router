@@ -1,15 +1,7 @@
 /**
- * The public Start host of the fast tier: a Start app served by a real Vite
- * dev server with `tanstackStart()` of the built framework package and the
- * framework's own Vite plugin. Tests read only what the app gives a user:
- * client code in a real Chromium page (`client`), server code in the SSR
- * runner and inside a real request (`ssr`, `inRequest`), served code
- * (`served`), what a client import loads (`loads`) and diagnostics.
- *
- * One host serves many cases; a case is a directory `src/cases/c<n>` with
- * new URLs, so module instances never carry over. The watcher ignores case
- * directories, so writing a case never reloads the page; `edit` goes through
- * the watcher.
+ * The fast tier's public Start host: a real Vite dev server with `tanstackStart()`; tests read only what a user gets
+ * (a Chromium page, the SSR runner inside a real request, served code, loads, diagnostics). A case is a new directory
+ * `src/cases/c<n>` the watcher ignores, so module instances never carry over and writing one never reloads the page.
  */
 import { realpathSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -52,21 +44,14 @@ import type { InlineConfig, Plugin, PluginOption, PreviewServer } from 'vite'
 export type { StartFramework, StartPluginOptions } from './start-plugins'
 
 export interface StartHostOptions {
-  /** Default `react`. */
   framework?: StartFramework
-  /** Options of `tanstackStart(options)`. */
   start?: StartPluginOptions
-  /** The app's other Vite plugins, after Start's and the framework's. */
   plugins?: Array<PluginOption>
-  /** Vite configuration merged over the host's (a `vite.config` of the app). */
   config?: InlineConfig
-  /** Other app files by path relative to the app root. */
   files?: Record<string, string>
   /** `false`: no dev server (a host for `build()` only). */
   serve?: boolean
-  /** Other built workspace packages linked into the app's `node_modules`. */
   links?: Array<string>
-  /** `@vitejs/plugin-react` options. */
   react?: Parameters<typeof react>[0]
   /** Lists Start's plugin after the framework's and the app's others (default: first). */
   startLast?: boolean
@@ -100,7 +85,6 @@ function frameworkPlugins(
   return [vue(), vueJsx({ tsPluginOptions: { onlyRemoveTypeImports: true } })]
 }
 
-/** An absolute output directory: Start's preview server resolves it against the working directory. */
 function absoluteOutDir(
   root: string,
   name: () => string = () => 'dist',
@@ -114,12 +98,8 @@ function absoluteOutDir(
 }
 
 /**
- * The app's `tsconfig.json`. `verbatimModuleSyntax` keeps an import the
- * compiler leaves in a module, so a leak loads and is observable.
- *
- * The host also turns import protection off unless the test configures it:
- * its dev mock would hide a compiler leak (J4.12). It is tested on its own
- * (J6).
+ * `verbatimModuleSyntax` keeps an import the compiler leaves, so a leak loads. The host turns import protection off
+ * unless the test configures it: its dev mock would hide a compiler leak (J4.12).
  */
 const appTsconfig = (framework: StartFramework) =>
   `${JSON.stringify(
@@ -139,19 +119,14 @@ const appTsconfig = (framework: StartFramework) =>
     2,
   )}\n`
 
-/** How long one page run may take before the page is replaced. */
 const pageRunTimeout = 10_000
 
-/** Where a case lives: `src/cases/c<n>`. */
 export const casesDir = 'src/cases'
 
-/** What the probe route gives a callback of a production build host. */
 interface ProbeContext {
-  /** A case module of the server build, by `c<n>/<file>`. */
   load: (file: string) => Promise<Record<string, any>>
 }
 
-/** The page route of a production build host. */
 const pageRoutePath = '/harness-page'
 
 /**
@@ -165,23 +140,15 @@ const devSupportGlobals = [
   '__vite_plugin_react_preamble_installed__',
 ]
 
-/** Init script of the production page: records every touch of a `devSupportGlobals` name with its stack. */
 const devSupportTrap = `Object.defineProperty(window, '__harnessDevSupportTouches', {
   get: ${globalTrapSource({ names: JSON.stringify(devSupportGlobals), stacks: true })},
 })`
 
-/** The case modules a production build includes (`import.meta.glob`). */
 const caseGlob = `../cases/*/*.{ts,tsx,js,jsx}`
-/** Each environment's glob leaves out what import protection denies there. */
 const clientCaseGlob = `['${caseGlob}', '!../cases/*/*.server.*']`
 const serverCaseGlob = `['${caseGlob}', '!../cases/*/*.client.*']`
 
-/**
- * The app files of a host: router, root route and probe route. A production
- * host (`serve: false`) also gets a document shell and a page route giving
- * the page every case module through a lazy `import.meta.glob`; its probe
- * route gives callbacks the server build's case modules the same way.
- */
+/** Router, root and probe routes; a `serve: false` host also gets a document shell and a page route with every case. */
 function appFiles(
   framework: StartFramework,
   serve: boolean,
@@ -246,12 +213,7 @@ export const Route = createFileRoute('${pageRoutePath}')({
   return files
 }
 
-/**
- * The dependencies pre-bundled up front with discovery off, so Vite's
- * optimizer never reruns and reloads the page while a case runs. Start's own
- * packages are not pre-bundled (it would take their server code into the
- * client).
- */
+/** Pre-bundled up front with discovery off, so the optimizer never reloads the page mid-case; not Start's packages. */
 function prebundledModules(framework: StartFramework): Array<string> {
   const router = routerPackages[framework]
   if (framework === 'react') {
@@ -270,7 +232,6 @@ function prebundledModules(framework: StartFramework): Array<string> {
   return ['vue', 'vue/jsx-runtime', 'vue/jsx-dev-runtime', router]
 }
 
-/** Vue, which the app's own modules import: the copy Start's Vue packages use. */
 function frameworkLinks(framework: StartFramework): Record<string, string> {
   if (framework !== 'vue') {
     return {}
@@ -298,109 +259,65 @@ export const pagePrelude = `const settle = async (run) => {
 }
 const serverFnUrls = (namespace) => [...new Set(Object.values(namespace ?? {}).filter((value) => typeof value === 'function' && typeof value.url === 'string').map((value) => value.url))]`
 
-/** What a page run of a case gives. */
 export interface ClientRun<T = unknown> {
-  /** The JSON value the script returned. */
   result: T
-  /** Uncaught errors of the page and its `console.error` output. */
   errors: Array<string>
-  /** The page's console messages during the run, as `type: text`. */
   console: Array<string>
-  /** What the page requested during the run, as app paths (query stripped) or URLs. */
   requests: Array<string>
 }
 
 export interface StartCase {
-  /** The case directory, relative to the app root (`src/cases/c3`). */
   dir: string
-  /** URL of a case file on the dev server (default `module.tsx`). */
   url: (file?: string) => string
-  /** Absolute path of a case file. */
   file: (file?: string) => string
   /** The code an environment (default `client`) serves for a case file; a failed transform rejects. */
   served: (
     file?: string,
     environment?: 'client' | 'ssr' | 'rsc',
   ) => Promise<string>
-  /** The case file's namespace from the SSR module runner; calling a server fn needs `inRequest`. */
   ssr: (file?: string) => Promise<Record<string, any>>
-  /** An RSC host: the case file's namespace from the `rsc` module runner. */
   rsc: (file?: string) => Promise<Record<string, any>>
-  /** Runs `run` inside a real request of the app, giving what it returns or throws. */
   inRequest: <T>(run: () => T | Promise<T>) => Promise<T>
-  /**
-   * Imports the case file in the host's page and runs `script`, an async
-   * function body with `module` and `load(file)` in scope; its JSON value is
-   * `result`. A failed import or a throw rejects.
-   */
+  /** Imports the case file in the page and runs `script` (`module`, `load(file)` in scope); a failure rejects. */
   client: <T = unknown>(
     script: string,
     options?: {
       file?: string
-      /** On a new page: a fresh document, no module instance kept. */
       fresh?: boolean
     },
   ) => Promise<ClientRun<T>>
-  /**
-   * What importing the case file in the page loads: case files as `./name`
-   * (with and without extension), packages by name, other modules by URL;
-   * static imports as requested and in Vite's client graph, dynamic ones by
-   * the graph. A module that does not parse, compile or link fails.
-   */
+  /** What importing the case file loads: case files as `./name`, packages by name, other modules by URL. */
   loads: (file?: string) => Promise<Array<string>>
-  /** What a page run of the case loaded, read as `loads` reads its own import. */
   loadsOf: (run: ClientRun, file?: string) => Array<string>
-  /** What the SSR module graph reaches from an evaluated case file, named as `loads` names them. */
   serverLoads: (file?: string) => Promise<Array<string>>
   /** Everything the app's server (or production build) reported so far; mark a point with `.length`. */
   diagnostics: () => Array<ChannelDiagnostic>
 }
 
 export interface StartHost {
-  /** The app root. */
   root: string
   framework: StartFramework
-  /** The public plugin host (dev server, `build()`). */
   host: PluginHost
-  /** Everything the dev server reported, on every channel. */
   diagnostics: Array<ChannelDiagnostic>
-  /** Writes a new case (files by path relative to the case directory). */
   case: (files: Record<string, string>) => Promise<StartCase>
-  /** Writes app files through the watcher and waits for the dev server to settle. */
   edit: (files: Record<string, string | null>) => Promise<void>
-  /** Evaluates a page expression on the host's page as `StartCase.client` does. `fresh`: on a new page. */
   run: <T = unknown>(
     source: string,
     options?: { fresh?: boolean },
   ) => Promise<ClientRun<T>>
-  /** `vite build` of the app (`PluginHost.build`). */
   build: PluginHost['build']
-  /**
-   * Production mode of a `serve: false` host: builds the app with every case
-   * written so far and serves it as `vite preview` does. Cases then run
-   * against the build (`served`, `loads`, `serverLoads` throw). A Vue host's
-   * page runs no cases: open the app's own pages at `url`.
-   */
-  preview: (options?: {
-    /** Build and serve again (closing the previous preview server and page). */
-    rebuild?: boolean
-  }) => Promise<StartPreview>
-  /** The host's page (`StartCase.client` runs on it). */
+  /** `serve: false` host: builds every case so far and serves it as `vite preview` does (`served`, `loads` throw). */
+  preview: (options?: { rebuild?: boolean }) => Promise<StartPreview>
   page: () => Promise<BrowserPage>
-  /** Production mode: every touch of a development-only global the page made, with its stack. */
   devSupportTouches: () => Promise<Array<string>>
   close: () => Promise<void>
 }
 
-/** A production build of a host app, served (`StartHost.preview`). */
 export interface StartPreview {
-  /** The build: each environment's chunks and the merged diagnostics. */
   build: HostBuild
-  /** URL of the preview server. */
   url: string
 }
 
-/** App path of a requested URL of the dev server, without its query. */
 function appPath(url: string, origin: string) {
   if (!url.startsWith(origin)) {
     return url
@@ -408,7 +325,6 @@ function appPath(url: string, origin: string) {
   return decodeURIComponent(url.slice(origin.length).split('?')[0]!)
 }
 
-/** Package name of a resolved file inside `node_modules` or the workspace. */
 function packageOf(file: string): string | undefined {
   const normalized = file.split('?')[0]!.replace(/\\/g, '/')
   const nodeModules = normalized.lastIndexOf('/node_modules/')
@@ -423,7 +339,6 @@ function packageOf(file: string): string | undefined {
   return undefined
 }
 
-/** Package of a bare specifier id (an externalized server dependency). */
 function bareSpecifierPackage(id: string): string | undefined {
   if (/^[@a-z0-9][\w.-]*(?:\/[\w.-]+)*$/i.test(id) && !id.startsWith('.')) {
     const parts = id.split('/')
@@ -432,7 +347,6 @@ function bareSpecifierPackage(id: string): string | undefined {
   return undefined
 }
 
-/** Starts a Start app on a dev server and its page. */
 export async function createStartHost(
   options: StartHostOptions = {},
 ): Promise<StartHost> {
@@ -522,7 +436,6 @@ export async function createStartHost(
   let previewState:
     | { server: PreviewServer; url: string; build: HostBuild }
     | undefined
-  /** Base URL of whatever serves the app now: the dev or preview server. */
   const baseUrl = () => {
     if (previewState) {
       return previewState.url
@@ -535,7 +448,6 @@ export async function createStartHost(
     return host.dev.url!
   }
   const origin = () => new URL(baseUrl()).origin
-  /** Opens the preview server's production page (once hydrated) or the dev server's page. */
   const openHostPage = async (): Promise<HostPage> => {
     const requests: Array<string> = []
     const failed: Array<string> = []
@@ -591,23 +503,19 @@ export async function createStartHost(
     }
   }
 
-  /** The host's page, opened on first use. */
   let current: Promise<HostPage> | undefined
   const page = () =>
     (current ??= openHostPage().catch((error: unknown) => {
       current = undefined
       throw error
     }))
-  /** Closes the host's page; the next run opens a new one. */
   const closePage = async () => {
     const closing = current
     current = undefined
     await (await closing?.catch(() => undefined))?.opened.close()
   }
 
-  /** Whether a run holds the page (runs of a host do not overlap). */
   let running = false
-  /** Runs page code on the host's page (again on a fresh document if it reloaded); runs never overlap. */
   const runInHostPage = async <T>(
     source: string,
     runOptions: { fresh?: boolean } = {},
@@ -634,7 +542,6 @@ export async function createStartHost(
       await closePage()
     }
     let held = await page()
-    /** Whether the run's page was closed (a script that never settled). */
     const run = { dropped: false }
     let lastError: unknown
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -698,7 +605,6 @@ export async function createStartHost(
     throw lastError
   }
 
-  /** Runs `run` inside a real probe request to the dev or preview server. */
   const inAppRequest = <T>(
     run: (context?: ProbeContext) => T | Promise<T>,
   ): Promise<T> => inProbeRequest((url) => fetch(new URL(url, baseUrl())), run)
@@ -721,7 +627,6 @@ export async function createStartHost(
     }
     const url = (file = 'module.tsx') => `/${dir}/${file}`
     const caseFile = (file = 'module.tsx') => path.join(root, dir, file)
-    /** `./name` (and with its extension) of a case file at an app path. */
     const caseNames = (appFile: string): Array<string> => {
       const prefix = `/${dir}/`
       if (!appFile.startsWith(prefix)) {
@@ -731,11 +636,9 @@ export async function createStartHost(
       const bare = relative.replace(/\.[cm]?[jt]sx?$/, '')
       return [...new Set([`./${bare}`, `./${relative}`])]
     }
-    /** Case files and packages a module graph reaches from `file`. */
     const graphLoads = (environment: 'client' | 'ssr', file: string) => {
       const devEnvironment = host.dev.vite.environments[environment]
       const graph = devEnvironment.moduleGraph
-      /** Packages by their optimized file. */
       const optimized = new Map<string, string>()
       const metadata = devEnvironment.depsOptimizer?.metadata
       for (const deps of [metadata?.optimized, metadata?.discovered]) {
@@ -778,7 +681,6 @@ export async function createStartHost(
       }
       return names
     }
-    /** The case file as a key of the build's case modules. */
     const buildKey = (file = 'module.tsx') =>
       `${dir.slice(casesDir.length + 1)}/${file}`
     const startCase: StartCase = {

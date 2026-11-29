@@ -13,7 +13,6 @@ import {
 import { clientMiddleware, clientMiddlewareOf } from '../page-values'
 import type { StartHost } from '../start-host'
 
-/** A third-party library a middleware below imports (a real package of its case). */
 const someLib = {
   'node_modules/@some/lib/package.json': JSON.stringify({
     name: '@some/lib',
@@ -30,9 +29,7 @@ beforeAll(async () => {
 }, 60_000)
 
 describe('createMiddleware compiles correctly', () => {
-  // Malformed-input diagnostic control (SPEC §8, G5): `.validator()`
-  // without a validator is a type error (tsc against the real declarations:
-  // TS2554 "Expected 1 arguments, but got 0"). It only has to fail.
+  // SPEC §8, G5: `.validator()` without a validator (TS2554) only has to fail
   test('requires an argument for validator()', async () => {
     const source = `import { createMiddleware } from '@tanstack/react-start'
 const myMiddleware = createMiddleware({ type: 'function' })
@@ -56,10 +53,7 @@ export const logger = createMiddleware({ type: 'function' }).client(
   })
 })
 
-// The client keeps what a middleware runs in the browser (`.client()`, the
-// chain itself) and drops its server part: `.server()`, `.validator()` (the
-// validator only runs on the server) and the code and imports only they
-// read.
+// the client keeps `.client()` and the chain; `.server()`, `.validator()` and what only they read leave
 describe('the client keeps the browser part of a middleware', () => {
   test('a function middleware keeps .client() and drops .server() and its imports', async () => {
     const served = await serveCase(host, {
@@ -107,8 +101,7 @@ export const withWrapper = createMiddleware({ type: 'function' })
   .client(() => 'wrapper')
   .server(zodValidator(z.number(), (input) => ({ 'you gave': input })))`,
     })
-    // What the dead helpers are called is free (SPEC §5.9): the client
-    // loading no server-only module is the check.
+    // helper names are free (SPEC §5.9)
     expectNotLoaded(await served.loads(), ['zod'])
     expect(
       await inPage(
@@ -224,10 +217,7 @@ export const requestMw = startInstance
   })
 })
 
-// Start's own CSRF middleware factory is an isomorphic fn whose server
-// implementation builds a middleware (`createMiddleware().server()` in
-// Start's built package): an app's client gets the no-op of an isomorphic
-// fn without a client implementation, its server a request middleware.
+// Start's CSRF factory is an isomorphic fn: a client no-op, a request middleware on the server
 test("Start's createCsrfMiddleware is a no-op in the client and a request middleware on the server", async () => {
   const served = await serveCase(host, {
     'module.tsx': `import { createCsrfMiddleware } from '@tanstack/react-start'
@@ -241,12 +231,7 @@ export const csrf = createCsrfMiddleware()`,
   ])
 })
 
-// A valid full chain (`.middleware().validator().client().server()`) of a
-// middleware a server fn uses, run through Start's runtime: the client runs
-// `.client()` (its send context reaches the server) and ships no server
-// code; on the server, a call from server code and a client call by id run
-// the validator, `.server()` and the handler, with the context `.server()`
-// adds.
+// the client runs `.client()` and ships no server code; server calls run validator, `.server()` and handler
 test('a full middleware chain runs its client part on the client and its server part on the server', async () => {
   const served = await serveCase(host, {
     'module.tsx': `import { createMiddleware, createServerFn } from '@tanstack/react-start'
@@ -272,6 +257,5 @@ export const fn = createServerFn({ method: 'POST' })
   expect(served.code.client).not.toMatch(/db\.user|check\(/)
   const expected = ['checked(input)', 'user(client)', 'base']
   expect(await callFromClient(served, 'module.fn', 'input')).toEqual(expected)
-  // Server code calling the server fn gets the same result.
   expect(await callOnServer(served, 'module.fn', 'input')).toEqual(expected)
 })

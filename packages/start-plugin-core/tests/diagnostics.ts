@@ -1,7 +1,4 @@
-/**
- * Compile errors checked by file and position only (SPEC G5, §5.7), and the
- * misplaced-server-fn check. Re-exported by `regression-helpers.ts`.
- */
+/** Compile errors checked by file and position only (SPEC G5, §5.7). */
 import { expect } from 'vitest'
 import {
   diagnosticPosition,
@@ -19,17 +16,12 @@ import {
 } from './regression-helpers'
 import type { StartCase, StartHost } from './start-host'
 
-/**
- * Asserts that `error` is a compile error naming the module's file and,
- * unless `at` is `undefined`, the line of `at` (first occurrence in `source`,
- * or a 1-based line), plus its column with `column` (SPEC G5).
- */
+/** A compile error naming the module's file and, unless `at` is `undefined`, the line of `at` (SPEC G5). */
 export function expectCompileError(
   error: unknown,
   expected: {
     source: string
     at: string | number | undefined
-    /** Also require the column of `at` (a string). */
     column?: boolean
   },
 ) {
@@ -52,11 +44,7 @@ export function expectCompileError(
   })
 }
 
-/**
- * The client keeps the `<Hydrate>` children of `source` in place (SPEC J5.5):
- * one warning at `at`, and `chunks` split boundaries (a nested one may still
- * split).
- */
+/** SPEC J5.5: the client keeps `<Hydrate>` children in place: one warning at `at`, `chunks` boundaries. */
 export async function expectNotSplit(
   startCase: StartCase,
   source: string,
@@ -65,7 +53,7 @@ export async function expectNotSplit(
 ) {
   const mark = startCase.diagnostics().length
   const served = await startCase.served(moduleFile, 'client')
-  // (the host's channel also carries what other cases compiled meanwhile)
+  // the channel also carries other cases' compiles
   expectDiagnostic(startCase.diagnostics().slice(mark), {
     severity: 'warning',
     file: startCase.file(moduleFile),
@@ -75,7 +63,6 @@ export async function expectNotSplit(
   expect(new Set(served.match(/\?tss-hydrate=[^"'&]+/g)).size).toBe(chunks)
 }
 
-/** Server-only module the server fns of the misplacement tests read. */
 export const serverOnlyModule = './db.server'
 
 const serverOnlyFile = `export const db = { inner: () => 'inner', top: () => 'top' }\n`
@@ -83,18 +70,13 @@ const serverOnlyFile = `export const db = { inner: () => 'inner', top: () => 'to
 const misplacedHandlerBody = 'db.inner()'
 
 export interface MisplacementOptions {
-  /** The misplaced server fn, an expression of `module` (e.g. `module.make()`). */
   read?: string
-  /** Other case files, by path relative to the case directory. */
   files?: Record<string, string>
 }
 
 /**
- * A misplaced `createServerFn` (handler reads `db.inner()` of
- * `serverOnlyModule`) is supported or rejected, never shipped to the client
- * (SPEC J4.6, J4.12). Each environment on its own either reports a compile
- * error at the handler's line, or serves a working module; with `read`, calls
- * from the client and from server code both reach the handler.
+ * SPEC J4.6, J4.12: a misplaced `createServerFn` is a compile error at the handler's line or a working module in
+ * each environment, never shipped to the client.
  */
 export async function expectNoClientHandler(
   host: StartHost,
@@ -140,11 +122,7 @@ export async function expectNoClientHandler(
   }
 }
 
-/**
- * What `settle` gives for a server-only fn called off the server or a
- * client-only fn called off the client (J4.10): a call that throws, wording
- * not checked (SPEC §5.7). An asymmetric matcher.
- */
+/** J4.10: a server-only or client-only fn called off its side throws (wording free, SPEC §5.7). */
 export const throwsError = expect.toSatisfy(
   (value: unknown) => value instanceof Thrown,
   'a call that throws',

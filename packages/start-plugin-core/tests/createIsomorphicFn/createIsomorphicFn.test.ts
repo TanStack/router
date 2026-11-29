@@ -20,7 +20,6 @@ beforeAll(async () => {
 /** What a call returned, `undefined` spelled out (results cross JSON). */
 const UNDEFINED = '<undefined>'
 
-/** Calls the named exports of the case module in the page (the client). */
 function callOnClient(served: ServedCase, names: Array<string>) {
   return inPage(
     served,
@@ -31,7 +30,6 @@ function callOnClient(served: ServedCase, names: Array<string>) {
   )
 }
 
-/** Calls the named exports of the module the SSR environment evaluated. */
 async function callOnServer(served: ServedCase, names: Array<string>) {
   const module = await served.ssr()
   return Object.fromEntries(
@@ -42,24 +40,18 @@ async function callOnServer(served: ServedCase, names: Array<string>) {
   )
 }
 
-// Each output runs only its environment's implementation; an isomorphic fn
-// without one for that environment is a no-op returning undefined, and the
-// client has no server implementation. `noImpl` stays a runtime call.
+// each output runs only its environment's implementation; a missing one is a no-op returning undefined
 describe('each output runs the implementation of its environment', () => {
   const files = {
     'x.server.ts': `export const server = (value: string) => value\n`,
     'x.client.ts': `export const client = (value: string) => value\n`,
   }
 
-  /** Imports of the modules below whose implementations read `./x.*`. */
   const envImports = `import { server } from './x.server'
 import { client } from './x.client'
 `
 
-  /**
-   * The client does not load the server module, and the SSR environment
-   * does not load the `.client` module (SPEC J4.9, J4.11).
-   */
+  /** SPEC J4.9, J4.11: no server module on the client, no `.client` module on SSR. */
   async function expectEnvImports(served: ServedCase) {
     expectNotLoaded(await served.loads(), ['./x.server'])
     expectNotLoaded(await served.serverLoads(), ['./x.client'])
@@ -225,7 +217,6 @@ export const moduleLevel = getEnvironment()`,
       getServerOnlyValue: 'server-only-value',
       getClientOnlyValue: UNDEFINED,
     })
-    // Called while the module evaluates, at its top level.
     expect([
       await inPage(served, 'return module.moduleLevel'),
       (await served.ssr()).moduleLevel,
@@ -258,10 +249,8 @@ export const fn = iso.server(() => db.x()).client(() => 'client')`
     expect(await inPage(served, 'return module.fn()')).toBe('client')
   })
 
-  // SPEC J4.5, J4.9, J4.11. A member read off the isomorphic fn reads the
-  // compiled value, with a dot or a computed key; the client rejects both
-  // reads. A call through the member (`['call'](null)`) must not run the
-  // client implementation on the server.
+  // SPEC J4.5, J4.9, J4.11: a member read gives the compiled value; the client rejects it; `['call'](null)` must
+  // not run the client implementation on the server
   test('read through a computed member: the server neither holds nor loads the client implementation, the client rejects the read', async () => {
     const code = `import { createIsomorphicFn } from '@tanstack/react-start'
 import { client } from './x.client'
@@ -302,9 +291,7 @@ try {
   })
 })
 
-// An environment's implementation replaces the whole call: where the call
-// started a statement after a line without `;`, the replacement must not
-// continue that line (`const x = foo` + `(() => 1)()` would call `foo`).
+// a replacement must not continue a line without `;` (`const x = foo` + `(() => 1)()` would call `foo`)
 describe('replacements after an unterminated statement', () => {
   test('keep the previous statement intact at module and function level, in every environment', async () => {
     const served = await serveCase(host, {

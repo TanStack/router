@@ -1,9 +1,4 @@
-/**
- * A Vite dev server of a temporary Start app with the plugins its
- * `vite.config.ts` would list: `tanstackStart()` of the built framework
- * package and the app's others (React gets `@vitejs/plugin-react` unless the
- * test gives it), over the real `@tanstack/react-start`.
- */
+/** A Vite dev server of a temporary Start app with `tanstackStart()` (React: `@vitejs/plugin-react`). */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { pluginNames } from '@tanstack/compiler-test-utils/build-harness'
@@ -11,7 +6,7 @@ import { createDevServer } from '@tanstack/compiler-test-utils/dev-server'
 import react from '@vitejs/plugin-react'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 import { startRuntimeLinks } from './build-harness'
-import { inProbeRequest, requestFiles } from './request-probe'
+import { inProbeRequest, requestFiles, rootRouteFile } from './request-probe'
 import { startPlugins } from './start-plugins'
 import type { StartFramework } from './start-plugins'
 import type { TanStackStartViteInputConfig } from '../src/vite'
@@ -27,7 +22,6 @@ export interface StartDevServerOptions extends Omit<
   DevServerOptions,
   'dir' | 'plugins'
 > {
-  /** Other plugins of the app, or a function of the app root returning them. */
   plugins?:
     | Array<PluginOption>
     | ((app: { root: string }) => Array<PluginOption>)
@@ -35,25 +29,19 @@ export interface StartDevServerOptions extends Omit<
   start?: TanStackStartViteInputConfig
   /** Default `react`; a Solid or Vue app's own Vite plugin comes from `plugins`. */
   framework?: StartFramework
-  /** Lists Start's plugin after the app's others (default: first). */
   startLast?: boolean
 }
 
-/** Start's default server entry, for an app whose server handles HTTP requests. */
 export const startServerEntryFiles = {
   'harness/server-entry.ts': `export { default } from '@tanstack/react-start/server-entry'\n`,
 }
 
-/**
- * The files of an app whose server code a test runs inside a real request
- * (`inDevRequest`). An app's own router must have the probe route.
- */
+/** Files of an app whose server code runs in a real request (`inDevRequest`); an own router needs the probe route. */
 export const startRequestFiles = {
   ...startServerEntryFiles,
   ...requestFiles('@tanstack/react-router'),
 }
 
-/** Runs `run` inside a real probe request of a dev server whose app has `startRequestFiles`. */
 export async function inDevRequest<T>(
   server: Pick<DevServer, 'import'>,
   run: () => T | Promise<T>,
@@ -65,12 +53,7 @@ export async function inDevRequest<T>(
   )
 }
 
-/**
- * Calls the server fn `fn` (or its URL) of a dev server whose app has
- * `startRequestFiles` as a same-origin page does, by its public `url` (SPEC
- * J4.1, never metadata fields, §5.19). Gives the decoded result or throws the
- * decoded error.
- */
+/** Calls `fn` (or its URL) as a same-origin page does, by its public `url` (SPEC J4.1). */
 export async function callServerFn(
   server: Pick<DevServer, 'import'>,
   fn: { url?: unknown } | string | undefined,
@@ -87,7 +70,6 @@ export async function callServerFn(
       new Request(new URL(url, 'http://localhost'), { ...init, headers }),
     )
   }
-  // The client RPC reads Start's options from the request context.
   const reply = (await inDevRequest(server, () => {
     const base = createClientRpc('').url as string
     const url = typeof fn === 'string' ? fn : fn?.url
@@ -110,17 +92,13 @@ export async function callServerFn(
   return reply.result
 }
 
-/** The files the harness adds to every app, unless the app has them. */
 export const startPluginFiles = {
   'harness/client-entry.ts': `export {}\n`,
   'harness/server-entry.ts': `export {}\n`,
   'src/router.ts': `export const getRouter = () => undefined\n`,
-  'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute()
-`,
+  'src/routes/__root.tsx': rootRouteFile('@tanstack/react-router'),
 }
 
-/** Start's Vite plugins of an app at `root`, with the harness's entries where the app has none. */
 export function startPlugin(
   root: string,
   start: TanStackStartViteInputConfig,
@@ -133,14 +111,13 @@ export function startPlugin(
   return startPlugins(framework, root, start, entries)
 }
 
-/** A Start dev server on an app of `files`, closed when the current test finishes. */
+/** Closed when the current test finishes. */
 export function startDevServer(
   options: StartDevServerOptions,
 ): Promise<DevServer> {
   return closeAtEnd(() => openDevServer(options))
 }
 
-/** `startDevServer` for a server several tests share: the caller closes it. */
 export function startDevServerShared(
   options: StartDevServerOptions,
 ): Promise<DevServer> {

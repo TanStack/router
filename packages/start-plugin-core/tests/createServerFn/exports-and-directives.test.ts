@@ -14,11 +14,8 @@ import {
 } from '../regression-helpers'
 import type { StartHost } from '../start-host'
 
-// Callers keep the module's exports: the client gets each server fn as an
-// RPC, and calling one from server code runs its handler; a client call
-// reaches the handler by id through Start's server entry, wherever the
-// handler lives on the server (SPEC J4.2, §5.4). Module directives, ids and
-// module formats must survive these rewrites.
+// SPEC J4.2, §5.4: callers keep the module's exports (an RPC on the client, the handler from server code); module
+// directives, ids and formats survive.
 
 let host: StartHost
 const openHost = closeAfterAll()
@@ -193,9 +190,7 @@ export const createPost = createServerFn().handler(async () =>
     })
   })
 
-  // The server may repeat the module's top-level code or run the handler in
-  // the module itself (that it runs once:
-  // integration/start-build-server-fn-cases.test.ts).
+  // runs once: integration/start-build-server-fn-cases.test.ts
   test('side-effect imports and top-level statements stay in the callers, and the handler runs next to them', async () => {
     const startCase = await host.case({
       'module.tsx': `${head}import './polyfill'
@@ -227,8 +222,7 @@ export const fn = createServerFn().handler(async () => 'fn')`,
 })
 
 describe('directives', () => {
-  // A handler with a directive prologue is a working server fn. Where its
-  // directives end up on the server is not observable (SPEC §5.4, §5.5).
+  // where handler directives end up on the server is not observable (SPEC §5.4, §5.5)
   test('handler directives stay in the provider', async () => {
     const served = await serveCase(host, {
       'module.tsx': `${head}export const fn = createServerFn().handler(async function () {
@@ -252,10 +246,7 @@ describe('directives', () => {
     async ({ prologue, directives }) => {
       const code = `${prologue}${head}export const fn = createServerFn().handler(async () => 1)`
       const startCase = await host.case({ 'module.tsx': code })
-      // Each directive still leads the module the client environment
-      // serves, read from the parsed module (their order within the
-      // prologue is free, SPEC §5.5; G12 keeps each user directive, it does
-      // not forbid another).
+      // prologue order is free (SPEC §5.5); G12 keeps each user directive
       expect(directivePrologue(await startCase.served())).toEqual(
         expect.arrayContaining(directives),
       )
@@ -264,10 +255,7 @@ describe('directives', () => {
   )
 })
 
-// Build ids (SPEC J4.4: deterministic for an unchanged project, a custom
-// `generateFunctionId`, colliding custom ids) and relocation to another root
-// are build clauses: integration/start-compiler-build-determinism.test.ts and
-// integration/start-compiler-build-custom-ids.test.ts.
+// build ids (SPEC J4.4): integration/start-compiler-build-determinism.test.ts, -custom-ids.test.ts
 describe('server function ids', () => {
   test('dev providers export the handler', async () => {
     const served = await serveCase(host, {
@@ -278,11 +266,7 @@ describe('server function ids', () => {
     )
   })
 
-  // Ids are repeatable for unchanged input, and within each version of a
-  // module the client and the server agree on them (SPEC J4.4, G4). Editing
-  // the module (here: adding a server fn above the others) changes the
-  // effective input, so ids need not survive the edit. Ids are observed as
-  // the public `url` of the server fns the client and server code get.
+  // SPEC J4.4, G4: ids are repeatable and client/server agree per module version; an edit may change them
   test('dev: ids are repeatable for unchanged input, and each version of a module runs its own handlers by id', async () => {
     const existing = `export const load = createServerFn().handler(async () => 'load')
 export const save = createServerFn().handler(async () => 'save')`
@@ -365,8 +349,7 @@ describe('module formats', () => {
     )
   })
 
-  // .mts sources are TypeScript without JSX. No `.cts` case: Vite's
-  // TypeScript transform skips `.cts` by default, a plain Vite app too.
+  // no `.cts` case: Vite's TypeScript transform skips `.cts` by default
   test('fn.mts may use angle-bracket type assertions', async () => {
     const file = 'fn.mts'
     const served = await serveCase(

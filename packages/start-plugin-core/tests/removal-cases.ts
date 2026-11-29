@@ -2,21 +2,13 @@ import { expect } from 'vitest'
 import { expectNotLoaded } from '@tanstack/compiler-test-utils/importers'
 import type { PageSettled, StartHost } from './regression-helpers'
 
-// The dead-code removal rule's rows (SPEC G16): a definition the source used
-// from removed code (a server fn handler, a `createServerOnlyFn` body, a type
-// the client's TypeScript erases) leaves the client when nothing that stays
-// reads it by value, and nothing else changes. The client page's `run()` must
-// give what the source gives (its value or the name of what it throws, and
-// what it records); `gone` rows also say that the client does not load the
-// server module.
+// SPEC G16: a definition only removed code used leaves the client when nothing kept reads it by value, and nothing
+// else changes: the page's `run()` gives what the source gives; `gone` rows also do not load the server module.
 
-/** The `createServerOnlyFn` and `createServerFn` imports of a row. */
 export const SO = `import { createServerOnlyFn } from '@tanstack/react-start'\n`
 export const SF = `import { createServerFn } from '@tanstack/react-start'\n`
-/** `SO` and the server module's `getServerDb`. */
 export const DB = `${SO}import { getServerDb } from './db.server'\n`
 
-/** The files every row may import: a server module, a recorder, a client module, a module that registers when it runs. */
 const support = {
   'db.server.ts': `const value = () => ({ query: () => 's', s1: 's', secret: 's', unused: 1, value: 'dep', toString: () => 'sv' })
 export const getServerDb = value
@@ -57,7 +49,7 @@ export class Registered {}
 `,
 }
 
-/** What the source's `run()` gives: its value or the name of what it throws, and what it recorded. */
+/** The source's `run()`: its value or the name of what it throws, and what it recorded. */
 export type Expected = ({ value: unknown } | { throws: string }) & {
   calls?: Array<string>
 }
@@ -72,12 +64,7 @@ export interface Row {
   absent?: string
 }
 
-/**
- * Serves a row's module and checks the client against the source: every
- * environment serves it, the SSR environment evaluates it, and one page run
- * imports it (without a page error), calls `run()` and reads what it
- * recorded; the row's loads are that run's (`StartCase.loadsOf`).
- */
+/** Every environment serves the row, SSR evaluates it, one page run calls `run()`; loads are that run's. */
 export async function checkRow(
   host: StartHost,
   { code, expected, gone, absent }: Row,

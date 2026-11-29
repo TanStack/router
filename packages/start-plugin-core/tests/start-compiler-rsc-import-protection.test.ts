@@ -1,13 +1,6 @@
 /**
- * Import protection's `'use client'` exception with RSC on Vite: a
- * `'use client'` module's imports are judged where its code runs, not in the
- * provider (SPEC J6.1). The other RSC rows: start-compiler-rsc.test.ts.
- *
- * Its host is unshared (an `onViolation` callback) and runs in a process of
- * its own (`unitAloneTests` in vite.config.ts): `@vitejs/plugin-rsc` keeps
- * the runner SSR reaches the provider through in one process-global, set by
- * the last RSC dev server created, so a shared RSC host of the same process
- * could no longer call its provider once this one closed.
+ * SPEC J6.1 with RSC on Vite: a `'use client'` module's imports are judged where its code runs. Runs alone
+ * (`unitAloneTests`): `@vitejs/plugin-rsc` keeps the provider runner in a process-global the last RSC server sets.
  */
 import { beforeAll, expect, test } from 'vitest'
 import { closeAfterAll } from './file-end'
@@ -34,9 +27,7 @@ beforeAll(async () => {
   )
 }, 60_000)
 
-// The RSC plugin replaces the module by client references in the provider:
-// nothing of its code runs there, so its `.client` import is no violation in
-// the rsc environment; SSR runs it, so it is one there (and gets the mock).
+// the provider holds only client references: no violation in rsc; SSR runs the code, so one there
 test("a 'use client' module's .client import is judged in SSR, not in the rsc environment", async () => {
   const c = await host.case({
     'label.client.ts': `export const label = () => 'MARK_CLIENT_LABEL'\n`,

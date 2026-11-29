@@ -11,11 +11,7 @@ function isNode(value: unknown): value is Node {
   )
 }
 
-/**
- * Names that refer to bindings in `code` (declared or read): identifiers and
- * JSX component names, but not property names, object keys, JSX attribute
- * names or the names other modules export.
- */
+/** Identifiers and JSX component names that refer to bindings; not property names, keys, attributes or exports. */
 export function bindingNames(code: string) {
   const parsed = parseSync('module.tsx', code, { sourceType: 'module' })
   if (parsed.errors.length > 0) {

@@ -1,10 +1,4 @@
-/**
- * The fast-tier Start compiler test kit on the public Start host
- * (`./start-host`). Tests write the modules a user writes and observe what a
- * user observes: what a page gets and loads, what server code gets, what an
- * environment serves and the compile error it throws. Nothing here names a
- * compiler internal; a server fn is identified by its public `url`.
- */
+/** The fast-tier compiler test kit on the public Start host; a server fn is identified by its public `url`. */
 import { parseSync } from 'vite'
 import { expect } from 'vitest'
 import type { ChannelDiagnostic } from '@tanstack/compiler-test-utils/diagnostic-channel'
@@ -25,7 +19,6 @@ export {
   throwsError,
 } from './diagnostics'
 
-/** The case file a test's module is written to, by default. */
 export const moduleFile = 'module.tsx'
 
 /** What `settle` gives for a call that throws, so a returned value is never mistaken for a throw. */
@@ -33,7 +26,7 @@ export class Thrown {
   constructor(readonly error: unknown) {}
 }
 
-/** What calling `run` gives: its value or `Thrown`; a non-function is given back as is (J4.10). */
+/** Its value or `Thrown`; a non-function is given back as is (J4.10). */
 export function settle(run: unknown) {
   if (typeof run !== 'function') {
     return run
@@ -45,7 +38,6 @@ export function settle(run: unknown) {
   }
 }
 
-/** The value `run` resolves to, or `Thrown` with what it throws or rejects with. */
 export async function settleAsync(run: () => unknown) {
   try {
     return await run()
@@ -54,7 +46,6 @@ export async function settleAsync(run: () => unknown) {
   }
 }
 
-/** What the page's `settle` gave (`pagePrelude`). */
 export type PageSettled =
   | { value: unknown }
   | { thrown: { name?: string; message: string } }
@@ -71,10 +62,7 @@ export function fromPage(settled: PageSettled): unknown {
   return settled.value
 }
 
-/**
- * An environment's refusal to serve `file`: the error it threw and what the
- * app reported on every channel meanwhile (SPEC §5.7).
- */
+/** An environment's refusal to serve `file`, with what the app reported meanwhile (SPEC §5.7). */
 export class CompileFailure extends Error {
   constructor(
     readonly error: unknown,
@@ -110,16 +98,11 @@ export async function compileError(
   }
 }
 
-/** A case whose module every environment served and evaluated. */
 export interface ServedCase extends StartCase {
-  /** What each environment serves for the module. */
   code: { client: string; ssr: string }
 }
 
-/**
- * Writes a case and checks it works everywhere: client and SSR serve it, SSR
- * evaluates it, a page imports it without an error. Returns the served code.
- */
+/** Writes a case: client and SSR serve it, SSR evaluates it, a page imports it without an error. */
 export async function serveCase(
   host: StartHost,
   files: Record<string, string>,
@@ -135,11 +118,7 @@ export async function serveCase(
   return { ...startCase, code: { client, ssr } }
 }
 
-/**
- * Calls a server fn from the host's page: `fn` (an expression of `module`,
- * e.g. `module.api.read`) with `{ data }`. Gives the JSON result, or throws
- * the page error.
- */
+/** Calls server fn `fn` (an expression of `module`) from the page with `{ data }`. */
 export async function callFromClient(
   startCase: StartCase,
   fn: string,
@@ -176,7 +155,6 @@ export async function callOnServer(
   )
 }
 
-/** `callFromClient` and `callOnServer`, checked to give the same result. */
 export async function callServerFnThroughCallers(
   startCase: StartCase,
   fn: string,
@@ -202,7 +180,6 @@ export async function serverFnUrls(
   return run.result
 }
 
-/** Runs a page script and returns its JSON result (`StartCase.client`). */
 export async function inPage<T = unknown>(
   startCase: StartCase,
   script: string,
@@ -211,7 +188,6 @@ export async function inPage<T = unknown>(
   return (await startCase.client<T>(script, options)).result
 }
 
-/** The directives of a module's directive prologue, in order. */
 export function directivePrologue(code: string) {
   const { program } = parseSync('module.tsx', code, { sourceType: 'module' })
   const directives: Array<string> = []

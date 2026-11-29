@@ -1,11 +1,6 @@
 /**
- * Type-only exports (`export type { X }`, `export { type X }`,
- * `export type { X } from '…'`) have no runtime meaning: Start's compiler
- * removes them from what it emits, client and server. A Babel plugin that
- * runs after Start's (React Compiler through `@rolldown/plugin-babel`) parses
- * every module the app serves, and rejects an export of a type import the
- * compiler removed with the server-only code ("Export 'X' is not defined").
- * Route files: router-plugin tests/code-splitter-type-exports.test.ts.
+ * Type-only exports leave Start's output: a later Babel plugin (React Compiler) rejects an export of a type import
+ * the compiler removed ("Export 'X' is not defined"). Route files: router-plugin code-splitter-type-exports.test.ts.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import babel from '@rolldown/plugin-babel'
@@ -37,14 +32,12 @@ beforeAll(async () => {
   await host.page()
 }, 60_000)
 
-/** The module the cases import: server-only code, types, a label. */
 const rows = `export const readRows = () => [{ id: 1 }]
 export type Row = { id: number }
 export type Shape = { s: string }
 export const label = 'MARK_LABEL'
 `
 
-/** A module whose server fn reads `readRows` (server-only on the client). */
 const module = (
   imports: string,
   exports: string,
@@ -95,7 +88,6 @@ export { label, type Row as Alias } from './rows'`,
 describe.each(cases)(
   'a module with $name, through a Babel plugin after Start',
   ({ code, label }) => {
-    // (one case for both tests: each environment compiles it once)
     let written: ReturnType<StartHost['case']> | undefined
     const caseOf = async () =>
       (written ??= host.case({ 'module.tsx': code, 'rows.ts': rows }))

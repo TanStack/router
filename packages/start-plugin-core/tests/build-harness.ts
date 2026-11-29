@@ -1,16 +1,7 @@
 /**
- * Real-build harness for Start tests whose outcome the bundler decides: builds
- * an app as `vite build` / `rsbuild build` does, with `tanstackStart()` of the
- * built framework package and the framework's own plugin (a Solid app's comes
- * from the test), over the real `@tanstack/react-start` and router. The
- * server bundle's entry is Start's own, over a real router with the probe
- * route, so an SSR script runs inside a real request (`inAppRequest`). The
- * harness's client entry imports the app's router, its `src/start.ts` and the
- * test's entry module (`entry` in a script); the app's own entries win.
- *
- * Everything a build reports on every channel (SPEC §5.7) is in
- * `StartBuild.diagnostics`; a failed build rejects with a `StartBuildError`.
- * Import protection is on (Start's defaults unless configured), for `src`.
+ * Real-build harness: builds an app as `vite build` / `rsbuild build` do, with `tanstackStart()` over the built
+ * Start runtime; an SSR script runs inside a real request (`inAppRequest`). Everything a build reports (SPEC §5.7)
+ * is in `StartBuild.diagnostics`; a failed build rejects with a `StartBuildError`.
  */
 import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
@@ -75,7 +66,6 @@ import type {
 } from '@rsbuild/core'
 import type { InlineConfig, Plugin, Rolldown, ViteBuilder } from 'vite'
 
-/** Links (`AppOptions.symlinks`) that give an app the built Start runtime and framework packages. */
 export function startRuntimeLinks(
   framework: StartFramework = 'react',
 ): Record<string, string> {
@@ -89,7 +79,6 @@ export function startRuntimeLinks(
         ? ['@tanstack/vue-start', '@tanstack/vue-router']
         : []),
     ]),
-    // the `vue` copy Start's Vue packages use
     ...(framework === 'vue'
       ? {
           'node_modules/vue': realpathSync(
@@ -103,15 +92,10 @@ export function startRuntimeLinks(
   }
 }
 
-/** Creates the `startRuntimeLinks()` of an app made without `createApp`. */
 export function linkStartRuntime(root: string) {
   return linkWorkspacePackages(root, ['@tanstack/react-start'])
 }
 
-/**
- * Wraps a script of the SSR build's `run()` so it runs inside a real probe
- * request the child process sends to the server bundle's entry.
- */
 export const inAppRequest = (serverEntryFile: string, script: string) =>
   `const inProbeRequest = ${inProbeRequest.toString()}
 ${runNodeStep('importing the server entry')}const serverModule = await import(${JSON.stringify(pathToFileURL(serverEntryFile).href)})
@@ -126,17 +110,13 @@ ${runNodeStep('running the script in the request')}${script}
   },
 )`
 
-/** Exports of an SSR entry whose script calls server fns by id (`callByIdPrelude`). */
 export const callByIdExports = `export { default as startServerEntry } from '@tanstack/react-start/server-entry'
 export { createClientRpc } from '@tanstack/react-start/client-rpc'
 `
 
 /**
- * Prelude of an SSR script whose entry has `callByIdExports`:
- * `callById(id, data, method)` calls server fn `id` through the server entry
- * as a same-origin page does, giving the decoded result or throwing the
- * decoded error. `serverFnId(fn)` is the id its public `url` carries (SPEC
- * J4.1, never metadata fields, §5.19).
+ * SSR script prelude (entry with `callByIdExports`): `callById(id, data, method)` calls server fn `id` as a
+ * same-origin page does; `serverFnId(fn)` is the id its public `url` carries (SPEC J4.1).
  */
 export const callByIdPrelude = `const serverFnBase = entry.createClientRpc('').url
 const serverFnId = (fnOrUrl) => {
@@ -166,10 +146,7 @@ const callById = async (id, data, method = 'GET') => {
 }
 `
 
-/**
- * Calls the client's server fn `fn` with a `fetch` that records and fails
- * each request, and gives the requests. Self-contained (`requestsOfPrelude`).
- */
+/** Calls client server fn `fn` with a `fetch` that records and fails each request; gives the requests. */
 export async function requestsOf(
   fn: (options: Record<string, unknown>) => Promise<unknown>,
   options: Record<string, unknown> = {},
@@ -183,36 +160,26 @@ export async function requestsOf(
   return requests
 }
 
-/** Prelude of a client script: `requestsOf(fn, options)`. */
 export const requestsOfPrelude = `const requestsOf = ${requestsOf.toString()}
 `
 
 export type StartBundler = 'vite' | 'rsbuild'
 
-/** Every bundler Start has a plugin for. */
 export const startBundlers: ReadonlyArray<StartBundler> = ['vite', 'rsbuild']
 
 export interface StartBuildOptions {
-  /** Default `vite`. */
   bundler?: StartBundler
   /** Default `react`; a Solid or Vue app's own plugins come from `viteConfig` / `rsbuildConfig`. */
   framework?: StartFramework
-  /** App files by path relative to the app root. */
   files: Record<string, string | Uint8Array>
   /** The test's entry module of both environments, or of each (default `entry.ts`). */
   entry?: string | { client: string; ssr: string }
-  /** The app's `package.json` (see `AppOptions.packageJson`). */
   packageJson?: Record<string, unknown> | null
-  /** Shorthand for `packageJson.sideEffects`. */
   sideEffects?: boolean | Array<string>
-  /** Symbolic links of the app besides Start's runtime (see `AppOptions.symlinks`). */
   symlinks?: Record<string, string>
   mode?: BuildMode
-  /** Default `mode === 'production'`. */
   minify?: boolean
-  /** Emits a source map for each chunk (`Chunk.map`). */
   sourcemap?: boolean
-  /** Start's plugin options (`tanstackStart(options)`). */
   start?: TanStackStartInputConfig
   /**
    * Builds the app this many times in a row in the same directory, each with
@@ -237,9 +204,7 @@ export interface StartBuildOptions {
    * with `samePlugins`.
    */
   viteConfigFile?: boolean
-  /** Rsbuild configuration merged over the harness's (Rsbuild builds). */
   rsbuildConfig?: RsbuildConfig
-  /** Vite configuration merged over the harness's (Vite builds). */
   viteConfig?: InlineConfig
   /** Vite builds: builds the builder's environments instead of `builder.buildApp()`. */
   viteBuild?: (builder: ViteBuilder) => Promise<void>
@@ -251,9 +216,7 @@ export interface StartBuildOptions {
    * rejects.
    */
   watchEdits?: Record<string, string | null> | ReadonlyArray<WatchStep>
-  /** Vite builds: the working directory of the build (default: the app's). */
   cwd?: string
-  /** The bundler's `root`, from the app's directory (default: that directory). */
   root?: (appDirectory: string) => string
   /**
    * An app of a monorepo: the app lives in directory `app` of a temporary
@@ -265,13 +228,10 @@ export interface StartBuildOptions {
     files: Record<string, string>
     symlinks?: Record<string, string>
   }
-  /** Directory name prefix of the temporary app (default `.start-build-harness-<bundler>-`). */
   prefix?: string
 }
 
-/** One step of a watch mode build's edits (`StartBuildOptions.watchEdits`). */
 export interface WatchStep {
-  /** App file edits (`null` deletes a file). */
   edits: Record<string, string | null>
   /** Vite builds: writes the edits once this resolves, not once the previous step's builds ended. */
   when?: () => Promise<void>
@@ -295,17 +255,12 @@ function watchSteps(
 export interface StartBuild {
   client: BuildResult
   ssr: BuildResult
-  /** App root on disk (paths in reports are relative to it or absolute). */
   root: string
   /** A watch mode build: everything its first build reported (`diagnostics` is the rebuild's). */
   firstBuild: Array<ChannelDiagnostic>
   /** A watch mode build of several steps: what each step but the last reported. */
   steps: Array<Array<ChannelDiagnostic>>
-  /**
-   * Everything the build reported, on every channel, in order (SPEC §5.7); a
-   * report names its environment (J6.5). `client.warnings` / `ssr.warnings`
-   * hold only each bundler's.
-   */
+  /** Everything the build reported, on every channel, in order (SPEC §5.7). */
   diagnostics: Array<ChannelDiagnostic>
   /** Every import-protection violation reported through `onViolation` (one the app's own allows is not listed). */
   violations: Array<ViolationInfo>
@@ -316,13 +271,11 @@ export interface StartBuild {
   rebuild: (edits?: Record<string, string | null>) => Promise<StartBuild>
   /** Rsbuild builds: serves the build as `rsbuild preview` does (Vite: `createStartHost({ serve: false })`). */
   preview: () => Promise<{ url: string }>
-  /** Closes what the build keeps open and removes the app. */
   close: () => Promise<void>
 }
 
 const harnessDir = path.dirname(fileURLToPath(import.meta.url))
 
-/** Global the harness entries assign the test entry's exports to. */
 const entryGlobal = '__tssBuildHarnessEntry'
 
 const routerPackages = {
@@ -331,12 +284,6 @@ const routerPackages = {
   vue: '@tanstack/vue-router',
 } as const
 
-/**
- * The client entry: imports `src/router.ts`, `src/start.ts` (when present)
- * and the test's entry module, so the client build reaches the routes
- * through the router. It reads the start instance's options as Start's
- * client runtime does.
- */
 const clientEntry = (testEntry: string, start: boolean) =>
   `${start ? `import { startInstance } from '../src/start'\n` : ''}import * as router from '../src/router'
 import * as entry from ${JSON.stringify(`../${testEntry}`)}
@@ -344,18 +291,13 @@ globalThis.__tssBuildHarnessApp = { ${start ? 'startOptions: startInstance?.getO
 globalThis.${entryGlobal} = entry
 `
 
-/** The server entry: Start's own (`inAppRequest`) and the test's entry module. */
 const serverEntry = (testEntry: string, framework: StartFramework) =>
   `import * as entry from ${JSON.stringify(`../${testEntry}`)}
 globalThis.${entryGlobal} = entry
 export { default } from '@tanstack/${framework}-start/server-entry'
 `
 
-/**
- * `harness/render.ts` of every app: `renderPath(routeTree, pathname)` renders
- * the route tree through the real router and React, plus `createElement` and
- * `renderToString`. A test's entry re-exports what its scripts use.
- */
+/** `harness/render.ts`: `renderPath(routeTree, pathname)` renders through the real router and React. */
 const renderFile = `import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 import {
@@ -380,7 +322,6 @@ export async function renderPath(
 }
 `
 
-/** The files the harness adds to every app: entries, render helper and `requestFiles` (router unless the app has one). */
 const harnessFiles = (
   entries: { client: string; ssr: string },
   files: Record<string, string | Uint8Array>,
@@ -432,7 +373,6 @@ async function createBuildApp(options: StartBuildOptions) {
   const entries =
     typeof entry === 'object' ? entry : { client: entry, ssr: entry }
   const { workspace } = options
-  /** Paths of the app as paths of the temporary directory. */
   const inApp = (paths: Record<string, string | Uint8Array> = {}) =>
     workspace
       ? Object.fromEntries(
@@ -534,7 +474,6 @@ async function createBuildApp(options: StartBuildOptions) {
 
 type BuildApp = Awaited<ReturnType<typeof createBuildApp>>
 
-/** Builds the app `builds` times in a row and describes the last build. */
 async function buildAt(
   app: BuildApp,
   bundler: StartBundler,
@@ -550,14 +489,12 @@ async function buildAt(
   let diagnostics: Array<ChannelDiagnostic> = []
   let firstBuild: Array<ChannelDiagnostic> = []
   let steps: Array<Array<ChannelDiagnostic>> = []
-  /** One build, recording what it reports on every channel. */
   const build = async () => {
     warnings.client.length = 0
     warnings.ssr.length = 0
     consoleMessages.length = 0
     target.violations.length = 0
     let channel: Channel | undefined
-    /** What the build described reported (a watch build: the rebuild's). */
     const described = () =>
       channel ? channel.since(describedFrom.get(channel) ?? 0) : []
     try {
@@ -668,14 +605,11 @@ async function buildAt(
   }
 }
 
-/** A failed Start build, with everything it reported on every channel (`diagnostics`, SPEC §5.7). */
 export class StartBuildError extends BuildError {
   constructor(
     error: BuildError,
-    /** App root on disk. */
     readonly root: string,
     readonly diagnostics: Array<ChannelDiagnostic>,
-    /** What Start's `onViolation` received (`StartBuild.violations`). */
     readonly violations: Array<ViolationInfo>,
   ) {
     super(error.bundler, error.errors, error.warnings, error.consoleMessages)
@@ -714,7 +648,6 @@ type Channel = DiagnosticChannel
 /** Where in its channel the described build starts (a watch build: the rebuild). */
 const describedFrom = new WeakMap<Channel, number>()
 
-/** Where in its channel each step of a watch build starts (`StartBuild.steps`). */
 const stepMarks = new WeakMap<Channel, Array<number>>()
 
 interface BuildTarget {
@@ -724,7 +657,6 @@ interface BuildTarget {
   minify: boolean
   sourcemap: boolean
   start: TanStackStartInputConfig
-  /** What `start`'s `onViolation` received during the current build. */
   violations: Array<ViolationInfo>
   rsbuildConfig: RsbuildConfig | undefined
   viteConfig?: InlineConfig
@@ -732,19 +664,15 @@ interface BuildTarget {
   watchEdits?: Record<string, string | null> | ReadonlyArray<WatchStep>
   samePlugins: boolean
   rsbuildCompiler: boolean
-  /** What the builds keep open, in the order they opened it (`StartBuild.close`). */
   closes: Array<() => Promise<void>>
   viteConfigFile: boolean
-  /** Start's Vite plugins of every build (`samePlugins`), once created. */
   startPlugins?: ReturnType<typeof startPlugins>
-  /** The Rsbuild instance (and compiler) every build reuses (`samePlugins`), with its current records. */
   rsbuild?: {
     instance: RsbuildInstance
     records: RsbuildRecords
     compiler?: Rspack.Compiler | Rspack.MultiCompiler
   }
   cwd?: string
-  /** The bundler's `root` as configured (`StartBuildOptions.root`). */
   configuredRoot?: string
 }
 
@@ -753,9 +681,7 @@ type Outputs = Record<
   {
     outDir: string
     chunks: Array<EmittedChunk>
-    /** Whether the chunks are ES modules (Rsbuild's `output.module`). */
     esModules?: boolean
-    /** Production client: `describeBuild`'s `parsedModules`. */
     parsedModules?: ParsedModules
   }
 >
@@ -772,12 +698,10 @@ const builders: Record<
   rsbuild: buildWithRsbuild,
 }
 
-/** What each evaluation of an app's config file gives (`viteConfigFile`), by app root. */
 const configFileConfigs = ((globalThis as Record<symbol, unknown>)[
   Symbol.for('tanstack.start-harness.config-files')
 ] ??= new Map()) as Map<string, () => InlineConfig>
 
-/** Writes the app's `vite.config.mjs`, giving Start's plugins (`viteConfigFile`). */
 async function viteConfigFile(target: BuildTarget): Promise<string> {
   if (target.samePlugins) {
     throw new Error(
@@ -802,7 +726,6 @@ async function viteConfigFile(target: BuildTarget): Promise<string> {
   return file
 }
 
-/** Start's Vite plugins of a build: the same objects for each build of a `samePlugins` target. */
 function viteStartPlugins(
   target: BuildTarget,
 ): ReturnType<typeof startPlugins> {
@@ -820,7 +743,6 @@ function viteStartPlugins(
   return plugins
 }
 
-/** Builds with Vite: warnings go to `warnings` and `channel`, errors through the rejection. */
 async function buildWithVite(
   target: BuildTarget,
   warnings: Record<Env, Array<ChannelDiagnostic>>,
@@ -830,9 +752,7 @@ async function buildWithVite(
   const outputs: Partial<Outputs> = {}
   const errors: Array<string> = []
   const watch = target.watchEdits ? trackViteWatch() : undefined
-  /** The evidence of the client's dangling-name check (`describeBuild`). */
   const clientParsedModules = parsedModules()
-  /** Records what each environment emitted. */
   const outputPlugin: Plugin = {
     name: 'start-build-harness:outputs',
     writeBundle(_options, bundle) {
@@ -844,11 +764,7 @@ async function buildWithVite(
       }
     },
   }
-  /**
-   * The app's resolved `build.rolldownOptions.onwarn` (e.g. plugin-react's,
-   * which drops `"use client"` warnings): what it passes on is what the build
-   * reports.
-   */
+  /** The app's resolved `onwarn` (e.g. plugin-react's): what it passes on is what the build reports. */
   let appOnwarn: Onwarn | undefined
   const appOnwarnPlugin: Plugin = {
     name: 'start-build-harness:app-onwarn',
@@ -860,7 +776,6 @@ async function buildWithVite(
     },
   }
   const recorders = new WeakSet<Onwarn>()
-  /** The build options of `env`, which records its bundler warnings. */
   const environmentBuild = (env: Env) => {
     const record = (warning: { message: string }) => {
       warnings[env].push(...bundlerReports([warning.message], 'warning'))
@@ -1012,15 +927,12 @@ async function buildWithVite(
  */
 function trackViteWatch() {
   interface EnvironmentBuilds {
-    /** The last build ended with this error (`ERROR`). */
     error: Error | null
-    /** Some build has ended. */
     ended: boolean
     /** The watcher reported a file after the running build began. */
     owed: boolean
     /** The running build began after the watcher reported a file. */
     reading: boolean
-    /** When its last build began and ended (`performance.now()`; -1: none yet). */
     began: number
     endedAt: number
     /** What its last build that wrote a bundle emitted (a digest; null: none yet). */
@@ -1032,11 +944,8 @@ function trackViteWatch() {
   const watchers: Array<Rolldown.RolldownWatcher> = []
   /** The files edited since the last settle (absolute) and whether a watcher reported each, or a build read it. */
   let edited = new Map<string, boolean>()
-  /** When the last edits were written (`performance.now()`). */
   let writtenAt = 0
-  /** The environments that read a file since the last settle. */
   const readers = new Set<EnvironmentBuilds>()
-  /** When a watcher last reported a file, or began or ended a build. */
   let lastActivity = 0
   let changed = () => {}
   const builds = (name: string) => {
@@ -1056,7 +965,6 @@ function trackViteWatch() {
     }
     return state
   }
-  /** Resolves once `done()` holds after a build ended or a file was reported (rejects after `timeout`). */
   const until = (done: () => boolean, timeout: number, what: string) =>
     new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -1075,7 +983,6 @@ function trackViteWatch() {
       }
       changed()
     })
-  /** The errors of the last builds of the environments `of` accepts (they ended). */
   const failures = (of: (state: EnvironmentBuilds) => boolean) =>
     [...environments.values()].flatMap((state) =>
       of(state) && state.error ? [state.error] : [],
@@ -1149,11 +1056,9 @@ function trackViteWatch() {
       }
     },
   }
-  /** How long the watchers stay quiet before the edits count as settled. */
   const quietMs = 300
   return {
     plugin,
-    /** The first build of every environment ended: their errors. */
     first: async (timeout: number): Promise<Array<Error>> => {
       await until(
         () =>
@@ -1164,7 +1069,6 @@ function trackViteWatch() {
       )
       return failures(() => true)
     },
-    /** Writes `edits` (relative to `root`; `null` deletes a file). */
     write: async (root: string, edits: Record<string, string | null>) => {
       for (const file of Object.keys(edits)) {
         edited.set(path.resolve(root, file), false)
@@ -1180,7 +1084,6 @@ function trackViteWatch() {
       }
       writtenAt = performance.now()
     },
-    /** Waits until the edits since the last settle are settled: the error of a build that read one, if any. */
     settle: async (
       timeout: number,
       rebuilds: ReadonlyArray<string> = [],
@@ -1232,13 +1135,11 @@ function trackViteWatch() {
   }
 }
 
-/** A handler of Rolldown warnings (`build.rolldownOptions.onwarn`). */
 type Onwarn = (
   warning: { message: string; code?: string },
   handler?: (warning: { message: string }) => void,
 ) => void
 
-/** What one Rsbuild build records (`buildWithRsbuild`). */
 interface RsbuildRecords {
   outputs: Partial<Outputs>
   errors: Array<string>
@@ -1246,11 +1147,9 @@ interface RsbuildRecords {
   channel: Channel
   compiles: ReturnType<typeof trackCompiles>
   clientParsedModules: ReturnType<typeof parsedModules>
-  /** The environments of the compiler this build created (`rsbuildCompiler`). */
   environments?: Record<string, EnvironmentContext>
 }
 
-/** Builds with Rsbuild: warnings go to `warnings` and `channel`, errors through the rejection. */
 async function buildWithRsbuild(
   target: BuildTarget,
   warnings: Record<Env, Array<ChannelDiagnostic>>,
@@ -1260,7 +1159,6 @@ async function buildWithRsbuild(
   const outputs: Partial<Outputs> = {}
   const errors: Array<string> = []
   const compiles = trackCompiles()
-  /** The evidence of the client's dangling-name check (`describeBuild`). */
   const clientParsedModules = parsedModules()
   const own: RsbuildRecords = {
     outputs,
@@ -1276,7 +1174,6 @@ async function buildWithRsbuild(
   }
   /** This build's records (a reused instance's plugins record each build's: `samePlugins`). */
   const records = () => target.rsbuild?.records ?? own
-  /** Records what each environment emitted. */
   const outputPlugin: RsbuildPlugin = {
     name: 'start-build-harness:outputs',
     setup(api) {
@@ -1323,7 +1220,6 @@ async function buildWithRsbuild(
       })
     },
   }
-  /** What an environment's compile emitted and reported. */
   const recordCompile = (
     environment: EnvironmentContext,
     stats: Rspack.Stats | undefined,
@@ -1453,7 +1349,6 @@ async function buildWithRsbuild(
   return checkOutputs(outputs)
 }
 
-/** The plugins of the app's `rsbuild.config.ts`. */
 function rsbuildAppPlugins(target: BuildTarget) {
   return [
     ...(target.framework === 'react' &&
@@ -1469,7 +1364,6 @@ function rsbuildAppPlugins(target: BuildTarget) {
   ]
 }
 
-/** Serves the last Rsbuild build as `rsbuild preview` does. */
 async function previewWithRsbuild(
   target: BuildTarget,
 ): Promise<{ url: string }> {
@@ -1499,7 +1393,6 @@ async function previewWithRsbuild(
   return { url }
 }
 
-/** The name of the one entry Start configured for an environment. */
 function configuredEntry(entry: Record<string, unknown>, env: Env): string {
   const names = Object.keys(entry)
   if (names.length !== 1) {
@@ -1510,7 +1403,6 @@ function configuredEntry(entry: Record<string, unknown>, env: Env): string {
   return names[0]!
 }
 
-/** A guard against a watch-mode compile that never comes. */
 const watchTimeout = 20_000
 
 function checkOutputs(outputs: Partial<Outputs>): Outputs {

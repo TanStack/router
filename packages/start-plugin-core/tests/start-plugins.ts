@@ -1,9 +1,4 @@
-/**
- * Start's plugins as an app configures them: `tanstackStart(options)` of the
- * built `@tanstack/<framework>-start/plugin/<bundler>`, resolved through its
- * `exports`. Harnesses pass nothing an app cannot; entries go through
- * `client.entry` / `server.entry`, only where the app has none of its own.
- */
+/** Start's plugins as an app configures them, through the built package's `exports`; harness entries only where the app has none. */
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
@@ -16,10 +11,8 @@ import {
 import type { RsbuildPlugin } from '@rsbuild/core'
 import type { PluginOption } from 'vite'
 
-/** The Start framework packages an app can use. */
 export type StartFramework = 'react' | 'solid' | 'vue'
 
-/** The options of `tanstackStart()`, as a test passes them. */
 export type StartPluginOptions = Record<string, unknown>
 
 export const startPackages: Record<StartFramework, string> = {
@@ -54,21 +47,18 @@ function factory(
   return loaded
 }
 
-/** `tanstackStart` of `@tanstack/<framework>-start/plugin/vite`. */
 export function startPluginFactory(
   framework: StartFramework,
 ): Promise<ViteFactory> {
   return factory(framework, 'vite') as Promise<ViteFactory>
 }
 
-/** `tanstackStart` of `@tanstack/<framework>-start/plugin/rsbuild`. */
 export function startRsbuildPluginFactory(
   framework: StartFramework,
 ): Promise<RsbuildFactory> {
   return factory(framework, 'rsbuild') as Promise<RsbuildFactory>
 }
 
-/** Entries a harness gives an app that has none of its own (absolute). */
 export interface HarnessEntries {
   client?: string
   server?: string
@@ -104,7 +94,6 @@ export function withHarnessEntries(
   return options
 }
 
-/** Start's Vite plugins of an app, with the harness's entries where the app has none. */
 export async function startPlugins(
   framework: StartFramework,
   root: string,
@@ -115,7 +104,6 @@ export async function startPlugins(
   return tanstackStart(withHarnessEntries(root, start, entries))
 }
 
-/** Start's Rsbuild plugin of an app (see `startPlugins`). */
 export async function startRsbuildPlugin(
   framework: StartFramework,
   root: string,
@@ -126,7 +114,6 @@ export async function startRsbuildPlugin(
   return tanstackStart(withHarnessEntries(root, start, entries))
 }
 
-/** The file a package exports for `subpath` (its `import` condition). */
 function exportedFile(root: string, subpath: string): string {
   const manifest = JSON.parse(
     readFileSync(path.join(root, 'package.json'), 'utf8'),
@@ -144,7 +131,6 @@ function exportedFile(root: string, subpath: string): string {
   return path.join(root, target)
 }
 
-/** A dependency of `@tanstack/react-start-rsc`, by its package root. */
 export function rscDependency(name: string): string {
   const rscPackage = workspacePackage('@tanstack/react-start-rsc')
   return path.dirname(
@@ -154,7 +140,6 @@ export function rscDependency(name: string): string {
   )
 }
 
-/** What an Rsbuild RSC app links besides Start's runtime. */
 export function rsbuildRscLinks(): Record<string, string> {
   return {
     ...workspacePackageLinks(['@tanstack/react-start-rsc']),
@@ -164,7 +149,6 @@ export function rsbuildRscLinks(): Record<string, string> {
   }
 }
 
-/** `@vitejs/plugin-rsc`, as `@tanstack/react-start-rsc` installs it. */
 export async function rscPluginFactory(): Promise<() => PluginOption> {
   const { default: rsc } = (await import(
     pathToFileURL(exportedFile(rscDependency('@vitejs/plugin-rsc'), '.')).href

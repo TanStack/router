@@ -1,7 +1,4 @@
-// The compiler removes code that only served a transformed call. Everything
-// else is user code that must survive, even when nothing seems to read it.
-// Observed through the public Start host (`./start-host`): the client in a
-// real page, the server in the SSR environment and in real requests.
+// The compiler removes only code that served a transformed call; everything else is user code that must survive.
 import { pathToFileURL } from 'node:url'
 import { beforeAll, describe, expect, test } from 'vitest'
 import {
@@ -19,10 +16,6 @@ import {
 } from './regression-helpers'
 import type { StartCase, StartHost } from './regression-helpers'
 
-/**
- * The host's app tsconfig (`start-host.ts`), which a case's own
- * `tsconfig.json` extends with the TypeScript settings it is about.
- */
 const hostTsconfig = {
   compilerOptions: {
     target: 'ES2022',
@@ -43,10 +36,8 @@ beforeAll(async () => {
   await host.page()
 }, 60_000)
 
-/** Where the recording modules below record, in the realm they run in. */
 const effectsKey = '__startHostSideEffects'
 
-/** A recording function `name` (returning `value`) of a recording module. */
 const recorder = (name: string, value: string) =>
   `export const ${name} = (...args: Array<unknown>) => {
   ;((globalThis as any).${effectsKey} ??= []).push([${JSON.stringify(name)}, ...args.filter((arg) => typeof arg === 'string')].join(':'))
@@ -54,12 +45,7 @@ const recorder = (name: string, value: string) =>
 }
 `
 
-/**
- * The modules of the side effects these tests run (`./persist`,
- * `./registry`, `./analytics`, `./store`), each recording its calls, in
- * order, and `recorder.ts`, which starts the record and replaces
- * `setInterval` with a recording one (`restore()` puts it back).
- */
+/** Side-effect modules recording their calls in order; `recorder.ts` also replaces `setInterval` (`restore()`). */
 const effectFiles = {
   'persist.ts': recorder('createPersister', '{}'),
   'registry.ts': recorder('register', "'registered'"),
@@ -86,10 +72,7 @@ export function restore() {
 `,
 }
 
-/**
- * Imports the case module in the page after `recorder.ts`, runs `run` (a
- * page script with the case module as `m`) and returns what ran, in order.
- */
+/** Imports the case module after `recorder.ts`, runs `run` (`m` in scope) and returns what ran, in order. */
 async function recordClientSideEffects(startCase: StartCase, run = '') {
   return inPage(
     startCase,
@@ -109,8 +92,7 @@ async function effectCase(code: string) {
   return host.case({ 'module.tsx': code, ...effectFiles })
 }
 
-// A declaration that only references itself, or a sibling that references
-// it back, is still live: its initializer runs side effects.
+// a declaration that references only itself, or a sibling referencing it back, is still live
 test.each<{
   name: string
   code: string
@@ -198,9 +180,7 @@ export const fn = createServerFn().handler(async () => 1)`,
     calls: ['register:nested-effect'],
   },
   {
-    // An import nothing reads was dead before the compiler ran: its module
-    // still runs, as it does when the statement keeps a specifier only the
-    // erased handler read.
+    // an import nothing reads still runs its module
     name: 'the modules of an import nothing reads and of an import statement whose other specifier only the handler reads',
     code: `import { createServerFn } from '@tanstack/react-start'
 import { unused } from './side'
@@ -215,10 +195,8 @@ export const fn = createServerFn().handler(async () => label)`,
   expect(await recordClientSideEffects(startCase, run)).toEqual(calls)
 })
 
-// Effectful declarations a server fn's handler reads: the server evaluates
-// them once, in source order, when the module loads (an augmentation is a
-// statement, kept with what it names); the client, where the handler is
-// erased, runs only those the module still reads.
+// Effectful declarations a handler reads: the server runs them once in source order; the client, where the handler
+// is erased, only those the module still reads.
 const augmented = [
   'register:kept',
   'register:tools',
@@ -275,14 +253,9 @@ export const fn = createServerFn().handler(async () => [
   }
 })
 
-// A top-level statement that is not a declaration is kept, with what it
-// names, when the code the compiler erases was the only other reader of a
-// binding it writes: whether writing that binding changes anything else
-// (another module's object, the document, a setter, a user method named
-// like a built-in one, a call in the written value) has no syntactic
-// answer.
+// A top-level non-declaration statement on a binding only erased code read is kept: whether the write changes
+// anything else has no syntactic answer.
 describe('keeps a top-level statement on a binding only an erased handler reads', () => {
-  /** A module recording its calls in `globalThis.caseCalls`. */
   const calls = `const record = (name: string) => {
   ;((globalThis as any).caseCalls ??= []).push(name)
   return name
@@ -299,7 +272,6 @@ export const connectPair = () => {
   test.each<{
     name: string
     files: Record<string, string>
-    /** A page script (fresh document, the module imported) whose JSON value is checked. */
     run: string
     result: unknown
   }>([
@@ -477,7 +449,6 @@ export const fn = createServerFn().handler(async () => [a, b])`,
     expect(page.result).toEqual(result)
   })
 
-  // The same on the server, where a createClientOnlyFn's body is erased
   test('server: a push into a global array only a client-only function reads', async () => {
     const startCase = await host.case({
       'queue.ts': `;(globalThis as any).caseQueue = []`,
@@ -497,9 +468,7 @@ export const read = createClientOnlyFn(() => queue)`,
   })
 })
 
-// TypeScript erases type positions, so a declaration whose binding only
-// appears in a type is still live JavaScript: its initializer runs once at
-// import time.
+// a declaration whose binding only appears in a type is still live JavaScript
 describe('keeps a declaration only referenced from types', () => {
   const typeQuery = `import { createServerFn } from '@tanstack/react-start'
 import { registerAnalytics } from './analytics'
@@ -526,9 +495,7 @@ export const getKind = createIsomorphicFn()
   .client(() => 'client')`,
       calls: ['createStore:store-marker'],
     },
-    // A type never keeps a value: an annotation of code that runs names what
-    // it names, here through a local alias; the declaration leaves with its
-    // evaluation, client and server.
+    // a type never keeps a value: the declaration leaves with its evaluation
     {
       name: 'a typeof type query names what it names',
       code: typeQuery,
@@ -539,9 +506,7 @@ export const getKind = createIsomorphicFn()
     expect(await recordClientSideEffects(startCase)).toEqual(calls)
   })
 
-  // Handling a server fn call runs the module's initializer, once: what the
-  // server records while it handles a client's call (the module is first
-  // evaluated by that request).
+  // handling a client's call runs the module's initializer once
   test('server: a typeof type query names what it names', async () => {
     const startCase = await effectCase(typeQuery)
     const global = globalThis as Record<string, unknown>
@@ -609,10 +574,7 @@ export function pick(flag: unknown, x: number, y: number) {
     -1,
   ],
   [
-    // A string statement after a declaration is no directive (SPEC J4.17,
-    // G12): the client erases the declaration only the server-only function
-    // reads (as a directive, `'use strict'` is a syntax error in a function
-    // with a rest parameter).
+    // SPEC J4.17, G12: a string statement after a declaration is no directive (`'use strict'` would break a rest param)
     'client: a string statement after an erased declaration stays an expression',
     `import { createServerOnlyFn } from '@tanstack/react-start'
 export function choose(...args: Array<string>) {
@@ -624,11 +586,8 @@ export function choose(...args: Array<string>) {
     'function',
   ],
   [
-    // A kept client-only fn nested in another, under TypeScript wrappers:
-    // the call's value, not a reference to the member it read (`(obj.m as
-    // any)()` calls with `this`, `delete (obj.m as any)` deletes the
-    // property, a direct `eval` sees local bindings, `typeof` of an
-    // undeclared name does not throw).
+    // a kept nested client-only fn under TS wrappers is the call's value, not a member reference (`this`, `delete`,
+    // direct `eval`, `typeof` of an undeclared name)
     'client: a member kept through nested client-only fns is a value where it is called, deleted, evaluated or under typeof',
     `import { createClientOnlyFn } from '@tanstack/react-start'
 const obj = {
@@ -660,8 +619,7 @@ export function typed() {
     [false, true, 'undefined', 'ReferenceError'],
   ],
   [
-    // The same after a removed import, with the server fn's RPC import the
-    // compiler writes before it: it is no directive prologue.
+    // the generated RPC import starts no directive prologue
     'client: a string statement after a removed import and a generated import stays an expression',
     `import { createServerOnlyFn } from '@tanstack/react-start'
 'str'
@@ -676,10 +634,7 @@ export const sf = createServerFn().handler(async () => secret())`,
   expect(await inPage(served, read)).toEqual(expected)
 })
 
-// TypeScript allows a type-only import and a value of the same name. The
-// client erases the handler, the only reader of `Badge`; the declaration
-// stays type-only (`import { Label }` would be a runtime import of a type
-// the module does not export, with the host's `verbatimModuleSyntax`).
+// the declaration stays type-only (`import { Label }` would import a type the module does not export)
 test('keeps a type-only import type-only when the client erases a value of the same name', async () => {
   const served = await serveCase(host, {
     'labels.ts': `export type Badge = { name: string }
@@ -697,11 +652,8 @@ export const getBadge = createServerFn().handler(async () => Badge('Ada'))`,
   })
 })
 
-// With the classic runtime the bundler compiles JSX to React.createElement
-// after this compiler ran, so an import the source only reads in types is
-// still needed by the JSX (SPEC J4.17, G12). Checked by rendering the
-// module of an app whose React plugin uses the classic runtime
-// (`react({ jsxRuntime: 'classic' })`), with the real React.
+// SPEC J4.17, G12: the classic runtime compiles JSX to React.createElement after this compiler, so a type-only
+// read import is still needed
 describe('keeps working with the classic JSX runtime downstream', () => {
   let classic: StartHost
   const openClassic = closeAfterAll()
@@ -736,9 +688,7 @@ return { type: element.type, children: element.props.children }`,
   })
 })
 
-// A JSON import written with the deprecated `assert` keyword (Node 22+ and
-// the bundlers only read `with`) keeps working in every output (SPEC J2.17:
-// `assert` stays supported; dropping it once nobody writes it is fine).
+// SPEC J2.17: the deprecated `assert` keyword keeps working
 test('an import attribute written with assert keeps working in every output', async () => {
   const served = await serveCase(host, {
     'module.tsx': `import { createServerFn } from '@tanstack/react-start'
@@ -753,10 +703,7 @@ export const fn = createServerFn().handler(async () => secrets.key)`,
   expect(await callServerFnThroughCallers(served, 'module.fn')).toBe('MARK_KEY')
 })
 
-// Decorated classes (TypeScript `experimentalDecorators`) next to a server
-// fn: every environment serves and evaluates the module (running them,
-// decorators included, is checked through real builds too:
-// integration/start-build-user-code.test.ts).
+// running decorators: integration/start-build-user-code.test.ts
 test('decorated classes next to a server fn compile to valid modules', async () => {
   const served = await serveCase(host, {
     'tsconfig.json': JSON.stringify({
@@ -787,10 +734,7 @@ export const fn = createServerFn().handler(async () => new Repository().read())`
   expect(await callFromClient(served, 'module.fn')).toBe('from repository')
 })
 
-// TypeScript's decorator metadata (`emitDecoratorMetadata`: DI containers,
-// ORMs, validation DTOs) reads the class a decorated member names in its type
-// when the class is defined: the import stays a value the class reads,
-// wherever the class runs.
+// `emitDecoratorMetadata` reads the class a member's type names: the import stays a value
 test.each([
   { name: 'only the handler reads the class', exported: '' },
   { name: 'the module exports the class too', exported: 'export { Entity }' },
@@ -854,16 +798,8 @@ export function html() {
   ).toBe('<p>page</p>')
 })
 
-// Where license comments end up is free outside the code splitter (SPEC G12,
-// SPEC §6 OQ12). The `__NO_SIDE_EFFECTS__` annotations bundlers read are
-// checked through a real production build
-// (integration/start-build-user-code.test.ts).
-
-// Source maps point to the user's code (SPEC R6): the map each environment
-// serves with the module (Vite's composed map of every plugin's transform).
-// After a lone CR ending a kept statement, then a removed import and its LF,
-// the output's CR and LF are one line terminator, and the map counts the
-// lines the output has.
+// SPEC R6: each environment's source map points to the user's code; a lone CR then a removed import's LF is one
+// line terminator in the output and its map
 test.each([
   ...[
     ['a lone CR', '\r'],

@@ -1,9 +1,4 @@
-/**
- * Page code: `settled(quiet)`, in a script that has `root`. A hydrating page
- * already looks finished, so each round lets intersection observers run (a
- * visible gate opens), then queued tasks (renders that request code), and only
- * then counts requests in flight. Two rounds alike: nothing is left to happen.
- */
+/** Page code `settled(quiet)`: each round runs observers, then queued tasks, then counts requests; two rounds alike settle. */
 export const settledSource = `const settleRound = () => new Promise((resolve) => {
   const observer = new IntersectionObserver(() => {
     observer.disconnect()

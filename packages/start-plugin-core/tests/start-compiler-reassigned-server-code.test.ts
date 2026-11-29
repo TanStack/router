@@ -1,20 +1,7 @@
 /**
- * Server code passed by name whose binding the module assigns elsewhere is
- * a compile error in every compile (SPEC J4.5): the assignments are
- * statements, which the client output can keep with what they read, so the
- * server code the binding holds could ship to the client. Every position that takes server code by name
- * is one: a server fn's `.handler()` and `.validator()`, a middleware's
- * `.server()` and `.validator()`, an isomorphic fn's `.server()`,
- * `createServerOnlyFn()`, and a route's `server` and `headers` options. The
- * client, SSR, and with RSC the separate provider each refuse it at the
- * argument. So is a route's `ssr` name.
- *
- * No read, guard or export of the binding withdraws it. Not refused: a binding only server code assigns (the
- * assignments leave the client with it), a `let` nothing assigns again (a
- * Solid callback ref is no assignment), and the rewrite the error suggests
- * (one `const`). A server fn its module does not create once
- * (in a function or a block) keeps its own refusal; one in code an
- * environment erases is not reported there.
+ * SPEC J4.5: server code passed by name whose binding the module assigns elsewhere is a compile error in every
+ * environment, at the argument (the assignments could ship that server code to the client). Not refused: a binding
+ * only server code assigns, a `let` nothing assigns again, and the suggested one-`const` rewrite.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import {
@@ -41,7 +28,6 @@ const dbFile = {
   'db.ts': `export const db = { x: () => 'MARK_DB_X', y: () => 'MARK_DB_Y' }\n`,
 }
 
-/** The reported shape and the ways a module writes a handler binding. */
 const writes: Array<[string, string]> = [
   [
     'a second function',
@@ -175,13 +161,7 @@ export const api = { fn: createServerFn().handler(h) }
   ],
 ]
 
-/**
- * Refused all the same: a guard that is not a presence check of the binding,
- * a guard through a helper or `Boolean`, a binding the client reads itself,
- * a module awaiting at its top level (the provider keeps its handlers in
- * place), and a reassigned local of a function the client keeps, also one
- * reading itself in its declarator.
- */
+/** Refused all the same: non-presence guards, guards through a helper, client reads, top-level await, reassigned locals. */
 const alsoRefused = [
   {
     name: 'a handler a write guarded by `instanceof` assigns is refused',
@@ -250,11 +230,7 @@ export const so = createServerOnlyFn(impl)
   },
 ]
 
-/**
- * Every other position that takes server code, with the binding assigned
- * again (`refused`), the same chosen by one `const` (`rewritten`), and the
- * argument's text (`at`).
- */
+/** Every other server-code position: reassigned (`refused`), one `const` (`rewritten`), argument text (`at`). */
 const positions = [
   {
     name: 'createServerOnlyFn(…)',
@@ -319,7 +295,6 @@ export const mw = createMiddleware({ type: 'function' }).validator(schema)
   },
 ]
 
-/** The 1-based `line:column` of the write starting a line of `source` with `write`, as the error names it. */
 function writeAt(source: string, write: string) {
   const { line, column } = diagnosticPosition(
     source,
@@ -328,7 +303,6 @@ function writeAt(source: string, write: string) {
   return `${line}:${column}`
 }
 
-/** The text of the error an environment's failure reports at the line of `at`. */
 function errorAt(
   failure: CompileFailure | undefined,
   source: string,
@@ -341,7 +315,6 @@ function errorAt(
   ).text
 }
 
-/** Each environment refuses the module at the line of `at`. */
 async function expectRefused(
   startCase: StartCase,
   source: string,
@@ -418,8 +391,7 @@ describe('Vite: every compile refuses server code passed by a name the module as
     },
   )
 
-  // a local of the function or block around the site: the server fn is not
-  // created once, which every compile reports as such
+  // a local of the surrounding function or block: the server fn is not created once
   test.each([
     [
       'in a function',
@@ -546,12 +518,7 @@ describe('Vite with RSC: every compile refuses server code passed by a name the 
   })
 })
 
-/**
- * A route's server options by name: a `server.handlers` method and
- * `headers`. Each route is a file of the app (the route generator lists
- * it); the refused ones have a host of their own, so no page run of the
- * accepted ones loads them.
- */
+/** Route server options by name; each refused route has a host of its own. */
 const routeHead = `import { createFileRoute } from '@tanstack/react-router'
 import { db } from '../route-db'
 `
@@ -691,8 +658,7 @@ export const Route = createFileRoute('/reassigned-ssr-function')({
 `,
     at: 'ssr: decide',
   },
-  // the other planner's server code reads the binding: no client read (one
-  // view of the module's server-only text), in both directions
+  // the other planner's server code reads the binding: no client read, in both directions
   'src/routes/reassigned-read-by-server-only-fn.tsx': {
     source: `${routeHead}import { createServerOnlyFn } from '@tanstack/react-start'
 let pickHeaders = () => ({ 'x-db': db.y() })
@@ -738,8 +704,7 @@ describe("Vite: a route's server options by a name the module assigns", () => {
     )
   }, 60_000)
 
-  // what the user reads in a `createHandlers(…)` object: the argument, with
-  // the callback and its middleware kept
+  // a `createHandlers(…)` object: the error keeps the callback and its middleware
   test('the error in a createHandlers object keeps the factory', async () => {
     const error = await host.host
       .transform('/src/routes/reassigned-create-handlers.tsx', 'client')
@@ -754,7 +719,6 @@ describe("Vite: a route's server options by a name the module assigns", () => {
     expect(text).toContain(
       'keeping the `createHandlers` callback and its middleware',
     )
-    // (the write it names: the module's first outside server code)
     expect(text).toContain(
       `(at ${writeAt(refusedRoutes['src/routes/reassigned-create-handlers.tsx']!.source, 'get = ')})`,
     )
@@ -872,13 +836,7 @@ export const Route = createFileRoute('/const-create-handlers')({
   })
 })
 
-/**
- * Solid: `ref={h}` on a `let` is no assignment the module writes (Solid sets
- * it when the element renders), and the element reads the binding: a `let`
- * used as a ref and as the handler compiles, whatever its initialiser and
- * even beside an explicit write (the page keeps it anyway); an explicit
- * write with no other read is refused.
- */
+/** Solid: `ref={h}` on a `let` is no assignment; with an explicit write and no other read it is refused. */
 describe('Solid: a callback ref is no reassignment', () => {
   let host: StartHost
   const openHost5 = closeAfterAll()

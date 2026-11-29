@@ -1,11 +1,6 @@
-/**
- * A test app's package in one of the layouts package managers install:
- * hoisted `node_modules` (`npm`), pnpm's store linked into it (`pnpm`), a
- * linked workspace package (`workspace`), or an npm alias (`alias`).
- */
+/** Package layouts: hoisted (`npm`), pnpm's store, a linked workspace package, an npm alias. */
 export type PackageLayout = 'npm' | 'pnpm' | 'workspace' | 'alias'
 
-/** How a package's manifest names Start (`declaration`). */
 export type StartDeclaration =
   | 'peer'
   | 'optional-peer'
@@ -15,7 +10,6 @@ export type StartDeclaration =
   | 'peer-meta-only'
   | 'none'
 
-/** The manifest fields of a declaration of `@tanstack/react-start`. */
 export function declarationFields(
   declaration: StartDeclaration,
   framework = 'react',
@@ -44,15 +38,12 @@ export function declarationFields(
 
 export interface TestPackage {
   name: string
-  /** Its modules, by path relative to the package directory. */
   files: Record<string, string>
   declaration?: StartDeclaration
-  /** More manifest fields (`sideEffects`, `exports`, …). */
   manifest?: Record<string, unknown>
 }
 
 export interface InstalledPackage {
-  /** App files (the package's manifest and modules). */
   files: Record<string, string>
   /** App symbolic links. */
   symlinks: Record<string, string>
@@ -60,7 +51,7 @@ export interface InstalledPackage {
   dependency: Record<string, string>
   /** The specifier the app imports it by. */
   importAs: string
-  /** Its directory, relative to the app root, as the bundler names its modules (a real path). */
+  /** Relative to the app root, as the bundler names its modules (a real path). */
   directory: string
 }
 
@@ -104,7 +95,6 @@ export function installPackage(
   }
 }
 
-/** An app `package.json` depending on `packages`. */
 export function appManifest(
   packages: ReadonlyArray<InstalledPackage>,
   extra: Record<string, unknown> = {},

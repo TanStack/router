@@ -1,12 +1,7 @@
 /**
- * Where a server fn that is not a top-level declarator's value may be written
- * (SPEC J4.6): where its expression is evaluated exactly once,
- * unconditionally, when the module loads (an object or array literal entry, a
- * call or `new` argument, `export default`, an assignment's right-hand side,
- * a class static field or static block, through parentheses, casts and any
- * operand of a sequence), it works like a top-level one, created where its
- * statement runs. Anywhere else (a condition, a loop, a block, a
- * function body) the build fails at the server fn.
+ * SPEC J4.6: a server fn evaluated exactly once, unconditionally, when the module loads (literal entry, argument,
+ * `export default`, assignment, static field or block, through parentheses, casts, sequences) works like a
+ * top-level one, created where its statement runs; anywhere else the build fails at the server fn.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { expectNotLoaded } from '@tanstack/compiler-test-utils/importers'
@@ -34,10 +29,8 @@ import { db } from './db.server'
 const files = {
   'db.server.ts': `export const db = { inner: () => 'inner' }\n`,
 }
-/** A server fn whose handler reads the server-only module. */
 const fn = `createServerFn().handler(async () => db.inner())`
 
-/** Every environment refuses the module, with an error at `at`. */
 async function expectRefused({ code, at }: { code: string; at: string }) {
   const source = `${head}${code}`
   const startCase = await host.case({ 'module.tsx': source, ...files })
@@ -155,8 +148,7 @@ describe('a server fn created once when its module loads', () => {
       code: `export const left = ${fn} || null`,
       read: 'module.left',
     },
-    // a decorator runs once, with its class (TypeScript's decorators, as an
-    // app's tsconfig turns them on)
+    // a decorator runs once, with its class
     {
       name: 'a decorator argument',
       code: `const decorated: Array<unknown> = []\nconst dec = (f: unknown) => (c: unknown) => (decorated.push(f), c)\n@dec(${fn})\nclass Decorated {}\nexport { Decorated, decorated }`,
@@ -172,9 +164,7 @@ describe('a server fn created once when its module loads', () => {
       code: `export const api: Record<string, unknown> = {}\nlabeled: api.foo = ${fn}`,
       read: 'module.api.foo',
     },
-    // what the chain reads in a function of its own runs when that function
-    // is called, after the module loaded: a declaration of a later statement
-    // or of its own
+    // read in a function of its own: runs when that function is called
     {
       name: 'a chain reading a later declaration in a function of its own',
       code: `export const api = {\n  foo: createServerFn()\n    .validator((d: unknown) => check(d))\n    .handler(async () => db.inner()),\n}\nconst check = (d: unknown) => d`,
@@ -190,10 +180,7 @@ describe('a server fn created once when its module loads', () => {
       code: `export const api = {\n  foo: createServerFn({ method: await Promise.resolve('POST' as const) }).handler(\n    async () => db.inner(),\n  ),\n}`,
       read: 'module.api.foo',
     },
-    // what the chain takes from around it is the language's: a property
-    // or key named `arguments`, `this` in a type only, a function's own
-    // `this` and `arguments`, an async arrow's own `await`, an inner class's
-    // own private name
+    // what the chain takes from around it is the language's
     {
       name: 'a static field reading a member named arguments',
       code: `export class Api {\n  static arguments = 1\n  static foo = createServerFn().handler(async () => (Api.arguments ? db.inner() : 'none'))\n}`,
@@ -237,9 +224,7 @@ describe('a server fn created once when its module loads', () => {
     },
   )
 
-  // where the value is no server fn: an operator's operand, a template's
-  // expression, a computed key (each creates the server fn once, when the
-  // module loads); the module builds and gives the source's value
+  // no server fn value (operand, template expression, computed key): the module gives the source's value
   test.each([
     {
       name: 'the operand of a unary operator',
@@ -284,8 +269,7 @@ describe('a server fn created once when its module loads', () => {
     },
   )
 
-  // a callee or a tag calls the server fn when the module loads: compiled
-  // only (both environments serve the module, the client without the handler)
+  // a callee or a tag: compiled only, the client without the handler
   test.each([
     {
       name: "a call's callee",
@@ -308,8 +292,7 @@ describe('a server fn created once when its module loads', () => {
     )
   })
 
-  // an operand a sequence discards is evaluated once
-  // too: compiled like any other position, its handler off the client
+  // a discarded sequence operand is compiled like any other position
   test.each([
     {
       name: 'an operand of a sequence its statement discards',
@@ -329,9 +312,7 @@ describe('a server fn created once when its module loads', () => {
     expect((await served.ssr()).value).toBe(1)
   })
 
-  // the server fn is created where its
-  // statement runs, after the statements before it, so a middleware list
-  // they fill is complete when `.middleware()` copies it
+  // created where its statement runs, so a middleware list earlier statements fill is complete
   test('is created after the statements before its own', async () => {
     const served = await serveCase(host, {
       'module.tsx': `${head}import { seen } from './mw'
@@ -357,9 +338,7 @@ export const seen = createMiddleware({ type: 'function' }).server(({ next }) =>
     )
   })
 
-  // also when the chain reads only imports, a call's
-  // result or a global, the server fn is created where its statement runs,
-  // after the statements before it (the hoisted `const` stays in the module)
+  // also when the chain reads only imports, a call's result or a global
   const middlewares = `import { createMiddleware } from '@tanstack/react-start'
 const seen = createMiddleware({ type: 'function' }).server(({ next }) =>
   next({ context: { seen: 'middleware' } }),
@@ -399,12 +378,24 @@ export const getMws = () => [...list]
     },
   )
 
-  test('is created after the statement setting a global its options read', async () => {
-    const served = await serveCase(host, {
-      'module.tsx': `${head};(globalThis as any).fnOptions = { method: 'POST' }
+  test.each([
+    [
+      'is created after the statement setting a global its options read',
+      `;(globalThis as any).fnOptions = { method: 'POST' }
 export const api = {
   foo: createServerFn((globalThis as any).fnOptions).handler(async () => db.inner()),
 }`,
+    ],
+    [
+      'reads a var declared below when the module loads, undefined as in the source',
+      `export const api = {
+  foo: createServerFn({ method: later ?? 'POST' }).handler(async () => db.inner()),
+}
+var later: 'GET' | undefined = 'GET'`,
+    ],
+  ])('%s', async (_, code) => {
+    const served = await serveCase(host, {
+      'module.tsx': `${head}${code}`,
       ...files,
     })
     expect((await served.ssr()).api.foo.method).toBe('POST')
@@ -413,10 +404,7 @@ export const api = {
     )
   })
 
-  // a binding a later statement declares, read when the module loads, has
-  // the same value above the server fn's statement as in it: a function
-  // declaration is initialised before any statement runs, a `var` is
-  // `undefined` until its declarator runs
+  // a later binding read at load time has the source's value (function declarations initialised, `var` undefined)
   test('reads a function declared below when the module loads, with the value of the source', async () => {
     const served = await serveCase(host, {
       'module.tsx': `${head}export const api = {
@@ -434,20 +422,6 @@ function check(value: unknown) {
     ).toBe('checked x!')
   })
 
-  test('reads a var declared below when the module loads, undefined as in the source', async () => {
-    const served = await serveCase(host, {
-      'module.tsx': `${head}export const api = {
-  foo: createServerFn({ method: later ?? 'POST' }).handler(async () => db.inner()),
-}
-var later: 'GET' | undefined = 'GET'`,
-      ...files,
-    })
-    expect((await served.ssr()).api.foo.method).toBe('POST')
-    expect(await callServerFnThroughCallers(served, 'module.api.foo')).toBe(
-      'inner',
-    )
-  })
-
   // a bare statement creates a server fn nothing names; the module
   // still builds and loads in every environment
   test('builds as a bare statement', async () => {
@@ -462,9 +436,7 @@ var later: 'GET' | undefined = 'GET'`,
   })
 })
 
-// SPEC J4.2: a server fn defined in code the server erases and the client
-// runs (`<ClientOnly>` children at the module top level) still answers the
-// client.
+// SPEC J4.2
 test('a server fn in <ClientOnly> children at the module top level answers the client', async () => {
   const served = await serveCase(host, {
     'module.tsx': `${head}import { ClientOnly } from '@tanstack/react-router'
@@ -553,12 +525,8 @@ const reg = { add: <T,>(f: T) => f }
     ({ code }) => expectRefused({ code: `${declarations}${code}`, at: fn }),
   )
 
-  // a name only the code around the server fn sees (a class static block's
-  // local, a class expression's own name), and a binding its hoisted
-  // `const` would read, when the module loads, before it has the value the
-  // source reads (a `let`, `const` or class its own statement or a later one
-  // declares, a `var` its own statement declared before the server fn): a
-  // compile error at the name
+  // a name only the surrounding code sees, or a binding the hoisted `const` would read before it has the source's
+  // value: a compile error at the name
   test.each([
     {
       name: "a class static block's local",
@@ -570,9 +538,7 @@ const reg = { add: <T,>(f: T) => f }
       code: `export const B = class A {\n  static k = 'k'\n  static foo = createServerFn().handler(async () => db.inner() + A.k)\n}`,
       at: 'A.k)',
     },
-    // the class's `this`, `super`, `new.target`, read in code of the chain
-    // that is no function of its own: a nested class's computed key or
-    // `extends`, a JSX member tag
+    // `this`, `super`, `new.target` in chain code that is no function of its own
     {
       name: "`this` of the class in a nested class's computed key",
       code: `export class Api {\n  static k = 'k'\n  static foo = createServerFn().handler(async () => new (class {\n    [this.k]() {}\n  })())\n}`,
@@ -613,16 +579,13 @@ const reg = { add: <T,>(f: T) => f }
       code: `export class Api {\n  static mws: Array<never> = []\n  static foo = createServerFn().middleware(Api.mws).handler(async () => db.inner())\n}`,
       at: 'Api.mws',
     },
-    // a function called in place runs when the module loads, and so may an
-    // instance field's initialiser, of a class constructed while it is
-    // defined
+    // a function called in place, or an instance field of a class constructed while defined
     {
       name: 'a declaration of its own statement, in a function called in place',
       code: `export const v = (d: unknown) => d,\n  o = { foo: createServerFn().validator((() => v)()).handler(async () => db.inner()) }`,
       at: 'v)())',
     },
-    // a generator called in place runs its parameters at the call, and a
-    // parameter's decorator when its class is defined
+    // a generator called in place, or a parameter decorator
     {
       name: 'a declaration of its own statement, in a default parameter of a generator called in place',
       code: `export const v = (d: unknown) => d,\n  o = { foo: createServerFn().validator((function* (f = v) { yield f })().next().value!).handler(async () => db.inner()) }`,
@@ -653,8 +616,7 @@ const reg = { add: <T,>(f: T) => f }
       code: `export var mws: Array<never> = [],\n  o = { foo: createServerFn().middleware(mws).handler(async () => db.inner()) }`,
       at: 'mws).',
     },
-    // a private name of the class can't leave it (also `#key in o`, and from
-    // a nested class declaring a private name of its own)
+    // a private name can't leave its class
     {
       name: 'a private name of its class: a member',
       code: `export class Api {\n  static #key = 'k'\n  static foo = createServerFn().handler(async () => db.inner() + Api.#key)\n}`,
@@ -672,8 +634,7 @@ const reg = { add: <T,>(f: T) => f }
     },
   ])('is a compile error when it reads $name', expectRefused)
 
-  // in a function, a key named `arguments` is no use of the function's:
-  // the general refusal, at the server fn
+  // a key named `arguments` is no use of the function's: the general refusal
   test('is a compile error at the server fn in a function when its handler returns a key named arguments', () =>
     expectRefused({
       code: `export function make() {\n  return createServerFn().handler(async () => ({ arguments: 1 }))\n}`,

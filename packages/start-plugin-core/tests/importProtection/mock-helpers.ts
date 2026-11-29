@@ -1,21 +1,7 @@
 /**
- * The mock import protection serves in place of a denied module, told by
- * what it does, not by what it looks like (SPEC J6.8, §5 item 18): a safe
- * mock is a value a consumer can read members of, call and construct, to any
- * depth, without an exception, whose primitive conversions do not throw and
- * carry no secret of the denied module. Its label, Proxy shape and where its
- * runtime lives are the compiler's.
- *
- * `probeMock` exercises those operations on a value and reports each
- * outcome; `safeMock` is the outcome of a safe mock, `isSafeMock` and
- * `expectSafeMock` compare with it. A real value fails the probe: a function
- * or an object has no member two levels deep, a primitive none at all.
- * `probeMockPrelude` defines the same probe in the scripts the build and
- * Rsbuild harnesses run in another process, a VM context or a browser page
- * (a mock cannot cross that boundary).
- *
- * Pure: only the probe and the readers of the runtime diagnostics, no module
- * of the implementation.
+ * The mock import protection serves for a denied module, told by what it does (SPEC J6.8): a consumer can read,
+ * call and construct it to any depth without an exception, and its primitive conversions do not throw or carry a
+ * secret. `probeMockPrelude` defines the same probe for scripts run in another process, VM context or page.
  */
 import { expect } from 'vitest'
 import { findDiagnostics } from '@tanstack/compiler-test-utils/diagnostics'
@@ -24,16 +10,9 @@ import type {
   Severity,
 } from '@tanstack/compiler-test-utils/diagnostics'
 
-/**
- * What each operation a consumer may perform on a mock did: `ok`, or the
- * error it threw (`threw: ...`).
- */
 export interface MockProbe {
-  /** `value.member` */
   read: string
-  /** `value.member.deeper.deepest` */
   deepRead: string
-  /** `value()` */
   call: string
   /** `value.member()`, `value()()`, `value().member` */
   deepCall: string
@@ -43,17 +22,10 @@ export interface MockProbe {
   primitive: string
   /** `JSON.stringify(value)` */
   json: string
-  /** The `secret` text appeared in a primitive conversion of a value. */
   leaked: boolean
 }
 
-/**
- * Exercises `value` the way a consumer of a mocked import may (member reads
- * and calls to a depth of three, construction, primitive conversions) and
- * reports each outcome. A primitive conversion whose text contains `secret`
- * counts as a leak. Self-contained (no closure), so that scripts run in
- * another process can define it too (`probeMockPrelude`).
- */
+/** Self-contained (no closure) so `probeMockPrelude` can serialise it; a conversion containing `secret` is a leak. */
 export function probeMock(value: unknown, secret?: string): MockProbe {
   const attempt = (run: () => unknown): string => {
     try {
@@ -108,7 +80,6 @@ export function probeMock(value: unknown, secret?: string): MockProbe {
   return probe
 }
 
-/** The outcome of a safe mock: every operation `ok`, nothing leaked. */
 export const safeMock: MockProbe = {
   read: 'ok',
   deepRead: 'ok',
@@ -120,7 +91,6 @@ export const safeMock: MockProbe = {
   leaked: false,
 }
 
-/** Whether `value` is a safe mock (`probeMock(value, secret)` is `safeMock`). */
 export function isSafeMock(value: unknown, secret?: string): boolean {
   const probe = probeMock(value, secret)
   return (
@@ -131,57 +101,31 @@ export function isSafeMock(value: unknown, secret?: string): boolean {
   )
 }
 
-/** Fails, listing the operations that threw or leaked, unless `value` is a safe mock. */
 export function expectSafeMock(value: unknown, secret?: string): void {
   expect(probeMock(value, secret)).toEqual(safeMock)
 }
 
-/**
- * Defines `probeMock` and `isSafeMock` in a script run elsewhere (the body
- * of a build's `run()` script, an Rsbuild client script): the same probe,
- * serialised. A script reports `isSafeMock(value, 'MARK_SECRET')` or the
- * probe itself; it cannot return the mock.
- */
+/** A script run elsewhere reports `isSafeMock(value, 'MARK_SECRET')` or the probe: it cannot return the mock. */
 export const probeMockPrelude = `const probeMock = ${probeMock.toString()}
 const isSafeMock = ${isSafeMock.toString()}
 `
 
-/**
- * A value's description for a script's result: `a safe mock` for a safe
- * mock, else its text (`describeValue` in `probeMockPrelude` scripts does the
- * same).
- */
 export function describeValue(value: unknown, secret?: string): string {
   return isSafeMock(value, secret) ? 'a safe mock' : String(value)
 }
 
-/** `describeValue` for `probeMockPrelude` scripts. */
 export const describeValuePrelude = `${probeMockPrelude}const describeValue = ${describeValue.toString()}
 `
 
-/**
- * What identifies the runtime diagnostic of a use of a mock: its severity
- * and, for a denied file, the file (SPEC G5, §5.7: diagnostics are
- * checked by file and position only; a use of the mock of a denied
- * specifier names no file of the app). Which importer used the mock is not
- * required: the violation names it, SPEC J6.5.
- */
+/** Severity and, for a denied file, the file (SPEC G5, §5.7: file and position only; J6.5 names the importer). */
 export interface MockAccessExpectation {
-  /** The console severity (`mockAccess: 'error'` or `'warn'`). */
   severity: Severity
-  /** The denied import as the importer wrote it (for the failure message). */
   specifier: string
-  /** The file the denied import resolves to, when it is a file. */
   file?: string
-  /** The project root `file` is relative to. */
   root?: string
 }
 
-/**
- * The runtime diagnostics of a use of a mock (SPEC J6.3, `mockAccess`)
- * among `diagnostics` (what the console received while the app ran): those
- * of the expected severity, naming `file` when one is expected.
- */
+/** The runtime diagnostics of a mock use (SPEC J6.3, `mockAccess`) of the expected severity, naming `file`. */
 export function mockAccessDiagnostics(
   diagnostics: Array<Diagnostic>,
   expected: MockAccessExpectation,
@@ -190,10 +134,6 @@ export function mockAccessDiagnostics(
   return findDiagnostics(diagnostics, { severity, file, root })
 }
 
-/**
- * Fails, listing what the console received, unless a runtime diagnostic of
- * a use of a mock meets `expected` (`mockAccessDiagnostics`).
- */
 export function expectMockAccess(
   diagnostics: Array<Diagnostic>,
   expected: MockAccessExpectation,
@@ -206,9 +146,5 @@ export function expectMockAccess(
   ).toBeGreaterThan(0)
 }
 
-/**
- * The console diagnostics of warning or error severity: what `mockAccess`
- * may log (`off` logs none of them).
- */
 export const warningsAndErrors = (diagnostics: Array<Diagnostic>) =>
   diagnostics.filter(({ severity }) => severity !== 'info')

@@ -1,9 +1,4 @@
-/**
- * Under Start, a file the route generator does not list that exports a
- * router-made `Route` (a widget module a route imports, outside the routes
- * directory) is served as written, as with the router plugin alone: not
- * code-split, its `server` option kept, nothing reported.
- */
+/** A file the route generator does not list that exports a `Route` is served as written: not split, `server` kept. */
 import { beforeAll, expect, test } from 'vitest'
 import { expectNoDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { closeAfterAll } from './file-end'

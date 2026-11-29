@@ -9,17 +9,10 @@ beforeAll(async () => {
   hosts = await openHosts(() => createHydrateHost())
 }, 60_000)
 
-// On the server, `<ClientOnly>` of a TanStack router package renders its
-// fallback: the server output drops its children and the imports only they
-// use, so the server never loads them (SPEC J4.11, G16). The server output
-// renders what the uncompiled source renders there; the client keeps the
-// children (integration/clientOnlyJSX.test.ts). Other components named
-// ClientOnly are left alone.
+// SPEC J4.11, G16: on the server `<ClientOnly>` renders its fallback; children and their imports leave (client:
+// integration/clientOnlyJSX.test.ts). Other components named ClientOnly are left alone.
 describe('<ClientOnly> children', () => {
-  /**
-   * The libraries the fixtures import (plain text components): the source
-   * of each export, by module (packages of the app, or project modules).
-   */
+  /** Source of each library export, by module. */
   const libraries: Record<string, Record<string, string>> = {
     'heavy-chart-library': { Chart: `() => 'chart'` },
     './utils': { formatData: `() => 'data'` },
@@ -32,12 +25,7 @@ describe('<ClientOnly> children', () => {
     './state': { readState: `() => ({ isLoading: false, status: 'idle' })` },
     'some-other-package': { ClientOnly: `(props) => props.children ?? null` },
   }
-  /**
-   * The app files of the libraries: a package of the case's own
-   * `node_modules` for a bare specifier, a project module otherwise. The
-   * libraries of `childModules` throw when they load, as the server must
-   * never load them.
-   */
+  /** Packages for bare specifiers, project modules otherwise; `childModules` throw when loaded. */
   const libraryFiles = (childModules: Array<string> = []) =>
     Object.fromEntries(
       Object.entries(libraries).flatMap(([specifier, exports]) => {

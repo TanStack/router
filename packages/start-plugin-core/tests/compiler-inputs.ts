@@ -1,20 +1,12 @@
-/**
- * Inputs of Start compiler rows that run on the dev server and in production
- * builds: the modules a user writes and what each row expects.
- */
+/** Start compiler rows run on the dev server and in production builds: user modules and what each row expects. */
 import { throwsError } from './diagnostics'
 import type { Plugin } from 'vite'
 
-/** The server-only module the factory rows read (`./db.server`). */
 export const factoryDb = {
   'db.server.ts': `export const db = { x: () => 'x', y: () => 'y', w: () => 'w', log: () => {} }\n`,
 }
 
-/**
- * A factory a project module defines or re-exports, and `code` using it: the
- * client loads no server-only module, the module gives `serverFns` server fns
- * (`fn` returns `'x'`), and `iso` runs each environment's implementation.
- */
+/** `code` using a project-defined factory: no server-only load, `serverFns` server fns (`fn` returns `'x'`). */
 export interface FactoryRow {
   name: string
   output: 'client' | 'ssr'
@@ -31,8 +23,7 @@ export const factoryRows: Array<FactoryRow> = [
       'mw.ts': `import { createMiddleware } from '@tanstack/react-start'
 export default createMiddleware({ type: 'function' })`,
     },
-    // Middleware is detected by the `createMiddleware` text: a module that
-    // only calls an imported builder needs this import.
+    // middleware is detected by the `createMiddleware` text
     code: `import { createMiddleware } from '@tanstack/react-start'
 import mw from './mw'
 import { db } from './db.server'
@@ -110,11 +101,7 @@ export const fn = createFooServerFn().handler(async () => db.x())`,
   },
 ]
 
-/**
- * Imports the factories through `./start`, an `export *` chain: `fn` returns
- * `'x'`, and `serverOnly` is the package's server-only fn where the chain
- * resolves to it (`resolvesServerOnlyFn`).
- */
+/** Factories through an `export *` chain (`./start`); `serverOnly` where it resolves (`resolvesServerOnlyFn`). */
 export const exportStarModule = `import { createServerFn, createServerOnlyFn } from './start'
 import { db } from './db.server'
 export const fn = createServerFn().handler(async () => db.x())
@@ -149,8 +136,7 @@ return fn
     resolvesServerOnlyFn: true,
   },
   {
-    // The resolver gives a `data:` URL no id: the compiler must go on with
-    // the other star export.
+    // a `data:` URL resolves to no id: go on with the other star export
     name: 'an unresolvable star export next to the package',
     files: {
       'start.ts': `export * from 'data:text/javascript,export const unrelated = 1'
@@ -183,11 +169,7 @@ export * from './b'`,
   },
 ]
 
-/**
- * Only createServerOnlyFn appears in the module's text; createClientOnlyFn
- * comes through an aliased re-export (`./env`). On the server, `serverValue`
- * returns `'secret'` and calling `clientValue` throws.
- */
+/** Only createServerOnlyFn is in the text; on the server `serverValue` is `'secret'`, `clientValue` throws. */
 export const aliasedClientOnlyFiles = {
   'module.tsx': `import { createServerOnlyFn } from '@tanstack/react-start'
 import { clientOnly } from './env'
@@ -200,11 +182,7 @@ export const clientValue = clientOnly(() => readWindow())`,
   'browser.ts': `export const readWindow = () => 'window'\n`,
 }
 
-/**
- * Third-party packages importing Start's factories from
- * `@tanstack/start-client-core` (TanStack/router#6583), which the app
- * compiles with its own code (`compiledLibraries`).
- */
+/** Third-party packages importing factories from `@tanstack/start-client-core` (TanStack/router#6583). */
 export const libraryPackages = {
   'node_modules/@third-party/lib/package.json': JSON.stringify({
     name: '@third-party/lib',
@@ -236,11 +214,9 @@ export const compiledLibraries = [
   '@another-intermediate/pkg',
 ]
 
-/** What the exports of `@third-party/lib` give in each environment. */
 export const libraryChainRows: Array<{
   env: 'client' | 'server'
   fn: string
-  /** What the export returns, or the error it throws. */
   value: unknown
   /** Implementation code the served library must not contain. */
   absent?: string
@@ -276,10 +252,7 @@ export const deepFn = createIsomorphicFn()
   .client(() => 'deep-client')
   .server(() => 'deep-server')`
 
-/**
- * Re-export cycles `cycleModule` imports createServerOnlyFn through: they
- * never reach a factory, so compiling settles instead of looping.
- */
+/** Re-export cycles that never reach a factory: compiling settles instead of looping. */
 export const cycleModule = `import { createServerOnlyFn } from './factory-a'
 export const myFn = createServerOnlyFn(() => 'server-only-value')`
 
@@ -314,7 +287,6 @@ export { createServerOnlyFn }
   },
 ]
 
-/** The server-only modules the handler rows may read, as real files. */
 export const handlerFiles = {
   'db.server.ts': `export const db = { x: () => 'x', y: () => 'y' }\n`,
   'auth.server.ts': `export const withAuth = (fn: (opts: unknown) => Promise<unknown>) => async (opts: unknown) => 'auth:' + (await fn(opts))\n`,
@@ -322,11 +294,11 @@ export const handlerFiles = {
 }
 export const handlerModules = ['./db.server', './auth.server', './users.server']
 
-/** A handler row's module: `code` after its imports of createServerFn and (when it reads `db`) `./db.server`. */
+/** `code` after its imports of createServerFn and (when it reads `db`) `./db.server`. */
 export const handlerModule = (code: string) =>
   `import { createServerFn } from '@tanstack/react-start'\n${code.includes('db.') ? `import { db } from './db.server'\n` : ''}${code}`
 
-/** How a handler may be written: `fn` of `handlerModule(code)` returns `expected` (iterated with `iterate`), whoever calls it. */
+/** `fn` of `handlerModule(code)` returns `expected` (iterated with `iterate`), whoever calls it. */
 export interface HandlerRow {
   name: string
   code: string
@@ -413,10 +385,7 @@ export const fn = createServerFn().handler(async () =>
   },
 ]
 
-/**
- * A user plugin serving two virtual modules that differ only by their
- * `variant` query: the public one re-exports the implementation's factory.
- */
+/** Two virtual modules differing only by their `variant` query; the public one re-exports the factory. */
 export function virtualFactories(): Plugin {
   const prefix = '\0virtual:server-fn-factory?'
   const modules: Record<string, string> = {
@@ -445,12 +414,7 @@ export const createIssueServerFn = createServerFn`,
 export const queryDistinctModule = `import { createIssueServerFn } from 'virtual:server-fn-factory?variant=public'
 export const issueServerFn = createIssueServerFn().handler(async () => 'issue-handler')`
 
-/**
- * Server fn builders with middleware called as factories, one chained off
- * another: `myAuthedFn` / `deleteUserFn` return their name and middleware
- * context, handler bodies (`MARK_*`) stay off the client, and the look-alike
- * `createFakeFn().handler` is left alone.
- */
+/** Chained builder factories with middleware: handler bodies (`MARK_*`) stay off the client; `createFakeFn` is left alone. */
 export const factoryBuilderModule = `import { createServerFn, createMiddleware } from '@tanstack/react-start'
 const authMiddleware = createMiddleware({ type: 'function' }).server(
   ({ next }) => next({ context: { auth: 'auth' } }),
@@ -477,13 +441,11 @@ export const x = createFakeFn().handler(() => {
   return 'fakeFn'
 })`
 
-/** The real modules the import-form constructs read. */
 export const moduleFiles = {
   'db.server.ts': `export const db = { x: () => 'x' }\n`,
   'chart.client.ts': `export const chart = () => 'chart'\nexport const Chart = () => '<chart>'\n`,
 }
 
-/** How the factory `name` of `pkg` is imported and its call written. */
 export interface Form {
   imports: (pkg: string, name: string) => string
   callee: (name: string) => string
@@ -513,12 +475,7 @@ export const forms: Record<string, Form> = {
   },
 }
 
-/**
- * Env-only and isomorphic fns whose implementation is another factory call
- * under a TypeScript wrapper (`as`, `satisfies`, `!`). On the server
- * `asserted`, `satisfying`, `nonNull` and `generic` give 7 and `clientOnly`
- * throws; on the client `clientOnly` throws too.
- */
+/** Implementations that are factory calls under `as` / `satisfies` / `!`: server gives 7, `clientOnly` throws. */
 export const nestedUnderWrappers = (
   pkg: string,
 ) => `import { createClientOnlyFn, createIsomorphicFn, createServerOnlyFn } from '${pkg}'
@@ -545,7 +502,6 @@ export const clientOnly = createClientOnlyFn(
 )
 `
 
-/** The imports a construct's code reads, besides the factory. */
 export const moduleImports = `import { db } from './db.server'
 import { chart } from './chart.client'`
 
@@ -553,11 +509,7 @@ import { chart } from './chart.client'`
 export const serverFnConstruct = (callee: string, wrap: Form['wrap']) =>
   `export const fn = ${wrap(`${callee}({ method: 'POST' }).handler(async () => db.x())`)}`
 
-/**
- * Edits (`files`, then `edit`) of a module a factory comes from, which the
- * module using it does not import directly: each swaps createServerOnlyFn for
- * createClientOnlyFn, so `myFn` / `serverFn` then throw on the server.
- */
+/** Each edit swaps createServerOnlyFn for createClientOnlyFn in an indirect module: `myFn` / `serverFn` then throw. */
 export const factoryEdits = {
   reexportChain: {
     files: {

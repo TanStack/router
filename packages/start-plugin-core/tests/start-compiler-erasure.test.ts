@@ -11,15 +11,9 @@ import {
 import type { StartHost } from './start-host'
 import type { ServedCase } from './regression-helpers'
 
-// Erasure of code meant for the other environment, and where code that
-// stays runs, observed through the public Start host: the client in a real
-// page, the server in the SSR environment and in real requests; "loads" is
-// what the environment's module graph reaches.
+// Erasure of the other environment's code, and where kept code runs; "loads" is the module graph's reach.
 
-/**
- * Routes whose component calls an unexported server fn on SSR, from the
- * split chunk. Each route records into a module of its own.
- */
+/** Routes whose component calls an unexported server fn on SSR, from the split chunk. */
 function routeFiles(): Record<string, string> {
   const head = `import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
@@ -99,8 +93,7 @@ const count = createServerFn({ method: 'POST' }).handler(() => Response.json(rou
 function Page() { return <p data-n={routes.length} data-url={count.url}>page</p> }
 export const Route = createFileRoute('/self-named-init')({ component: Page })
 `,
-    // a class a handler names only in a type, reading a `.server` module;
-    // the loader reports what ran
+    // a class a handler names only in a type, reading a `.server` module
     'src/class-type-db.server.ts': `;(globalThis as any).caseClassTypeDb = 'loaded'
 export const db = { all: () => ['row'] }
 `,
@@ -221,7 +214,6 @@ export const connect = (name: string, read?: () => unknown) => {
 `,
 }
 
-/** What `./calls` recorded in the page after importing the module (a fresh document). */
 async function clientCalls(served: ServedCase) {
   return inPage<Array<string>>(
     served,
@@ -911,13 +903,7 @@ describe('a server fn has one instance on the server', () => {
     return run.result
   }
 
-  /**
-   * Renders `route` on the server (its component calls the route's server
-   * fn from the split chunk), then calls that server fn `calls` times over
-   * HTTP by its public `url`, one after the other; gives the last call's
-   * result (the handler answers with a `Response`, which reaches the caller
-   * as is).
-   */
+  /** SSR-renders `route`, then calls its server fn `calls` times over HTTP; the last call's result. */
   function renderThenCall(route: string, calls: number) {
     return hostRun(`(async () => {
   const html = await (await fetch(${JSON.stringify(route)})).text()
@@ -1010,8 +996,7 @@ describe('a server fn has one instance on the server', () => {
     .map((entry) => new URL(entry.name).pathname)
     .filter((path) => /hydrate-(heavy|render)/.test(path))
 })()`,
-          // A new document: the resource timeline of a reused one holds what
-          // earlier runs loaded, and stops recording once its buffer is full
+          // a new document: a reused one's resource timeline holds earlier runs and fills up
           { fresh: true },
         ),
       ).toEqual([])

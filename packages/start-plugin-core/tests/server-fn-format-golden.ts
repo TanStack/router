@@ -1,13 +1,9 @@
 /**
- * The golden app of the server-fn output formats: server fns, a custom
- * `generateFunctionId`, and the extraction of what tooling reads from the
- * built output (manifest entries, `createServerRpc` metadata, client ids) as
- * raw literals. `integration/fixtures/server-fn-format-main/record.mjs`
- * records main's extraction; erasable TypeScript only (Node type stripping).
+ * The golden app of the server-fn output formats, and the extraction of what tooling reads from built output as raw
+ * literals. `integration/fixtures/server-fn-format-main/record.mjs` records main's; erasable TypeScript only.
  */
 import { runInNewContext } from 'node:vm'
 
-/** The app's server-fn modules, by path relative to the app root. */
 export const goldenFiles: Record<string, string> = {
   'src/compat/fns.ts': `import { createServerFn } from '@tanstack/react-start'
 import { serverOnlyFn } from './server-only'
@@ -56,10 +52,7 @@ export const serverOnlyFn = createServerFn().handler(() => 'server only')
 `,
 }
 
-/**
- * The server fns client code calls, by module (relative to `src/`): import
- * specifiers (`default as viaDefault`; the last word is the local name).
- */
+/** Import specifiers by module (relative to `src/`); the last word is the local name. */
 export const goldenClientImports: Record<string, Array<string>> = {
   './compat/fns': [
     '$dollar',
@@ -78,15 +71,10 @@ export const goldenClientImports: Record<string, Array<string>> = {
   './compat/default': ['default as viaDefault'],
 }
 
-/** The provider export of the server fn only other handlers call: kept out of the manifest (J4.2). */
+/** Only other handlers call it: kept out of the manifest (J4.2). */
 export const serverOnlyFunctionNames = ['serverOnlyFn_createServerFn_handler']
 
-/**
- * The `generateFunctionId` of the `custom` builds: collisions within and
- * across files, a deprecated `:`, the default id for a non-ASCII name, and
- * ids embedding file and `functionName`. Self-contained: the record script
- * prints its source into the app.
- */
+/** Collisions within and across files, a deprecated `:`, a non-ASCII name. Self-contained: record.mjs prints it. */
 export function goldenGenerateFunctionId(opts: {
   filename: string
   functionName: string
@@ -112,13 +100,9 @@ export function goldenGenerateFunctionId(opts: {
   return `compat-${opts.filename.replace(/[^A-Za-z0-9]+/g, '-')}-${opts.functionName}`
 }
 
-/** What tooling reads about the golden server fns from a build's output. */
 export interface ServerFnFormatRecord {
-  /** The manifest's entries: the raw key and `functionName` literals. */
   manifest: Array<{ key: string; functionName: string }>
-  /** The `createServerRpc` metadata of the golden files: raw literals. */
   meta: Array<{ id: string; name: string; filename: string }>
-  /** The metadata ids the client output holds (values). */
   clientIds: Array<string>
 }
 
@@ -132,12 +116,10 @@ const META = new RegExp(
   'g',
 )
 
-/** The value of a string literal of the output. */
 export function literalValue(raw: string): string {
   return runInNewContext(raw) as string
 }
 
-/** The golden server fns' formats in a build's server and client code. */
 export function extractServerFnFormat(
   server: ReadonlyArray<string>,
   client: ReadonlyArray<string>,

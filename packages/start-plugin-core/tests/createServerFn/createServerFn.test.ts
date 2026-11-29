@@ -24,11 +24,7 @@ import { untilInDom } from '../page-values'
 import type { StartHost } from '../start-host'
 import type { Plugin } from 'vite'
 
-/**
- * A user plugin serving one virtual module by its exact id, as Vite's
- * documentation writes one (`if (id === resolvedVirtualModuleId)`): it
- * re-exports Start's factory.
- */
+/** A user plugin serving one virtual module by its exact id, re-exporting Start's factory. */
 function exactVirtualFactory(): Plugin {
   const id = 'virtual:exact-server-fn-factory'
   return {
@@ -52,12 +48,7 @@ beforeAll(async () => {
 }, 60_000)
 
 describe('createServerFn compiles correctly', () => {
-  // A server fn without its handler (`.handler()` type-checks against the
-  // real declarations, so this is input a user can write) is a compile
-  // error at the server fn's line (SPEC G5). Editors count \n, \r\n, a
-  // lone \r, U+2028 and U+2029 as line terminators, so the reported line
-  // must count every one. Prose, frame layout and context length are free
-  // (SPEC §5.7).
+  // SPEC G5, §5.7: a server fn without its handler fails at its line, counting \n, \r\n, \r, U+2028, U+2029
   test.each([
     ['\\n', '\n'],
     ['\\r\\n', '\r\n'],
@@ -90,10 +81,7 @@ describe('createServerFn compiles correctly', () => {
     )
   })
 
-  // Malformed-input diagnostic control (SPEC §8, G5): destructuring a server
-  // fn is a type error (tsc against the real declarations: TS2339 "Property
-  // 'fn' does not exist on type 'OptionalFetcher<...>'"). It only has to
-  // fail, at the declaration.
+  // SPEC §8, G5: destructuring a server fn (TS2339) fails at the declaration
   test('rejects a destructured server fn', async () => {
     const source = `import { createServerFn } from '@tanstack/react-start'
 export const { fn } = createServerFn().handler(async () => 1)`
@@ -123,9 +111,7 @@ export const ref = getUsers`,
     )
   })
 
-  // The types allow one argument; with a cast, a second one is code the
-  // client must not load either: the stub replaces the argument list, and
-  // the server fn runs its first argument.
+  // a second argument (through a cast) must not reach the client either
   test('a handler called with a second argument leaves the client with it', async () => {
     const served = await serveCase(host, {
       'module.tsx': `import { createServerFn } from '@tanstack/react-start'
@@ -138,17 +124,13 @@ export const fn = (createServerFn() as any).handler(async () => 'first', async (
   })
 
   test('keeps query-bearing virtual module identities distinct', async () => {
-    // Two virtual modules that differ only by their query (a user plugin
-    // serves them): the public one re-exports the factory the
-    // implementation one defines.
+    // two virtual modules differing only by their query
     const served = await serveCase(
       host,
       { 'test.ts': queryDistinctModule },
       { file: 'test.ts' },
     )
     expect(served.code.client).not.toContain('issue-handler')
-    // The client calls the server fn through an RPC, and that RPC runs the
-    // handler on the server.
     expect(
       await serverFnUrls(served, 'module', { file: 'test.ts' }),
     ).toHaveLength(1)
@@ -163,8 +145,7 @@ export const fn = (createServerFn() as any).handler(async () => 'first', async (
   })
 })
 
-// A server fn whose factory a virtual module of the app (or of a plugin)
-// provides compiles, and its server fn works.
+// a factory a virtual module provides
 test('a server fn whose factory a virtual module serves by its exact id compiles in dev', async () => {
   const served = await serveCase(host, {
     'module.tsx': `import { createAppServerFn } from 'virtual:exact-server-fn-factory'
@@ -177,9 +158,7 @@ export const fn = createAppServerFn().handler(async () => 'virtual-factory-handl
 })
 
 describe('server fns need a handler', () => {
-  // `.handler()` type-checks (tsc against the real declarations), so this
-  // is a user error the compiler reports at the server fn (SPEC G5), in
-  // every environment that serves the module.
+  // SPEC G5: a user error reported at the server fn in every environment
   test('require a handler function', async () => {
     const source = `import { createServerFn } from '@tanstack/react-start'
 export const greet = createServerFn().handler()`
@@ -202,8 +181,6 @@ describe('server fns of builders, route files and reformatted code', () => {
     expect(served.code.client).not.toContain('MARK_DELETE_HANDLER_BODY')
     expect(await serverFnUrls(served)).toHaveLength(2)
     expect(await inPage(served, 'return module.x')).toBe('fakeFn')
-    // Each server fn runs the middleware of its factory chain, called from
-    // the client and from server code.
     const expected = [
       ['myAuthedFn', { auth: 'auth' }],
       ['deleteUserFn', { auth: 'auth', admin: 'admin' }],
@@ -257,7 +234,6 @@ function RouteComponent() {
 }`
     const served = await serveCase(host, {
       'module.tsx': code,
-      // The app's code rendering the route's component in the page.
       'mount.tsx': `import { createRoot } from 'react-dom/client'
 import { Route } from './module'
 export function mount(element: HTMLElement) {
@@ -266,8 +242,6 @@ export function mount(element: HTMLElement) {
 }
 `,
     })
-    // The page's click calls both server fns through their RPCs: the
-    // server runs them.
     expect(
       await inPage(
         served,
@@ -296,8 +270,7 @@ return results`,
     })
   })
 
-  // Reformatted code (Vite/Babel may move the dot to its own line) and a
-  // builder from another module (TanStack/router#7280).
+  // reformatted code (the dot on its own line) and a builder from another module (TanStack/router#7280)
   describe.each<{
     where: string
     files: Record<string, string>
@@ -340,18 +313,12 @@ export const fn = base${call}async () => db.x())`,
 })
 
 describe('server fns outside the app root', () => {
-  // A server fn in a module outside the Vite root (a workspace package
-  // whose source the app imports, which the dev server serves from
-  // `/@fs/`): the client calls it by id through Start's server entry,
-  // server code calls it directly, and the client loads none of the
-  // server-only modules its handler reads.
+  // a module outside the Vite root (`/@fs/`): called by id, its server-only modules off the client
   test('dev: a server fn in a module outside the app root runs by id', async () => {
     const shared = await mkdtemp(
       path.join(path.dirname(host.root), '.start-shared-'),
     )
     try {
-      // The shared package resolves Start from its own node_modules, as a
-      // workspace package does
       await linkWorkspacePackages(shared, ['@tanstack/react-start'])
       await writeFile(
         path.join(shared, 'fn.ts'),
@@ -364,7 +331,6 @@ export const sharedFn = createServerFn().handler(async () => db.x())
         path.join(shared, 'db.server.ts'),
         `export const db = { x: () => 'from outside the root' }\n`,
       )
-      // Every case directory is `src/cases/c<n>`, one level deep
       const specifier = path
         .relative(path.join(host.root, 'src/cases/c'), path.join(shared, 'fn'))
         .split(path.sep)
@@ -385,8 +351,7 @@ export const sharedFn = createServerFn().handler(async () => db.x())
   })
 })
 
-// Start's cross-module prefetch follows several of a module's imports at
-// once: two of them may lead to one (module, export) concurrently.
+// cross-module prefetch may reach one (module, export) from two imports at once
 describe('builders derived from one imported builder', () => {
   const dbFile = `export const db = { x: () => 'x', secret: () => 'secret' }\n`
   const baseFile = `import { createServerFn } from '@tanstack/react-start'
@@ -427,10 +392,7 @@ export const authedPost = base.middleware([])`,
     )
   })
 
-  // `f` and `g` call each other across two modules, and the module imports
-  // both: its two lookups enter the import cycle at once, each from its own
-  // side. Each cuts the cycle on its own path; one waiting on the other's
-  // unfinished lookup would never settle (the test times out).
+  // two lookups entering one import cycle at once from each side must both settle
   test('two imports entering one import cycle at once: compiling settles and both handlers leave the client', async () => {
     const served = await serveCase(host, {
       'module.tsx': `import { authedA, f } from './a'

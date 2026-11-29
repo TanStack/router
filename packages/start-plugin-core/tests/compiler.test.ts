@@ -1,7 +1,4 @@
-/**
- * Start compiler behaviour across the modules of one app, re-export chains
- * (project modules and packages) and call-expression forms.
- */
+/** Start compiler behaviour across one app's modules, re-export chains and call-expression forms. */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from './file-end'
 import {
@@ -42,10 +39,6 @@ beforeAll(async () => {
   )
 }, 60_000)
 
-/**
- * What `settle` gave in the page for the function `fn` (a page
- * expression), as the test reads it.
- */
 async function settledInPage(
   served: Awaited<ReturnType<typeof serveCase>>,
   fn: string,
@@ -139,10 +132,7 @@ export const fn2 = createIsomorphicFn().client(() => 'second')`,
 })
 
 test('a server fn module importing an empty module compiles', async () => {
-  // In dev, `./empty` is a file the user just emptied (only whitespace
-  // left). Resolving `base` (a builder in the shape of a server fn) loads
-  // it. (The module no longer links: `./empty` exports nothing. What is
-  // checked is the compiler's output for it.)
+  // `./empty` was just emptied by the user; resolving `base` loads it (what is checked is the compiler's output)
   const startCase = await host.case({
     'empty.ts': '   \n\t  ',
     'module.tsx': `import { createServerFn } from '@tanstack/react-start'
@@ -151,15 +141,13 @@ export const other = base.handler(async () => 'not a server fn')
 export const fn = createServerFn().handler(async () => 'server-secret')`,
   })
   const client = await startCase.served()
-  // The server fn is extracted; the call on `base`, which is not one, is
-  // left to run on the client as written.
+  // `base` is no server fn: its call runs on the client as written
   expect(client).not.toContain('server-secret')
   expect(client).toContain('not a server fn')
 })
 
 describe('calling result of createServerOnlyFn/createClientOnlyFn', () => {
-  // `const result = myServerOnlyFn()` next to a server fn: the binding holds
-  // the factory's result, not a ServerOnlyFn.
+  // the binding holds the factory's result, not a ServerOnlyFn
 
   test('invocation of createServerOnlyFn result is not treated as a candidate', async () => {
     // The handler reads the value the call returned.
@@ -203,32 +191,31 @@ export const personServerFn = createServerFn({ method: 'GET' })
     expect(await serverFnUrls(served)).toHaveLength(1)
   })
 
-  test('re-exported createServerOnlyFn still resolves correctly', async () => {
-    // The factory imported from `@tanstack/start-client-core`.
-    const served = await serveCase(host, {
-      'module.tsx': `import { createServerOnlyFn } from '@tanstack/start-client-core'
+  test.each([
+    [
+      're-exported createServerOnlyFn still resolves correctly',
+      `import { createServerOnlyFn } from '@tanstack/start-client-core'
 export const myFn = createServerOnlyFn(() => 'server-only-value')`,
-    })
-    expect(served.code.client).not.toContain('server-only-value')
-    expect(await settledInPage(served, 'module.myFn')).toEqual(throwsError)
-  })
-
-  test('aliased factory is still detected as a candidate', async () => {
-    // `const createSO = createServerOnlyFn` is an alias, not an invocation.
-    const served = await serveCase(host, {
-      'module.tsx': `import { createServerOnlyFn } from '@tanstack/react-start'
+      'server-only-value',
+    ],
+    // `const createSO = createServerOnlyFn` is an alias, not an invocation
+    [
+      'aliased factory is still detected as a candidate',
+      `import { createServerOnlyFn } from '@tanstack/react-start'
 
 const createSO = createServerOnlyFn
 export const myFn = createSO(() => 'aliased-server-only')`,
-    })
-    expect(served.code.client).not.toContain('aliased-server-only')
+      'aliased-server-only',
+    ],
+  ])('%s', async (_, code, body) => {
+    const served = await serveCase(host, { 'module.tsx': code })
+    expect(served.code.client).not.toContain(body)
     expect(await settledInPage(served, 'module.myFn')).toEqual(throwsError)
   })
 })
 
 describe('re-export chain resolution', () => {
-  // A third-party package importing Start's factories from
-  // `@tanstack/start-client-core` (`@third-party/lib` of `libraryPackages`).
+  // `@third-party/lib` of `libraryPackages`
 
   test.each(libraryChainRows)(
     'resolves $fn via re-export chain on $env',
@@ -255,7 +242,6 @@ describe('re-export chain resolution', () => {
   )
 
   test('handles deeper re-export chains', async () => {
-    // Another intermediate package between the importer and Start's package.
     const served = await serveCase(host, {
       'module.tsx': deeperChainModule,
     })
@@ -263,10 +249,7 @@ describe('re-export chain resolution', () => {
     expect(await inPage(served, 'return module.deepFn()')).toBe('deep-client')
   })
 
-  /**
-   * `'settled'` once `work` resolves or rejects, `'still compiling'` if it
-   * has not after 2 s.
-   */
+  /** `'settled'` once `work` settles, `'still compiling'` after 2 s. */
   async function settlesWithin(work: Promise<unknown>) {
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
@@ -287,9 +270,7 @@ describe('re-export chain resolution', () => {
   test.each(reexportCycles)(
     'handles circular import chain: $name',
     async ({ files }) => {
-      // The cycle never reaches a Start factory (it cannot even link as ES
-      // modules): serving the module settles, with a result or an error,
-      // instead of looping.
+      // the cycle never reaches a factory: serving settles instead of looping
       const startCase = await host.case({
         ...files,
         'module.tsx': cycleModule,
@@ -300,10 +281,7 @@ describe('re-export chain resolution', () => {
     },
   )
 
-  // Dev edits of re-export chains: integration/start-compiler-dev-edits.test.ts.
-
-  // A binding whose initializer reads itself (code saved mid-edit): serving
-  // the module settles, with a result or an error, instead of looping.
+  // a self-referencing initializer (saved mid-edit) settles instead of looping; edits: start-compiler-dev-edits.test.ts
   test('compiling a self-referencing binding settles', async () => {
     const startCase = await host.case({
       'module.tsx': `import { createServerFn } from '@tanstack/react-start'
@@ -321,16 +299,11 @@ test('leaves unrelated SSR middleware chains as written when a server function f
       'auth-wrapper.ts': `import { createMiddleware, createServerFn } from '@tanstack/react-start';
 const middleware = createMiddleware({ type: 'function' }).server(({ next }) => next({ context: { role: 'admin' } }));
 export const factory = createServerFn().middleware([middleware]);`,
-      // The factory's user: a server fn of another module, whose handler
-      // gives what the factory's middleware put into its context.
       'uses-factory.ts': `import { factory } from './auth-wrapper';
 export const role = factory.handler(async ({ context }) => context.role);`,
     },
     { file: 'auth-wrapper.ts' },
   )
-  // The server keeps the middleware chain as written: Start runs it for a
-  // call of the factory's server fn, from the client (over HTTP) and from
-  // server code (inside a real request).
   expect(
     await callServerFnThroughCallers(served, 'module.role', undefined, {
       file: 'uses-factory.ts',
@@ -394,11 +367,9 @@ return module.make(local)()`,
   ).toBe('local-runtime-body')
 })
 
-// The client output keeps no server implementation; each export still
-// evaluates to what the client runtime gives.
+// the client keeps no server implementation; each export evaluates to the client runtime's value
 test.each<{
   expression: string
-  /** A page script reading `module.fn`; its result is checked by `expected`. */
   script: string
   expected: unknown
 }>([
@@ -413,8 +384,7 @@ test.each<{
     expected: 'client-value',
   },
   {
-    // A real middleware (Start's runtime object, its options), whose
-    // `.client()` still runs and whose `.server()` is gone.
+    // a real middleware: `.client()` still runs, `.server()` is gone
     expression: `(Start).createMiddleware({ type: 'function' }).client(({ next }) => next({ sendContext: { from: 'client-value' } })).server(() => 'private-server-body')`,
     script: `return { value: [
   module.fn.options.type,

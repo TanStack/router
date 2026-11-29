@@ -1,14 +1,8 @@
 /**
- * Start builder and factory shapes on the client (SPEC J4.5, J4.12, G5),
- * through the public Start host (`./start-host`: a Vite dev server with
- * `tanstackStart()`, a real page, real requests). A shape either compiles
- * (the page loads nothing server-only and gets none of the server code, a
- * server fn answers the page's call through the server) or the client
- * refuses the module at the use the compiler cannot follow. The server
- * compiles every shape the client refuses (recognition is the same in every
- * environment, and a server keeps its code), unless every environment
- * refuses it. A parameter that reaches server code by being read is a
- * warning at the parameter, on the client only.
+ * Start builder and factory shapes on the client (SPEC J4.5, J4.12, G5): a shape compiles (nothing server-only
+ * loads, the server fn answers through the server) or the client refuses it at the use the compiler cannot follow.
+ * The server compiles every shape the client refuses unless every environment does. A parameter reaching server
+ * code by being read is a client-only warning at the parameter.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import {
@@ -444,10 +438,7 @@ const supported: Array<Shape> = [
     name: 'an alias of createServerOnlyFn',
     code: `${P}const so = createServerOnlyFn\nexport const f = so(() => db.x())`,
   },
-  // A barrel diamond: two stars reaching one binding under two names, or
-  // through an import the module exports, are one binding (ECMAScript
-  // ResolveExport compares module and binding; a namespace object is its
-  // module's).
+  // a barrel diamond reaching one binding under two names is one binding (ResolveExport)
   ...[
     {
       name: 'one local exported under two names',
@@ -999,11 +990,7 @@ describe('builder shapes the client compiles', () => {
   })
 })
 
-/**
- * 32 modules, each starring the next two, the last starring the first (a
- * cycle) and the module that exports the factory, which only the end of
- * the cycle reaches.
- */
+/** 32 modules, each starring the next two, in a cycle only whose end reaches the factory. */
 const starCycle = {
   ...Object.fromEntries(
     Array.from({ length: 31 }, (_, i) => [
@@ -1056,7 +1043,6 @@ describe('builder shapes the client refuses at the use', () => {
   })
 })
 
-/** The warnings and errors of `file` an environment's compile of the case reports. */
 async function reportedBy(startCase: StartCase, environment: 'client' | 'ssr') {
   const mark = startCase.diagnostics().length
   const code = await startCase.served('module.tsx', environment)

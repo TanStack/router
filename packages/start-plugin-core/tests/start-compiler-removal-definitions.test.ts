@@ -5,11 +5,8 @@ import { DB, SF, SO, checkRow } from './removal-cases'
 import type { StartHost } from './start-host'
 import type { Row } from './removal-cases'
 
-// What the dead-code removal (SPEC G16) takes from the definitions below the
-// top level: a function's locals, the leaves of patterns, parameters'
-// defaults. A definition leaves by its grammar slot or is emptied in place; one
-// that reads itself while it is initialised is a statement and stays. The rows
-// and how they are checked: `./removal-cases`.
+// SPEC G16 below the top level: a definition leaves by its grammar slot or is emptied in place; a self-read
+// stays. Rows and checks: `./removal-cases`.
 
 let host: StartHost
 const openHost = closeAfterAll()
@@ -18,12 +15,8 @@ beforeAll(async () => {
 }, 60_000)
 const check = (row: Row) => checkRow(host, row)
 
-// A parameter that is a name with a default keeps its place: when every read of it
-// is removed, a default that reads or calls anything becomes `void 0` and a
-// literal one stays, so `length` and the argument positions do not change. A
-// parameter the function's body declares again (`var`, a function declaration)
-// starts the body's binding with its value: it stays. A TypeScript parameter
-// property is read by its class.
+// a removed-read parameter's default becomes `void 0` (a literal stays), so `length` and positions hold; a body
+// redeclaration or a TS parameter property keeps it
 describe('a plain parameter', () => {
   test.each<Row>([
     {
@@ -132,13 +125,8 @@ export const run = () => configure()
   ])('$name', check)
 })
 
-// A binding of a pattern only removed code read leaves; what the pattern does
-// for the bindings that stay is unchanged. A dead position leaves a pattern that
-// stays; beside a rest element that stays it is emptied, and a default of an
-// emptied pattern becomes `{}` or `[]`: a missing value is still destructured,
-// a `null` still throws where the source throws. A rest element is code of its
-// own: it keeps its declarator; a plain never-read name
-// leaves with its declarator.
+// a binding only removed code read leaves; a dead position beside a kept rest is emptied, an emptied pattern's
+// default becomes `{}` / `[]` so destructuring still throws where the source does
 describe('destructuring patterns', () => {
   test.each<Row>([
     {
@@ -425,11 +413,7 @@ export function run() {
   ])('$name', check)
 })
 
-// A declaration that reads its own binding before the binding has its value
-// throws: it is a statement with an effect, and stays with what it reads. A
-// read is before the value in the initialiser, in the pattern up to the
-// binding's own element and in the default of a pattern around it; only a
-// direct read counts (no function between: KNOWN-BUGS).
+// a declaration reading its own binding before it has a value throws: it stays (direct reads only: KNOWN-BUGS)
 describe('self-reads', () => {
   test.each<Row>([
     ...(
@@ -620,9 +604,7 @@ export function run() {
   ])('$name', check)
 })
 
-// Statement slots, parameters of every kind, comma lists with comments and
-// annotations, a `using` (it disposes, so it stays), a namespace's exported and
-// private members.
+// statement slots, parameter kinds, commented comma lists, `using` (stays), namespace members
 describe('more slots and shapes', () => {
   test.each<Row>([
     {

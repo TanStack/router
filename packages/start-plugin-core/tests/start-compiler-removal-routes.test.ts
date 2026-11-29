@@ -3,16 +3,11 @@ import { closeAfterAll } from './file-end'
 import { createStartHost } from './regression-helpers'
 import type { StartHost } from './start-host'
 
-// The dead-code removal rule in route files (SPEC G16): what only the route's
-// erased `server` option or the component's erased code names leaves the
-// client with the server module, through a type, an ambient declaration or a
-// `var` hoisted out of a block; a class only erased code names goes too. The
-// client imports the route module and preloads its split component on a new
-// document; what it requests must not include the server module.
+// SPEC G16 in route files: what only the erased `server` option or component code names leaves the client with the
+// server module; the client preloads the split component on a new document.
 
 const head = `import { createFileRoute } from '@tanstack/react-router'\n`
 
-/** Route files by name (`src/routes/removal-<name>.tsx`), each with its own server module. */
 const routes: Record<string, (db: string) => string> = {
   // a class only the handler names, through an alias
   'class-alias': (db) => `${head}import { secret } from '${db}'
@@ -112,7 +107,7 @@ describe('route files', () => {
   await route.Route.options.component.preload?.()
   return typeof route.Route.options.component
 })()`,
-        // (a new document: nothing it requests was loaded before)
+        // a new document
         { fresh: true },
       )
       expect(run.errors).toEqual([])

@@ -1,8 +1,4 @@
-/**
- * `closeAfterAll()`, called in the file or `describe` body, registers the
- * `afterAll` that closes what the returned function starts (Vitest drops an
- * `afterAll` registered while a hook runs).
- */
+/** `closeAfterAll()` in the file or `describe` body (Vitest drops an `afterAll` registered while a hook runs). */
 import { afterAll } from 'vitest'
 
 export function closeAfterAll() {

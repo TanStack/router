@@ -1,26 +1,7 @@
 /**
- * The compile-level RSC tier on Vite (`createStartHost({ rsc: true })`: Start's
- * `rsc: { enabled: true }` and `@vitejs/plugin-rsc`, a dev server whose
- * `rsc` environment renders server components and is Start's server-fn
- * provider). A case module is compiled and evaluated in each environment,
- * read by what a user gets: what an environment serves, what its module
- * exports, what a call answers.
- * - client references: a `'use client'` module is a client reference where
- *   server components render and a component in SSR and the client (SPEC
- *   J4.17);
- * - the server-fn provider: SSR and the client serve callers only, and the
- *   provider registers the handler: SSR and the browser reach it by id
- *   (SPEC J4.1, J4.2, J4.12);
- * - import protection's `'use client'` exception: in
- *   start-compiler-rsc-import-protection.test.ts (a host of its own, in a
- *   process of its own);
- * - RSC CSS: the Flight stream a module renders names the stylesheet the
- *   module imports, for each JSX leaf of a conditional (SPEC J7.2, J7.3;
- *   the page-level matrix is react-start-rsc's rsc-css-*).
- * - dead-code removal on both servers: the SSR caller and the provider each
- *   evaluate the module-level definitions their own code reads (SPEC G16).
- * The Rsbuild counterparts (two layers of one environment) are
- * `integration/rsbuild/rsc-layers.test.ts`.
+ * The compile-level RSC tier on Vite (`createStartHost({ rsc: true })`): client references (SPEC J4.17), the
+ * server-fn provider (J4.1, J4.2, J4.12), RSC CSS (J7.2, J7.3) and dead-code removal on both servers (G16). Import
+ * protection: start-compiler-rsc-import-protection.test.ts; Rsbuild: `integration/rsbuild/rsc-layers.test.ts`.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from './file-end'
@@ -34,9 +15,7 @@ beforeAll(async () => {
 }, 60_000)
 
 describe('Vite with RSC: client references', () => {
-  // SPEC J4.17: the compiler keeps the directive, so the RSC plugin makes
-  // the module's exports client references in the provider; SSR and the
-  // client get the component.
+  // SPEC J4.17
   test("a 'use client' module is a client reference in the rsc environment and a component in SSR and the client", async () => {
     const c = await host.case({
       'module.tsx': `'use client'
@@ -63,7 +42,6 @@ export const greet = createServerFn().handler(() => 'MARK_GREET_HANDLER')
 `,
   }
 
-  // SPEC J4.12: SSR and the client get callers, never the handler.
   test('SSR and the client serve no handler', async () => {
     const c = await host.case(serverFnModule)
     expect(await c.served('module.ts', 'ssr')).not.toContain(
@@ -74,9 +52,7 @@ export const greet = createServerFn().handler(() => 'MARK_GREET_HANDLER')
     )
   })
 
-  // SPEC J4.1, J4.2: the provider registers the server fn: SSR's caller
-  // and the browser's reach the handler by id.
-  // 15 s: a call from SSR and one from a browser page on the RSC host
+  // SPEC J4.1, J4.2, J4.12: SSR's caller and the browser reach the provider's handler by id
   test(
     'a server fn called from SSR and from the browser runs the handler of the provider',
     { timeout: 15_000 },
@@ -93,11 +69,7 @@ export const greet = createServerFn().handler(() => 'MARK_GREET_HANDLER')
   )
 })
 
-// With RSC, a server fn's handler runs in the provider (the `rsc`
-// environment), which copies the module-level definitions it reads; SSR's
-// module calls it and keeps what its own code reads. One pattern can feed
-// both: each side evaluates the defaults its code needs, and no other (SPEC
-// G16; other rows: start-compiler-removal-definitions.test.ts).
+// SPEC G16: the provider and SSR's caller each evaluate the module-level definitions their own code reads
 describe('RSC: the caller and the provider', () => {
   const record = `export const calls: Array<string> = []
 export const record = (name: string) => {
@@ -105,7 +77,6 @@ export const record = (name: string) => {
   return name
 }
 `
-  // 15 s: a case run in SSR, RSC and a browser page on the RSC host
   test.each([
     {
       name: 'a pattern with a leaf for a client-only fn and one for the handler',
@@ -145,11 +116,7 @@ return [...(await load('record.ts')).calls]`)
 })
 
 describe('Vite with RSC: RSC CSS', () => {
-  /**
-   * A module that imports its own stylesheet (no component of its own, so
-   * the RSC plugin's per-component CSS does not apply) and renders a Flight
-   * stream: `direct` of an element, `ternary` of a conditional's branch.
-   */
+  /** Imports its own stylesheet (no component, so no per-component CSS) and renders a Flight stream. */
   const streamModule = {
     'page.css': `.page { color: rgb(1, 2, 3); }\n`,
     'module.tsx': `import { renderToReadableStream } from '@tanstack/react-start/rsc'
@@ -163,9 +130,7 @@ export const ternary = (flag: boolean) =>
   const text = async (stream: ReadableStream | Promise<ReadableStream>) =>
     new Response(await stream).text()
 
-  // SPEC J7.2, J7.3: the stream the provider renders carries the module's
-  // stylesheet, for each JSX leaf of a conditional too (the browser loads
-  // the stylesheet the payload names).
+  // SPEC J7.2, J7.3
   test.for([
     { name: 'an element', render: (m: Record<string, any>) => m.direct() },
     {

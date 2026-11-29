@@ -19,15 +19,9 @@ import {
 import type { StartHost } from './start-host'
 import type { PageSettled, ServedCase } from './regression-helpers'
 
-// Every removal of the Start compiler takes with it, in that module, what
-// only the removed code used, whatever the shape of the code in between,
-// before the bundler sees it (SPEC G16, J4.1, J4.9, J4.10, J4.11, J4.12):
-// the environment the code leaves does not load the module only that code
-// imported. Kept code keeps what it reads, and code already dead before the
-// transform keeps running (G3). Every cell runs through the public Start
-// host: the module is served and evaluated in both environments, the client
-// in a real page, the server in the SSR environment and in real requests.
-// "Not loaded" is what the environment's module graph reaches.
+// SPEC G16, J4.1, J4.9–J4.12: a removal takes with it what only the removed code used, whatever the code in
+// between: the environment it leaves does not load the module only it imported. Kept code keeps what it reads;
+// code dead before the transform keeps running (G3).
 
 let host: StartHost
 const openHost = closeAfterAll()
@@ -37,7 +31,6 @@ beforeAll(async () => {
 
 type Environment = 'client' | 'ssr'
 
-/** `expression` (with the case module as `module`) in an environment. */
 async function read(
   served: ServedCase,
   environment: Environment,
@@ -50,7 +43,6 @@ async function read(
   return (new Function('module', `return (${expression})`) as any)(module)
 }
 
-/** What calling `module.fn` gives in an environment (`settle`). */
 async function settled(served: ServedCase, environment: Environment) {
   if (environment === 'client') {
     return fromPage(
@@ -64,9 +56,7 @@ interface Removal {
   name: string
   /** The environment the removed code leaves. */
   removedFrom: Environment
-  /** The module's code around `root`, the expression the removed code returns. */
   code: (root: string) => string
-  /** What the module gives each environment, with `expected` from `root`. */
   check: (served: ServedCase, expected: unknown) => Promise<void>
 }
 
@@ -133,9 +123,7 @@ export const fn = createIsomorphicFn().server(() => 'server').client(() => ${roo
 ]
 
 describe.each(removals)('$name', (removal) => {
-  // The module only the removed code needs is a `*.server.*` file where
-  // server code leaves the client, and a neutral module where client code
-  // leaves the server (J4.11: dropped whatever the file's name).
+  // J4.11: dropped whatever the file's name
   const dep = removal.removedFrom === 'client' ? 'dep.server' : 'dep'
   for (const shape of deadCodeShapes) {
     test(`takes with it what only it uses through ${shape.name}`, async () => {
@@ -181,10 +169,7 @@ ${removal.code(shape.root)}${kept}`,
   }
 })
 
-// Function-local declarations only the removed code read go with it too
-// (SPEC J4.12), whatever their statement shape: several declarators of one
-// statement, declarators without initialisers. The module keeps working: the
-// client stub throws, the server runs the body.
+// SPEC J4.12: function-local declarations only the removed code read go with it, any statement shape
 describe('function-local declarations only the removed code read', () => {
   test.each<{ name: string; body: string; expected: unknown }>([
     {
@@ -215,9 +200,7 @@ describe('function-local declarations only the removed code read', () => {
   return run()`,
       expected: 3,
     },
-    // An impure initialiser stays for its effects, as an expression: one
-    // that cannot start a statement (an object literal, a function or class
-    // expression) still parses.
+    // an impure initialiser stays as an expression that still parses
     {
       name: 'an impure object literal',
       body: `const options = { label: String(1), size: 2 }
@@ -253,9 +236,7 @@ export function fn() {
     ]).toEqual([throwsError, expected])
   })
 
-  // Each declaration of the chain is orphaned once the next one goes: the
-  // first one, ten steps away from the removed code, goes too, with the
-  // module only it read.
+  // each declaration is orphaned once the next goes, ten steps away
   test('a chain of declarations, each read only by the next', async () => {
     const chain = Array.from(
       { length: 10 },
@@ -280,12 +261,8 @@ export function fn() {
   })
 })
 
-// A destructured binding only the removed code read goes with it, beside
-// bindings of the same pattern kept code reads (SPEC G16 "destructuring",
-// J4.12), however the pattern holds it: a rest element only the removed
-// code read goes too, so a sibling whose default reads the module only the
-// removed code needs can go; an array element leaves a hole, so the
-// iterator is still stepped as often as the source steps it (G3).
+// SPEC G16, J4.12: a destructured binding only removed code read goes beside kept siblings; an array element
+// leaves a hole so the iterator steps as often (G3)
 describe('destructured bindings only the removed code read', () => {
   test('an object pattern with a rest element', async () => {
     const served = await serveCase(host, {

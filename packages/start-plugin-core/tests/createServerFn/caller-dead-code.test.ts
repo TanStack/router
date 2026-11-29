@@ -11,12 +11,8 @@ import {
 } from '../regression-helpers'
 import type { StartHost } from '../start-host'
 
-// The client replaces a server fn handler with an RPC, then drops the module
-// code only the handler read, so server-only imports never reach it. Code the
-// client still reads must survive with its values. Server code may do the
-// same or keep the handler in place: calling the server fn from it runs the
-// handler either way. "Drops" is observed as what a page importing the
-// module loads.
+// The client replaces a handler with an RPC and drops module code only the handler read; code the client still
+// reads survives with its values. "Drops" is what a page importing the module loads.
 
 let host: StartHost
 const openHost = closeAfterAll()
@@ -70,8 +66,7 @@ export const clientDb = db`,
     expect(await callFromClient(served, 'module.fn', 'param')).toBe(expected)
   })
 
-  // Each snippet uses the name `db` in a position that is not a reference to
-  // the import the handler reads.
+  // `db` in positions that are no reference to the handler's import
   test.each([
     {
       name: 'a label',
@@ -360,12 +355,8 @@ export default ${code.startsWith('import verify') ? verify : `'default'`}
     },
   )
 
-  // The client keeps the middleware's `.client()` (its send context reaches
-  // the server) and drops the imports only its `.server()` and the server
-  // fn's validator read; the server runs both before the handler.
+  // the client keeps the middleware's `.client()` and drops imports only `.server()` and the validator read
   test('when the handler only reads it through a validator or a middleware', async () => {
-    // The server modules record their calls in this process (the dev
-    // server's SSR environment runs here).
     const calls = ((globalThis as Record<string, unknown>).__b2DeadCodeCalls =
       []) as Array<string>
     const served = await serveCase(host, {
@@ -397,8 +388,7 @@ export const fn = createServerFn({ method: 'POST' })
     expect(calls).toEqual(['db.user', 'schema.parse'])
   })
 
-  // The validator only runs on the server, so the client drops it and the
-  // imports only it reads, also when a cast wraps the chain link.
+  // the validator runs only on the server, also when a cast wraps the link
   test.each([
     { name: 'satisfies', wrap: (link: string) => `(${link} satisfies any)` },
     { name: 'cast', wrap: (link: string) => `(${link} as any)` },
@@ -535,9 +525,7 @@ export const fn = createServerFn().handler(async () => secretKey)`,
     },
   )
 
-  // When one binding of a destructuring stays live, the elements of the
-  // handler-only bindings are pruned, including what their default values or
-  // computed keys read.
+  // one live binding of a destructuring: the handler-only elements are pruned with their defaults and keys
   test.each([
     {
       name: 'an object pattern default',
@@ -579,9 +567,7 @@ export const secretKeyName = 'apiKey'
 })
 
 describe('namespace members only erased code reads', () => {
-  // A namespace's exported members are its public values: one that only
-  // erased code reads keeps its value on the client, whatever its statement
-  // declares (several names, a pattern; in a nested namespace too).
+  // exported namespace members keep their values on the client
   test('keep their exported values on the client', async () => {
     const served = await serveCase(host, {
       'module.tsx': `import { createServerOnlyFn } from '@tanstack/react-start'
@@ -622,8 +608,7 @@ export const getReport = createServerFn().handler(async () => session())`,
     )
   })
 
-  // Whether the client keeps code that reads no server code (`loop`,
-  // `unusedA`, `unusedB`) is left open.
+  // whether the client keeps code that reads no server code is left open
   test('the client drops handler-only cycles and default parameters', async () => {
     const served = await serveCase(host, {
       'module.tsx': `${head}import { secret, defaultId } from './secret.server'
@@ -645,8 +630,7 @@ export const fn = createServerFn().handler(async () => [walk(3), loop(2), load()
   })
 
   test('callers keep handler-read bindings that top-level statements assign', async () => {
-    // An assignment left without its declaration throws in a module:
-    // `serveCase` evaluates the module on the client and the server.
+    // an assignment left without its declaration would throw at load
     const served = await serveCase(host, {
       'module.tsx': `${head}let x: string
 x = 'x-assigned'
@@ -674,8 +658,6 @@ export const clientB = clientCopy`,
     })
     // The client reads `clientCopy = a`, so it keeps `serverValue()`.
     expect(await inPage(served, 'return module.clientB')).toBe('value')
-    // Two calls reach one server instance: the handler updates its own
-    // `hits`.
     expect([
       await callFromClient(served, 'module.fn'),
       await callFromClient(served, 'module.fn'),
@@ -683,8 +665,7 @@ export const clientB = clientCopy`,
       ['value', 1],
       ['value', 2],
     ])
-    // Server code runs the handler too, in that instance or its own
-    // (where the handler lives on the server is free, SPEC §5.4).
+    // where the handler lives on the server is free (SPEC §5.4)
     const fromServer = (await callOnServer(served, 'module.fn')) as [
       string,
       number,
@@ -696,8 +677,7 @@ export const clientB = clientCopy`,
   // var bindings declared inside nested statements
   test('the client drops handler-only vars declared inside top-level statements', async () => {
     const calls = ['openFlag', 'connect', 'readMode']
-    // The page has no `process`: the module reads the server's environment
-    // through `globalThis`.
+    // the page has no `process`
     const served = await serveCase(host, {
       'module.tsx': `${head}import { ${calls.join(', ')} } from './db.server'
 if (typeof window === 'undefined') {
@@ -716,8 +696,7 @@ export const fn = createServerFn().handler(async () => [flag, conn, mode])`,
         .join(''),
     })
     expectNotLoaded(await served.loads(), ['./db.server'])
-    // On the server (no `window`, MODE unset), the handler reads what the
-    // statements it depends on assigned.
+    // on the server (no `window`, MODE unset)
     vi.stubEnv('MODE', '')
     try {
       expect(await callServerFnThroughCallers(served, 'module.fn')).toEqual([
@@ -732,9 +711,7 @@ export const fn = createServerFn().handler(async () => [flag, conn, mode])`,
 })
 
 describe('a server-only initialiser only the handler writes', () => {
-  // The handler names the binding only to assign it: the client drops the
-  // initialiser with the handler (SPEC J4.11: a server-only initialiser
-  // never runs on the client), as it does when the handler reads it.
+  // SPEC J4.11: the handler only assigns the binding; the initialiser leaves the client with it
   test('leaves the client with the handler', async () => {
     const served = await serveCase(host, {
       'module.tsx': `${head}import { connect } from './socket.server'

@@ -1,21 +1,6 @@
 /**
- * Helpers of the import-protection tests that run Start's import protection
- * on a real app.
- *
- * `startProtectedDevServer` is a Vite dev server with Start's whole public
- * Vite plugin (`startDevServer`: `tanstackStart()` of the built framework
- * package), configured through Start's public options only:
- * `importProtection`, and
- * the app's router entry (`router.entry`, default `src/entry.ts` for these
- * fixtures), the module every client module of a Start app is reached from.
- * The start entry `src/start.ts` is Start's default.
- *
- * The violations a run reports are read as Start's public `onViolation`
- * callback receives them (`server.violations`, `build.violations`; SPEC
- * J6.5, J6.6), never parsed from the printed report. That each is printed
- * (a warning or an error the user sees) is checked by `expectViolationsAt`
- * and `expectPrinted`, only for the file and position it names (SPEC G5,
- * §5.7).
+ * Import-protection helpers over a real app. Violations are read as Start's public `onViolation` receives them
+ * (SPEC J6.5, J6.6); that each is printed is checked by `expectViolationsAt` / `expectPrinted` (SPEC G5, §5.7).
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -29,6 +14,7 @@ import {
 import { workspacePackageLinks } from '@tanstack/compiler-test-utils/workspace-packages'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 import { startDevServer } from '../dev-server'
+import { rootRouteFile } from '../request-probe'
 import {
   rscDependency,
   rscPluginFactory,
@@ -43,32 +29,21 @@ import type { PluginOption } from 'vite'
 
 export type { ImportProtectionOptions, ViolationInfo } from './public-types'
 
-/**
- * What recorded the violations of a run: a dev server, a build or a failed
- * build (`violations`: what `onViolation` received; `root`: the app root).
- */
 export interface Recorded {
   violations: Array<ViolationInfo>
   root: string
-  /** What the run printed, on every channel (a dev server's or a build's). */
   diagnostics?: Array<Diagnostic>
 }
 
-/** A violation `onViolation` received, with paths relative to the app root. */
 export interface Violation {
   environment: 'client' | 'server'
-  /** The importer, with `:line:column` when the violation has a location. */
   importer: string
   specifier: string
   resolved?: string
-  /**
-   * The import chain, from an entry to the importer (`file[:line:column]`),
-   * whichever direction `onViolation` listed it in (`traceFromEntry`).
-   */
+  /** From an entry to the importer (`file[:line:column]`), whichever way `onViolation` listed it. */
   trace: Array<{ at: string; imports?: string }>
 }
 
-/** `file` relative to `root` when it is an absolute path under it. */
 function relative(root: string, file: string) {
   const name = path.relative(root, file)
   return !path.isAbsolute(file) || name.startsWith('..')
@@ -76,15 +51,10 @@ function relative(root: string, file: string) {
     : name.split(path.sep).join('/')
 }
 
-/** `file:line:column`, or the file alone without a line. */
 const located = (root: string, file: string, line?: number, column?: number) =>
   `${relative(root, file)}${line === undefined ? '' : `:${line}${column === undefined ? '' : `:${column}`}`}`
 
-/**
- * An `onViolation` for Start's public `importProtection` option that records
- * every violation Start reports (`violations`), and `importProtection` with
- * it. The app's own `onViolation` (of `importProtection`) still runs.
- */
+/** `importProtection` with an `onViolation` that records every violation; the app's own `onViolation` still runs. */
 export function violationRecorder(
   importProtection: ImportProtectionOptions = {},
 ) {
@@ -101,11 +71,7 @@ export function violationRecorder(
   }
 }
 
-/**
- * The steps of `info.trace` from the entry to the importer. A trace may be
- * listed entry first or entry last (SPEC J6.5, §5.19): one whose first step is the importer, and whose last
- * step is not, is listed entry last.
- */
+/** `info.trace` from the entry to the importer: one whose first step is the importer is listed entry last (SPEC J6.5). */
 export function traceFromEntry(info: ViolationInfo): ViolationInfo['trace'] {
   const isImporter = (step: ViolationInfo['trace'][number] | undefined) =>
     step !== undefined &&
@@ -115,14 +81,9 @@ export function traceFromEntry(info: ViolationInfo): ViolationInfo['trace'] {
     : info.trace
 }
 
-/**
- * The violations of `recorded`, in order (each trace from the entry to the
- * importer, `traceFromEntry`).
- */
 export function violationsOf(recorded: Recorded): Array<Violation> {
   return recorded.violations.map((info) => ({
     environment: info.envType,
-    // (the file of the location when it names one: an original source)
     importer: located(
       recorded.root,
       info.importerLoc?.file ?? info.importer,
@@ -140,7 +101,6 @@ export function violationsOf(recorded: Recorded): Array<Violation> {
   }))
 }
 
-/** `environment` and `importer` of each violation of `recorded`, in order. */
 export function reportedViolations(
   recorded: Recorded,
 ): Array<{ environment: string; importer: string }> {
@@ -150,7 +110,6 @@ export function reportedViolations(
   }))
 }
 
-/** `recorded` with only the violations of the environment type `environment`. */
 export function inEnvironment(
   recorded: Recorded,
   environment: 'client' | 'server',
@@ -164,11 +123,8 @@ export function inEnvironment(
 }
 
 /**
- * A violation a test expects: its environment type, the importer's use of
- * the denied import (`use`: `file:line:column`) and the other places it
- * may be reported at instead (SPEC J6.5: any line of the
- * import, another genuine use, a marker's origin), written out: `file:line`
- * (any column), `file:line:column`, or `file` (no location).
+ * A violation a test expects: environment type, the importer's use (`file:line:column`) and the other places it may
+ * be reported at (SPEC J6.5), as `file:line`, `file:line:column` or `file`.
  */
 export interface ExpectedViolation {
   environment: 'client' | 'server'
@@ -176,16 +132,10 @@ export interface ExpectedViolation {
   also?: Array<string>
 }
 
-/** `environment use`: how `expectViolationsAt` names an expected violation. */
 export const violationLabel = (expected: ExpectedViolation) =>
   `${expected.environment} ${expected.use}`
 
-/**
- * The file, line and column of a location (`file`, `file:line` or
- * `file:line:column`): only a trailing `:line` or `:line:column` is the
- * position, so a file named with a colon (Rspack's `webpack:/src/a.tsx`,
- * pinned in reported-location.test.ts) keeps its whole name.
- */
+/** Only a trailing `:line` or `:line:column` is the position, so Rspack's `webpack:/src/a.tsx` keeps its name. */
 export function locationParts(location: string): {
   file: string
   line?: string
@@ -199,20 +149,11 @@ export function locationParts(location: string): {
   }
 }
 
-/**
- * The file of the app a location names: its file (`locationParts`) without
- * a URL scheme such as Rspack's `webpack:/` (how the report names the file
- * is pinned in reported-location.test.ts, "the reported importer is a file
- * of the app").
- */
+/** The app file a location names, without a URL scheme such as Rspack's `webpack:/`. */
 export const appFileOf = (location: string) =>
   locationParts(location).file.replace(/^[a-z]+:\/+/, '')
 
-/**
- * Whether `reported` (`file`, `file:line` or `file:line:column`) is the
- * place `accepted` names: the same file, line and column, as far as
- * `accepted` gives them, with no location for a bare file.
- */
+/** Whether `reported` is the place `accepted` names, as far as `accepted` gives line and column. */
 export function isAt(reported: string, accepted: string) {
   const { file, line, column } = locationParts(accepted)
   const {
@@ -229,11 +170,6 @@ export function isAt(reported: string, accepted: string) {
   )
 }
 
-/**
- * Each distinct violation of `recorded` (environment type and importer),
- * named `violationLabel` of the expected violation it is at one of the
- * places of, else `environment importer` as received.
- */
 export function relevantViolations(
   recorded: Recorded,
   expected: Array<ExpectedViolation>,
@@ -253,11 +189,8 @@ export function relevantViolations(
 }
 
 /**
- * Asserts that the distinct violations of `recorded` are exactly the
- * `expected` ones, each at one of its places, in any order; and, when
- * `recorded` has what the run printed, that each is printed as a warning or
- * an error naming its importer and position (SPEC J6.3: every violation is
- * reported).
+ * The distinct violations are exactly `expected`, each at one of its places, in any order; with `diagnostics`, each
+ * is also printed naming its importer and position (SPEC J6.3).
  */
 export function expectViolationsAt(
   recorded: Recorded,
@@ -276,11 +209,6 @@ export function expectViolationsAt(
   }
 }
 
-/**
- * `environment file` of each violation of `recorded` (the importer's file,
- * without its location), in order: which importers are reported. Where
- * they are is checked by `expectViolationsAt`.
- */
 export function reportedImporters(recorded: Recorded): Array<string> {
   return reportedViolations(recorded).map(
     ({ environment, importer }) =>
@@ -289,43 +217,19 @@ export function reportedImporters(recorded: Recorded): Array<string> {
 }
 
 export interface ProtectedDevServerOptions {
-  /** Serve actual dependencies and an HTTP origin for client consumers. */
   browser?: boolean
-  /**
-   * The app's router entry (relative to the app root, in `src`): Start's
-   * public `router.entry` option, the module every client module of a Start
-   * app is reached from. Default `src/entry.ts`.
-   */
+  /** Start's `router.entry` (default `src/entry.ts`). */
   router?: string
-  /** Other plugins of the app, after Start's. */
   plugins?: Array<PluginOption>
-  /** Vite configuration of the app (e.g. `server.warmup`). */
   config?: StartDevServerOptions['config']
-  /**
-   * Vite's full-bundle dev (`experimental.bundledDev`): Rolldown bundles the
-   * client from Start's own client entry (the bundle input Start's plugin
-   * configures), which imports the app's client entry: `src/client.ts`
-   * when the app has one, else one that imports `entry` (as a real client
-   * entry reaches the router entry through `StartClient`).
-   * `server.clientBundle()` gives the bundle.
-   */
+  /** Vite's full-bundle dev: the client bundle starts at Start's client entry (`server.clientBundle()`). */
   bundledDev?: StartDevServerOptions['bundledDev']
 }
 
 export interface ProtectedDevServer extends DevServer {
-  /**
-   * Every violation Start reported through `onViolation`, in order (the
-   * app's own `onViolation`, when it has one, still decides: one it allows
-   * is not listed).
-   */
   violations: Array<ViolationInfo>
 }
 
-/**
- * Starts a Vite dev server with Start's plugin (`startDevServer`) on an app
- * of `files`, with Start's `importProtection` option `importProtection`
- * (source directory `src`) and the app's router entry `options.router`.
- */
 export async function startProtectedDevServer(
   files: Record<string, string>,
   importProtection: ImportProtectionOptions = {},
@@ -358,23 +262,14 @@ export async function startProtectedDevServer(
       importProtection: recorder.importProtection,
       router: { entry: path.posix.relative('src', router) },
     },
-    // A React app's plugin: full-bundle dev needs its Refresh runtime.
     plugins: bundledDev ? [react(), ...plugins] : plugins,
   })
   return Object.assign(server, { violations: recorder.violations })
 }
 
 /**
- * Starts a Vite dev server on a React Start app with RSC enabled, the way
- * its `vite.config.ts` configures it: `tanstackStart({ rsc: { enabled:
- * true }, importProtection, router })` (Start's import protection with its
- * defaults, recorded; router entry `src/entry.ts`) of the built
- * `@tanstack/react-start/plugin/vite`, Vite's RSC plugin
- * (`@vitejs/plugin-rsc`, as `@tanstack/react-start-rsc` installs it) and
- * `@vitejs/plugin-react`. Its server fn provider environment is `rsc`, a
- * third environment beside `client` and `ssr`. `@tanstack/react-start`,
- * `@tanstack/react-start-rsc` and `@vitejs/plugin-rsc` are linked into the
- * app (it imports them, as an installed app does).
+ * A Vite dev server on a React Start app with RSC enabled, as its `vite.config.ts` does (`@vitejs/plugin-rsc`,
+ * `@vitejs/plugin-react`); the server fn provider environment is `rsc`.
  */
 export function startRscProtectedDevServer(
   files: Record<string, string>,
@@ -388,9 +283,7 @@ export function startRscProtectedDevServer(
       prefix: '.start-rsc-dev-server-',
       files: {
         'src/router.tsx': `export const getRouter = () => undefined\n`,
-        'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute()
-`,
+        'src/routes/__root.tsx': rootRouteFile('@tanstack/react-router'),
         ...files,
       },
       symlinks: {
@@ -416,13 +309,8 @@ export const Route = createRootRoute()
 }
 
 /**
- * An app whose server fn factory module `src/factory.ts` uses its denied
- * imports (the denied file `src/secret.server.ts` and the denied specifier
- * `@tanstack/react-start/server`) only inside `createMiddleware().server()`,
- * which the client never runs, and whose `src/leak.ts` uses the denied file
- * in a function the client may call; the router entry `src/entry.ts`
- * re-exports a server fn of the factory and the leak. `factoryTail` is
- * appended to the factory module (from line 9).
+ * `src/factory.ts` uses its denied imports only inside `createMiddleware().server()`; `src/leak.ts` uses the denied
+ * file in a function the client may call. `factoryTail` is appended to the factory module (from line 9).
  */
 export const serverFnFactoryApp = (factoryTail = '') => ({
   'src/secret.server.ts': `export const getSecret = () => 'MARK_SECRET'\n`,
@@ -446,21 +334,10 @@ export { leak } from './leak'
 `,
 })
 
-/**
- * A `factoryTail` of `serverFnFactoryApp` calling the denied
- * `getRequest()` at the top level of the factory module, which the client
- * runs (located at `src/factory.ts:9:24`).
- */
+/** Calls the denied `getRequest()` at the factory's top level, which the client runs (`src/factory.ts:9:24`). */
 export const factoryTopLevelCall = `export const request = getRequest()\n`
 
-/**
- * A client module re-exporting everything of a denied module (`src/b.ts`:
- * `export * from`, line 1) and a module importing one of its names
- * (`src/c.ts`, as `v`), with the import-protection options that deny it:
- * a denied file, and a package denied by a specifier rule. The denied
- * module's value carries `MARK_SECRET`. For the rows of SPEC J6.8 on
- * `export *` of a denied module.
- */
+/** `export *` of a denied module (`src/b.ts`, line 1) and an importer of one of its names (`src/c.ts`): SPEC J6.8. */
 export const starReexportApps: Array<{
   name: string
   files: Record<string, string>
@@ -492,13 +369,8 @@ export const starReexportApps: Array<{
 ]
 
 /**
- * Checks a marker violation (a module marked server-only imported by the
- * client, or client-only imported by the server): it is reported either at
- * the marker import (`marker`, `file:line` of the marked module's import of the
- * marker; any column of it, or the file without a location), at the
- * importer's use of the import (`use`, `file:line:column`) or at a line of
- * the importer's import of the marked module (`imports`, `file:line`).
- * Each location is fine (SPEC J6.5).
+ * A marker violation may be reported at the marker import (`marker`, `file:line`), at the importer's use (`use`) or at
+ * a line of the importer's import (`imports`): SPEC J6.5.
  */
 export function expectMarkerViolation(
   violation: Violation,
@@ -513,11 +385,7 @@ export function expectMarkerViolation(
   ).toBe(true)
 }
 
-/**
- * Asserts that a `severity` diagnostic the user sees (`diagnostics`: every
- * channel) names the importer of `violation` and its position (SPEC G5, §5.7:
- * file and position only).
- */
+/** A `severity` diagnostic names the importer of `violation` and its position (SPEC G5, §5.7). */
 export function expectPrinted(
   diagnostics: Array<Diagnostic>,
   root: string,
@@ -536,12 +404,8 @@ export function expectPrinted(
 }
 
 /**
- * What a dev server reported, on any channel (`server.diagnostics`: the
- * console, the process streams, Vite's logger), as a warning or an error
- * naming one of `files` (relative to the app root, or absolute), from
- * `since` (a `server.diagnostics.length` mark) on: for checks that nothing
- * is reported about a module, whatever the report's wording or layout
- * (SPEC §5.7, J6.12), next to the `onViolation` check.
+ * Dev-server warnings or errors naming one of `files`, from `since` (a `server.diagnostics.length` mark) on: for
+ * checks that nothing is reported about a module (SPEC §5.7, J6.12).
  */
 export function problemsNaming(
   server: Pick<DevServer, 'diagnostics' | 'root'>,
@@ -562,12 +426,10 @@ export function problemsNaming(
   ]
 }
 
-/** Each distinct value of `values`, in order. */
 export function distinct<T>(values: Array<T>): Array<T> {
   return [...new Set(values)]
 }
 
-/** `file:line:column` of the first `needle` on 1-based line `line` of `code`. */
 export function locationIn(
   file: string,
   code: string,
@@ -581,10 +443,6 @@ export function locationIn(
   return `${file}:${line}:${column + 1}`
 }
 
-/**
- * The error a promise rejects with (fails when it resolves): a build's
- * `StartBuildError`, with what the build reported.
- */
 export async function rejection(
   promise: Promise<StartBuild>,
 ): Promise<StartBuildError>
@@ -598,11 +456,6 @@ export async function rejection(promise: Promise<unknown>): Promise<Error> {
   throw new Error('expected the promise to reject')
 }
 
-/**
- * The import-protection violations `onViolation` received, as
- * `<environment type> <importer>` relative to `root` (with `:line:column`
- * when located), each distinct value once, in order.
- */
 export function receivedViolations(
   violations: Array<ViolationInfo>,
   root: string,

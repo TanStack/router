@@ -1,11 +1,7 @@
 /**
- * `<Hydrate>` modules through the public Start plugin: a case module is
- * rendered by the SSR environment with React's `prerenderToNodeStream`,
- * hydrated in a real Chromium page (every gate opened, until quiet), and
- * compared with the uncompiled source on a plain Vite dev server
- * (`renderSource`). Markup is compared semantically (`html`); what loads is
- * read from the page's resource timing (`loaded`, `lazy`). Nothing here
- * names a compiler internal.
+ * `<Hydrate>` modules through the public Start plugin: SSR-rendered with `prerenderToNodeStream`, hydrated in a real
+ * Chromium page (every gate opened, until quiet) and compared with the uncompiled source on a plain Vite dev server
+ * (`renderSource`). Markup is compared semantically; what loads is read from the page's resource timing.
  */
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -23,7 +19,6 @@ import type { StartCase, StartHost } from './start-host'
 
 const harnessDir = path.dirname(fileURLToPath(import.meta.url))
 
-/** The app modules that render (server) and hydrate (client) a case. */
 const renderFiles = {
   'src/harness/render.server.tsx': `import { createElement } from 'react'
 import { prerenderToNodeStream } from 'react-dom/static'
@@ -56,7 +51,6 @@ export { createRoot, hydrateRoot } from 'react-dom/client'
 
 const casesDir = 'src/cases'
 
-/** The app's `tsconfig.json`: `verbatimModuleSyntax` keeps the imports the compilers leave. */
 const appTsconfig = (jsx: Record<string, string>) =>
   JSON.stringify({
     compilerOptions: {
@@ -70,13 +64,10 @@ const appTsconfig = (jsx: Record<string, string>) =>
   })
 const reactTsconfig = appTsconfig({ jsx: 'react-jsx' })
 
-/** Import protection off: its dev mocks would hide what the compiler ships. */
 const startOptions = { importProtection: { enabled: false } }
 
-/** A plain Vite dev server rendering uncompiled modules (no Start plugin). */
 export interface ReferenceHost {
   host: PluginHost
-  /** Writes a case (files relative to its directory); returns its directory. */
   case: (files: Record<string, string>) => Promise<string>
   close: () => Promise<void>
 }
@@ -118,11 +109,9 @@ async function writeCase(
   }
 }
 
-/** The Start host and the uncompiled-source reference host of a test file. */
 export interface HydrateHost {
   start: StartHost
   reference: () => Promise<ReferenceHost>
-  /** Whether the Start host writes cases; an edit host (`startEditHost`) does not. */
   cases: boolean
   close: () => Promise<void>
 }
@@ -132,7 +121,6 @@ interface PageResult<T> {
   errors: Array<string>
 }
 
-/** Runs page code (an async function body) in the Start host's page, through a case unless an edit host. */
 async function runPage<T>(
   hosts: HydrateHost,
   script: string,
@@ -170,7 +158,6 @@ const hydrateHostOptions = {
   files: { ...renderFiles, 'tsconfig.json': reactTsconfig },
 }
 
-/** The Start host (React) of a test file, warmed, and its reference host on first use. */
 export async function createHydrateHost(): Promise<HydrateHost> {
   const start = await createStartHost(hydrateHostOptions)
   let reference: Promise<ReferenceHost> | undefined
@@ -195,7 +182,6 @@ export async function createHydrateHost(): Promise<HydrateHost> {
   return hosts
 }
 
-/** Loads the page and the renderers. */
 async function warm(hosts: HydrateHost) {
   await runPage(
     hosts,
@@ -204,11 +190,7 @@ async function warm(hosts: HydrateHost) {
   await hosts.start.host.importServer('/src/harness/render.server.tsx')
 }
 
-/**
- * A Start host of its own for the current test's dev edits, closed when it
- * finishes. It writes no case; use `editableFiles` and `renderClient` with a
- * `target`.
- */
+/** A Start host of its own for the current test's dev edits (no cases: `editableFiles` + `renderClient` `target`). */
 export async function startEditHost(): Promise<HydrateHost> {
   const start = await closeAtEnd(() => createStartHost(hydrateHostOptions))
   // the page loads its runtime before an edit reloads it
@@ -226,30 +208,19 @@ export async function startEditHost(): Promise<HydrateHost> {
 export interface RenderOptions {
   /** What to render, an expression of `m`, `h` and `props` run inside a component (default `h(m.Page, props)`). */
   render?: string
-  /** JSON props of the render. */
   props?: Record<string, unknown>
-  /** Project modules by relative specifier (`.tsx` unless it has an extension) or case path. */
   files?: Record<string, string>
-  /**
-   * `setup.ts`, evaluated by each realm before the module; it exports
-   * `cleanup`, the names of the globals it defines, which the shared page
-   * deletes after the run.
-   */
+  /** `setup.ts`, evaluated by each realm first; it exports `cleanup`, the globals the shared page deletes after. */
   setup?: string
   /** Statements (with `m`) each realm runs before it renders, e.g. what a route tree does to a route module. */
   beforeRender?: string
-  /** The module's file in the case (default `module.tsx`). */
   file?: string
 }
 
 export interface ClientOptions extends RenderOptions {
   /** An async function body run once hydrated and gates opened, with `root`, `m`, `settled()`, `openGates()`. */
   script?: string
-  /**
-   * Which gates the run opens: `'all'` (default), `'none'` (idle and load
-   * gates still open themselves), or a page function of a waiting boundary
-   * saying whether to open it.
-   */
+  /** `'all'` (default), `'none'` (idle and load gates still open themselves), or a page predicate per boundary. */
   gates?: 'all' | 'none' | string
 }
 
@@ -261,7 +232,6 @@ const caseFileName = (specifier: string) => {
   return /\.[\w]+$/.test(relative) ? relative : `${relative}.tsx`
 }
 
-/** The case files of `code` and `options.files`. */
 function caseFiles(code: string, options: RenderOptions) {
   const files: Record<string, string> = {
     'setup.ts': options.setup ?? 'export {}\n',
@@ -276,7 +246,6 @@ function caseFiles(code: string, options: RenderOptions) {
 const renderExpression = (options: RenderOptions) =>
   options.render ?? 'h(m.Page, props)'
 
-/** Renders `m` with the SSR renderer module of a host (in this process). */
 async function renderWith(
   renderer: Record<string, any>,
   module: Record<string, any>,
@@ -301,11 +270,7 @@ async function renderWith(
   return (await renderer.renderToHtml(renderer.h(Root))) as string
 }
 
-/**
- * Page code: `normalize(html, { ids })`, `html` reserialized with sorted
- * attributes, merged text and no comments; hydration ids kept, blanked
- * (`false`) or kept on outermost boundaries (`'outer'`).
- */
+/** Page code: `normalize(html, { ids })` with sorted attributes, merged text, no comments; ids kept, `false` or `'outer'`. */
 const normalizeSource = `const normalize = (html, { ids = true } = {}) => {
   const template = document.createElement('template')
   template.innerHTML = html
@@ -356,7 +321,6 @@ const normalizeSource = `const normalize = (html, { ids = true } = {}) => {
   return walk(template.content)
 }`
 
-/** Normalizes HTML strings in the host page (`normalizeSource`). */
 async function normalizeInPage(
   hosts: HydrateHost,
   htmls: Array<string>,
@@ -370,12 +334,10 @@ return ${JSON.stringify(htmls)}.map((html) => normalize(html, { ids: ${ids} }))`
   return run.result
 }
 
-/** The markup with every hydration id blanked. */
 export function withoutHydrationIds(html: string) {
   return html.replace(/ data-ts-hydrate-id="[^"]*"/g, ' data-ts-hydrate-id=""')
 }
 
-/** A case of the Start host whose page runs the render kit's page code. */
 const runners = new WeakMap<HydrateHost, Promise<StartCase>>()
 function runnerCase(hosts: HydrateHost) {
   let runner = runners.get(hosts)
@@ -387,15 +349,10 @@ function runnerCase(hosts: HydrateHost) {
 }
 
 export interface ServerRender {
-  /** The normalized markup (hydration ids kept). */
   html: string
-  /** The HTML React rendered. */
   raw: string
-  /** The case the module was written to. */
   case: StartCase
-  /** What the SSR environment serves for the module. */
   code: string
-  /** The module the SSR environment evaluated. */
   module?: Record<string, any>
 }
 
@@ -436,7 +393,6 @@ async function serverRender(
   return { raw: await renderWith(renderer, module, options), code, module }
 }
 
-/** Compiles `code` with the Start plugin for SSR and renders it. */
 export async function renderServer(
   hosts: HydrateHost,
   code: string,
@@ -456,40 +412,29 @@ export async function renderServer(
 
 export interface ClientRender {
   case: StartCase
-  /** The server render the page hydrated. */
   server: ServerRender
-  /** The normalized markup of the container after hydration and the script. */
   html: string
-  /** The container's `innerHTML` after hydration and the script. */
   raw: string
   /** `html` with nested boundaries' hydration ids blanked (the client's own); `serverOuter` likewise. */
   outer: string
   serverOuter: string
-  /** What React reported through `onRecoverableError` (mismatches). */
   recoverableErrors: Array<string>
-  /** Uncaught page errors and React's `console.error` messages about hydration. */
   errors: Array<string>
-  /** Every other `console.error` message of the page during the run. */
   warnings: Array<string>
   /** Case files (`./name`, with and without extension) the module's import requested. */
   loaded: Array<string>
   /** What the page requested once hydration started: case files as `./name`, others by path. */
   lazy: Array<string>
-  /** `lazy` as the page requested it (paths with their query). */
   lazyUrls: Array<string>
-  /** What the module's import requested (paths with their query). */
   importedUrls: Array<string>
   /** The case's own code among `lazyUrls`, wherever the compiler put it (`caseCode`). */
   chunks: Array<string>
-  /** What the script returned. */
   result: unknown
 }
 
-/** A `console.error` message of React about hydration. */
 const hydrationMessage =
   /hydration failed|tree hydrated|didn't match|did not match|while hydrating|hydration mismatch/i
 
-/** Page code: `settled(quiet)` (`settled-source.ts`), `openGates()`. */
 const settleSource = `${settledSource}
 const nonActivating = (events) => events.filter((name) => !/click|pointerdown|mousedown|mouseup|pointerup|keydown|keyup|contextmenu/.test(name))
 const pending = (which = () => true) => [...root.querySelectorAll('[data-ts-hydrate-when]')].filter((marker) => marker.getAttribute('data-ts-hydrate-when') !== 'never').filter(which)
@@ -523,13 +468,9 @@ const openGates = async (timeout = 8000, stuck = 1500, which = () => true) => {
   }
 }`
 
-/** Where a module to render lives: a case, or a directory of watched files (`editableFiles`). */
 export interface RenderTarget {
-  /** Directory relative to the app root. */
   dir: string
-  /** The SSR environment's namespace of a file of the directory. */
   ssr: (file: string) => Promise<Record<string, any>>
-  /** What the SSR environment serves for a file of the directory. */
   served: (file: string, environment: 'client' | 'ssr') => Promise<string>
   /** The setup module of the directory (default `setup.ts`; `false`: none). */
   setup?: string | false
@@ -543,7 +484,6 @@ function caseTarget(startCase: StartCase): RenderTarget {
   }
 }
 
-/** A directory of watched app files (`src/edits/e<n>`), written and edited through the watcher. */
 export async function editableFiles(
   hosts: HydrateHost,
   code: string,
@@ -569,7 +509,6 @@ export async function editableFiles(
   }
   return {
     target,
-    /** Writes the module again (through the watcher). */
     edit: (source: string) => write({ [options.file ?? 'module.tsx']: source }),
   }
 }
@@ -585,7 +524,6 @@ export async function renderClient(
   code: string,
   options: ClientOptions & {
     target?: RenderTarget | StartCase
-    /** Reload the page first: a fresh document, no module instance kept. */
     freshPage?: boolean
   } = {},
 ): Promise<ClientRender> {
@@ -746,10 +684,8 @@ ${options.script ?? 'return null'}
 }
 
 /**
- * The URLs among `urls` whose served code is the case's own, under any id:
- * its source map names a file of `dir`, or (served with an empty map, e.g. a
- * text-only split child) the case module's graph reaches it through case
- * modules only. A module the dev server fails to serve is not case code.
+ * The URLs whose served code is the case's own: its source map names a file of `dir`, or (empty map, e.g. a text-only
+ * split child) the case graph reaches it through case modules only.
  */
 export async function caseCode(
   hosts: HydrateHost,
@@ -795,7 +731,6 @@ export async function caseCode(
     .map(([url]) => url)
 }
 
-/** A module URL without Vite's `t` (HMR timestamp) parameter. */
 function comparableUrl(url: string) {
   const parsed = new URL(url, 'http://page.invalid')
   parsed.searchParams.delete('t')
@@ -803,10 +738,6 @@ function comparableUrl(url: string) {
   return decodeURIComponent(parsed.pathname) + (query ? `?${query}` : '')
 }
 
-/**
- * The app and virtual modules the client graph reaches from `url` through
- * case modules only (of `caseDir`, or in `mapped`).
- */
 function caseGraph(
   hosts: HydrateHost,
   url: string,
@@ -847,7 +778,6 @@ function caseGraph(
   return reached
 }
 
-/** The code and source map (sources absolute) the client environment serves for a URL. */
 export async function servedWithMap(hosts: HydrateHost, url: string) {
   const result =
     await hosts.start.host.dev.vite.environments.client.transformRequest(url)
@@ -864,7 +794,6 @@ export async function servedWithMap(hosts: HydrateHost, url: string) {
   return { code: result.code, map }
 }
 
-/** What the client serves for each module the page requested once hydration started, by URL. */
 export async function lazyCode(hosts: HydrateHost, client: ClientRender) {
   const code: Record<string, string> = {}
   for (const url of client.lazyUrls) {
@@ -875,13 +804,11 @@ export async function lazyCode(hosts: HydrateHost, client: ClientRender) {
   return code
 }
 
-/** The page hydrated without a mismatch or an error. */
 export function expectHydratedCleanly(client: ClientRender) {
   expect(client.recoverableErrors, 'recoverable hydration errors').toEqual([])
   expect(client.errors, 'page errors while hydrating').toEqual([])
 }
 
-/** The page loaded the case's own code on demand once hydration started. */
 export function expectRenderedThroughChunks(
   client: Pick<ClientRender, 'chunks'>,
 ) {
@@ -891,10 +818,7 @@ export function expectRenderedThroughChunks(
   ).not.toEqual([])
 }
 
-/**
- * The client hydrates cleanly, shows the server's markup once every gate
- * opened (`outer`), and loaded code on demand unless `split: false`.
- */
+/** Hydrates cleanly, shows the server's markup once every gate opened, and loaded code on demand unless `split: false`. */
 export async function expectClientRendersLikeServer(
   hosts: HydrateHost,
   code: string,
@@ -909,7 +833,6 @@ export async function expectClientRendersLikeServer(
   return { server: client.server, client }
 }
 
-/** `expectClientRendersLikeServer`, and the server's markup is the uncompiled source's. */
 export async function expectRendersLikeSource(
   hosts: HydrateHost,
   code: string,
@@ -923,22 +846,15 @@ export async function expectRendersLikeSource(
   return { source, ...rendered }
 }
 
-/** What mounting a Solid case in the page gave (`SolidHost.mount`). */
 export interface SolidMount {
   case: StartCase
-  /** The normalized markup of the container once every gate opened. */
   html: string
-  /** `console.error` output and uncaught errors of the page during the run. */
   errors: Array<string>
-  /** What the page requested once the mount started (paths with query). */
   lazy: Array<string>
-  /** `StartCase.loads()` of the module (client graph, static and dynamic). */
   loads: Array<string>
-  /** `StartCase.serverLoads()` of the module. */
   serverLoads: Array<string>
 }
 
-/** A Solid Start host (`vite-plugin-solid`) whose page mounts a module. */
 export interface SolidHost {
   start: StartHost
   close: () => Promise<void>
@@ -946,7 +862,6 @@ export interface SolidHost {
   mount: (code: string, files?: Record<string, string>) => Promise<SolidMount>
 }
 
-/** The Solid Start host of a test file (its `beforeAll` returns `close`). */
 export async function createSolidHost(): Promise<SolidHost> {
   const start = await createStartHost({
     framework: 'solid',

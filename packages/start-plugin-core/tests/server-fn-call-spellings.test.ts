@@ -1,10 +1,6 @@
 /**
- * The scan that tells which server fns a production client build calls
- * (SPEC J4.2): the literals it looks for in the emitted code, and the build
- * error of two server fns of one spelling. It calls the scan directly: quote
- * styles are a minifier's choice and a 64-bit token collision has no input
- * a build could be given. The builds' rows:
- * integration/start-build-server-fn-callable.test.ts.
+ * SPEC J4.2: the scan of a production client build's called server fns, and the error of two fns of one spelling;
+ * called directly (quotes are a minifier's choice). Builds: integration/start-build-server-fn-callable.test.ts.
  */
 import { describe, expect, test } from 'vitest'
 import { callSpellings, calledIds, gateToken } from '../src/server-fns/ids'

@@ -1,7 +1,4 @@
-/**
- * A Start builder the compiler cannot follow fails the client module in
- * development too, at the use (SPEC J4.12, G5).
- */
+/** SPEC J4.12, G5: a builder the compiler cannot follow fails the client module in development too, at the use. */
 import { beforeAll, expect, test } from 'vitest'
 import {
   diagnosticPosition,
@@ -57,8 +54,7 @@ export const requireRole = (role: string) =>
   ).toHaveLength(1)
 })
 
-// The join keeps what the first isomorphic fn's call returns: a server fn
-// builder, whose handler must not ship.
+// the join keeps a server fn builder, whose handler must not ship
 test('a join of isomorphic fns of which one returns a builder fails the client module at the join', async () => {
   const source = `import { createIsomorphicFn, createServerFn } from '@tanstack/react-start'
 const flag = Math.random() > 0.5
@@ -74,10 +70,7 @@ export const leak = pick().handler(async () => 'secret')`
   })
 })
 
-// A `var` redeclaring a function or a parameter (JavaScript allows it): the
-// first declaration with a value is the name's value (SPEC J4.5). After a
-// function declaration the declarator is a reassignment; a parameter has no
-// value, so the builder is a local, as `const fn = createServerFn()`.
+// SPEC J4.5: the first declaration with a value is the name's value (a parameter has none)
 test.each([
   {
     redeclares: 'a function',

@@ -1,8 +1,4 @@
-/**
- * Malformed server fn input is rejected clearly (SPEC G5, §8): the dev
- * server's client environment refuses the module with a compile error at the
- * offending line. Prose, frame layout and context length are free (§5.7).
- */
+/** SPEC G5, §8: malformed server fn input is a client compile error at the offending line. */
 import { beforeAll, test } from 'vitest'
 import { closeAfterAll } from './file-end'
 import {
@@ -18,8 +14,7 @@ beforeAll(async () => {
   host = await openHost(() => createStartHost())
 }, 60_000)
 
-// A spread handler argument is a type error (TS2556): the compiler cannot
-// tell which function is the handler, and has to say so.
+// a spread handler argument (TS2556): the compiler cannot tell the handler
 test('a server fn whose handler arguments are spread is rejected at the call', async () => {
   const source = `import { createServerFn } from '@tanstack/react-start'
 const args: Array<() => unknown> = []

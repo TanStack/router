@@ -1,10 +1,4 @@
-/**
- * Ordinary user code of real apps that the docs or the public types allow,
- * checked through what each environment loads and does (SPEC J4.1, J4.5,
- * J4.8, J4.12, §2.1): the client in a real page, server fns called from the
- * client and from server code in a real request. The real builds of the same
- * inputs: `integration/start-build-jsx-and-builders.test.ts` and neighbours.
- */
+/** Ordinary user code the docs or public types allow (SPEC J4.1, J4.5, J4.8, J4.12, §2.1); builds: `integration/start-build-jsx-and-builders.test.ts`. */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { expectNotLoaded } from '@tanstack/compiler-test-utils/importers'
 import { closeAfterAll } from './file-end'
@@ -18,10 +12,7 @@ import {
 import type { StartHost } from './start-host'
 import type { Plugin } from 'vite'
 
-/**
- * `cloudflare:workers` as a Workers platform plugin gives it to the server
- * environments (a module the client cannot resolve).
- */
+/** `cloudflare:workers` for the server environments only. */
 function workersPlatform(): Plugin {
   const id = '\0cloudflare:workers'
   return {
@@ -44,10 +35,7 @@ beforeAll(async () => {
 const head = `import { createMiddleware, createServerFn } from '@tanstack/react-start'\n`
 
 describe('server-only imports the client cannot resolve', () => {
-  // `cloudflare:workers` (common in real apps) and `node:*` resolve on the
-  // server only; the compiler removes them with the server code that reads
-  // them, before any bundler tries to resolve them for the client (SPEC
-  // J4.12). The server keeps them.
+  // SPEC J4.12: server-only platform modules leave the client with the code that reads them
   const platform = `import { env } from 'cloudflare:workers'
 import { readFileSync } from 'node:fs'
 export const withEnv = createMiddleware({ type: 'function' }).server(
@@ -78,8 +66,7 @@ export const label = () => 'MARK_CLIENT_LABEL'
         `return { label: module.label(), url: typeof module.readConfig.url }`,
       ),
     ).toEqual({ label: 'MARK_CLIENT_LABEL', url: 'string' })
-    // The server runs the middleware and the handler with the platform
-    // modules: a call from the client reaches them through the server.
+    // a client call reaches the middleware and handler with the platform modules
     expect(await callFromClient(served, 'module.readConfig')).toEqual([
       'MARK_ENV_SECRET',
       'MARK_FILE',
@@ -98,9 +85,7 @@ export const label = () => 'MARK_CLIENT_LABEL'
 })
 
 describe('a validator schema the client also uses', () => {
-  // A schema that validates a server fn's input and also validates a form
-  // on the client stays in the client with its behaviour (SPEC J4.1); a
-  // schema only a validator uses is gone (J4.12).
+  // SPEC J4.1, J4.12: a schema the client also uses stays; one only a validator uses goes
   const files = {
     'post-schema.ts': `export interface Post {
   title: string
@@ -161,7 +146,6 @@ export function validateForm(input: unknown) {
       },
       urls: ['string', 'string'],
     })
-    // The server validates: an invalid call is rejected, a valid one saved.
     expect(
       await callFromClient(served, 'module.createPost', { title: 'hello' }),
     ).toEqual({ saved: { title: 'hello' } })
@@ -175,9 +159,7 @@ export function validateForm(input: unknown) {
 })
 
 describe('.jsx modules', () => {
-  // Untyped `.jsx` files with JSX and a server fn (common in real apps) are
-  // compiled like `.tsx` ones (SPEC §2.1): the client gets the stub and no
-  // server code, the handler runs on the server, the JSX renders.
+  // SPEC §2.1: untyped `.jsx` compiles like `.tsx`
   const code = `import { createServerFn } from '@tanstack/react-start'
 import { db } from './db.server'
 export const getUser = createServerFn().handler(async () => db.user())
@@ -231,10 +213,7 @@ export function html() {
 })
 
 describe('a server fn builder reused as middleware', () => {
-  // `createServerFn().middleware([auth])` passed in another server fn's
-  // `.middleware([...])` contributes `auth` (SPEC J4.5): the client runs
-  // `auth.client()` and ships no `auth.server()` code; the server runs
-  // `auth.server()` before the handler (J4.8).
+  // SPEC J4.5, J4.8: a server fn in another's `.middleware([...])` contributes `auth`; no `auth.server()` on the client
   const code = `${head}import { audit } from './audit.server'
 export const auth = createMiddleware({ type: 'function' })
   .client(({ next }) => next({ sendContext: { from: 'client' } }))
@@ -259,16 +238,13 @@ export const whoAmI = createServerFn()
         `return { server: module.auth.options.server === undefined, client: typeof module.auth.options.client }`,
       ),
     ).toEqual({ server: true, client: 'function' })
-    // `from: 'client'` reaches the server only when `auth.client()` ran.
     expect(await callFromClient(served, 'module.whoAmI')).toBe('user(client)')
     expect(await callOnServer(served, 'module.whoAmI')).toBe('user(client)')
   })
 })
 
 describe('createServerFn options by identifier or spread', () => {
-  // `createServerFn(opts)` and `createServerFn({ ...opts })` are ordinary
-  // input (SPEC J4.5): each env keeps the options' `method`, the client
-  // calls through the server, the server runs the handler.
+  // SPEC J4.5: each env keeps the options' `method`
   const code = `import { createServerFn } from '@tanstack/react-start'
 import { db } from './db.server'
 const opts = { method: 'POST' } as const
@@ -284,7 +260,6 @@ export const bySpread = createServerFn({ ...opts }).handler(async () => db.x())
         'db.server.ts': `export const db = { x: () => 'MARK_X' }\n`,
       })
       expectNotLoaded(await served.loads(), ['./db.server'])
-      // Start exposes the declared method on the server fn.
       expect(
         await inPage(
           served,

@@ -1,16 +1,7 @@
 /**
- * A file-level JSX pragma decides which JSX runtime the bundler's own JSX
- * transform uses for the module. The Start compiler runs before that
- * transform (`enforce: 'pre'`), so it must not drop the pragma when it
- * removes the import statement the comment sits on, nor insert code above a
- * pragma that must lead the file.
- *
- * Observed through the public Start host (`./start-host`: the Start plugin
- * and `@vitejs/plugin-react`, whose Oxc JSX transform reads the pragmas):
- * the pragma names `pragma-jsx`, a JSX runtime package of the app that
- * wraps React's and marks every element it creates (`data-pragma`), so the
- * effective runtime is visible on the elements a module's code creates, on
- * the client (in the page), on the server and in a server fn's handler.
+ * SPEC J2.16: the compiler runs before the bundler's JSX transform, so it must keep a file-level JSX pragma when it
+ * removes the import it sits on, and insert nothing above a pragma that must lead. `pragma-jsx` marks every element
+ * it creates (`data-pragma`), so the effective runtime is visible.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { closeAfterAll } from './file-end'
@@ -23,7 +14,6 @@ import {
 import { untilInDom } from './page-values'
 import type { StartCase, StartHost } from './regression-helpers'
 
-/** A JSX runtime package: React's, marking the elements it creates. */
 const runtime = (
   react: string,
   factory: string,
@@ -71,7 +61,6 @@ beforeAll(async () => {
   await host.page()
 }, 60_000)
 
-/** The runtime marker of the element an export returns, in the page. */
 async function clientPragma(served: StartCase, component: string) {
   return inPage(
     served,
@@ -79,14 +68,11 @@ async function clientPragma(served: StartCase, component: string) {
   )
 }
 
-/** The runtime marker of the element an export returns, on the server. */
 async function serverPragma(served: StartCase, component: string) {
   return (await served.ssr())[component]({})?.props?.['data-pragma'] ?? null
 }
 
-// Each comment form sits on the import of a factory the compiler removes;
-// the factory and environment only vary to show any removed import
-// qualifies.
+// each comment form on the import of a removed factory
 test.each([
   {
     name: 'a block comment',
@@ -165,8 +151,7 @@ export function h(type: unknown, props: unknown, ...children: Array<unknown>) {
   })
 })
 
-// Oxc (Vite 8's JSX transform) only reads JSX pragmas from the comments that
-// lead the file, so the imports the compiler inserts must stay below them.
+// Oxc reads pragmas only from leading comments: inserted imports stay below them
 describe('inserted server function imports stay below the @jsxImportSource pragma', () => {
   const code = `/** @jsxImportSource pragma-jsx */
 import { createServerFn } from '@tanstack/react-start'
@@ -176,8 +161,7 @@ export const getGreeting = createServerFn().handler(async () => (
 export function Card() {
   return <div css={{ color: 'hotpink' }}>card</div>
 }`
-  // The module on the client, the module on the server, and the server fn's
-  // handler (the element it returns, called from server code in a request).
+  // `handler`: the element the server fn returns, called from server code
   test.each(['client', 'ssr', 'handler'] as const)('%s', async (where) => {
     const served = await serveCase(host, { 'module.tsx': code })
     const pragma =
@@ -196,9 +180,7 @@ export function Card() {
 
 test.each([
   [
-    // SPEC J2.16: a pragma below the first import is ineffective for a
-    // transform reading leading comments only (Oxc), and stays so once the
-    // compiler removes that import.
+    // SPEC J2.16: stays ineffective (Oxc reads leading comments only)
     'a @jsxImportSource below a removed import stays as ineffective as in the untouched file',
     `import { createClientOnlyFn } from '@tanstack/react-start'
 /** @jsxImportSource pragma-jsx */
@@ -233,8 +215,7 @@ export function Card() {
     </Hydrate>
   )
 }`,
-    // Mounts `Card` and waits until the `<Hydrate>` children rendered
-    // (`text` shows); gives the runtime marker of the element showing it.
+    // mounts `Card` and gives the marker once the `<Hydrate>` children render
     'mount.tsx': `import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Card } from './module'
@@ -263,9 +244,7 @@ export async function mount(text: string) {
   ).toBe('pragma-jsx')
 })
 
-// The parent's Hydrate chunk loaders are inserted below the pragma comment
-// that leads the file. The effective runtime decision is what counts (SPEC
-// J2.16), read through Oxc; whether the comment text survives is free.
+// Hydrate loaders go below the pragma; the effective runtime counts (SPEC J2.16), not the comment text
 test.each([
   {
     name: 'moves into a Hydrate chunk',

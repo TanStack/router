@@ -1,9 +1,4 @@
-/**
- * In development, a route component kept in the route module (not split),
- * in a type wrapper, whose value Start compiles per environment: each
- * environment serves its own compile of it (the binding route HMR registers
- * holds the compiled value, not the source text).
- */
+/** Dev: an unsplit route component in a type wrapper is compiled per environment (route HMR holds the compiled value). */
 import { beforeAll, expect, test } from 'vitest'
 import { closeAfterAll } from './file-end'
 import { createStartHost } from './regression-helpers'

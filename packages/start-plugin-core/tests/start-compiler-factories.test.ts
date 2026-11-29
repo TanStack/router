@@ -1,11 +1,6 @@
-// Each environment keeps the implementation of its own environment (and only
-// the imports that implementation reads) and replaces the other one with a
-// stub that throws. The compiler only rewrites calls it can resolve to a
-// Start factory, through any chain of project modules. "Only its imports"
-// is observed as loading: the client never loads a server-only module, the
-// SSR environment never a client-only one. Everything runs through the
-// public Start host (`./start-host`): the client in a real page, the server
-// in the SSR environment and in real requests, on Start's real runtime.
+// Each environment keeps its own implementation (and only the imports it reads) and replaces the other with a
+// throwing stub, through any chain of project modules: the client never loads a server-only module, SSR never a
+// client-only one.
 import { beforeAll, describe, expect, test } from 'vitest'
 import { expectNotLoaded } from '@tanstack/compiler-test-utils/importers'
 import { closeAfterAll } from './file-end'
@@ -42,7 +37,6 @@ beforeAll(async () => {
   await host.page()
 }, 60_000)
 
-/** The client loads none of `forbidden` (default: `./db.server`). */
 async function expectClientFree(
   served: StartCase,
   forbidden = ['./db.server'],
@@ -51,18 +45,13 @@ async function expectClientFree(
   expectNotLoaded(await served.loads(file), forbidden)
 }
 
-/** The SSR environment does not load the client-only module. */
 async function expectSsrFree(served: StartCase, file?: string) {
   expectNotLoaded(await served.serverLoads(file), ['./chart.client'])
 }
 
 /**
- * What calling the function `fn` (a page expression) gives in the page (its
- * value, or a `Thrown` of what it threw; `fn` itself when it is no
- * function, like `settle`). Only plain data and Start's promises are kept: code the compiler
- * wrongly left on the client may return a mock import protection put in
- * place of a server module, whose value must not be awaited (a mock is
- * thenable forever); it is reported by its type.
+ * What calling page expression `fn` gives (value or `Thrown`). Only plain data and Start's promises are awaited: a
+ * mock import protection put in place of a server module is thenable forever; it is reported by its type.
  */
 async function settleInPage(served: StartCase, fn: string, file?: string) {
   return fromPage(
@@ -85,7 +74,6 @@ async function settleInPage(served: StartCase, fn: string, file?: string) {
   )
 }
 
-/** A case of `module.tsx` (`code`) and its real modules (`files`). */
 async function serve(
   code: string,
   files: Record<string, string> = {},
@@ -98,8 +86,7 @@ const head = `import { createClientOnlyFn, createIsomorphicFn, createServerOnlyF
 type Wrap = (expression: string) => string
 
 describe('environment-specific functions', () => {
-  // The production build of the same module:
-  // integration/start-compiler-build-env-fns.test.ts.
+  // build twin: integration/start-compiler-build-env-fns.test.ts
   test('dev: each environment keeps the implementation of its environment and only its dependencies', async () => {
     const served = await serve(
       `import { createServerOnlyFn, createClientOnlyFn as clientOnly } from '@tanstack/react-start'
@@ -128,10 +115,7 @@ export { serverValue as exposed }`,
     ])
   })
 
-  // An installed browser-only package (it reads `window` when it loads)
-  // that only client-only code reads, through a diamond and a cycle of
-  // helpers, never loads on the server, where it would crash (SPEC J4.11,
-  // G16). The production twin: integration/start-build-client-only-imports.test.ts.
+  // SPEC J4.11, G16; build twin: integration/start-build-client-only-imports.test.ts
   test('dev: the SSR environment does not load a browser-only package only client-only code reads', async () => {
     const served = await serve(
       `import { createClientOnlyFn, createIsomorphicFn } from '@tanstack/react-start'
@@ -231,15 +215,7 @@ export default createMiddleware().server(async ({ next }) => {
       'check.server.ts': `export const check = (data: unknown, key: string) => data + ':' + key\n`,
     }
 
-    /**
-     * The links of the middleware (Start's createMiddleware records each in
-     * its options), each with the result of its implementation: the same
-     * page script and server code.
-     */
-    // Only Start's own results (promises, plain data) are awaited and kept:
-    // a link left on the client may call a module import protection
-    // replaced with a mock, whose value must not be awaited (a mock is
-    // thenable forever).
+    // The middleware's links with their results; only Start's own results are awaited (a mock is thenable forever).
     const runLinksSource = `const plain = (value) =>
   value === null || ['string', 'number', 'boolean', 'undefined'].includes(typeof value) || Array.isArray(value) ||
   (typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype)
@@ -256,7 +232,6 @@ for (const method of ['middleware', 'validator', 'client', 'server']) {
 }
 return links`
 
-    /** The links each environment keeps, with their results. */
     async function runLinks(code: string) {
       const served = await serve(code, serverFiles, file)
       const client = await inPage(
@@ -273,7 +248,6 @@ return links`
       return { served, client, ssr }
     }
 
-    // Parentheses and each TypeScript wrapper are different AST nodes.
     const wrappers = [
       { name: 'parentheses', wrap: (x: string) => `(${x})` },
       { name: 'as any', wrap: (x: string) => `(${x} as any)` },
@@ -306,8 +280,7 @@ return links`
           ssrLinks: { client: clientResult, server: serverResult },
         },
         {
-          // Only parentheses: a validator link wrapped in a TypeScript
-          // wrapper is covered below.
+          // only parentheses: a TypeScript-wrapped validator link is below
           end: '.middleware().validator()',
           wrappers: [wrappers[0]!],
           chain: (wrap: Wrap) =>
@@ -375,7 +348,6 @@ return links`
       },
     )
 
-    /** A module whose middleware chain continues a builder variable. */
     const builderVariableModule = (base: string, rest: string) =>
       [
         `import { createMiddleware } from '@tanstack/react-start'`,
@@ -508,7 +480,6 @@ export const getEnv = base.server(() => 'server')`,
     },
   )
 
-  // Env-only functions stay where they are written (they are not hoisted).
   test('an env-only function in a class body keeps this, private members, super and arguments', async () => {
     const served = await serve(`${head}class Base {
   name() {
@@ -528,13 +499,8 @@ export class Api extends Base {
     expect(new ssr.Api().read(1)()).toEqual(['s', 'base', 1])
   })
 
-  // The function a factory returns calls its implementation with no
-  // receiver: one read from an object and called at once stays detached
-  // where the compiler keeps it in the call's place, and `eval` stays an
-  // indirect eval. A factory call passed straight to another factory is
-  // itself rewritten (to its implementation or a stub): the result is
-  // called, tagged, read and extended as written. A class may extend what a
-  // factory selects.
+  // A factory's function calls its implementation with no receiver: a detached read stays detached, `eval` stays
+  // indirect, and a factory call passed to another factory is rewritten in place.
   test.each<[string, string, unknown, unknown]>([
     [
       'an implementation read from an object and called at once gets no receiver',
@@ -636,10 +602,7 @@ export const read = wrap(wrap(createServerOnlyFn(() => db.secret())))`,
     expect((await served.ssr()).read()).toBe('secret')
   })
 
-  // On the server, a middleware `.server()` next to an isomorphic fn stays a
-  // middleware: it is not compiled as the isomorphic fn's `.server()`. On
-  // Start's real runtime (an uncompiled factory is the real one's business,
-  // not a throwing stand-in).
+  // on the server, a middleware `.server()` next to an isomorphic fn stays a middleware
   test('isomorphic, server-only and middleware implementations in one module reach only their environment', async () => {
     const served = await serve(
       `${head}import { createMiddleware } from '@tanstack/react-start'
@@ -655,8 +618,6 @@ export const mw = createMiddleware().server(async ({ next }) =>
       {
         'chart.client.ts': `export const chart = { draw: () => 'drawn' }\n`,
         'db.server.ts': `export const db = { x: () => 'x' }\n`,
-        // The middleware's user: a server fn whose handler gives what the
-        // middleware put into its context.
         'uses-mw.ts': `import { createServerFn } from '@tanstack/react-start'
 import { mw } from './module'
 export const value = createServerFn()
@@ -669,9 +630,6 @@ export const value = createServerFn()
     expect(await inPage(served, 'return module.iso()')).toBe('drawn')
     await expectSsrFree(served)
     const ssr = await served.ssr()
-    // The middleware runs in Start's middleware chain: for a call of the
-    // server fn from the client (over HTTP) and from server code (inside a
-    // real request).
     expect([
       ssr.iso(),
       ssr.serverOnly(),
@@ -702,15 +660,12 @@ export function getValue(flag: boolean) {
     expect(await inPage(served, 'return module.getValue(true)')).toBe('client')
   })
 
-  // On the server, a client-only fn called by a handler throws, and the
-  // server does not load the client-only module (browser-only top-level
-  // code would run on the server).
+  // on the server, a client-only fn called by a handler throws and its module is not loaded
   test('the server compiles env-specific functions inside a server fn handler', async () => {
     const loadedKey = '__startHostChartClientLoaded'
     const global = globalThis as Record<string, unknown>
     delete global[loadedKey]
     try {
-      // A server fn whose handler declares an env-specific fn of each kind.
       const served = await serve(
         `import { createServerFn, createClientOnlyFn, createIsomorphicFn, createServerOnlyFn } from '@tanstack/react-start'
 import { chart } from './chart.client'
@@ -731,8 +686,6 @@ function settle(run: () => unknown) {
 }`,
         {
           'db.server.ts': `export const db = { now: () => 'now', read: () => 'read' }\n`,
-          // Records being loaded in the realm that loads it (the server's
-          // is this process).
           'chart.client.ts': `;(globalThis as any).${loadedKey} = true
 export const chart = () => 'chart'
 `,
@@ -754,7 +707,6 @@ export const chart = () => 'chart'
   test.each<{
     name: string
     code: string
-    /** A JavaScript expression with the module as `module`. */
     read: string
     expected: unknown
   }>([
@@ -770,8 +722,7 @@ export const other = \`createClientOnlyFn(\${label})\``,
       ],
     },
     {
-      // (`./secret`, not `./secret.server`: import protection would deny a
-      // `.server` module on the client, which is another subject.)
+      // `./secret`, not `./secret.server`: import protection is another subject
       name: 'calls .handler() on an object that is not a server fn',
       code: `import { api } from './api'
 import { secret } from './secret.server'
@@ -793,8 +744,7 @@ export const value = createServerOnlyFn(() => 'mine')`,
     async ({ code, read, expected }) => {
       const served = await serve(code, {
         'api.ts': `export const api = { handler: (fn: () => unknown) => fn }\n`,
-        // A server-only file name: the module stays as written whatever its
-        // imports are called (import protection is off on this host)
+        // import protection is off on this host
         'secret.server.ts': `export const secret = () => 'secret'\n`,
       })
       expect(await inPage(served, `return await (${read})`), 'client').toEqual(
@@ -808,12 +758,7 @@ export const value = createServerOnlyFn(() => 'mine')`,
     },
   )
 
-  // Malformed-input diagnostic controls (SPEC §8, G5): an env function
-  // without its implementation is a type error (tsc against the real
-  // declarations: TS2554 "Expected 1 arguments, but got 0" for each row).
-  // Where the missing implementation would run (the server: SSR; the
-  // client), compiling fails. Nothing is required of the other environment
-  // for such input.
+  // SPEC §8, G5: an env function without its implementation (TS2554) fails where it would run.
   test.each<{ code: string; runsOn: 'client' | 'ssr' }>([
     {
       code: `export const none = createServerOnlyFn()`,
@@ -850,28 +795,21 @@ describe('factories resolved through project modules', () => {
       if (output === 'client') {
         await expectClientFree(served)
       }
-      // The module gives its importers that many server fns (public urls).
       expect(await serverFnUrls(served)).toHaveLength(serverFns)
       if ('iso' in (await served.ssr())) {
-        // Each environment runs its own isomorphic implementation.
         expect(
           output === 'client'
             ? await inPage(served, 'return module.iso()')
             : (await served.ssr()).iso(),
         ).toBe(output === 'client' ? 'client' : 'w')
       }
-      // The server fn is called from the client (through the server) and
-      // from server code, and runs the handler on the server.
       if (serverFns > 0) {
         expect(await callServerFnThroughCallers(served, 'module.fn')).toBe('x')
       }
     },
   )
 
-  // Only createServerOnlyFn appears in the source text; on the server, the
-  // client-only fn imported through an aliased re-export throws and the
-  // server-only fn runs. The SSR environment does not load the neutral
-  // module only the client-only fn reads (SPEC J4.11, G16).
+  // SPEC J4.11, G16: only createServerOnlyFn is in the text; the aliased client-only fn still throws on the server
   test('ssr: an aliased re-export of createClientOnlyFn next to createServerOnlyFn', async () => {
     const { 'module.tsx': code, ...files } = aliasedClientOnlyFiles
     const served = await serve(code, files)
@@ -890,16 +828,13 @@ describe('factories resolved through project modules', () => {
       expect(await serverFnUrls(served)).toHaveLength(1)
       await expectClientFree(served)
       expect(await callServerFnThroughCallers(served, 'module.fn')).toBe('x')
-      // Where the project's own `createServerOnlyFn` wins, it is a plain
-      // function.
       expect(await settleInPage(served, 'module.serverOnly')).toEqual(
         resolvesServerOnlyFn ? throwsError : 'server-only-marker',
       )
     },
   )
 
-  // A string export name is a re-export form, which SPEC J4.5 lists among
-  // the recognised ones. Valid TypeScript: arbitrary module namespace names.
+  // SPEC J4.5: string export names are a re-export form
   test('builders re-exported under string export names are recognised', async () => {
     const served = await serve(
       `import { 'create server fn' as createServerFn, 'server only' as createServerOnlyFn } from './start'
@@ -918,9 +853,7 @@ export const serverOnly = createServerOnlyFn(() => 'server-only-marker')`,
     expect((await served.ssr()).serverOnly()).toBe('server-only-marker')
   })
 
-  // A named import spelled `'*'` is that export, not the module's
-  // namespace: an ordinary function there builds beside a module exporting
-  // a factory, and a factory there is recognised.
+  // a named import spelled `'*'` is that export, not the namespace
   test("a named import spelled '*' is the export of that name", async () => {
     const served = await serve(
       `import { '*' as twice } from './ordinary'
@@ -944,8 +877,7 @@ export { createServerOnlyFn } from '@tanstack/react-start'
   })
 })
 
-// SPEC J4.10, G12. A normal function's
-// receiver comes from its caller, including through Function.prototype.call.
+// SPEC J4.10, G12: a normal function's receiver comes from its caller
 test.each([
   ['server', 'createServerOnlyFn'],
   ['client', 'createClientOnlyFn'],
@@ -963,8 +895,7 @@ export const read = ${factory}(function (this: { value: number }) { return this.
   },
 )
 
-// SPEC J4.9, G12. No await in the body:
-// the async contract itself must survive selection of either implementation.
+// SPEC J4.9, G12: the async contract survives selection of either implementation
 test.each(['client', 'ssr'] as const)(
   '%s: an async isomorphic implementation returns a promise',
   async (env) => {

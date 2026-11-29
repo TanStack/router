@@ -19,11 +19,7 @@ import {
 } from '../compiler-inputs'
 import type { StartHost } from '../start-host'
 
-// The server must run the handler with every module binding it closes over,
-// however the handler is written and however its scopes shadow module
-// names: a client call reaches it by id through Start's server entry, and a
-// call from server code runs it (`callServerFnThroughCallers`). Where the
-// handler lives on the server is free (SPEC J4.2, §5.4).
+// SPEC J4.2, §5.4: the server runs the handler with every module binding it closes over, however scopes shadow them.
 
 let host: StartHost
 const openHost = closeAfterAll()
@@ -57,10 +53,9 @@ export const fn = createServerFn().handler(async () => [ns.x, counter, Repo.get(
   ])
 })
 
-/** The server-only module most handlers below read. */
 const dbServer = handlerFiles['db.server.ts']
 
-// With `iterate`, the handler returns an async iterable, read on each side.
+// `iterate`: an async iterable, read on each side
 test.each(handlerRows)(
   'the handler can be $name',
   async ({ code, expected, iterate }) => {
@@ -96,8 +91,7 @@ return values`,
   },
 )
 
-// SPEC J4.1, J4.2, G5: the handler runs, or the module is reported: a
-// compile error, or in dev a warning, naming the file.
+// SPEC J4.1, J4.2, G5
 test('the handler can be a createIsomorphicFn call, or the module is reported', async () => {
   const code = `${head}import { createIsomorphicFn } from '@tanstack/react-start'
 import { db } from './db.server'
@@ -115,7 +109,6 @@ export const fn = createServerFn().handler(
       return
     }
   }
-  // What compiling the module reported (not what calling it logs)
   const reported = findDiagnostics(startCase.diagnostics().slice(mark), {
     file: startCase.file(),
   })
@@ -125,8 +118,7 @@ export const fn = createServerFn().handler(
   }
 })
 
-// In a `.ts` module, `<T>value` is a type
-// assertion and `<T>(value: T) => value` a generic arrow function, not JSX.
+// in a `.ts` module `<T>value` is a type assertion, not JSX
 test('a handler in a .ts module can use angle-bracket type assertions', async () => {
   const file = 'module.ts'
   const served = await serveCase(
@@ -145,8 +137,7 @@ export const fn = createServerFn().handler(async () => <string>identity(<unknown
   ).toBe('x')
 })
 
-// Each handler reads the module binding `value` (or `key`) through a scope
-// that also declares, or seems to declare, the same name.
+// a scope that declares, or seems to declare, the same name
 test.each<{ name: string; code: string; data?: unknown; expected: unknown }>([
   {
     // Block-level functions are block scoped in modules.
@@ -338,7 +329,6 @@ export const bump = createServerFn().handler(async () => ++count)`,
   expect(
     await inPage(served, 'return [module.changeCount(), module.count]'),
   ).toEqual([1, 1])
-  // Two calls reach one server instance: the handler updates its `count`.
   expect([
     await callFromClient(served, 'module.bump'),
     await callFromClient(served, 'module.bump'),

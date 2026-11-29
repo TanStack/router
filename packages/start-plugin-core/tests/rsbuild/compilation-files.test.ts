@@ -1,12 +1,7 @@
 /**
- * What a modified file an Rsbuild environment's compiler is told about is:
- * an edit, a creation (which re-resolves the imports that failed to resolve
- * before), or nothing (a directory a compilation watched). A file is created
- * only when no environment's last compilation depended on it: under RSC,
- * Rspack's coordinator tells the client compiler about the server's changed
- * files, which the client's own compilation never read.
- * It reads the session's record (`CompilationFiles`) directly: the race it
- * guards needs a timed dev server otherwise.
+ * A modified file an Rsbuild compiler is told about is an edit, a creation (re-resolving failed imports) or nothing.
+ * Under RSC, Rspack tells the client compiler about server files it never read: a creation only when no
+ * environment depended on it. Reads `CompilationFiles` directly: the race needs a timed dev server otherwise.
  */
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -29,11 +24,24 @@ describe('a file event of an Rsbuild environment', () => {
     expect(files.eventOf('ssr', file('client.tsx'))).toBe('change')
   })
 
-  test('a file no environment depended on was created', () => {
+  test.each([
+    [
+      'a file no environment depended on was created',
+      'ssr',
+      'Posts.tsx',
+      'New.tsx',
+    ],
+    [
+      'a compilation replaces what the environment depended on',
+      'client',
+      'Old.tsx',
+      'Old.tsx',
+    ],
+  ])('%s', (_, environment, before, created) => {
     const files = new CompilationFiles()
-    files.record('ssr', [file('Posts.tsx')], [])
+    files.record(environment, [file(before)], [])
     files.record('client', [file('client.tsx')], [])
-    expect(files.eventOf('client', file('New.tsx'))).toBe('add')
+    expect(files.eventOf('client', file(created))).toBe('add')
   })
 
   test('a directory a compilation watched is no file event', () => {
@@ -42,12 +50,5 @@ describe('a file event of an Rsbuild environment', () => {
     files.record('ssr', [], [])
     expect(files.eventOf('client', file('styles'))).toBe(null)
     expect(files.eventOf('ssr', file('styles'))).toBe(null)
-  })
-
-  test('a compilation replaces what the environment depended on', () => {
-    const files = new CompilationFiles()
-    files.record('client', [file('Old.tsx')], [])
-    files.record('client', [file('client.tsx')], [])
-    expect(files.eventOf('client', file('Old.tsx'))).toBe('add')
   })
 })

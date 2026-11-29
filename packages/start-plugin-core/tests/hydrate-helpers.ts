@@ -2,15 +2,10 @@ import { bindingNames } from './binding-names'
 import { lazyCode, renderClient } from './render'
 import type { HydrateHost } from './render'
 
-/**
- * The binding names the compiler introduces when it splits the `<Hydrate>`
- * children of `code` (served client and SSR module, and the split code a
- * hydrating page loads), for fixtures that declare them as user bindings.
- */
+/** Names the compiler introduces when splitting `<Hydrate>` children, for fixtures declaring them as user bindings. */
 export async function generatedNames(hosts: HydrateHost, code: string) {
   const source = bindingNames(code)
-  // What the dev server and framework plugin add to every JSX module (digits
-  // vary with the imports).
+  // what the dev server and framework plugin add to every JSX module
   const control = await hosts.start.case({
     'module.tsx': `import { useState } from 'react'\nexport const Control = () => <p>{String(useState)}</p>\n`,
   })
