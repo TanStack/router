@@ -9,6 +9,10 @@ import {
   tanStackRouterCodeSplitter,
   tanstackRouterGenerator,
 } from '../../src/vite'
+import {
+  TanStackRouterCodeSplitterRspack,
+  TanStackRouterGeneratorRspack,
+} from '../../src/rspack'
 import { build, clientMountEntry, routeApp, routeHead } from '../build-harness'
 import type {
   BuildResult,
@@ -136,4 +140,27 @@ test('a context not made by createRouterPluginContext() fails the build, naming 
   ).rejects.toThrow(
     /`createRouterPluginContext\(\)` from '@tanstack\/router-plugin\/context'/,
   )
+})
+
+// The Rspack generator's and splitter's options callback returns `Partial<Config>`: what it
+// leaves out takes the defaults, as with an options object.
+test('an options callback returning some options splits the route (rspack)', async () => {
+  const { app, html } = await buildRoute(
+    'rspack',
+    {},
+    {
+      routes: (config) => [
+        TanStackRouterGeneratorRspack(() => ({
+          routesDirectory: config.routesDirectory,
+          generatedRouteTree: config.generatedRouteTree,
+        })),
+        TanStackRouterCodeSplitterRspack(() => ({
+          routesDirectory: config.routesDirectory,
+          generatedRouteTree: config.generatedRouteTree,
+        })),
+      ],
+    },
+  )
+  expect(app.where('MARK_COMPONENT')).toBe('lazy')
+  expect(html).toContain('MARK_COMPONENT')
 })

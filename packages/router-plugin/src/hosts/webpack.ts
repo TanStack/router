@@ -200,11 +200,10 @@ export function createRouterCompilerWebpackPlugin(
   contextInternals(routerPluginContext)
   return {
     apply(compiler) {
-      const userConfig = (
-        typeof options === 'function'
-          ? options()
-          : getConfig(options ?? {}, process.cwd())
-      ) as Config
+      const userConfig = getConfig(
+        (typeof options === 'function' ? options() : options) ?? {},
+        process.cwd(),
+      )
       // (read before webpack and Rspack fill in their defaults: a
       // configuration without `mode` builds for production)
       const mode =
