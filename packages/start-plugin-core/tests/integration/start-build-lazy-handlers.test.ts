@@ -400,6 +400,18 @@ function Page() {
   return value
 }
 `,
+  // the same with the `.validator` method grouped in parentheses
+  'src/routes/validator-grouped.tsx': `import { createFileRoute } from '@tanstack/react-router'
+${head}let seen = 0
+const base = createServerFn({ method: 'POST' })
+const save = (base.validator as typeof base.validator)(() => ({ n: ++seen }))
+  .handler(({ data }) => data.n)
+export const Route = createFileRoute('/validator-grouped')({ component: Page })
+function Page() {
+  ;(globalThis as any).__vg = save
+  return 'MARK_VG_PAGE'
+}
+`,
   'cubby-contract.ts': `${counted('MARK_CUBBY_CONTRACT')}export const contract = (data: unknown) => data
 `,
   'cubby.ts': `import { createIsomorphicFn, createServerFn } from '@tanstack/react-start'
@@ -783,6 +795,18 @@ return { atStart, rendered, afterRender, calls, seen: entry.vwSeen }`)
       calls: [1, 2, 3, 4],
       seen: 4,
     })
+  })
+
+  test('SSR: a server fn whose `.validator` method is grouped in parentheses, only the split component calls it: one instance counts 1 2 3', async () => {
+    const { result } = await build.ssr
+      .run(`${callByIdPrelude}const { routeTree } = entry.getRouter()
+const rendered = (await entry.renderPath(routeTree, '/validator-grouped')).includes('MARK_VG_PAGE')
+const save = globalThis.__vg
+const calls = [await save({ data: {} })]
+calls.push(await callById(serverFnId(save), {}, 'POST'))
+calls.push(await save({ data: {} }))
+return { rendered, calls }`)
+    expect(result).toEqual({ rendered: true, calls: [1, 2, 3] })
   })
 
   test('SSR: a server fn only the client side of an isomorphic fn calls loads nothing at server start', async () => {

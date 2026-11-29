@@ -218,6 +218,11 @@ const supported: Array<Shape> = [
     body: 'db.y()',
   },
   {
+    name: 'a `.validator` method grouped in parentheses with a type assertion',
+    code: `${P}const base = createServerFn()\nexport const fn = (base.validator as typeof base.validator)((d: unknown) => { db.y(); return d }).handler(async () => db.x())`,
+    body: 'db.y()',
+  },
+  {
     name: 'a builder from a nullish join of two builders',
     code: `${P}const base = createServerFn({ method: 'POST' }) ?? createServerFn()\nexport const fn = base.handler(async () => db.x())`,
   },

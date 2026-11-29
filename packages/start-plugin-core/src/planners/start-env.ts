@@ -646,23 +646,27 @@ function planStartEnv(
         )
         continue
       }
-      if (role === 'client') {
-        // (the link goes with it)
-        rewrites.placeholder({
-          range: { start: link.member.object.end, end: link.call.end },
-          body: [],
-          scope: 'all-outputs',
-          by,
-        })
-      } else if (provider === 'lazy' && recv.kind === 'serverFn') {
-        // R159 rule 2: a split chunk's caller copy has no validator (it
-        // runs in the server phase only), as the client's copy
-        rewrites.placeholder({
-          range: { start: link.member.object.end, end: link.call.end },
-          body: [],
-          scope: { kinds: ['split'] },
-          by,
-        })
+      // the call renders as its receiver: everything of the call around it
+      // goes (a grouping paren before it, the link after it); R159 rule 2: a
+      // lazy provider's split chunk's caller copy has no validator either (it
+      // runs in the server phase only)
+      const scope =
+        role === 'client'
+          ? 'all-outputs'
+          : provider === 'lazy' && recv.kind === 'serverFn'
+            ? { kinds: ['split' as const] }
+            : null
+      if (scope === null) {
+        continue
+      }
+      const { call, member } = link
+      for (const range of [
+        { start: call.start, end: member.object.start },
+        { start: member.object.end, end: call.end },
+      ]) {
+        if (range.end > range.start) {
+          rewrites.placeholder({ range, body: [], scope, by })
+        }
       }
     }
   }
