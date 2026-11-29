@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { enableSwcReactServerComponents } from '../../src/rsbuild/swc-rsc'
 
 describe('enableSwcReactServerComponents', () => {
-  test('clones rspack rules without structuredClone so function fields survive', () => {
+  test('keeps the function fields of the rule and of its loader options', () => {
     const optionFn = () => 'kept'
     const ruleFn = () => true
     const config = {
@@ -29,9 +29,10 @@ describe('enableSwcReactServerComponents', () => {
       enableSwcReactServerComponents(config, 'rsc-subtree')
     }).not.toThrow()
 
-    const oneOf = config.module.rules[0].oneOf
+    const rule = config.module.rules[0]
+    const oneOf = rule.rules[0].oneOf
     expect(oneOf).toHaveLength(4)
-    expect(oneOf[0].issuer).toBe(ruleFn)
+    expect(rule.issuer).toBe(ruleFn)
     expect(oneOf[0].use[0].options.optionFn).toBe(optionFn)
     expect(
       oneOf[0].use[0].options.rspackExperiments.reactServerComponents,

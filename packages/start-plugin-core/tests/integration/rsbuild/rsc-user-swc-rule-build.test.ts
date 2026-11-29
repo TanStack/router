@@ -1,0 +1,88 @@
+/**
+ * An Rsbuild RSC build of an app whose SWC rule applies to the modules a
+ * layer of its own imports (`issuerLayer: 'preview'`): Start's RSC options
+ * keep the rule's conditions, so a module of ordinary server code is
+ * compiled without the preview rule's options.
+ */
+import { expect, test } from 'vitest'
+import { buildStart } from '../../build-start'
+import { documentRootFile, routerFile } from '../../request-probe'
+import { rsbuildRscLinks } from '../../start-plugins'
+import type { RsbuildPlugin } from '@rsbuild/core'
+
+const previewRules: RsbuildPlugin = {
+  name: 'test:preview-build-flags',
+  setup(api) {
+    api.modifyRspackConfig({
+      order: 'pre',
+      handler(config) {
+        config.module.rules!.push(
+          { resourceQuery: /preview/, layer: 'preview' },
+          {
+            test: /channel\.ts$/,
+            issuerLayer: 'preview',
+            use: [
+              {
+                loader: 'builtin:swc-loader',
+                options: {
+                  jsc: {
+                    parser: { syntax: 'typescript' },
+                    transform: {
+                      optimizer: {
+                        globals: { vars: { PREVIEW_CHANNEL: 'true' } },
+                      },
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        )
+      },
+    })
+  },
+}
+
+test('a server fn reads the helper both as ordinary server code and through the preview layer', async () => {
+  const build = await buildStart({
+    bundler: 'rsbuild',
+    files: {
+      'src/router.tsx': routerFile('@tanstack/react-router'),
+      'src/routes/__root.tsx': documentRootFile,
+      'src/channel.ts': `declare const PREVIEW_CHANNEL: boolean | undefined
+export function channel() {
+  return typeof PREVIEW_CHANNEL !== 'undefined' && PREVIEW_CHANNEL
+    ? 'PREVIEW_MODE'
+    : 'STABLE_MODE'
+}
+`,
+      'src/preview.ts': `export { channel } from './channel'\n`,
+      'src/card.ts': `import { createServerFn } from '@tanstack/react-start'
+import { channel } from './channel'
+// @ts-expect-error (a module of the app's preview layer)
+import { channel as previewChannel } from './preview?preview'
+export const getCard = createServerFn().handler(
+  () => channel() + '/' + previewChannel(),
+)
+`,
+      'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
+import { getCard } from '../card'
+export const Route = createFileRoute('/')({
+  loader: () => getCard(),
+  component: () => <main data-testid="card">{Route.useLoaderData()}</main>,
+})
+`,
+      'src/entry.ts': `export {}\n`,
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: { jsx: 'react-jsx' },
+      }),
+    },
+    entry: 'src/entry.ts',
+    symlinks: rsbuildRscLinks(),
+    start: { rsc: { enabled: true } } as never,
+    rsbuildConfig: { plugins: [previewRules] },
+  })
+  const { url } = await build.preview()
+  const html = await (await fetch(url)).text()
+  expect(html).toContain('STABLE_MODE/PREVIEW_MODE')
+})
