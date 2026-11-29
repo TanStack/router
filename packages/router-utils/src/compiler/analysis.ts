@@ -1182,7 +1182,11 @@ function jsxFactories(
   let classic = false
   // (the names the header's text gives, read loosely: a read of a name the
   // host's transform ignores keeps a binding, it never drops one)
-  for (const m of code.slice(0, header.end).matchAll(PRAGMA_NAMES)) {
+  let text = code.slice(0, header.end)
+  for (const r of header.latePragmas) {
+    text += code.slice(r.start, r.end)
+  }
+  for (const m of text.matchAll(PRAGMA_NAMES)) {
     if (m[1] === 'jsx') {
       element = m[2]!
     } else if (m[1] === 'jsxFrag') {

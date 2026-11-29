@@ -52,7 +52,7 @@ async function envOf(code: string, plan: (ctx: PlanContext) => void) {
   return out!.code
 }
 
-/** `code`'s program without positions, parentheses, empty statements or a literal's spelling. */
+/** `code`'s program without positions, parentheses or a literal's spelling. */
 function programOf(code: string): unknown {
   const { program, errors } = parseSync('mod.ts', code, {
     lang: 'ts',
@@ -61,9 +61,7 @@ function programOf(code: string): unknown {
   expect(errors, code).toEqual([])
   const strip = (n: unknown): unknown => {
     if (Array.isArray(n)) {
-      return n
-        .filter((x: { type?: string } | null) => x?.type !== 'EmptyStatement')
-        .map(strip)
+      return n.map(strip)
     }
     if (n === null || typeof n !== 'object') {
       return n
@@ -100,6 +98,6 @@ describe('statement separation', () => {
       })
       unwrap(ctx, callOf(ctx, 'wrap'))
     })
-    expectProgram(code, 'const g = init();\n(() => 1)()\n')
+    expectProgram(code, '0;\nconst g = init()\n0;\n(() => 1)()\n')
   })
 })

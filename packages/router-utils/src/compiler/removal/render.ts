@@ -6,6 +6,7 @@
  * parameter, an array pattern's rest element) is contracted in place: it
  * keeps its position and gives up its bindings and its default.
  */
+import { SEAM } from '../output-builder'
 import { nextToken } from '../source'
 import { removeItems } from './lists'
 import type { Node } from 'yuku'
@@ -57,12 +58,13 @@ export function render(a: RenderInput): boolean {
     }
     set.add(item)
   }
-  // (F1: a removed statement becomes `;`, nothing in a `for` init)
+  // (F1: a removed statement becomes `SEAM`, `;` as a control statement's
+  // only body, nothing in a `for` init)
   const removeStatement = (statement: Node, slot: Def['slot']) => {
     if (slot === 'init') {
       edit(rangeOf(statement))
     } else if (slot === 'list' || slot === 'body') {
-      edit(rangeOf(statement), [text(';')])
+      edit(rangeOf(statement), [text(slot === 'list' ? SEAM : ';')])
     }
   }
   /** A rest element of `holder`'s object pattern stays: it would receive a key that left. */

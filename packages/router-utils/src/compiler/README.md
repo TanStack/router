@@ -300,12 +300,15 @@ Text never needs reading to be separated (rules F1, F6, F8 of the design):
   `@__NO_SIDE_EFFECTS__`) directly before it; it moves with it. Every other comment between items stays in the env
   module where it stands (a license too); between the declarators of a list, the env module keeps them when the
   list leaves, and a list joined anew keeps them after its declarators.
-  A JSX pragma the source has after its first statement stays after a token in every output: derived outputs render
-  no text between items, and the env module keeps what precedes it.
-- **Seams**: a statement the env module removes renders `;` (nothing in a classic `for` init); every other piece
-  of an output (a statement placement rewrites, a generated unit, the glue) starts with `\n;`; a generated unit's
-  body ends its statements with a line end. Generated text starting with `(` at the start of a statement of a list
-  gets a `;` before it. A `;` also ends a directive prologue, so no string statement joins one.
+  A comment between two statements that names a JSX pragma also goes into every derived module, on its own line
+  after the seam of the piece that follows it in the source (after the last piece when none does); its names count
+  for the classic factories' reads.
+- **Seams** (`SEAM`, `\n0;\n`): a statement the env module removes renders it (`;` as a control statement's only
+  body, nothing in a classic `for` init); every other piece of an output (a statement placement rewrites, a
+  generated unit, the glue) starts with it; a generated unit's body ends its statements with a line end. Generated
+  text starting with `(` at the start of a statement of a list gets it before it. Never the empty statement: a
+  comment before a seam leads a statement and one after it has a statement before it, as in the file, and a seam
+  ends a directive prologue.
 
 `output-builder.ts` holds the line terminators and what an output's segments are (`RecipeWriter`, which freeze writes
 into).

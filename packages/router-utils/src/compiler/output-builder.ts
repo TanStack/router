@@ -16,6 +16,14 @@
  */
 import type { Segment } from './plan'
 
+/**
+ * F1: the statement the core writes where one is gone and between pieces,
+ * on a line of its own. Never the empty statement: a comment before it
+ * leads a statement, and one after it has a statement before it, as in the
+ * file.
+ */
+export const SEAM = '\n0;\n'
+
 /** Whether `c` is an ECMAScript LineTerminator (LF, CR, U+2028, U+2029). */
 export function isLineTerminator(c: number): boolean {
   return c === 10 || c === 13 || c === 0x2028 || c === 0x2029

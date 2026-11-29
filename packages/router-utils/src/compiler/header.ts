@@ -17,6 +17,8 @@ export interface Header {
   end: number
   /** Number of leading `program.body` statements that are directives. */
   directiveCount: number
+  /** The comments after the header, outside every statement, that name a JSX pragma (F8), in source order. */
+  latePragmas: Array<Range>
 }
 
 /**
@@ -69,17 +71,21 @@ export function itemStart(
   from: number,
 ): { start: number; next: number } {
   const comments = file.comments
+  const at = node.start
   let next = from
-  while (next < comments.length && comments[next]!.end <= node.start) {
+  while (next < comments.length && comments[next]!.end <= at) {
     next++
   }
   const c = next > from ? comments[next - 1]! : undefined
   return c !== undefined &&
-    file.source.slice(c.end, node.start).trim() === '' &&
+    file.source.slice(c.end, at).trim() === '' &&
     ANNOTATION_RE.test(c.value)
     ? { start: c.start, next }
-    : { start: node.start, next }
+    : { start: at, next }
 }
+
+/** A JSX pragma's name (F8). */
+const PRAGMA_RE = /@jsx(?:ImportSource|Runtime|Frag)?(?![\w$])/
 
 export function analyzeHeader(file: SourceFile): Header {
   const body = file.program.body
@@ -101,12 +107,25 @@ export function analyzeHeader(file: SourceFile): Header {
     })
   }
   const first = body[directiveCount]
-  return {
-    directives,
-    end:
-      first === undefined
-        ? file.source.length
-        : itemStart(file, first, 0).start,
-    directiveCount,
+  const end =
+    first === undefined ? file.source.length : itemStart(file, first, 0).start
+  const latePragmas: Array<Range> = []
+  if (file.source.includes('@jsx')) {
+    let si = directiveCount
+    for (const c of file.comments) {
+      if (c.start < end) {
+        continue
+      }
+      while (si < body.length && body[si]!.end <= c.start) {
+        si++
+      }
+      if (
+        (si === body.length || c.end <= body[si]!.start) &&
+        PRAGMA_RE.test(c.value)
+      ) {
+        latePragmas.push({ start: c.start, end: c.end })
+      }
+    }
   }
+  return { directives, end, directiveCount, latePragmas }
 }

@@ -14,7 +14,7 @@ import { dedupeEdges, sourceEdges } from './edges'
 import { specifierLiteral, specifierName } from './strings'
 import { statementRecipe } from './units'
 import { VALUE } from './declarations'
-import { RecipeWriter } from './output-builder'
+import { RecipeWriter, SEAM } from './output-builder'
 import { erases } from './rewrite'
 import {
   DEST_CALLEE,
@@ -35,6 +35,7 @@ import {
 import { internalError } from './self-checks'
 import type { Dest, Role, Shape } from './expression'
 import type { ClassifiedRef, RefContext } from './analysis'
+import type { Range } from './header'
 import type { EdgeView } from './edges'
 import type {
   AnalysisPlan,
@@ -240,7 +241,7 @@ interface EnvPiece {
  * pieces at one position render in that order: the glue imports, the
  * generated units, the statement; what a planner inserts there renders
  * before them. Every piece is a statement of the module (F1: a removed
- * statement renders `;`, any other piece starts with `\n;`).
+ * statement renders `SEAM`, any other piece starts with it).
  */
 function renderEnv(
   plan: AnalysisPlan,
@@ -623,8 +624,21 @@ function renderDerived(
       text: `\n${specifierLiteral(decl.header.addDirective)}\n`,
     })
   }
+  // F8: a late pragma leads the piece that follows it in the source; an
+  // end-anchored unit and the export glue stand at the last statement's end
+  const late = header.latePragmas
+  const body = analysis.file.program.body
+  const lastEnd = body.length > 0 ? body[body.length - 1]!.end : 0
+  let lp = 0
+  const lead: Array<Range> = []
+  const piece = (pos: number, render: () => void) => {
+    for (; lp < late.length && late[lp]!.start < Math.min(pos, lastEnd); lp++) {
+      lead.push(late[lp]!)
+    }
+    renderer.piece(render, lead)
+  }
   // glue imports
-  renderer.piece(() =>
+  piece(-1, () =>
     renderer.renderFrags(
       glueImportText(
         plan,
@@ -693,9 +707,9 @@ function renderDerived(
   }
   pieces.sort((x, y) => x.pos - y.pos || x.order - y.order)
   for (const p of pieces) {
-    renderer.piece(p.render)
+    piece(p.pos, p.render)
   }
-  renderer.piece(() =>
+  piece(Infinity, () =>
     renderer.renderFrags(
       exportGlue(plan, decl.id, placement, exportNameOf, null),
       null,
@@ -703,6 +717,11 @@ function renderDerived(
       null,
     ),
   )
+  for (const c of [...lead, ...late.slice(lp)]) {
+    out.push({ k: 'text', text: '\n' })
+    out.push({ k: 'slice', start: c.start, end: c.end })
+    out.push({ k: 'text', text: '\n' })
+  }
 }
 
 /** What of the module renders in `output` (`sourceEdges`): the units it includes, its tree's erasures, its rendered segments. */
@@ -811,7 +830,7 @@ class Renderer {
    * Renders a piece of the env module (`EnvPiece`), a statement of the
    * module. A statement placement rewrites (`rewrites`: its body names its
    * text) owns the inserts at its start: they render first, once, and none
-   * of its body's slices renders them again; one it removes renders `;`
+   * of its body's slices renders them again; one it removes renders `SEAM`
    * (F1).
    */
   renderPiece(
@@ -821,7 +840,7 @@ class Renderer {
     rewrites: boolean,
   ): void {
     if (rewrites && body.length === 0) {
-      this.out.push({ k: 'text', text: ';' })
+      this.out.push({ k: 'text', text: SEAM })
     } else if (rewrites) {
       const root = this.plan.rewrites.regions.module
       this.piece(() => {
@@ -833,13 +852,19 @@ class Renderer {
     }
   }
 
-  /** F1: a piece of an output starts with `\n;`, whatever renders before it (nothing renders for a piece without text). */
-  piece(render: () => void): void {
+  /** F1: a piece of an output starts with `SEAM`, whatever renders before it (nothing renders for a piece without text); `lead`, the late pragmas it takes after its seam (F8). */
+  piece(render: () => void, lead?: Array<Range>): void {
     const out = this.out
     const from = out.length
     render()
     if (out.lastRendered(from) !== -1) {
-      out.insert(from, '\n;')
+      const seam: Array<Segment> = [{ k: 'text', text: SEAM }]
+      // F8: the late pragmas before the piece in the source, after its seam
+      for (const c of lead?.splice(0) ?? []) {
+        seam.push({ k: 'slice', start: c.start, end: c.end })
+        seam.push({ k: 'text', text: '\n' })
+      }
+      out.segments.splice(from, 0, ...seam)
     }
   }
 
@@ -1258,8 +1283,8 @@ class Renderer {
 
   /**
    * F1 (P1): generated text rendered from segment `from` on that starts with
-   * `(`, at `offset`, the start of a statement of a statement list, gets a
-   * `;` before it: what precedes may be a statement it would continue
+   * `(`, at `offset`, the start of a statement of a statement list, gets
+   * `SEAM` before it: what precedes may be a statement it would continue
    * (`a = b` + `(0, x)()` calls `b`).
    */
   private guardParen(offset: number, from: number): void {
@@ -1275,7 +1300,7 @@ class Renderer {
       seg.text.charCodeAt(0) === 40 /* ( */ &&
       this.startsListStatement(offset)
     ) {
-      out.insert(i, ';')
+      out.insert(i, SEAM)
     }
   }
 
