@@ -225,50 +225,6 @@ describe('Vite build', () => {
   )
 })
 
-test("vite build: an app's own tanstackRouter() listed before Start: a binding the component and validateSearch read builds, splits and hydrates", async () => {
-  const { tanstackRouter } = await import('@tanstack/router-plugin/vite')
-  const host = await closeAtEnd(() =>
-    createStartHost({
-      serve: false,
-      startLast: true,
-      first: [
-        tanstackRouter({
-          target: 'react',
-          autoCodeSplitting: true,
-          generatedRouteTree: './src/routerTree.gen.ts',
-        }),
-      ],
-      files: {
-        ...routeFiles('react'),
-        'src/routes/index.tsx': `import { useState } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
-import { greet } from '../fns'
-import { depText } from '../home-dep'
-const SORT_VALUES = ['name', 'city']
-export const Route = createFileRoute('/')({
-  component: Home,
-  validateSearch: (s: Record<string, unknown>) => ({
-    sortBy: SORT_VALUES.includes(s.sortBy as string) ? (s.sortBy as string) : 'name',
-  }),
-})
-function Home() {
-  const [answer, setAnswer] = useState('none')
-  return (
-    <div>
-      <p data-probe="home">{SORT_VALUES.join(',')}:{depText}</p>
-      <button data-fn onClick={async () => setAnswer(await greet())}>{answer}</button>
-    </div>
-  )
-}
-`,
-      },
-    }),
-  )
-  const { url } = await host.preview()
-  await expectSplitOnOther(url)
-  await expectHydratedHome(url, 'name,city')
-})
-
 describe('Rsbuild dev, Start listed after the framework plugin', () => {
   test('solid: the route splits in the client, the page hydrates and a route edit applies in place', async () => {
     const server = await startRsbuildStartDevServer({

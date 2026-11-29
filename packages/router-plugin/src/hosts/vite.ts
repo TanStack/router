@@ -261,14 +261,13 @@ export function createRouterCompilerVitePlugin(
     },
 
     applyToEnvironment(environment) {
-      // Start's compiler splits the route modules of the environments it
-      // compiles: a `tanstackRouter()` next to `tanstackStart()` leaves them
-      // to it, as each id's text must be the file's for one compiler's plan
       const start = `tanstack-start:compiler:${environment.name}`
       if (
         environment.getTopLevelConfig().plugins.some((p) => p.name === start)
       ) {
-        return false
+        throw new Error(
+          '`tanstackStart()` already includes `tanstackRouter()`: remove `tanstackRouter()` from your Vite config and pass its options to `tanstackStart({ router })`.',
+        )
       }
       if (userConfig.plugin?.vite?.environmentName) {
         return userConfig.plugin.vite.environmentName === environment.name
