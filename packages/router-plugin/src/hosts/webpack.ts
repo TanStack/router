@@ -24,7 +24,7 @@ import {
   restorePlans,
   webpackResourceId,
 } from '@tanstack/router-utils/compiler'
-import { getConfig } from '../core/config'
+import { resolvePluginConfig } from '../core/config'
 import {
   changedRoutePaths,
   contextInternals,
@@ -200,10 +200,7 @@ export function createRouterCompilerWebpackPlugin(
   contextInternals(routerPluginContext)
   return {
     apply(compiler) {
-      const userConfig = getConfig(
-        (typeof options === 'function' ? options() : options) ?? {},
-        compiler.context,
-      )
+      const userConfig = resolvePluginConfig(options, compiler.context)
       // (read before webpack and Rspack fill in their defaults: a
       // configuration without `mode` builds for production; `none` too)
       const mode = compiler.options.mode === 'development' ? 'dev' : 'build'

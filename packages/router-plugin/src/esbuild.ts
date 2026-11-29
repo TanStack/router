@@ -1,6 +1,6 @@
 import { createEsbuildPlugin } from 'unplugin'
 
-import { configSchema, getConfig } from './core/config'
+import { configSchema, resolvePluginConfig } from './core/config'
 import { createRouterGeneratorPlugin } from './core/router-generator-plugin'
 import { createRouterPluginContext } from './core/router-plugin-context'
 import { INLINE_CSS_DEFAULT_DEFINES } from './core/inline-css-defaults'
@@ -18,11 +18,7 @@ const ESBUILD_SPLITTING_ERROR =
   'Use the generator alone (`TanStackRouterGeneratorEsbuild`), or set `autoCodeSplitting: false`.'
 
 function refuseSplitting(options: RouterPluginOptions) {
-  const config =
-    typeof options === 'function'
-      ? options()
-      : getConfig(options ?? {}, process.cwd())
-  if (config.autoCodeSplitting) {
+  if (resolvePluginConfig(options, process.cwd()).autoCodeSplitting) {
     throw new Error(ESBUILD_SPLITTING_ERROR)
   }
 }

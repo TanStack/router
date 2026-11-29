@@ -148,28 +148,42 @@ test('a context not made by createRouterPluginContext() fails the build, naming 
   )
 })
 
-// The Rspack generator's and splitter's options callback returns `Partial<Config>`: what it
-// leaves out takes the defaults, as with an options object.
-test('an options callback returning some options splits the route (rspack)', async () => {
-  const { app, html } = await buildRoute(
-    'rspack',
-    {},
-    {
-      routes: (config) => [
-        TanStackRouterGeneratorRspack(() => ({
-          routesDirectory: config.routesDirectory,
-          generatedRouteTree: config.generatedRouteTree,
-        })),
-        TanStackRouterCodeSplitterRspack(() => ({
-          routesDirectory: config.routesDirectory,
-          generatedRouteTree: config.generatedRouteTree,
-        })),
-      ],
-    },
-  )
-  expect(app.where('MARK_COMPONENT')).toBe('lazy')
-  expect(html).toContain('MARK_COMPONENT')
-})
+// An options callback returns `Partial<Config>`: what it leaves out takes the
+// defaults, as with an options object.
+test.each([
+  {
+    bundler: 'rspack',
+    generator: TanStackRouterGeneratorRspack,
+    splitter: TanStackRouterCodeSplitterRspack,
+  },
+  {
+    bundler: 'vite',
+    generator: tanstackRouterGenerator,
+    splitter: tanStackRouterCodeSplitter,
+  },
+] as const)(
+  'an options callback returning some options splits the route ($bundler)',
+  async ({ bundler, generator, splitter }) => {
+    const { app, html } = await buildRoute(
+      bundler,
+      {},
+      {
+        routes: (config) => [
+          generator(() => ({
+            routesDirectory: config.routesDirectory,
+            generatedRouteTree: config.generatedRouteTree,
+          })),
+          splitter(() => ({
+            routesDirectory: config.routesDirectory,
+            generatedRouteTree: config.generatedRouteTree,
+          })),
+        ],
+      },
+    )
+    expect(app.where('MARK_COMPONENT')).toBe('lazy')
+    expect(html).toContain('MARK_COMPONENT')
+  },
+)
 
 // Relative paths resolve against the compiler's `context`, as Vite's resolve
 // against its `root`: the app builds from another working directory.

@@ -29,7 +29,7 @@ import {
   watchDependencies,
   withOwnSourcesNamedByFile,
 } from '@tanstack/router-utils/compiler'
-import { getConfig } from '../core/config'
+import { resolvePluginConfig } from '../core/config'
 import {
   changedRoutePaths,
   contextInternals,
@@ -131,8 +131,7 @@ export function createRouterCompilerVitePlugin(
   let userConfig: Config
   let firstEnvironment: string | undefined
 
-  const resolveUserConfig = () =>
-    typeof options === 'function' ? options() : getConfig(options, ROOT)
+  const resolveUserConfig = () => resolvePluginConfig(options, ROOT)
 
   /** A file event's or a registry change's invalidation; a failure is the dev server's to print. */
   const invalidatePath = (

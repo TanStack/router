@@ -134,6 +134,13 @@ export const getConfig = (inlineConfig: Partial<Config>, root: string) => {
   return res.data
 }
 
+/** A plugin's options, an object or a callback returning one, resolved against `root`. */
+export const resolvePluginConfig = (
+  options: Partial<Config> | (() => Partial<Config>) | undefined,
+  root: string,
+) =>
+  getConfig((typeof options === 'function' ? options() : options) ?? {}, root)
+
 export type Config = z.infer<typeof configSchema>
 export type ConfigInput = z.input<typeof configSchema>
 export type ConfigOutput = z.output<typeof configSchema>

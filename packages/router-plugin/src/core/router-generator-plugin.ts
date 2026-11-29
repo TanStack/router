@@ -12,7 +12,7 @@ import {
   normalizePath,
   webpackResourceId,
 } from '@tanstack/router-utils/compiler'
-import { getConfig } from './config'
+import { resolvePluginConfig } from './config'
 import {
   contextInternals,
   createRouterPluginContext,
@@ -151,10 +151,7 @@ export function createRouterGeneratorPlugin(
     if (opts?.root) {
       ROOT = opts.root
     }
-    userConfig = getConfig(
-      (typeof options === 'function' ? options() : options) ?? {},
-      ROOT,
-    )
+    userConfig = resolvePluginConfig(options, ROOT)
     const logger = logging({ disabled: userConfig.disableLogging })
     // (a run of the generator this one replaces may still be in flight)
     generator?.retire()
