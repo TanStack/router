@@ -193,10 +193,12 @@ test.each([false, true])(
         </Link>
       </RouterContextProvider>
     )
+    const serverContainer = document.body.appendChild(
+      document.createElement('div'),
+    )
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
       router.isServer = true
-      const serverContainer = document.createElement('div')
       serverContainer.innerHTML = renderToString(tree)
       const serverLink = serverContainer.querySelector('a')!
       router.isServer = false
@@ -248,6 +250,7 @@ test.each([false, true])(
       }
     } finally {
       warn.mockRestore()
+      serverContainer.remove()
     }
   },
 )
