@@ -81,6 +81,17 @@ Four parts, one entry per root cause: the bug, the SPEC clause, its tests (`file
   `rsc-start-build-client-reach.test.ts`, "the build error's way out for $kind makes its server fn answer" (a file of
   the app). Fix: every server fn the client references is callable by id, with no production dependency on modules
   only development code reaches.
+- **Vite RSC build: a server fn a handler imports in a development-only branch breaks the build** (sysreview u9#1;
+  `main` builds it): `if (import.meta.env.DEV) { const { debug } = await import('./debug'); await debug() }` in a
+  server fn's handler, where `debug` is a server fn whose module imports a package with a `development` export only.
+  The early compile of the provider's reach follows a handler's `import()` (a live one's in-process call needs a
+  manifest entry) and cannot tell a dead branch, so it compiles the debug module into the provider, whose production
+  build cannot resolve the package: the build fails. Following static imports only would trade this for a silent
+  `Server function info not found` on the live case (decision 2026-11-29). plugin-rsc's scan has the same blind spot
+  for any `import()` in dead code, on `main` too (upstream draft
+  `compiler-rewrite-notes/upstream-issues/vite-plugin-rsc-scan-before-define.md`, not filed). SPEC J4.2, G1.
+  `react-start-rsc/tests/integration/rsc-start-build-dev-import.test.ts`: "a server fn only a handler's development
+  branch imports adds no production dependency". Fix: the walk follows only the `import()`s the bundler keeps.
 - **Vite RSC build: a server fn a `'use client'` component imports lazily is not registered** (as `main`, #7943): the
   early compile of the provider's reach follows no `import()` at or below a `'use client'` module, so that a
   development-only one (`if (process.env.NODE_ENV === 'development') import('./debug')`) adds no production
