@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { createTokenRegex, removeExt, replaceBackslash } from '../utils'
+import { createTokenRegex, replaceBackslash, routeModulePath } from '../utils'
 import {
   isRootRouteFile,
   getRouteNodes as physicalGetRouteNodes,
@@ -83,7 +83,8 @@ function normalizeDirectories(directories: Array<string>) {
  * (two `route()` entries, two `physical()` mounts of one directory, a
  * `__virtual.ts` entry for a file the directory scan routes too) is an error
  * naming the file (SPEC J1.7). The route tree imports a file by its path
- * without the extension (unless `addExtensions` keeps it), so two files
+ * without the extension (`routeModulePath`: unless `addExtensions` keeps it
+ * or the file is a Vue component), so two files
  * that differ only by their extension are one module: used for two routes,
  * they are an error naming both files. (Two such files of ONE route are
  * left to the route uniqueness check.)
@@ -97,7 +98,7 @@ function checkRouteFilesUsedOnce(
     if (node.isVirtual || node.isVirtualParentRoute) {
       continue
     }
-    const module = removeExt(node.fullPath, addExtensions)
+    const module = routeModulePath(node.fullPath, addExtensions)
     const uses = usesByModule.get(module) ?? []
     uses.push({
       file: node.fullPath,

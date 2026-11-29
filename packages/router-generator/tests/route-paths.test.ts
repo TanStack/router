@@ -779,6 +779,34 @@ export default [route('/y', '../x.tsx')]
       })
     }
   })
+
+  // (the route tree imports a Vue component with its `.vue` extension: a
+  // TypeScript route file of the same name is another module)
+  test('a Vue component and a TypeScript route file of one name used for two routes get their own routes', async ({
+    createApp,
+    urlsOf,
+  }) => {
+    const root = await createApp({
+      'src/routes/__root.ts': rootRoute('vue'),
+      'src/routes/item.ts': fileRoute('/item', '{}', 'vue'),
+      'src/routes/item.component.vue': `<template><p>item</p></template>\n`,
+      'src/routes/item.component.ts': fileRoute('/alternate', '{}', 'vue'),
+    })
+    const { generatedRouteTree } = await generate(root, {
+      target: 'vue',
+      routeFileIgnorePattern: 'item\\.component\\.ts$',
+      virtualRouteConfig: virtualRootRoute('__root.ts', [
+        physical('', '.'),
+        virtualRoute('/alternate', 'item.component.ts'),
+      ]),
+    })
+
+    expect(await urlsOf(generatedRouteTree)).toEqual({
+      __root__: '/',
+      '/item': '/item',
+      '/alternate': '/alternate',
+    })
+  })
 })
 
 describe('route names', () => {

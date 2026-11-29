@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { rootRouteId } from '@tanstack/router-core/tooling'
-import { removeExt, replaceBackslash } from '../utils'
+import { replaceBackslash, routeModulePath } from '../utils'
 import { routeOptionPieces } from '../types'
 import { key, lit } from './style'
 import type { CodeStyle } from './style'
@@ -74,19 +74,14 @@ export function printTree(model: TreeModel, options: PrintTreeOptions) {
   const runtime = new Set<'createFileRoute' | 'lazyRouteComponent' | 'lazyFn'>()
 
   const specifierFor = (file: string) => {
-    const keepExtension = file.endsWith('.vue')
+    const module = routeModulePath(file, options.addExtensions)
     if (options.importRoutesUsingAbsolutePaths) {
-      return replaceBackslash(
-        keepExtension ? file : removeExt(file, options.addExtensions),
-      )
+      return replaceBackslash(module)
     }
     const relative = replaceBackslash(
-      path.relative(path.dirname(options.treeFile), file),
+      path.relative(path.dirname(options.treeFile), module),
     )
-    const withoutExt = keepExtension
-      ? relative
-      : removeExt(relative, options.addExtensions)
-    return withoutExt.startsWith('../') ? withoutExt : `./${withoutExt}`
+    return relative.startsWith('../') ? relative : `./${relative}`
   }
   const dynamicImport = (file: string) => `import(${q(specifierFor(file))})`
 

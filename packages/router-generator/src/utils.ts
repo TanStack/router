@@ -650,6 +650,17 @@ export function removeExt(d: string, addExtensions: boolean | string = false) {
 }
 
 /**
+ * The path the route tree imports a route file by: a Vue single-file
+ * component keeps its `.vue` extension, other files go through `removeExt`.
+ */
+export function routeModulePath(
+  file: string,
+  addExtensions: boolean | string = false,
+) {
+  return file.endsWith('.vue') ? file : removeExt(file, addExtensions)
+}
+
+/**
  * This function resets the regex index to 0 so that it can be reused
  * without having to create a new regex object or worry about the last
  * state when using the global flag.
