@@ -11,7 +11,7 @@
  * transfer function on already-known values; `stampSites` gives links from
  * another module their owner).
  */
-import { propertyKeyName } from '../syntax'
+import { propertyKeyName, staticMemberName } from '../syntax'
 import { ownEntry } from './strings'
 import { unwrapExpression } from './source'
 import type { Node, SourceFile } from 'yuku'
@@ -552,11 +552,7 @@ export class ValueAnalysis {
       case 'LogicalExpression':
         return joinValues(this.valueOf(node.left), this.valueOf(node.right))
       case 'MemberExpression': {
-        if (node.computed) {
-          return UNKNOWN
-        }
-        const prop = node.property
-        const name = prop.type === 'Identifier' ? prop.name : null
+        const name = staticMemberName(node)
         if (name === null) {
           return UNKNOWN
         }
