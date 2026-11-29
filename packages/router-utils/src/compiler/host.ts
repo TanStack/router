@@ -327,7 +327,8 @@ export interface Planner<TName extends string = any> {
     t0: ModuleAnalysis,
     ctx: PrefetchContext<TName>,
   ) => Promise<void | boolean>
-  plan: (ctx: PlanContext<TName>) => void
+  /** Phase B; a planner without one leaves the module verbatim (its policy still reads the edges). */
+  plan?: (ctx: PlanContext<TName>) => void
   /**
    * The server-only text the planner's recognition finds in a client
    * compile, for the server-code check (`server-code.ts`, a redundancy net

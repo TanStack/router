@@ -483,7 +483,6 @@ describe('a cache knob and what a dependency save reaches', () => {
     name: 'reads-target',
     tier: 0,
     gate: (t0) => t0.hasImportOrExport,
-    plan() {},
     async policy(_plan, output, edges, ctx) {
       for (const e of edges[output] ?? []) {
         const target = await ctx.resolve(e.specifier)
@@ -764,7 +763,6 @@ describe('two reads of one dependency during a save and its revert', () => {
       name: 'reads',
       tier: 0,
       gate: () => true,
-      plan() {},
       async policy(_plan, _output, _edges, ctx) {
         const a = (await ctx.targetFacts('/app/dep.ts')).exportNames
         const held = hold
@@ -936,7 +934,6 @@ describe("a virtual module's marker read as missing, and the module loading", ()
     name: 'marker',
     tier: 0,
     gate: () => true,
-    plan() {},
     async policy(_plan, _output, _edges, ctx) {
       const marker = await ctx.targetMarker('virtual:generated')
       await held?.()
@@ -1215,7 +1212,6 @@ describe("an empty read after a file's event", () => {
     name: 'reader',
     tier: 0,
     gate: () => true,
-    plan() {},
     async policy(_plan, _output, _edges, ctx) {
       const id = await ctx.resolve(spec)
       await ctx.targetMarker(id!)

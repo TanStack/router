@@ -766,11 +766,10 @@ async function runAttempt(
   }
 
   // ---- B: planning (sync) ------------------------------------------------------
-  const tier1Needed = planners.some((p) => p.tier === 1)
   let frozen: FrozenPlan
-  if (!tier1Needed) {
+  if (!planners.some((p) => p.plan)) {
     // the edge records' only readers are the planners' policies (phase C)
-    frozen = tier0Plan(
+    frozen = verbatimPlan(
       t0,
       identity,
       env,
@@ -895,8 +894,8 @@ async function runAttempt(
   return { kind: 'plan', plan: emitPlan }
 }
 
-/** J6-only tier: the env output is the source verbatim, with its edges when a policy reads them. */
-function tier0Plan(
+/** No planner plans: the env output is the source verbatim, with its edges when a policy reads them. */
+function verbatimPlan(
   t0: ModuleAnalysis,
   identity: SourceIdentity,
   env: EnvInfo,
@@ -972,7 +971,7 @@ function planRound(
       )),
   )
   for (const p of planners) {
-    p.plan(withConfig(plan, input.config.perPlanner[p.name]))
+    p.plan?.(withConfig(plan, input.config.perPlanner[p.name]))
   }
   plan.resolve()
   return plan

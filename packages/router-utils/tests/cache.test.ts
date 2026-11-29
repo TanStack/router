@@ -11,7 +11,6 @@ const resolving: Planner = {
   name: 'resolving',
   tier: 0,
   gate: () => true,
-  plan() {},
   async prefetch(t0, ctx) {
     for (const i of t0.imports) {
       await ctx.resolve(i.specifier)

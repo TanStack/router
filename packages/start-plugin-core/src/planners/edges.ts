@@ -394,7 +394,6 @@ export function importEdgesPlanner(
         t0.markers !== null
       )
     },
-    plan() {},
     async policy(plan, output, edges, ctx) {
       const clientReferences = ctx.config?.clientReferences === true
       // the module is client references here: its imports are neither

@@ -146,7 +146,6 @@ export function exportsReader(held = false) {
     name: 'exports',
     tier: 0,
     gate: (t0) => t0.imports.some((i) => i.specifier === './dep'),
-    plan() {},
     async policy(_plan, _output, _edges, ctx) {
       const id = await ctx.resolve('./dep')
       if (hold) {

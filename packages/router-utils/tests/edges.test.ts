@@ -16,7 +16,6 @@ function edgeRecorder(
     tier: 0,
     edges,
     gate: (t0) => t0.hasImportOrExport || t0.dynamicEdges.length > 0,
-    plan() {},
     policy(_plan, output, planEdges, ctx) {
       const outputEdges = planEdges[output] ?? []
       edges[output] = outputEdges.map((e) => ({ ...e }))
@@ -68,7 +67,6 @@ function denyServer(verdicts: Array<string>): Planner {
     name: 'deny-server',
     tier: 0,
     gate: (t0) => t0.hasImportOrExport,
-    plan() {},
     async policy(_plan, output, edges, ctx) {
       for (const e of edges[output] ?? []) {
         const target = await ctx.resolve(e.specifier)
