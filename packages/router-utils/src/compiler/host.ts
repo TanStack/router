@@ -981,7 +981,17 @@ export function resolveForAnalysis(
   if (!isAnalyzableSpecifier(specifier)) {
     return Promise.resolve(null)
   }
+  const ask = async (): Promise<string | null> => {
+    const r = await host.resolve(specifier, importerCanonicalId)
+    if (!r) {
+      return null
+    }
+    return r.external ? EXTERNAL_RESOLUTION : identify(r.id).canonicalId
+  }
   const memos = planCacheFor(caches, env).resolutionsAt(caches.fileSetVersion)
+  if (!memos) {
+    return ask()
+  }
   const from =
     host.resolveKey === undefined
       ? importerCanonicalId
@@ -994,13 +1004,6 @@ export function resolveForAnalysis(
   const hit = memo.get(specifier)
   if (hit !== undefined) {
     return typeof hit === 'string' ? Promise.resolve(hit) : hit
-  }
-  const ask = async (): Promise<string | null> => {
-    const r = await host.resolve(specifier, importerCanonicalId)
-    if (!r) {
-      return null
-    }
-    return r.external ? EXTERNAL_RESOLUTION : identify(r.id).canonicalId
   }
   const asked: Promise<string | null> = ask().then((resolved) => {
     if (memo.get(specifier) === asked) {

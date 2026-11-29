@@ -798,11 +798,16 @@ export class PlanCache {
    */
   private readonly resolutions = new Map<string, ResolutionMemo>()
   private resolvedAt = -1
+  /** `TSR_COMPILER_NO_CACHE=resolution`: no memo, every resolution asks the host. */
+  private readonly noResolutions = cacheDisabled('resolution')
 
   constructor(readonly env: string) {}
 
-  /** The resolution memo at `fileSetVersion` (empty when the file set changed since it was filled). */
-  resolutionsAt(fileSetVersion: number): Map<string, ResolutionMemo> {
+  /** The resolution memo at `fileSetVersion` (empty when the file set changed since it was filled); null when the knob disables it. */
+  resolutionsAt(fileSetVersion: number): Map<string, ResolutionMemo> | null {
+    if (this.noResolutions) {
+      return null
+    }
     if (this.resolvedAt !== fileSetVersion) {
       this.resolutions.clear()
       this.resolvedAt = fileSetVersion

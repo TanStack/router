@@ -493,7 +493,7 @@ describe('a cache knob and what a dependency save reaches', () => {
     },
   })
   it.for(
-    ['', 'plans', 'facts', 'all'].flatMap((knob) =>
+    ['', 'plans', 'facts', 'resolution', 'all'].flatMap((knob) =>
       (
         [
           ['broken', 'export const make = \n', []],

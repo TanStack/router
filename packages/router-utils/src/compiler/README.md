@@ -575,7 +575,8 @@ nothing per compile.
 
 - `TSR_COMPILER_NO_CACHE=<list>`: disables caches, comma-separated: `plans` (no plan is a hit, every request
   compiles again; a published plan is kept for all else, so an edit still reports the modules that read it, an event
-  of the text it was compiled from keeps it, and a request is compared with its text), `facts` (every raw-facts read of a file re-reads and re-analyses it), `registry` (a route file's `Route` is read from the file instead of
+  of the text it was compiled from keeps it, and a request is compared with its text), `facts` (every raw-facts read of a file re-reads and re-analyses it), `resolution` (every resolution of
+  the analysis asks the host's resolver: no memo), `registry` (a route file's `Route` is read from the file instead of
   answered from the route registry's `routerConstructor`), or `all`. Output must be identical with any combination; only speed
   changes. Use it on a report of stale or wrong output after an edit (HMR serving old code, a split that ignores a
   changed dependency, a dev/build mismatch): if `all` fixes it, an invalidation is missing; bisect with the single
