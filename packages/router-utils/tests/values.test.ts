@@ -1,10 +1,7 @@
 /**
- * Kept: the sole coverage of a Start path no oracle test reaches yet: an
- * export resolver bounded to some modules, and the unbounded lookup of the
- * same barrel beside it (a `<Hydrate>` package boundary fixture would have
- * to tell all four answers apart). Builder values read through
- * destructuring are start-plugin-core's builder shapes (quoted keys, a
- * start instance, defaults, nested patterns).
+ * An export resolver bounded to some modules beside the unbounded lookup of
+ * the same barrel, and builder values read through destructuring. Sole
+ * coverage: no oracle input tells these answers apart yet.
  */
 import { describe, expect, it } from 'vitest'
 import { MemoryHost } from './helpers'

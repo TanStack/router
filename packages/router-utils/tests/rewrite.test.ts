@@ -3,10 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { MemoryHost, dedent } from './helpers'
 import type { Planner } from '../src/compiler'
 
-// Kept: a safety net no public input reaches (as `verify` and `self-checks`).
-// An edit's body names source text as a slice of the region it edits, and a
-// slice that cuts a region another edit rewrites would copy the text that
-// edit replaces. Such a body fails the compile, in every mode.
+// Safety net: an edit's kept slice that cuts a region another edit rewrites
+// fails the compile, in every mode.
 describe('a kept slice cuts no edited region', () => {
   const lastRangeOf = (code: string, text: string) => {
     const start = code.lastIndexOf(text)
@@ -72,8 +70,6 @@ describe('a kept slice cuts no edited region', () => {
     await expect(compileIn(MemoryHost, c)).rejects.toThrow(/conflict: .* cuts /)
   })
 
-  // The compile's caller gets one error a user can act on: an internal
-  // error to report, naming the file, with the detail after it.
   it('fails as an internal compiler error to report, naming the file, with the detail', async () => {
     const error = await compileIn(MemoryHost, between).then(
       () => undefined,
@@ -82,8 +78,7 @@ describe('a kept slice cuts no edited region', () => {
     expect(error?.message).toMatch(
       /^Internal compiler error in \S*mod\.ts\. Please report it at https:\/\/github\.com\/TanStack\/router\/issues with this file and the detail below\.\nconflict: .* cuts /,
     )
-    // a host printing the error (Node's `inspect`, as Vite's and Rsbuild's
-    // loggers do) shows the detail once
+    // Vite's and Rsbuild's loggers print with `inspect`
     expect(inspect(error).match(/conflict: /g)).toHaveLength(1)
   })
 

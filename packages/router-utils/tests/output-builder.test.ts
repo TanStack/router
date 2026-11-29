@@ -35,7 +35,7 @@ interface Run {
   genStart: number
 }
 
-/** `ops` written to `b`, and a naive oracle renderer's output, recording each copied run. */
+/** `ops` written to `b`, and a naive renderer's output to compare with. */
 function oracle(
   code: string,
   ops: Array<{ copy: [number, number] } | { text: string }>,
@@ -209,9 +209,7 @@ describe('OutputBuilder', () => {
     expect(lf.locate(2)).toEqual({ line: 0, column: 2 })
   })
 
-  // Generated text follows the source's line convention as copied text does
-  // (a planner may copy a comment holding a lone CR as text): the map's lines
-  // are the code's lines.
+  // generated text follows the source's line convention as copied text does
   it.each([
     { name: 'a lone CR', glue: '/* a\rb */\n', lines: 'ecma', breaks: 2 },
     { name: 'a CRLF', glue: '/* a\r\nb */\n', lines: 'ecma', breaks: 2 },
@@ -240,8 +238,7 @@ describe('OutputBuilder', () => {
     },
   )
 
-  // `lines: 'lf'` (the webpack-family hosts): a CR is no line terminator,
-  // so an output ending with one still gets its final LF.
+  // `lines: 'lf'` (webpack-family hosts): a CR is no line terminator
   it.each([
     {
       name: 'a lone CR without another line terminator',
@@ -264,8 +261,7 @@ describe('OutputBuilder', () => {
     const b = new OutputBuilder(new SourceText(code), '/app/m.ts')
     b.copy(0, code.length)
     b.text('export { a }\n')
-    // (generated column, source line, source column: the copied tokens of
-    // line 1; the generated line 2 has no segment)
+    // (generated column, source line, source column)
     const lines = decodedMappings(new TraceMap(b.finish().map as never))
     expect(lines.map((l) => l.map(([c, , sl, sc]) => [c, sl, sc]))).toEqual([
       [
@@ -279,8 +275,6 @@ describe('OutputBuilder', () => {
     ])
   })
 
-  // A CR ending one write and an LF starting the next are one terminator
-  // of the output: the map counts the output's lines.
   it.each([
     ['two copies', (b: OutputBuilder) => (b.copy(0, 12), b.copy(13, 14))],
     ['a copy and text', (b: OutputBuilder) => (b.copy(0, 12), b.text('\n'))],
@@ -302,9 +296,6 @@ describe('OutputBuilder', () => {
     ).toMatchObject({ line: 3, column: 6 })
   })
 
-  // A source CRLF a write ends inside: the output keeps one line end, and
-  // the source's line still ends at its LF (the map points into the line
-  // the source has, never past it).
   it.each([
     ['two copies', (b: OutputBuilder) => (b.copy(0, 2), b.copy(2, 9))],
     [

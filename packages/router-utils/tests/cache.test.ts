@@ -1,8 +1,4 @@
-/**
- * Kept: the sole coverage of a dev path no oracle test
- * reaches yet: an import the resolver answers external is asked again when a
- * `package.json` changes. To become a behaviour test of a dev server.
- */
+/** An import resolved external is asked again when a `package.json` changes (sole coverage). */
 import { describe, expect, it } from 'vitest'
 
 import { MemoryHost, envInfo, staleAfter } from './helpers'

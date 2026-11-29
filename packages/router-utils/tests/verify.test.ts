@@ -1,8 +1,5 @@
-// The output verifier (`TSR_COMPILER_VERIFY=1`, set for every test run)
-// catches a planner's broken glue between the outputs of one file. Each case
-// adds one broken import through a planner, the way a planner bug would emit
-// it, and expects the compile to fail; a sound plan of the same module
-// compiles.
+// The output verifier (`TSR_COMPILER_VERIFY=1` in tests) fails a compile
+// whose planner emits broken glue between one file's outputs.
 import { describe, expect, it } from 'vitest'
 import { sameFileSpecifier } from '../src/compiler'
 import { MemoryHost, dedent, envInfo, toySplitPlanner } from './helpers'
@@ -16,7 +13,6 @@ const CODE = dedent(`
   export const Route = createFileRoute('/')({ component: Page })
 `)
 
-/** The id an output of this file is imported by. */
 const idOf = (ctx: PlanContext, output: OutputId) =>
   output === 'env' ? ctx.identity.canonicalId : output.slice('derived:'.length)
 
@@ -59,11 +55,9 @@ const brokenPlanner = (edit: ((ctx: PlanContext) => void) | null): Planner => ({
   },
 })
 
-/** The split chunk's output, as the toy splitter declares it. */
 const chunkOf = (ctx: PlanContext): OutputId =>
   `derived:${ctx.identity.canonicalId}?tsr-split=component`
 
-/** Adds `text` (no import) to `home`, the way a planner bug would emit it. */
 function brokenText(ctx: PlanContext, home: OutputId, text: string) {
   ctx.rewrites.addGenerated({
     body: [{ k: 'text', parts: [text] }],
@@ -124,8 +118,7 @@ const CASES: Array<{
   },
 ]
 
-// a `!` path imports its outputs by basename (`./route.tsx?…`), any other by
-// its absolute path
+// a `!` path imports its outputs by basename
 describe.each(['/app/src', '/app/s!rc'])('the verifier under %s', (dir) => {
   const path = `${dir}/route.tsx`
   const compile = (edit: ((ctx: PlanContext) => void) | null) => {
@@ -166,10 +159,7 @@ describe.each(['/app/src', '/app/s!rc'])('the verifier under %s', (dir) => {
   })
 })
 
-// (h) with a planner erasing the only reader of a `var` a nested statement
-// declares: the core removes its declarator (SPEC G16); generated text
-// declaring it in the env module again, the way a removal that missed the
-// declarator would leave it, fails
+// SPEC G16: the core removes the declarator of a `var` only erased code read
 describe('the verifier on a var only erased code read', () => {
   const path = '/app/src/route.tsx'
   const code = dedent(`
@@ -215,10 +205,7 @@ describe('the verifier on a var only erased code read', () => {
   })
 })
 
-// (d) with a generated unit whose body text maps inside a top-level
-// statement and which claims a region nested in it (a `<Hydrate>` chunk's
-// wrapper, mapped to the boundary): the unit's own text is no rendering of
-// the statement, which the env module emits once
+// a `<Hydrate>` chunk's wrapper maps inside the statement it claims part of
 it('passes a derived output whose generated text maps inside a statement it claims part of', async () => {
   const code = dedent(`
     import { register } from './register'

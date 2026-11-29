@@ -1,8 +1,7 @@
 /**
- * The compiler's self-checks (`self-checks.ts`): one switch, on in our test
- * runs, where a violated invariant throws; in users' runs a violation is one
- * warning for the module. No public input reaches a violation (it takes a
- * compiler bug), so the warning's wording is checked on the formatter.
+ * Self-checks throw on a violated invariant in tests and warn once per module
+ * for users. Only a compiler bug violates one, so the wording is checked on
+ * the formatter.
  */
 import { describe, expect, it, vi } from 'vitest'
 import {

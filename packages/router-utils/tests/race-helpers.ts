@@ -1,11 +1,4 @@
-/**
- * Pieces of the race rows (`freshness`, `settlement`): gates that hold a
- * request at a named point (a resolution, a planner's prefetch or policy, a
- * virtual load) while the test lands events, and the planners that read a
- * dependency there. Nothing waits on elapsed time: a row waits for the point
- * it holds, or for a turn (`turn`), in which the memory host's microtasks
- * all run.
- */
+/** Gates and planners that hold a request at a point while a race test lands events. */
 import type { MemoryHost } from './helpers'
 import type { Planner } from '../src/compiler'
 
@@ -24,24 +17,14 @@ export const RECOGNIZER = {
   },
 }
 
-/** A promise and the function that settles it. */
 export function gate() {
   let open!: () => void
   const opened = new Promise<void>((r) => (open = r))
   return { opened, open }
 }
 
-/**
- * One macrotask turn: the memory host answers in microtasks, so a request
- * goes as far as it can without a timer or a held gate.
- */
 export const turn = () => new Promise<void>((r) => setImmediate(r))
 
-/**
- * A planner reading `specifier`'s `make` export (its facts: the export's
- * value, or the resolution's kind) whose next prefetch, once `hold` is
- * called, waits after its reads until `proceed`; it counts attempts.
- */
 export function heldReader(specifier = './b') {
   let attempts = 0
   let armed: { reached: () => void; proceed: Promise<void> } | null = null
@@ -75,11 +58,6 @@ export function heldReader(specifier = './b') {
   return { planner, hold, attempts: () => attempts }
 }
 
-/**
- * A planner reading `./b`'s `make` export (as `heldReader`) whose first
- * `holds` attempts each wait after the read: `nextHeld()` resolves, once
- * the next one waits, with the function that lets it go on.
- */
 export function overtakenReader(holds: number) {
   const waiting: Array<() => void> = []
   const waiters: Array<(release: () => void) => void> = []
@@ -119,12 +97,7 @@ export function overtakenReader(holds: number) {
   return { planner, nextHeld }
 }
 
-/**
- * Holds `host`'s resolutions: `arm(specifier)` makes the next resolution of
- * `specifier` wait, once it has its answer, until `release`; `reached`
- * resolves when it waits (a resolver that read the files before an event
- * and answers after it).
- */
+/** The next resolution of `specifier` waits after its answer until `release`. */
 export function holdResolutions(host: MemoryHost) {
   const inner = host.resolve.bind(host)
   const armed = new Map<
@@ -150,10 +123,6 @@ export function holdResolutions(host: MemoryHost) {
   }
 }
 
-/**
- * Virtual modules whose first load throws (a plugin that is not ready),
- * then serves `loaded`.
- */
 export function throwingOnce() {
   const loaded: Record<string, string> = {}
   let fail = true
@@ -169,11 +138,6 @@ export function throwingOnce() {
   return { loaded, virtual }
 }
 
-/**
- * A policy reading `./dep`'s exports, reported as a warning of their
- * names; `held`: its first read waits between the resolution and the read
- * until `proceed`, `reached` resolving when it waits.
- */
 export function exportsReader(held = false) {
   const reached = gate()
   const proceed = gate()

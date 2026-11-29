@@ -1,13 +1,7 @@
 /**
- * Assumption test. The assumption, of the filesystem the compiler runs on: a
- * save that truncates a file before writing it (an in-place save) moves the
- * file's modification time, or the filesystem stamps whole seconds (a
- * coarse clock, which the rule treats as unknown and always waits on). The
- * code relying on it: the empty-read rule (router-utils `facts.ts`,
- * `RawFactsCache.readChange`): an event that read a file empty and waited
- * in vain is not waited on again while the file's modification time is the
- * same. Fails on a filesystem where truncating an empty file keeps a time
- * finer than a second. No upstream issue (operating-system behaviour).
+ * Filesystem assumption behind `RawFactsCache.readChange`'s empty-read rule:
+ * truncating a file moves its modification time, or the clock stamps whole
+ * seconds (treated as unknown).
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -21,7 +15,6 @@ it('truncating an empty file moves its modification time, or the clock is whole 
   const file = path.join(dir, 'a.ts')
   writeFileSync(file, '')
   const before = await fileModifiedAt(file)
-  // (a save comes a moment after the event that read the file empty)
   await new Promise((resolve) => setTimeout(resolve, 20))
   writeFileSync(file, '')
   const after = await fileModifiedAt(file)

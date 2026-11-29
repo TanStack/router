@@ -1,15 +1,12 @@
 /**
- * Kept: the sole coverage of two Start paths no oracle test reaches yet, to
- * become start-plugin-core behaviour tests: the names a CommonJS `require()`
- * result is read by (an import-protection mock of a denied CommonJS target),
- * and a resolver that throws during a dev invalidation (the plan is stale).
+ * The names a `require()` result is read by, and a resolver throwing during
+ * an invalidation. Sole coverage: no oracle input reaches either yet.
  */
 import { describe, expect, it } from 'vitest'
 import { invalidate } from '../src/compiler'
 import { MemoryHost, dedent, staleAfter } from './helpers'
 import type { EdgeRecord, Planner, PolicyContext } from '../src/compiler'
 
-/** A tier-0 policy planner that records every output's edges and its policy context. */
 function edgeRecorder(
   onPolicy?: (edges: Array<EdgeRecord>, ctx: PolicyContext) => void,
 ): Planner & { edges: Record<string, Array<EdgeRecord>> } {
@@ -35,9 +32,7 @@ const byspec = (edges: Array<EdgeRecord>) =>
   )
 
 describe('require edge names (J6.3)', () => {
-  // a mock of a denied CommonJS or unknown target owns the names the
-  // importer reads: the keys it destructures, the members it reads of the
-  // binding or of the call; `'*'` when the result escapes
+  // `'*'` when the result escapes
   it('records the names a require() result is read by', async () => {
     const host = new MemoryHost({
       files: {
@@ -68,7 +63,6 @@ describe('require edge names (J6.3)', () => {
   })
 })
 
-/** A tier-0 policy that denies edges resolving to a `.server` file (J6 in miniature) and logs its verdicts. */
 function denyServer(verdicts: Array<string>): Planner {
   return {
     name: 'deny-server',
@@ -104,9 +98,6 @@ describe('unresolved resolutions (J6.13)', () => {
     configKey: 'cfg',
   })
 
-  // A file event or a registry publication runs the invalidation, with nobody
-  // to answer a rejection: what can't be checked counts as stale, and the next
-  // compile asks the resolver again and reports what it says.
   it('counts a plan stale when its resolution throws during an invalidation', async () => {
     const host = new MemoryHost({
       files: {
@@ -129,7 +120,6 @@ describe('unresolved resolutions (J6.13)', () => {
       { path: '/app/secret.server.ts', kind: 'registry' },
       failing,
     )
-    // (a registry change stales its own file too)
     expect(res).toEqual(['/app/a.ts', '/app/secret.server.ts'])
     expect(errors).toEqual([new Error('resolver failed')])
     expect(host.caches.plans.get('client')!.get(key('/app/a.ts'))).toBeNull()

@@ -1,10 +1,6 @@
 /**
- * The server-code check: server-only text a planner's recorder
- * (`Planner.serverCode`) finds never reaches an output of a client compile,
- * the derived ones included. A hit fails the compile: it throws in our test
- * runs (self-checks on) and is an error for the module in users' runs.
- * Toy planners stand in for Start's: each case's recorder names one range
- * and its plan removes it, or fails to, the way a planner bug would.
+ * Server-only text a planner's `serverCode` recorder finds fails a client
+ * compile that emits it in any output (throws in tests, errors for users).
  */
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -38,7 +34,6 @@ const CODE = dedent(`
 const SUBJECT = 'the toy handler'
 const CHUNK = `${PATH}?tsr-split=component`
 
-/** The server-only text: the argument of the first `onServer(…)`. */
 const secret = (code: string) => rangeOf(code, SECRET)
 
 /** The argument of `onServer(h)`. */
@@ -98,21 +93,16 @@ const CASES: Array<{
     leaksInto: null,
   },
   {
-    // (a planner skipping a site it recognised)
     name: 'nothing removes it',
     plan: () => {},
     leaksInto: CHUNK,
   },
   {
-    // (the split chunk renders the claimed component's text, where an
-    // env-scoped placeholder does not stand)
     name: 'only the env output replaces it',
     plan: (ctx) => stub(ctx, ['env']),
     leaksInto: CHUNK,
   },
   {
-    // a reference rendered for the output (an import, a renamed binding)
-    // is server-only text as well
     name: 'a reference in it renders, rewritten',
     plan: (ctx) => {
       const ident = reference(ctx.analysis.source.code)
@@ -183,7 +173,6 @@ describe('the server-code check', () => {
     expect(outputs.flatMap((o) => o.diagnostics)).toEqual([])
   })
 
-  // (a refused site keeps its text, and the module fails with the refusal)
   it('a compile that already holds an error is not checked', async () => {
     const host = new MemoryHost({ files: { [PATH]: CODE } })
     const refusal = {

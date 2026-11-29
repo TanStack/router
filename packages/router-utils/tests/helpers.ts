@@ -1,8 +1,4 @@
-/**
- * Test planners and an in-memory host for the core tests. The planners are
- * toys: they exercise the engine's interfaces (claims, outputs, edits, edge
- * policy, prefetch) without implementing the real J2–J6 behaviour.
- */
+/** Toy planners and an in-memory host: they drive the engine's interfaces, not J2–J6. */
 import {
   RawFactsCache,
   compileModule,
@@ -27,7 +23,6 @@ import type { Node } from 'yuku'
 
 export const ROUTER_SPEC = 'toy-router'
 
-/** The paths in the stale sets of every environment that compiled, taken: sorted, once each. */
 export function takeStale(caches: CompilerCaches): Array<string> {
   const out = new Set<string>()
   for (const env of caches.plans.keys()) {
@@ -38,7 +33,6 @@ export function takeStale(caches: CompilerCaches): Array<string> {
   return [...out].sort()
 }
 
-/** What one invalidation made stale (`takeStale` after it; what was stale before is taken first). */
 export async function staleAfter(
   caches: CompilerCaches,
   change: InvalidateChange,
@@ -58,7 +52,6 @@ export function envInfo(partial: Partial<EnvInfo> = {}): EnvInfo {
   }
 }
 
-/** Finds the `Route` declarator unit and the options object of `createFileRoute(...)(opts)`. */
 export function findRouteOptions(
   ctx: PlanContext,
 ): { unit: Unit; options: Node } | null {
@@ -109,12 +102,7 @@ export function propertyOf(
   return null
 }
 
-/**
- * Toy route splitter: splits `component` of `createFileRoute(...)({...})` into
- * `?tsr-split=component`, rooting the placeholder in the env module and the
- * option value in the chunk through a claim (an identifier value roots its
- * binding in the chunk too). A value placement reports a fallback for stays.
- */
+/** Splits `component` of `createFileRoute(...)({...})` into `?tsr-split=component`. */
 export function toySplitPlanner(): Planner {
   const key = 'component'
   return {
@@ -128,8 +116,6 @@ export function toySplitPlanner(): Planner {
         return
       }
       const valueRange = { start: p.value.start, end: p.value.end }
-      // an identifier value: the binding is the chunk's root (the core
-      // reports it when its effects keep it in the env module)
       const valueBinding =
         p.value.type === 'Identifier'
           ? (ctx.analysis.file.referenceOf(p.value)?.binding ?? null)
@@ -160,7 +146,6 @@ export function toySplitPlanner(): Planner {
       const importer = ctx.names.alloc('tsrImportComponent')
       const lazy = ctx.names.alloc('lazyRouteComponent').sym
       const spec = sameFileSpecifier(derivedId)
-      // the importer const: `const tsrImportX = () => import('<chunk>')`, after the header, placed by needers
       ctx.rewrites.addGenerated({
         body: [
           { k: 'text', parts: [`const ${importer.name} = () => import(`] },
@@ -188,7 +173,6 @@ export function toySplitPlanner(): Planner {
           },
         ],
       })
-      // the chunk unit owning the option value
       const region = ctx.region(valueRange, 'option-value')
       const owner = ctx.rewrites.addGenerated({
         body: [
@@ -226,12 +210,7 @@ export function toySplitPlanner(): Planner {
   }
 }
 
-/**
- * Toy "replace this call with text retaining a child slice" planner: every
- * `wrapServer(fn)` call becomes `tsrRpc(<fn>)` with the argument retained
- * (nested edits inside it still apply) on the server; on the client the
- * argument is erased and the call becomes `tsrStub()`.
- */
+/** `wrapServer(fn)` becomes `tsrRpc(fn)` on the server, `tsrStub()` on the client. */
 export function toyEnvPlanner(spec = 'toy-start'): Planner {
   return {
     name: 'toy-env',
@@ -297,11 +276,7 @@ export function toyEnvPlanner(spec = 'toy-start'): Planner {
   }
 }
 
-/**
- * Toy consumer planner: prefetches the summaries of relative imports and
- * records a fact per import (`kind` of `make` export), so a consumer's plan
- * depends on its dependencies' export facts.
- */
+/** Records each relative import's `make` export resolution as a fact. */
 export function toySummaryPlanner(): Planner {
   const reads = (specifier: string) => specifier.startsWith('.')
   return {
@@ -329,29 +304,20 @@ export function toySummaryPlanner(): Planner {
   }
 }
 
-// ---------------------------------------------------------------------------
-// in-memory host
-// ---------------------------------------------------------------------------
-
 export interface MemoryHostOptions {
   files: Record<string, string>
-  /** Custom resolver; default: relative specifiers against the importer's directory with `.ts`/`.tsx` probing. */
   resolve?: (
     specifier: string,
     importer: string,
     files: Record<string, string>,
   ) => string | { id: string; external: true } | null
-  /** The host's `resolveKey` (a resolver that sees less than the importer). */
   resolveKey?: (importerCanonicalId: string) => string
-  /** Hook to suspend reads (overlapping-save tests). */
   onRead?: (path: string) => Promise<void> | void
-  /** Hook to suspend resolutions. */
   onResolve?: (specifier: string, importer: string) => Promise<void> | void
   recognizer?: ConstructorParameters<typeof RawFactsCache>[0]['recognizer']
   markerSpecifiers?: ConstructorParameters<
     typeof RawFactsCache
   >[0]['markerSpecifiers']
-  /** Texts of virtual modules (`loadVirtual`), by id. */
   virtual?: Record<string, string>
 }
 
@@ -361,7 +327,6 @@ export class MemoryHost implements HostServices {
   readonly caches: CompilerCaches
   readonly resolveCalls: Array<{ specifier: string; importer: string }> = []
   private readonly opts: MemoryHostOptions
-  /** A modification time per written file: the count of writes so far, at its last write. */
   private readonly writtenAt = new Map<string, number>()
   private writes = 0
 
@@ -432,7 +397,6 @@ export class MemoryHost implements HostServices {
     return compileModule(this.inputOf(id, planners, extra), this, this.caches)
   }
 
-  /** `settleModule` of a request as `compile` makes it; `use` runs while it is open. */
   settle<T>(
     id: string,
     planners: Array<Planner>,

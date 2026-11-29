@@ -103,10 +103,7 @@ describe('identity', () => {
     })
   })
 
-  // The format of the Babel splitter, which apps' chunk naming reads
-  // (`/routes/<file>.tsx?tsr-split=<a>---<b>`): a group's options sorted and
-  // joined by `---`. The modules it had no counterpart for are named in the
-  // same style, after a first key that no route option has.
+  // apps' chunk naming reads this format (`?tsr-split=<a>---<b>`)
   it("names a split group as main did: the options joined by '---'", () => {
     const grouped = deriveId('/app/page.tsx', {
       kind: 'split',
@@ -131,7 +128,6 @@ describe('identity', () => {
     const parsed = identify(shared)
     expect(parsed.canonicalId).toBe('/app/page.tsx?flavour=b')
     expect(parsed.derived?.kind).toBe('shared')
-    // the id it parses to is the id
     expect(deriveId(parsed.canonicalId, parsed.derived!)).toBe(shared)
   })
 
@@ -175,11 +171,7 @@ describe('identity', () => {
     )
   })
 
-  // An output imports another output of its file by the file's absolute
-  // path, as main did; the `#` of a project path (`C#`, `project #2`) is
-  // escaped as webpack-family requests read it (`\0#`), and the Vite hosts
-  // resolve such a specifier only for the importer's own file (a browser
-  // URL `/src/…?tsr-split=…` is Vite's).
+  // a path's `#` is escaped as webpack-family requests read it (`\0#`)
   it("imports an output of the importer's own file by its absolute path", () => {
     expect(
       sameFileSpecifier('/app/dir/page.tsx?flavour=b&tsr-split=component'),
@@ -253,8 +245,7 @@ describe('identity', () => {
     ).toBeNull()
   })
 
-  // Windows: Vite's ids have forward slashes (`C:/…`), webpack's resources
-  // backslashes; the hosts normalise both to forward slashes.
+  // the hosts normalise webpack's backslashes to Vite's forward slashes
   it('resolves the own-file specifier of a Windows path to the derived id', () => {
     const route = 'C:/Users/me/app/src/routes/posts.tsx'
     const chunk = deriveId(route, { kind: 'split', value: 'component~loader' })
@@ -293,9 +284,7 @@ describe('identity', () => {
     ).toEqual(['ts', 'jsx', 'jsx', 'ts', 'tsx', null, null])
   })
 
-  // A project path may carry `#`, spaces, `%` and non-ASCII characters;
-  // Vite and Rspack hand such ids with the characters as they are. A `#` is
-  // a URL fragment only after the query.
+  // Vite and Rspack hand ids with `#`, spaces, `%` and non-ASCII as they are
   it('keeps a # of the path and reads a fragment only after the query', () => {
     const plain = identify('/home/me/C#/project #2/src/routes/a.tsx')
     expect(plain.path).toBe('/home/me/C#/project #2/src/routes/a.tsx')

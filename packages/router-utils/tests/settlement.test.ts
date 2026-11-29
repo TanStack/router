@@ -1,15 +1,7 @@
 /**
- * Kept as the sole coverage of the request lifetime no public input reaches
- * deterministically: what a request settles on
- * (`settleModule`) and whether it is still current while its host acts on it,
- * across the overlaps the key's generation orders. A request's `use` waits
- * on a gate while newer requests and events land, then reads `current()`.
- * Hosts write shared state only for a current answer: an older untouched
- * answer that is no longer current clears nothing, an older answer
- * of the text the file has again (A, B, A), of a file removed and created
- * again with the same bytes, or judged before a dependency-only change is no
- * longer current, and sibling outputs of one text all are. A derived id of an
- * untouched module settles as the empty module.
+ * What a request settles on (`settleModule`) and whether it is still
+ * `current()` while its host acts on it, as newer requests and events land.
+ * Sole coverage: no public input reaches these overlaps deterministically.
  */
 import { describe, expect, it } from 'vitest'
 import { invalidate } from '../src/compiler'
@@ -25,11 +17,7 @@ import type { Planner, Settlement } from '../src/compiler'
 
 const planners = (): Array<Planner> => [toySummaryPlanner(), toyEnvPlanner()]
 
-/**
- * Settles `id` and holds the request open: `settled` resolves with the
- * settlement once the answer is taken; `close()` ends the request, giving
- * what `current()` read then.
- */
+/** Settles `id` and holds it open; `close()` returns `current()` read then. */
 function held(host: MemoryHost, id: string, code?: string) {
   const taken = gate()
   const closing = gate()
@@ -54,7 +42,6 @@ function held(host: MemoryHost, id: string, code?: string) {
   }
 }
 
-/** Whether a request of `id` (its text as the file has it, or `code`) is current when answered. */
 const currentNow = (host: MemoryHost, id: string, code?: string) =>
   host.settle(
     id,
@@ -70,7 +57,6 @@ const PLAIN = 'export const use = 1\n'
 const memoryHost = (files: Record<string, string>) =>
   new MemoryHost({ files, recognizer: RECOGNIZER })
 
-/** A host whose first resolution of `./b` waits before its answer: `holding` resolves once it waits, `release()` lets it finish. */
 function holdingB(files: Record<string, string>) {
   let hold: (() => void) | null = null
   const holding = gate()
@@ -101,9 +87,6 @@ describe('a settlement while its request is open', () => {
     expect(await older.close()).toBe(true)
   })
 
-  // The older request's text names nothing the planners take (untouched); a
-  // request of the file's newer text arrives while the older answer's host
-  // acts on it.
   it('an older untouched answer is not current once a newer text is requested', async () => {
     const host = memoryHost({
       '/app/a.ts': PLAIN,
@@ -115,7 +98,6 @@ describe('a settlement while its request is open', () => {
     expect(await older.close()).toBe(false)
   })
 
-  // A, B, A: the older answer's text is the file's text again.
   it('an older answer of the text the file has again (A, B, A) is not current', async () => {
     const host = memoryHost({
       '/app/a.ts': A,
@@ -168,9 +150,6 @@ describe('a settlement while its request is open', () => {
 })
 
 describe('a settlement while its request is open: the generation it was taken at', () => {
-  // The older request's compile waits on a resolution while a request of
-  // another text arrives and is answered: the older answer is of a text that
-  // is no longer the latest.
   it('an answer of a text a newer request arrived for while it compiled is not current', async () => {
     const { host, holding, release } = holdingB({
       '/app/a.ts': A,
@@ -184,10 +163,7 @@ describe('a settlement while its request is open: the generation it was taken at
     expect(await older).toBe(false)
   })
 
-  // A derived id's request waits on the file's modification time (the
-  // check that its text differs from the published plan's) while a request
-  // of another text arrives and is answered; the derived request then settles
-  // untouched: of a text that is no longer the latest.
+  // the derived id's request waits on the file's modification time
   it('an answer taken after a newer text arrived during its wait is not current', async () => {
     const host = memoryHost({
       '/app/a.ts': A,
@@ -217,8 +193,6 @@ describe('a settlement while its request is open: the generation it was taken at
     expect(await older).toBe(false)
   })
 
-  // A dependency's save changes no fact the open request read (a comment):
-  // its plan stays published, nothing is stale, no newer answer is coming.
   it('an answer stays current across a comment-only save of a dependency', async () => {
     const host = memoryHost({
       '/app/a.ts': A,
@@ -232,9 +206,6 @@ describe('a settlement while its request is open: the generation it was taken at
     expect(await older.close()).toBe(true)
   })
 
-  // Two requests share one compile; the first's host, acting on the answer,
-  // applies a change that evicts the plan (a route-registry change). The second request's answer is
-  // the same pre-eviction answer: not current.
   it('a request sharing a compile whose plan an earlier sharer saw evicted is not current', async () => {
     const { host, holding, release } = holdingB({
       '/app/a.ts': A,
@@ -243,7 +214,6 @@ describe('a settlement while its request is open: the generation it was taken at
     const evicted = gate()
     const first = host.settle('/app/a.ts', planners(), async (s) => {
       const current = s.current()
-      // (a registry change of the file evicts its plan in the turn it is told)
       const event = invalidate(
         host.caches,
         { path: '/app/a.ts', kind: 'registry' },
@@ -270,9 +240,6 @@ describe('outputs of one text', () => {
     export const Route = createFileRoute('/')({ component: () => 'MARK' })
   `)
 
-  // Two outputs of one file in one environment, both requested and open at
-  // once (the chunk requested while the env module's host acts on its
-  // answer): both are current.
   it('sibling outputs of one text are all current', async () => {
     const host = memoryHost({ [ROUTE]: route })
     const split = [toySplitPlanner()]
@@ -297,9 +264,6 @@ describe('outputs of one text', () => {
     ])
   })
 
-  // A sibling request arrives while the first one's host still acts on its
-  // answer: of a published plan (the sibling is a plan hit), of an untouched
-  // text, of a text that does not parse. Both are current.
   it.for([
     ['a published plan (a plan hit)', A],
     ['an untouched text', PLAIN],
@@ -315,8 +279,6 @@ describe('outputs of one text', () => {
     expect(await first.close()).toBe(true)
   })
 
-  // A derived id of a module the planners leave untouched is the empty
-  // module, not the module's text.
   it('a derived id of an untouched module settles as the empty module', async () => {
     const host = memoryHost({ '/app/plain.ts': PLAIN })
     const out = await host.settle(
@@ -328,18 +290,11 @@ describe('outputs of one text', () => {
   })
 })
 
-// Known limit (KNOWN-BUGS): a request whose every attempt was
-// overtaken (a dependency saved during each) answers unpublished, and its
-// host still acts on it while the stale-set rebuild of the same text
-// publishes with the current facts: both read current, facts differing.
-// Accepted: moving the generation at publication would also end an
-// unpublished env-module answer whose split sibling publishes first, which
-// writes no server functions (worse).
+// Known limit (KNOWN-BUGS.md): both answers read current, facts differing.
 describe('an answer every attempt of which was overtaken', () => {
   it.fails(
     'is not current once the rebuild of its text publishes',
     async () => {
-      // (the first three attempts wait after they read `b.ts`'s export)
       const { planner, nextHeld } = overtakenReader(3)
       const own = () => [planner()]
       const host = memoryHost({
@@ -369,8 +324,6 @@ describe('an answer every attempt of which was overtaken', () => {
         release()
       }
       await taken.opened
-      // (exhausted: the host is told to build the file again, and does; the
-      // rebuild is current, or the pin's setup failed)
       const stale = host.caches.stale.take('client')
       if (stale.join() !== '/app/a.ts') {
         throw new Error(`test: the attempts were not exhausted: ${stale}`)

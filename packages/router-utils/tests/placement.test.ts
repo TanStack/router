@@ -1,11 +1,7 @@
 /**
- * Kept: the sole coverage of two paths no oracle test reaches yet: a
- * planner's lazy module (Start's handler module) whose region
- * is a function passed to a call, and a destructured binding that only a call
- * every output erases reads, inside a split option. The second has a
- * start-plugin-core build row (env separation: a server-only fn in a route
- * component); this one stays for what only it reaches (a text cutting an
- * inactive rewrite, `OutputView.walkLevel`; a pattern target's removal).
+ * Placement of a lazy module's region (a function passed to a call) and of a
+ * destructured binding only an erased call reads. Sole coverage: no oracle
+ * input cuts an inactive rewrite or removes a pattern target.
  */
 import { describe, expect, it } from 'vitest'
 import {
@@ -17,7 +13,6 @@ import {
 } from './helpers'
 import type { Planner } from '../src/compiler'
 
-/** The env module and the component chunk of `/app/route.tsx` (a client dev compile). */
 async function split(code: string, files: Record<string, string> = {}) {
   const host = new MemoryHost({ files: { '/app/route.tsx': code, ...files } })
   const planners = [toyEnvPlanner(), toySplitPlanner()]
@@ -47,8 +42,6 @@ describe('a declaration only a chunk reads moves with its initialiser', () => {
     expect(r.env).toContain('const { kept } = source')
     expect(r.env).not.toContain('secret')
     expect(r.chunk).not.toContain('secret')
-    // (the component is the chunk's, its server call erased; the route
-    // module loads it lazily)
     expect(r.chunk).toMatch(
       /const (\w+) = \(\) => tsrStub\(\)\nexport \{ \1 as component \}/,
     )
@@ -57,12 +50,8 @@ describe('a declaration only a chunk reads moves with its initialiser', () => {
   })
 })
 
-// What a function a declaration or an option value holds, passes to a call
-// or calls at load does decides nothing: placement reads names, references
-// and assignments.
 describe('functions held, passed or called at load', () => {
   const lib = { '/app/lib.ts': 'export const f = (x: unknown) => x\n' }
-  /** The env module's compile of `/app/route.tsx` (a client build). */
   const compile = (code: string, planners: Array<Planner>) =>
     new MemoryHost({ files: { '/app/route.tsx': code, ...lib } }).compile(
       '/app/route.tsx',
@@ -70,10 +59,7 @@ describe('functions held, passed or called at load', () => {
       { env: envInfo({ mode: 'build' }) },
     )
 
-  // a custom region in an exported declaration's call argument (a server
-  // fn's handler) moved to a lazy module falls back for nothing it reads;
-  // one that assigns the module's state falls back (the lazy module could
-  // only write its copy)
+  // a lazy module could only write its copy of the module's state
   it.each([
     [
       'no fallback for a custom region that is a function passed to a call',
@@ -94,8 +80,7 @@ describe('functions held, passed or called at load', () => {
         export const job = f(${argument})
         export const Route = createFileRoute('/')({ component: () => null })
       `)
-    // (as Start's lazy handler module: the region claimed into a lazy
-    // output, left in place once it falls back)
+    // as Start's lazy handler module
     const region: Planner = {
       name: 'toy-region',
       tier: 1,

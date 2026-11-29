@@ -4,13 +4,9 @@ import { MemoryHost } from './helpers'
 import type { PlanContext, Planner } from '../src/compiler'
 import type { Node } from 'yuku'
 
-// Kept: the sole coverage of emit paths no shipped planner reaches yet: the
-// edits, inserts and generated units below are a planner's that the
-// oracle's public inputs cannot write. Each row is a contract the renderer
-// owns for any planner (statement separation, an expression boundary's
-// shape, rule L), checked as text and re-parsed.
+// Renderer contracts for any planner's edits, inserts and generated units,
+// checked as text and re-parsed. Sole coverage: no shipped planner writes these.
 
-/** A planner running `plan` on every module. */
 const planner = (plan: (ctx: PlanContext) => void): Planner => ({
   name: 'toy-emit',
   tier: 1,
@@ -44,7 +40,6 @@ const unwrap = (ctx: PlanContext, call: Node) => {
   })
 }
 
-/** The env module of `code` under `plan`; fails when it does not parse. */
 async function envOf(code: string, plan: (ctx: PlanContext) => void) {
   const out = await new MemoryHost({
     files: { '/app/mod.ts': code },
@@ -57,11 +52,7 @@ async function envOf(code: string, plan: (ctx: PlanContext) => void) {
   return out!.code
 }
 
-/**
- * `code`'s program, positions, parentheses and a literal's spelling aside
- * (its value stays): two texts that differ only in formatting give the same
- * tree, and every value (a literal, a returned or passed expression) is in it.
- */
+/** `code`'s program without positions, parentheses or a literal's spelling. */
 function programOf(code: string): unknown {
   const { program, errors } = parseSync('mod.ts', code, {
     lang: 'ts',
@@ -95,8 +86,6 @@ const expectProgram = (code: string, expected: string) =>
   expect(programOf(code), code).toEqual(programOf(expected))
 
 describe('statement separation', () => {
-  // A generated unit renders before the module's first statement: what
-  // separates a statement from the one before it applies there too.
   it('puts a `;` between a generated unit and a first statement whose first token continues it', async () => {
     const code = await envOf('wrap(() => 1)()\n', (ctx) => {
       ctx.rewrites.addGenerated({
@@ -124,14 +113,12 @@ describe('statement separation', () => {
       })
     })
     expectProgram(code, 'console.log("init")\nexport const a = 1\n')
-    // (the generated unit has its line: the statement starts the next one)
     expect(code.split('\n')[1]).toMatch(/^export const a\b/)
   })
 })
 
 describe('directive prologue', () => {
-  // A string statement following a removed statement joins its function's
-  // prologue unless something precedes it: a generated comment is no token.
+  // a string statement after a removed one would join the prologue
   it('keeps a string statement after a removed one and a generated comment an expression', async () => {
     const source =
       "export function f(...a: Array<unknown>) {\n  wrap()\n  'use strict'\n  return a.length\n}\n"
@@ -153,9 +140,7 @@ describe('directive prologue', () => {
 })
 
 describe('inserts', () => {
-  // A renamed export loses its `export` keyword (placement rewrites the
-  // statement): an insert at the statement's start is its text and renders
-  // once, with it.
+  // a renamed export loses its `export` keyword: the insert renders once
   it.each([
     '/* c */ export function foo() { return 1 }\n',
     'export const a = 1\nexport function foo() { return 1 }\n',
@@ -191,8 +176,6 @@ describe('inserts', () => {
 })
 
 describe('expression boundaries', () => {
-  // A boundary rendering bare where the open one keeps its node reports the
-  // shape it renders: the outer one then wraps what it is, not an unknown.
   it.each([
     {
       name: 'an arrow called',
@@ -215,8 +198,7 @@ describe('expression boundaries', () => {
     },
   )
 
-  // Rule L across an edit that renders nothing: the boundary's end meets the
-  // text after the erased range.
+  // Rule L across an edit that renders nothing
   it('keeps a kept operand apart from the operator after an erased space', async () => {
     const code = await envOf('export const r = wrap(a) in obj\n', (ctx) => {
       const call = callOf(ctx, 'wrap')
