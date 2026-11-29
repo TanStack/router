@@ -141,8 +141,12 @@ export interface DevServer {
   vite: ViteDevServer
   /** Absolute path of a file given relative to the app root. */
   file: (relative: string) => string
-  /** URL of the server on 127.0.0.1 (`listen` or `browser` only). */
-  url: string | undefined
+  /**
+   * URL of the server on 127.0.0.1 (`listen` or `browser` only), read at
+   * each access: a restart binds its port again with `strictPort` off, so
+   * when another server takes the port meanwhile, Vite binds the next one.
+   */
+  readonly url: string | undefined
   /** Content of an app file (relative to the app root). */
   read: (relative: string) => Promise<string>
   /**
@@ -1212,7 +1216,9 @@ async function startServer(
     root,
     vite,
     file,
-    url: vite.resolvedUrls?.local[0],
+    get url() {
+      return vite.resolvedUrls?.local[0]
+    },
     read: (relative) => readFile(file(relative), 'utf8'),
     write,
     rename: async (from, to) => {
