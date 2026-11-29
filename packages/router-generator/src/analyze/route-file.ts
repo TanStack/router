@@ -213,8 +213,13 @@ function headerInsertOffset(file: SourceFile) {
       continue
     }
     let at = statement.start
+    // (a comment on the line of the prologue's last directive trails it)
     const leading = file.comments.filter(
-      (c) => c.start >= prologueEnd && c.end <= statement.start,
+      (c) =>
+        c.start >= prologueEnd &&
+        c.end <= statement.start &&
+        (prologueEnd === 0 ||
+          file.source.slice(prologueEnd, c.start).includes('\n')),
     )
     for (let i = leading.length - 1; i >= 0; i--) {
       const c = leading[i]!

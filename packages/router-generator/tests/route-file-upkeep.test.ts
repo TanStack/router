@@ -655,6 +655,12 @@ export const Route = createFileRoute('/old')({})
       source: `'use client'\nexport const Route = createFileRoute('/old')({})\n`,
       head: `'use client'\n`,
     },
+    // (a comment on the directive's line stays on it)
+    {
+      name: 'a directive with a comment after it',
+      source: `'use client' // keep client\nexport const Route = createFileRoute('/old')({})\n`,
+      head: `'use client' // keep client\n`,
+    },
     {
       name: 'a license comment',
       source: `/*! (c) the app */\nexport const Route = createFileRoute('/old')({})\n`,
