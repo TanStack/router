@@ -180,8 +180,8 @@ catalogs:
       specifier: ^2.3.1
       version: 2.3.1
     '@tanstack/vite-config':
-      specifier: 0.6.0
-      version: 0.6.0
+      specifier: 0.7.0
+      version: 0.7.0
     '@testing-library/jest-dom':
       specifier: ^7.0.1
       version: 7.0.1
@@ -14197,7 +14197,7 @@ importers:
         version: link:../react-router
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@testing-library/jest-dom':
         specifier: 'catalog:'
         version: 7.0.1(@testing-library/dom@10.4.1)(vitest@5.1.1)
@@ -14246,7 +14246,7 @@ importers:
         version: 0.18.4
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@typescript-eslint/rule-tester':
         specifier: ^8.23.0
         version: 8.23.0(@typescript/typescript6@6.0.2)(eslint@9.22.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)
@@ -14283,7 +14283,7 @@ importers:
         version: 0.18.4
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(typescript@5.9.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.105.1)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(typescript@5.9.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.105.1)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@typescript-eslint/rule-tester':
         specifier: ^8.44.1
         version: 8.53.0(eslint@9.22.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@5.9.2)
@@ -14310,7 +14310,7 @@ importers:
         version: 0.18.4
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       jsdom:
         specifier: 'catalog:'
         version: 25.0.1(supports-color@10.2.2)
@@ -14353,7 +14353,7 @@ importers:
         version: 5.102.0(react@19.2.9)
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@testing-library/jest-dom':
         specifier: 'catalog:'
         version: 7.0.1(@testing-library/dom@10.4.1)(vitest@5.1.1)
@@ -14423,7 +14423,7 @@ importers:
         version: 1.26.2(@typescript/typescript6@6.0.2)(eslint@9.22.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(ts-api-utils@2.4.0(@typescript/typescript6@6.0.2))
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@types/node':
         specifier: 25.0.9
         version: 25.0.9
@@ -14484,7 +14484,7 @@ importers:
         version: link:../react-router
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@types/react':
         specifier: ^19.2.8
         version: 19.2.9
@@ -14563,7 +14563,7 @@ importers:
         version: 2.3.1
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@types/node':
         specifier: 25.0.9
         version: 25.0.9
@@ -14615,7 +14615,7 @@ importers:
         version: 1.26.2(@typescript/typescript6@6.0.2)(eslint@9.22.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(ts-api-utils@2.4.0(@typescript/typescript6@6.0.2))
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@testing-library/react':
         specifier: 'catalog:'
         version: 16.3.0(@testing-library/dom@10.4.1)(@types/react-dom@19.2.3(@types/react@19.2.9))(@types/react@19.2.9)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
@@ -14694,7 +14694,7 @@ importers:
         version: 2.2.7(@swc/helpers@0.5.23)
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@rspack/core@2.2.7(@swc/helpers@0.5.23))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.105.1)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@rspack/core@2.2.7(@swc/helpers@0.5.23))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.105.1)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@testing-library/react':
         specifier: 'catalog:'
         version: 16.3.0(@testing-library/dom@10.4.1)(@types/react-dom@19.2.3(@types/react@19.2.9))(@types/react@19.2.9)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
@@ -14755,7 +14755,7 @@ importers:
         version: 1.26.2(@typescript/typescript6@6.0.2)(eslint@9.22.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(ts-api-utils@2.4.0(@typescript/typescript6@6.0.2))
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@types/react':
         specifier: ^19.2.8
         version: 19.2.9
@@ -14813,7 +14813,7 @@ importers:
         version: 0.18.4
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@types/node':
         specifier: 25.0.9
         version: 25.0.9
@@ -14853,7 +14853,7 @@ importers:
         version: 0.11.2
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.27.4)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.27.4)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.27.4)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.27.4)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@types/node':
         specifier: 25.0.9
         version: 25.0.9
@@ -14896,7 +14896,7 @@ importers:
         version: 1.26.2(@typescript/typescript6@6.0.2)(eslint@9.22.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(ts-api-utils@2.4.0(@typescript/typescript6@6.0.2))
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@types/react':
         specifier: ^19.2.8
         version: 19.2.9
@@ -14948,7 +14948,7 @@ importers:
         version: 2.0.0(solid-js@2.0.0)
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.27.4)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.27.4)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.27.4)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.27.4)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@testing-library/jest-dom':
         specifier: 'catalog:'
         version: 7.0.1(@testing-library/dom@10.4.1)(vitest@5.1.1)
@@ -15009,7 +15009,7 @@ importers:
         version: link:../react-router
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@types/node':
         specifier: 25.0.9
         version: 25.0.9
@@ -15066,7 +15066,7 @@ importers:
         version: 8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0)
       vite-plugin-solid:
         specifier: ^2.11.10 || ^3.0.0-0
-        version: 2.11.11(@testing-library/jest-dom@6.6.3)(solid-js@1.9.12)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))
+        version: 2.11.17(@testing-library/jest-dom@6.6.3)(solid-js@1.9.12)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))
       zod:
         specifier: 'catalog:'
         version: 4.5.4
@@ -15079,7 +15079,7 @@ importers:
         version: 2.3.1
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.13)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.13)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@types/babel__core':
         specifier: ^7.20.5
         version: 7.20.5
@@ -15133,7 +15133,7 @@ importers:
         version: link:../router-core
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       jsdom:
         specifier: 'catalog:'
         version: 25.0.1(supports-color@10.2.2)
@@ -15182,7 +15182,7 @@ importers:
         version: 0.18.4
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@types/babel__generator':
         specifier: ^7.27.0
         version: 7.27.0
@@ -15213,7 +15213,7 @@ importers:
         version: 0.18.4
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       publint:
         specifier: 'catalog:'
         version: 0.3.17
@@ -15253,7 +15253,7 @@ importers:
         version: 0.8.10(solid-js@1.9.12)
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@testing-library/jest-dom':
         specifier: 'catalog:'
         version: 7.0.1(@testing-library/dom@10.4.1)(vitest@5.1.1)
@@ -15305,7 +15305,7 @@ importers:
         version: 0.18.4
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@types/node':
         specifier: 25.0.9
         version: 25.0.9
@@ -15348,7 +15348,7 @@ importers:
         version: link:../solid-router
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       eslint-plugin-solid:
         specifier: ^0.14.5
         version: 0.14.5(@typescript/typescript6@6.0.2)(eslint@9.22.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)
@@ -15415,7 +15415,7 @@ importers:
         version: link:../router-utils
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@types/node':
         specifier: 25.0.9
         version: 25.0.9
@@ -15458,7 +15458,7 @@ importers:
         version: 0.18.4
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@testing-library/jest-dom':
         specifier: 'catalog:'
         version: 7.0.1(@testing-library/dom@10.4.1)(vitest@5.1.1)
@@ -15498,7 +15498,7 @@ importers:
         version: 0.18.4
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@typescript/native':
         specifier: npm:typescript@^7.0.2
         version: typescript@7.0.2
@@ -15547,7 +15547,7 @@ importers:
         version: 0.18.4
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@types/node':
         specifier: 25.0.9
         version: 25.0.9
@@ -15574,7 +15574,7 @@ importers:
         version: 0.18.4
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       publint:
         specifier: 'catalog:'
         version: 0.3.17
@@ -15662,7 +15662,7 @@ importers:
         version: 2.3.1
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@types/babel__code-frame':
         specifier: ^7.0.6
         version: 7.0.6
@@ -15723,7 +15723,7 @@ importers:
         version: 1.0.0
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@types/node':
         specifier: 25.0.9
         version: 25.0.9
@@ -15766,7 +15766,7 @@ importers:
         version: 0.18.4
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@types/node':
         specifier: 25.0.9
         version: 25.0.9
@@ -15797,7 +15797,7 @@ importers:
         version: 0.18.4
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@types/node':
         specifier: 25.0.9
         version: 25.0.9
@@ -15827,7 +15827,7 @@ importers:
         version: link:../react-router
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@testing-library/jest-dom':
         specifier: 'catalog:'
         version: 7.0.1(@testing-library/dom@10.4.1)(vitest@5.1.1)
@@ -15872,7 +15872,7 @@ importers:
         version: 0.18.4
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       jsdom:
         specifier: 'catalog:'
         version: 25.0.1(supports-color@10.2.2)
@@ -15912,7 +15912,7 @@ importers:
         version: 0.18.4
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@testing-library/jest-dom':
         specifier: 'catalog:'
         version: 7.0.1(@testing-library/dom@10.4.1)(vitest@5.1.1)
@@ -15973,7 +15973,7 @@ importers:
         version: 0.18.4
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@types/node':
         specifier: 25.0.9
         version: 25.0.9
@@ -16010,7 +16010,7 @@ importers:
         version: 0.18.4
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@tanstack/vue-router':
         specifier: workspace:*
         version: link:../vue-router
@@ -16068,7 +16068,7 @@ importers:
         version: link:../router-utils
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@types/node':
         specifier: 25.0.9
         version: 25.0.9
@@ -16111,7 +16111,7 @@ importers:
         version: 0.18.4
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@vitejs/plugin-vue-jsx':
         specifier: 'catalog:'
         version: 4.2.0(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(vue@3.5.25(@typescript/typescript6@6.0.2))
@@ -16151,7 +16151,7 @@ importers:
         version: 0.18.4
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@typescript/native':
         specifier: npm:typescript@^7.0.2
         version: typescript@7.0.2
@@ -16190,7 +16190,7 @@ importers:
         version: link:../react-router
       '@tanstack/vite-config':
         specifier: 'catalog:'
-        version: 0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
+        version: 0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
       '@testing-library/jest-dom':
         specifier: 'catalog:'
         version: 7.0.1(@testing-library/dom@10.4.1)(vitest@5.1.1)
@@ -22223,8 +22223,8 @@ packages:
   '@tanstack/virtual-core@3.13.13':
     resolution: {integrity: sha512-uQFoSdKKf5S8k51W5t7b2qpfkyIbdHMzAn+AMQvHPxKUPeo1SsGaA4JRISQT87jm28b7z8OEqPcg1IOZagQHcA==}
 
-  '@tanstack/vite-config@0.6.0':
-    resolution: {integrity: sha512-TtcetFc7aBm9BBclG3/8pM8ZlyzS8yNwi+eScN4gqsB9xnxyOPCbuvvkk//ybfQj8MVEZavQ03EOQxmOJdW8Rw==}
+  '@tanstack/vite-config@0.7.0':
+    resolution: {integrity: sha512-HnryIrrj7/Xh2mdNHop1Gaic980lrTnMOc/5OgXRoABTq9yY2knVmLClk7Y3ZBSANflInrb6+1fuSIb+8Bc+eg==}
     engines: {node: '>=18'}
     peerDependencies:
       vite: ^8.3.8
@@ -29425,6 +29425,16 @@ packages:
       '@testing-library/jest-dom':
         optional: true
 
+  vite-plugin-solid@2.11.17:
+    resolution: {integrity: sha512-RBFS1nSdsL+X9zQ6gXdQ6SZJJnGykmQ5GIlFHcX/rD+9wfR69Ip+vhAFyWEgk9ya74VRPLjo544gCTyju4diqw==}
+    peerDependencies:
+      '@testing-library/jest-dom': ^5.16.6 || ^5.17.0 || ^6.0.0 || ^7.0.0
+      solid-js: 1.9.12
+      vite: ^8.3.8
+    peerDependenciesMeta:
+      '@testing-library/jest-dom':
+        optional: true
+
   vite-tsconfig-paths@6.1.1:
     resolution: {integrity: sha512-2cihq7zliibCCZ8P9cKJrQBkfgdvcFkOOc3Y02o3GWUDLgqjWsZudaoiuOwO/gzTzy17cS5F7ZPo4bsnS4DGkg==}
     peerDependencies:
@@ -36057,7 +36067,7 @@ snapshots:
 
   '@tanstack/virtual-core@3.13.13': {}
 
-  '@tanstack/vite-config@0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@rspack/core@2.2.7(@swc/helpers@0.5.23))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.105.1)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)':
+  '@tanstack/vite-config@0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@rspack/core@2.2.7(@swc/helpers@0.5.23))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.105.1)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)':
     dependencies:
       vite: 8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.105.1)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0)
       vite-plugin-dts: 5.0.3(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@rspack/core@2.2.7(@swc/helpers@0.5.23))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.105.1)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
@@ -36074,7 +36084,7 @@ snapshots:
       - typescript
       - webpack
 
-  '@tanstack/vite-config@0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.27.4)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.27.4)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)':
+  '@tanstack/vite-config@0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.27.4)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.27.4)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)':
     dependencies:
       vite: 8.3.8(@types/node@25.0.9)(esbuild@0.27.4)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0)
       vite-plugin-dts: 5.0.3(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.27.4)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.27.4)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
@@ -36091,7 +36101,7 @@ snapshots:
       - typescript
       - webpack
 
-  '@tanstack/vite-config@0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.13)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)':
+  '@tanstack/vite-config@0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.13)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)':
     dependencies:
       vite: 8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0)
       vite-plugin-dts: 5.0.3(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.13)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
@@ -36108,7 +36118,7 @@ snapshots:
       - typescript
       - webpack
 
-  '@tanstack/vite-config@0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)':
+  '@tanstack/vite-config@0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)':
     dependencies:
       vite: 8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0)
       vite-plugin-dts: 5.0.3(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
@@ -36125,7 +36135,7 @@ snapshots:
       - typescript
       - webpack
 
-  '@tanstack/vite-config@0.6.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(typescript@5.9.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.105.1)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)':
+  '@tanstack/vite-config@0.7.0(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(typescript@5.9.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.105.1)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)':
     dependencies:
       vite: 8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.105.1)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0)
       vite-plugin-dts: 5.0.3(@microsoft/api-extractor@7.60.2(@types/node@25.0.9))(@vue/language-core@3.3.8)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.63.1)(supports-color@10.2.2)(typescript@5.9.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.105.1)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))(webpack@5.110.3)
@@ -37043,7 +37053,7 @@ snapshots:
 
   '@typescript/typescript6@6.0.2':
     dependencies:
-      '@typescript/old': typescript@6.0.2
+      '@typescript/old': typescript@6.0.3
 
   '@unrs/resolver-binding-android-arm-eabi@1.11.1':
     optional: true
@@ -44829,6 +44839,21 @@ snapshots:
       vitefu: 1.1.1(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))
     optionalDependencies:
       '@testing-library/jest-dom': 7.0.1(@testing-library/dom@10.4.1)(vitest@5.1.1)
+    transitivePeerDependencies:
+      - supports-color
+
+  vite-plugin-solid@2.11.17(@testing-library/jest-dom@6.6.3)(solid-js@1.9.12)(supports-color@10.2.2)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0)):
+    dependencies:
+      '@babel/core': 7.29.7(supports-color@10.2.2)
+      '@types/babel__core': 7.20.5
+      babel-preset-solid: 1.9.10(@babel/core@7.29.7(supports-color@10.2.2))(solid-js@1.9.12)
+      merge-anything: 5.1.7
+      solid-js: 1.9.12
+      solid-refresh: 0.6.3(solid-js@1.9.12)(supports-color@10.2.2)
+      vite: 8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0)
+      vitefu: 1.1.3(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))
+    optionalDependencies:
+      '@testing-library/jest-dom': 6.6.3
     transitivePeerDependencies:
       - supports-color
 
