@@ -6,6 +6,7 @@
  * `perPlanner[ROUTER_PLANNER]` and a `routes` registry.
  */
 export { routerPlanner } from './router'
+export { ROUTE_COMPONENT_KEYS } from './hmr'
 export {
   ROUTER_PLANNER,
   routerPlannerApplies,

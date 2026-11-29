@@ -49,6 +49,7 @@ import {
   ownEntry,
   wrappedParent,
 } from '@tanstack/router-utils/compiler'
+import { ROUTE_COMPONENT_KEYS } from '@tanstack/router-plugin/planners'
 import { originalPositions } from '../compiler/reprinted'
 import { clientOnlyElementsOf } from '../compiler/start-analysis'
 import { NODE_MODULES_RE } from '../compiler/scope'
@@ -136,15 +137,6 @@ function markerIdOf(envType: EnvType, target: string): string {
     ? identify(target).path
     : target
 }
-
-/** Route options whose value the router renders as a component. */
-const COMPONENT_OPTIONS = new Set([
-  'component',
-  'pendingComponent',
-  'errorComponent',
-  'notFoundComponent',
-  'shellComponent',
-])
 
 /** A part of an output's recipe (a kept slice of the input, or text). */
 type Segment = EmitPlan['outputs'][string]['segments'][number]
@@ -258,7 +250,7 @@ function renderedUse(
           parent.value === outer &&
           !parent.computed &&
           key?.type === 'Identifier' &&
-          COMPONENT_OPTIONS.has(key.name as string) &&
+          ROUTE_COMPONENT_KEYS.includes(key.name as string) &&
           (asWritten || splitKeys!.has(key.name as string))
         ) {
           option = {

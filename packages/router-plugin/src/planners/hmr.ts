@@ -50,8 +50,8 @@ import type {
 } from '@tanstack/router-utils/compiler'
 import type { Comment } from 'yuku'
 
-/** The component options route HMR keeps: the splittable ones and `shellComponent`. */
-const HMR_COMPONENT_KEYS: ReadonlyArray<string> = [
+/** The route options the router renders as components, which route HMR keeps: the splittable ones and `shellComponent`. */
+export const ROUTE_COMPONENT_KEYS: ReadonlyArray<string> = [
   ...COMPONENT_KEYS,
   'shellComponent',
 ]
@@ -86,7 +86,7 @@ export function planHmrHoists(ctx: PlanContext, round: RouterRound): void {
   for (const option of route.props) {
     if (
       option.key === null ||
-      !HMR_COMPONENT_KEYS.includes(option.key) ||
+      !ROUTE_COMPONENT_KEYS.includes(option.key) ||
       deleted.has(option.key) ||
       option.value === null ||
       option.kind === 'spread' ||
