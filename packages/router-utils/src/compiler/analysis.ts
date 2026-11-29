@@ -88,7 +88,8 @@ interface ReexportEntry {
   kind: 'star' | 'named' | 'namespace'
   /**
    * The names a named re-export reads of its target (`a` of `a as b`), as an
-   * import's edge names; its type-only specifiers are left out.
+   * import's edge names; its type-only specifiers are left out. A namespace
+   * re-export reads the whole module (`'*'`).
    */
   names: Array<string>
   typeOnly: boolean
@@ -417,7 +418,7 @@ export class ModuleAnalysis {
               },
               statementRange: { start: stmt.start, end: stmt.end },
               kind: 'namespace',
-              names: [name],
+              names: ['*'],
               typeOnly,
             })
           } else {

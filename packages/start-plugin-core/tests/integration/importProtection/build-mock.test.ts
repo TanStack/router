@@ -348,6 +348,21 @@ return entry.read().map((value) => describeValue(value, 'MARK_SECRET'))`)
     })
   })
 
+  test('a namespace re-export of a denied file is a mock of its exports, not of the name it is re-exported as', async () => {
+    const { client } = await buildStart({
+      bundler,
+      files: {
+        'src/secret.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
+        'src/entry.ts': `export * as secrets from './secret.server'\n`,
+      },
+      entry: 'src/entry.ts',
+      start: { importProtection: { behavior: 'mock', mockAccess: 'off' } },
+    })
+    expect(
+      (await client.run(`return Object.keys(entry.secrets).sort()`)).result,
+    ).toEqual(['default', 'secret'])
+  })
+
   // SPEC J6.8: a name `export *` re-exports from a denied module is a safe mock, or the build fails.
   test.each(starReexportApps)(
     'a name re-exported with `export *` from $name is a safe mock, or the build fails',
