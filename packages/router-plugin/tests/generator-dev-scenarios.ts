@@ -418,9 +418,9 @@ async function expectPhysicalMountRouteFile(
   const appOptions: GeneratorDevAppOptions = {
     bundler,
     links: ['@tanstack/virtual-file-routes'],
-    pluginOptions: (root) => ({
-      virtualRouteConfig: routesTs(bundler, root),
-    }),
+    pluginOptions: {
+      virtualRouteConfig: './routes.ts',
+    },
     files: {
       'routes.ts': `import { index, physical, rootRoute } from '@tanstack/virtual-file-routes'
 export const routes = rootRoute('__root.tsx', [
@@ -499,12 +499,6 @@ async function waitForLiveRoute(
   )
 }
 
-/** The Rspack plugin resolves relative paths from the working directory. */
-const routesTs = (bundler: Bundler, root: string) =>
-  bundler === 'vite'
-    ? './routes.ts'
-    : path.relative(process.cwd(), path.join(root, 'routes.ts'))
-
 const virtualRouteConfig = (children: string) =>
   `import { index, rootRoute, route } from '@tanstack/virtual-file-routes'
 export const routes = rootRoute('__root.tsx', [${children}])
@@ -515,9 +509,9 @@ export async function expectVirtualRouteConfigEdit(bundler: Bundler) {
   const app = await generatorDevApp({
     bundler,
     links: ['@tanstack/virtual-file-routes'],
-    pluginOptions: (root) => ({
-      virtualRouteConfig: routesTs(bundler, root),
-    }),
+    pluginOptions: {
+      virtualRouteConfig: './routes.ts',
+    },
     files: {
       'routes.ts': virtualRouteConfig(`index('index.tsx')`),
       ...index,
@@ -549,9 +543,9 @@ export async function expectRegistryChangeRecompilesRoute(
   const app = await generatorDevApp({
     bundler,
     links: ['@tanstack/virtual-file-routes'],
-    pluginOptions: (root) => ({
-      virtualRouteConfig: routesTs(bundler, root),
-    }),
+    pluginOptions: {
+      virtualRouteConfig: './routes.ts',
+    },
     files: {
       'routes.ts': virtualRouteConfig(`index('index.tsx')`),
       'routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
@@ -628,13 +622,13 @@ async function routeIdChangeApp(
     bundler,
     links: ['@tanstack/virtual-file-routes'],
     ...options,
-    pluginOptions: (root) => ({
-      virtualRouteConfig: routesTs(bundler, root),
+    pluginOptions: {
+      virtualRouteConfig: './routes.ts',
       codeSplittingOptions: {
         splitBehavior: ({ routeId }) =>
           routeId === '/contact' ? [['loader']] : undefined,
       },
-    }),
+    },
     files: {
       'routes.ts': contactConfig('/contact'),
       ...index,
