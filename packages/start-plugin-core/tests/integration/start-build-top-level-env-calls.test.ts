@@ -290,6 +290,8 @@ export { default } from './src/default'
     ).toEqual([1, 1, 1, 'arrow', 'default'])
   })
 
+  // Not `new new Outer` on Rsbuild: SWC 1.15.33's minifier prints
+  // `new new O()().label` as `new new O().label` (main's output too).
   test('a server-only fn whose implementation is a `new` without arguments, called or read in place: the server calls or reads the constructed value', async () => {
     const { ssr } = await buildStart({
       bundler,
@@ -305,16 +307,29 @@ export const read = () => createServerOnlyFn(new Factory).label
 const Generic = Factory as unknown as new <T>() => (() => number) & { label: string }
 export const calledGeneric = () => createServerOnlyFn(new Generic<string>)()
 export const readGeneric = () => createServerOnlyFn(new Generic<string>).label
+const Outer = class {
+  constructor() {
+    return Factory
+  }
+} as unknown as new () => typeof Factory
+export const calledTwice = () => createServerOnlyFn(new new Outer)()
+export const readTwice = () => createServerOnlyFn(new new Outer).label
 `,
       },
     })
     expect(
       (
         await ssr.run(
-          `return [entry.read(), entry.called(), entry.readGeneric(), entry.calledGeneric()]`,
+          `return [entry.read(), entry.called(), entry.readGeneric(), entry.calledGeneric()${bundler === 'vite' ? ', entry.readTwice(), entry.calledTwice()' : ''}]`,
         )
       ).result,
-    ).toEqual(['constructed', 7, 'constructed', 7])
+    ).toEqual([
+      'constructed',
+      7,
+      'constructed',
+      7,
+      ...(bundler === 'vite' ? ['constructed', 7] : []),
+    ])
   })
 
   test('a route file with one: the page renders, and its server code stays out of the client', async () => {

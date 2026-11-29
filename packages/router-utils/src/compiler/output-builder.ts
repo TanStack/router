@@ -3,8 +3,7 @@
  * the emit path), and the one reader of rendered characters.
  *
  * - The character classes of ECMAScript source (`isLineTerminator`,
- *   `isWhiteSpace`) and where two pieces of code meet (`spaceBefore`,
- *   `spaceAfter`: L of `expression.ts`), for every module that asks.
+ *   `isWhiteSpace`), for every module that asks.
  * - `SourceText`: one per input revision, shared by every output of a plan.
  *   Lines are ECMAScript line terminators by default (LF, CRLF, lone CR,
  *   U+2028, U+2029), which is what V8, oxc, esbuild, Babel and Yuku count.
@@ -55,64 +54,6 @@ export function isSpace(c: number): boolean {
  */
 export function continuesStatement(c: string): boolean {
   return c !== '' && '([`+-/<'.includes(c)
-}
-
-/**
- * L at a boundary's start: whether a space goes between `a`, the last
- * character rendered before it (`beforeA` the one before that), and `b`, its
- * first character. Two identifier characters would be one name, `+ +` and
- * `- -` one operator (`n+F(+n)`), a division then `/` or `*` a comment
- * (`n/F(/re/g)`), `<` then `/` a closing tag to TypeScript's JSX scanner
- * (`x<F(/re/)`). What precedes a call in valid source is never a regular
- * expression's closing `/` (its letters would be flags), and the end of a
- * comment merges with nothing.
- */
-export function spaceBefore(beforeA: string, a: string, b: string): boolean {
-  return (
-    meets(a, b) ||
-    (a === '/' && beforeA !== '*' && (b === '/' || b === '*')) ||
-    (a === '<' && b === '/')
-  )
-}
-
-/**
- * L at a boundary's end: whether a space goes between `a`, its last
- * character, and `b`, the next one. As at the start, and: a regular
- * expression's `/` then letters would take them as flags (`F(/re/)in o`),
- * a number's last `.` then letters would be read as one token (`F(1.)in o`),
- * `!` then `=` an inequality (`F(n!)==5`).
- */
-export function spaceAfter(a: string, b: string): boolean {
-  return (
-    meets(a, b) ||
-    (a === '/' && (b === '/' || b === '*' || isIdentifierChar(b))) ||
-    (a === '.' && isIdentifierChar(b)) ||
-    (a === '!' && b === '=')
-  )
-}
-
-/** Two identifier characters, or the same one of `+`, `-`, `<`. */
-function meets(a: string, b: string): boolean {
-  if (a === '' || b === '') {
-    return false
-  }
-  return isIdentifierChar(a)
-    ? isIdentifierChar(b)
-    : a === b && (a === '+' || a === '-' || a === '<')
-}
-
-/** A letter, a digit, `$`, `_`, `\` (an escape) or any character above ASCII. */
-function isIdentifierChar(c: string): boolean {
-  const n = c.charCodeAt(0)
-  return (
-    (n >= 97 && n <= 122) || // a-z
-    (n >= 65 && n <= 90) || // A-Z
-    (n >= 48 && n <= 57) || // 0-9
-    n === 36 || // $
-    n === 95 || // _
-    n === 92 || // \
-    n > 127
-  )
 }
 
 const SPACE = 0
@@ -372,27 +313,6 @@ export class RecipeWriter {
     return seg.k === 'slice' ? this.code.slice(seg.start, seg.end) : seg.text
   }
 
-  /** The text rendered from segment `from` on. */
-  renderedText(from: number): string {
-    let text = ''
-    for (let i = from; i < this.segments.length; i++) {
-      text += this.textOf(this.segments[i]!)
-    }
-    return text
-  }
-
-  /** The first character rendered from segment `from` on ('' when none). */
-  firstChar(from: number): string {
-    const segs = this.segments
-    for (let i = from; i < segs.length; i++) {
-      const seg = segs[i]!
-      if (seg.k === 'slice' ? seg.end > seg.start : seg.text !== '') {
-        return seg.k === 'slice' ? this.code.charAt(seg.start) : seg.text[0]!
-      }
-    }
-    return ''
-  }
-
   /** The first character of the first token rendered from segment `from` on ('' when none: a comment is no token). */
   firstTokenChar(from: number): string {
     const segs = this.segments
@@ -409,22 +329,6 @@ export class RecipeWriter {
           return seg.text[at]!
         }
       }
-    }
-    return ''
-  }
-
-  /** The character rendered `back` characters before segment `before` (0: the last one), after segment `after` ('' when none). */
-  charBefore(before: number, back: 0 | 1, after = -1): string {
-    let skip: number = back
-    for (let i = before - 1; i > after; i--) {
-      const seg = this.segments[i]!
-      const n = seg.k === 'slice' ? seg.end - seg.start : seg.text.length
-      if (n > skip) {
-        return seg.k === 'slice'
-          ? this.code.charAt(seg.end - 1 - skip)
-          : seg.text.charAt(n - 1 - skip)
-      }
-      skip -= n
     }
     return ''
   }

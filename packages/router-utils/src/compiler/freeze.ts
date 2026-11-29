@@ -18,14 +18,11 @@ import {
   RecipeWriter,
   continuesStatement,
   isSpace,
-  spaceAfter,
-  spaceBefore,
   tokenStart,
 } from './output-builder'
 import { erases } from './rewrite'
 import {
   DEST_CALLEE,
-  GROUP_ARGUMENTS,
   GROUP_PARENS,
   REF_BINDING,
   REF_MEMBER,
@@ -35,12 +32,9 @@ import {
   SHAPE_CALL,
   SHAPE_GROUPED,
   SHAPE_UNKNOWN,
-  atStatementEdge,
-  edgeOpens,
   needsGroup,
   needsValue,
   statementPrefix,
-  tokensMeet,
   withRef,
 } from './expression'
 import { SELF_CHECKS, internalError } from './self-checks'
@@ -841,9 +835,6 @@ class Renderer {
   private readonly spans: Array<Span> = []
   private depth = 0
   private boundary: Boundary | null = null
-  /** Where the last in-place boundary ended, and its last character: an edit or an insert rendering there meets it (rule L). */
-  private boundaryEnd = -1
-  private boundaryLast = ''
   private moduleStarts: Set<number> | undefined = undefined
   constructor(
     private readonly plan: AnalysisPlan,
@@ -854,7 +845,6 @@ class Renderer {
     this.importerId = importerId
     this.edges = edges
     this.out = new RecipeWriter(this.code)
-    this.boundaryEnd = -1
   }
 
   /** What the output renders, and whether an original byte renders in no text of it (`sourceEdges`). */
@@ -930,8 +920,6 @@ class Renderer {
       span.afterEdit = true
       const out = this.out
       const at = out.length
-      const meet = this.meetsBoundary(n.start)
-      const last = this.boundaryLast
       const place = this.view.placeholderOf(n)
       if (place !== null) {
         const claimed = 'owner' in place
@@ -948,7 +936,6 @@ class Renderer {
       } else {
         this.renderEdit(n, this.view.editOf(n)!, span.owner, span.env)
       }
-      this.meetBoundary(meet, last, n.end)
       this.statementStart(n.start, at, afterEdit)
     },
     insert: (e) => {
@@ -956,10 +943,7 @@ class Renderer {
       const afterEdit = span.afterEdit
       span.afterEdit = true
       const at = this.out.length
-      const meet = this.meetsBoundary(e.range.start)
-      const last = this.boundaryLast
       this.renderFrags(e.body, span.owner, span.env, null)
-      this.meetBoundary(meet, last, e.range.start)
       this.statementStart(e.range.start, at, afterEdit)
     },
   }
@@ -1089,9 +1073,6 @@ class Renderer {
               `conflict: region ${f.id} renders in its owner and at its place in ${this.view.output}`,
             )
           }
-          // (its text is out of the module's order: no boundary outside it
-          // meets it, none inside it meets what follows)
-          this.boundaryEnd = -1
           const expr = f.expr
           const at = out.length
           const open = expr === undefined ? null : this.openExpr(node, false)
@@ -1105,12 +1086,11 @@ class Renderer {
             this.renderEdit(node, edit, owner, mergedEnv)
           }
           if (open !== null) {
-            this.closeExpr(open, expr!.dest, ROLE_MOVED, expr!.shape, -1)
+            this.closeExpr(open, expr!.dest, ROLE_MOVED, expr!.shape)
           }
           if (edit !== null) {
             this.statementStart(node.start, at, false)
           }
-          this.boundaryEnd = -1
           break
         }
         case 'text': {
@@ -1205,7 +1185,7 @@ class Renderer {
     }
     const open = this.openExpr(b.core, b.wrapped)
     this.renderFrags(edit.body, owner, env, n)
-    const shape = this.closeExpr(open, b.dest, ROLE_VALUE, b.shape, n.end)
+    const shape = this.closeExpr(open, b.dest, ROLE_VALUE, b.shape)
     if (atCore) {
       top.shape = shape
     }
@@ -1246,19 +1226,17 @@ class Renderer {
   }
 
   /**
-   * Closes a boundary: V, G and L (`expression.ts`) on the shape that
+   * Closes a boundary: V and G (`expression.ts`) on the shape that
    * rendered, the opening text in the reserved segment (mapped to the first
    * token it wraps), the closing text after (a `)` joins generated text it
-   * closes that is mapped). `end`: the source offset the
-   * boundary ends at in place (-1: a recipe's position). Returns the shape
-   * it rendered (a group once V or G wrapped it).
+   * closes that is mapped). Returns the shape it rendered (a group once V or
+   * G wrapped it).
    */
   private closeExpr(
     open: Boundary,
     dest: Dest,
     role: Role,
     planned: Shape,
-    end: number,
   ): Shape {
     const out = this.out
     const shape = rendered(open, planned)
@@ -1274,48 +1252,16 @@ class Renderer {
       prefix = '(0, '
       suffix = ')'
     } else {
-      const group = needsGroup(
-        dest,
-        shape,
-        atStatementEdge(dest) && edgeOpens(out.renderedText(from)),
-      )
+      const group = needsGroup(dest, shape)
       if (group === GROUP_PARENS) {
         prefix = '('
         suffix = ')'
-      } else if (group === GROUP_ARGUMENTS) {
-        suffix = '()'
+      } else {
+        suffix = '()'.repeat(group)
       }
     }
-    let opening = prefix
-    let mapTo = prefix === '' ? undefined : out.firstMapped(from)
-    if (tokensMeet(dest)) {
-      // (what renders before it inside the boundary it opens in: at that
-      // one's start, the opening still to be written decides, `(` or a space)
-      const after = this.boundary?.at ?? -1
-      const a = out.charBefore(open.at, 0, after)
-      if (
-        spaceBefore(
-          a === '/' ? out.charBefore(open.at, 1, after) : '',
-          a,
-          prefix.charAt(0) || out.firstChar(from),
-        )
-      ) {
-        opening = ' ' + prefix
-        mapTo = undefined
-      }
-      if (end >= 0) {
-        const last =
-          suffix === ''
-            ? out.charBefore(out.length, 0)
-            : suffix.charAt(suffix.length - 1)
-        if (spaceAfter(last, this.code.charAt(end))) {
-          suffix += ' '
-        } else {
-          this.boundaryEnd = end
-          this.boundaryLast = last
-        }
-      }
-    }
+    const opening = prefix
+    const mapTo = prefix === '' ? undefined : out.firstMapped(from)
     // (a closing parenthesis after generated text mapped to the source is
     // that text's: it maps with the text it closes, as a callee's `(0, x)`)
     if (suffix.charCodeAt(0) === 41 /* ) */) {
@@ -1367,38 +1313,6 @@ class Renderer {
         : suffix.startsWith('()')
           ? SHAPE_CALL
           : shape
-  }
-
-  /** Before rendering at `offset`: the index of a reserved segment when the last boundary ended there (`meetBoundary`), else -1. */
-  private meetsBoundary(offset: number): number {
-    if (offset !== this.boundaryEnd) {
-      return -1
-    }
-    this.boundaryEnd = -1
-    return this.out.reserve()
-  }
-
-  /**
-   * Rule L where an edit or an insert renders right after a boundary: a
-   * space when their characters would merge. One that renders nothing
-   * leaves the boundary meeting what follows it, at `next`: the source's
-   * character there, or what renders there next.
-   */
-  private meetBoundary(at: number, last: string, next: number): void {
-    if (at === -1) {
-      return
-    }
-    const first = this.out.firstChar(at + 1)
-    if (first !== '') {
-      if (spaceAfter(last, first)) {
-        this.out.set(at, { k: 'text', text: ' ' })
-      }
-    } else if (spaceAfter(last, this.code.charAt(next))) {
-      this.out.set(at, { k: 'text', text: ' ' })
-    } else {
-      this.boundaryEnd = next
-      this.boundaryLast = last
-    }
   }
 
   // ---- statement separation ----

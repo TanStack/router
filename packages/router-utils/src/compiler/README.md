@@ -67,25 +67,26 @@ emits its own output. Nothing depends on transform order.
   position, an initialiser: the router's split and HMR consts, Start's lazy handler and hoisted chain; a method's
   `function` keyword is the boundary's head). Each boundary has three records, plain integers computed at plan time:
   the **role** (`value`: a call's value, never a reference; `reference`: a reference rendered as another one, as a
-  captured `cb` reads `props.cb`; `moved`: the expression it was), the **destination** (the precedence level the
-  position takes, how the value is used, read through groups and TypeScript wrappers: called, tagged, a decorator,
-  `delete`, `typeof`; what follows; a statement's or an arrow body's first token; a `for` initialiser) and the
-  **shape** of what renders there. The renderer asks three questions on what rendered, never merged: **V**
+  captured `cb` reads `props.cb`; `moved`: the expression it was), the **destination** (how the value is used, read
+  through groups and TypeScript wrappers: called, tagged, a decorator, `delete`, `typeof`; whether it stands in a
+  group, as an initialiser outside a classic `for` head or as a statement) and the **shape** of what renders there
+  (its reference; a sequence; simple: a name, or a call or member chain on a name, `this` or a group). The renderer asks two questions on what rendered, never merged: **V**
   (`(0, x)` where the value would become a reference: a receiver, a direct `eval`, a deletion, an unresolvable
-  name's `typeof`; `(void x)`, `x` grouped below unary precedence, where it is all of a statement of a module or a
+  name's `typeof`; `(void x)`, `x` grouped unless simple, where it is all of a statement of a module or a
   function body once TypeScript's wrappers around it are erased: what precedes it may vanish, and no lowering or
-  minifier makes a string alone of it, as they do of `('s' as T)` or `(0, 's')`), **G** (parentheses: three levels, sequence < open < tight, no operator table, then the cases
-  precedence does not describe: an optional chain continued, a number before `.`, JSX as a left-hand side, a
-  decorator, a rendered first token that opens a declaration or a block) and **L** (a space where the
-  edge characters would merge with their neighbours, `impl` + `in`; a boundary opening where an enclosing one opens leaves its start to that one's opening, `n<(<></> as any)`). What renders on a boundary's kept node
+  minifier makes a string alone of it, as they do of `('s' as T)` or `(0, 's')`), **G** (parentheses everywhere
+  but in a group, as an initialiser (unless a sequence: SWC's React Refresh registers no `const C = (() => …)`) and
+  as a statement (when simple); a `new` without arguments takes one `()` per `new` instead, as SWC drops the
+  call of `(new F)()`). No space rule: what they write starts with `(` and ends with `)`, and a bare expression
+  starts where the replaced one did and ends before what ended it. What renders on a boundary's kept node
   reports its shape: a substituted or renamed reference its own (Solid's `props.cb` is a member), a nested boundary
-  or a planner's text the shape its edit or placeholder declares (a server fn's stub is a call), else an unknown one (grouped as an operand, valued where called, deleted, decorated or under `typeof`); a nested boundary that is all
+  or a planner's text the shape its edit or placeholder declares (a server fn's stub is a call), else an unknown one (grouped, valued where called, deleted, decorated or under `typeof`); a nested boundary that is all
   of the kept node renders bare and the outer one wraps it once, seeing the shape the inner one resolved to; under a
   group or a TypeScript wrapper of the kept node (`inner() as Fn`) it is that wrapper's operand, wrapped there, and
   the outer one sees the reference of what it rendered: none once V made it a value (`(0, x)`), the same through
   parentheses G wrote (`(obj.m)()` still calls with `this`). Each open boundary is one record on a
   stack (`Boundary` in `freeze.ts`): what renders on its kept node reports there. The opening text is a segment reserved before the
-  body and written after it (no splice), mapped to the first token it wraps (one segment with that token when it is generated text mapped to the same offset, `(0, props.cb`); a closing `)` after generated text mapped to the source joins that text (`(0, props.cb)`, as a callee's `(0, x)`), any other closing text and spaces are unmapped (copied source text ends its mapping there).
+  body and written after it (no splice), mapped to the first token it wraps (one segment with that token when it is generated text mapped to the same offset, `(0, props.cb`); a closing `)` after generated text mapped to the source joins that text (`(0, props.cb)`, as a callee's `(0, x)`), any other closing text is unmapped (copied source text ends its mapping there).
   Statement separation stays apart (`Renderer.statementStart`, below): it decides whether two statements join,
   after the wrapping.
 - **One region tree per plan** (`RegionTable`, `rewrite.ts`): the module, every sub-region (one per range) and the
@@ -293,8 +294,7 @@ path already. The header (hashbang, pragmas, license, directives) is handled by 
 directives: a comment holding a JSX pragma's name is copied as written (a license notice holding one too), and the
 host's JSX transform decides whether it is in effect there as it does in the source; no other license comment.
 
-`output-builder.ts` is the one reader of characters: line terminators and whitespace, where two pieces meet (L of
-the boundaries, `spaceBefore`/`spaceAfter`), and what an output's segments render (`RecipeWriter`, which freeze
+`output-builder.ts` is the one reader of characters: line terminators and whitespace, and what an output's segments render (`RecipeWriter`, which freeze
 writes into). One rule separates a statement from what renders before it, in every statement list and both
 assemblers (`Renderer.statementStart`), wherever a statement may follow something other than its source predecessor
 (text after an edit, a removal, a piece of the env module, a statement of a derived module): a `;` when its first

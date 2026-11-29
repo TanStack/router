@@ -18,8 +18,8 @@
  */
 import {
   DEST_INITIALIZER,
-  SHAPE_ARROW,
   SHAPE_CALL,
+  SHAPE_FUNCTION,
   cacheDisabled,
   contextOwner,
   derivedIdOf,
@@ -824,7 +824,11 @@ function planStartEnv(
     if (chain.headIsFactoryCall) {
       ctx.replaceExpression({
         node: X,
-        with: { k: 'generated', body: [text('() => {}')], shape: SHAPE_ARROW },
+        with: {
+          k: 'generated',
+          body: [text('() => {}')],
+          shape: SHAPE_FUNCTION,
+        },
         by,
       })
       continue
@@ -864,7 +868,7 @@ function planStartEnv(
           body: [
             text(`() => { throw new Error(${stringLiteral(message, '"')}) }`),
           ],
-          shape: SHAPE_ARROW,
+          shape: SHAPE_FUNCTION,
         },
         by,
       })

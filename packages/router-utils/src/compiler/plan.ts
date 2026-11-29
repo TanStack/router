@@ -284,8 +284,6 @@ export class AnalysisPlan implements PlanContext {
   /** Module-wide renames (`renameRefs`): the symbol glue and generated text name instead. */
   readonly renames = new Map<SymbolId, SymbolId>()
   config: unknown = undefined
-  /** `destOf`'s climb to a classic `for` initialiser, per node, while planners run (null: the module writes no `for`). */
-  private forInitMemo: Map<Node, boolean> | null | undefined = undefined
 
   constructor(
     readonly analysis: ModuleAnalysis,
@@ -358,7 +356,7 @@ export class AnalysisPlan implements PlanContext {
           : w.body,
       by: r.by,
       expr: {
-        dest: destOf(this.analysis.file, r.node, shape, this.forInit()),
+        dest: destOf(this.analysis.file, r.node),
         shape,
         core: core === null ? null : { start: core.start, end: core.end },
         wrapped: w.k === 'kept' && core !== w.node,
@@ -366,18 +364,8 @@ export class AnalysisPlan implements PlanContext {
     })
   }
 
-  /** `destOf`'s memo, created with the first boundary (a module without the word `for` has no `for` statement). */
-  private forInit(): Map<Node, boolean> | null {
-    if (this.forInitMemo === undefined) {
-      this.forInitMemo = /\bfor\b/.test(this.analysis.source.code)
-        ? new Map()
-        : null
-    }
-    return this.forInitMemo
-  }
-
   shapeOf(node: Node): Shape {
-    return shapeOf(node, this.analysis.source.code, (id) =>
+    return shapeOf(node, (id) =>
       this.t1.refs
         .refsIn({ start: id.start, end: id.end })
         .some((ref) => ref.range.start === id.start),
@@ -562,8 +550,6 @@ export class AnalysisPlan implements PlanContext {
 
   /** The core phase after all planners: placement over the live rewrite tree. */
   resolve(): Placement {
-    // (planning is over: no boundary is added after it)
-    this.forInitMemo = undefined
     const placement = computePlacement({
       t1: this.t1,
       rewrites: this.rewrites,
