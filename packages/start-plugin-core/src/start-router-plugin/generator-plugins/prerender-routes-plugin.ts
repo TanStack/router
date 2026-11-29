@@ -1,3 +1,4 @@
+import { knownOptionsOf } from '../client-route-tree'
 import type { GeneratorPlugin, TreeModel } from '@tanstack/router-generator'
 
 /**
@@ -25,15 +26,8 @@ function getPrerenderablePaths(model: TreeModel): Array<{ path: string }> {
     // if routePath contains $ it is dynamic
     if (route.routePath.includes('$')) continue
 
-    // filter routes that do not have a component, i.e api routes (a route
-    // whose options may hold a key the generator could not read may have
-    // one, SPEC J1.9, and so may a route without a route file: its component
-    // is in its lazy file)
-    if (
-      route.props &&
-      !route.props.unknown &&
-      !route.props.known.has('component')
-    ) {
+    // filter routes that do not have a component, i.e api routes
+    if (knownOptionsOf(route)?.has('component') === false) {
       continue
     }
 

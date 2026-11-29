@@ -3,8 +3,10 @@
  * every static route of the generated route tree that may render a
  * component. A lazy-only route (`about.lazy.tsx` without `about.tsx`, the
  * documented pattern of docs/router/guide/code-splitting.md) has its
- * component in the lazy file: it is prerendered, as on main. A route whose
- * file records no component (an API route) is not.
+ * component in the lazy file: it is prerendered, as on main, and so is a
+ * route whose route file has a loader and whose lazy file the component
+ * (main left it out). A route whose files record no component (an API
+ * route) is not.
  */
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -26,12 +28,18 @@ export const Route = createLazyFileRoute('/about')({ component: () => 'about' })
   'src/routes/posts.tsx': `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/posts')({ component: () => 'posts' })
 `,
+  'src/routes/split.tsx': `import { createFileRoute } from '@tanstack/react-router'
+export const Route = createFileRoute('/split')({ loader: () => 1 })
+`,
+  'src/routes/split.lazy.tsx': `import { createLazyFileRoute } from '@tanstack/react-router'
+export const Route = createLazyFileRoute('/split')({ component: () => 'split' })
+`,
   'src/routes/api.tsx': `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/api')({ loader: () => 1 })
 `,
 }
 
-test('a lazy-only route is discovered for prerendering', async () => {
+test('a route with its component in a lazy file is discovered for prerendering', async () => {
   const root = await closeAtEnd(
     () => mkdtemp(path.join(tmpdir(), 'tss-prerender-discovery-')),
     (dir) => rm(dir, { recursive: true, force: true }),
@@ -79,5 +87,6 @@ test('a lazy-only route is discovered for prerendering', async () => {
 
   expect(requested).toContain('/about')
   expect(requested).toContain('/posts')
+  expect(requested).toContain('/split')
   expect(requested).not.toContain('/api')
 })

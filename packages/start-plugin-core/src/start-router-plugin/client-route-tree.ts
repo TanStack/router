@@ -8,21 +8,23 @@ import type {
 } from '@tanstack/router-generator'
 
 /**
- * Whether the route file of `route` records only server options (SPEC
- * J1.9, J2.15): a route whose options may hold a key the generator could
- * not read (a spread, a computed key) is never server-only, and neither is
- * one with a lazy file or piece (`posts.lazy.tsx`): their options are the
- * route's client-visible props.
+ * The options of `route` when its route file records them all (SPEC J1.9):
+ * none for a route whose options may hold a key the generator could not
+ * read (a spread, a computed key), or with a lazy file or piece
+ * (`posts.lazy.tsx`, `posts.component.vue`) holding more.
  */
+export function knownOptionsOf(route: ModelRoute) {
+  return route.props &&
+    !route.props.unknown &&
+    Object.keys(route.pieces).length === 0
+    ? route.props.known
+    : undefined
+}
+
+/** Whether the route file of `route` records only server options (SPEC J2.15). */
 function isServerOnly(route: ModelRoute) {
-  const props = route.props
-  return (
-    !!props &&
-    Object.keys(route.pieces).length === 0 &&
-    !props.unknown &&
-    props.known.size === 1 &&
-    props.known.has(SERVER_PROP)
-  )
+  const known = knownOptionsOf(route)
+  return known?.size === 1 && known.has(SERVER_PROP)
 }
 
 /**
