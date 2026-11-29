@@ -357,6 +357,13 @@ import { Counter } from '../counter'
 export function Page() {
   return <Start.Hydrate when={interaction()}><Counter label="child" /></Start.Hydrate>
 }`,
+  // The same tag spelled with whitespace around the dot.
+  namespaceSpaced: `import * as Start from '@tanstack/react-start'
+import { interaction } from '@tanstack/react-start/hydration'
+import { Counter } from '../counter'
+export function Page() {
+  return <Start . Hydrate when={interaction()}><Counter label="child" /></Start . Hydrate>
+}`,
   // SPEC 2.2: variable indirection is not analysed; the boundary still defers
   // hydration at runtime.
   destructured: `import * as Start from '@tanstack/react-start'
@@ -807,6 +814,7 @@ return [button('outer').textContent, button('inner').textContent]`,
       // SPEC J5.1, J7.2
       test.each([
         ['a namespace-imported Start.Hydrate', 'namespaceGated'],
+        ['a namespace-imported `Start . Hydrate`', 'namespaceSpaced'],
         ...barrelRows.map((name) => [
           `a Hydrate the app re-exports (${name})`,
           name,

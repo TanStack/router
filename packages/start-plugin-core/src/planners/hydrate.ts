@@ -134,17 +134,11 @@ function gate(t0: ModuleAnalysis): boolean {
 
 /**
  * Whether an import names the tag of an element: a JSX reference of the
- * binding (of `<NS.Hydrate>` for a namespace). The prefetch reads nothing
+ * binding (the root of a member tag `<NS.X>` for a namespace). The prefetch reads nothing
  * for an import no element can be a boundary through (a module calling
  * `useHydrated` passes the gate), so it records no dependency for it.
  */
 function mayTagBoundary(t0: ModuleAnalysis, s: ImportSpecifierEntry): boolean {
-  if (
-    s.namespace &&
-    !t0.source.code.includes(`${s.localName}.${HYDRATE_COMPONENT}`)
-  ) {
-    return false
-  }
   const binding = t0.file.bindings[s.local]
   return (
     binding !== undefined &&
