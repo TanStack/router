@@ -848,35 +848,49 @@ function planStartEnv(
   }
 
   // ---- 4. env-only fns
+  // (a callee that runs code, `pick()(fn)`, runs once as written before the
+  // implementation or the stub: `(pick(), fn)`)
   for (const c of analysis.envOnlyCalls) {
     const own = (c.kind === 'server') === isServer
-    if (own) {
-      if (c.arg === null || c.arg.type === 'SpreadElement') {
-        diag(
-          `create${c.kind === 'server' ? 'Server' : 'Client'}OnlyFn() must be called with a function: \`create${c.kind === 'server' ? 'Server' : 'Client'}OnlyFn(() => …)\`.`,
-          rangeOf(c.call),
-        )
-        continue
-      }
-      ctx.replaceExpression({
-        node: c.call,
-        with: { k: 'kept', node: c.arg },
-        by,
-      })
-    } else {
-      const message = `create${c.kind === 'server' ? 'Server' : 'Client'}OnlyFn() functions can only be called on the ${c.kind}!`
-      ctx.replaceExpression({
-        node: c.call,
-        with: {
-          k: 'generated',
-          body: [
-            text(`() => { throw new Error(${stringLiteral(message, '"')}) }`),
-          ],
-          shape: SHAPE_FUNCTION,
-        },
-        by,
-      })
+    if (own && (c.arg === null || c.arg.type === 'SpreadElement')) {
+      diag(
+        `create${c.kind === 'server' ? 'Server' : 'Client'}OnlyFn() must be called with a function: \`create${c.kind === 'server' ? 'Server' : 'Client'}OnlyFn(() => …)\`.`,
+        rangeOf(c.call),
+      )
+      continue
     }
+    const callee = unwrapExpression(c.call.callee)
+    const runs =
+      callee.type !== 'Identifier' &&
+      !(
+        callee.type === 'MemberExpression' &&
+        unwrapExpression(callee.object).type === 'Identifier'
+      )
+    const stub = own
+      ? null
+      : text(
+          `() => { throw new Error(${stringLiteral(`create${c.kind === 'server' ? 'Server' : 'Client'}OnlyFn() functions can only be called on the ${c.kind}!`, '"')}) }`,
+        )
+    ctx.replaceExpression({
+      node: c.call,
+      with: runs
+        ? {
+            k: 'generated',
+            body: [
+              text('('),
+              slice(rangeOf(c.call.callee)),
+              text(', '),
+              stub ?? slice(rangeOf(c.arg!)),
+              text(')'),
+            ],
+            // (a group)
+            shape: SHAPE_CALL,
+          }
+        : stub
+          ? { k: 'generated', body: [stub], shape: SHAPE_FUNCTION }
+          : { k: 'kept', node: c.arg! },
+      by,
+    })
   }
 
   // ---- 5. <ClientOnly> children on server envs

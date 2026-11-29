@@ -590,6 +590,24 @@ ${code}`)
     },
   )
 
+  // the call selecting the factory runs as written, once, in every
+  // environment (main leaves the indirect call in place)
+  test('a factory a helper call selects: the helper runs once in each environment', async () => {
+    const served = await serve(`${head}let calls = 0
+function clientAction() {
+  calls++
+  return createClientOnlyFn
+}
+export const run = clientAction()(() => 42)
+export const observed = calls
+`)
+    expect(
+      await inPage(served, 'return [module.observed, module.run()]'),
+    ).toEqual([1, 42])
+    const ssr = await served.ssr()
+    expect([ssr.observed, settle(ssr.run)]).toEqual([1, throwsError])
+  })
+
   test('a createServerOnlyFn wrapped in two calls runs only on the server', async () => {
     const served = await serve(
       `${head}import { db } from './db.server'
