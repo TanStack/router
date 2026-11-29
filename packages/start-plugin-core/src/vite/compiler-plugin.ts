@@ -3,7 +3,7 @@
  * "Hosts"): one `enforce: 'pre'` plugin per Start env compiling every id it is
  * handed text for through ONE `compileModule` (env and derived ids alike)
  * with the planners in the core's fixed order — `start-env`, `hydrate`,
- * `rsc-css`, `router`, `import-edges` — the one
+ * `router`, `import-edges` — the one
  * invalidation operation on `hotUpdate`, the server-fn registry shared by
  * the envs, the dev lookup and production resolver modules, the custom-id
  * patching at `renderChunk`, and import protection's host side (edge

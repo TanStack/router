@@ -70,11 +70,28 @@ const matrix = importForms.flatMap((form) =>
   ),
 )
 
+// An app module re-exporting a helper under another name
+matrix.push({
+  ...importForms[0]!,
+  ...apis[0]!,
+  form: "an app's renamed re-export",
+  from: '@tanstack/react-start/rsc',
+  row: {
+    key: 'app-reexport',
+    imports: `import { renderRsc } from '../rsc-helpers'\n`,
+    body: 'return renderRsc(<Card />)',
+    consumer: 'renderable',
+  },
+})
+
 describe('RSC helpers by import form (Vite dev)', () => {
   let app: RscCssApp
   aroundAll(async (runSuite) => {
     app = await rscCssApp({
       rows: matrix.map(({ row }) => row),
+      files: {
+        'src/rsc-helpers.ts': `export { renderServerComponent as renderRsc } from '@tanstack/react-start/rsc'\n`,
+      },
     })
     try {
       await runSuite()

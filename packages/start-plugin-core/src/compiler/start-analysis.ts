@@ -10,7 +10,7 @@
  * can still be attached to (`takesServerCode`) goes where the compiler
  * cannot follow it. The client fails at an escape that ships.
  *
- * One analysis per plan, shared by the `start-env` and `rsc-css` planners.
+ * One analysis per plan, shared by `start-env`'s plan, server code and server text.
  */
 import {
   ValueAnalysis,
@@ -215,7 +215,6 @@ export function startAnalysisOf(
   if (hit) {
     return hit
   }
-  // (rsc-css reads start-env's prefetch: both planners run where the Start compiler does)
   const prefetch = ctx.prefetched.get('start-env')
   const file = ctx.analysis.file
   const values = new ValueAnalysis(file, {

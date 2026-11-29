@@ -1,7 +1,7 @@
 /**
- * The `rsc-css` planner (J7): in the env that runs the RSC
- * render, `renderServerComponent(x)` / `createCompositeComponent(fn)` with
- * one argument get the CSS loader as a second argument; a
+ * RSC CSS (J7), a step of `start-env` in the env that runs the RSC render:
+ * `renderServerComponent(x)` / `createCompositeComponent(fn)` with one
+ * argument get the CSS loader as a second argument; a
  * `renderToReadableStream(e)` whose argument is JSX (through parens and
  * assertions, each JSX leaf of a conditional or logical) renders the loader
  * in a fragment around it; an argument the planner cannot see the JSX of
@@ -10,64 +10,28 @@
  * emitted as plain source text in the module that imports the CSS.
  */
 import { unwrapExpression } from '@tanstack/router-utils/compiler'
-import { startRecognizer } from '../compiler/recognizer'
-import { startAnalysisOf } from '../compiler/start-analysis'
 import type {
   Frag,
   YukuNode as Node,
   PlanContext,
-  Planner,
   Range,
 } from '@tanstack/router-utils/compiler'
-
-export const RSC_CSS = 'rsc-css'
-
-export interface RscCssConfig {
-  /** The host's CSS loader expression, emitted as source text. */
-  loadCssExpression: string
-}
+import type { StartAnalysis } from '../compiler/start-analysis'
 
 const RSC_CSS_OPTIONS_KEY = '__tanstackStartRscCss'
 
 const text = (t: string): Frag => ({ k: 'text', parts: [t] })
 const rangeOf = (n: Node): Range => ({ start: n.start, end: n.end })
 
-declare module '@tanstack/router-utils/compiler' {
-  interface PlannerData {
-    /** The rsc-css planner's `PlannerData` (`RSC_CSS`). */
-    'rsc-css': { config: RscCssConfig }
-  }
-}
-
-export function rscCssPlanner(): Planner<typeof RSC_CSS> {
-  const table = startRecognizer()
-  return {
-    name: RSC_CSS,
-    tier: 1,
-    gate: (t0) =>
-      t0.imports.some(
-        (i) =>
-          i.specifier === '@tanstack/react-start/rsc' ||
-          i.specifier === '@tanstack/react-start-rsc',
-      ) ||
-      /\b(renderServerComponent|createCompositeComponent|renderToReadableStream)\b/.test(
-        t0.source.code,
-      ),
-    // (registered with its config: the hosts' `rsc` option)
-    plan: (ctx) => planRscCss(ctx, ctx.config, table),
-  }
-}
-
-function planRscCss(
+/** The CSS loader `loadCss` given to each RSC call of the module. */
+export function planRscCss(
   ctx: PlanContext,
-  config: RscCssConfig,
-  table: ReturnType<typeof startRecognizer>,
+  rscCalls: StartAnalysis['rscCalls'],
+  loadCss: string,
+  by: string,
 ): void {
-  const analysis = startAnalysisOf(ctx, table)
-  const by = RSC_CSS
-  const loadCss = config.loadCssExpression
   let warned = false
-  for (const c of analysis.rscCalls) {
+  for (const c of rscCalls) {
     const args = c.call.arguments
     if (args.length !== 1) {
       continue

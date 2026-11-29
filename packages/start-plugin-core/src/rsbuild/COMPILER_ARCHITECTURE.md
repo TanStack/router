@@ -122,7 +122,7 @@ what a watch-written cache restored.
 The loader runs for every JavaScript/TypeScript id of an environment, derived ids included (`?tsr-split=`,
 `?tss-hydrate=`, `?tss-serverfn-split`, `?tss-serverfn-handler`): each id compiles from the text Rspack hands it, derived ids hit the plan of
 their file at the same revision. The planners run in the core's fixed order: `start-env` (server functions,
-environment separation), `hydrate`, `rsc-css` (the `rsc` environment's modules), `router` (every other environment; route
+environment separation; RSC CSS in the `rsc` environment), `hydrate`, `router` (every other environment; route
 HMR in the development client), `import-edges` (import protection). The loader composes its source map with the input map, names the absolute file
 as the map source, writes the module's record into `module.buildInfo` (rule 1), and fails the module on an error
 diagnostic. A module depends on no file but its own

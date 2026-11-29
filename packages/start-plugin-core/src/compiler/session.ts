@@ -36,7 +36,6 @@ import {
 } from '@tanstack/router-plugin/planners'
 import { START_ENV, startEnvPlanner, startPlanners } from '../planners'
 import { HYDRATE_PLANNER, createHydratePlanner } from '../planners/hydrate'
-import { RSC_CSS } from '../planners/rsc-css'
 import {
   FunctionIdAllocator,
   callSpellings,
@@ -65,7 +64,7 @@ import type { SfcLocate } from './vue'
 import type { EdgeModuleIds } from '../import-protection/edge-modules'
 import type { HydratePlannerConfig } from '../planners/hydrate'
 import type { ImportEdgesConfig } from '../planners/edges'
-import type { RscCssConfig, StartEnvConfig } from '../planners'
+import type { StartEnvConfig } from '../planners'
 import type { ServerFnFact } from '../server-fns/registry'
 import type { GenerateFunctionId } from '../server-fns/ids'
 import type { ImportProtectionOptions } from '../schema'
@@ -476,9 +475,9 @@ export class StartCompilerSession {
    * environment): the router planner does not run there (its route modules
    * are the providers' twins of the SSR ones and stay unsplit, so the
    * router's lazy wrapper, a React hook in development, never resolves
-   * against the react-server build of React), and the `rsc-css` planner
-   * does. With RSC off the SSR environment provides and keeps the router
-   * planner.
+   * against the react-server build of React), and its RSC calls get the
+   * CSS loader (J7). With RSC off the SSR environment provides and keeps
+   * the router planner.
    */
   private rendersServerComponents(env: string): boolean {
     return this.opts.rsc !== undefined && env === this.opts.providerEnv
@@ -516,7 +515,6 @@ export class StartCompilerSession {
       planners = startPlanners({
         classes: this.classes,
         hydrate: createHydratePlanner(this.classes),
-        rscCss: rsc,
         router: rsc ? null : routerPlanner(),
         importEdges: this.ip?.planner ?? null,
       })
@@ -555,13 +553,10 @@ export class StartCompilerSession {
         providerSeparate: opts.rsc !== undefined,
         idMode,
         providerDirective: opts.rsc?.providerDirective,
+        loadCssExpression: rsc ? opts.rsc?.loadCssExpression : undefined,
       }
       const router = rsc ? null : this.routerConfig(env.type)
       const hydrate: HydratePlannerConfig = { root: opts.root }
-      const rscCss: RscCssConfig | undefined =
-        rsc && opts.rsc
-          ? { loadCssExpression: opts.rsc.loadCssExpression }
-          : undefined
       config = {
         configKey: digestOf({
           // 2: plans of compile environments (an Rspack layer's is its own,
@@ -584,7 +579,6 @@ export class StartCompilerSession {
           } satisfies ImportEdgesConfig,
           [START_ENV]: startEnv,
           [HYDRATE_PLANNER]: hydrate,
-          [RSC_CSS]: rscCss,
           [ROUTER_PLANNER]: router ?? undefined,
         },
       }

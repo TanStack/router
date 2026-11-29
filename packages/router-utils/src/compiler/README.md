@@ -502,17 +502,16 @@ line feed). Start's hosts compile a `node_modules` module only as `start-plugin-
 
 ## Planners
 
-Fixed order per env (an array the host passes): `start-env` → `hydrate` → `rsc-css` → `router` → `import-edges`. A
+Fixed order per env (an array the host passes): `start-env` → `hydrate` → `router` → `import-edges`. A
 planning round runs each planner's `plan` in that order; a planner sees the regions, edits and generated names of the
 planners before it. The router plugin alone runs only the `router` planner.
 
-| planner        | job                                                                   | file                                                                                                                                         |
-| -------------- | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `router`       | route option splitting (`placement.ts`), `deleteNodes`, route HMR     | `router-plugin/src/planners/router.ts` (`split.ts`, `hmr.ts`); runtime in `router-core/src/hmr.ts` and `{react,solid,vue}-router/src/hmr.ts` |
-| `start-env`    | server functions, middleware, isomorphic/env-only fns, `<ClientOnly>` | `start-plugin-core/src/planners/start-env.ts`; recognition `src/compiler/`; ids/registry/resolver `src/server-fns/`                          |
-| `hydrate`      | `<Hydrate>` extraction into chunks                                    | `start-plugin-core/src/planners/hydrate.ts`                                                                                                  |
-| `rsc-css`      | RSC CSS injection in the provider env                                 | `start-plugin-core/src/planners/rsc-css.ts`                                                                                                  |
-| `import-edges` | import protection: per-output edges, mock substitution (policy phase) | `start-plugin-core/src/planners/edges.ts`; rules, verdicts, reports `src/import-protection/`                                                 |
+| planner        | job                                                                            | file                                                                                                                                         |
+| -------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `router`       | route option splitting (`placement.ts`), `deleteNodes`, route HMR              | `router-plugin/src/planners/router.ts` (`split.ts`, `hmr.ts`); runtime in `router-core/src/hmr.ts` and `{react,solid,vue}-router/src/hmr.ts` |
+| `start-env`    | server functions, middleware, isomorphic/env-only fns, `<ClientOnly>`, RSC CSS | `start-plugin-core/src/planners/start-env.ts`; recognition `src/compiler/`; ids/registry/resolver `src/server-fns/`                          |
+| `hydrate`      | `<Hydrate>` extraction into chunks                                             | `start-plugin-core/src/planners/hydrate.ts`                                                                                                  |
+| `import-edges` | import protection: per-output edges, mock substitution (policy phase)          | `start-plugin-core/src/planners/edges.ts`; rules, verdicts, reports `src/import-protection/`                                                 |
 
 Code moved across a function boundary (Hydrate's children, Start's hoisted chain, the router's split function
 values) is read by one walk, `walkMoved` (`moved.ts`), on the language's table of who provides `this`, `super`,

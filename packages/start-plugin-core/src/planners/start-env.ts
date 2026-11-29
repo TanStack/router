@@ -58,6 +58,7 @@ import {
   moduleLiteral,
   providerExportBase,
 } from '../server-fns/format'
+import { planRscCss } from './rsc-css'
 import { startServerCode } from './server-code'
 import type { PackageClasses } from '../compiler/package-class'
 import type {
@@ -107,6 +108,8 @@ export interface StartEnvConfig {
   idMode: 'dev' | 'default' | 'placeholder'
   /** The directive a derived provider module carries (RSC), if any. */
   providerDirective?: string
+  /** The env renders server components (RSC): the host's CSS loader expression its RSC calls get (J7, `rsc-css.ts`). */
+  loadCssExpression?: string
   /**
    * The module is JavaScript another plugin compiled from a file that is no
    * JavaScript (`.mdx`, `.vue`, …; the late pass): every rewrite stays in the
@@ -929,6 +932,11 @@ function planStartEnv(
         })
       }
     }
+  }
+
+  // ---- 5a. the CSS of server components (RSC, J7)
+  if (config.loadCssExpression !== undefined) {
+    planRscCss(ctx, analysis.rscCalls, config.loadCssExpression, by)
   }
 
   // ---- 2a. server code passed by a name the module assigns elsewhere
