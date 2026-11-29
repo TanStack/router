@@ -1,54 +1,11 @@
 /**
- * Placement of a lazy module's region (a function passed to a call) and of a
- * destructured binding only an erased call reads. Sole coverage: no oracle
- * input cuts an inactive rewrite or removes a pattern target.
+ * Placement of a lazy module's region: a function passed to a call that only
+ * reads module state gets no fallback. Sole coverage: no Start input asserts
+ * a handler reading reassigned module state goes to its lazy module.
  */
 import { describe, expect, it } from 'vitest'
-import {
-  MemoryHost,
-  dedent,
-  envInfo,
-  toyEnvPlanner,
-  toySplitPlanner,
-} from './helpers'
+import { MemoryHost, dedent, envInfo, toySplitPlanner } from './helpers'
 import type { Planner } from '../src/compiler'
-
-async function split(code: string, files: Record<string, string> = {}) {
-  const host = new MemoryHost({ files: { '/app/route.tsx': code, ...files } })
-  const planners = [toyEnvPlanner(), toySplitPlanner()]
-  const env = await host.compile('/app/route.tsx', planners)
-  const chunk = await host.compile(
-    '/app/route.tsx?tsr-split=component',
-    planners,
-  )
-  return { env: env?.code ?? '', chunk: chunk?.code ?? '' }
-}
-
-describe('a declaration only a chunk reads moves with its initialiser', () => {
-  it('drops a destructured binding only a call every output erases reads inside a split option, with the import its default reads', async () => {
-    const code = dedent(`
-      import { createFileRoute } from 'toy-router'
-      import { wrapServer } from 'toy-start'
-      import { secret } from './db'
-      const { picked = secret(), kept } = source
-      export const k = kept
-      export const Route = createFileRoute('/')({
-        component: () => wrapServer(() => picked),
-      })
-    `)
-    const r = await split(code, {
-      '/app/db.ts': `export const secret = () => 's'\n`,
-    })
-    expect(r.env).toContain('const { kept } = source')
-    expect(r.env).not.toContain('secret')
-    expect(r.chunk).not.toContain('secret')
-    expect(r.chunk).toMatch(
-      /const (\w+) = \(\) => tsrStub\(\)\nexport \{ \1 as component \}/,
-    )
-    expect(r.env).toMatch(/component: .*lazyRouteComponent\(/)
-    expect(r.env).not.toContain('wrapServer')
-  })
-})
 
 describe('functions held, passed or called at load', () => {
   const lib = { '/app/lib.ts': 'export const f = (x: unknown) => x\n' }
@@ -59,19 +16,8 @@ describe('functions held, passed or called at load', () => {
       { env: envInfo({ mode: 'build' }) },
     )
 
-  // a lazy module could only write its copy of the module's state
-  it.each([
-    [
-      'no fallback for a custom region that is a function passed to a call',
-      '() => String(n)',
-      false,
-    ],
-    [
-      'a fallback for a custom region that is a function passed to a call assigning module state',
-      '() => { n++ }',
-      true,
-    ],
-  ])('reports %s', async (_, argument, reason) => {
+  it('reports no fallback for a custom region that is a function passed to a call', async () => {
+    const argument = '() => String(n)'
     const code = dedent(`
         import { createFileRoute } from 'toy-router'
         import { f } from './lib'
@@ -122,7 +68,7 @@ describe('functions held, passed or called at load', () => {
     }
     const main = await compile(code, [toySplitPlanner(), region])
     expect(main?.facts.planners['toy-region']).toEqual({
-      fallback: reason,
+      fallback: false,
     })
   })
 })

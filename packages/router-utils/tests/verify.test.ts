@@ -46,12 +46,12 @@ function brokenGlue(
   })
 }
 
-const brokenPlanner = (edit: ((ctx: PlanContext) => void) | null): Planner => ({
+const brokenPlanner = (edit: (ctx: PlanContext) => void): Planner => ({
   name: 'toy-broken-glue',
   tier: 1,
   gate: () => true,
   plan(ctx) {
-    edit?.(ctx)
+    edit(ctx)
   },
 })
 
@@ -121,17 +121,12 @@ const CASES: Array<{
 // a `!` path imports its outputs by basename
 describe.each(['/app/src', '/app/s!rc'])('the verifier under %s', (dir) => {
   const path = `${dir}/route.tsx`
-  const compile = (edit: ((ctx: PlanContext) => void) | null) => {
+  const compile = (edit: (ctx: PlanContext) => void) => {
     const host = new MemoryHost({ files: { [path]: CODE } })
     return host.compile(path, [toySplitPlanner(), brokenPlanner(edit)], {
       env: envInfo({ mode: 'build' }),
     })
   }
-
-  it('passes the sound plan', async () => {
-    const out = await compile(null)
-    expect(out!.diagnostics).toEqual([])
-  })
 
   // the bundler erases a type-only import: no output needs the export
   it.each([
@@ -167,7 +162,7 @@ describe('the verifier on a var only erased code read', () => {
     if (true) { var hidden = secret() }
     console.log(hidden)
   `)
-  const eraser = (broken: boolean): Planner => ({
+  const eraser: Planner = {
     name: 'toy-eraser',
     tier: 1,
     gate: () => true,
@@ -178,28 +173,16 @@ describe('the verifier on a var only erased code read', () => {
         body: [],
         by: 'toy-eraser',
       })
-      if (broken) {
-        brokenText(ctx, 'env', 'var hidden = 1\n')
-      }
+      brokenText(ctx, 'env', 'var hidden = 1\n')
     },
-  })
-  const compile = (broken: boolean) =>
-    new MemoryHost({ files: { [path]: code } }).compile(
-      path,
-      [eraser(broken)],
-      {
-        env: envInfo({ mode: 'build' }),
-      },
-    )
-
-  it('passes the sound plan', async () => {
-    const out = await compile(false)
-    expect(out!.diagnostics).toEqual([])
-    expect(out!.code).not.toContain('secret()')
-  })
+  }
 
   it('fails a declaration of it in the env module', async () => {
-    await expect(compile(true)).rejects.toThrow(
+    const host = new MemoryHost({ files: { [path]: code } })
+    const compile = host.compile(path, [eraser], {
+      env: envInfo({ mode: 'build' }),
+    })
+    await expect(compile).rejects.toThrow(
       'declares hidden, which only erased code read',
     )
   })

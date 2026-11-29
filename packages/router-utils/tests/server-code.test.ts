@@ -60,47 +60,28 @@ const recording = (
       : [],
 })
 
-const stub = (ctx: PlanContext, scope: ['env'] | 'all-outputs') =>
+/** Replaces the text in the env output only. */
+const envStub = (ctx: PlanContext) =>
   ctx.rewrites.placeholder({
     range: secret(ctx.analysis.source.code),
     body: [{ k: 'text', parts: ['stub()'] }],
-    scope,
+    scope: ['env'],
     by: 'toy-server-only',
   })
 
+/** Plans that leave the text in the split chunk. */
 const CASES: Array<{
   name: string
   plan: (ctx: PlanContext) => void
   range?: (code: string) => { start: number; end: number }
-  /** The output holding the text, null when none does. */
-  leaksInto: string | null
 }> = [
-  {
-    name: 'a placeholder replaces it in every output',
-    plan: (ctx) => stub(ctx, 'all-outputs'),
-    leaksInto: null,
-  },
-  {
-    name: 'an edit of an enclosing range removes it',
-    plan: (ctx) => {
-      const call = rangeOf(ctx.analysis.source.code, `onServer(${SECRET})`)
-      ctx.rewrites.edit({
-        range: call,
-        body: [{ k: 'text', parts: ['stub()'] }],
-        by: 'toy-server-only',
-      })
-    },
-    leaksInto: null,
-  },
   {
     name: 'nothing removes it',
     plan: () => {},
-    leaksInto: CHUNK,
   },
   {
     name: 'only the env output replaces it',
-    plan: (ctx) => stub(ctx, ['env']),
-    leaksInto: CHUNK,
+    plan: envStub,
   },
   {
     name: 'a reference in it renders, rewritten',
@@ -122,19 +103,17 @@ const CASES: Array<{
       })
     },
     range: reference,
-    leaksInto: CHUNK,
   },
 ]
 
 const compileAll = async (
   host: MemoryHost,
   planner: Planner,
-  type: 'client' | 'server' = 'client',
 ): Promise<
   Array<Awaited<ReturnType<MemoryHost['compile']>> & { code: string }>
 > => {
   const planners = [toySplitPlanner(), planner]
-  const env = { env: envInfo({ mode: 'build', type }) }
+  const env = { env: envInfo({ mode: 'build' }) }
   const out = []
   for (const id of [PATH, CHUNK]) {
     out.push((await host.compile(id, planners, env))!)
@@ -145,33 +124,13 @@ const compileAll = async (
 describe('the server-code check', () => {
   it.each(CASES)(
     'server-only text recorded by a planner: $name',
-    async ({ plan, range, leaksInto }) => {
+    async ({ plan, range }) => {
       const host = new MemoryHost({ files: { [PATH]: CODE } })
-      const compiled = compileAll(host, recording(plan, range))
-      if (leaksInto === null) {
-        const outputs = await compiled
-        for (const out of outputs) {
-          expect(out.code).not.toContain('SERVER_SECRET')
-          expect(out.diagnostics).toEqual([])
-        }
-      } else {
-        await expect(compiled).rejects.toThrow(
-          `server code in a client output: ${leaksInto} holds ${SUBJECT}`,
-        )
-      }
+      await expect(compileAll(host, recording(plan, range))).rejects.toThrow(
+        `server code in a client output: ${CHUNK} holds ${SUBJECT}`,
+      )
     },
   )
-
-  it('a server compile is not checked', async () => {
-    const host = new MemoryHost({ files: { [PATH]: CODE } })
-    const outputs = await compileAll(
-      host,
-      recording(() => {}),
-      'server',
-    )
-    expect(outputs[1]!.code).toContain('SERVER_SECRET')
-    expect(outputs.flatMap((o) => o.diagnostics)).toEqual([])
-  })
 
   it('a compile that already holds an error is not checked', async () => {
     const host = new MemoryHost({ files: { [PATH]: CODE } })

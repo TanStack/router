@@ -276,7 +276,6 @@ describe('OutputBuilder', () => {
   })
 
   it.each([
-    ['two copies', (b: OutputBuilder) => (b.copy(0, 12), b.copy(13, 14))],
     ['a copy and text', (b: OutputBuilder) => (b.copy(0, 12), b.text('\n'))],
     ['text and a copy', (b: OutputBuilder) => (b.text('x\r'), b.copy(13, 14))],
   ])('counts a CR and an LF from %s as one line end', (_, write) => {

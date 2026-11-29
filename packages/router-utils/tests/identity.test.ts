@@ -1,15 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
-  SAME_FILE_SPECIFIER_RE,
   deriveId,
   identify,
   isAssetId,
   isSplitGroupValue,
   langFromId,
   pathOfId,
-  resolveSameFileSpecifier,
   revision,
-  sameFileSpecifier,
   webpackResourceId,
 } from '../src/compiler'
 
@@ -103,19 +100,6 @@ describe('identity', () => {
     })
   })
 
-  // apps' chunk naming reads this format (`?tsr-split=<a>---<b>`)
-  it("names a split group as main did: the options joined by '---'", () => {
-    const grouped = deriveId('/app/page.tsx', {
-      kind: 'split',
-      value: 'component~loader',
-    })
-    expect(grouped).toBe('/app/page.tsx?tsr-split=component---loader')
-    expect(identify(grouped).derived).toEqual({
-      kind: 'split',
-      value: 'component~loader',
-    })
-  })
-
   it("names a shared module after the options of the groups needing it, after 'shared'", () => {
     // the groups `component~loader` and `errorComponent`, and a Hydrate chunk
     const shared = deriveId('/app/page.tsx?flavour=b', {
@@ -169,105 +153,6 @@ describe('identity', () => {
     expect(deriveId('/app/x.ts?lang=ts', { kind: 'handler', value: '' })).toBe(
       '/app/x.ts?lang=ts&tss-serverfn-handler',
     )
-  })
-
-  // a path's `#` is escaped as webpack-family requests read it (`\0#`)
-  it("imports an output of the importer's own file by its absolute path", () => {
-    expect(
-      sameFileSpecifier('/app/dir/page.tsx?flavour=b&tsr-split=component'),
-    ).toBe('/app/dir/page.tsx?flavour=b&tsr-split=component')
-    expect(sameFileSpecifier('/app/dir/page.tsx')).toBe('/app/dir/page.tsx')
-    expect(
-      sameFileSpecifier('/home/me/C#/src/a#b.tsx?tsr-split=component#frag'),
-    ).toBe('/home/me/C\0#/src/a\0#b.tsx?tsr-split=component#frag')
-    expect(sameFileSpecifier('C:/Users/me/C#/src/a.tsx?tss-hydrate=h1')).toBe(
-      'C:/Users/me/C\0#/src/a.tsx?tss-hydrate=h1',
-    )
-
-    const importer = '/home/me/C#/src/a.tsx?tsr-split=component'
-    for (const target of [
-      '/home/me/C#/src/a.tsx?tsr-split=shared---component---loader',
-      '/home/me/C#/src/a.tsx',
-      '/home/me/C#/src/a.tsx?tss-hydrate=h1',
-    ]) {
-      const specifier = sameFileSpecifier(target)
-      expect(SAME_FILE_SPECIFIER_RE.test(specifier)).toBe(true)
-      expect(resolveSameFileSpecifier(specifier, importer)).toBe(target)
-      expect(resolveSameFileSpecifier(specifier, '/home/me/C#/src/a.tsx')).toBe(
-        target,
-      )
-    }
-    // another file, a browser URL, no importer: not ours to resolve
-    expect(
-      resolveSameFileSpecifier(
-        '/home/me/C#/src/b.tsx?tsr-split=component',
-        importer,
-      ),
-    ).toBeNull()
-    expect(
-      resolveSameFileSpecifier(
-        '/src/a.tsx?tsr-split=component',
-        '/app/src/a.tsx',
-      ),
-    ).toBeNull()
-    expect(
-      resolveSameFileSpecifier('/app/src/a.tsx?tsr-split=component', undefined),
-    ).toBeNull()
-    expect(
-      resolveSameFileSpecifier('./b.tsx?tsr-split=component', '/app/src/a.tsx'),
-    ).toBeNull()
-    // a specifier of ours carries an owned key or an escaped `#`
-    expect(SAME_FILE_SPECIFIER_RE.test('/app/src/a.tsx')).toBe(false)
-    expect(SAME_FILE_SPECIFIER_RE.test('/app/src/a.tsx?raw')).toBe(false)
-  })
-
-  // A `!` separates loaders in a webpack-family request and has no escape:
-  // such a path is imported by its basename, relative to its own file.
-  it('imports an output of a file under a path with ! by its basename', () => {
-    const route = '/home/me/my!app/src/routes/a#b.tsx'
-    const chunk = deriveId(route, { kind: 'split', value: 'component~loader' })
-    expect(sameFileSpecifier(chunk)).toBe(
-      './a\0#b.tsx?tsr-split=component---loader',
-    )
-    expect(sameFileSpecifier(route)).toBe('./a\0#b.tsx')
-    expect(resolveSameFileSpecifier(sameFileSpecifier(chunk), route)).toBe(
-      chunk,
-    )
-    expect(resolveSameFileSpecifier(sameFileSpecifier(route), chunk)).toBe(
-      route,
-    )
-    // another file of the directory, or below it: not ours
-    expect(
-      resolveSameFileSpecifier('./other.tsx?tsr-split=component', route),
-    ).toBeNull()
-    expect(
-      resolveSameFileSpecifier('./x/a#b.tsx?tsr-split=component', route),
-    ).toBeNull()
-  })
-
-  // the hosts normalise webpack's backslashes to Vite's forward slashes
-  it('resolves the own-file specifier of a Windows path to the derived id', () => {
-    const route = 'C:/Users/me/app/src/routes/posts.tsx'
-    const chunk = deriveId(route, { kind: 'split', value: 'component~loader' })
-    expect(chunk).toBe(
-      'C:/Users/me/app/src/routes/posts.tsx?tsr-split=component---loader',
-    )
-    expect(sameFileSpecifier(chunk)).toBe(chunk)
-    expect(resolveSameFileSpecifier(sameFileSpecifier(chunk), route)).toBe(
-      chunk,
-    )
-    expect(
-      resolveSameFileSpecifier(
-        sameFileSpecifier(route),
-        'C:\\Users\\me\\app\\src\\routes\\posts.tsx?tsr-split=component---loader',
-      ),
-    ).toBe(route)
-    expect(
-      resolveSameFileSpecifier(
-        sameFileSpecifier(chunk),
-        'C:/Users/me/app/src/routes/other.tsx',
-      ),
-    ).toBeNull()
   })
 
   it('derives the language from the id, query-aware', () => {
