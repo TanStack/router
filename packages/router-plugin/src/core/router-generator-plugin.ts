@@ -401,8 +401,8 @@ export function createRouterGeneratorPlugin(
       })
     },
     esbuild: {
-      config() {
-        initConfigAndGenerator()
+      config(esbuildOptions) {
+        initConfigAndGenerator({ root: esbuildOptions.absWorkingDir })
       },
       // Every build and rebuild (esbuild watches the files of the bundle
       // only, and reports no file events to plugins: `watchChange` never

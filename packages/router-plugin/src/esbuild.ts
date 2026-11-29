@@ -17,12 +17,6 @@ const ESBUILD_SPLITTING_ERROR =
   '@tanstack/router-plugin: route code splitting (`autoCodeSplitting`) is not supported with esbuild. ' +
   'Use the generator alone (`TanStackRouterGeneratorEsbuild`), or set `autoCodeSplitting: false`.'
 
-function refuseSplitting(options: RouterPluginOptions) {
-  if (resolvePluginConfig(options, process.cwd()).autoCodeSplitting) {
-    throw new Error(ESBUILD_SPLITTING_ERROR)
-  }
-}
-
 /**
  * @example
  * ```ts
@@ -67,13 +61,20 @@ type EsbuildOptionsWithDefine = Parameters<
  * ```
  */
 const TanStackRouterEsbuild = (options: RouterPluginOptions = {}) => {
-  refuseSplitting(options)
   const routerPluginContext = createRouterPluginContext()
   return createEsbuildPlugin((pluginOptions: RouterPluginOptions) => [
     {
       name: 'tanstack:router-inline-css-defaults',
       esbuild: {
         config(esbuildOptions: EsbuildOptionsWithDefine) {
+          if (
+            resolvePluginConfig(
+              pluginOptions,
+              esbuildOptions.absWorkingDir ?? process.cwd(),
+            ).autoCodeSplitting
+          ) {
+            throw new Error(ESBUILD_SPLITTING_ERROR)
+          }
           esbuildOptions.define = {
             ...INLINE_CSS_DEFAULT_DEFINES,
             ...esbuildOptions.define,

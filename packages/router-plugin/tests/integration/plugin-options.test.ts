@@ -13,6 +13,7 @@ import {
   TanStackRouterCodeSplitterRspack,
   TanStackRouterGeneratorRspack,
 } from '../../src/rspack'
+import { tanstackRouter as tanstackRouterEsbuild } from '../../src/esbuild'
 import {
   build,
   buildWithRsbuild,
@@ -185,11 +186,17 @@ test.each([
   },
 )
 
-// Relative paths resolve against the compiler's `context`, as Vite's resolve
-// against its `root`: the app builds from another working directory.
-test.each(['rspack', 'webpack'] as const)(
-  'relative routes paths resolve against the compiler context (%s)',
-  async (bundler) => {
+// Relative paths resolve against the compiler's `context` (esbuild's
+// `absWorkingDir`), as Vite's resolve against its `root`: the app builds from
+// another working directory.
+test.each([
+  { bundler: 'rspack', placement: 'lazy' },
+  { bundler: 'webpack', placement: 'lazy' },
+  // (esbuild does not split)
+  { bundler: 'esbuild', placement: 'eager' },
+] as const)(
+  'relative routes paths resolve against the compiler context ($bundler)',
+  async ({ bundler, placement }) => {
     const { tanstackRouter } = await import(`../../src/${bundler}`)
     const { app, html } = await buildRoute(
       bundler,
@@ -198,16 +205,41 @@ test.each(['rspack', 'webpack'] as const)(
         routes: (config) => [
           tanstackRouter({
             ...config,
+            autoCodeSplitting: placement === 'lazy',
             routesDirectory: './routes',
             generatedRouteTree: './routeTree.gen.ts',
           }),
         ],
       },
     )
-    expect(app.where('MARK_COMPONENT')).toBe('lazy')
+    expect(app.where('MARK_COMPONENT')).toBe(placement)
     expect(html).toContain('MARK_COMPONENT')
   },
 )
+
+// The app's tsr.config.json, under esbuild's `absWorkingDir`, asks for
+// splitting, which esbuild refuses, an options callback's too.
+test('autoCodeSplitting in tsr.config.json refuses the esbuild build (an options callback)', async () => {
+  await expect(
+    buildRoute(
+      'esbuild',
+      {},
+      {
+        files: {
+          'tsr.config.json': JSON.stringify({ autoCodeSplitting: true }),
+        },
+        routes: (config) => [
+          tanstackRouterEsbuild(() => ({
+            routesDirectory: config.routesDirectory,
+            generatedRouteTree: config.generatedRouteTree,
+          })),
+        ],
+      },
+    ),
+  ).rejects.toThrow(
+    /route code splitting \(`autoCodeSplitting`\) is not supported with esbuild/,
+  )
+})
 
 // `mode: 'none'` builds without a dev server: no route HMR code
 test("an Rsbuild build with mode: 'none' ships no route HMR", async () => {
