@@ -11,6 +11,8 @@ const reloadKey = `tanstack_router_reload:${message}`
 
 afterEach(() => {
   cleanup()
+  // Clears the shared state left by a test that ends while the page is leaving.
+  window.dispatchEvent(new Event('pageshow'))
   sessionStorage.clear()
   vi.restoreAllMocks()
 })
@@ -129,4 +131,58 @@ test('retries when the page stays before the route renders', async () => {
   expect(await screen.findByText('Loaded')).toBeInTheDocument()
   expect(importer).toHaveBeenCalledTimes(2)
   expect(sessionStorage.getItem(reloadKey)).toBeNull()
+})
+
+test('does not reload for an import that starts after the page began unloading', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const pending = createControlledPromise<never>()
+  const late = createControlledPromise<never>()
+  const Other = lazyRouteComponent(() => pending)
+  const importer = vi
+    .fn()
+    .mockReturnValueOnce(late)
+    .mockResolvedValueOnce({ default: () => <div>Loaded</div> })
+  const Page = lazyRouteComponent(importer)
+
+  // Another route is still loading when the user leaves.
+  void Other.preload!()
+  window.dispatchEvent(new Event('beforeunload'))
+
+  // This import starts after beforeunload and is cancelled by the unload.
+  const preload = Page.preload!()
+  late.reject(new TypeError(message))
+  await preload
+
+  renderLazy(Page)
+  expect(sessionStorage.getItem(reloadKey)).toBeNull()
+
+  fireEvent.pointerDown(document.body)
+  expect(await screen.findByText('Loaded')).toBeInTheDocument()
+  expect(importer).toHaveBeenCalledTimes(2)
+  expect(sessionStorage.getItem(reloadKey)).toBeNull()
+})
+
+test('a newer failed preload keeps its error when the page stays', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const first = createControlledPromise<never>()
+  const importer = vi
+    .fn()
+    .mockReturnValueOnce(first)
+    .mockRejectedValueOnce(new Error('Broken module'))
+    .mockResolvedValueOnce({ default: () => <div>Loaded</div> })
+  const Page = lazyRouteComponent(importer)
+
+  const preload = Page.preload!()
+  window.dispatchEvent(new Event('beforeunload'))
+  first.reject(new TypeError(message))
+  await preload
+
+  // A second preload fails for another reason before the route renders.
+  await Page.preload!()
+  window.dispatchEvent(new Event('pageshow'))
+  await Promise.resolve()
+
+  renderLazy(Page)
+  expect(screen.getByText('Error')).toBeInTheDocument()
+  expect(importer).toHaveBeenCalledTimes(2)
 })

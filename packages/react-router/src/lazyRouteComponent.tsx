@@ -50,19 +50,21 @@ export function lazyRouteComponent<
         .catch((err) => {
           loadPromise = undefined
           cancelledByUnload = stopWatchingUnload() && isModuleNotFoundError(err)
-          // Start listening now: a pageshow before the next render would
-          // otherwise go unseen and leave the route suspended.
-          if (cancelledByUnload) {
-            staying = waitForPageToStay().then(() => {
-              staying = undefined
-              error = undefined
-              cancelledByUnload = false
-            })
-          }
           // We don't want an error thrown from preload in this case, because
           // there's nothing we want to do about module not found during preload.
           // Record the error, the rest is handled during the render path.
           error = err
+          // Start listening now: a pageshow before the next render would
+          // otherwise go unseen and leave the route suspended. Only clear the
+          // error if a newer attempt has not replaced it in the meantime.
+          staying = cancelledByUnload
+            ? waitForPageToStay().then(() => {
+                if (error !== err) return
+                staying = undefined
+                error = undefined
+                cancelledByUnload = false
+              })
+            : undefined
         })
     }
 

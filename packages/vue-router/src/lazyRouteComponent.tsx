@@ -131,7 +131,8 @@ export function lazyRouteComponent<
       Vue.onMounted(() => {
         if (!component.value && !errorState.value) {
           loading.value = true
-          ;(retryAfterUnload ? stay!.then(load).then(settleRetry) : load())
+          ;(retryAfterUnload ? stay!.then(load) : load())
+            .then(settleRetry)
             .then((result) => {
               // Use markRaw to prevent Vue from making the component reactive
               component.value = result ? Vue.markRaw(result) : result

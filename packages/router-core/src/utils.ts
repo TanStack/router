@@ -516,25 +516,58 @@ export function isModuleNotFoundError(error: any): boolean {
   )
 }
 
+const stayEvents = ['pageshow', 'pointerdown', 'keydown'] as const
+
+// Shared between imports, so one that starts after `beforeunload` still knows
+// the page is leaving. The `beforeunload` listener is only attached while an
+// import is pending, because Firefox keeps a page with one out of the
+// back/forward cache.
+let pendingImports = 0
+let pageIsLeaving = false
+let leaveCount = 0
+
+function onBeforeUnload() {
+  leaveCount++
+  if (pageIsLeaving) return
+  pageIsLeaving = true
+  for (const event of stayEvents) {
+    window.addEventListener(event, onStay, true)
+  }
+}
+
+function onStay() {
+  pageIsLeaving = false
+  for (const event of stayEvents) {
+    window.removeEventListener(event, onStay, true)
+  }
+}
+
 /**
  * Firefox and Safari cancel a pending dynamic import when the page starts to
  * unload, and reject it with the same message as a missing module. Call this
  * before an import, and the returned function after it settles: it stops
- * watching and reports whether the page began unloading in between, in which
- * case the failure says nothing about a stale deployment.
+ * watching and reports whether the page was leaving at any point in between,
+ * including when the import started after `beforeunload`. In that case the
+ * failure says nothing about a stale deployment.
  */
 export function watchPageUnload(): () => boolean {
   if (typeof window === 'undefined') {
     return () => false
   }
-  let unloading = false
-  const onBeforeUnload = () => {
-    unloading = true
+  const leavingAtStart = pageIsLeaving
+  const leaveCountAtStart = leaveCount
+  if (pendingImports++ === 0) {
+    window.addEventListener('beforeunload', onBeforeUnload)
   }
-  window.addEventListener('beforeunload', onBeforeUnload)
+  let stopped = false
   return () => {
-    window.removeEventListener('beforeunload', onBeforeUnload)
-    return unloading
+    if (!stopped) {
+      stopped = true
+      if (--pendingImports === 0) {
+        window.removeEventListener('beforeunload', onBeforeUnload)
+      }
+    }
+    return leavingAtStart || leaveCount !== leaveCountAtStart
   }
 }
 
@@ -545,14 +578,13 @@ export function watchPageUnload(): () => boolean {
  */
 export function waitForPageToStay(): Promise<void> {
   return new Promise((resolve) => {
-    const events = ['pageshow', 'pointerdown', 'keydown'] as const
     const stay = () => {
-      for (const event of events) {
+      for (const event of stayEvents) {
         window.removeEventListener(event, stay, true)
       }
       resolve()
     }
-    for (const event of events) {
+    for (const event of stayEvents) {
       window.addEventListener(event, stay, true)
     }
   })
