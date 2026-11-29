@@ -7,7 +7,6 @@ import {
 import { rootPathId } from '../filesystem/physical/rootPathId'
 import { RouteGenerationError, displayFile } from '../errors'
 import {
-  RoutePrefixMap,
   countRoutePathSegments,
   countSlashSeparatedParts,
   createTokenRegex,
@@ -102,38 +101,15 @@ function anchorKind(node: RouteNode): FsRouteType {
     : 'static'
 }
 
-function handleNode(
-  node: RouteNode,
-  acc: Accumulator,
-  prefixMap: RoutePrefixMap,
-) {
-  let parentRoute = node.routePath ? prefixMap.findParent(node.routePath) : null
-
-  // Check routeNodesByPath for a closer parent that may not be in prefixMap
-  // (the prefixMap excludes lazy routes, while the routes the tree creates
-  // for lazy-only files are in routeNodesByPath). Walk up the path segments
-  // to the closest registered route.
-  if (node.routePath) {
-    let searchPath = node.routePath
-    while (searchPath.length > 0) {
-      const lastSlash = searchPath.lastIndexOf('/')
-      if (lastSlash <= 0) break
-
-      searchPath = searchPath.substring(0, lastSlash)
-      const candidate = acc.routeNodesByPath.get(searchPath)
-      if (candidate && candidate.routePath !== node.routePath) {
-        if (candidate !== parentRoute) {
-          if (
-            !parentRoute ||
-            (candidate.routePath?.length ?? 0) >
-              (parentRoute.routePath?.length ?? 0)
-          ) {
-            parentRoute = candidate
-          }
-        }
-        break
-      }
-    }
+function handleNode(node: RouteNode, acc: Accumulator) {
+  // The parent is the closest route registered at a shorter prefix of the
+  // path: routes are handled by segment count, so every route at a prefix
+  // (and the route the tree creates for a lazy-only file) is registered.
+  let parentRoute: RouteNode | undefined
+  let searchPath = node.routePath ?? ''
+  while (!parentRoute && searchPath.lastIndexOf('/') > 0) {
+    searchPath = searchPath.substring(0, searchPath.lastIndexOf('/'))
+    parentRoute = acc.routeNodesByPath.get(searchPath)
   }
 
   // Virtual routes may have an explicit parent from virtual config.
@@ -146,7 +122,7 @@ function handleNode(
     if (explicitParent) {
       parentRoute = explicitParent
     } else if (node._virtualParentRoutePath === `/${rootPathId}`) {
-      parentRoute = null
+      parentRoute = undefined
     }
     // Otherwise the explicit parent was a virtual file-less route that got
     // filtered out. Fall back to the path-based parentRoute already computed.
@@ -230,7 +206,6 @@ function handleNode(
           _fsRouteType: anchorKind(node),
         },
         acc,
-        prefixMap,
       )
     }
     return
@@ -399,9 +374,8 @@ export function buildTreeModel(input: TreeModelInput): TreeModel {
     routePiecesByPath: {},
     routeNodesByPath: new Map(),
   }
-  const prefixMap = new RoutePrefixMap(routeFileNodes)
   for (const node of routeFileNodes) {
-    handleNode(node, acc, prefixMap)
+    handleNode(node, acc)
   }
 
   const sorted = sortRouteNodes(acc.routeNodes, indexTokenSegmentRegex)

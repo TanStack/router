@@ -1,54 +1,7 @@
 /* eslint-disable @typescript-eslint/prefer-for-of */
 import { rootPathId } from './filesystem/physical/rootPathId'
-import { routePieces } from './types'
 import type { TokenMatcher } from './config'
 import type { RouteNode, RoutePathSegmentMetadata } from './types'
-
-/**
- * Prefix map for O(1) parent route lookups.
- * Maps each route path prefix to the route node that owns that prefix.
- * Enables finding longest matching parent without linear search.
- */
-export class RoutePrefixMap {
-  private prefixToRoute: Map<string, RouteNode> = new Map()
-
-  constructor(routes: Array<RouteNode>) {
-    for (const route of routes) {
-      if (!route.routePath || route.routePath === `/${rootPathId}`) continue
-
-      // Skip route pieces (lazy, loader, component, etc.) - they are merged with main routes
-      // and should not be valid parent candidates
-      if ((routePieces as ReadonlyArray<string>).includes(route._fsRouteType)) {
-        continue
-      }
-
-      // Index by exact path for direct lookups
-      this.prefixToRoute.set(route.routePath, route)
-    }
-  }
-
-  /**
-   * Find the longest matching parent route for a given path.
-   * O(k) where k is the number of path segments, not O(n) routes.
-   */
-  findParent(routePath: string): RouteNode | null {
-    if (!routePath || routePath === '/') return null
-
-    // Walk up the path segments
-    let searchPath = routePath
-    while (searchPath.length > 0) {
-      const lastSlash = searchPath.lastIndexOf('/')
-      if (lastSlash <= 0) break
-
-      searchPath = searchPath.substring(0, lastSlash)
-      const parent = this.prefixToRoute.get(searchPath)
-      if (parent && parent.routePath !== routePath) {
-        return parent
-      }
-    }
-    return null
-  }
-}
 
 export function multiSortBy<T>(
   arr: ReadonlyArray<T>,
