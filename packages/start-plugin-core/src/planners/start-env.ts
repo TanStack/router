@@ -888,9 +888,6 @@ function planStartEnv(
   if (isServer) {
     const rendersComponents = ctx.env.isProvider && config.providerSeparate
     for (const el of analysis.clientOnlyElements) {
-      if (!el.closingElement) {
-        continue
-      }
       if (
         rendersComponents &&
         sites.some(
@@ -900,11 +897,23 @@ function planStartEnv(
       ) {
         continue
       }
-      rewrites.edit({
-        range: { start: el.openingElement.end - 1, end: el.end },
-        body: [text('/>')],
-        by,
-      })
+      // the children between the tags and a `children` prop
+      for (const a of el.openingElement.attributes) {
+        if (
+          a.type === 'JSXAttribute' &&
+          a.name.type === 'JSXIdentifier' &&
+          a.name.name === 'children'
+        ) {
+          rewrites.edit({ range: rangeOf(a), body: [], by })
+        }
+      }
+      if (el.closingElement) {
+        rewrites.edit({
+          range: { start: el.openingElement.end - 1, end: el.end },
+          body: [text('/>')],
+          by,
+        })
+      }
     }
   }
 

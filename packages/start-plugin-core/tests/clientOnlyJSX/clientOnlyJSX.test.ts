@@ -152,6 +152,16 @@ export function MyComponent() {
       ssr: '<div></div>',
     },
     {
+      name: 'an explicit `children` prop',
+      code: `import { ClientOnly } from '@tanstack/react-router'
+import { Chart } from 'heavy-chart-library'
+export function MyComponent() {
+  return <div><ClientOnly fallback={<div>Loading...</div>} children={<Chart />} /></div>
+}`,
+      childModules: ['heavy-chart-library'],
+      ssr: '<div><div>Loading...</div></div>',
+    },
+    {
       name: 'locals of one pattern only its children read',
       code: `import { ClientOnly } from '@tanstack/react-router'
 import { readState } from './state'
