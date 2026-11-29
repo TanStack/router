@@ -713,9 +713,15 @@ function sharedNamesOnMain(
     groupings.findIndex((group) => (group as Array<string>).includes(key))
   /**
    * Each option's text with its group number (`except`: the text of another
-   * part); `undefined` reads nothing and counts for no group.
+   * part; `method`: a method's, split or staying); `undefined` reads nothing
+   * and counts for no group.
    */
-  const parts: Array<{ range: Range; group: number; except?: Range }> = []
+  const parts: Array<{
+    range: Range
+    group: number
+    except?: Range
+    method?: 'split' | 'stays'
+  }> = []
   for (const p of props) {
     const v = p.value!
     if (v.type === 'Identifier' && v.name === 'undefined') {
@@ -723,7 +729,13 @@ function sharedNamesOnMain(
     }
     const range = { start: v.start, end: v.end }
     if (!objectLoaderOf(p)) {
-      parts.push({ range, group: groupOf(p.key!) })
+      parts.push({
+        range,
+        group: groupOf(p.key!),
+        ...(p.kind === 'method' && {
+          method: decisions.some((d) => d.key === p.key) ? 'split' : 'stays',
+        }),
+      })
       continue
     }
     const handler = decisions.find(
@@ -797,10 +809,18 @@ function sharedNamesOnMain(
     return seen
   }
   const groupsOf = new Map<SymbolId, Set<number>>()
-  for (const { range, group, except } of parts) {
+  // a method that stays is route-module code, as on `main` (which reads no
+  // method): it reads a name only when a split method reads it too, so the
+  // staying ones come last
+  const bySplitMethod = new Set<SymbolId>()
+  parts.sort((a, b) => +(a.method === 'stays') - +(b.method === 'stays'))
+  for (const { range, group, except, method } of parts) {
     const direct = namesIn(range, except).filter((s) => declarators.has(s))
     for (const s of closure(direct)) {
-      if (declarators.has(s)) {
+      if (method === 'split') {
+        bySplitMethod.add(s)
+      }
+      if (declarators.has(s) && (method !== 'stays' || bySplitMethod.has(s))) {
         groupsOf.set(s, (groupsOf.get(s) ?? new Set()).add(group))
       }
     }

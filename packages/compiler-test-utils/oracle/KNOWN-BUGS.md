@@ -780,6 +780,13 @@ code.test.ts`: "a root route's components load with the route module" (Vite and 
   `Cannot read properties of undefined (reading 'options')`). Every split option behaves alike: an arrow, a method or
   an object-form `handler`. Workaround: compute the value inside the functions that use it, or don't read `Route` from
   a module the route file imports. No test (the outcome is the limit).
+- **A value a split method and a staying option read runs before the route module's earlier statements** (R183,
+  sysreview u4#2 c3, DESIGN-u4-2-shared-vs-method.md; `main` works: it never splits a method). `setLocale('title: ')`
+  then `const title = format('page')`, read by `loader: () => title` and by `component() { return title }`: `title`
+  is declared in the shared module, which loads before the route module, so `format` runs before `setLocale` and
+  the page fails to load (`formatter is not a function`). The only fix is not splitting such methods, which R183
+  rejected (split options are treated alike; written as arrows, both options give the same failure on `main`).
+  Workaround: compute the value inside the functions that use it. No test (the outcome is the limit).
 - **A split option reads its own copy of a module `let` or `var` that code staying in the route module assigns** (as
   on `main`; R183, astra-factcheck-router-hosts.md R2). The option's chunk copies the declaration.
   `let mode = 'initial'` with `beforeLoad: configure` (assigning `mode = 'configured'`) and a loader returning `mode`:

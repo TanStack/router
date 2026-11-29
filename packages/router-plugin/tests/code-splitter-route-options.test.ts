@@ -622,6 +622,36 @@ export const Route = createFileRoute('/')({
     ).toEqual([1, '<div>component 1</div>', '<div>error</div>'])
   })
 
+  // A method that stays is route-module code, as on `main`: `title` is no
+  // shared name, and its copies are computed after `setLocale` ran.
+  it('a staying method and a split option reading one initializer see the effect before it', async () => {
+    const route = await loadRoute(
+      `${head}import { format, setLocale } from './fmt'
+setLocale('title: ')
+const title = format('page')
+export const Route = createFileRoute('/')({
+  loader() {
+    return title
+  },
+  component: () => <p>{title}</p>,
+})
+`,
+      {
+        files: {
+          'fmt.ts': `let formatter: ((s: string) => string) | undefined
+export const setLocale = (prefix: string) => {
+  formatter = (s) => prefix + s
+}
+export const format = (s: string) => formatter!(s)
+`,
+        },
+      },
+    )
+    expect(
+      await route.run(`return [options.loader(), await render('component')]`),
+    ).toEqual(['title: page', '<p>title: page</p>'])
+  })
+
   // Spread and computed keys split on a best-effort basis; a string key is a
   // plain key.
   it.each([
