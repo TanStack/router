@@ -5,7 +5,7 @@
  * and without RSC, and with the persistent cache.
  */
 import { describe, expect, test } from 'vitest'
-import { documentRootFile } from '../../request-probe'
+import { documentRootFile, routerFile } from '../../request-probe'
 import { buildStart } from '../../build-start'
 import { rsbuildRscLinks } from '../../start-plugins'
 import { rsbuildEntries } from '../route-css-cases'
@@ -112,12 +112,7 @@ export const Route = createFileRoute('/about')({ component: () => <p>MARK_ABOUT<
         symlinks: rsbuildRscLinks(),
         start: rscEnabled,
         files: {
-          'src/router.tsx': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export function getRouter() {
-  return createRouter({ routeTree })
-}
-`,
+          'src/router.tsx': routerFile('@tanstack/react-router'),
           'src/routes/__root.tsx': documentRootFile,
           'src/label.ts': label,
           'src/routes/index.tsx': index('MARK_ONE'),

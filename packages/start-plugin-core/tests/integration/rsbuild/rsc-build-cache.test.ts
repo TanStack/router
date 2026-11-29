@@ -7,7 +7,7 @@
  * its compile read.
  */
 import { expect, test } from 'vitest'
-import { documentRootFile } from '../../request-probe'
+import { documentRootFile, routerFile } from '../../request-probe'
 import { buildStart } from '../../build-start'
 import { rsbuildRscLinks } from '../../start-plugins'
 import type { StartPluginOptions } from '../../start-plugins'
@@ -38,12 +38,7 @@ export const h = async () => 'H' + String(await fromBase())
  * server fn `getUc`, whose handler calls `helper.ts`'s `h`.
  */
 const files = {
-  'src/router.tsx': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export function getRouter() {
-  return createRouter({ routeTree })
-}
-`,
+  'src/router.tsx': routerFile('@tanstack/react-router'),
   'src/routes/__root.tsx': documentRootFile,
   'src/utils/base.ts': plainBase,
   'src/utils/fns.ts': `import { base } from './base'

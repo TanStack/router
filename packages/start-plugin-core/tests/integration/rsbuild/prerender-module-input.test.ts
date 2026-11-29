@@ -10,7 +10,7 @@ import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 import { expect, test } from 'vitest'
 import { createApp } from '@tanstack/compiler-test-utils/build-harness'
 import { runNodeProgram } from '@tanstack/compiler-test-utils/run-node'
-import { documentRootFile } from '../../request-probe'
+import { documentRootFile, routerFile } from '../../request-probe'
 import { startRuntimeLinks } from '../../build-harness'
 
 /** The app's build program: what a script calling Rsbuild's JavaScript API does. */
@@ -43,12 +43,7 @@ export default defineConfig({
   ],
 })
 `,
-          'src/router.ts': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export function getRouter() {
-  return createRouter({ routeTree })
-}
-`,
+          'src/router.ts': routerFile('@tanstack/react-router'),
           'src/routes/__root.tsx': documentRootFile,
           'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/')({ component: Home })

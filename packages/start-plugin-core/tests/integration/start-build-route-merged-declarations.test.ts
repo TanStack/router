@@ -8,6 +8,7 @@ import { describe, expect, test } from 'vitest'
 import { expectNoDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { startBundlers } from '../build-harness'
 import { buildStart } from '../build-start'
+import { routerFile } from '../request-probe'
 
 const head = `import { createFileRoute } from '@tanstack/react-router'\n`
 const options = `{
@@ -21,12 +22,7 @@ const app = (route: string) => ({
 export const Route = createRootRoute({ component: Outlet })
 `,
   'src/routes/index.tsx': route,
-  'src/router.tsx': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export function getRouter() {
-  return createRouter({ routeTree })
-}
-`,
+  'src/router.tsx': routerFile('@tanstack/react-router'),
   'src/entry.ts': `export { getRouter } from './router'\n`,
 })
 

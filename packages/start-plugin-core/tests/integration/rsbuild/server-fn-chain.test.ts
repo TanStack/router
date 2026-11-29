@@ -6,17 +6,12 @@
  * last one's value through all of them.
  */
 import { describe, expect, test } from 'vitest'
-import { documentRootFile } from '../../request-probe'
+import { documentRootFile, routerFile } from '../../request-probe'
 import { buildStart } from '../../build-start'
 import { rsbuildRscLinks } from '../../start-plugins'
 
 const root = {
-  'src/router.tsx': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export function getRouter() {
-  return createRouter({ routeTree })
-}
-`,
+  'src/router.tsx': routerFile('@tanstack/react-router'),
   'src/routes/__root.tsx': documentRootFile,
   'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
 import { fn0 } from '../fn0'

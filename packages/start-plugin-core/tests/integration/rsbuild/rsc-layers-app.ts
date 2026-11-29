@@ -12,7 +12,7 @@
  * The document `/` shows each caller's answer and each box.
  */
 import { expect } from 'vitest'
-import { documentRootFile } from '../../request-probe'
+import { documentRootFile, routerFile } from '../../request-probe'
 
 export const sharedFns = (marker: string) =>
   `import { createServerFn } from '@tanstack/react-start'
@@ -26,12 +26,7 @@ export function ClientBox({ from }: { from: string }) {
 `
 
 export const layersFiles = {
-  'src/router.tsx': `import { createRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-export function getRouter() {
-  return createRouter({ routeTree })
-}
-`,
+  'src/router.tsx': routerFile('@tanstack/react-router'),
   'src/routes/__root.tsx': documentRootFile,
   'src/shared/fns.ts': sharedFns('MARK_SHARED'),
   'src/shared/ClientBox.tsx': clientBox('box'),
