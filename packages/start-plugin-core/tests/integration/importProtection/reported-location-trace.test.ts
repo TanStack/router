@@ -316,3 +316,20 @@ describe('the trace locates each import on its line after compiling moved it', (
     },
   )
 })
+
+describe.each(startBundlers)('%s build', (bundler) => {
+  test('of two import() calls with a variable path, the report never names the one that cannot reach the denied file', async () => {
+    const { importer } = await buildReport(bundler, {
+      'src/docs/intro.ts': `export const text = 'intro'\n`,
+      'src/lib/secret.server.ts': `export const secret = () => 'secret'\n`,
+      'src/entry.ts': `export const docs = (name: string) => import(\`./docs/\${name}.ts\`)
+export const lib = (name: string) => import(\`./lib/\${name}.ts\`)
+;(globalThis as any).app = { docs, lib }
+`,
+    })
+    expect(
+      ['src/entry.ts', 'src/entry.ts:2'].some((place) => isAt(importer, place)),
+      importer,
+    ).toBe(true)
+  })
+})

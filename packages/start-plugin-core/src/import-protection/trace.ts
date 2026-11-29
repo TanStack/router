@@ -505,11 +505,7 @@ function reachLine(site: PatternSite, ctx: ReportContext): string {
     if (site.found.kind === 'require()') {
       return `${at}, through ${requireText(site.found)}, which import protection does not read`
     }
-    const kind =
-      site.found.kind === 'import()'
-        ? 'an import() with a variable path'
-        : site.found.kind
-    return `${at}, through ${kind}: a pattern import, which import protection does not read`
+    return `${at}, through ${site.found.kind}: a pattern import, which import protection does not read`
   }
   if (site.cause === 'imported') {
     const at = site.loc ? `${rel}:${site.loc.line}:${site.loc.column}` : rel
@@ -695,10 +691,6 @@ function patternSuggestions(
     case 'require.context':
       return [
         `Narrow the context's regExp so it does not match ${path.posix.basename(denied)}, or move the file out of the directory the context reads`,
-      ]
-    case 'import()':
-      return [
-        'Move the file out of the directory that import() reads, or import the modules it needs by name',
       ]
   }
 }
@@ -935,7 +927,7 @@ export function formatViolation(
       site?.found?.kind === 'require()'
         ? `  Imported by: ${at(site.importer, site.loc)}, through ${requireText(site.found)}`
         : site?.found
-          ? `  Matched by: ${site.found.kind === 'import()' ? 'an import() with a variable path' : site.found.kind} in ${at(site.importer, site.loc)}`
+          ? `  Matched by: ${site.found.kind} in ${at(site.importer, site.loc)}`
           : clientComponent === 'chunk'
             ? `  Imported by: a server component of the chunk whose entry is ${rel(site!.importer)}`
             : site?.cause === 'unchecked'
@@ -991,7 +983,7 @@ export function formatViolation(
           ? ''
           : site.found.kind === 'require()'
             ? ` (${requireText(site.found)})`
-            : ` (${site.found.kind === 'import()' ? 'an import() with a variable path' : site.found.kind})`
+            : ` (${site.found.kind})`
       } else if (v.self && last) {
         spec = ''
       }

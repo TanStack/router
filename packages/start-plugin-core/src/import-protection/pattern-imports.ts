@@ -13,7 +13,6 @@ export type PatternImportKind =
   | 'import.meta.glob'
   | 'import.meta.webpackContext'
   | 'require.context'
-  | 'import()'
   /** A `require()` of a literal path (no pattern: Rolldown and Rspack bundle it as an import). */
   | 'require()'
 
@@ -38,16 +37,20 @@ const asserted = (name: string) =>
   String.raw`(?:${name}|\(\s*${name}\s*(?:!\s*)?(?:(?:as|satisfies)\s+[^()]*)?\))`
 /** A string literal (its text is group 1 or 2). */
 const LITERAL = String.raw`(?:'([^'\n]*)'|"([^"\n]*)")`
-const PATTERN_SOURCE = [
+/** The pattern imports whose arguments can name the file they reach. */
+const NAMING_SOURCE = [
   String.raw`${asserted(String.raw`import\.meta`)}\s*\.\s*glob\b`,
   String.raw`${asserted(String.raw`import\.meta`)}\s*\.\s*webpackContext\s*\(`,
   String.raw`${asserted('require')}\s*\.\s*context\s*\(`,
+].join('|')
+const PATTERN_SOURCE = [
+  NAMING_SOURCE,
   // an import() whose path has a variable part: a template literal or a concatenation
   String.raw`import\s*\(\s*(?:${COMMENT}\s*)*(?:\x60|(?:'[^'\n]*'|"[^"\n]*")\s*\+)`,
 ].join('|')
-/** The pattern imports, and a require() of a literal path (not a member: `module.require`). */
+/** Those pattern imports, and a require() of a literal path (not a member: `module.require`). */
 const CALL_RE = new RegExp(
-  String.raw`${PATTERN_SOURCE}|(?<![.\w$])require\s*\(\s*${LITERAL}\s*\)`,
+  String.raw`${NAMING_SOURCE}|(?<![.\w$])require\s*\(\s*${LITERAL}\s*\)`,
   'g',
 )
 
@@ -58,9 +61,7 @@ function kindOf(call: string): PatternImportKind {
       ? 'import.meta.webpackContext'
       : /\.\s*context\s*\($/.test(call)
         ? 'require.context'
-        : call.startsWith('import')
-          ? 'import()'
-          : 'require()'
+        : 'require()'
 }
 
 /**
@@ -249,11 +250,9 @@ function globMatches(
 
 /**
  * Whether the webpack context whose call's `(` ends at `at` reads a literal
- * relative directory (`'./locales'`, `'.'`, `'./?raw'`) that does not hold
- * `file`: it cannot have reached the file. A directory given otherwise (an
- * alias, a variable) may hold it.
+ * relative directory (`'./locales'`, `'.'`, `'./?raw'`) that holds `file`.
  */
-function contextMisses(
+function contextHolds(
   text: string,
   at: number,
   importer: string,
@@ -267,16 +266,16 @@ function contextMisses(
     path.posix.dirname(importer),
     dir.value.replace(/\?.*$/, ''),
   )
-  return !file.startsWith(`${resolved}/`)
+  return file.startsWith(`${resolved}/`)
 }
 
 /**
  * The pattern import of `importer` (its raw text) that reached `file`: the
- * literal glob whose patterns match it, or the `require()` of its path, else
- * the first call that may have (a glob whose patterns are not plain, a webpack
- * context, an `import()` with a variable path). A literal glob that does not
- * match it, a webpack context of a literal directory that does not hold it,
- * or a `require()` of another path, is never named. Null when there is none.
+ * literal glob whose patterns match it, the webpack context of a literal
+ * directory that holds it, or the `require()` of its path. Null when no call
+ * names it (a glob whose patterns are not plain, a context of another
+ * directory, an `import()` with a variable path: any of several may have
+ * reached it, and the report names the importer alone).
  */
 export function findPatternImport(
   text: string,
@@ -285,7 +284,6 @@ export function findPatternImport(
   root: string,
 ): PatternImport | null {
   const inert = inertRanges(text)
-  let candidate: PatternImport | null = null
   const re = new RegExp(CALL_RE.source, 'g')
   for (let m = re.exec(text); m !== null; m = re.exec(text)) {
     if (inside(inert, m.index)) {
@@ -301,31 +299,20 @@ export function findPatternImport(
       }
       continue
     }
-    let patterns: Array<string> | null = null
     if (kind === 'import.meta.glob') {
       const open = skipSpace(
         text,
         skipTypeArguments(text, skipSpace(text, m.index + m[0].length)),
       )
-      if (text[open] !== '(') {
-        continue
+      const patterns = text[open] === '(' ? globPatterns(text, open) : null
+      if (patterns && globMatches(patterns, importer, file, root)) {
+        return { kind, offset, patterns }
       }
-      patterns = globPatterns(text, open)
-      if (patterns) {
-        if (globMatches(patterns, importer, file, root)) {
-          return { kind, offset, patterns }
-        }
-        continue
-      }
-    } else if (
-      (kind === 'import.meta.webpackContext' || kind === 'require.context') &&
-      contextMisses(text, m.index + m[0].length, importer, file)
-    ) {
-      continue
+    } else if (contextHolds(text, m.index + m[0].length, importer, file)) {
+      return { kind, offset, patterns: null }
     }
-    candidate ??= { kind, offset, patterns: null }
   }
-  return candidate
+  return null
 }
 
 /** A `require()` whose path has a variable part (webpack and Rspack read it as a context). */
