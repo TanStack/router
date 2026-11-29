@@ -448,21 +448,11 @@ export function computePlacement(input: PlacementInput): Placement {
      * server fn `main` shares leaves the set in the RSC env; this view keeps
      * it in the shared module (the outputs at R170).
      */
-    const readsOf = new Map<ClusterId, Array<ClusterId>>()
-    for (const c of inShared) {
-      const r = reads.clusterReads(c, 'env', true)
-      readsOf.set(
-        c,
-        [...r].flatMap((s) => {
-          const t = clusterOfSym.get(s)
-          return t === undefined || t === c ? [] : [t]
-        }),
-      )
-    }
+    const readsOf = (c: ClusterId) => reads.successors(c, 'env', true)
     /** The members reading each declaration (a generated one no member reads leaves). */
     const readersOf = new Map<ClusterId, Array<ClusterId>>()
-    for (const [m, targets] of readsOf) {
-      for (const t of targets) {
+    for (const m of inShared) {
+      for (const t of readsOf(m)) {
         let readers = readersOf.get(t)
         if (!readers) {
           readersOf.set(t, (readers = []))
@@ -475,15 +465,13 @@ export function computePlacement(input: PlacementInput): Placement {
       for (const c of inShared) {
         // (a read of a generated declaration homed in another derived
         // output imports it from there: no module the env module imports)
-        const readsOutside = readsOf
-          .get(c)!
-          .some(
-            (t) =>
-              !isType(t) &&
-              !isImport(t) &&
-              !inShared.has(t) &&
-              !(fixedHome.has(t) && fixedHome.get(t) !== 'env'),
-          )
+        const readsOutside = readsOf(c).some(
+          (t) =>
+            !isType(t) &&
+            !isImport(t) &&
+            !inShared.has(t) &&
+            !(fixedHome.has(t) && fixedHome.get(t) !== 'env'),
+        )
         const assignedOutside = [...clusters[c]!.declares].some((s) =>
           (graph.writesOfSym.get(s) ?? []).some((w) => {
             // (code the env module erases, a server function's handler on
@@ -666,11 +654,7 @@ export function computePlacement(input: PlacementInput): Placement {
       }
       while (work.length > 0) {
         const c = work.pop()!
-        const r = reads.clusterReads(c, o.id, true)
-        for (const t of [...r].map((s) => clusterOfSym.get(s))) {
-          if (t === undefined || t === c) {
-            continue
-          }
+        for (const t of reads.successors(c, o.id, true)) {
           if (fileState(t)) {
             readsKept.add(c)
           } else if (held(t)) {
@@ -737,16 +721,8 @@ export function computePlacement(input: PlacementInput): Placement {
   }
   const readersInEnv = new Map<ClusterId, Array<ClusterId>>()
   for (const c of env) {
-    const r = reads.clusterReads(c, 'env', true)
-    const named = new Set<ClusterId>()
-    for (const sym of r) {
-      const t = clusterOfSym.get(sym)
-      if (t !== undefined) {
-        named.add(t)
-      }
-    }
-    for (const t of named) {
-      if (t !== c && env.has(t)) {
+    for (const t of reads.successors(c, 'env', true)) {
+      if (env.has(t)) {
         let readers = readersInEnv.get(t)
         if (!readers) {
           readersInEnv.set(t, (readers = []))
