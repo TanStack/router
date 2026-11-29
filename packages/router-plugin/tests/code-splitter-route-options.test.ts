@@ -724,6 +724,33 @@ export const Route = createFileRoute('/posts')({
   })
 })
 
+// A value the route already wraps (OQ13) stays as written: its `preload()`
+// loads the module it imports.
+describe('an option already lazy', () => {
+  it('keeps a lazyRouteComponent whose preload loads its module', async () => {
+    const route = await loadRoute(
+      `import { createFileRoute, lazyRouteComponent } from '@tanstack/react-router'
+export const Route = createFileRoute('/')({
+  component: lazyRouteComponent(() => import('./heavy')),
+})
+`,
+      {
+        files: {
+          'heavy.tsx': `;(globalThis as any).heavyLoaded = true
+export default function Heavy() {
+  return <p>heavy</p>
+}
+`,
+        },
+      },
+    )
+    expect(
+      await route.run(`await options.component.preload()
+return globalThis.heavyLoaded ?? false`),
+    ).toBe(true)
+  })
+})
+
 describe('route factories', () => {
   it('split a file route whose factory call has whitespace before its path', async () => {
     const route = await loadRoute(

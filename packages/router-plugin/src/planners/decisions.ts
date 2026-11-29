@@ -20,6 +20,7 @@ import {
   chainSoleUse,
   describeOptions,
   identifierSymbol,
+  isAlreadyLazy,
   isFallbackLiteral,
 } from './route'
 import type { RouteModuleInfo, RouteOption } from './route'
@@ -308,8 +309,11 @@ export function splitPlanOf(
         continue
       }
       const value = withoutParens(target.value)
-      // (the parent's option applies)
-      if (isFallbackLiteral(value)) {
+      // (the parent's option applies; a lazy wrapper the route wrote stays, OQ13)
+      if (
+        isFallbackLiteral(value) ||
+        isAlreadyLazy(ctx, route.routerPackage, value)
+      ) {
         continue
       }
       const exportedBy = exportAsOnMain(ctx, value)
