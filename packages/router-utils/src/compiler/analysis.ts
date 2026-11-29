@@ -13,7 +13,10 @@ import { declaredNames, isExpressionWrapper, unwrapExpression } from './source'
 import { SymbolTable, hasRuntimeValue, valueBinding } from './symbols'
 import { buildItems, buildUnits } from './units'
 import { isCalled } from './expression'
-import { isTypeOnlyExport } from './declarations'
+import {
+  classify as classifyDeclaration,
+  isTypeOnlyExport,
+} from './declarations'
 import { MutationModel } from './mutation'
 import { ownEntry } from './strings'
 import type { Header, Range } from './header'
@@ -860,10 +863,11 @@ export class ModuleAnalysis {
       if (!b.has(BindingFlags.FunctionScopedVariable)) {
         continue
       }
+      // (an ambient one, `declare var x`, a type of the name, gives nothing)
       const declarations = b.declarations.filter((id) => {
-        const type = file.parentOf(id)?.type
+        const node = file.parentOf(id)
         return (
-          type !== 'TSTypeAliasDeclaration' && type !== 'TSInterfaceDeclaration'
+          node === null || classifyDeclaration(file, node, b)?.kind !== 'erased'
         )
       })
       if (declarations.length < 2) {

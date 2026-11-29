@@ -228,6 +228,26 @@ export const so = createServerOnlyFn(impl)
 `,
     at: 'createServerOnlyFn(impl)',
   },
+  // (what a loop head or a `catch` assigns stays where the binding is read:
+  // no removal takes it out)
+  ...['const', 'var'].map((kind) => ({
+    name: `createServerOnlyFn(…) on a \`for (${kind} … of …)\` binding`,
+    refused: `export const fns: Array<unknown> = []
+for (${kind} impl of [() => db.x()]) fns.push(createServerOnlyFn(impl))
+`,
+    at: 'createServerOnlyFn(impl)',
+  })),
+  {
+    name: 'createServerOnlyFn(…) on a `catch` binding',
+    refused: `export const fns: Array<unknown> = []
+try {
+  throw () => db.x()
+} catch (impl: any) {
+  fns.push(createServerOnlyFn(impl))
+}
+`,
+    at: 'createServerOnlyFn(impl)',
+  },
 ]
 
 /** Every other server-code position: reassigned (`refused`), one `const` (`rewritten`), argument text (`at`). */
@@ -467,6 +487,10 @@ export const fn = createServerFn().handler(h)
     {
       name: 'a `let` nothing assigns again',
       code: `let h = async () => db.x()`,
+    },
+    {
+      name: 'a `var` beside its ambient declaration',
+      code: `declare var h: () => Promise<string>\nvar h = async () => db.x()`,
     },
     {
       name: 'one `const` choosing the handler',

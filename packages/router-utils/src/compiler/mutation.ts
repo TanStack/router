@@ -86,7 +86,9 @@ function counts(
  * compile (SPEC J4.5), and the fix is a `const`. A write wholly inside
  * server-only text leaves the client with it. A Solid `ref={h}` is no
  * explicit assignment. (A `const` alias or a closure calling `h` is no
- * name at the position: no rule follows the name further.) With the
+ * name at the position: no rule follows the name further.) A `for…in` /
+ * `for…of` head or a `catch` parameter declaring it assigns it too: the
+ * client keeps that statement where the binding is read. With the
  * binding: its first such write, which the refusal names.
  */
 export function reassignedServerCode(
@@ -101,18 +103,57 @@ export function reassignedServerCode(
   const sym = t1.refs
     .refsIn(named)
     .find((r) => r.range.start === named.start)?.sym
+  if (sym === undefined) {
+    return null
+  }
+  const heads = (t1.symbols.binding(sym)?.declarations ?? []).filter((id) =>
+    declaredByHead(t1, id),
+  )
   // (most bindings are never written: no model built for them)
   if (
-    sym === undefined ||
+    heads.length === 0 &&
     !t1.refs.refsOf(sym).some((r) => r.kind === 'write')
   ) {
     return null
   }
   const serverText = ctx.serverText()
-  const write = t1.mutation
-    .writesOf(sym)
-    .find((w) => !within(w.range, serverText))
-  return write === undefined ? null : { sym, write: write.range }
+  const write = [
+    ...heads.map((id) => ({ start: id.start, end: id.end })),
+    ...t1.mutation.writesOf(sym).map((w) => w.range),
+  ].find((range) => !within(range, serverText))
+  return write === undefined ? null : { sym, write }
+}
+
+/** Whether a name is declared by a `for…in` / `for…of` head or a `catch` parameter (through destructuring). */
+function declaredByHead(t1: PlanContext['t1'], id: Node): boolean {
+  let child = id
+  let p = t1.parentOf(id)
+  while (p !== null) {
+    switch (p.type) {
+      case 'ObjectPattern':
+      case 'ArrayPattern':
+      case 'Property':
+      case 'AssignmentPattern':
+      case 'RestElement':
+        child = p
+        p = t1.parentOf(p)
+        continue
+      case 'CatchClause':
+        return p.param === child
+      case 'VariableDeclarator': {
+        const declaration = p.id === child ? t1.parentOf(p) : null
+        const loop = declaration === null ? null : t1.parentOf(declaration)
+        return (
+          (loop?.type === 'ForInStatement' ||
+            loop?.type === 'ForOfStatement') &&
+          loop.left === declaration
+        )
+      }
+      default:
+        return false
+    }
+  }
+  return false
 }
 
 /** The 1-based `line:column` of an offset of the module, as a refusal names a write there. */
