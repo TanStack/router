@@ -239,6 +239,12 @@ function info not found` when one of them calls it, and the build says nothing, 
   block registers `''`; main's chunk names the class, as the unsplit module does. SPEC J2.3. No pin (rare; system review wave 1,
   u2#1, `/home/flo/compiler-rewrite-notes/sysreview-u2-astra.md`). Fix: classify with `unwrapExpression`, so the
   name-preserving emission applies.
+- **Vite dev: an edit that changes only a custom loader's source map keeps a Start diagnostic at the old line** (a
+  loader stripping blank lines before an import of both environment markers): the plan is keyed by the generated code,
+  and the cached diagnostic holds the original position the first map gave; a restart reports the new line. Main
+  reports no position. SPEC J6.5. No pin (rare; system review wave 1, u3#2,
+  `/home/flo/compiler-rewrite-notes/sysreview-u3-astra.md`). Fix: the plan keeps generated offsets and the report maps
+  them through each request's map.
 
 ## Known incorrect rejections (accepted, R89)
 
