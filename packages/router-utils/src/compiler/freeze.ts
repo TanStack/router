@@ -32,7 +32,6 @@ import type { OutputDecl, Placement, RootRef } from './placement'
 import type { SymbolId } from './symbols'
 import type { TopLevelItem, Unit, UnitId } from './units'
 import type {
-  Edit,
   Frag,
   GenFrag,
   GeneratedUnit,

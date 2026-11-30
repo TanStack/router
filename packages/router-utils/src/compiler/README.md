@@ -60,34 +60,19 @@ emits its own output. Nothing depends on transform order.
   decides; an output), or `env-readers`: placement copies it into every derived output importing a binding of the
   env module other than the ones it names, once inclusion is decided (route HMR registers the chunks reading what
   the route module keeps); it declares nothing, owns no claim and reads only its own imports.
-- **Expression boundaries** (`expression.ts`): where one complete expression renders where a different one (or
-  none) stood, planners name what goes where and write no grouping. Two entry points: `replaceExpression` (an
-  edit replacing a factory call by the expression it keeps, or by generated text of a declared shape: Start's
-  env-only and isomorphic fns) and `RegionFrag.expr` (a claimed region rendered as one expression in a generated
-  position, an initialiser: the router's split and HMR consts, Start's lazy handler and hoisted chain; a method's
-  `function` keyword is the boundary's head). Each boundary has three records, plain integers computed at plan time:
-  the **role** (`value`: a call's value, never a reference; `reference`: a reference rendered as another one, as a
-  captured `cb` reads `props.cb`; `moved`: the expression it was), the **destination** (how the value is used, read
-  through groups and TypeScript wrappers: called, tagged, a decorator, `delete`, `typeof`; whether it stands in a
-  group, as an initialiser outside a classic `for` head or as a statement) and the **shape** of what renders there
-  (its reference; a sequence; simple: a name, or a call or member chain on a name, `this` or a group). The renderer asks two questions on what rendered, never merged: **V**
-  (`(0, x)` where the value would become a reference: a receiver, a direct `eval`, a deletion, an unresolvable
-  name's `typeof`; `(void x)`, `x` grouped unless simple, where it is all of a statement of a module or a
-  function body once TypeScript's wrappers around it are erased: what precedes it may vanish, and no lowering or
-  minifier makes a string alone of it, as they do of `('s' as T)` or `(0, 's')`), **G** (parentheses everywhere
-  but in a group, as an initialiser (unless a sequence: SWC's React Refresh registers no `const C = (() => …)`) and
-  as a statement (when simple); a `new` without arguments takes one `()` per `new` instead, as SWC drops the
-  call of `(new F)()`). No space rule: what they write starts with `(` and ends with `)`, and a bare expression
-  starts where the replaced one did and ends before what ended it. What renders on a boundary's kept node
-  reports its shape: a substituted or renamed reference its own (Solid's `props.cb` is a member), a nested boundary
-  or a planner's text the shape its edit or placeholder declares (a server fn's stub is a call), else an unknown one (grouped, valued where called, deleted, decorated or under `typeof`); a nested boundary that is all
-  of the kept node renders bare and the outer one wraps it once, seeing the shape the inner one resolved to; under a
-  group or a TypeScript wrapper of the kept node (`inner() as Fn`) it is that wrapper's operand, wrapped there, and
-  the outer one sees the reference of what it rendered: none once V made it a value (`(0, x)`), the same through
-  parentheses G wrote (`(obj.m)()` still calls with `this`). Each open boundary is one record on a
-  stack (`Boundary` in `freeze.ts`): what renders on its kept node reports there. The opening text is a segment reserved before the
-  body and written after it (no splice), mapped to the first token it wraps (one segment with that token when it is generated text mapped to the same offset, `(0, props.cb`); a closing `)` after generated text mapped to the source joins that text (`(0, props.cb)`, as a callee's `(0, x)`), any other closing text is unmapped (copied source text ends its mapping there).
-  Statement separation stays apart (F1, below).
+- **Moved and replaced expressions** (rules F4, F5, F7 of the design): text moves as a whole item or into a slot
+  that accepts any expression, so the renderer writes no grouping. A claimed region a generated unit renders
+  (`RegionFrag`: the router's split and HMR consts, Start's lazy handler and hoisted chain) is the value inside its
+  parentheses and TypeScript wrappers, or for a sequence its parenthesised node, and renders bare after `const X = `
+  (React Refresh registers a bare function); a method's region takes its `function` keyword as `head` (F4).
+  `replaceExpression` (Start's env-only and isomorphic fns) replaces a factory call with the expression it keeps or
+  with generated text: the site is the call with every parenthesis and TypeScript wrapper around it, which leave with
+  it, and the site's parent picks the form (F5): in a slot (a call argument, an object property's value, a
+  declarator's initialiser outside a `for` head, a JSX expression container) the kept text bare, as an expression
+  statement `void (…)` (never a directive), anywhere else `(0, …)` (a value: no receiver, no direct `eval`, nothing
+  to delete). A callee that runs code is evaluated first in each form, `(callee, …)`. A reference renders as a name
+  (`{a}` → `a: b`, an export specifier `b as a`); only a Solid Hydrate capture becomes a member, `p.x`, written
+  `(0, p.x)` where it is called or tagged (F7). Statement separation stays apart (F1, below).
 - **One region tree per plan** (`RegionTable`, `rewrite.ts`): the module, every sub-region (one per range) and the
   range of every edit, placeholder and claim, shared by every output and checked against the units, so two ranges
   nest or are disjoint whatever outputs they apply in; a range that partly overlaps another is a conflict as it is

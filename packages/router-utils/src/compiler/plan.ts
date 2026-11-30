@@ -7,12 +7,12 @@
  * and `freeze()` renders everything into a plain `EmitPlan` from which no
  * Yuku object is reachable (`freeze.ts`).
  */
+import { wrappedParent } from '../syntax'
 import { deriveId, edgeKeyOf } from './identity'
 import { NameAllocator } from './names'
 import { computePlacement } from './placement'
 import { freezePlan } from './freeze'
 import { RegionTable, RewriteSet } from './rewrite'
-import { wrappedParent } from '../syntax'
 import { internalError } from './self-checks'
 import type { Node } from 'yuku'
 import type {

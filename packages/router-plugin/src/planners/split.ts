@@ -18,7 +18,7 @@ import {
   stringLiteral,
 } from '@tanstack/router-utils/compiler'
 import { identifierSymbol, pascal } from './route'
-import { COMPONENT_KEYS, claimedValueOf, methodPrefixOf } from './decisions'
+import { COMPONENT_KEYS, methodPrefixOf } from './decisions'
 import { ROUTER_PLANNER } from './config'
 import type { SplitDecision } from './decisions'
 import type { RouterRound } from './router'
