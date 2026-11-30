@@ -49,6 +49,8 @@ import type {
 
 /** The part of Rolldown's dev engine (`bundledDev`) the harness uses. */
 interface BundledDevEngine {
+  ensureCurrentBuildFinish: () => Promise<void>
+  triggerFullBuild: () => void
   ensureLatestBuildOutput: () => Promise<void>
   getBundleState: () => Promise<{ lastBuildErrored: boolean }>
 }
@@ -109,7 +111,12 @@ export interface DevServer {
   fetch: (url: string) => Promise<{ status: number; body: string }>
   /** Imports a module through the environment's module runner (default `ssr`). */
   import: (url: string, environment?: string) => Promise<Record<string, any>>
-  clientBundle: () => Promise<Record<string, string>>
+  /**
+   * The client's bundle (`bundledDev`); `rebuilt`: a full build of the files
+   * as they are now, every transform run again (an edit's own rebuild sends
+   * the clients their update and leaves the bundle as it was).
+   */
+  clientBundle: (rebuilt?: boolean) => Promise<Record<string, string>>
   hmr: Array<HmrMessage>
   /** Warnings and errors as `warn: <text>` / `error: <text>` (stderr writes as `warn`). */
   logs: Array<string>
@@ -1030,8 +1037,14 @@ async function startServer(
       }
       return runnable.runner.import(url)
     },
-    clientBundle: async () => {
+    clientBundle: async (rebuilt = false) => {
       const engine = devEngine()
+      if (rebuilt) {
+        // (an event's rebuild sends the clients their update and leaves the
+        // bundle as it was)
+        await engine.ensureCurrentBuildFinish()
+        engine.triggerFullBuild()
+      }
       await engine.ensureLatestBuildOutput()
       if ((await engine.getBundleState()).lastBuildErrored) {
         throw new Error(
