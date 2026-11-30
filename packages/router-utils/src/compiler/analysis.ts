@@ -13,7 +13,6 @@ import { analyzeHeader } from './header'
 import { declaredNames, unwrapExpression } from './source'
 import { SymbolTable, hasRuntimeValue, valueBinding } from './symbols'
 import { buildItems, buildUnits } from './units'
-import { isCalled } from './expression'
 import {
   classify as classifyDeclaration,
   isTypeOnlyExport,
@@ -1205,6 +1204,16 @@ function jsxFactories(
   }
 }
 
+/** Whether the value `node` gives is called: a callee, a tag or a decorator, through the wrappers around it (`f!()`, `(f)()`, `f<T>()`). */
+function isCalled(file: SourceFile, node: Node): boolean {
+  const [outer, p] = wrappedParent(file, node)
+  return p?.type === 'CallExpression'
+    ? p.callee === outer
+    : p?.type === 'TaggedTemplateExpression'
+      ? p.tag === outer
+      : p?.type === 'Decorator'
+}
+
 /** Whether `node` is the value of a JSX `ref` attribute (`ref={x}`, through parentheses and casts). */
 function isRefAttributeValue(file: SourceFile, node: Node): boolean {
   const [, p] = wrappedParent(file, node)
@@ -1302,7 +1311,7 @@ function classify(
         ? { kind: 'write', ctx: 'plain' }
         : {
             kind: 'value',
-            ctx: isCalled(file, node, parent) ? 'callee' : 'plain',
+            ctx: isCalled(file, node) ? 'callee' : 'plain',
           }
   }
 }

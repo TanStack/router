@@ -16,24 +16,7 @@ import { statementRecipe } from './units'
 import { VALUE } from './declarations'
 import { RecipeWriter, SEAM } from './output-builder'
 import { erases } from './rewrite'
-import {
-  DEST_CALLEE,
-  GROUP_PARENS,
-  REF_BINDING,
-  REF_MEMBER,
-  ROLE_MOVED,
-  ROLE_REFERENCE,
-  ROLE_VALUE,
-  SHAPE_CALL,
-  SHAPE_GROUPED,
-  SHAPE_UNKNOWN,
-  needsGroup,
-  needsValue,
-  statementPrefix,
-  withRef,
-} from './expression'
 import { internalError } from './self-checks'
-import type { Dest, Role, Shape } from './expression'
 import type { ClassifiedRef, RefContext } from './analysis'
 import type { Range } from './header'
 import type { EdgeView } from './edges'
@@ -787,31 +770,12 @@ interface Span {
 }
 
 /**
- * An expression boundary being rendered (`expression.ts`), in the one it is
- * nested in: what rendered on its kept node reports itself here.
- */
-interface Boundary {
-  /** Its reserved opening segment (written when it closes); a boundary rendering bare shares its outer one's. */
-  at: number
-  /** The range of its kept node inside its wrappers (-1: none, or generated text). */
-  coreStart: number
-  coreEnd: number
-  /** A group or a TypeScript wrapper renders around the core (`ExprBoundary.wrapped`): what renders on it reports its reference only. */
-  wrapped: boolean
-  /** The shape what rendered on the core reported in place of the boundary's (-1: none): an edit's or a placeholder's text, a nested boundary. */
-  shape: number
-  /** The reference what rendered on the core reported (-1: none): a substituted or renamed reference. */
-  ref: number
-  outer: Boundary | null
-}
-
-/**
  * Renders ranges and fragments of one output into its segments (`out`): the
  * segment visitor of the output's walk (`OutputView.walk`: source text,
  * active nodes whole, inserts), applying substitution environments and
- * context-aware reference rewrites. Its state is two stacks, the span and
- * the expression boundary being rendered; the characters of what rendered
- * are `out`'s to read (`RecipeWriter`).
+ * context-aware reference rewrites. Its state is the stack of spans being
+ * rendered; the characters of what rendered are `out`'s to read
+ * (`RecipeWriter`).
  */
 class Renderer {
   view!: OutputView
@@ -822,7 +786,6 @@ class Renderer {
   private span: Span | null = null
   private readonly spans: Array<Span> = []
   private depth = 0
-  private boundary: Boundary | null = null
   constructor(
     private readonly plan: AnalysisPlan,
     private readonly code: string,
@@ -907,7 +870,6 @@ class Renderer {
             ref.exportShorthand,
             this.code.slice(ref.range.start, ref.range.end),
           )
-          this.reportRef(ref.range.start, ref.range.end, text)
           out.push({ k: 'text', text, mapTo: ref.range.start })
           // a callee at a statement's start renders `(0, props.x)`: as an edit
           this.guardParen(ref.range.start, at)
@@ -931,12 +893,8 @@ class Renderer {
           span.env,
           n,
         )
-        const b = this.boundary
-        if (b !== null && n.start === b.coreStart && n.end === b.coreEnd) {
-          b.shape = (!claimed && place.shape) || SHAPE_UNKNOWN
-        }
       } else {
-        this.renderEdit(n, this.view.editOf(n)!, span.owner, span.env)
+        this.renderFrags(this.view.editOf(n)!.body, span.owner, span.env, n)
       }
       this.guardParen(n.start, at)
     },
@@ -1051,20 +1009,15 @@ class Renderer {
               `conflict: region ${f.id} renders in its owner and at its place in ${this.view.output}`,
             )
           }
-          const expr = f.expr
           const at = out.length
-          const open = expr === undefined ? null : this.openExpr(node, false)
-          if (expr?.head !== undefined) {
-            out.push({ k: 'text', text: expr.head })
+          if (f.head !== undefined) {
+            out.push({ k: 'text', text: f.head })
           }
           const edit = this.view.editOf(node)
           if (edit === null) {
             this.renderSpan(node, node.start, node.end, owner, mergedEnv)
           } else {
-            this.renderEdit(node, edit, owner, mergedEnv)
-          }
-          if (open !== null) {
-            this.closeExpr(open, expr!.dest, ROLE_MOVED, expr!.shape)
+            this.renderFrags(edit.body, owner, mergedEnv, node)
           }
           if (edit !== null) {
             this.guardParen(node.start, at)
@@ -1117,180 +1070,11 @@ class Renderer {
             f.exportShorthand,
             this.code.slice(f.range.start, f.range.end),
           )
-          this.reportRef(f.range.start, f.range.end, text)
           out.push({ k: 'text', text, mapTo: f.range.start })
           break
         }
       }
     }
-  }
-
-  // ---- expression boundaries (`expression.ts`) ----
-
-  /**
-   * Renders node `n`'s edit. A boundary's body renders as one expression,
-   * wrapped where it stands; bare when it is all of the open boundary's kept
-   * node, which wraps it once (it has no position of its own): what rendered
-   * on its own core reports the shape it resolves to, as its closing would.
-   * Under a wrapper of the open boundary (`inner() as Fn`) it has one, the
-   * wrapper's operand: it is wrapped there. What renders on the open
-   * boundary's kept node reports its shape.
-   */
-  private renderEdit(
-    n: RangeNode,
-    edit: Edit,
-    owner: GeneratedUnit | null,
-    env: SubstEnv | null,
-  ): void {
-    const b = edit.expr
-    const top = this.boundary
-    const atCore =
-      top !== null && n.start === top.coreStart && n.end === top.coreEnd
-    if (b === undefined) {
-      this.renderFrags(edit.body, owner, env, n)
-      if (atCore && top.ref === -1) {
-        top.shape = edit.shape ?? SHAPE_UNKNOWN
-      }
-      return
-    }
-    if (atCore && !top.wrapped) {
-      // (bare: the open boundary's opening is its own)
-      const bare = this.pushBoundary(top.at, b.core, b.wrapped)
-      this.renderFrags(edit.body, owner, env, n)
-      this.boundary = top
-      top.shape = rendered(bare, b.shape)
-      return
-    }
-    const open = this.openExpr(b.core, b.wrapped)
-    this.renderFrags(edit.body, owner, env, n)
-    const shape = this.closeExpr(open, b.dest, ROLE_VALUE, b.shape)
-    if (atCore) {
-      top.shape = shape
-    }
-  }
-
-  /** A reference rendered as `text` on `[start, end)`: on the open boundary's kept node, it is what renders there. */
-  private reportRef(start: number, end: number, text: string): void {
-    const b = this.boundary
-    if (b !== null && start === b.coreStart && end === b.coreEnd) {
-      b.ref = text.includes('.') ? REF_MEMBER : REF_BINDING
-    }
-  }
-
-  private pushBoundary(
-    at: number,
-    core: { start: number; end: number } | null,
-    wrapped: boolean,
-  ): Boundary {
-    const b: Boundary = {
-      at,
-      coreStart: core?.start ?? -1,
-      coreEnd: core?.end ?? -1,
-      wrapped,
-      shape: -1,
-      ref: -1,
-      outer: this.boundary,
-    }
-    this.boundary = b
-    return b
-  }
-
-  /** Opens a boundary around what renders next: its opening text is reserved (written when it closes, `closeExpr`). */
-  private openExpr(
-    core: { start: number; end: number } | null,
-    wrapped: boolean,
-  ): Boundary {
-    return this.pushBoundary(this.out.reserve(), core, wrapped)
-  }
-
-  /**
-   * Closes a boundary: V and G (`expression.ts`) on the shape that
-   * rendered, the opening text in the reserved segment (mapped to the first
-   * token it wraps), the closing text after (a `)` joins generated text it
-   * closes that is mapped). Returns the shape it rendered (a group once V or
-   * G wrapped it).
-   */
-  private closeExpr(
-    open: Boundary,
-    dest: Dest,
-    role: Role,
-    planned: Shape,
-  ): Shape {
-    const out = this.out
-    const shape = rendered(open, planned)
-    this.boundary = open.outer
-    const from = open.at + 1
-    let prefix = ''
-    let suffix = ''
-    const whole = statementPrefix(dest, shape)
-    if (whole !== null) {
-      prefix = whole
-      suffix = whole === '(void (' ? '))' : ')'
-    } else if (needsValue(dest, role, shape)) {
-      prefix = '(0, '
-      suffix = ')'
-    } else {
-      const group = needsGroup(dest, shape)
-      if (group === GROUP_PARENS) {
-        prefix = '('
-        suffix = ')'
-      } else {
-        suffix = '()'.repeat(group)
-      }
-    }
-    const opening = prefix
-    const mapTo = prefix === '' ? undefined : out.firstMapped(from)
-    // (a closing parenthesis after generated text mapped to the source is
-    // that text's: it maps with the text it closes, as a callee's `(0, x)`)
-    if (suffix.charCodeAt(0) === 41 /* ) */) {
-      const i = out.lastRendered(from)
-      const seg = i === -1 ? undefined : out.segments[i]!
-      if (
-        seg?.k === 'text' &&
-        seg.mapTo !== undefined &&
-        seg.edgeKey === undefined &&
-        seg.gen === undefined
-      ) {
-        out.set(i, { k: 'text', text: seg.text + ')', mapTo: seg.mapTo })
-        suffix = suffix.slice(1)
-      }
-    }
-    // (a new segment, not the reserved one written: every text segment of
-    // a recipe has one of the shapes the emitter reads)
-    if (opening !== '') {
-      const next = out.segments[open.at + 1]
-      if (
-        mapTo !== undefined &&
-        next?.k === 'text' &&
-        next.mapTo === mapTo &&
-        next.edgeKey === undefined &&
-        next.gen === undefined
-      ) {
-        // (the text it maps to follows: one segment, which every position
-        // of either resolves to as before; the emptied one is dropped)
-        out.set(open.at, { k: 'text', text: opening + next.text, mapTo })
-        out.set(open.at + 1, { k: 'text', text: '' })
-      } else {
-        out.set(
-          open.at,
-          mapTo === undefined
-            ? { k: 'text', text: opening }
-            : { k: 'text', text: opening, mapTo },
-        )
-      }
-    }
-    if (suffix !== '') {
-      out.push({ k: 'text', text: suffix })
-    }
-    // (only `(0, …)` and `(void …)` make no reference of one: a group keeps
-    // what it holds, `(obj.m)()` calls with `this`)
-    return prefix === '(0, ' || prefix.startsWith('(void ')
-      ? SHAPE_GROUPED
-      : prefix !== ''
-        ? withRef(SHAPE_GROUPED, shape)
-        : suffix.startsWith('()')
-          ? SHAPE_CALL
-          : shape
   }
 
   // ---- statement separation ----
@@ -1401,30 +1185,9 @@ class Renderer {
   }
 }
 
-/**
- * The shape a boundary rendered: what rendered on its core reported in place
- * of the planned one (under a wrapper, the wrapper's shape with the
- * reference the core reported).
- */
-function rendered(b: Boundary, planned: Shape): Shape {
-  return b.shape !== -1
-    ? b.wrapped
-      ? withRef(planned, b.shape)
-      : b.shape
-    : b.ref !== -1
-      ? withRef(planned, b.ref)
-      : planned
-}
-
-/** The text of a reference rendered as `t` where it is called or tagged (rule V of `expression.ts`, role reference). */
+/** F7: a reference rendered as `t` where it is called or tagged: a member is valued, `(0, p.x)`. */
 function calleeText(t: string): string {
-  return needsValue(
-    DEST_CALLEE,
-    ROLE_REFERENCE,
-    t.includes('.') ? REF_MEMBER : REF_BINDING,
-  )
-    ? `(0, ${t})`
-    : t
+  return t.includes('.') ? `(0, ${t})` : t
 }
 
 /**

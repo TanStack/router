@@ -23,7 +23,6 @@ import type { OutputKind } from './placement'
 import type { ClassifiedRef, RefContext } from './analysis'
 import type { SymbolId } from './symbols'
 import type { RegionId, UnitId } from './units'
-import type { Dest, Shape } from './expression'
 
 export type OutputId = 'env' | `derived:${string}`
 
@@ -88,19 +87,14 @@ export type TextFrag = {
 export type PlaceFrag = Exclude<Frag, { k: 'slice' } | { k: 'ref' }>
 
 /**
- * A claimed region, whole: its text, rendered by its owner. With `expr`, it
- * is one complete expression in a generated position (an initialiser): an
- * expression boundary (`expression.ts`) around `head` and the region.
+ * A claimed region, whole: its text, rendered by its owner (F4: a moved
+ * value, bare). `head`: text the expression starts with before the region
+ * (a method's `function`: the region starts at its parameters).
  */
 export type RegionFrag = {
   k: 'region'
   id: RegionId
-  expr?: {
-    dest: Dest
-    shape: Shape
-    /** Text the expression starts with before the region (a method's `function`: the region starts at its parameters). */
-    head?: string
-  }
+  head?: string
 }
 
 /**
@@ -115,27 +109,6 @@ export interface Edit {
   body: ReadonlyArray<Frag>
   scope: EditScope
   by: string
-  /** The body is one complete expression in place of the range's (`AnalysisPlan.replaceExpression`). */
-  expr?: ExprBoundary
-  /**
-   * What the body is as an expression, when it renders on the kept node of
-   * an expression boundary (`expression.ts`; default: unknown).
-   */
-  shape?: Shape
-}
-
-/** An expression boundary in place (`expression.ts`): where the expression stands, and what renders there. */
-export interface ExprBoundary {
-  dest: Dest
-  shape: Shape
-  /** The kept node inside its groups and wrappers (its render may report another shape), or null: generated text. */
-  core: Range | null
-  /**
-   * A group or a TypeScript wrapper stands between the kept node and `core`
-   * (`(inner() as Fn)`): it renders too, so what renders on `core` is its
-   * operand, not all of the boundary's text.
-   */
-  wrapped: boolean
 }
 
 export type GenUnitId = number
@@ -720,13 +693,7 @@ export class RewriteSet {
    * The text of `range` in every output where it renders: `body` in place
    * of its source (an empty range: an insert in every output).
    */
-  edit(edit: {
-    range: Range
-    body: ReadonlyArray<Frag>
-    by: string
-    expr?: ExprBoundary
-    shape?: Shape
-  }): void {
+  edit(edit: { range: Range; body: ReadonlyArray<Frag>; by: string }): void {
     this.add({ ...edit, scope: 'all-outputs' })
   }
 
@@ -772,7 +739,6 @@ export class RewriteSet {
     body: ReadonlyArray<PlaceFrag>
     scope: EditScope
     by: string
-    shape?: Shape
   }): void {
     const p: Placeholder = { ...place }
     const node = this.regions.node(place.range, place.by)
@@ -1672,12 +1638,7 @@ function same<T extends Edit>(found: T | null, e: T, n: RangeNode): T {
   if (found === null) {
     return e
   }
-  if (
-    !fragsEqual(found.body, e.body) ||
-    found.expr?.dest !== e.expr?.dest ||
-    found.expr?.shape !== e.expr?.shape ||
-    found.shape !== e.shape
-  ) {
+  if (!fragsEqual(found.body, e.body)) {
     throw internalError(
       `conflict: ${found.by} and ${e.by} both rewrite [${n.start}, ${n.end}) with different bodies`,
     )

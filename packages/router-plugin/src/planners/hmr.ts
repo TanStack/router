@@ -23,8 +23,6 @@
  * the chunk blocks (`chunkHmr`, `keptReaderHmr`).
  */
 import {
-  DEST_INITIALIZER,
-  SHAPE_FUNCTION,
   stringLiteral,
   unwrapExpression,
 } from '@tanstack/router-utils/compiler'
@@ -36,7 +34,12 @@ import {
   refreshRegisters,
   routerRouteId,
 } from './route'
-import { COMPONENT_KEYS, methodPrefixOf, ownThisOf } from './decisions'
+import {
+  COMPONENT_KEYS,
+  claimedValueOf,
+  methodPrefixOf,
+  ownThisOf,
+} from './decisions'
 import { ROUTER_PLANNER } from './config'
 import type { HmrStyle } from './config'
 import type { RouterRound } from './router'
@@ -152,7 +155,7 @@ export function planHmrHoists(ctx: PlanContext, round: RouterRound): void {
     // around the placeholder (`TsrComponent as any`), and so does a method's
     // key, which the property's edit writes before the placeholder
     const method = option.kind === 'method'
-    const inner = method ? value : unwrapExpression(value)
+    const inner = method ? value : claimedValueOf(value)
     const range = { start: inner.start, end: inner.end }
     const region = ctx.region(range, 'option-value')
     const owner = ctx.rewrites.addGenerated({
@@ -161,13 +164,7 @@ export function planHmrHoists(ctx: PlanContext, round: RouterRound): void {
         {
           k: 'region',
           id: region,
-          expr: method
-            ? {
-                dest: DEST_INITIALIZER,
-                shape: SHAPE_FUNCTION,
-                head: methodPrefixOf(value),
-              }
-            : { dest: DEST_INITIALIZER, shape: ctx.shapeOf(inner) },
+          ...(method && { head: methodPrefixOf(value) }),
         },
         { k: 'text', parts: ['\n'] },
       ],

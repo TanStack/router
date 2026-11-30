@@ -17,9 +17,6 @@
  * function-local declarators and destructured bindings.
  */
 import {
-  DEST_INITIALIZER,
-  SHAPE_CALL,
-  SHAPE_FUNCTION,
   cacheDisabled,
   contextOwner,
   derivedIdOf,
@@ -798,7 +795,6 @@ function planStartEnv(
         )
         continue
       }
-      // (the edit replaces the terminal inside its wrappers: `x as T` keeps its `as`)
       ctx.replaceExpression({
         node: X,
         with: { k: 'kept', node: link.arg },
@@ -809,11 +805,7 @@ function planStartEnv(
     if (chain.headIsFactoryCall) {
       ctx.replaceExpression({
         node: X,
-        with: {
-          k: 'generated',
-          body: [text('() => {}')],
-          shape: SHAPE_FUNCTION,
-        },
+        with: { k: 'generated', body: [text('() => {}')] },
         by,
       })
       continue
@@ -854,22 +846,10 @@ function planStartEnv(
         )
     ctx.replaceExpression({
       node: c.call,
-      with: runs
-        ? {
-            k: 'generated',
-            body: [
-              text('('),
-              slice(rangeOf(c.call.callee)),
-              text(', '),
-              stub ?? slice(rangeOf(c.arg!)),
-              text(')'),
-            ],
-            // (a group)
-            shape: SHAPE_CALL,
-          }
-        : stub
-          ? { k: 'generated', body: [stub], shape: SHAPE_FUNCTION }
-          : { k: 'kept', node: c.arg! },
+      with: stub
+        ? { k: 'generated', body: [stub] }
+        : { k: 'kept', node: c.arg! },
+      ...(runs && { first: c.call.callee }),
       by,
     })
   }
@@ -1028,7 +1008,6 @@ function planStartEnv(
           text(`${lastArg})`),
         ],
         by,
-        shape: SHAPE_CALL,
       })
       facts.serverFns.push(
         serverFnFact(site, id, name, exportName, provider, rootRel),
@@ -1044,7 +1023,6 @@ function planStartEnv(
         body: [text({ sym: rpc, ctx: 'callee' }, `(${moduleLiteral(id)})`)],
         scope: role === 'ssr-caller' ? 'all-outputs' : envScope,
         by,
-        shape: SHAPE_CALL,
       })
       if (role === 'ssr-caller') {
         facts.serverFns.push(
@@ -1080,11 +1058,7 @@ function planStartEnv(
       const owner = rewrites.addGenerated({
         body: [
           text('const ', { sym: local.sym }, ' = '),
-          {
-            k: 'region',
-            id: region,
-            expr: { dest: DEST_INITIALIZER, shape: ctx.shapeOf(h) },
-          },
+          { k: 'region', id: region },
           text('\nexport { ', { sym: local.sym }, ' }\n'),
         ],
         declares: [local.sym],
@@ -2130,11 +2104,7 @@ function hoist(
     const owner: GenUnitId = rewrites.addGenerated({
       body: [
         text('const ', { sym: hoisted.sym }, ' = '),
-        {
-          k: 'region',
-          id: region,
-          expr: { dest: DEST_INITIALIZER, shape: ctx.shapeOf(X) },
-        },
+        { k: 'region', id: region },
         text('\n'),
       ],
       declares: [hoisted.sym],

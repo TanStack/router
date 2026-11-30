@@ -98,6 +98,6 @@ describe('statement separation', () => {
       })
       unwrap(ctx, callOf(ctx, 'wrap'))
     })
-    expectProgram(code, '0;\nconst g = init()\n0;\n(() => 1)()\n')
+    expectProgram(code, '0;\nconst g = init()\n0;\n(0, () => 1)()\n')
   })
 })

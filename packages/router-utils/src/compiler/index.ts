@@ -38,8 +38,6 @@ export {
 export type { ParseModuleOptions } from './source'
 export { propertyKeyName, staticMemberName, wrappedParent } from '../syntax'
 export { OutputBuilder, SourceText } from './output-builder'
-export { DEST_INITIALIZER, SHAPE_CALL, SHAPE_FUNCTION } from './expression'
-export type { Dest, Shape } from './expression'
 export {
   identifierBase,
   isValidIdentifier,

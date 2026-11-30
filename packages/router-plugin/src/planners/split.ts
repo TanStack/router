@@ -11,8 +11,6 @@
  * properties in every output.
  */
 import {
-  DEST_INITIALIZER,
-  SHAPE_FUNCTION,
   derivedIdOf,
   listEnd,
   removeListItems,
@@ -261,17 +259,7 @@ export function planSplit(ctx: PlanContext, round: RouterRound): SplitGroups {
       body.push({
         k: 'region',
         id: region,
-        expr:
-          d.shape === 'method'
-            ? {
-                dest: DEST_INITIALIZER,
-                shape: SHAPE_FUNCTION,
-                head: methodPrefixOf(d.valueNode),
-              }
-            : {
-                dest: DEST_INITIALIZER,
-                shape: ctx.shapeOf(claimedValueOf(d.valueNode)),
-              },
+        ...(d.shape === 'method' && { head: methodPrefixOf(d.valueNode) }),
       })
       body.push({ k: 'text', parts: ['\n'] })
     }

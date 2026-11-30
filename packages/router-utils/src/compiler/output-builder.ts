@@ -163,13 +163,10 @@ const NOT_LF_BREAK = /[\r\u2028\u2029]/
 
 /**
  * The segments of one output as freeze renders them (`freeze.ts`). Segments
- * are written whole (one literal per shape, `OutputRecipe` keeps them); a
- * reserved one is a text written later, dropped by `finish` when it stayed
- * empty.
+ * are written whole (one literal per shape, `OutputRecipe` keeps them).
  */
 export class RecipeWriter {
   readonly segments: Array<Segment> = []
-  private reserved = false
 
   get length(): number {
     return this.segments.length
@@ -179,34 +176,14 @@ export class RecipeWriter {
     this.segments.push(seg)
   }
 
-  /** A segment to write later (`set`): its index. */
-  reserve(): number {
-    this.reserved = true
-    return this.segments.push({ k: 'text', text: '' }) - 1
-  }
-
-  set(i: number, seg: Segment): void {
-    this.segments[i] = seg
-  }
-
   /** Puts `text` before segment `i`. */
   insert(i: number, text: string): void {
     this.segments.splice(i, 0, { k: 'text', text })
   }
 
-  /** The segments without the reserved ones left empty (in place: the array the recipe keeps). */
+  /** The segments (the array the recipe keeps). */
   finish(): Array<Segment> {
-    const segs = this.segments
-    if (this.reserved) {
-      let w = 0
-      for (const s of segs) {
-        if (s.k !== 'text' || s.text !== '' || s.edgeKey !== undefined) {
-          segs[w++] = s
-        }
-      }
-      segs.length = w
-    }
-    return segs
+    return this.segments
   }
 
   /** Whether no text segment breaks a line but with LF (`OutputRecipe.plainText`). */
@@ -229,22 +206,6 @@ export class RecipeWriter {
       }
     }
     return -1
-  }
-
-  /** The source position the first text rendered from segment `from` on maps to, if it is mapped. */
-  firstMapped(from: number): number | undefined {
-    const segs = this.segments
-    for (let i = from; i < segs.length; i++) {
-      const seg = segs[i]!
-      if (seg.k === 'slice' ? seg.end > seg.start : seg.text !== '') {
-        return seg.k === 'slice'
-          ? seg.start
-          : seg.gen === true
-            ? undefined
-            : seg.mapTo
-      }
-    }
-    return undefined
   }
 }
 

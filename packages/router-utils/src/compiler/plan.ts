@@ -12,10 +12,8 @@ import { NameAllocator } from './names'
 import { computePlacement } from './placement'
 import { freezePlan } from './freeze'
 import { RegionTable, RewriteSet } from './rewrite'
-import { destOf, shapeOf } from './expression'
-import { unwrapExpression } from './source'
+import { wrappedParent } from '../syntax'
 import { internalError } from './self-checks'
-import type { Shape } from './expression'
 import type { Node } from 'yuku'
 import type {
   HeaderPolicy,
@@ -174,21 +172,23 @@ export interface PlanContext<TName extends string = string> {
   fallbackAt: (range: Range, kind?: RegionKind) => FallbackRecord | undefined
   region: (range: Range, kind: Exclude<RegionKind, 'unit'>) => RegionId
   /**
-   * Replaces the expression `node` (a factory call) with the expression it
-   * keeps, or with generated text of a declared shape, in every output: an
-   * expression boundary (`expression.ts`). The renderer writes the
-   * parentheses, the `(0, …)` and the spaces where it stands; the planner
-   * writes none.
+   * F5: replaces the env factory call `node` with the expression it keeps,
+   * or with generated text, in every output. The site is the call with
+   * every parenthesis and type wrapper around it, which leave with it; the
+   * site's parent picks the form: in a slot (a call argument, an object
+   * property's value, a declarator's initialiser outside a `for` head, a
+   * JSX expression container) the kept text bare, as an expression
+   * statement `void (…)`, anywhere else `(0, …)`. `first`, a callee that
+   * runs code, is evaluated before it in each form: `(first, …)`.
    */
   replaceExpression: (r: {
     node: Node
     with:
       | { k: 'kept'; node: Node }
-      | { k: 'generated'; body: ReadonlyArray<Frag>; shape: Shape }
+      | { k: 'generated'; body: ReadonlyArray<Frag> }
+    first?: Node
     by: string
   }) => void
-  /** The shape of a source expression (`expression.ts`), for a region a generated unit renders as one expression (`RegionFrag.expr`). */
-  shapeOf: (node: Node) => Shape
   declareOutput: (spec: OutputSpec) => OutputId
   addRoot: (output: OutputId, root: RootRef) => void
   /**
@@ -344,34 +344,52 @@ export class AnalysisPlan implements PlanContext {
     node: Node
     with:
       | { k: 'kept'; node: Node }
-      | { k: 'generated'; body: ReadonlyArray<Frag>; shape: Shape }
+      | { k: 'generated'; body: ReadonlyArray<Frag> }
+    first?: Node
     by: string
   }): void {
+    const file = this.analysis.file
+    const [site, parent] = wrappedParent(file, r.node)
+    const statement = parent?.type === 'ExpressionStatement'
+    const bare =
+      !statement && r.first === undefined && isSlot(file, site, parent)
     const w = r.with
-    const shape = w.k === 'kept' ? this.shapeOf(w.node) : w.shape
-    const core = w.k === 'kept' ? unwrapExpression(w.node) : null
+    const lead = w.k === 'kept' ? (r.first ?? w.node) : r.first
+    const body: Array<Frag> = []
+    if (!bare) {
+      body.push({
+        k: 'text',
+        parts: [statement ? 'void (' : r.first ? '(' : '(0, '],
+        ...(lead && { mapTo: lead.start }),
+      })
+    }
+    if (r.first) {
+      body.push(
+        { k: 'slice', range: { start: r.first.start, end: r.first.end } },
+        { k: 'text', parts: [', '] },
+      )
+    }
+    if (w.k === 'kept') {
+      body.push({ k: 'slice', range: { start: w.node.start, end: w.node.end } })
+    } else {
+      body.push(...w.body)
+    }
+    if (!bare) {
+      body.push({ k: 'text', parts: [')'] })
+    }
     this.rewrites.edit({
       range: { start: r.node.start, end: r.node.end },
-      body:
-        w.k === 'kept'
-          ? [{ k: 'slice', range: { start: w.node.start, end: w.node.end } }]
-          : w.body,
+      body,
       by: r.by,
-      expr: {
-        dest: destOf(this.analysis.file, r.node),
-        shape,
-        core: core === null ? null : { start: core.start, end: core.end },
-        wrapped: w.k === 'kept' && core !== w.node,
-      },
     })
-  }
-
-  shapeOf(node: Node): Shape {
-    return shapeOf(node, (id) =>
-      this.t1.refs
-        .refsIn({ start: id.start, end: id.end })
-        .some((ref) => ref.range.start === id.start),
-    )
+    if (site !== r.node) {
+      // (the wrappers leave with the call)
+      this.rewrites.edit({
+        range: { start: site.start, end: site.end },
+        body: [{ k: 'slice', range: { start: r.node.start, end: r.node.end } }],
+        by: r.by,
+      })
+    }
   }
 
   declareOutput(spec: OutputSpec): OutputId {
@@ -640,4 +658,31 @@ function attributesKeywordStart(
     }
   }
   return to
+}
+
+/** F5's slots: where a site's kept text stands bare. */
+function isSlot(
+  file: { parentOf: (node: Node) => Node | null },
+  site: Node,
+  parent: Node | null,
+): boolean {
+  switch (parent?.type) {
+    case 'CallExpression':
+    case 'NewExpression':
+      return parent.callee !== site
+    case 'Property':
+      return parent.value === site
+    case 'JSXExpressionContainer':
+      return true
+    case 'VariableDeclarator': {
+      const declaration = file.parentOf(parent)
+      return (
+        parent.init === site &&
+        declaration !== null &&
+        file.parentOf(declaration)?.type !== 'ForStatement'
+      )
+    }
+    default:
+      return false
+  }
 }
