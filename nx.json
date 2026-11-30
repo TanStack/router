@@ -148,7 +148,11 @@
     "test:build": {
       "cache": true,
       "dependsOn": ["build"],
-      "inputs": ["buildProduction", "dependentTaskOutputs"]
+      "inputs": [
+        "buildProduction",
+        "dependentTaskOutputs",
+        "{workspaceRoot}/scripts/check-published-types.mjs"
+      ]
     },
     "test:e2e*": {
       "parallelism": false

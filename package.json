@@ -60,7 +60,27 @@
   "nx": {
     "includedScripts": [
       "test:docs"
-    ]
+    ],
+    "targets": {
+      "test:unit": {
+        "command": "node --test scripts/check-published-types.test.mjs",
+        "dependsOn": [],
+        "inputs": [
+          "{workspaceRoot}/scripts/check-published-types.mjs",
+          "{workspaceRoot}/scripts/check-published-types.test.mjs",
+          {
+            "externalDependencies": [
+              "typescript",
+              "@types/node"
+            ]
+          },
+          {
+            "runtime": "node --version"
+          }
+        ],
+        "outputs": []
+      }
+    }
   },
   "devDependencies": {
     "@changesets/changelog-github": "^0.7.0",
