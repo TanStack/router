@@ -89,7 +89,7 @@ export const TanStackRouterDevtoolsPanel: React.FC<
 
   return (
     <>
-      <div ref={devToolRef} />
+      <div ref={devToolRef} style={{ display: 'contents' }} />
     </>
   )
 }
