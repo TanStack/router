@@ -40,6 +40,16 @@
     "compile": "tsc6 -p tsconfig.internal.json",
     "build": "vite build"
   },
+  "nx": {
+    "targets": {
+      "test:eslint": {
+        "dependsOn": [
+          "^compile",
+          "build"
+        ]
+      }
+    }
+  },
   "type": "module",
   "types": "dist/esm/index.d.ts",
   "exports": {
