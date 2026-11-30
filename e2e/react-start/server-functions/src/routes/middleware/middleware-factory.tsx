@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { createMiddleware, createServerFn } from '@tanstack/react-start'
-import { getRequestHeaders } from '@tanstack/react-start/server'
+import { getRequest } from '@tanstack/react-start/server'
 import React from 'react'
 
 /**
@@ -16,7 +16,7 @@ import React from 'react'
 function createHeaderMiddleware(headerName: string) {
   return createMiddleware({ type: 'function' }).server(async ({ next }) => {
     // Use a server-only import - this should be stripped from client build
-    const headers = getRequestHeaders()
+    const headers = getRequest().headers
     const headerValue = headers.get(headerName) ?? 'missing'
 
     console.log(`[middleware-factory] ${headerName}:`, headerValue)
@@ -34,7 +34,7 @@ function createHeaderMiddleware(headerName: string) {
 const createPrefixedHeaderMiddleware = (prefix: string) => {
   return createMiddleware({ type: 'function' }).server(async ({ next }) => {
     // Use a server-only import - this should be stripped from client build
-    const headers = getRequestHeaders()
+    const headers = getRequest().headers
     const allHeaderNames = [...headers.keys()]
     const prefixedHeaders = allHeaderNames.filter((name) =>
       name.toLowerCase().startsWith(prefix.toLowerCase()),

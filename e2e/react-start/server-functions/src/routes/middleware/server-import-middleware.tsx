@@ -1,10 +1,10 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { createMiddleware, createServerFn } from '@tanstack/react-start'
-import { getRequestHeaders } from '@tanstack/react-start/server'
+import { getRequest } from '@tanstack/react-start/server'
 import React from 'react'
 
 /**
- * This test verifies that server-only imports (like getRequestHeaders from @tanstack/react-start/server)
+ * This test verifies that server-only imports (like getRequest from @tanstack/react-start/server)
  * are properly removed from the client bundle when used inside createMiddleware().server().
  *
  * If the .server() part is not stripped from the client build, this will fail with:
@@ -14,7 +14,7 @@ import React from 'react'
 const serverImportMiddleware = createMiddleware({ type: 'function' }).server(
   async ({ next }) => {
     // Use a server-only import - this should be stripped from client build
-    const headers = getRequestHeaders()
+    const headers = getRequest().headers
     const testHeader = headers.get('x-test-middleware') ?? 'missing'
 
     console.log('[server-import-middleware] X-Test-Middleware:', testHeader)
@@ -60,7 +60,7 @@ function RouteComponent() {
     <div>
       <h2>Server Import in Middleware Test</h2>
       <p>
-        This test verifies that server-only imports (getRequestHeaders) inside
+        This test verifies that server-only imports (getRequest) inside
         createMiddleware().server() are properly stripped from the client build.
       </p>
       <button

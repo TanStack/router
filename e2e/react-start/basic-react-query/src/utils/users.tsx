@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
 import { createIsomorphicFn } from '@tanstack/react-start'
-import { getRequestUrl } from '@tanstack/react-start/server'
+import { getRequest } from '@tanstack/react-start/server'
 import axios from 'redaxios'
 
 export type User = {
@@ -10,7 +10,7 @@ export type User = {
 }
 
 const getOrigin = createIsomorphicFn()
-  .server(() => getRequestUrl().origin)
+  .server(() => new URL(getRequest().url).origin)
   .client(() => window.location.origin)
 
 export const usersQueryOptions = () =>
