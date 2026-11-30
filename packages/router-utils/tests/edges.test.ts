@@ -110,11 +110,9 @@ describe('unresolved resolutions (J6.13)', () => {
     await host.compile('/app/a.ts', planners)
     host.write('/app/other.ts', `export {}\n`)
     await invalidate(host.caches, { path: '/app/other.ts', kind: 'add' }, host)
-    const errors: Array<unknown> = []
     const failing = {
       rawFacts: host.rawFacts,
       resolve: () => Promise.reject(new Error('resolver failed')),
-      onInvalidationError: (error: unknown) => errors.push(error),
     }
     const res = await staleAfter(
       host.caches,
@@ -122,7 +120,6 @@ describe('unresolved resolutions (J6.13)', () => {
       failing,
     )
     expect(res).toEqual(['/app/a.ts', '/app/secret.server.ts'])
-    expect(errors).toEqual([new Error('resolver failed')])
     expect(host.caches.plans.get('client')!.get(key('/app/a.ts'))).toBeNull()
   })
 })

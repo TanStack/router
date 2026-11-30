@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import {
   EMPTY_RECOGNIZER,
   RawFactsCache,
+  ReaderMap,
   compileModule,
   createCompilerCaches,
   digestOf,
@@ -144,7 +145,7 @@ export class RouterCompiler {
   readonly warnings: WarningLedger
   readonly mode: 'dev' | 'build'
   private readonly configs: Record<'client' | 'server', EnvConfig>
-  private readonly registry: RouteRegistryView
+  readonly registry: RouteRegistryView
   private readonly routesDirectory: string
 
   constructor(opts: RouterCompilerOptions) {
@@ -185,7 +186,14 @@ export class RouterCompiler {
       recognizer: EMPTY_RECOGNIZER,
       jsx: opts.config.target,
     })
-    this.caches = createCompilerCaches(rawFacts)
+    this.caches = createCompilerCaches(rawFacts, {
+      // a Vite dev server's file events and registry publications reach its
+      // reader map
+      readers:
+        opts.bundler === 'vite' && opts.mode === 'dev'
+          ? new ReaderMap()
+          : undefined,
+    })
     this.registry = new RouteRegistryView(opts.context)
     this.host = {
       // the router planner resolves nothing: route options are read from the module itself

@@ -40,6 +40,7 @@ import type { EventRead, RawFactsCache, Shape, TargetFacts } from './facts'
 import type { ExportResolver } from './resolve'
 import type { RawSourceMap } from './output-builder'
 import type { ServerOnlyText } from './server-code'
+import type { ReaderMap } from './readers'
 
 /**
  * What each planner exchanges through the core, by planner name: `config`
@@ -225,12 +226,6 @@ export interface HostServices {
   /** When a file last changed on disk (`mtimeMs`), null when it isn't known; without it, differing input texts of one file go unreported. */
   modifiedAt?: (path: string) => Promise<number | null>
   /**
-   * An invalidation could not re-validate a fingerprint (reading its source threw).
-   * The plan counts as stale, so the error comes back from its next compile;
-   * this is for a module nothing requests again.
-   */
-  onInvalidationError?: (error: unknown) => void
-  /**
    * Every wait of the compile on the raw facts of a virtual module
    * (`isVirtualId`) goes through this, when given: a host whose virtual
    * reads settle only once the module's transforms are done (a Vite
@@ -399,13 +394,19 @@ export interface CompilerCaches {
   removed: ((path: string) => void) | undefined
   /** The `invalidate()` running per path: calls for one path run one after the other. */
   invalidations: Map<string, Promise<unknown>>
+  /**
+   * A Vite dev server's reader map: plan hits are not validated, a compile
+   * across a changed part runs again, and file events reach the map instead
+   * of `invalidate`.
+   */
+  readers?: ReaderMap
 }
 
 /** The plan cache of an environment (created at its first use). */
 export function planCacheFor(caches: CompilerCaches, env: string): PlanCache {
   let cache = caches.plans.get(env)
   if (!cache) {
-    cache = new PlanCache(env)
+    cache = new PlanCache(env, !caches.readers)
     caches.plans.set(env, cache)
   }
   return cache
@@ -460,9 +461,9 @@ type InvalidationHosts = HostServices | ((key: PlanKey) => HostServices)
  * find now (another file, an external, or nothing: a failed resolution,
  * which the next file event asks again).
  * A virtual module's change (`path`: its id, reported by its host's update
- * of the module, `staleHotUpdate`: its text is a `load`, which no file event
- * names) marks its raw facts stale in every environment and re-validates
- * its dependents; it moves no file, so no resolution is asked again.
+ * of the module: its text is a `load`, which no file event names) marks its
+ * raw facts stale in every environment and re-validates its dependents; it
+ * moves no file, so no resolution is asked again.
  * Every file event, a repeat included, also re-resolves every failed
  * resolution of every env (one may hide a creation: a removal and a
  * re-creation the watcher folded into one change): a plan whose unresolved
@@ -523,8 +524,8 @@ async function applyChange(
   const path = event.path
   const virtual = isVirtualId(path)
   if (virtual && !knownAt(caches, path)) {
-    // a virtual module's change (its host's update of it, `staleHotUpdate`)
-    // that nothing read changes no answer
+    // a virtual module's change (its host's update of it) that nothing read
+    // changes no answer
     return
   }
   if (event.kind !== 'registry' && !virtual) {
@@ -668,7 +669,7 @@ async function applyChange(
         // what read the removed file is stale, unasked
         if (
           (change.kind === 'unlink' && fingerprintPath(fp) === change.path) ||
-          !(await checked(fp, src, host))
+          !(await checked(fp, src))
         ) {
           stale = true
           break
@@ -768,17 +769,14 @@ async function applyChange(
 /**
  * Whether a fingerprint is current. What can't be checked isn't known to be
  * current: an invalidation runs from file events and registry publications,
- * where a rejection would have nobody to answer to.
+ * where a rejection would have nobody to answer to (the plan counts as
+ * stale, so the error comes back from its next compile).
  */
 function checked(
   fp: DependencyFingerprint,
   src: FingerprintSource,
-  host: HostServices,
 ): Promise<boolean> {
-  return fingerprintCurrent(fp, src).catch((error: unknown) => {
-    host.onInvalidationError?.(error)
-    return false
-  })
+  return fingerprintCurrent(fp, src).catch(() => false)
 }
 
 /** A TypeScript or JavaScript project file (`tsconfig.json`, `tsconfig.app.json`, `jsconfig.json`): its `paths` decide resolutions. */

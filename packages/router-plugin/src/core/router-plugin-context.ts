@@ -70,7 +70,15 @@ export function publishRoutes(
   failure: unknown,
 ): void {
   context.generationFailure = failure
-  context.routesByFile = routesByFile
+  if (context.routesByFile !== routesByFile) {
+    context.routesByFile = routesByFile
+    return
+  }
+  // (each publication is an event of the registry: its failure may have
+  // changed every entry's digest)
+  for (const listener of contextInternals(context).listeners) {
+    listener(routesByFile, routesByFile)
+  }
 }
 
 /**

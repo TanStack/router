@@ -13,6 +13,7 @@ import type { PlanKey } from './identity'
 import type { EmitPlan } from './plan'
 import type { RawFacts, TargetFacts } from './facts'
 import type { Diagnostic } from './diagnostics'
+import type { AttemptReads } from './readers'
 
 /** What a compile read of one file: the key of each part it read (README.md, "Values and summaries"). */
 export interface PartsRead {
@@ -565,11 +566,15 @@ export class DependencyLedger {
   /** What the attempt read of each file: the key of each part, the first read's. */
   private readonly parts = new Map<string, PartReads>()
 
+  /** A Vite dev server's reader map, told what the attempt reads while it owns its key's rows. */
+  reads: AttemptReads | undefined
+
   record(fp: DependencyFingerprint): void {
     const id = fingerprintId(fp)
     if (this.byId.has(id)) {
       return
     }
+    this.reads?.fact(fp)
     this.byId.set(id, fp)
     this.entries.push(fp)
   }
@@ -580,6 +585,7 @@ export class DependencyLedger {
     part: TPart,
     key: Exclude<PartsRead[TPart], undefined>,
   ): void {
+    this.reads?.gave(canonicalId, part, String(key))
     const reads: Record<string, unknown> = this.readsOf(canonicalId)
     if (reads[part] === undefined) {
       reads[part] = key
@@ -588,6 +594,7 @@ export class DependencyLedger {
 
   /** A lookup read the entry `name` of a file (`key`: its `exportKeyOf` answer, null when it has none). */
   recordEntry(canonicalId: string, name: string, key: string | null): void {
+    this.reads?.gave(canonicalId, `entry:${name}`, entryKey(key))
     const keys = (this.readsOf(canonicalId).keys ??= new Map())
     if (!keys.has(name)) {
       keys.set(name, key)
@@ -650,6 +657,11 @@ export class DependencyLedger {
     }
     return out
   }
+}
+
+/** An entry's key as the reader map compares it (null: no such export, or no summary). */
+export function entryKey(key: string | null): string {
+  return key ?? '\0none'
 }
 
 type PartReads = Omit<PartsRead, 'entries' | 'keys'> & {
@@ -754,7 +766,11 @@ export class PlanCache {
    * compared with), so only its reuse differs.
    */
   private readonly disabled = cacheDisabled('plans')
-  constructor(readonly env: string) {}
+  /** `indexed`: false on a Vite dev server, whose reader map finds the dependents. */
+  constructor(
+    readonly env: string,
+    private readonly indexed = true,
+  ) {}
 
   /** The key's record, created live. */
   private recordOf(key: PlanKey): PlanRecord {
@@ -942,7 +958,9 @@ export class PlanCache {
     r.restored = null
     count('plans')
     // its rows replace the key's previous plan's
-    this.dependents.publish(entry.key, indexKeysOf(entry.plan.dependencies))
+    if (this.indexed) {
+      this.dependents.publish(entry.key, indexKeysOf(entry.plan.dependencies))
+    }
     // the compile is no longer in flight once it published: a request of its
     // text from now on is a hit, and what it read is the plan's rows (an
     // event checks them as any published plan's), not the flight's reads

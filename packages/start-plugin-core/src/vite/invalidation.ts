@@ -1,65 +1,33 @@
 /**
- * The compiler's invalidations in a Vite dev server or `build --watch` (the
- * one invalidation operation of the core, `invalidate`): the hosts that
- * re-validate fingerprints, and the stale sets handed to Vite.
+ * File events in a Vite dev server (the core's reader map:
+ * `readersHotUpdate`) and in `build --watch` (the core's `invalidate`): the
+ * resolvers that ask a failed resolution again, whether Vite keeps a hook's
+ * result, and the reloads outside a hot update (a registry publication,
+ * import protection's mismatches).
  */
 import {
   identify,
-  invalidate,
   normalizePath,
-  reloadStaleModules,
+  reloadFiles,
 } from '@tanstack/router-utils/compiler'
 import type {
   HostServices,
   InvalidateChange,
+  ResolveAgain,
 } from '@tanstack/router-utils/compiler'
 import type { DevEnvironment, Environment } from 'vite'
 import type { Session, ViteCompilerState } from './compiler-state'
 
-/** The host of the invalidation operation (a dev environment's own resolver). */
-function invalidationHost(
+/** A dev environment's failed resolutions asked again with its own resolver, as its compiles ask. */
+export function resolveAgain(
   state: ViteCompilerState,
   s: Session,
   environment: DevEnvironment,
-): HostServices {
-  return {
-    ...state.hostFor(s, environment, async (specifier, importer) => {
-      const r = await environment.pluginContainer.resolveId(specifier, importer)
-      return r
-        ? {
-            id: r.id,
-            external: r.external === true || typeof r.external === 'string',
-          }
-        : null
-    }),
-    onInvalidationError: (error) => {
-      environment.logger.warnOnce(
-        `[tanstack-start] re-checking a module after a file change failed: ${String(error)}`,
-      )
-    },
-  }
-}
-
-/**
- * The hosts of one invalidation, per environment: each environment's
- * fingerprints are re-validated with its own resolver (per-environment
- * aliases and conditions); an environment the dev server does not
- * know falls back to the hook's own.
- */
-export function invalidationHosts(
-  state: ViteCompilerState,
-  s: Session,
-  own: DevEnvironment,
-): (key: { env: string }) => HostServices {
-  const hosts = new Map<string, HostServices>()
-  return ({ env: name }) => {
-    let h = hosts.get(name)
-    if (!h) {
-      h = invalidationHost(state, s, s.server?.environments[name] ?? own)
-      hosts.set(name, h)
-    }
-    return h
-  }
+): ResolveAgain {
+  const host = state.hostFor(s, environment, (specifier, importer) =>
+    environment.pluginContainer.resolveId(specifier, importer),
+  )
+  return (importer, specifier) => host.resolve(specifier, importer)
 }
 
 /**
@@ -84,30 +52,6 @@ export function buildInvalidationHosts(
     }
     return h
   }
-}
-
-/**
- * The invalidation of a file event or a registry change, by one hook
- * (each environment's hook forwards the event: the core compares, so a
- * repeat changes nothing). A failure is the dev server's to print: the hook
- * goes on to take its environment's stale set (what the invalidation found
- * stale stays there until a hook takes it).
- */
-export async function invalidateFor(
-  state: ViteCompilerState,
-  s: Session,
-  environment: DevEnvironment,
-  change: InvalidateChange,
-): Promise<void> {
-  await invalidate(
-    s.start.caches,
-    change,
-    invalidationHosts(state, s, environment),
-  ).catch((error: unknown) => {
-    environment.logger.error(
-      `[tanstack-start] invalidating ${change.path} after a file change failed: ${String(error)}`,
-    )
-  })
 }
 
 /**
@@ -177,27 +121,30 @@ export function invalidateRemoved(
   }
 }
 
-/** Registry changes (the generator published a new `routesByFile`): route modules whose entry changed re-plan (`kind: 'registry'`), and their updates are sent. */
-export async function invalidateRegistry(
+/**
+ * A publication of the route registry (the generator's `routesByFile`): the
+ * readers of the entries whose digest changed, and the files whose entry
+ * changed (`files`: the route gate decides before any compile, so no plan of
+ * a file it skipped read the registry), built again and their updates sent.
+ */
+export function invalidateRegistry(
   state: ViteCompilerState,
   s: Session,
-  file: string,
-): Promise<void> {
+  files: ReadonlyArray<string>,
+): void {
   if (!s.server) {
     return
   }
-  const environments = Object.values(s.server.environments)
-  const first = environments[0]
-  if (!first) {
-    return
-  }
-  await invalidateFor(state, s, first, {
-    path: normalizePath(file),
-    kind: 'registry',
-  })
-  for (const environment of environments) {
+  const caches = s.start.caches
+  const keys = caches.readers!.registryChanged(caches, s.start.opts.routes)
+  for (const environment of Object.values(s.server.environments)) {
     if (state.envNames.has(environment.name)) {
-      reloadStaleModules(s.start.caches, environment, '[tanstack-start]')
+      reloadFiles(
+        environment,
+        files.map((file) => normalizePath(file)),
+        keys,
+        '[tanstack-start]',
+      )
     }
   }
 }
@@ -206,9 +153,9 @@ export async function invalidateRegistry(
  * Dev, after a compile: the denied files the dev server served otherwise
  * than their importers now ask for (import protection's ledger: an exempt
  * import the compile added or removed, an import `allowImport` allowed),
- * built again through the environment's stale set: invalidated, and their
- * updates sent, before the compiled module is served (design 4); and the
- * files whose importers disagree (R147) reported as errors, once.
+ * invalidated and their updates sent, before the compiled module is served
+ * (design 4); and the files whose importers disagree (R147) reported as
+ * errors, once.
  */
 export async function reloadMismatched(
   s: Session,
@@ -221,10 +168,12 @@ export async function reloadMismatched(
   }
   const ids = await ipEnv.mismatches()
   if (ids.length > 0) {
-    for (const id of ids) {
-      s.start.caches.stale.add(env.name, identify(id).path)
-    }
-    reloadStaleModules(s.start.caches, environment, '[tanstack-start]')
+    reloadFiles(
+      environment,
+      ids.map((id) => identify(id).path),
+      [],
+      '[tanstack-start]',
+    )
   }
   // importers that disagree (R147): said once, served as the ledger says
   for (const message of ipEnv.conflictReports(false)) {

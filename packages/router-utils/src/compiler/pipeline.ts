@@ -19,6 +19,7 @@ import {
   DependencyLedger,
   EXTERNAL_RESOLUTION,
   StaleSets,
+  entryKey,
   stable,
 } from './cache'
 import { emitRecipe, substituteSpecifier } from './emit'
@@ -78,7 +79,7 @@ const MAX_ATTEMPTS = 3
 /** The caches of one compiler session. */
 export function createCompilerCaches(
   rawFacts: HostServices['rawFacts'],
-  opts: { removed?: (path: string) => void } = {},
+  opts: Partial<Pick<CompilerCaches, 'removed' | 'readers'>> = {},
 ): CompilerCaches {
   countFromEnv()
   const invalidations = new Map<string, Promise<unknown>>()
@@ -89,6 +90,7 @@ export function createCompilerCaches(
     stale: new StaleSets(),
     invalidations,
     removed: opts.removed,
+    readers: opts.readers,
     settled: async () => {
       while (invalidations.size > 0) {
         await Promise.allSettled([...invalidations.values()])
@@ -305,6 +307,17 @@ async function answer(
   for (;;) {
     const hit = cache.lookup(key, rev)
     if (hit) {
+      const accepted = () => {
+        count('planHits')
+        return {
+          out: noted(emitFrom(hit, requested, input, caches)),
+          generation: cache.generation(key),
+        }
+      }
+      if (caches.readers) {
+        // (the reader map evicts a plan whose answers changed)
+        return accepted()
+      }
       // what was checked at the current versions stands (not asked again)
       const checked = await stable(
         hit.plan.dependencies,
@@ -316,11 +329,7 @@ async function answer(
           accept: (at) => {
             hit.resolvedAt = at.resolvedAt
             hit.factsAt = at.factsAt
-            count('planHits')
-            return {
-              out: noted(emitFrom(hit, requested, input, caches)),
-              generation: cache.generation(key),
-            }
+            return accepted()
           },
           refuse: (fact) => {
             cache.delete(key)
@@ -424,7 +433,10 @@ async function textDiffers(
  * Compiles a key at one revision: attempts until one is published or
  * superseded by a newer revision. An attempt whose dependencies changed
  * underneath it (snapshot validation, a generation bump) is retried, up to
- * `MAX_ATTEMPTS`.
+ * `MAX_ATTEMPTS`. On a Vite dev server, the reader map's: an attempt runs
+ * again while an event changed a part a reader read (`epoch`) and its text
+ * is its key's latest, and publishes unvalidated (the map evicts a plan
+ * whose answers change).
  */
 async function settle(
   input: CompileInput,
@@ -436,74 +448,96 @@ async function settle(
   rev: string,
 ): Promise<SettledAt> {
   const cache = planCacheFor(caches, key.env)
+  const readers = caches.readers
   // (the request that started it keeps the key live: `compileModule`)
   let overtaken!: CacheEntry
   // every attempt compiles the text this compile was given
   const compiledAt = Date.now()
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+  for (let attempt = 1; readers || attempt <= MAX_ATTEMPTS; attempt++) {
     const generation = cache.generation(key)
     const fileSetVersion = caches.fileSetVersion
     const factsVersion = caches.rawFacts.version
+    const epoch = readers?.epoch
     const ledger = new DependencyLedger()
-    const result = await runAttempt(
-      input,
-      identity,
-      tier0Only,
-      host,
-      caches,
-      ledger,
-      rev,
-    )
-    if (result.kind !== 'plan') {
-      if (cache.latestRevision(key) === rev && cache.holdsOther(key, rev)) {
-        // the file's text has no plan: the plan of its old text, or a
-        // restored one, goes with its rows (a later event of what it read
-        // reports nothing)
-        cache.delete(key)
+    ledger.reads = readers?.begin(caches, key, ledger)
+    let published = false
+    try {
+      const result = await runAttempt(
+        input,
+        identity,
+        tier0Only,
+        host,
+        caches,
+        ledger,
+        rev,
+      )
+      if (readers) {
+        await readers.idle()
+        if (readers.epoch !== epoch && cache.latestRevision(key) === rev) {
+          continue
+        }
       }
-      return { settled: result, generation: cache.generation(key) }
-    }
-    const entry: CacheEntry = {
-      key,
-      revision: rev,
-      generation,
-      plan: result.plan,
-      resolvedAt: fileSetVersion,
-      factsAt: factsVersion,
-      compiledFor: outputOf(identity),
-      compiledAt,
-    }
-    entry.plan.dependencies = ledger.published()
-    // the snapshot: whether every fact the attempt recorded is still
-    // current (`stable`), and the key's generation unmoved since the
-    // attempt began, in the turn that publishes
-    const checked = await stable(
-      entry.plan.dependencies,
-      fingerprintSourceFor(caches, host, key.env),
-      caches,
-      entry,
-      {
-        // (a newer text, a removal or an eviction moved it)
-        still: () => cache.generation(key) === generation,
-        accept: (at) => {
-          entry.resolvedAt = at.resolvedAt
-          entry.factsAt = at.factsAt
-          cache.set(entry)
+      if (result.kind !== 'plan') {
+        if (cache.latestRevision(key) === rev && cache.holdsOther(key, rev)) {
+          // the file's text has no plan: the plan of its old text, or a
+          // restored one, goes with its rows (a later event of what it read
+          // reports nothing)
+          cache.delete(key)
+        }
+        return { settled: result, generation: cache.generation(key) }
+      }
+      const entry: CacheEntry = {
+        key,
+        revision: rev,
+        generation,
+        plan: result.plan,
+        resolvedAt: fileSetVersion,
+        factsAt: factsVersion,
+        compiledFor: outputOf(identity),
+        compiledAt,
+      }
+      entry.plan.dependencies = ledger.published()
+      if (readers) {
+        // (refused when a newer text or a removal moved the generation)
+        published = cache.set(entry)
+        return { settled: { kind: 'plan', entry }, generation }
+      }
+      // the snapshot: whether every fact the attempt recorded is still
+      // current (`stable`), and the key's generation unmoved since the
+      // attempt began, in the turn that publishes
+      const checked = await stable(
+        entry.plan.dependencies,
+        fingerprintSourceFor(caches, host, key.env),
+        caches,
+        entry,
+        {
+          // (a newer text, a removal or an eviction moved it)
+          still: () => cache.generation(key) === generation,
+          accept: (at) => {
+            entry.resolvedAt = at.resolvedAt
+            entry.factsAt = at.factsAt
+            cache.set(entry)
+          },
         },
-      },
-    )
-    if (checked.kind === 'accepted' || cache.latestRevision(key) !== rev) {
-      // published, or superseded (a newer save, the file removed: never
-      // published, but its requests are answered)
-      return { settled: { kind: 'plan', entry }, generation: entry.generation }
+      )
+      if (checked.kind === 'accepted' || cache.latestRevision(key) !== rev) {
+        // published, or superseded (a newer save, the file removed: never
+        // published, but its requests are answered)
+        return {
+          settled: { kind: 'plan', entry },
+          generation: entry.generation,
+        }
+      }
+      overtaken = entry
+    } finally {
+      readers?.end(key, ledger, published)
     }
-    overtaken = entry
   }
   // Every attempt was overtaken (a save storm, a checkout touching several
   // dependencies): the last plan answers without being published, so the
   // next request compiles afresh, and the file enters its stale set: the
-  // host has its modules built again (Rsbuild and webpack at once, Vite
-  // with the next file event's hot update)
+  // host has its modules built again (Rsbuild and webpack at once, a Vite
+  // watch build at its rebuild)
   caches.stale.add(key.env, identity.path)
   return {
     settled: { kind: 'plan', entry: overtaken },
@@ -671,13 +705,16 @@ async function runAttempt(
     )
   // The reads of another file's parts: each returns one part and records
   // its key (README.md, "Values and summaries")
+  const reads = ledger.reads
   const readableOf = async (canonicalId: string) => {
+    reads?.row(canonicalId, 'readable')
     const readable = (await factsOf(canonicalId)).summary !== null
     ledger.recordPart(canonicalId, 'readable', readable)
     return readable
   }
   const parts: FileParts = {
     marker: async (canonicalId) => {
+      reads?.row(canonicalId, 'marker')
       const marker = await once(`marker\0${canonicalId}`, () =>
         awaitFacts(canonicalId, host.rawFacts.marker(canonicalId, env.name)),
       )
@@ -686,11 +723,13 @@ async function runAttempt(
     },
     readable: readableOf,
     shape: async (canonicalId) => {
+      reads?.row(canonicalId, 'shape')
       const { targetFacts } = await targetOf(canonicalId)
       ledger.recordPart(canonicalId, 'shape', shapeKey(targetFacts))
       return targetFacts
     },
     names: async (canonicalId) => {
+      reads?.row(canonicalId, 'names')
       const { targetFacts } = await targetOf(canonicalId)
       ledger.recordPart(canonicalId, 'names', namesKey(targetFacts))
       return targetFacts.exportNames
@@ -700,9 +739,12 @@ async function runAttempt(
     // a lookup reads whether the file is readable and that entry, not the
     // file's others; its stars (the shape) only past a missing entry
     entryOf: async (canonicalId, name) => {
+      reads?.row(canonicalId, 'readable')
+      reads?.row(canonicalId, `entry:${name}`)
       const { summary } = await factsOf(canonicalId)
       ledger.recordPart(canonicalId, 'readable', summary !== null)
       if (summary === null) {
+        reads?.gave(canonicalId, `entry:${name}`, entryKey(null))
         return undefined
       }
       ledger.recordEntry(canonicalId, name, exportKeyOf(summary, name))

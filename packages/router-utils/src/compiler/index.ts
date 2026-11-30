@@ -149,9 +149,9 @@ export type { CompilerCounter } from './stats'
 // compiler model uses them
 export {
   isFinalBuild,
-  reloadStaleModules,
-  staleHotUpdate,
-  takeStaleModules,
+  readersHotUpdate,
+  readersWatchChange,
+  reloadFiles,
   loadDerivedSource,
   viteLog,
   watchLoadedFile,
@@ -159,7 +159,8 @@ export {
   watchDependencies,
   withOwnSourcesNamedByFile,
 } from './hosts/vite'
-export type { ModuleGraphLike } from './hosts/vite'
+export type { ModuleGraphLike, ResolveAgain } from './hosts/vite'
+export { ReaderMap } from './readers'
 export { composeLoaderMap, loaderText, webpackResourceId } from './hosts/loader'
 export {
   RSPACK_REBUILD_CALLBACKS_FIXED_IN,

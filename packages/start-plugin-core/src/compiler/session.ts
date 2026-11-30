@@ -82,6 +82,7 @@ import type {
   InputSourceMap,
   PersistedPlan,
   Planner,
+  ReaderMap,
   RouteRegistry,
 } from '@tanstack/router-utils/compiler'
 
@@ -131,6 +132,8 @@ export interface StartCompilerSessionOptions {
   framework: CompileStartFrameworkOptions
   /** From the bundler's command or action, never `process.env.NODE_ENV`. */
   mode: 'dev' | 'build'
+  /** A Vite dev server's reader map: file events and registry publications reach it instead of `invalidate`. */
+  readers?: ReaderMap
   root: string
   srcDirectory: string
   /** The compile environments known when the session starts (a host adds others: `addEnvironment`). */
@@ -440,6 +443,7 @@ export class StartCompilerSession {
     // back is a change and keeps them)
     this.caches = createCompilerCaches(this.rawFacts, {
       removed: (path) => this.forget(path),
+      readers: opts.readers,
     })
   }
 

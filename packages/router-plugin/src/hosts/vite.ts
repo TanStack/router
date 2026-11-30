@@ -21,10 +21,11 @@ import {
   isFinalBuild,
   loadDerivedSource,
   normalizePath,
+  readersHotUpdate,
+  readersWatchChange,
   releaseEnvironment,
-  reloadStaleModules,
+  reloadFiles,
   resolveSameFileSpecifier,
-  staleHotUpdate,
   viteLog,
   watchDependencies,
   withOwnSourcesNamedByFile,
@@ -148,16 +149,6 @@ export function createRouterCompilerVitePlugin(
       },
     )
 
-  /**
-   * Outside a hot update (a registry change, a dev server without HMR):
-   * every environment's stale set, sent as updates (`reloadStaleModules`).
-   */
-  const reloadStale = (s: Session) => {
-    for (const environment of Object.values(s.server?.environments ?? {})) {
-      reloadStaleModules(s.compiler.caches, environment, '[tanstack-router]')
-    }
-  }
-
   const sessions = new ViteRunSessions<Session, ResolvedConfig, ViteDevServer>(
     (config, server) => {
       const s: Session = {
@@ -178,16 +169,23 @@ export function createRouterCompilerVitePlugin(
       }
       // a registry change (the generator published new route ids) re-plans
       // the route modules concerned
-      // (a dev server's environments hold modules: a registry change stales
-      // its file there whether or not a plan of it exists)
-      for (const environment of Object.keys(server?.environments ?? {})) {
-        s.compiler.caches.stale.track(environment)
-      }
       s.unsubscribe = onRoutesChanged(routerPluginContext, (next, previous) => {
         const files = changedRoutePaths(next, previous).map(normalizePath)
-        void Promise.all(
-          files.map((file) => invalidatePath(s, file, 'registry')),
-        ).then(() => reloadStale(s))
+        if (!server) {
+          // (`build --watch`: its rebuild compiles the modules again)
+          for (const file of files) {
+            void invalidatePath(s, file, 'registry')
+          }
+          return
+        }
+        // the readers of the entries that changed, and the files whose
+        // entry changed (the route gate decides before any compile: no
+        // plan of a file it skipped read the registry), built again
+        const { caches, registry } = s.compiler
+        const keys = caches.readers!.registryChanged(caches, registry)
+        for (const environment of Object.values(server.environments)) {
+          reloadFiles(environment, files, keys, '[tanstack-router]')
+        }
       })
       return s
     },
@@ -391,21 +389,21 @@ export function createRouterCompilerVitePlugin(
     },
 
     /**
-     * Design 3's hook: the event's invalidation, then the environment's
-     * stale set handed to Vite with the event's own modules (those the
-     * file's current plan produces). A path that enters the set after the
-     * take waits for the next event's hook.
+     * The event compared once for every environment by the reader map, this
+     * environment's readers whose answers changed handed to Vite with the
+     * event's own modules (those the file's current plan produces).
      */
-    hotUpdate({ file, modules, type }) {
+    hotUpdate(ctx) {
       const s = sessions.of(this.environment)
+      const { file, modules, type } = ctx
       const kind =
         type === 'update' ? 'change' : type === 'create' ? 'add' : 'unlink'
-      return staleHotUpdate(
+      return readersHotUpdate(
         this.environment,
         s.compiler.caches,
         { path: normalizePath(file), kind },
         modules,
-        (each) => invalidatePath(s, each.path, each.kind),
+        ctx,
       )
     },
 
@@ -422,8 +420,15 @@ export function createRouterCompilerVitePlugin(
       }
       const kind =
         event === 'update' ? 'change' : event === 'create' ? 'add' : 'unlink'
+      if (this.environment.mode === 'dev') {
+        await readersWatchChange(
+          Object.values(s.server?.environments ?? {}),
+          s.compiler.caches,
+          { path: normalizePath(id), kind },
+        )
+        return
+      }
       await invalidatePath(s, id, kind)
-      reloadStale(s)
     },
   }
 

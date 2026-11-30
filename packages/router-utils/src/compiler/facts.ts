@@ -13,11 +13,11 @@
  *   id: each environment's bundler loads the id itself (`loadVirtual`; a
  *   plugin's `load` may answer each environment differently, and a compile
  *   must read its own environment's answer, R36). No file event names it:
- *   the host's own update of the module does (Vite: a hot update listing
- *   the module or a virtual importer of the event's file,
- *   `staleHotUpdate`), through `invalidate` with the id as its path, which
- *   reaches the entries of every environment (`byPath`). A Vite watch
- *   rebuild tells nothing: it expires its environment's (`expireVirtual`).
+ *   the host's own update of the module does (Vite dev: a hot update
+ *   listing the module or a virtual importer of the event's file, through
+ *   the reader map's `virtualChanged`), which reaches the entries of every
+ *   environment (`byPath`). A Vite watch rebuild tells nothing: it expires
+ *   its environment's (`expireVirtual`).
  * A resolution's change is not a fact of this cache: `invalidate` asks the
  * resolutions concerned again (a file appearing, a file removed).
  *
@@ -215,6 +215,8 @@ interface FactsEntry {
   pending: Promise<RawFacts> | null
   /** Whether the text since the last `markStale` holds no marker literal (`marker` answered without a parse). */
   markerless: boolean
+  /** Whether the last text read was not empty, across `markStale` (`maySave` of a marker-only read). */
+  held: boolean
   /**
    * The text of the entry's next build: a read in flight, or the text a
    * file event read (`readChange`). `get` and `marker` share it, and the
@@ -292,14 +294,16 @@ export class RawFactsCache {
 
   /**
    * Marks the facts at `path` stale. `read`: what a file event read
-   * (`readChange`): the path's text from now on, which the entries' next
-   * builds take instead of reading the file again.
+   * (`readChange`), or its text as the host reads it (Vite's `read`, which
+   * waits out an in-place save's empty moment): the path's text from now
+   * on, which the entries' next builds take instead of reading the file
+   * again.
    */
-  markStale(path: string, read?: EventRead): void {
+  markStale(path: string, read?: EventRead | Promise<string | null>): void {
     this.changes++
     // (with the facts knob off too: an event's empty read is what `maySave`
     // asks of the file)
-    if (read !== undefined) {
+    if (read !== undefined && !(read instanceof Promise)) {
       if (read.text === null) {
         this.seen.delete(path)
         this.emptyAt.delete(path)
@@ -313,7 +317,12 @@ export class RawFactsCache {
       // a read in flight may hold the text from before the event: it is not published
       e.pending = null
       e.markerless = false
-      e.reading = read === undefined ? null : Promise.resolve(read.text)
+      e.reading =
+        read === undefined
+          ? null
+          : read instanceof Promise
+            ? read
+            : Promise.resolve(read.text)
     }
   }
 
@@ -543,9 +552,10 @@ export class RawFactsCache {
       const text = await this.readSaved(
         canonicalId,
         env,
-        prior,
+        entry,
         taken ?? this.takeText(entry, canonicalId, env),
       )
+      entry.held = !!text
       const built = this.build(canonicalId, text ?? null)
       // A file that stops parsing (saved mid-edit) keeps the last facts it
       // parsed to: its importers' decisions stand until it parses again (a
@@ -592,6 +602,7 @@ export class RawFactsCache {
       facts,
       pending: null,
       markerless: false,
+      held: false,
       reading: null,
     }
   }
@@ -661,7 +672,7 @@ export class RawFactsCache {
     if (
       text != null &&
       (this.mayHaveMarker(text) ||
-        (text === '' && this.maySave(canonicalId, entry.facts)))
+        (text === '' && this.maySave(canonicalId, entry)))
     ) {
       // (the target facts are built from the text taken here, one read,
       // unless an event landed meanwhile: that text may be from before it,
@@ -680,6 +691,7 @@ export class RawFactsCache {
         // event names it, only its host's update or `expireVirtual`. A load
         // that threw is no evidence: its entry stays, not markerless)
         entry.markerless = true
+        entry.held = !!text
       } else if (
         text === null &&
         !isVirtualId(canonicalId) &&
@@ -836,11 +848,11 @@ export class RawFactsCache {
   private async readSaved(
     canonicalId: string,
     env: string,
-    prior: RawFacts | null,
+    entry: FactsEntry,
     first: Promise<Text>,
   ): Promise<Text> {
     const text = await first
-    if (text !== '' || !this.maySave(canonicalId, prior)) {
+    if (text !== '' || !this.maySave(canonicalId, entry)) {
       return text
     }
     return readNonEmpty(() => this.read(canonicalId, env))
@@ -849,7 +861,8 @@ export class RawFactsCache {
   /**
    * Whether an empty read of a module may be its in-place save between the
    * truncation and the write (`readSaved` reads it again for a moment): its
-   * file held a module (`prior`), or the last event of the file read it
+   * file held a module (`prior`, or a text read before its last event:
+   * `held`), or the last event of the file read it
    * empty without waiting for its text (the event is no evidence that it
    * is empty: a compile that reads it after the event waits for the text).
    * An event that waited in vain (`emptyAt`) is: the file is empty, and
@@ -857,14 +870,16 @@ export class RawFactsCache {
    * compiler does not read (an asset, `?raw`: no language) reads as `''`
    * and never waits.
    */
-  private maySave(canonicalId: string, prior: RawFacts | null): boolean {
+  private maySave(canonicalId: string, entry: FactsEntry): boolean {
     const id = identify(canonicalId)
     if (isVirtualId(canonicalId) || id.lang === null) {
       return false
     }
+    const prior = entry.facts
     return (
       !this.emptyAt.has(id.path) &&
-      ((prior !== null && this.heldModule(canonicalId, prior)) ||
+      (entry.held ||
+        (prior !== null && this.heldModule(canonicalId, prior)) ||
         this.seen.get(id.path) === EMPTY_REVISION)
     )
   }

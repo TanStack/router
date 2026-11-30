@@ -16,6 +16,7 @@ import {
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import {
+  ReaderMap,
   SCRIPT_ASSET_QUERY_RE,
   ViteRunSessions,
   displayPath,
@@ -713,6 +714,7 @@ export class ViteCompilerState implements ClientBuilds {
       start: new StartCompilerSession({
         framework: this.opts.framework,
         mode: config.command === 'build' ? 'build' : 'dev',
+        readers: server ? new ReaderMap() : undefined,
         root: config.root,
         srcDirectory: resolvedStartConfig.srcDirectory,
         environments: this.opts.environments,
@@ -758,13 +760,7 @@ export class ViteCompilerState implements ClientBuilds {
       // the route modules concerned: the server's own listener
       s.disposers.push(
         onRoutesChanged(this.opts.routerPluginContext, (next, previous) => {
-          for (const file of changedRoutePaths(next, previous)) {
-            void invalidateRegistry(this, s, file).catch((error: unknown) => {
-              server.config.logger.error(
-                `[tanstack-start] invalidating ${file} after a route change failed: ${String(error)}`,
-              )
-            })
-          }
+          invalidateRegistry(this, s, changedRoutePaths(next, previous))
         }),
       )
     }

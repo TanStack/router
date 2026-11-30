@@ -360,8 +360,20 @@ text compiles waits for it and emits its own output from the result.
   published (or restored) plan's dependencies back to it, until it is evicted or replaced. An event checks the plans
   that depend on its path; a compile running has no rows: its snapshot check asks again what the event moved (the file
   set, the raw facts), and refuses or accepts in its own turn.
-- `invalidate(caches, change, hosts)` is **the** invalidation operation: hosts call it for every file event they see
-  (every hook, every environment) and for registry changes. Calls for one path run one after the other;
+- **A Vite dev server** keeps a reader map instead (`readers.ts`, `CompilerCaches.readers`): each read of another
+  file's part notes its reader before the read, and each part the key its readers were given. A file event (its
+  `hotUpdate`, or `watchChange` where Vite calls none: bundled dev, `server.hmr: false`) compares the parts that have
+  readers once for every environment, with the text Vite read when it did; a changed part evicts its readers' plans
+  and Vite invalidates their modules (the one-argument form: a transform in flight is dropped). A removal drops the
+  file's own rows and plans (`PlanCache.removed`: only a compile of a key's latest text publishes) and evicts its
+  readers. The route registry is a file of the map (its parts: its entries by path, keyed by `digestFor`), and each
+  publication is its event. A creation asks the failed resolutions again. A plan hit is not validated, the dependents
+  index is not fed, and a compile across an event that evicted a reader runs again before it returns (`epoch`) while
+  its text is its key's latest. A reader's own rows are its read list: the running attempt's ledger, or the published
+  plan's dependencies.
+- `invalidate(caches, change, hosts)` is **the** invalidation operation of the other hosts (webpack family, a Vite
+  watch build): they call it for every file event they see (every hook, every environment) and for registry
+  changes. Calls for one path run one after the other;
   `caches.settled()` resolves once none runs. The call returns nothing.
   - **Repeats are harmless.** The raw-facts cache keeps the revision of the text it read of each path (`seen`); the
     event reads the file once, and a change whose text is what the caches read (an echo, a touch, the same event
@@ -406,26 +418,23 @@ text compiles waits for it and emits its own output from the result.
     modules the bundler must build again and will not build on its own, kept until a host takes them
     (`take(env)`). The other writers: a registry
     change (the file, in every environment that has compiled or whose bundler holds modules: `stale.track(env)`, a
-    Vite dev environment, a webpack-family compiler from its first drain), a plan hit that fails validation (the file,
+    webpack-family compiler from its first drain), a plan hit that fails validation (the file,
     so its other outputs follow; when no invalidation runs, counted as `staleHits` when a fact failed, a defect:
     `invalidate()` checks every fact, and as `lazyHits` when only a resolution or a route-registry digest did, which
     the next request asks again by design: `TSR_COMPILER_STATS`), and a compile every attempt of which was
     overtaken.
   - **Takers.** The webpack-family hosts take their environments' sets at `finishMake` (`StaleSetDrain`: a compiler
     takes the sets of the environments it builds, and builds a module again when its own environment's set holds its
-    file), the Vite
-    dev hosts in each environment's `hotUpdate` (`staleHotUpdate`: the event's own file leaves the set first, its
-    modules are the event's), and a Vite watch build at each environment's `buildStart`: a Rolldown watch rebuild runs
+    file), and a Vite watch build at each environment's `buildStart`: a Rolldown watch rebuild runs
     every `load` and `transform` again, so it builds every stale module (an assumption test in
     `start-build-watch.test.ts` fails if a rebuild stops doing so).
   - **Virtual modules.** Raw facts are of a text: a file's, one entry for every environment, or a virtual module's
     (`isVirtualId`), one entry per environment, since each environment's bundler loads the id itself and a plugin's
     `load` may answer each differently (R36: the summary domain is the exact-id load). No file event names a virtual
-    module: its host's update does. A Vite host's `hotUpdate` (`staleHotUpdate`) forwards a `change` of each virtual
-    module its update lists (a plugin that regenerated one puts it there) or that imports one of them (a file the
-    module's `load` watched, which Vite records as an import), with the id as the path: every environment's entry is
-    stale, and its dependents are re-validated. It moves no file: no resolution is asked again. One nothing read
-    changes nothing. A Vite watch rebuild tells no virtual module's change: each environment's `buildStart` expires
+    module: its host's update does. A Vite dev host's `hotUpdate` evicts the readers of each virtual module its update
+    lists (a plugin that regenerated one puts it there) or that imports one of them (a file the module's `load`
+    watched, which Vite records as an import), unasked (`ReaderMap.virtualChanged`): every environment's entry is
+    stale. A Vite watch rebuild tells no virtual module's change: each environment's `buildStart` expires
     the virtual modules it read and evicts its plans that read one (`expireVirtual`): the rebuild loads them again.
   - **Parts.** A change of a file invalidates an importer only when a part it read changed (an absent name appearing
     counts: its entry was read as none). An export added to a widely imported module re-plans none of its importers

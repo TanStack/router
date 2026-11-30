@@ -5,8 +5,10 @@ import { isAbsolute } from 'node:path'
 import { deriveId, identify } from '../identity'
 import { isVirtualId } from '../facts'
 import { positionSuffix } from '../diagnostics'
+import { readerPath } from '../readers'
 import type { DiagnosticPosition } from '../diagnostics'
 import type { CompilerCaches } from '../host'
+import type { PlanKey } from '../identity'
 
 /** A message as a Vite plugin log (`this.warn`, `this.error`). */
 export interface ViteLog {
@@ -110,58 +112,67 @@ export function isFinalBuild(
   return build !== undefined && build.write !== false && !build.watch
 }
 
-/** What the stale-set take reads of a Vite dev environment's module graph. */
+/** What the reader map's hooks read of a Vite dev environment's module graph. */
 export interface ModuleGraphLike<TNode> {
   getModulesByFile: (file: string) => Set<TNode> | undefined
+  getModuleById: (id: string) => TNode | undefined
   invalidateModule: (mod: TNode) => void
 }
 
-/**
- * Takes a Vite dev environment's stale set (`CompilerCaches.stale`) and
- * invalidates the modules of its files, with the documented
- * one-argument form: a non-HMR invalidation, after which Vite drops a
- * transform of the module still in flight (a request started before the
- * event) instead of keeping its result. Returns the modules, for the hook to
- * hand to Vite with its hot update. Nothing between the take and the
- * invalidation can fail: a path taken is never lost.
- */
-export function takeStaleModules<TNode>(
-  caches: CompilerCaches,
-  environment: { name: string; moduleGraph: ModuleGraphLike<TNode> },
-): Array<TNode> {
-  const graph = environment.moduleGraph
-  const nodes: Array<TNode> = []
-  for (const file of caches.stale.take(environment.name)) {
-    for (const node of graph.getModulesByFile(file) ?? []) {
-      graph.invalidateModule(node)
-      nodes.push(node)
-    }
-  }
-  return nodes
-}
-
-/** What the stale-set helpers read of a Vite dev environment. */
-interface StaleEnvironment<TNode> {
+/** What the reader map's hooks read of a Vite dev environment. */
+interface ReaderEnvironment<TNode> {
   name: string
   moduleGraph: ModuleGraphLike<TNode>
 }
 
 /**
- * Design 3's `hotUpdate` of a Vite host (router and Start): the event
- * forwarded (`forward`, the host's invalidation: every hook forwards, the
- * core compares), then a change of each virtual module the update names
- * (`updatedVirtualIds`: no file event names a virtual module, and its text,
- * a plugin's `load`, may have changed), the event's own modules that the file's current plan
- * still produces (`liveModules`), and the environment's stale set, its
- * modules invalidated and handed to Vite with them. The event's file
- * leaves the set first: its modules are
- * this event's, judged here (in the set, from a failed hit since the last
- * take, a compile overtaken or a registry change racing the save, it would
- * bring back the derived modules `liveModules` dropped). A path that enters
- * the set after the take waits for the next event's hook. `undefined`:
- * Vite's own update.
+ * The modules of environment `environment`'s readers among `keys` (each
+ * reader's file, its derived modules with it; a virtual module by id),
+ * invalidated with the one-argument form: a non-HMR invalidation, after
+ * which Vite drops a transform of the module still in flight (a request
+ * started before the event) instead of keeping its result.
  */
-export async function staleHotUpdate<
+function invalidateReaders<TNode>(
+  environment: ReaderEnvironment<TNode>,
+  keys: Iterable<PlanKey>,
+): Array<TNode> {
+  const graph = environment.moduleGraph
+  const nodes = new Set<TNode>()
+  for (const key of keys) {
+    if (key.env !== environment.name) {
+      continue
+    }
+    const path = readerPath(key)
+    const found = isVirtualId(path)
+      ? [graph.getModuleById(key.canonicalId)]
+      : (graph.getModulesByFile(path) ?? [])
+    for (const node of found) {
+      if (node !== undefined && !nodes.has(node)) {
+        graph.invalidateModule(node)
+        nodes.add(node)
+      }
+    }
+  }
+  return [...nodes]
+}
+
+/** A failed resolution asked again with an environment's resolver (null: still nothing). */
+export type ResolveAgain = (
+  importer: string,
+  specifier: string,
+) => Promise<unknown>
+
+/**
+ * The `hotUpdate` of a Vite host (router and Start): the file event
+ * compared once for every environment (`ReaderMap.event`, with the text
+ * Vite read: its `read` waits out an in-place save's empty moment), the
+ * virtual modules the update names, and on a creation this environment's
+ * failed resolutions asked again (`resolve`); the readers whose answers
+ * changed are invalidated and handed to Vite with the event's own modules
+ * that the file's current plan still produces (`liveModules`).
+ * `undefined`: Vite's own update.
+ */
+export async function readersHotUpdate<
   T extends {
     id: string | null
     url: string
@@ -169,28 +180,114 @@ export async function staleHotUpdate<
     isSelfAccepting?: boolean | undefined
   },
 >(
-  environment: StaleEnvironment<T> & {
+  environment: ReaderEnvironment<T> & {
     transformRequest: (url: string) => Promise<unknown>
   },
   caches: CompilerCaches,
   change: { path: string; kind: 'change' | 'add' | 'unlink' },
   modules: Array<T>,
-  forward: (change: {
-    path: string
-    kind: 'change' | 'add' | 'unlink'
-  }) => Promise<void>,
+  event: { timestamp: number; read: () => string | Promise<string> },
+  resolve?: ResolveAgain,
 ): Promise<Array<T> | undefined> {
-  await forward(change)
-  for (const path of updatedVirtualIds(modules, change.path)) {
-    await forward({ path, kind: 'change' })
-  }
+  const readers = caches.readers!
+  const keys = [
+    ...(await readers.event(
+      caches,
+      `${change.kind}\0${change.path}\0${event.timestamp}`,
+      change,
+      environment.name,
+      () => Promise.resolve(event.read()).catch(() => null),
+    )),
+    ...readers.virtualChanged(caches, updatedVirtualIds(modules, change.path)),
+    ...(change.kind === 'add' && resolve
+      ? await readers.created(caches, environment.name, resolve)
+      : []),
+  ]
+  const nodes = invalidateReaders(environment, keys)
   const live =
     (await liveModules(environment, caches, change.path, modules)) ?? modules
-  caches.stale.drop(environment.name, [change.path])
-  const stale = takeStaleModules(caches, environment).filter(
-    (node) => !live.includes(node),
+  const extra = nodes.filter((node) => !live.includes(node))
+  return extra.length > 0 || live !== modules ? [...live, ...extra] : undefined
+}
+
+let watchEvents = 0
+
+/**
+ * Where Vite calls no `hotUpdate` (bundled dev, a dev server without HMR):
+ * the file event compared once, the file read as a compile reads it, and
+ * each environment's readers whose answers changed invalidated
+ * (`resolveOf`: an environment's resolver for its failed resolutions, on a
+ * creation).
+ */
+export async function readersWatchChange<TNode>(
+  environments: ReadonlyArray<ReaderEnvironment<TNode>>,
+  caches: CompilerCaches,
+  change: { path: string; kind: 'change' | 'add' | 'unlink' },
+  resolveOf?: (environment: ReaderEnvironment<TNode>) => ResolveAgain,
+): Promise<void> {
+  const first = environments[0]
+  if (!first) {
+    return
+  }
+  const readers = caches.readers!
+  const keys = await readers.event(
+    caches,
+    `watch\0${++watchEvents}`,
+    change,
+    first.name,
   )
-  return stale.length > 0 || live !== modules ? [...live, ...stale] : undefined
+  for (const environment of environments) {
+    invalidateReaders(environment, [
+      ...keys,
+      ...(change.kind === 'add' && resolveOf
+        ? await readers.created(
+            caches,
+            environment.name,
+            resolveOf(environment),
+          )
+        : []),
+    ])
+  }
+}
+
+/**
+ * Outside a hot update (a registry change, import protection's mismatches):
+ * the modules of `files`, and of the readers `keys`, invalidated in the
+ * environment and their updates sent (`reloadModule`; nothing is sent
+ * without HMR). Not for a file that is gone (a route file the registry
+ * dropped as it was removed): its removal is Vite's own event, which sends
+ * what the page needs, and an update now would make the page fetch it
+ * first. A virtual module's update is still sent. A failure to send one is
+ * the dev server's to print (`tag`: the plugin, as messages name it); the
+ * others are still sent.
+ */
+export function reloadFiles<TNode extends { file: string | null }>(
+  environment: ReaderEnvironment<TNode> & {
+    reloadModule: (node: TNode) => Promise<void>
+    logger: { error: (message: string) => void }
+  },
+  files: Iterable<string>,
+  keys: Iterable<PlanKey>,
+  tag: string,
+): void {
+  const graph = environment.moduleGraph
+  const nodes = new Set(invalidateReaders(environment, keys))
+  for (const file of files) {
+    for (const node of graph.getModulesByFile(file) ?? []) {
+      graph.invalidateModule(node)
+      nodes.add(node)
+    }
+  }
+  for (const node of nodes) {
+    if (node.file !== null && isAbsolute(node.file) && !existsSync(node.file)) {
+      continue
+    }
+    environment.reloadModule(node).catch((error: unknown) => {
+      environment.logger.error(
+        `${tag} sending the update of ${node.file ?? 'a module'} failed: ${String(error)}`,
+      )
+    })
+  }
 }
 
 /**
@@ -226,36 +323,6 @@ function updatedVirtualIds(
     }
   }
   return out
-}
-
-/**
- * Outside a hot update (a registry change, a dev server without HMR): the
- * environment's stale set taken, each module invalidated and its update
- * sent (`reloadModule`; nothing is sent without HMR). Not for a file that is
- * gone (a route file the registry dropped as it was removed): its removal is
- * Vite's own event, which sends what the page needs, and an update now
- * would make the page fetch it first. A virtual module's update is still
- * sent. A failure to send one is the dev server's to print (`tag`: the
- * plugin, as messages name it); the others are still sent.
- */
-export function reloadStaleModules<TNode extends { file: string | null }>(
-  caches: CompilerCaches,
-  environment: StaleEnvironment<TNode> & {
-    reloadModule: (node: TNode) => Promise<void>
-    logger: { error: (message: string) => void }
-  },
-  tag: string,
-): void {
-  for (const node of takeStaleModules(caches, environment)) {
-    if (node.file !== null && isAbsolute(node.file) && !existsSync(node.file)) {
-      continue
-    }
-    environment.reloadModule(node).catch((error: unknown) => {
-      environment.logger.error(
-        `${tag} sending the update of ${node.file ?? 'a module'} failed: ${String(error)}`,
-      )
-    })
-  }
 }
 
 /**

@@ -31,9 +31,9 @@ import {
   isFinalBuild,
   loadDerivedSource,
   normalizePath,
+  readersHotUpdate,
+  readersWatchChange,
   resolveSameFileSpecifier,
-  staleHotUpdate,
-  takeStaleModules,
   watchLoadedFile,
   withOwnSourcesNamedByFile,
 } from '@tanstack/router-utils/compiler'
@@ -54,9 +54,9 @@ import { compileHandlerReach } from './handler-reach'
 import {
   buildInvalidationHosts,
   changeKindOf,
-  invalidateFor,
   invalidateRemoved,
   keptByVite,
+  resolveAgain,
 } from './invalidation'
 import { ASSET_FILE_RE, latePassPlugin } from './late-pass-plugin'
 import { scriptTransform } from './script-transform'
@@ -66,7 +66,6 @@ import {
   providerListPlugin,
   resolverPlugin,
 } from './server-fn-plugins'
-import type { InvalidateChange } from '@tanstack/router-utils/compiler'
 import type { DevEnvironment, Plugin, PluginOption, Rollup } from 'vite'
 import type { ViteCompilerState, ViteStartEnvironment } from './compiler-state'
 
@@ -156,9 +155,6 @@ function envCompilerPlugins(
       )
       const environment = viteServer.environments[env.name]
       if (environment) {
-        // (its modules: a registry change stales its file here whether or
-        // not a plan of it exists)
-        s.start.caches.stale.track(env.name)
         // each environment loads the virtual ids it resolved (Vite runs a
         // plugin's `buildStart` only for the client environment in dev)
         s.virtualLoaders.set(env.name, async (id) => {
@@ -368,11 +364,9 @@ function envCompilerPlugins(
       handler: compileTransform,
     },
     /**
-     * Design 3's hook: the event's invalidation, then the environment's
-     * stale set (the dependents found stale, and what entered it since its
-     * last take: a failed hit's file, a compile overtaken by saves, a
-     * registry change) handed to Vite with the event's own modules. A path
-     * that enters the set after the take waits for the next event's hook.
+     * The event compared once for every environment by
+     * the reader map, this environment's readers whose answers changed
+     * handed to Vite with the event's own modules.
      */
     hotUpdate(ctx) {
       const s = state.sessionOf(this.environment)
@@ -382,27 +376,27 @@ function envCompilerPlugins(
         path: normalizePath(ctx.file),
         kind: changeKindOf(ctx.type),
       } as const
-      return staleHotUpdate(
+      return readersHotUpdate(
         environment,
         s.start.caches,
         change,
         ctx.modules,
-        (each) => invalidateFor(state, s, environment, each),
+        ctx,
+        resolveAgain(state, s, environment),
       )
     },
-    // The one invalidation of a file event. Bundled dev, and a dev server
-    // without HMR (`server.hmr: false`, as Vitest's): every environment's
-    // stale set is taken (Vite's `hotUpdate` is not called there; the
-    // watching environment's hook does it). `build --watch`: each
-    // environment's watcher reports the files it bundles, and the rebuild
-    // compiles their dependents again, against the caches the invalidation
-    // left
+    // Where Vite calls no `hotUpdate`: bundled dev, and a dev server without
+    // HMR (`server.hmr: false`, as Vitest's): the watching environment's
+    // hook gives the event to the reader map, for every environment.
+    // `build --watch`: each environment's watcher reports the files it
+    // bundles, and the rebuild compiles their dependents again, against the
+    // caches the invalidation left
     async watchChange(id, event) {
       const environment = this.environment
       const s = state.sessionOf(environment)
       // the file's path once, as every module id and compiler key holds it
       // (Rolldown reports its watcher's native path: backslashes on Windows)
-      const change: InvalidateChange = {
+      const change = {
         path: normalizePath(id),
         kind: changeKindOf(event.event),
       }
@@ -419,10 +413,9 @@ function envCompilerPlugins(
         if (!s.bundledDev && s.server?.config.server.hmr !== false) {
           return
         }
-        await invalidateFor(state, s, environment, change)
-        for (const each of environments) {
-          takeStaleModules(s.start.caches, each)
-        }
+        await readersWatchChange(environments, s.start.caches, change, (each) =>
+          resolveAgain(state, s, each as DevEnvironment),
+        )
         return
       }
       if (change.path === s.sentinel) {
