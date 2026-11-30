@@ -32,3 +32,37 @@ export function loadServerRoute(router: AnyRouter, opts?: ServerLoadOptions): Pr
 // (No @packageDocumentation comment for this package)
 
 ```
+
+## Augmentations
+
+> The `declare module` and `declare global` blocks in the declaration files that this entry reaches in `dist/esm`, which API Extractor leaves out of the report above. Paths are relative to `dist/esm`.
+
+```ts
+
+// history.d.ts
+declare module "@tanstack/history" {
+    interface HistoryState {
+        __tempLocation?: HistoryLocation;
+        __tempKey?: string;
+        __hashScrollIntoViewOptions?: boolean | ScrollIntoViewOptions;
+    }
+}
+
+// load-client.d.ts
+declare global {
+    interface Window {
+        [GLOBAL_TSR]?: TsrSsrGlobal;
+        [GLOBAL_SEROVAL]?: any;
+    }
+}
+
+// router.d.ts
+declare global {
+    var __TSR_CACHE__: {
+        routeTree: AnyRoute;
+        caseSensitive: boolean | undefined;
+        processRouteTreeResult: RouteTreeCaches<AnyRoute>;
+    } | undefined;
+}
+
+```

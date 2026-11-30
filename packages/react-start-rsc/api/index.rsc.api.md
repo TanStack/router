@@ -13,12 +13,11 @@
 import { ComponentProps } from 'react';
 import { ComponentType } from 'react';
 import { Constrain } from '@tanstack/router-core';
-import { default as default_2 } from 'react';
 import { IsomorphicFn } from '@tanstack/start-fn-stubs';
 import { LooseAsyncReturnType } from '@tanstack/router-core';
 import { LooseReturnType } from '@tanstack/router-core';
+import { default as React_2 } from 'react';
 import { ReactNode } from 'react';
-import { renderToReadableStream } from 'virtual:tanstack-rsc-runtime';
 import { ValidateSerializable } from '@tanstack/router-core';
 
 // Warning: (ae-forgotten-export) The symbol "CompositeComponent_2" needs to be exported by the entry point index.rsc.d.ts
@@ -65,17 +64,37 @@ export interface RenderableServerComponentAttributes<TNode> {
 }
 
 // @public (undocumented)
-export type RenderableServerComponentBuilder<T> = T extends React.ReactNode ? RenderableServerComponent<T> : {
-    [TKey in keyof T]: RenderableServerComponentBuilder<T[TKey]>;
-};
+export type RenderableServerComponentBuilder<T> = T extends React.ReactNode ? RenderableServerComponent<T> : { [TKey in keyof T]: RenderableServerComponentBuilder<T[TKey]>; };
 
 // Warning: (ae-forgotten-export) The symbol "ValidateRenderableServerComponent" needs to be exported by the entry point index.rsc.d.ts
 //
 // @public
 export function renderServerComponent<TNode>(node: ValidateRenderableServerComponent<TNode>, options?: RscCssEnvelopeOptions): Promise<RenderableServerComponentBuilder<TNode>>;
 
-export { renderToReadableStream }
+// @public
+export const renderToReadableStream: <T>(data: T, options?: object) => ReadableStream<Uint8Array>;
 
 // (No @packageDocumentation comment for this package)
+
+```
+
+## Augmentations
+
+> The `declare module` and `declare global` blocks in the declaration files that this entry reaches in `dist/esm`, which API Extractor leaves out of the report above. Paths are relative to `dist/esm`.
+
+```ts
+
+// ServerComponentTypes.d.ts
+declare module "@tanstack/router-core" {
+    interface SerializableExtensions {
+        CompositeComponent: AnyCompositeComponent;
+        RenderableServerComponent: AnyRenderableServerComponent;
+    }
+}
+
+// rscSsrHandler.d.ts
+declare global {
+    var __RSC_SSR__: RscSsrHandler | undefined;
+}
 
 ```

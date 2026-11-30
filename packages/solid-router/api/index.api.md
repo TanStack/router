@@ -506,7 +506,7 @@ export function getRouteApi<const TId, TRouter extends AnyRouter = RegisteredRou
 // Warning: (ae-forgotten-export) The symbol "HeadContentProps" needs to be exported by the entry point index.d.ts
 //
 // @public
-export function HeadContent(props: HeadContentProps): JSX.Element;
+export function HeadContent(props: HeadContentProps): JSX;
 
 export { HistoryLocation }
 
@@ -572,7 +572,7 @@ export class LazyRoute<TRoute extends AnyRoute> {
     // (undocumented)
     useMatch: UseMatchRoute<TRoute['id']>;
     // (undocumented)
-    useNavigate: () => UseNavigateResult<TRoute["fullPath"]>;
+    useNavigate: () => UseNavigateResult<TRoute['fullPath']>;
     // Warning: (ae-forgotten-export) The symbol "UseParamsRoute" needs to be exported by the entry point index.d.ts
     //
     // (undocumented)
@@ -588,7 +588,7 @@ export class LazyRoute<TRoute extends AnyRoute> {
 }
 
 // @public (undocumented)
-export function lazyRouteComponent<T extends Record<string, any>, TKey extends keyof T = 'default'>(importer: () => Promise<T>, exportName?: TKey): T[TKey] extends (props: infer TProps) => any ? AsyncRouteComponent<TProps> : never;
+export function lazyRouteComponent<T extends Record<string, any>, TKey extends keyof T = 'default'>(importer: () => Promise<T>, exportName?: TKey): T[TKey] extends ((props: infer TProps) => any) ? AsyncRouteComponent<TProps> : never;
 
 export { LazyRouteOptions }
 
@@ -786,7 +786,7 @@ export class RootRoute<in out TRegister = Register, in out TSearchValidator = un
     // (undocumented)
     useMatch: UseMatchRoute<RootRouteId>;
     // (undocumented)
-    useNavigate: () => UseNavigateResult<"/">;
+    useNavigate: () => UseNavigateResult<'/'>;
     // (undocumented)
     useParams: UseParamsRoute<RootRouteId>;
     // (undocumented)
@@ -843,7 +843,7 @@ export class RouteApi<TId, TRouter extends AnyRouter = RegisteredRouter> extends
     // (undocumented)
     useMatch: UseMatchRoute<TId>;
     // (undocumented)
-    useNavigate: () => UseNavigateResult<RouteTypesById<TRouter, TId>["fullPath"]>;
+    useNavigate: () => UseNavigateResult<RouteTypesById<TRouter, TId>['fullPath']>;
     // (undocumented)
     useParams: UseParamsRoute<TId>;
     // (undocumented)
@@ -933,7 +933,7 @@ export function ScriptOnce(input: {
     children: string;
     log?: boolean;
     sync?: boolean;
-}): JSX.Element;
+}): JSX;
 
 // @public
 export const Scripts: () => Solid.JSX.Element;
@@ -1083,7 +1083,7 @@ export function useMatch<TRouter extends AnyRouter = RegisteredRouter, const TFr
 export function useMatches<TRouter extends AnyRouter = RegisteredRouter, TSelected = unknown>(opts?: UseMatchesBaseOptions<TRouter, TSelected>): Solid.Accessor<UseMatchesResult<TRouter, TSelected>>;
 
 // @public (undocumented)
-export function useMatchRoute<TRouter extends AnyRouter = RegisteredRouter>(): <const TFrom extends string = string, const TTo extends string | undefined = undefined, const TMaskFrom extends string = TFrom, const TMaskTo extends string = "">(opts: UseMatchRouteOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>) => Solid.Accessor<false | Expand<ResolveRoute<TRouter, TFrom, TTo>["types"]["allParams"]>>;
+export function useMatchRoute<TRouter extends AnyRouter = RegisteredRouter>(): <const TFrom extends string = string, const TTo extends string | undefined = undefined, const TMaskFrom extends string = TFrom, const TMaskTo extends string = ''>(opts: UseMatchRouteOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>) => Solid.Accessor<false | Expand<ResolveRoute<TRouter, TFrom, TTo>['types']['allParams']>>;
 
 // @public (undocumented)
 export type UseMatchRouteOptions<TRouter extends AnyRouter = RegisteredRouter, TFrom extends string = string, TTo extends string | undefined = undefined, TMaskFrom extends string = TFrom, TMaskTo extends string = ''> = ToSubOptionsProps<TRouter, TFrom, TTo> & DeepPartial<MakeOptionalSearchParams<TRouter, TFrom, TTo>> & DeepPartial<MakeOptionalPathParams<TRouter, TFrom, TTo>> & MaskOptions<TRouter, TMaskFrom, TMaskTo> & MatchRouteOptions;
@@ -1133,9 +1133,7 @@ export { ValidateId }
 export type ValidateLinkOptions<TRouter extends AnyRouter = RegisteredRouter, TOptions = unknown, TDefaultFrom extends string = string, TComp = 'a'> = Constrain<TOptions, LinkComponentProps<TComp, TRouter, InferFrom<TOptions, TDefaultFrom>, InferTo<TOptions>, InferMaskFrom<TOptions>, InferMaskTo<TOptions>>>;
 
 // @public (undocumented)
-export type ValidateLinkOptionsArray<TRouter extends AnyRouter = RegisteredRouter, TOptions extends ReadonlyArray<any> = ReadonlyArray<unknown>, TDefaultFrom extends string = string, TComp = 'a'> = {
-    [K in keyof TOptions]: ValidateLinkOptions<TRouter, TOptions[K], TDefaultFrom, TComp>;
-};
+export type ValidateLinkOptionsArray<TRouter extends AnyRouter = RegisteredRouter, TOptions extends ReadonlyArray<any> = ReadonlyArray<unknown>, TDefaultFrom extends string = string, TComp = 'a'> = { [K in keyof TOptions]: ValidateLinkOptions<TRouter, TOptions[K], TDefaultFrom, TComp>; };
 
 export { ValidateNavigateOptions }
 
@@ -1170,5 +1168,82 @@ export { ValidatorFn }
 export { ValidatorObj }
 
 // (No @packageDocumentation comment for this package)
+
+```
+
+## Augmentations
+
+> The `declare module` and `declare global` blocks in the declaration files that this entry reaches in `dist/esm`, which API Extractor leaves out of the report above. Paths are relative to `dist/esm`.
+
+```ts
+
+// Matches.d.ts
+declare module "@tanstack/router-core" {
+    interface RouteMatchExtensions {
+        meta?: Array<Solid.JSX.IntrinsicElements["meta"] | undefined>;
+        links?: Array<Solid.JSX.IntrinsicElements["link"] | undefined>;
+        scripts?: Array<Solid.JSX.IntrinsicElements["script"] | undefined>;
+        styles?: Array<Solid.JSX.IntrinsicElements["style"] | undefined>;
+        headScripts?: Array<Solid.JSX.IntrinsicElements["script"] | undefined>;
+    }
+}
+
+// fileRoute.d.ts
+declare module "@tanstack/router-core" {
+    interface LazyRoute<in out TRoute extends AnyRoute> {
+        useMatch: UseMatchRoute<TRoute["id"]>;
+        useRouteContext: UseRouteContextRoute<TRoute["id"]>;
+        useSearch: UseSearchRoute<TRoute["id"]>;
+        useParams: UseParamsRoute<TRoute["id"]>;
+        useLoaderDeps: UseLoaderDepsRoute<TRoute["id"]>;
+        useLoaderData: UseLoaderDataRoute<TRoute["id"]>;
+        useNavigate: () => UseNavigateResult<TRoute["fullPath"]>;
+    }
+}
+
+// route.d.ts
+declare module "@tanstack/router-core" {
+    interface ErrorBoundaryTypes {
+        error: Error;
+    }
+    interface UpdatableRouteOptionsExtensions {
+        component?: RouteComponent;
+        errorComponent?: false | null | undefined | ErrorRouteComponent;
+        notFoundComponent?: NotFoundRouteComponent;
+        pendingComponent?: RouteComponent;
+    }
+    interface RootRouteOptionsExtensions {
+        shellComponent?: ({ children }: {
+            children: Solid.JSX.Element;
+        }) => Solid.JSX.Element;
+    }
+    interface RouteExtensions<in out TId extends string, in out TFullPath extends string> {
+        useMatch: UseMatchRoute<TId>;
+        useRouteContext: UseRouteContextRoute<TId>;
+        useSearch: UseSearchRoute<TId>;
+        useParams: UseParamsRoute<TId>;
+        useLoaderDeps: UseLoaderDepsRoute<TId>;
+        useLoaderData: UseLoaderDataRoute<TId>;
+        useNavigate: () => UseNavigateResult<TFullPath>;
+        Link: LinkComponentRoute<TFullPath>;
+    }
+}
+
+// router.d.ts
+declare module "@tanstack/router-core" {
+    interface RouterOptionsExtensions {
+        defaultComponent?: RouteComponent;
+        defaultErrorComponent?: ErrorRouteComponent;
+        defaultPendingComponent?: RouteComponent;
+        defaultNotFoundComponent?: NotFoundRouteComponent;
+        Wrap?: (props: {
+            children: any;
+        }) => JSX.Element;
+        InnerWrap?: (props: {
+            children: any;
+        }) => JSX.Element;
+        defaultOnCatch?: (error: Error) => void;
+    }
+}
 
 ```

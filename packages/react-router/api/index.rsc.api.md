@@ -59,7 +59,6 @@ import { CreateRouterFn } from '@tanstack/router-core';
 import { createSerializationAdapter } from '@tanstack/router-core';
 import { deepEqual } from '@tanstack/router-core';
 import { DeepPartial } from '@tanstack/router-core';
-import { default as default_2 } from 'react';
 import { DEFAULT_PROTOCOL_ALLOWLIST } from '@tanstack/router-core';
 import { defaultParseSearch } from '@tanstack/router-core';
 import { defaultStringifySearch } from '@tanstack/router-core';
@@ -134,6 +133,7 @@ import { parseSearchWith } from '@tanstack/router-core';
 import { PathParamOptions } from '@tanstack/router-core';
 import { PreloadableObj } from '@tanstack/router-core';
 import * as React_2 from 'react';
+import { default as React_3 } from 'react';
 import { ReactNode } from 'react';
 import { Redirect } from '@tanstack/router-core';
 import { redirect } from '@tanstack/router-core';
@@ -169,6 +169,7 @@ import { ResolveSearchValidatorInputFn } from '@tanstack/router-core';
 import { ResolveUseLoaderData } from '@tanstack/router-core';
 import { ResolveUseLoaderDeps } from '@tanstack/router-core';
 import { ResolveUseParams } from '@tanstack/router-core';
+import { ResolveUseRouteContext } from '@tanstack/router-core';
 import { ResolveUseSearch } from '@tanstack/router-core';
 import { ResolveValidatorInput } from '@tanstack/router-core';
 import { ResolveValidatorInputFn } from '@tanstack/router-core';
@@ -245,8 +246,6 @@ import { UseLoaderDataResult } from '@tanstack/router-core';
 import { UseLoaderDepsResult } from '@tanstack/router-core';
 import { UseNavigateResult } from '@tanstack/router-core';
 import { UseParamsResult } from '@tanstack/router-core';
-import { UseRouteContextBaseOptions } from '@tanstack/router-core';
-import { UseRouteContextOptions } from '@tanstack/router-core';
 import { UseRouteContextResult } from '@tanstack/router-core';
 import { UseSearchResult } from '@tanstack/router-core';
 import { ValidateFromPath } from '@tanstack/router-core';
@@ -374,12 +373,9 @@ export class CatchBoundary extends React_2.Component<{
     }): {
         resetKey: unknown;
         error: number;
-    } | {
-        resetKey: unknown;
-        error?: undefined;
-    };
+    } | null;
     // (undocumented)
-    render(): string | number | bigint | boolean | React_2.ReactElement<unknown, string | React_2.JSXElementConstructor<any>> | Iterable<React_2.ReactNode> | Promise<string | number | bigint | boolean | React_2.ReactPortal | React_2.ReactElement<unknown, string | React_2.JSXElementConstructor<any>> | Iterable<React_2.ReactNode> | null | undefined> | React_2.FunctionComponentElement<ErrorComponentProps> | null | undefined;
+    render(): string | number | bigint | boolean | React_2.FunctionComponentElement<ErrorComponentProps> | Iterable<React_2.ReactNode> | Promise<string | number | bigint | boolean | Iterable<React_2.ReactNode> | React_2.ReactElement<unknown, string | React_2.JSXElementConstructor<any>> | React_2.ReactPortal | null | undefined> | React_2.ReactElement<unknown, string | React_2.JSXElementConstructor<any>> | null | undefined;
     // (undocumented)
     reset: () => void;
     // (undocumented)
@@ -441,7 +437,7 @@ export function createLazyFileRoute<TFilePath extends keyof FileRoutesByPath, TR
 export function createLazyRoute<TRouter extends AnyRouter = RegisteredRouter, TId extends string = string, TRoute extends AnyRoute = RouteById<TRouter['routeTree'], TId>>(id: ConstrainLiteral<TId, RouteIds<TRouter['routeTree']>>): (opts: LazyRouteOptions) => LazyRoute<TRoute>;
 
 // @public
-export function createLink<const TComp>(Comp: Constrain<TComp, any, (props: CreateLinkProps) => ReactNode>): LinkComponent<TComp>;
+export const createLink: <const TComp>(Comp: Constrain<TComp, any, (props: CreateLinkProps) => ReactNode>) => LinkComponent<TComp>;
 
 // @public (undocumented)
 export type CreateLinkProps = LinkProps<any, any, string, string, string, string>;
@@ -481,7 +477,7 @@ export { defaultParseSearch }
 // @public (undocumented)
 export interface DefaultRouteTypes<TProps> {
     // (undocumented)
-    component: ((props: TProps) => any) | default_2.LazyExoticComponent<(props: TProps) => any>;
+    component: ((props: TProps) => any) | React_3.LazyExoticComponent<(props: TProps) => any>;
 }
 
 export { defaultStringifySearch }
@@ -611,7 +607,7 @@ export class LazyRoute<TRoute extends AnyRoute> {
     // (undocumented)
     useMatch: UseMatchRoute<TRoute['id']>;
     // (undocumented)
-    useNavigate: () => UseNavigateResult<TRoute["fullPath"]>;
+    useNavigate: () => UseNavigateResult<TRoute['fullPath']>;
     // Warning: (ae-forgotten-export) The symbol "UseParamsRoute" needs to be exported by the entry point index.rsc.d.ts
     //
     // (undocumented)
@@ -627,7 +623,7 @@ export class LazyRoute<TRoute extends AnyRoute> {
 }
 
 // @public
-export function lazyRouteComponent<T extends Record<string, any>, TKey extends keyof T = 'default'>(importer: () => Promise<T>, exportName?: TKey): T[TKey] extends (props: infer TProps) => any ? AsyncRouteComponent<TProps> : never;
+export function lazyRouteComponent<T extends Record<string, any>, TKey extends keyof T = 'default'>(importer: () => Promise<T>, exportName?: TKey): T[TKey] extends ((props: infer TProps) => any) ? AsyncRouteComponent<TProps> : never;
 
 export { LazyRouteOptions }
 
@@ -684,7 +680,7 @@ export { Manifest }
 // @public (undocumented)
 export const Match: React_2.MemoExoticComponent<(input: {
     routeId: string;
-}) => JSX.Element>;
+}) => JSX.Element | null>;
 
 // @public
 export function Matches(): JSX.Element;
@@ -740,6 +736,11 @@ export { PreloadableObj }
 
 // @public
 export const reactUse: (<T>(usable: Promise<T> | React_2.Context<T>) => T) | undefined;
+
+// @public
+export const readPromise: (promise: Promise<unknown> & {
+    status?: string;
+}) => void;
 
 export { Redirect }
 
@@ -828,7 +829,7 @@ export class RootRoute<in out TRegister = unknown, in out TSearchValidator = und
     // (undocumented)
     useMatch: UseMatchRoute<RootRouteId>;
     // (undocumented)
-    useNavigate: () => UseNavigateResult<"/">;
+    useNavigate: () => UseNavigateResult<'/'>;
     // (undocumented)
     useParams: UseParamsRoute<RootRouteId>;
     // (undocumented)
@@ -885,7 +886,7 @@ export class RouteApi<TId, TRouter extends AnyRouter = RegisteredRouter> extends
     // (undocumented)
     useMatch: UseMatchRoute<TId>;
     // (undocumented)
-    useNavigate: () => UseNavigateResult<RouteTypesById<TRouter, TId>["fullPath"]>;
+    useNavigate: () => UseNavigateResult<RouteTypesById<TRouter, TId>['fullPath']>;
     // (undocumented)
     useParams: UseParamsRoute<TId>;
     // (undocumented)
@@ -963,8 +964,7 @@ export function RouterProvider<TRouter extends AnyRouter = RegisteredRouter, TDe
 export { RouterState }
 
 // @public (undocumented)
-export interface RouteTypes<TProps> extends DefaultRouteTypes<TProps> {
-}
+export interface RouteTypes<TProps> extends DefaultRouteTypes<TProps> {}
 
 // @public
 export function ScriptOnce(input: {
@@ -1090,7 +1090,7 @@ export function useElementScrollRestoration(options: ({
 export function useHydrated(): boolean;
 
 // @public (undocumented)
-export const useLayoutEffect: typeof React_2.useEffect;
+export const useLayoutEffect: typeof React_2.useLayoutEffect;
 
 // @public
 export function useLinkProps<TRouter extends AnyRouter = RegisteredRouter, const TFrom extends string = string, const TTo extends string | undefined = undefined, const TMaskFrom extends string = TFrom, const TMaskTo extends string = ''>(options: UseLinkPropsOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>, forwardedRef?: React_2.ForwardedRef<Element>): React_2.ComponentPropsWithRef<'a'>;
@@ -1146,8 +1146,10 @@ export function useParams<TRouter extends AnyRouter = RegisteredRouter, const TF
 // @public
 export function useParentMatches<TRouter extends AnyRouter = RegisteredRouter, TSelected = unknown, TStructuralSharing extends boolean = boolean>(opts?: UseMatchesBaseOptions<TRouter, TSelected, TStructuralSharing> & StructuralSharingOption<TRouter, TSelected, TStructuralSharing>): UseMatchesResult<TRouter, TSelected>;
 
-// @public (undocumented)
-export function useRouteContext<TRouter extends AnyRouter = RegisteredRouter, const TFrom extends string | undefined = undefined, TStrict extends boolean = true, TSelected = unknown>(opts: UseRouteContextOptions<TRouter, TFrom, TStrict, TSelected>): UseRouteContextResult<TRouter, TFrom, TStrict, TSelected>;
+// Warning: (ae-forgotten-export) The symbol "UseRouteContextOptions" needs to be exported by the entry point index.rsc.d.ts
+//
+// @public
+export function useRouteContext<TRouter extends AnyRouter = RegisteredRouter, const TFrom extends string | undefined = undefined, TStrict extends boolean = true, TSelected = unknown, TStructuralSharing extends boolean = boolean>(opts: UseRouteContextOptions<TRouter, TFrom, TStrict, TSelected, TStructuralSharing>): UseRouteContextResult<TRouter, TFrom, TStrict, TSelected>;
 
 // @public
 export function useRouter<TRouter extends AnyRouter = RegisteredRouter>(opts?: {
@@ -1176,9 +1178,7 @@ export { ValidateId }
 export type ValidateLinkOptions<TRouter extends AnyRouter = RegisteredRouter, TOptions = unknown, TDefaultFrom extends string = string, TComp = 'a'> = Constrain<TOptions, LinkComponentProps<TComp, TRouter, InferFrom<TOptions, TDefaultFrom>, InferTo<TOptions>, InferMaskFrom<TOptions>, InferMaskTo<TOptions>>>;
 
 // @public (undocumented)
-export type ValidateLinkOptionsArray<TRouter extends AnyRouter = RegisteredRouter, TOptions extends ReadonlyArray<any> = ReadonlyArray<unknown>, TDefaultFrom extends string = string, TComp = 'a'> = {
-    [K in keyof TOptions]: ValidateLinkOptions<TRouter, TOptions[K], TDefaultFrom, TComp>;
-};
+export type ValidateLinkOptionsArray<TRouter extends AnyRouter = RegisteredRouter, TOptions extends ReadonlyArray<any> = ReadonlyArray<unknown>, TDefaultFrom extends string = string, TComp = 'a'> = { [K in keyof TOptions]: ValidateLinkOptions<TRouter, TOptions[K], TDefaultFrom, TComp>; };
 
 export { ValidateNavigateOptions }
 
@@ -1213,5 +1213,86 @@ export { ValidatorFn }
 export { ValidatorObj }
 
 // (No @packageDocumentation comment for this package)
+
+```
+
+## Augmentations
+
+> The `declare module` and `declare global` blocks in the declaration files that this entry reaches in `dist/esm`, which API Extractor leaves out of the report above. Paths are relative to `dist/esm`.
+
+```ts
+
+// Matches.d.ts
+declare module "@tanstack/router-core" {
+    interface RouteMatchExtensions {
+        meta?: Array<React.JSX.IntrinsicElements["meta"] | undefined>;
+        links?: Array<React.JSX.IntrinsicElements["link"] | undefined>;
+        scripts?: Array<React.JSX.IntrinsicElements["script"] | undefined>;
+        styles?: Array<React.JSX.IntrinsicElements["style"] | undefined>;
+        headScripts?: Array<React.JSX.IntrinsicElements["script"] | undefined>;
+    }
+}
+
+// fileRoute.d.ts
+declare module "@tanstack/router-core" {
+    interface LazyRoute<in out TRoute extends AnyRoute> {
+        useMatch: UseMatchRoute<TRoute["id"]>;
+        useRouteContext: UseRouteContextRoute<TRoute["id"]>;
+        useSearch: UseSearchRoute<TRoute["id"]>;
+        useParams: UseParamsRoute<TRoute["id"]>;
+        useLoaderDeps: UseLoaderDepsRoute<TRoute["id"]>;
+        useLoaderData: UseLoaderDataRoute<TRoute["id"]>;
+        useNavigate: () => UseNavigateResult<TRoute["fullPath"]>;
+    }
+}
+
+// route.d.ts
+declare module "@tanstack/router-core" {
+    interface UpdatableRouteOptionsExtensions {
+        component?: RouteComponent;
+        errorComponent?: false | null | undefined | ErrorRouteComponent;
+        notFoundComponent?: NotFoundRouteComponent;
+        pendingComponent?: RouteComponent;
+    }
+    interface RootRouteOptionsExtensions {
+        shellComponent?: ({ children }: {
+            children: React.ReactNode;
+        }) => React.ReactNode;
+    }
+    interface RouteExtensions<in out TId extends string, in out TFullPath extends string> {
+        useMatch: UseMatchRoute<TId>;
+        useRouteContext: UseRouteContextRoute<TId>;
+        useSearch: UseSearchRoute<TId>;
+        useParams: UseParamsRoute<TId>;
+        useLoaderDeps: UseLoaderDepsRoute<TId>;
+        useLoaderData: UseLoaderDataRoute<TId>;
+        useNavigate: () => UseNavigateResult<TFullPath>;
+        Link: LinkComponentRoute<TFullPath>;
+    }
+}
+
+// router.d.ts
+declare module "@tanstack/router-core" {
+    interface RouterOptionsExtensions {
+        defaultComponent?: RouteComponent;
+        defaultErrorComponent?: ErrorRouteComponent;
+        defaultPendingComponent?: RouteComponent;
+        defaultNotFoundComponent?: NotFoundRouteComponent;
+        Wrap?: (props: {
+            children: any;
+        }) => React.JSX.Element;
+        InnerWrap?: (props: {
+            children: any;
+        }) => React.JSX.Element;
+        defaultOnCatch?: (error: unknown, errorInfo: React.ErrorInfo) => void;
+    }
+}
+
+// ssr/serializer.d.ts
+declare module "@tanstack/router-core" {
+    interface SerializerExtensions {
+        ReadableStream: React.JSX.Element;
+    }
+}
 
 ```

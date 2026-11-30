@@ -62,9 +62,7 @@ export interface RenderableServerComponentAttributes<TNode> {
 }
 
 // @public (undocumented)
-export type RenderableServerComponentBuilder<T> = T extends React.ReactNode ? RenderableServerComponent<T> : {
-    [TKey in keyof T]: RenderableServerComponentBuilder<T[TKey]>;
-};
+export type RenderableServerComponentBuilder<T> = T extends React.ReactNode ? RenderableServerComponent<T> : { [TKey in keyof T]: RenderableServerComponentBuilder<T[TKey]>; };
 
 // Warning: (ae-forgotten-export) The symbol "ValidateRenderableServerComponent" needs to be exported by the entry point index.d.ts
 //
@@ -78,5 +76,21 @@ export function renderToReadableStream(_node: React.ReactNode): ReadableStream<U
 export const SERVER_COMPONENT_CSS_HREFS: unique symbol;
 
 // (No @packageDocumentation comment for this package)
+
+```
+
+## Augmentations
+
+> The `declare module` and `declare global` blocks in the declaration files that this entry reaches in `dist/esm`, which API Extractor leaves out of the report above. Paths are relative to `dist/esm`.
+
+```ts
+
+// ServerComponentTypes.d.ts
+declare module "@tanstack/router-core" {
+    interface SerializableExtensions {
+        CompositeComponent: AnyCompositeComponent;
+        RenderableServerComponent: AnyRenderableServerComponent;
+    }
+}
 
 ```

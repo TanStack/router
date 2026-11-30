@@ -133,9 +133,7 @@ export interface CreateMethodFnOpts<TRegister, TParentRoute extends AnyRoute, TF
 export const createMiddleware: CreateMiddlewareFn<{}>;
 
 // @public
-export function createNullProtoObject<T extends object>(source?: T): {
-    [K in keyof T]: T[K];
-};
+export function createNullProtoObject<T extends object>(source?: T): { [K in keyof T]: T[K]; };
 
 // Warning: (ae-forgotten-export) The symbol "CreateServerFn" needs to be exported by the entry point index.d.ts
 //
@@ -145,7 +143,7 @@ export const createServerFn: CreateServerFn<Register>;
 export { createServerOnlyFn }
 
 // @public (undocumented)
-export const createStart: <const TSerializationAdapters extends ReadonlyArray<AnySerializationAdapter> = [], TDefaultSsr extends SSROption = SSROption, const TRequestMiddlewares extends ReadonlyArray<AnyRequestMiddleware> = [], const TFunctionMiddlewares extends ReadonlyArray<AnyFunctionMiddleware> = []>(getOptions: () => Promise<Omit<StartInstanceOptions<TSerializationAdapters, TDefaultSsr, TRequestMiddlewares, TFunctionMiddlewares>, "~types">> | Omit<StartInstanceOptions<TSerializationAdapters, TDefaultSsr, TRequestMiddlewares, TFunctionMiddlewares>, "~types">) => StartInstance<TSerializationAdapters, TDefaultSsr, TRequestMiddlewares, TFunctionMiddlewares>;
+export const createStart: <const TSerializationAdapters extends ReadonlyArray<AnySerializationAdapter> = [], TDefaultSsr extends SSROption = SSROption, const TRequestMiddlewares extends ReadonlyArray<AnyRequestMiddleware> = [], const TFunctionMiddlewares extends ReadonlyArray<AnyFunctionMiddleware> = []>(getOptions: () => Promise<Omit<StartInstanceOptions<TSerializationAdapters, TDefaultSsr, TRequestMiddlewares, TFunctionMiddlewares>, '~types'>> | Omit<StartInstanceOptions<TSerializationAdapters, TDefaultSsr, TRequestMiddlewares, TFunctionMiddlewares>, '~types'>) => StartInstance<TSerializationAdapters, TDefaultSsr, TRequestMiddlewares, TFunctionMiddlewares>;
 
 // @public (undocumented)
 export type CsrfMatcher<TValue, TRegister = Register, TMiddlewares = unknown> = TValue | Array<TValue> | ((value: TValue | (string & {}), ctx: RequestServerOptions<TRegister, TMiddlewares>) => boolean | Promise<boolean>);
@@ -167,7 +165,7 @@ export type CsrfSecFetchSite = 'same-origin' | 'same-site' | 'cross-site' | 'non
 export const csrfSymbol: unique symbol;
 
 // @public (undocumented)
-export type CustomFetch = typeof fetch extends (...args: infer A) => infer R ? (...args: A) => R : never;
+export type CustomFetch = typeof fetch extends ((...args: infer A) => infer R) ? (...args: A) => R : never;
 
 export { defaultSerovalDeserializerPlugins }
 
@@ -209,20 +207,16 @@ export interface FunctionMiddleware<TRegister> extends FunctionMiddlewareAfterMi
 }
 
 // @public (undocumented)
-export interface FunctionMiddlewareAfterClient<TRegister, TMiddlewares, TInputValidator, TServerSendContext, TClientContext> extends FunctionMiddlewareWithTypes<TRegister, TMiddlewares, TInputValidator, undefined, TServerSendContext, TClientContext, undefined>, FunctionMiddlewareServer<TRegister, TMiddlewares, TInputValidator, TServerSendContext, TClientContext> {
-}
+export interface FunctionMiddlewareAfterClient<TRegister, TMiddlewares, TInputValidator, TServerSendContext, TClientContext> extends FunctionMiddlewareWithTypes<TRegister, TMiddlewares, TInputValidator, undefined, TServerSendContext, TClientContext, undefined>, FunctionMiddlewareServer<TRegister, TMiddlewares, TInputValidator, TServerSendContext, TClientContext> {}
 
 // @public (undocumented)
-export interface FunctionMiddlewareAfterMiddleware<TRegister, TMiddlewares> extends FunctionMiddlewareWithTypes<TRegister, TMiddlewares, undefined, undefined, undefined, undefined, undefined>, FunctionMiddlewareServer<TRegister, TMiddlewares, undefined, undefined, undefined>, FunctionMiddlewareClient<TRegister, TMiddlewares, undefined>, FunctionMiddlewareValidator<TRegister, TMiddlewares> {
-}
+export interface FunctionMiddlewareAfterMiddleware<TRegister, TMiddlewares> extends FunctionMiddlewareWithTypes<TRegister, TMiddlewares, undefined, undefined, undefined, undefined, undefined>, FunctionMiddlewareServer<TRegister, TMiddlewares, undefined, undefined, undefined>, FunctionMiddlewareClient<TRegister, TMiddlewares, undefined>, FunctionMiddlewareValidator<TRegister, TMiddlewares> {}
 
 // @public (undocumented)
-export interface FunctionMiddlewareAfterServer<TRegister, TMiddlewares, TInputValidator, TServerContext, TServerSendContext, TClientContext, TClientSendContext> extends FunctionMiddlewareWithTypes<TRegister, TMiddlewares, TInputValidator, TServerContext, TServerSendContext, TClientContext, TClientSendContext> {
-}
+export interface FunctionMiddlewareAfterServer<TRegister, TMiddlewares, TInputValidator, TServerContext, TServerSendContext, TClientContext, TClientSendContext> extends FunctionMiddlewareWithTypes<TRegister, TMiddlewares, TInputValidator, TServerContext, TServerSendContext, TClientContext, TClientSendContext> {}
 
 // @public (undocumented)
-export interface FunctionMiddlewareAfterValidator<TRegister, TMiddlewares, TInputValidator> extends FunctionMiddlewareWithTypes<TRegister, TMiddlewares, TInputValidator, undefined, undefined, undefined, undefined>, FunctionMiddlewareServer<TRegister, TMiddlewares, TInputValidator, undefined, undefined>, FunctionMiddlewareClient<TRegister, TMiddlewares, TInputValidator> {
-}
+export interface FunctionMiddlewareAfterValidator<TRegister, TMiddlewares, TInputValidator> extends FunctionMiddlewareWithTypes<TRegister, TMiddlewares, TInputValidator, undefined, undefined, undefined, undefined>, FunctionMiddlewareServer<TRegister, TMiddlewares, TInputValidator, undefined, undefined>, FunctionMiddlewareClient<TRegister, TMiddlewares, TInputValidator> {}
 
 // @public (undocumented)
 export interface FunctionMiddlewareClient<TRegister, TMiddlewares, TInputValidator> {
@@ -426,12 +420,10 @@ export interface RequestMiddleware<TRegister> extends RequestMiddlewareAfterMidd
 }
 
 // @public (undocumented)
-export interface RequestMiddlewareAfterMiddleware<TRegister, TMiddlewares> extends RequestMiddlewareWithTypes<TRegister, TMiddlewares, undefined>, RequestMiddlewareServer<TRegister, TMiddlewares> {
-}
+export interface RequestMiddlewareAfterMiddleware<TRegister, TMiddlewares> extends RequestMiddlewareWithTypes<TRegister, TMiddlewares, undefined>, RequestMiddlewareServer<TRegister, TMiddlewares> {}
 
 // @public (undocumented)
-export interface RequestMiddlewareAfterServer<TRegister, TMiddlewares, TServerContext> extends RequestMiddlewareWithTypes<TRegister, TMiddlewares, TServerContext> {
-}
+export interface RequestMiddlewareAfterServer<TRegister, TMiddlewares, TServerContext> extends RequestMiddlewareWithTypes<TRegister, TMiddlewares, TServerContext> {}
 
 // @public (undocumented)
 export interface RequestMiddlewareOptions<in out TRegister, in out TMiddlewares, in out TServerContext> {
@@ -727,10 +719,44 @@ export const X_TSS_SERIALIZED = "x-tss-serialized";
 
 // Warnings were encountered during analysis:
 //
-// dist/esm/createMiddleware.d.ts:100:5 - (ae-forgotten-export) The symbol "AssignAllClientSendContext" needs to be exported by the entry point index.d.ts
-// dist/esm/createMiddleware.d.ts:131:5 - (ae-forgotten-export) The symbol "AssignAllClientContextAfterNext" needs to be exported by the entry point index.d.ts
-// dist/esm/createMiddleware.d.ts:132:5 - (ae-forgotten-export) The symbol "AssignAllServerSendContext" needs to be exported by the entry point index.d.ts
+// dist/esm/createMiddleware.d.ts:99:3 - (ae-forgotten-export) The symbol "AssignAllClientSendContext" needs to be exported by the entry point index.d.ts
+// dist/esm/createMiddleware.d.ts:129:3 - (ae-forgotten-export) The symbol "AssignAllClientContextAfterNext" needs to be exported by the entry point index.d.ts
+// dist/esm/createMiddleware.d.ts:130:3 - (ae-forgotten-export) The symbol "AssignAllServerSendContext" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
+
+```
+
+## Augmentations
+
+> The `declare module` and `declare global` blocks in the declaration files that this entry reaches in `dist/esm`, which API Extractor leaves out of the report above. Paths are relative to `dist/esm`.
+
+```ts
+
+// createStart.d.ts
+declare module "@tanstack/router-core" {
+    interface SerializableExtensions {
+        serverFn: {
+            [TSS_SERVER_FUNCTION]: true;
+        };
+    }
+}
+
+// serverRoute.d.ts
+declare module "@tanstack/router-core" {
+    interface FilebaseRouteOptionsInterface<TRegister, TParentRoute extends AnyRoute = AnyRoute, TId extends string = string, TPath extends string = string, TSearchValidator = undefined, TParams = {}, TLoaderDeps extends Record<string, any> = {}, TLoaderFn = undefined, TRouterContext = {}, TRouteContextFn = AnyContext, TBeforeLoadFn = AnyContext, TRemountDepsFn = AnyContext, TSSR = unknown, TServerMiddlewares = unknown, THandlers = undefined> {
+        server?: RouteServerOptions<TRegister, TParentRoute, TPath, TParams, TLoaderDeps, TLoaderFn, TRouterContext, TRouteContextFn, TBeforeLoadFn, TServerMiddlewares, THandlers>;
+    }
+    interface RouteTypes<in out TRegister, in out TParentRoute extends AnyRoute, in out TPath extends string, in out TFullPath extends string, in out TCustomId extends string, in out TId extends string, in out TSearchValidator, in out TParams, in out TRouterContext, in out TRouteContextFn, in out TBeforeLoadFn, in out TLoaderDeps, in out TLoaderFn, in out TChildren, in out TFileRouteTypes, in out TSSR, in out TServerMiddlewares, in out THandlers> {
+        middleware: TServerMiddlewares;
+        allServerContext: ResolveAllServerContext<TRegister, TParentRoute, TServerMiddlewares>;
+    }
+    interface BeforeLoadContextOptions<in out TRegister, in out TParentRoute extends AnyRoute, in out TSearchValidator, in out TParams, in out TRouterContext, in out TRouteContextFn, in out TRouteId, in out TServerMiddlewares, in out THandlers> {
+        serverContext?: Expand<Assign<ResolveAllServerContext<TRegister, TParentRoute, TServerMiddlewares>, ExtractHandlersContext<THandlers>>>;
+    }
+    interface LoaderFnContext<in out TRegister, in out TParentRoute extends AnyRoute = AnyRoute, in out TId extends string = string, in out TParams = {}, in out TLoaderDeps = {}, in out TRouterContext = {}, in out TRouteContextFn = AnyContext, in out TBeforeLoadFn = AnyContext, in out TServerMiddlewares = unknown, in out THandlers = undefined> {
+        serverContext?: Expand<Assign<ResolveAllServerContext<TRegister, TParentRoute, TServerMiddlewares>, ExtractHandlersContext<THandlers>>>;
+    }
+}
 
 ```

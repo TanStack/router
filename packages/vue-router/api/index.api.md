@@ -411,9 +411,9 @@ export const ClientOnly: Vue.DefineComponent<Vue.ExtractPropTypes<{
     };
 }>, () => Vue.VNode<Vue.RendererNode, Vue.RendererElement, {
     [key: string]: any;
-}> | Vue.VNode<Vue.RendererNode, Vue.RendererElement, {
+}>[] | Vue.VNode<Vue.RendererNode, Vue.RendererElement, {
     [key: string]: any;
-}>[] | undefined, {}, {}, {}, Vue.ComponentOptionsMixin, Vue.ComponentOptionsMixin, {}, string, Vue.PublicProps, Readonly<Vue.ExtractPropTypes<{
+}> | undefined, {}, {}, {}, Vue.ComponentOptionsMixin, Vue.ComponentOptionsMixin, {}, string, Vue.PublicProps, Readonly<Vue.ExtractPropTypes<{
     fallback: {
         type: Vue.PropType<Vue.VNode>;
         default: null;
@@ -646,7 +646,7 @@ export class LazyRoute<TRoute extends AnyRoute> {
     // (undocumented)
     useMatch: UseMatchRoute<TRoute['id']>;
     // (undocumented)
-    useNavigate: () => UseNavigateResult<TRoute["fullPath"]>;
+    useNavigate: () => UseNavigateResult<TRoute['fullPath']>;
     // Warning: (ae-forgotten-export) The symbol "UseParamsRoute" needs to be exported by the entry point index.d.ts
     //
     // (undocumented)
@@ -662,12 +662,12 @@ export class LazyRoute<TRoute extends AnyRoute> {
 }
 
 // @public (undocumented)
-export function lazyRouteComponent<T extends Record<string, any>, TKey extends keyof T = 'default'>(importer: () => Promise<T>, exportName?: TKey, ssr?: () => boolean): T[TKey] extends (props: infer TProps) => any ? AsyncRouteComponent<TProps> : never;
+export function lazyRouteComponent<T extends Record<string, any>, TKey extends keyof T = 'default'>(importer: () => Promise<T>, exportName?: TKey, ssr?: () => boolean): T[TKey] extends ((props: infer TProps) => any) ? AsyncRouteComponent<TProps> : never;
 
 export { LazyRouteOptions }
 
 // @public
-export const Link: Vue.Component<unknown> & Vue.Component<CreateLinkProps> & LinkComponent<"a">;
+export const Link: Vue.Component<unknown> & Vue.Component<CreateLinkProps> & LinkComponent<'a'>;
 
 // @public (undocumented)
 export type LinkComponent<in out TComp, in out TDefaultFrom extends string = string> = <TRouter extends AnyRouter = RegisteredRouter, const TFrom extends string = TDefaultFrom, const TTo extends string | undefined = undefined, const TMaskFrom extends string = TFrom, const TMaskTo extends string = ''>(props: LinkComponentProps<TComp, TRouter, TFrom, TTo, TMaskFrom, TMaskTo>) => Vue.VNode;
@@ -730,7 +730,7 @@ export const Match: Vue.DefineComponent<Vue.ExtractPropTypes<{
         type: StringConstructor;
         required: true;
     };
-}>, () => VNode, {}, {}, {}, Vue.ComponentOptionsMixin, Vue.ComponentOptionsMixin, {}, string, Vue.PublicProps, Readonly<Vue.ExtractPropTypes<{
+}>, () => VNode | null, {}, {}, {}, Vue.ComponentOptionsMixin, Vue.ComponentOptionsMixin, {}, string, Vue.PublicProps, Readonly<Vue.ExtractPropTypes<{
     routeId: {
         type: StringConstructor;
         required: true;
@@ -876,7 +876,7 @@ export class RootRoute<in out TRegister = Register, in out TSearchValidator = un
     // (undocumented)
     useMatch: UseMatchRoute<RootRouteId>;
     // (undocumented)
-    useNavigate: () => UseNavigateResult<"/">;
+    useNavigate: () => UseNavigateResult<'/'>;
     // (undocumented)
     useParams: UseParamsRoute<RootRouteId>;
     // (undocumented)
@@ -933,7 +933,7 @@ export class RouteApi<TId, TRouter extends AnyRouter = RegisteredRouter> extends
     // (undocumented)
     useMatch: UseMatchRoute<TId>;
     // (undocumented)
-    useNavigate: () => UseNavigateResult<RouteTypesById<TRouter, TId>["fullPath"]>;
+    useNavigate: () => UseNavigateResult<RouteTypesById<TRouter, TId>['fullPath']>;
     // (undocumented)
     useParams: UseParamsRoute<TId>;
     // (undocumented)
@@ -990,9 +990,9 @@ export const RouterContextProvider: Vue.DefineComponent<Vue.ExtractPropTypes<{
     };
 }>, () => Vue.VNode<Vue.RendererNode, Vue.RendererElement, {
     [key: string]: any;
-}> | Vue.VNode<Vue.RendererNode, Vue.RendererElement, {
+}>[] | Vue.VNode<Vue.RendererNode, Vue.RendererElement, {
     [key: string]: any;
-}>[] | undefined, {}, {}, {}, Vue.ComponentOptionsMixin, Vue.ComponentOptionsMixin, {}, string, Vue.PublicProps, Readonly<Vue.ExtractPropTypes<{
+}> | undefined, {}, {}, {}, Vue.ComponentOptionsMixin, Vue.ComponentOptionsMixin, {}, string, Vue.PublicProps, Readonly<Vue.ExtractPropTypes<{
     router: {
         type: ObjectConstructor;
         required: true;
@@ -1021,7 +1021,7 @@ export type RouterProps<TRouter extends AnyRouter = RegisteredRouter, TDehydrate
 export const RouterProvider: {
     <TRouter extends AnyRouter = RegisteredRouter>(props: {
         router: TRouter;
-        routeTree?: TRouter["routeTree"];
+        routeTree?: TRouter['routeTree'];
     } & Record<string, any>): Vue.VNode;
     new (): {
         $props: RouterProps<AnyRouter>;
@@ -1188,7 +1188,7 @@ export function useMatch<TRouter extends AnyRouter = RegisteredRouter, const TFr
 export function useMatches<TRouter extends AnyRouter = RegisteredRouter, TSelected = unknown>(opts?: UseMatchesBaseOptions<TRouter, TSelected>): Vue.Ref<UseMatchesResult<TRouter, TSelected>>;
 
 // @public (undocumented)
-export function useMatchRoute<TRouter extends AnyRouter = RegisteredRouter>(): <const TFrom extends string = string, const TTo extends string | undefined = undefined, const TMaskFrom extends string = TFrom, const TMaskTo extends string = "">(opts: UseMatchRouteOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>) => Vue.Ref<false | ResolveRoute<TRouter, TFrom, TTo>["types"]["allParams"]>;
+export function useMatchRoute<TRouter extends AnyRouter = RegisteredRouter>(): <const TFrom extends string = string, const TTo extends string | undefined = undefined, const TMaskFrom extends string = TFrom, const TMaskTo extends string = ''>(opts: UseMatchRouteOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>) => Vue.Ref<false | ResolveRoute<TRouter, TFrom, TTo>['types']['allParams']>;
 
 // @public (undocumented)
 export type UseMatchRouteOptions<TRouter extends AnyRouter = RegisteredRouter, TFrom extends string = string, TTo extends string | undefined = undefined, TMaskFrom extends string = TFrom, TMaskTo extends string = ''> = ToSubOptionsProps<TRouter, TFrom, TTo> & DeepPartial<MakeOptionalSearchParams<TRouter, TFrom, TTo>> & DeepPartial<MakeOptionalPathParams<TRouter, TFrom, TTo>> & MaskOptions<TRouter, TMaskFrom, TMaskTo> & MatchRouteOptions;
@@ -1238,9 +1238,7 @@ export { ValidateId }
 export type ValidateLinkOptions<TRouter extends AnyRouter = RegisteredRouter, TOptions = unknown, TDefaultFrom extends string = string, TComp = 'a'> = Constrain<TOptions, LinkComponentProps<TComp, TRouter, InferFrom<TOptions, TDefaultFrom>, InferTo<TOptions>, InferMaskFrom<TOptions>, InferMaskTo<TOptions>>>;
 
 // @public (undocumented)
-export type ValidateLinkOptionsArray<TRouter extends AnyRouter = RegisteredRouter, TOptions extends ReadonlyArray<any> = ReadonlyArray<unknown>, TDefaultFrom extends string = string, TComp = 'a'> = {
-    [K in keyof TOptions]: ValidateLinkOptions<TRouter, TOptions[K], TDefaultFrom, TComp>;
-};
+export type ValidateLinkOptionsArray<TRouter extends AnyRouter = RegisteredRouter, TOptions extends ReadonlyArray<any> = ReadonlyArray<unknown>, TDefaultFrom extends string = string, TComp = 'a'> = { [K in keyof TOptions]: ValidateLinkOptions<TRouter, TOptions[K], TDefaultFrom, TComp>; };
 
 export { ValidateNavigateOptions }
 
@@ -1278,5 +1276,73 @@ export { ValidatorObj }
 export type VueNode = Vue.VNode;
 
 // (No @packageDocumentation comment for this package)
+
+```
+
+## Augmentations
+
+> The `declare module` and `declare global` blocks in the declaration files that this entry reaches in `dist/esm`, which API Extractor leaves out of the report above. Paths are relative to `dist/esm`.
+
+```ts
+
+// Matches.d.ts
+declare module "@tanstack/router-core" {
+    interface RouteMatchExtensions {
+        meta?: Array<Vue.ComponentOptions["meta"] | undefined>;
+        links?: Array<Vue.ComponentOptions["link"] | undefined>;
+        scripts?: Array<Vue.ComponentOptions["script"] | undefined>;
+        headScripts?: Array<Vue.ComponentOptions["script"] | undefined>;
+    }
+}
+
+// fileRoute.d.ts
+declare module "@tanstack/router-core" {
+    interface LazyRoute<in out TRoute extends AnyRoute> {
+        useMatch: UseMatchRoute<TRoute["id"]>;
+        useRouteContext: UseRouteContextRoute<TRoute["id"]>;
+        useSearch: UseSearchRoute<TRoute["id"]>;
+        useParams: UseParamsRoute<TRoute["id"]>;
+        useLoaderDeps: UseLoaderDepsRoute<TRoute["id"]>;
+        useLoaderData: UseLoaderDataRoute<TRoute["id"]>;
+        useNavigate: () => UseNavigateResult<TRoute["fullPath"]>;
+    }
+}
+
+// route.d.ts
+declare module "@tanstack/router-core" {
+    interface UpdatableRouteOptionsExtensions {
+        component?: RouteComponent | VueSFC;
+        errorComponent?: false | null | undefined | ErrorRouteComponent | VueSFC;
+        notFoundComponent?: NotFoundRouteComponent | VueSFC;
+        pendingComponent?: RouteComponent | VueSFC;
+    }
+    interface RouteExtensions<in out TId extends string, in out TFullPath extends string> {
+        useMatch: UseMatchRoute<TId>;
+        useRouteContext: UseRouteContextRoute<TId>;
+        useSearch: UseSearchRoute<TId>;
+        useParams: UseParamsRoute<TId>;
+        useLoaderDeps: UseLoaderDepsRoute<TId>;
+        useLoaderData: UseLoaderDataRoute<TId>;
+        useNavigate: () => UseNavigateResult<TFullPath>;
+        Link: LinkComponentRoute<TFullPath>;
+    }
+}
+
+// router.d.ts
+declare module "@tanstack/router-core" {
+    interface RouterOptionsExtensions {
+        defaultComponent?: RouteComponent | VueSFC;
+        defaultErrorComponent?: ErrorRouteComponent | VueSFC;
+        defaultPendingComponent?: RouteComponent | VueSFC;
+        defaultNotFoundComponent?: NotFoundRouteComponent | VueSFC;
+        Wrap?: (props: {
+            children: any;
+        }) => VNode;
+        InnerWrap?: (props: {
+            children: any;
+        }) => VNode;
+        defaultOnCatch?: (error: unknown) => void;
+    }
+}
 
 ```

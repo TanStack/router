@@ -21,12 +21,17 @@ import { ReadableStream as ReadableStream_2 } from 'node:stream/web';
 import { RouterHistory } from '@tanstack/history';
 import { SerovalNode } from 'seroval';
 
+// Warning: (ae-forgotten-export) The symbol "AnyRouter" needs to be exported by the entry point server.d.ts
+// Warning: (ae-forgotten-export) The symbol "ServerSsr" needs to be exported by the entry point server.d.ts
+//
 // @public (undocumented)
-export function attachRouterServerSsrUtils(input: {
-    router: AnyRouter;
+export function attachRouterServerSsrUtils<TRouter extends AnyRouter>(input: {
+    router: TRouter;
+    request?: Request;
+    streaming?: SsrStreamingOption<TRouter>;
     manifest: ServerManifest | undefined;
     getRequestAssets?: () => ManifestRouteAssets | undefined;
-}): void;
+}): ServerSsr;
 
 // @public (undocumented)
 export function bindSsrResponseToRequest(router: AnyRouter | undefined, result: HandlerCallbackResult, signal: AbortSignal): SsrResponse;
@@ -43,6 +48,9 @@ export function createRequestHandler<TRouter extends AnyRouter>(input: {
     createRouter: () => TRouter;
     request: Request;
     getRouterManifest?: () => ServerManifest | Promise<ServerManifest>;
+    ssr?: {
+        streaming?: SsrStreamingOption<TRouter>;
+    };
 }): RequestHandler<TRouter>;
 
 // @public (undocumented)
@@ -69,7 +77,10 @@ export function getNormalizedURL(url: string | URL, base?: string | URL): {
 export function getOrigin(request: Request): string;
 
 // @public
-export function getSsrStatus(router: AnyRouter): 500 | 200 | 404;
+export function getSsrResponseHeaders(router: AnyRouter, contentType: string): Headers;
+
+// @public
+export function getSsrStatus(router: AnyRouter): 200 | 404 | 500;
 
 // @public (undocumented)
 export interface HandlerCallback<TRouter extends AnyRouter> {
@@ -113,6 +124,9 @@ export function replaceSsrResponse(result: HandlerCallbackResult, response: Resp
 // @public (undocumented)
 export type RequestHandler<TRouter extends AnyRouter> = (cb: HandlerCallback<TRouter>) => Promise<Response>;
 
+// @public
+export function shouldStreamRender(router: AnyRouter, request: Request): boolean;
+
 // @public (undocumented)
 export type SsrResponse = {
     response: Response;
@@ -122,6 +136,20 @@ export type SsrResponse = {
     serverSsrCleanup: 'stream';
     dispose: (reason?: unknown) => undefined;
 };
+
+// @public (undocumented)
+export interface SsrStreamingConfig {
+    render: boolean;
+}
+
+// Warning: (ae-forgotten-export) The symbol "RegisteredRouter" needs to be exported by the entry point server.d.ts
+// Warning: (ae-forgotten-export) The symbol "Awaitable" needs to be exported by the entry point server.d.ts
+//
+// @public
+export type SsrStreamingOption<TRouter extends AnyRouter = RegisteredRouter> = SsrStreamingConfig | ((ctx: {
+    request: Request;
+    matches: ReadonlyArray<SsrStreamingMatch<TRouter>>;
+}) => Awaitable<SsrStreamingConfig | undefined>);
 
 // @public (undocumented)
 export function stripSsrResponseBody(result: HandlerCallbackResult, reason?: unknown): Extract<SsrResponse, {
@@ -135,9 +163,13 @@ export function transformHtmlStringWithRouter(router: AnyRouter, html: string, o
 export function transformPipeableStreamWithRouter(router: AnyRouter, routerStream: Readable, opts?: TransformStreamWithRouterOptions): Readable;
 
 // Warning: (ae-forgotten-export) The symbol "AppStream" needs to be exported by the entry point server.d.ts
+// Warning: (ae-forgotten-export) The symbol "ReadableTransformOptions" needs to be exported by the entry point server.d.ts
 //
 // @public (undocumented)
-export function transformReadableStreamWithRouter(router: AnyRouter, appStream: AppStream, opts?: TransformStreamWithRouterOptions): ReadableStream<Uint8Array<ArrayBufferLike>>;
+export function transformReadableStreamWithRouter(router: AnyRouter, appStream: AppStream, opts?: ReadableTransformOptions): ReadableStream<Uint8Array<ArrayBufferLike>>;
+
+// @public
+export function transformRenderedHtmlWithRouter(router: AnyRouter, html: string, opts?: TransformStreamWithRouterOptions): string | ReadableStream<Uint8Array<ArrayBufferLike>>;
 
 // @public (undocumented)
 export type TransformStreamWithRouterOptions = {
@@ -153,10 +185,44 @@ export function waitForRequest<T>(value: T | PromiseLike<T>, signal: AbortSignal
 
 // Warnings were encountered during analysis:
 //
-// dist/esm/ssr/ssr-server.d.ts:7:5 - (ae-forgotten-export) The symbol "AnyRouter" needs to be exported by the entry point server.d.ts
-// dist/esm/ssr/ssr-server.d.ts:8:5 - (ae-forgotten-export) The symbol "ServerManifest" needs to be exported by the entry point server.d.ts
-// dist/esm/ssr/ssr-server.d.ts:9:5 - (ae-forgotten-export) The symbol "ManifestRouteAssets" needs to be exported by the entry point server.d.ts
+// dist/esm/ssr/ssr-server.d.ts:10:3 - (ae-forgotten-export) The symbol "ServerManifest" needs to be exported by the entry point server.d.ts
+// dist/esm/ssr/ssr-server.d.ts:11:3 - (ae-forgotten-export) The symbol "ManifestRouteAssets" needs to be exported by the entry point server.d.ts
+// dist/esm/ssr/streaming.d.ts:42:3 - (ae-forgotten-export) The symbol "SsrStreamingMatch" needs to be exported by the entry point server.d.ts
 
 // (No @packageDocumentation comment for this package)
+
+```
+
+## Augmentations
+
+> The `declare module` and `declare global` blocks in the declaration files that this entry reaches in `dist/esm`, which API Extractor leaves out of the report above. Paths are relative to `dist/esm`.
+
+```ts
+
+// history.d.ts
+declare module "@tanstack/history" {
+    interface HistoryState {
+        __tempLocation?: HistoryLocation;
+        __tempKey?: string;
+        __hashScrollIntoViewOptions?: boolean | ScrollIntoViewOptions;
+    }
+}
+
+// load-client.d.ts
+declare global {
+    interface Window {
+        [GLOBAL_TSR]?: TsrSsrGlobal;
+        [GLOBAL_SEROVAL]?: any;
+    }
+}
+
+// router.d.ts
+declare global {
+    var __TSR_CACHE__: {
+        routeTree: AnyRoute;
+        caseSensitive: boolean | undefined;
+        processRouteTreeResult: RouteTreeCaches<AnyRoute>;
+    } | undefined;
+}
 
 ```
