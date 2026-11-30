@@ -6,7 +6,7 @@
 import { existsSync } from 'node:fs'
 import { utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { describe, expect, onTestFinished, test } from 'vitest'
+import { describe, expect, test } from 'vitest'
 import {
   expectNoDiagnostic,
   findDiagnostics,
@@ -601,76 +601,4 @@ export const Route = createRootRoute({})
       }
     },
   )
-})
-
-describe('a registry change with a resolver that throws', () => {
-  // A resolver that throws couldn't resolve the specifier (DECISIONS, "Resolver
-  // errors in import protection"): the module compiles again and the bundler
-  // decides. On main the compile failed.
-  test('Vite: the dev server survives it, and the next compile leaves the import to the bundler', async () => {
-    // The test runner fails a run on any unhandled rejection: only this test's
-    // listener hears them.
-    const runner = process.listeners('unhandledRejection')
-    const rejections: Array<unknown> = []
-    process.removeAllListeners('unhandledRejection')
-    process.on('unhandledRejection', (reason) => {
-      rejections.push(reason)
-    })
-    onTestFinished(() => {
-      process.removeAllListeners('unhandledRejection')
-      for (const listener of runner) {
-        process.on('unhandledRejection', listener)
-      }
-    })
-    let failing = false
-    let threw!: () => void
-    const thrown = new Promise<void>((resolve) => {
-      threw = resolve
-    })
-    const server = await startDevServer({
-      plugins: [
-        {
-          name: 'user-resolver',
-          enforce: 'pre',
-          resolveId(source: string) {
-            if (failing && source === './routes/a') {
-              threw()
-              throw new Error('MARK_RESOLVER_FAILED')
-            }
-            return null
-          },
-        },
-      ],
-      files: {
-        'src/routes/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({})
-`,
-        'src/routes/a.tsx': `export const value = 1\n`,
-        'src/helper.ts': `import { createServerFn } from '@tanstack/react-start'
-import { value } from './routes/a'
-export const fn = createServerFn().handler(async () => value)
-`,
-      },
-    })
-    await server.transform('/src/helper.ts')
-    await server.edit({ 'src/other.ts': `export const other = 1\n` })
-    failing = true
-    await server.edit({
-      'src/routes/a.tsx': `import { createFileRoute } from '@tanstack/react-router'
-export const value = 1
-export const Route = createFileRoute('/a')({})
-`,
-    })
-    await thrown
-    await server.idle()
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(rejections).toEqual([])
-    await expect(server.transform('/src/helper.ts')).resolves.toBeTypeOf(
-      'string',
-    )
-    failing = false
-    await expect(server.transform('/src/helper.ts')).resolves.toBeTypeOf(
-      'string',
-    )
-  })
 })

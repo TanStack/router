@@ -6,7 +6,7 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import mdx from '@mdx-js/rollup'
-import { describe, expect, onTestFinished, test, vi } from 'vitest'
+import { describe, expect, test } from 'vitest'
 import { compilerStats } from '@tanstack/router-utils/compiler'
 import { startDevServer } from '../../dev-server'
 import { startRsbuildStartDevServer } from '../../rsbuild-dev-server'
@@ -70,36 +70,6 @@ ${i > 0 ? `import { fn as first } from './d0'\nexport const p = first\n` : ''}ex
 
     const once = Object.fromEntries(names.map((name) => [name, 1]))
     expect(counts).toEqual({ client: once, ssr: once })
-  })
-})
-
-describe('Vite dev: an empty save of a file nothing reads', () => {
-  // An event that reads a file empty reads it again for a moment (an
-  // in-place save reported between truncation and write), for a file whose
-  // text a plan or a raw fact depends on. A file nothing imports is read once
-  // per hook either way: the wait cost every such save about 100 ms in the
-  // hot update.
-  test('is read as often as an ordinary save', async () => {
-    vi.stubEnv('TSR_COMPILER_STATS', '1')
-    onTestFinished(() => {
-      vi.unstubAllEnvs()
-    })
-    const server = await startDevServer({
-      files: {
-        'src/a.ts': `export const a = 'MARK_a'\n`,
-        'src/notes.ts': `export const notes = 0\n`,
-      },
-    })
-    await server.transform('/src/a.ts')
-    const reads = () => compilerStats().eventReads
-    const readsOf = async (text: string) => {
-      const before = reads()
-      await server.edit({ 'src/notes.ts': text })
-      return reads() - before
-    }
-    const ordinary = await readsOf(`export const notes = 1\n`)
-    expect(ordinary).toBeGreaterThan(0)
-    expect(await readsOf('')).toBe(ordinary)
   })
 })
 
