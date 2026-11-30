@@ -25,10 +25,15 @@ import type {
 
 declare module '@tanstack/router-core' {
   export interface RouteMatchExtensions {
+    /** @internal */
     meta?: Array<Solid.JSX.IntrinsicElements['meta'] | undefined>
+    /** @internal */
     links?: Array<Solid.JSX.IntrinsicElements['link'] | undefined>
+    /** @internal */
     scripts?: Array<Solid.JSX.IntrinsicElements['script'] | undefined>
+    /** @internal */
     styles?: Array<Solid.JSX.IntrinsicElements['style'] | undefined>
+    /** @internal */
     headScripts?: Array<Solid.JSX.IntrinsicElements['script'] | undefined>
   }
 }
