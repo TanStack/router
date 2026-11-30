@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795966762326,
+  "lastUpdate": 1796032380054,
   "repoUrl": "https://github.com/TanStack/router",
   "entries": {
     "Benchmark": [
@@ -89,132 +89,6 @@ window.BENCHMARK_DATA = {
       }
     ],
     "Bundle Size (gzip)": [
-      {
-        "commit": {
-          "author": {
-            "email": "6340397+schiller-manuel@users.noreply.github.com",
-            "name": "Manuel Schiller",
-            "username": "schiller-manuel"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "4fa1df75402c09f350056a68c261d35177984b00",
-          "message": "don't use esbuild to minify in vite's bundlesize benchmarks (#7995)",
-          "timestamp": "2026-08-08T02:04:11+02:00",
-          "tree_id": "3f3b5a94c83a20dfcacc66c014f3c5ddb71ee7de",
-          "url": "https://github.com/TanStack/router/commit/4fa1df75402c09f350056a68c261d35177984b00"
-        },
-        "date": 1786147741043,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "react-router.minimal",
-            "value": 85919,
-            "unit": "bytes",
-            "extra": "raw=268915; brotli=74684; initial_gzip=85778"
-          },
-          {
-            "name": "react-router.full",
-            "value": 89495,
-            "unit": "bytes",
-            "extra": "raw=280916; brotli=77967; initial_gzip=89358"
-          },
-          {
-            "name": "solid-router.minimal",
-            "value": 34015,
-            "unit": "bytes",
-            "extra": "raw=98769; brotli=30647; initial_gzip=33888"
-          },
-          {
-            "name": "solid-router.full",
-            "value": 38961,
-            "unit": "bytes",
-            "extra": "raw=113754; brotli=35042; initial_gzip=38834"
-          },
-          {
-            "name": "vue-router.minimal",
-            "value": 50684,
-            "unit": "bytes",
-            "extra": "raw=141518; brotli=45681; initial_gzip=50558"
-          },
-          {
-            "name": "vue-router.full",
-            "value": 56394,
-            "unit": "bytes",
-            "extra": "raw=160127; brotli=50763; initial_gzip=56267"
-          },
-          {
-            "name": "react-start.minimal",
-            "value": 98983,
-            "unit": "bytes",
-            "extra": "raw=312105; brotli=85725; initial_gzip=98846"
-          },
-          {
-            "name": "react-start.deferred-hydration",
-            "value": 99725,
-            "unit": "bytes",
-            "extra": "raw=313494; brotli=86383; initial_gzip=98868"
-          },
-          {
-            "name": "react-start.full",
-            "value": 102231,
-            "unit": "bytes",
-            "extra": "raw=322045; brotli=88605; initial_gzip=102092"
-          },
-          {
-            "name": "react-start.rsbuild.minimal",
-            "value": 102393,
-            "unit": "bytes",
-            "extra": "raw=322895; brotli=88321; initial_gzip=102218"
-          },
-          {
-            "name": "react-start.rsbuild.minimal-iife",
-            "value": 102813,
-            "unit": "bytes",
-            "extra": "raw=323854; brotli=88556; initial_gzip=102644"
-          },
-          {
-            "name": "react-start.rsbuild.full",
-            "value": 105792,
-            "unit": "bytes",
-            "extra": "raw=333229; brotli=91076; initial_gzip=105617"
-          },
-          {
-            "name": "solid-start.minimal",
-            "value": 47044,
-            "unit": "bytes",
-            "extra": "raw=140756; brotli=41875; initial_gzip=46914"
-          },
-          {
-            "name": "solid-start.deferred-hydration",
-            "value": 50181,
-            "unit": "bytes",
-            "extra": "raw=148396; brotli=44755; initial_gzip=46970"
-          },
-          {
-            "name": "solid-start.full",
-            "value": 52242,
-            "unit": "bytes",
-            "extra": "raw=156513; brotli=46257; initial_gzip=52113"
-          },
-          {
-            "name": "vue-start.minimal",
-            "value": 67058,
-            "unit": "bytes",
-            "extra": "raw=193502; brotli=59739; initial_gzip=66930"
-          },
-          {
-            "name": "vue-start.full",
-            "value": 70947,
-            "unit": "bytes",
-            "extra": "raw=206068; brotli=63038; initial_gzip=70823"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26270,6 +26144,138 @@ window.BENCHMARK_DATA = {
             "value": 70830,
             "unit": "bytes",
             "extra": "raw=202341; brotli=63141; initial_gzip=70703"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6340397+schiller-manuel@users.noreply.github.com",
+            "name": "Manuel Schiller",
+            "username": "schiller-manuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "7d3d3cac8c8d89a117a2c9eb879593e0b73c3fbe",
+          "message": "refactor(router): remove the unimplemented preloadIntentProximity options (#9031)\n\n`preloadIntentProximity` (link) and `defaultPreloadIntentProximity`\n(router) were declared but never read. Drop the types, the entries in the\nReact, Solid and Vue lists of props kept off the DOM element, and the\nmatching test entries.\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-11-30T10:50:44+01:00",
+          "tree_id": "dc32acfdbb005c6ec67e074b79cdf2bebd56e9c3",
+          "url": "https://github.com/TanStack/router/commit/7d3d3cac8c8d89a117a2c9eb879593e0b73c3fbe"
+        },
+        "date": 1796032377246,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "react-router.minimal",
+            "value": 86056,
+            "unit": "bytes",
+            "extra": "raw=267797; brotli=75028; initial_gzip=85918"
+          },
+          {
+            "name": "react-router.full",
+            "value": 89695,
+            "unit": "bytes",
+            "extra": "raw=279980; brotli=78183; initial_gzip=89557"
+          },
+          {
+            "name": "solid-router.minimal",
+            "value": 34168,
+            "unit": "bytes",
+            "extra": "raw=97553; brotli=30875; initial_gzip=34042"
+          },
+          {
+            "name": "solid-router.full",
+            "value": 39177,
+            "unit": "bytes",
+            "extra": "raw=112715; brotli=35394; initial_gzip=39050"
+          },
+          {
+            "name": "vue-router.minimal",
+            "value": 50644,
+            "unit": "bytes",
+            "extra": "raw=139726; brotli=45856; initial_gzip=50518"
+          },
+          {
+            "name": "vue-router.full",
+            "value": 56364,
+            "unit": "bytes",
+            "extra": "raw=158337; brotli=50862; initial_gzip=56239"
+          },
+          {
+            "name": "react-start.minimal",
+            "value": 99115,
+            "unit": "bytes",
+            "extra": "raw=309695; brotli=86163; initial_gzip=98975"
+          },
+          {
+            "name": "react-start.query-integration",
+            "value": 106718,
+            "unit": "bytes",
+            "extra": "raw=336917; brotli=92744; initial_gzip=106578"
+          },
+          {
+            "name": "react-start.deferred-hydration",
+            "value": 99858,
+            "unit": "bytes",
+            "extra": "raw=311082; brotli=86735; initial_gzip=98997"
+          },
+          {
+            "name": "react-start.full",
+            "value": 102258,
+            "unit": "bytes",
+            "extra": "raw=319184; brotli=88826; initial_gzip=102117"
+          },
+          {
+            "name": "react-start.rsbuild.minimal",
+            "value": 98975,
+            "unit": "bytes",
+            "extra": "raw=305421; brotli=85501; initial_gzip=98816"
+          },
+          {
+            "name": "react-start.rsbuild.minimal-iife",
+            "value": 99380,
+            "unit": "bytes",
+            "extra": "raw=306399; brotli=85685; initial_gzip=99221"
+          },
+          {
+            "name": "react-start.rsbuild.full",
+            "value": 102340,
+            "unit": "bytes",
+            "extra": "raw=315292; brotli=88264; initial_gzip=102181"
+          },
+          {
+            "name": "solid-start.minimal",
+            "value": 47329,
+            "unit": "bytes",
+            "extra": "raw=138338; brotli=42075; initial_gzip=47199"
+          },
+          {
+            "name": "solid-start.deferred-hydration",
+            "value": 50429,
+            "unit": "bytes",
+            "extra": "raw=145834; brotli=44964; initial_gzip=47255"
+          },
+          {
+            "name": "solid-start.full",
+            "value": 52451,
+            "unit": "bytes",
+            "extra": "raw=153660; brotli=46484; initial_gzip=52324"
+          },
+          {
+            "name": "vue-start.minimal",
+            "value": 66987,
+            "unit": "bytes",
+            "extra": "raw=190141; brotli=59740; initial_gzip=66859"
+          },
+          {
+            "name": "vue-start.full",
+            "value": 70813,
+            "unit": "bytes",
+            "extra": "raw=202291; brotli=63040; initial_gzip=70687"
           }
         ]
       }
