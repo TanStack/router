@@ -86,6 +86,7 @@ export type BlockerFn = (
   args: BlockerFnArgs,
 ) => Promise<ShouldAllowNavigation> | ShouldAllowNavigation
 
+/** @internal */
 export type NavigationBlocker = {
   blockerFn: BlockerFn
   enableBeforeUnload?: (() => boolean) | boolean

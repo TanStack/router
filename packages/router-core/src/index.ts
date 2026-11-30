@@ -65,11 +65,12 @@ export type {
   InferFileRouteTypes,
   FileRouteTypes,
   FileRoutesByPath,
-  CreateFileRoute,
   LazyRoute,
   LazyRouteOptions,
-  CreateLazyFileRoute,
+  CreateFileRoute,
 } from './fileRoute'
+/** @internal */
+export type { CreateLazyFileRoute } from './fileRoute'
 
 export type { ParsedLocation } from './location'
 export type {
@@ -86,7 +87,6 @@ export type {
   RouterManagedTag,
   RouterManagedTitleTag,
   RouterManagedMetaTag,
-  RouterManagedInlineCssTag,
   RouterManagedScriptTag,
   RouterManagedLinkTag,
   RouterManagedStyleTag,
@@ -95,6 +95,8 @@ export type {
   ManifestAssetLink,
   ScriptFormat,
 } from './manifest'
+/** @internal */
+export type { RouterManagedInlineCssTag } from './manifest'
 /** @internal */
 export {
   DEV_STYLES_ATTR,
@@ -160,10 +162,8 @@ export type {
   SearchSchemaInput,
   AnyContext,
   RouteContext,
-  PreloadableObj,
   RoutePathOptions,
   StaticDataRouteOption,
-  RoutePathOptionsIntersection,
   SearchFilter,
   SearchMiddlewareContext,
   SearchMiddleware,
@@ -172,12 +172,6 @@ export type {
   InferFullSearchSchemaInput,
   InferAllParams,
   InferAllContext,
-  MetaDescriptor,
-  RouteLinkEntry,
-  SearchValidator,
-  AnySearchValidator,
-  DefaultSearchValidator,
-  ErrorRouteProps,
   ErrorComponentProps,
   DefaultErrorBoundaryTypes,
   ErrorBoundaryTypes,
@@ -195,10 +189,6 @@ export type {
   TrimPath,
   TrimPathLeft,
   TrimPathRight,
-  ResolveSearchSchemaFnInput,
-  ResolveSearchSchemaInput,
-  ResolveSearchSchemaFn,
-  ResolveSearchSchema,
   ResolveFullSearchSchema,
   ResolveFullSearchSchemaInput,
   ResolveAllContext,
@@ -212,16 +202,13 @@ export type {
   RemountDepsOptions,
   MakeRemountDepsOptionsUnion,
   ResolveFullPath,
-  AnyRouteWithContext,
   RouteOptions,
   FileBaseRouteOptions,
   BaseRouteOptions,
   UpdatableRouteOptions,
   LoaderStaleReloadMode,
   RouteLoaderFn,
-  RouteLoaderEntry,
   LoaderFnContext,
-  RouteContextFn,
   ContextOptions,
   RouteContextOptions,
   SsrContextOptions,
@@ -241,6 +228,24 @@ export type {
   ResolveRequiredParams,
   RootRoute,
   FilebaseRouteOptionsInterface,
+  RouteLoaderEntry,
+} from './route'
+/** @internal */
+export type {
+  PreloadableObj,
+  RoutePathOptionsIntersection,
+  MetaDescriptor,
+  RouteLinkEntry,
+  SearchValidator,
+  AnySearchValidator,
+  DefaultSearchValidator,
+  ErrorRouteProps,
+  ResolveSearchSchemaFnInput,
+  ResolveSearchSchemaInput,
+  ResolveSearchSchemaFn,
+  ResolveSearchSchema,
+  AnyRouteWithContext,
+  RouteContextFn,
 } from './route'
 /** @internal */
 export {
@@ -251,9 +256,10 @@ export type {
   RouterBatchFn,
   RouterReadableStore,
   GetStoreConfig,
-  RouterStores,
   RouterWritableStore,
 } from './stores'
+/** @internal */
+export type { RouterStores } from './stores'
 export { RouterCore, lazyFn, SearchParamError, PathParamError } from './router'
 /** @internal */
 export {
@@ -268,11 +274,9 @@ export type {
   TrailingSlashOption,
   Register,
   AnyRouter,
-  AnyRouterWithContext,
   RegisteredRouter,
   RouterState,
   BuildNextOptions,
-  RouterListener,
   RouterEvent,
   ListenerFn,
   RouterEvents,
@@ -285,30 +289,32 @@ export type {
   RouterOptions,
   RouterConstructorOptions,
   UpdateFn,
-  ParseLocationFn,
   InvalidateFn,
-  ControllablePromise,
-  EmitFn,
   LoadFn,
   SubscribeFn,
-  CommitLocationFn,
-  GetMatchRoutesFn,
   MatchRoutesFn,
-  StartTransitionFn,
-  LoadRouteChunkFn,
   ClearCacheFn,
   CreateRouterFn,
   SSROption,
 } from './router'
+/** @internal */
+export type {
+  AnyRouterWithContext,
+  RouterListener,
+  ParseLocationFn,
+  ControllablePromise,
+  EmitFn,
+  CommitLocationFn,
+  GetMatchRoutesFn,
+  StartTransitionFn,
+  LoadRouteChunkFn,
+} from './router'
 
 export * from './config'
 
-export type {
-  MatchLocation,
-  CommitLocationOptions,
-  NavigateFn,
-  BuildLocationFn,
-} from './RouterProvider'
+export type { NavigateFn, BuildLocationFn } from './RouterProvider'
+/** @internal */
+export type { MatchLocation, CommitLocationOptions } from './RouterProvider'
 
 export { retainSearchParams, stripSearchParams } from './searchMiddleware'
 
@@ -339,25 +345,18 @@ export {
 } from './utils'
 export type {
   NoInfer,
-  IsAny,
   PickAsRequired,
-  PickRequired,
   PickOptional,
-  WithoutEmpty,
   Expand,
   DeepPartial,
   MakeDifferenceOptional,
-  IsUnion,
   IsNonEmptyObject,
   Assign,
   IntersectAssign,
-  Timeout,
   Updater,
   NonNullableUpdater,
-  StringLiteral,
   ThrowOrOptional,
   ThrowConstraint,
-  ControlledPromise,
   ExtractObjects,
   PartialMergeAllObject,
   MergeAllPrimitive,
@@ -365,14 +364,24 @@ export type {
   PartialMergeAll,
   Constrain,
   ConstrainLiteral,
-  UnionToIntersection,
-  MergeAllObjects,
-  MergeAll,
   ValidateJSON,
   StrictOrFrom,
   LooseReturnType,
   LooseAsyncReturnType,
   Awaitable,
+  UnionToIntersection,
+} from './utils'
+/** @internal */
+export type {
+  IsAny,
+  PickRequired,
+  WithoutEmpty,
+  IsUnion,
+  Timeout,
+  StringLiteral,
+  ControlledPromise,
+  MergeAllObjects,
+  MergeAll,
 } from './utils'
 
 export type {
@@ -383,13 +392,11 @@ export type {
   AnyStandardSchemaValidateSuccess,
   AnyStandardSchemaValidateFailure,
   AnyStandardSchemaValidateIssue,
-  AnyStandardSchemaValidateInput,
   AnyStandardSchemaValidate,
   ValidatorObj,
   AnyValidatorObj,
   ValidatorAdapter,
   AnyValidatorAdapter,
-  AnyValidatorFn,
   ValidatorFn,
   Validator,
   AnyValidator,
@@ -397,10 +404,15 @@ export type {
   DefaultValidator,
   ResolveSearchValidatorInputFn,
   ResolveSearchValidatorInput,
-  ResolveValidatorInputFn,
-  ResolveValidatorInput,
   ResolveValidatorOutputFn,
   ResolveValidatorOutput,
+  ResolveValidatorInput,
+  ResolveValidatorInputFn,
+} from './validators'
+/** @internal */
+export type {
+  AnyStandardSchemaValidateInput,
+  AnyValidatorFn,
 } from './validators'
 
 export type {
@@ -424,9 +436,10 @@ export type {
   RedirectOptions,
   RedirectOptionsRoute,
   RedirectFnRoute,
-  ResolvedRedirect,
   AnyRedirect,
 } from './redirect'
+/** @internal */
+export type { ResolvedRedirect } from './redirect'
 
 export { redirect, isRedirect } from './redirect'
 /** @internal */
@@ -450,21 +463,24 @@ export type {
 
 export type {
   ValidateFromPath,
-  ValidateToPath,
-  ValidateSearch,
-  ValidateParams,
   InferFrom,
   InferTo,
   InferMaskTo,
   InferMaskFrom,
   ValidateNavigateOptions,
-  ValidateNavigateOptionsArray,
   ValidateRedirectOptions,
+  InferSelected,
+  InferShouldThrow,
+  InferStrict,
+} from './typePrimitives'
+/** @internal */
+export type {
+  ValidateToPath,
+  ValidateSearch,
+  ValidateParams,
+  ValidateNavigateOptionsArray,
   ValidateRedirectOptionsArray,
   ValidateId,
-  InferStrict,
-  InferShouldThrow,
-  InferSelected,
   ValidateUseSearchResult,
   ValidateUseParamsResult,
 } from './typePrimitives'
