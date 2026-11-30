@@ -5,6 +5,8 @@
 **/coverage
 **/dist
 **/dist-ts
+# API Extractor reports, compared byte for byte by scripts/api-report.mjs.
+packages/*/api/**/*.api.md
 pnpm-lock.yaml
 **/snapshots
 **/.vercel
