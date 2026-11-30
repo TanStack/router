@@ -17,12 +17,14 @@ import {
   SCRIPT_ASSET_QUERY_RE,
   ViteRunSessions,
   displayPath,
+  fileChanged,
   identify,
   isFinalBuild,
   loadDerivedSource,
   normalizePath,
   readersHotUpdate,
   readersWatchChange,
+  rebuildStarts,
   releaseEnvironment,
   reloadFiles,
   resolveSameFileSpecifier,
@@ -134,21 +136,6 @@ export function createRouterCompilerVitePlugin(
 
   const resolveUserConfig = () => resolvePluginConfig(options, ROOT)
 
-  /** A file event's or a registry change's invalidation; a failure is the dev server's to print. */
-  const invalidatePath = (
-    s: Session,
-    file: string,
-    kind: 'change' | 'add' | 'unlink' | 'registry',
-  ) =>
-    s.compiler.invalidate(normalizePath(file), kind).then(
-      () => undefined,
-      (error: unknown) => {
-        s.server?.config.logger.error(
-          `[tanstack-router] invalidating ${file} after a file change failed: ${String(error)}`,
-        )
-      },
-    )
-
   const sessions = new ViteRunSessions<Session, ResolvedConfig, ViteDevServer>(
     (config, server) => {
       const s: Session = {
@@ -168,16 +155,13 @@ export function createRouterCompilerVitePlugin(
         unsubscribe: () => {},
       }
       // a registry change (the generator published new route ids) re-plans
-      // the route modules concerned
+      // the route modules concerned (`build --watch`: its rebuild plans
+      // every module again)
       s.unsubscribe = onRoutesChanged(routerPluginContext, (next, previous) => {
-        const files = changedRoutePaths(next, previous).map(normalizePath)
         if (!server) {
-          // (`build --watch`: its rebuild compiles the modules again)
-          for (const file of files) {
-            void invalidatePath(s, file, 'registry')
-          }
           return
         }
+        const files = changedRoutePaths(next, previous).map(normalizePath)
         // the readers of the entries that changed, and the files whose
         // entry changed (the route gate decides before any compile: no
         // plan of a file it skipped read the registry), built again
@@ -299,8 +283,8 @@ export function createRouterCompilerVitePlugin(
       }
       if (compiler.mode === 'build' && this.meta.watchMode) {
         // a watch rebuild compiles every module again (Rolldown runs every
-        // `load` and `transform`): the environment's stale set is built
-        compiler.caches.stale.take(this.environment.name)
+        // `load` and `transform`): each plans again
+        rebuildStarts(compiler.caches, this.environment.name)
       }
     },
 
@@ -421,16 +405,17 @@ export function createRouterCompilerVitePlugin(
       }
       const kind =
         event === 'update' ? 'change' : event === 'create' ? 'add' : 'unlink'
+      const change = { path: normalizePath(id), kind } as const
       if (this.environment.mode === 'dev') {
         await readersWatchChange(
           Object.values(s.server?.environments ?? {}),
           s.compiler.caches,
-          { path: normalizePath(id), kind },
+          change,
           () => s.compiler.host,
         )
         return
       }
-      await invalidatePath(s, id, kind)
+      fileChanged(s.compiler.caches, change)
     },
   }
 

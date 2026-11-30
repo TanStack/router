@@ -1,27 +1,10 @@
-/**
- * Host contract (see README.md, "Hosts") and the one invalidation
- * operation.
- */
+/** Host contract (see README.md, "Hosts"). */
 import { stat } from 'node:fs/promises'
 import { isBuiltin } from 'node:module'
-import { OWNED_QUERY_KEYS, identify, pathOfId, planKeyString } from './identity'
-import {
-  EXTERNAL_DEPENDENCY,
-  EXTERNAL_RESOLUTION,
-  PlanCache,
-  UNRESOLVED_DEPENDENCY,
-  fingerprintCurrent,
-  fingerprintPath,
-} from './cache'
-import { isVirtualId } from './facts'
+import { OWNED_QUERY_KEYS, identify, pathOfId } from './identity'
+import { EXTERNAL_RESOLUTION, PlanCache } from './cache'
 import { count } from './stats'
-import type {
-  DependencyFingerprint,
-  DependencyLedger,
-  FingerprintSource,
-  PlanReads,
-  StaleSets,
-} from './cache'
+import type { PlanReads, Read, ReadSource } from './cache'
 import type { ModuleAnalysis } from './analysis'
 import type { Diagnostic } from './diagnostics'
 import type { Range } from './header'
@@ -34,7 +17,7 @@ import type {
   PlanFacts,
 } from './plan'
 import type { OutputId } from './rewrite'
-import type { EventRead, RawFactsCache, Shape, TargetFacts } from './facts'
+import type { RawFactsCache, Shape, TargetFacts } from './facts'
 import type { ExportResolver } from './resolve'
 import type { RawSourceMap } from './output-builder'
 import type { ServerOnlyText } from './server-code'
@@ -183,7 +166,7 @@ export function fileModifiedAt(path: string): Promise<number | null> {
 
 /**
  * The route registry: the router planner reads a file's entry, plans record
- * its digest (`route-registry` fingerprint). `routerConstructor`: the file's
+ * its digest (a `route-registry` read). `routerConstructor`: the file's
  * `Route` export is the router package's route constructor call, so a
  * consumer that only needs to know whether that export carries a value it
  * recognises may answer from the entry (and its digest) instead of reading
@@ -270,12 +253,13 @@ export interface GateContext<TName extends string = string> {
 export interface PrefetchContext<TName extends string = string> {
   identity: SourceIdentity
   host: PlannerHost
-  ledger: DependencyLedger
   resolver: ExportResolver
   parts: FileParts
-  /** Resolves a specifier from this module (records a resolution fingerprint); returns the canonical id or null. */
+  /** The registry entry of a route file (`RouteRegistry.lookup`), its digest recorded; null: none, or no registry. */
+  route: (path: string) => ReturnType<RouteRegistry['lookup']>
+  /** Resolves a specifier from this module (records the resolution); returns the canonical id or null. */
   resolve: (specifier: string) => Promise<string | null>
-  /** Resolves a specifier from another module (a re-export chain's importer); records the fingerprint. */
+  /** Resolves a specifier from another module (a re-export chain's importer); records the resolution. */
   resolveFrom: (
     specifier: string,
     importerCanonicalId: string,
@@ -358,44 +342,18 @@ export interface Planner<TName extends string = any> {
   ) => Promise<void>
 }
 
-/**
- * The caches of a compiler session: plans per environment and raw facts.
- * A compile records each resolution it used in its ledger, and validation
- * asks the environment's resolver again once the file set may have changed
- * (`fileSetVersion`).
- */
+/** The caches of a compiler session: plans per environment and raw facts. */
 export interface CompilerCaches {
   plans: Map<string, PlanCache>
   rawFacts: RawFactsCache
   /**
-   * Bumped at every file event `invalidate` applies, a repeat included: any
-   * may hide a creation (a removal and re-creation reported as one change),
-   * and a resolver's answer from before it may name another file of the
-   * name, or none. A plan's recorded resolutions are current while the
-   * version they were validated at is the current one. (So are a
-   * `package.json`'s `imports`, `exports` and a `tsconfig` / `jsconfig`'s
-   * `paths`, `baseUrl`, which vite-tsconfig-paths reloads: what a resolver's
-   * answers depend on for the life of a server. The bundler's own aliases need a restart of its
-   * resolver.)
-   */
-  fileSetVersion: number
-  /** Per environment, the files whose modules its bundler must build again (`invalidate` and the compiles fill them, hosts take them). */
-  stale: StaleSets
-  /** Resolves once no `invalidate()` is running. */
-  settled: () => Promise<void>
-  /**
    * The session's own records of a file go with it (its server functions,
-   * import protection's records): called where an invalidation applies a
-   * removal (the file reads as missing), never for a removal of a file
-   * that reads back.
+   * import protection's records): called where a host applies a removal.
    */
   removed: ((path: string) => void) | undefined
-  /** The `invalidate()` running per path: calls for one path run one after the other. */
-  invalidations: Map<string, Promise<unknown>>
   /**
-   * A Vite dev server's reader map: plan hits are not validated, a compile
-   * across a changed part runs again, and file events reach the map instead
-   * of `invalidate`.
+   * A Vite dev server's reader map: a compile across a changed part runs
+   * again, and file events reach the map.
    */
   readers?: ReaderMap
 }
@@ -404,7 +362,7 @@ export interface CompilerCaches {
 export function planCacheFor(caches: CompilerCaches, env: string): PlanCache {
   let cache = caches.plans.get(env)
   if (!cache) {
-    cache = new PlanCache(env, !!caches.readers)
+    cache = new PlanCache(env)
     caches.plans.set(env, cache)
   }
   return cache
@@ -425,387 +383,34 @@ export const OWNED_QUERY_RE = new RegExp(
   `(?:^|[?&])(?:${Object.values(OWNED_QUERY_KEYS).join('|')})(?:=|&|$)`,
 )
 
-export interface InvalidateChange {
+/** A file event, as a host reports it. */
+export interface FileChange {
   path: string
-  kind: 'change' | 'add' | 'unlink' | 'registry'
+  kind: 'change' | 'add' | 'unlink'
 }
 
 /**
- * The hosts of an invalidation: one host for every plan, or a function of
- * the plan's key (a plan's resolutions are re-validated with its module's
- * own resolver: per-environment aliases and conditions, and the rule options
- * of an Rsbuild layer's environment, resolve a specifier differently).
+ * A file event outside a Vite dev server (a watch build's, the webpack
+ * family's compilation lists): what the caches read of the file is read
+ * again, and a removed file's facts and the session's records of it go.
+ * The plans that read it are the host's to drop (a watch rebuild's start,
+ * the webpack family's check).
  */
-type InvalidationHosts = HostServices | ((key: PlanKey) => HostServices)
-
-/**
- * The ONE invalidation operation, for a file event or a registry change.
- * Repeating it is harmless: a file whose text is what the caches read of it
- * (an echo, a touch, the same event through a second hook) changes nothing,
- * and calls for one path run one after the other (a repeat waits for the
- * first, then finds the text unchanged); an event is judged by the file as
- * it is (a removal of a file that reads back is a change). A change marks
- * the file's raw facts stale and re-validates dependents' fingerprints. A
- * plan answers for its file's text: the file's change evicts its plans of
- * another text, so that no compile of a former text publishes, in every
- * environment (a plan of the text read stays, with the rows
- * its dependencies' events find: a touch, or a request of the new text
- * ahead of its event); the dependents found stale enter their
- * environment's stale set (`CompilerCaches.stale`), and the host has its
- * bundler build them again (the file's own modules are
- * its bundler's, which reported the event). A removed file's plans are
- * evicted, and every plan that read it is stale, unasked, as after any other
- * change: its modules are built again at once, against what its imports
- * find now (another file, an external, or nothing: a failed resolution,
- * which the next file event asks again).
- * A virtual module's change (`path`: its id, reported by its host's update
- * of the module: its text is a `load`, which no file event names) marks its
- * raw facts stale in every environment and re-validates its dependents; it
- * moves no file, so no resolution is asked again.
- * Every file event, a repeat included, also re-resolves every failed
- * resolution of every env (one may hide a creation: a removal and a
- * re-creation the watcher folded into one change): a plan whose unresolved
- * specifier now resolves is a dependent; an add or a change also
- * re-resolves the resolutions the file may take (`DependentsIndex.shadowedBy`). A registry change stales the file in every environment
- * that has compiled or whose bundler holds modules. Each plan's fingerprints are checked with its host
- * (`hosts` of its key: the resolver its module resolves with). A removal
- * applied is told to the session (`CompilerCaches.removed`).
- */
-export function invalidate(
-  caches: CompilerCaches,
-  change: InvalidateChange,
-  hosts: InvalidationHosts,
-): Promise<void> {
-  const path = change.path
-  const before = caches.invalidations.get(path)
-  const apply = () => applyChange(caches, change, hosts)
-  const run = before ? before.then(apply, apply) : apply()
-  caches.invalidations.set(path, run)
-  const done = () => {
-    if (caches.invalidations.get(path) === run) {
-      caches.invalidations.delete(path)
-    }
+export function fileChanged(caches: CompilerCaches, change: FileChange): void {
+  if (change.kind === 'unlink') {
+    caches.rawFacts.forget(change.path)
+    caches.removed?.(change.path)
+  } else {
+    caches.rawFacts.markStale(change.path)
   }
-  run.then(done, done)
-  return run
-}
-
-/** Whether a plan, a compile or the raw facts hold anything of `path`. */
-function knownAt(caches: CompilerCaches, path: string): boolean {
-  return caches.rawFacts.knows(path) || dependedOn(caches, path)
-}
-
-/**
- * Whether something depends on the text of `path`: a raw fact of it, a read
- * in flight, a request or a plan of it, or a plan that read it (what an
- * empty read waits for the text for, `readChange`; a compile in flight that
- * reads the file after the event waits for its text itself, `readSaved`).
- */
-function dependedOn(caches: CompilerCaches, path: string): boolean {
-  if (caches.rawFacts.holds(path)) {
-    return true
-  }
-  for (const cache of caches.plans.values()) {
-    if (cache.keysAt(path).length > 0 || cache.dependents.has(path)) {
-      return true
-    }
-  }
-  return false
-}
-
-async function applyChange(
-  caches: CompilerCaches,
-  event: InvalidateChange,
-  hosts: InvalidationHosts,
-): Promise<void> {
-  const path = event.path
-  const virtual = isVirtualId(path)
-  if (virtual && !knownAt(caches, path)) {
-    // a virtual module's change (its host's update of it) that nothing read
-    // changes no answer
-    return
-  }
-  if (event.kind !== 'registry' && !virtual) {
-    // (before the read: an answer given from now on was asked after the
-    // file event, as the file was. A virtual module's change moves no
-    // file: its text is its host's `load`)
-    caches.fileSetVersion++
-  }
-  // `imports` and `exports` decide what specifiers resolve to, as files
-  // appearing do. (A resolution from a package to a target outside its
-  // directory stays until its importer compiles again.) So do a tsconfig's
-  // `paths`: each plan asks its resolutions again at its next request (the
-  // bundler requests every module again after such an edit), and the
-  // failed ones now (they name no file whose dependents would be reported)
-  const manifestAt = path.endsWith('/package.json')
-  const resolverFile = manifestAt || RESOLVER_CONFIG.test(path)
-  let kind = event.kind
-  /** A file the compiler compiles: its plans answer for its text. */
-  const compiled =
-    kind !== 'registry' && !virtual && identify(path).lang !== null
-  let read: (EventRead & { same: boolean }) | undefined
-  /** The file reads as the caches read it: only the file set may have moved. */
-  let unchanged = false
-  /** A change to the text the caches read: a repeat of an applied event, or a file removed and created again unseen. */
-  let repeat = false
-  // (a virtual module has no file to read: its event always applies)
-  if (kind !== 'registry' && !virtual) {
-    // an event is judged by the file as it is: one delivered late (a
-    // removal of a file that is back, a change of one that is gone) is
-    // what the file says. A file the compiler has no language for is not
-    // read: its event's kind stands
-    const readable = resolverFile || compiled
-    if (readable || kind !== 'unlink') {
-      read = await caches.rawFacts.readChange(path, readable, () =>
-        dependedOn(caches, path),
-      )
-      if (readable) {
-        kind = read.text === null ? 'unlink' : kind === 'unlink' ? 'add' : kind
-      }
-      if (read.same) {
-        // no fact of the file moved. What looked for the file meanwhile,
-        // and a resolver that answered before it existed (another
-        // environment's event came first), ask again: the file set moved
-        if (kind === 'change') {
-          repeat = true
-        } else {
-          unchanged = true
-        }
-      }
-    }
-  }
-  const change: InvalidateChange = { path, kind }
-  const hostOf = typeof hosts === 'function' ? hosts : () => hosts
-  if (kind === 'registry') {
-    for (const cache of caches.plans.values()) {
-      for (const key of cache.keysAt(path)) {
-        cache.delete(key)
-      }
-    }
-  }
-  /**
-   * The text the file's plans answer for from now on: the event's.
-   * `undefined`: the event has none to compare with theirs: the file is
-   * gone, or the compiler does not read it (a module another plugin
-   * compiles from it, compiled in place, reads the same at every event: a
-   * repeat of one is applied too). `null`: the plans stay (an event that
-   * read the text the caches read, a virtual module's change, a registry
-   * change).
-   */
-  const text =
-    kind === 'registry' || virtual
-      ? null
-      : kind === 'unlink' || !compiled
-        ? undefined
-        : unchanged || repeat
-          ? null
-          : (read?.revision ?? null)
-  if (text !== null) {
-    // a plan answers for its file's text: what a former text left behind
-    // ends with the file's own event, in every environment
-    for (const cache of caches.plans.values()) {
-      for (const key of cache.keysAt(path)) {
-        if (
-          kind === 'unlink' ? cache.removed(key) : cache.supersede(key, text)
-        ) {
-          // evicted outside its own compile: the bundler builds the
-          // file's modules again from its event; one that skipped them
-          // (webpack, a content-hash snapshot of a file written unchanged)
-          // finds the file here
-          caches.stale.add(cache.env, path)
-        }
-      }
-    }
-  }
-  if (kind === 'unlink') {
-    caches.rawFacts.forget(path)
-    caches.stale.remove(path)
-    caches.removed?.(path)
-  } else if (!unchanged && !repeat) {
-    caches.rawFacts.markStale(path, read)
-  }
-  if (kind === 'registry') {
-    // a module the host's route gate skipped has no plan to evict, and its
-    // bundler sees no file event: every environment that compiled
-    for (const env of caches.plans.keys()) {
-      caches.stale.add(env, path)
-    }
-  }
-  await revalidateDependents(
-    caches,
-    change,
-    hostOf,
-    (cache, key) => {
-      cache.delete(key)
-      caches.stale.add(cache.env, identify(key.canonicalId).path)
-    },
-    repeat,
-  )
-}
-
-/**
- * The dependents of a file event, re-validated: the plans that read the
- * file, its failed resolutions (every event), the resolutions a new file may
- * take (`DependentsIndex.shadowedBy`), and the externals once a resolver's
- * config changed. Each plan found stale goes to `stale` in the turn it was
- * judged, while it is still the key's plan (`repeat`: the event read the
- * text the caches read: only failed resolutions may have moved).
- */
-export async function revalidateDependents(
-  caches: CompilerCaches,
-  change: InvalidateChange,
-  hostOf: (key: PlanKey) => HostServices,
-  stale: (cache: PlanCache, key: PlanKey) => void,
-  repeat = false,
-): Promise<void> {
-  const virtual = isVirtualId(change.path)
-  const manifestAt = change.path.endsWith('/package.json')
-  // (a repeat moved nothing: the first event moved the file set)
-  const manifest = !repeat && change.kind === 'change' && manifestAt
-  const resolverConfig =
-    manifest ||
-    (!repeat && change.kind === 'change' && RESOLVER_CONFIG.test(change.path))
-  const revalidate = async (
-    cache: PlanCache,
-    indexKey: string,
-    relevant: (fp: DependencyFingerprint) => boolean,
-    seen = new Set<string>(),
-  ): Promise<void> => {
-    for (const key of cache.dependents.get(indexKey)) {
-      const ks = `${cache.env}|${planKeyString(key)}`
-      if (seen.has(ks)) {
-        continue
-      }
-      seen.add(ks)
-      // (a compile running now has no rows: its snapshot check asks again
-      // what this event moved, the file set or the raw facts)
-      const host = hostOf(key)
-      const src = fingerprintSourceFor(caches, host, cache.env)
-      const judged = cache.dependenciesOf(key)
-      const fps = judged?.filter(relevant)
-      if (!fps) {
-        continue
-      }
-      let judgedStale = fps.length === 0 && change.kind === 'registry'
-      for (const fp of fps) {
-        // what read the removed file is stale, unasked
-        if (
-          (change.kind === 'unlink' && fingerprintPath(fp) === change.path) ||
-          !(await checked(fp, src))
-        ) {
-          judgedStale = true
-          break
-        }
-      }
-      if (judgedStale) {
-        if (cache.dependenciesOf(key) !== judged) {
-          // the plan judged is gone meanwhile (an event of another path
-          // evicted it, its file's removal took it out of the stale sets) or
-          // replaced (a compile published one of the current files): what
-          // replaced it decided its modules
-          continue
-        }
-        stale(cache, key)
-      }
-    }
-  }
-  // any event of a file but its removal: a creation may hide in a change
-  // (a removal and re-creation reported as one). A `package.json`'s removal
-  // too: the resolutions under it found what its `imports` and `exports`
-  // named, and may now find what a parent's name
-  // (a `package.json`'s repeat moved nothing: only its first event asks)
-  // (a virtual module's change moves no file: no resolution moves)
-  const shadows =
-    !virtual &&
-    ((change.kind === 'unlink' && manifestAt) ||
-      change.kind === 'add' ||
-      (change.kind === 'change' && (!manifestAt || manifest)))
-  for (const cache of caches.plans.values()) {
-    // (a repeat of a change moved no fact of the file: only failed
-    // resolutions may have moved, below)
-    if (!repeat) {
-      await revalidate(
-        cache,
-        change.path,
-        // a change's resolutions are asked at their plans' next request
-        // (the file set moved) and by the shadow pass below; the file's new
-        // facts are what its dependents are checked against
-        (fp) =>
-          fingerprintPath(fp) === change.path &&
-          !(change.kind === 'change' && fp.kind === 'resolution'),
-      )
-    }
-    if (change.kind !== 'registry' && !virtual) {
-      // failed resolutions have no path; re-resolve them all (the plans,
-      // judged one after the other, ask the host once each, and each
-      // environment's event of the path asks again). Every file event asks
-      // them: one may hide a creation (a removal and re-creation reported as
-      // one change, or a file back reported as modified)
-      await revalidate(
-        cache,
-        UNRESOLVED_DEPENDENCY,
-        (fp) => fp.kind === 'resolution' && fp.resolved === null,
-      )
-    }
-    if (resolverConfig) {
-      // an external answer stands until what decides it changes
-      await revalidate(
-        cache,
-        EXTERNAL_DEPENDENCY,
-        (fp) => fp.kind === 'resolution' && fp.resolved === EXTERNAL_RESOLUTION,
-      )
-    }
-    if (shadows) {
-      // a new file may take a resolution that found another file of its
-      // name (`./x` found `x/index.ts`, and `x.ts` appeared)
-      const shadowed = new Set(cache.dependents.shadowedBy(change.path))
-      shadowed.delete(change.path)
-      // only those resolutions are asked again, once per plan under many of
-      // those paths: the plan's others found files the new one can't take.
-      // A `package.json` decides more than the files it is next to (its
-      // `imports` may name a target outside its directory): every resolution
-      // of those plans is asked again
-      const seen = new Set<string>()
-      for (const path of shadowed) {
-        await revalidate(
-          cache,
-          path,
-          (fp) => {
-            if (fp.kind !== 'resolution') {
-              return false
-            }
-            if (manifestAt) {
-              return true
-            }
-            const found = fingerprintPath(fp)
-            return found !== null && shadowed.has(found)
-          },
-          seen,
-        )
-      }
-    }
-  }
-}
-
-/**
- * Whether a fingerprint is current. What can't be checked isn't known to be
- * current: an invalidation runs from file events and registry publications,
- * where a rejection would have nobody to answer to (the plan counts as
- * stale, so the error comes back from its next compile).
- */
-function checked(
-  fp: DependencyFingerprint,
-  src: FingerprintSource,
-): Promise<boolean> {
-  return fingerprintCurrent(fp, src).catch(() => false)
 }
 
 /** A TypeScript or JavaScript project file (`tsconfig.json`, `tsconfig.app.json`, `jsconfig.json`): its `paths` decide resolutions. */
-const RESOLVER_CONFIG = /\/[jt]sconfig(?:\.[^/]*)?\.json$/
+export const RESOLVER_CONFIG = /\/[jt]sconfig(?:\.[^/]*)?\.json$/
 
 /** The files dependencies name (a known package is recognised by its specifier, never read). */
 export function dependencyPaths(
-  dependencies: ReadonlyArray<DependencyFingerprint>,
+  dependencies: ReadonlyArray<Read>,
   caches: CompilerCaches,
   out = new Set<string>(),
 ): Set<string> {
@@ -814,42 +419,32 @@ export function dependencyPaths(
       out.add(pathOfId(canonicalId))
     }
   }
-  for (const fp of dependencies) {
-    if (fp.kind === 'parts') {
-      addModule(fp.canonicalId)
-    } else if (fp.kind === 'route-registry') {
-      out.add(fp.path)
-    } else if (fp.resolved !== null && fp.resolved !== EXTERNAL_RESOLUTION) {
-      addModule(fp.resolved)
+  for (const r of dependencies) {
+    if (r.kind === 'parts') {
+      addModule(r.canonicalId)
+    } else if (r.kind === 'route-registry') {
+      out.add(r.path)
+    } else if (r.resolved !== null && r.resolved !== EXTERNAL_RESOLUTION) {
+      addModule(r.resolved)
     }
   }
   return out
 }
 
 /**
- * Expires what environment `env` read of virtual modules, for a host whose
+ * A watch rebuild of environment `env` starts (a Vite watch build, whose
  * bundler loads and transforms every module again without telling which
- * virtual module changed (a Vite watch rebuild, at its start): their facts
- * are read again, and the environment's plans that read one are evicted,
- * unasked (the rebuild compiles their modules again; asking would load the
- * virtual modules before the build does).
+ * virtual module changed): what it read of virtual modules is read again,
+ * and its plans go (each module plans again against the files as they are).
  */
-export function expireVirtual(caches: CompilerCaches, env: string): void {
-  const paths = caches.rawFacts.expireVirtual(env)
-  const cache = caches.plans.get(env)
-  if (!cache) {
-    return
-  }
-  for (const path of paths) {
-    for (const key of cache.dependents.get(path)) {
-      cache.delete(key)
-    }
-  }
+export function rebuildStarts(caches: CompilerCaches, env: string): void {
+  caches.rawFacts.expireVirtual(env)
+  caches.plans.get(env)?.clear()
 }
 
 /**
- * Releases what the caches hold for one environment: its plans, their
- * generations and dependents index, and what it read of virtual modules. A
+ * Releases what the caches hold for one environment: its plans and what it
+ * read of virtual modules. A
  * host calls it once the environment can compile nothing more (a
  * production build of the environment is finished); everything else in the
  * caches is shared by the environments and stays. A later compile in the
@@ -858,15 +453,15 @@ export function expireVirtual(caches: CompilerCaches, env: string): void {
  */
 export function releaseEnvironment(caches: CompilerCaches, env: string): void {
   caches.plans.delete(env)
-  caches.stale.release(env)
   caches.rawFacts.releaseVirtual(env)
 }
 
-export function fingerprintSourceFor(
+/** Where an entry of environment `env` is asked again (`readCurrent`). */
+export function readSourceFor(
   caches: CompilerCaches,
   host: HostServices,
   env: string,
-): FingerprintSource {
+): ReadSource {
   return {
     facts: (id) => caches.rawFacts.get(id, env),
     target: (id) => caches.rawFacts.getTarget(id, env),
@@ -897,16 +492,14 @@ export function isAnalyzableSpecifier(specifier: string): boolean {
  * Resolves a specifier for the analysis through the host's resolver (the
  * environment's own); returns the canonical id of the
  * target, `EXTERNAL_RESOLUTION` for an external, or null when nothing
- * readable is behind it. The caller records the answer in its ledger: an
- * answer a file event overlapped is of the version before it, which the
- * caller's check asks again.
+ * readable is behind it.
  */
 export async function resolveForAnalysis(
   caches: CompilerCaches,
   host: HostServices,
   importerCanonicalId: string,
   specifier: string,
-  /** The ledger's entry of the resolution: it keeps what the resolver looked at (`seen`). */
+  /** The read list's entry of the resolution: it keeps what the resolver looked at (`seen`). */
   entry?: { seen?: unknown },
 ): Promise<string | null> {
   if (caches.rawFacts.isKnownSpecifier(specifier)) {

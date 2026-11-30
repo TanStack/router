@@ -103,14 +103,14 @@ export type { AbstractValue, RecognizerTable } from './values'
 export { LookupPath } from './resolve'
 export { buildSummary } from './summary'
 export { isVirtualId, RawFactsCache } from './facts'
-export type { DependencyFingerprint, PlanReads, StaleSets } from './cache'
+export type { PlanReads, Read } from './cache'
 export {
-  expireVirtual,
+  fileChanged,
   fileModifiedAt,
-  invalidate,
   isAnalyzableSpecifier,
   liveKey,
   OWNED_QUERY_RE,
+  rebuildStarts,
   releaseEnvironment,
 } from './host'
 export type {
@@ -119,8 +119,8 @@ export type {
   CompileOutput,
   CompilerCaches,
   HostServices,
+  FileChange,
   InputSourceMap,
-  InvalidateChange,
   Planner,
   PlannerData,
   PlannerServices,
@@ -132,7 +132,6 @@ export {
   compileModule,
   createCompilerCaches,
   emptyModuleOutput,
-  holdKey,
   settleModule,
 } from './pipeline'
 export type { Settlement } from './pipeline'

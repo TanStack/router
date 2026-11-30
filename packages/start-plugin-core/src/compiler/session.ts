@@ -16,7 +16,6 @@ import {
   digestOf,
   displayPath,
   fileModifiedAt,
-  holdKey,
   identify,
   langFromId,
   liveKey,
@@ -314,9 +313,10 @@ export interface TransformHooks {
   committed?: () => void | Promise<void>
   /**
    * Whether the bundler keeps what this hook returns, read before each
-   * write (the commit, each report): in place of the core's `current()`
-   * and `holdKey` (Vite: its module not invalidated since the hook began).
-   * Absent: the core's.
+   * write (the commit, each report): Vite dev, its module not invalidated
+   * since the hook began. Absent: always (a build, Vite's bundled dev and
+   * the webpack family run a module's hooks again before they deliver the
+   * next event that could overtake them, and keep every result).
    */
   kept?: () => boolean
   /**
@@ -595,10 +595,7 @@ export class StartCompilerSession {
   private settleCore<T>(
     input: SettleInput,
     host: HostServices,
-    use: (settled: {
-      output: CompileOutput | null
-      current: () => boolean
-    }) => T | Promise<T>,
+    use: (output: CompileOutput | null) => T | Promise<T>,
   ): Promise<T> {
     const { env, late } = input
     const config = this.configFor(env)
@@ -629,10 +626,7 @@ export class StartCompilerSession {
       host,
       this.caches,
       (settlement) =>
-        use({
-          output: settlement.kind === 'compiled' ? settlement.output : null,
-          current: settlement.current,
-        }),
+        use(settlement.kind === 'compiled' ? settlement.output : null),
     )
   }
 
@@ -641,8 +635,7 @@ export class StartCompilerSession {
    * judged: admitted (`compiles`) → settled → diagnosed (pure) → judged by
    * import protection → its edge modules defined (every answer: its code
    * names them) → the outcome; then, for a current answer only (one the
-   * bundler keeps, `hooks.kept`; absent: no newer answer of the module
-   * exists, `settleModule`'s `current()`; read in the commit's turn), the
+   * bundler keeps, `hooks.kept`, read in the commit's turn), the
    * commit: the registry, import protection's importer
    * record, the committed-id set, then the warnings (claimed in the run's
    * ledger), import protection's reports (each while the answer is still
@@ -702,8 +695,8 @@ export class StartCompilerSession {
       return { outcome: PASSTHROUGH, committed: false }
     }
     const input = { ...req, late }
-    return this.settleCore(input, host(), async ({ output, current: core }) => {
-      const current = hooks.kept ?? core
+    return this.settleCore(input, host(), async (output) => {
+      const current = hooks.kept ?? KEPT
       let answer =
         admitted && output ? this.answer(req, identity, output) : PASSED
       if (answer instanceof Promise) {
@@ -807,8 +800,7 @@ export class StartCompilerSession {
    * `transform` of an asset id: import protection's verdict on it
    * (`ImportProtectionEnv.assetOutput`: a denied file's text is its mock),
    * committed (or the record retired, when nothing denies it) and reported
-   * only while the bundler keeps it (`hooks.kept`; absent: while the core
-   * holds its key, `holdKey`, and no event of its file overtook it); the
+   * only while the bundler keeps it (`hooks.kept`); the
    * committed-id set follows (a host keeps the
    * asset's own record: Rsbuild's `buildInfo`). Nothing writes the
    * registry.
@@ -882,17 +874,7 @@ export class StartCompilerSession {
       }
       return { outcome, committed: true }
     }
-    return hooks.kept
-      ? judge(hooks.kept)
-      : holdKey(
-          this.caches,
-          {
-            env: req.env.name,
-            canonicalId: identify(req.id).canonicalId,
-            configKey: ASSET_CONFIG_KEY,
-          },
-          judge,
-        )
+    return judge(hooks.kept ?? KEPT)
   }
 
   /**
@@ -1040,7 +1022,7 @@ export class StartCompilerSession {
     input: StartCompileInput,
     host: HostServices,
   ): Promise<CompileOutput | null> {
-    return this.settleCore(input, host, ({ output }) => {
+    return this.settleCore(input, host, (output) => {
       if (!this.opts.serverFnsAtSettlement) {
         this.registry.set(
           input.env,
@@ -1602,11 +1584,11 @@ function committedKey(env: string, id: string, instance?: 'child'): string {
   return `${env}\u0000${instance === 'child' ? '\u0000' : ''}${id}`
 }
 
-/** The configuration key of an asset id's held key (`transformAsset`): no compile's. */
-const ASSET_CONFIG_KEY = 'asset'
-
 /** A ledger that claims nothing (`diagnose`: a warning is claimed when it is told). */
 const UNCLAIMED = { once: () => true }
+
+/** What a host without `TransformHooks.kept` gives: the bundler keeps every result. */
+const KEPT = () => true
 
 /** The configuration key of the late pass (import protection and start-env over a non-JS module's JS) of a configuration. */
 const lateConfigKey = (configKey: string) => `late\u0000${configKey}`

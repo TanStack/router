@@ -1,7 +1,7 @@
-/** An import resolved external is asked again when a `package.json` changes (sole coverage). */
+/** An import resolved external is asked again when a `package.json` changes (sole coverage: the reader map's R47 pass). */
 import { describe, expect, it } from 'vitest'
 
-import { MemoryHost, envInfo, staleAfter } from './helpers'
+import { MemoryHost, envInfo, evictedBy } from './helpers'
 import type { Planner } from '../src/compiler'
 
 const env = envInfo()
@@ -43,7 +43,7 @@ describe('an import the resolver answers external', () => {
     host.write('/app/local-a.ts', 'export default 1\n')
     await host.compile('/app/m0.ts', [resolving], { env })
     aliasToFile()
-    const res = await staleAfter(
+    const res = await evictedBy(
       host.caches,
       { path: '/app/package.json', kind: 'change' },
       host,

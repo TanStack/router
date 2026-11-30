@@ -21,6 +21,7 @@ import {
   ModuleRecords,
   composeLoaderMap,
   count,
+  fileChanged,
   identify,
   isAnalyzableSpecifier,
   langFromId,
@@ -64,13 +65,13 @@ import type { ImportRewrite } from '../planners/edges'
 import type { ServerFnFact } from '../server-fns/registry'
 import type { Rspack } from '@rsbuild/core'
 import type {
-  DependencyFingerprint,
   HostServices,
   IdleCompilerLike,
   InputSourceMap,
   LocatedDiagnostic,
   LocatedDiagnosticsOptions,
   PlanReads,
+  Read,
   RecordMapText,
 } from '@tanstack/router-utils/compiler'
 
@@ -197,10 +198,10 @@ export interface ResolverSeen {
  * plan's record is made) and, where they differ from its file, the real
  * file its path leads to and the linked paths it went through (`reads`).
  */
-type RecordedResolution = Extract<
-  DependencyFingerprint,
-  { kind: 'resolution' }
-> & { present?: string | null; links?: Array<string> }
+type RecordedResolution = Extract<Read, { kind: 'resolution' }> & {
+  present?: string | null
+  links?: Array<string>
+}
 
 /** What the loader implementation uses of Rspack's loader context. */
 interface LoaderContextLike extends LoaderChainLike {
@@ -860,27 +861,28 @@ export class StartRsbuildCompilerSession {
   /**
    * The paths a compiler's compilation lists as modified and removed (native
    * spellings), before it builds: what the caches read of them is read
-   * again (a removed file's facts and the session's records of it go), a
-   * plan's resolutions are asked again at its next request, and `present`
-   * is asked again. Another compiler's list of the same change repeats it
-   * harmlessly.
+   * again (a removed file's facts and the session's records of it go),
+   * `present` is asked again, and the plans go: Rspack rebuilds a reader of
+   * its own (a path its resolution missed was created, a manifest it read
+   * changed), and the same text would take its plan. Another compiler's
+   * list of the same change repeats it harmlessly.
    */
   fileEvents(modified: Iterable<string>, removed: Iterable<string>): void {
-    const { caches, rawFacts } = this.start
+    const { caches } = this.start
     let any = false
     for (const file of modified) {
       any = true
-      rawFacts.markStale(normalizePath(file))
+      fileChanged(caches, { path: normalizePath(file), kind: 'change' })
     }
     for (const file of removed) {
       any = true
-      const path = normalizePath(file)
-      rawFacts.forget(path)
-      caches.removed?.(path)
+      fileChanged(caches, { path: normalizePath(file), kind: 'unlink' })
     }
     if (any) {
-      caches.fileSetVersion++
       this.realPaths.clear()
+      for (const plans of caches.plans.values()) {
+        plans.clear()
+      }
     }
   }
 
@@ -1011,7 +1013,7 @@ export class StartRsbuildCompilerSession {
     for (const env of this.envsOf(compiler)) {
       const plans = this.start.caches.plans.get(env.name)
       if (plans) {
-        for (const key of plans.keys()) {
+        for (const { key } of plans.plans()) {
           if (!keepEnv(identify(key.canonicalId).path)) {
             plans.delete(key)
           }

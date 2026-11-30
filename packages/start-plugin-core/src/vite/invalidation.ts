@@ -1,19 +1,15 @@
 /**
  * File events in a Vite dev server (the core's reader map:
- * `readersHotUpdate`) and in `build --watch` (the core's `invalidate`): the
- * resolvers that ask a failed resolution again, whether Vite keeps a hook's
- * result, and the reloads outside a hot update (a registry publication,
- * import protection's mismatches).
+ * `readersHotUpdate`): the resolvers that ask a failed resolution again,
+ * whether Vite keeps a hook's result, and the reloads outside a hot update
+ * (a registry publication, import protection's mismatches).
  */
 import {
   identify,
   normalizePath,
   reloadFiles,
 } from '@tanstack/router-utils/compiler'
-import type {
-  HostServices,
-  InvalidateChange,
-} from '@tanstack/router-utils/compiler'
+import type { FileChange, HostServices } from '@tanstack/router-utils/compiler'
 import type { DevEnvironment, Environment } from 'vite'
 import type { Session, ViteCompilerState } from './compiler-state'
 
@@ -27,9 +23,9 @@ export function devHosts(
   state: ViteCompilerState,
   s: Session,
   own: DevEnvironment,
-): (key: { env: string }) => HostServices {
+): (env: string) => HostServices {
   const hosts = new Map<string, HostServices>()
-  return ({ env: name }) => {
+  return (name) => {
     let h = hosts.get(name)
     if (!h) {
       const environment = s.server?.environments[name] ?? own
@@ -43,45 +39,22 @@ export function devHosts(
 }
 
 /**
- * `build --watch`: the hosts of a file event's invalidation, per
- * environment: a plan's resolutions are asked again with its own
- * environment's resolver (`Session.resolvers`: the plugin context of its
- * last build), or the calling hook's (`own`) for an environment that has
- * not built.
- */
-export function buildInvalidationHosts(
-  state: ViteCompilerState,
-  s: Session,
-  own: Environment,
-  resolve: NonNullable<ReturnType<Session['resolvers']['get']>>,
-): (key: { env: string }) => HostServices {
-  const hosts = new Map<string, HostServices>()
-  return ({ env: name }) => {
-    let h = hosts.get(name)
-    if (!h) {
-      h = state.hostFor(s, own, s.resolvers.get(name) ?? resolve)
-      hosts.set(name, h)
-    }
-    return h
-  }
-}
-
-/**
  * Whether Vite keeps what a hook of module `id`, begun now, returns
  * (`TransformHooks.kept`): Vite has not invalidated the module since. It
  * compares the same stamp before it keeps a transform's result. A module
- * with no node yet (a first load) has stamp 0. A build keeps every result.
- * A bundled environment has no module graph: the core's check.
+ * with no node yet (a first load) has stamp 0. A build keeps every result,
+ * and so does a bundled environment (bundled dev's client): it has no
+ * module graph, and its dev engine runs a rebuild's hooks before it hands
+ * the next file event to `watchChange` (which waits for a held transform),
+ * so no event overtakes a hook; a held asset load reports before its
+ * file's removal is delivered, which then retires the record.
  */
 export function keptByVite(
   environment: Environment,
   id: string,
-): (() => boolean) | undefined {
-  if (environment.mode !== 'dev') {
+): () => boolean {
+  if (environment.mode !== 'dev' || environment.config.isBundled) {
     return KEPT
-  }
-  if (environment.config.isBundled) {
-    return undefined
   }
   const graph = environment.moduleGraph
   const node = graph.getModuleById(id)
@@ -120,7 +93,7 @@ const KEPT = () => true
  */
 export function invalidateRemoved(
   environments: ReadonlyArray<DevEnvironment>,
-  change: InvalidateChange,
+  change: FileChange,
 ): void {
   if (change.kind !== 'unlink') {
     return

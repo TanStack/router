@@ -18,7 +18,6 @@ import {
   recognizeRoute,
   reportNotGenerated,
   reportRouterDiagnostic,
-  routeEntryDigest,
 } from './route'
 import { splitPlanOf } from './decisions'
 import { planSplit } from './split'
@@ -64,16 +63,9 @@ export function routerPlanner(): Planner<typeof ROUTER_PLANNER> {
       routerPlannerApplies(ctx.config) &&
       t0.exports.some((e) => e.kind === 'local' && e.name === 'Route'),
     prefetch(_t0, ctx) {
-      // the route id comes from the generator's registry: a dependency
-      const routes = ctx.host.routes
-      const path = ctx.identity.path
-      const entry = routes?.lookup(path) ?? null
-      ctx.ledger.record({
-        kind: 'route-registry',
-        path,
-        digest: routes ? routes.digestFor(path) : routeEntryDigest(entry),
-      })
-      const failure = routes?.failure?.()
+      // the route id comes from the generator's registry: a read
+      const entry = ctx.route(ctx.identity.path)
+      const failure = ctx.host.routes?.failure?.()
       ctx.set(failure !== undefined ? { failure } : entry)
       return Promise.resolve()
     },

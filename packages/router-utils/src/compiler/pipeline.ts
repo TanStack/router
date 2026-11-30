@@ -1,8 +1,8 @@
 /**
  * `compileModule()` — phases A–D with the restart loop (README.md,
- * "Pipeline"). A: identify, validated cache lookup, parse (Tier 0), gates,
+ * "Pipeline"). A: identify, plan memo lookup, parse (Tier 0), gates,
  * prefetch. B: synchronous planning and freeze. C: per-output edge policy,
- * snapshot validation, publication. D: emission on demand.
+ * publication. D: emission on demand.
  */
 import {
   deriveId,
@@ -15,23 +15,13 @@ import {
 import { parseModule } from './source'
 import { ModuleAnalysis } from './analysis'
 import { AnalysisPlan } from './plan'
-import {
-  DependencyLedger,
-  EXTERNAL_RESOLUTION,
-  StaleSets,
-  stable,
-} from './cache'
+import { EXTERNAL_RESOLUTION, ReadList } from './cache'
 import { emitRecipe, substituteSpecifier } from './emit'
 import { dedupeEdges, sourceEdges, wholeModule } from './edges'
 import { SourceText } from './output-builder'
 import { displayPath } from './diagnostics'
 import { ExportResolver } from './resolve'
-import {
-  dependencyPaths,
-  fingerprintSourceFor,
-  planCacheFor,
-  resolveForAnalysis,
-} from './host'
+import { dependencyPaths, planCacheFor, resolveForAnalysis } from './host'
 import { isVirtualId, namesKey, shapeKey } from './facts'
 import { count, countFromEnv, countLive } from './stats'
 import { exportKeyOf } from './summary'
@@ -45,12 +35,7 @@ import {
 } from './self-checks'
 import { verifyPlan } from './verify'
 import { checkServerCode } from './server-code'
-import type {
-  CacheEntry,
-  DependencyFingerprint,
-  Settled,
-  SettledAt,
-} from './cache'
+import type { CacheEntry, Read, Settled } from './cache'
 import type { RawSourceMap } from './output-builder'
 import type { Diagnostic } from './diagnostics'
 import type { Range } from './header'
@@ -78,28 +63,17 @@ import type {
   PrefetchContext,
 } from './host'
 
-const MAX_ATTEMPTS = 3
-
 /** The caches of one compiler session. */
 export function createCompilerCaches(
   rawFacts: HostServices['rawFacts'],
   opts: Partial<Pick<CompilerCaches, 'removed' | 'readers'>> = {},
 ): CompilerCaches {
   countFromEnv()
-  const invalidations = new Map<string, Promise<unknown>>()
   const caches: CompilerCaches = {
     plans: new Map(),
     rawFacts,
-    fileSetVersion: 0,
-    stale: new StaleSets(),
-    invalidations,
     removed: opts.removed,
     readers: opts.readers,
-    settled: async () => {
-      while (invalidations.size > 0) {
-        await Promise.allSettled([...invalidations.values()])
-      }
-    },
   }
   countLive(caches)
   return caches
@@ -115,22 +89,14 @@ type AttemptResult =
  * non-JS id), or compiled (a parse error too). A derived id of an untouched
  * module, or one whose plan has no such output, is compiled to the empty
  * module (`export {}\n`).
- *
- * `current()`: no newer answer of the key exists. The key's latest text is
- * the request's and its generation is the one the answer was taken at (a
- * request of another text, a file event, a removal or an eviction moves
- * it). Sibling outputs of one text share a generation. It is read in the
- * turn of a shared write: a host writes shared state (a registry, import
- * protection's records) only for a current answer.
  */
-export type Settlement = (
+export type Settlement =
   | { kind: 'untouched' }
   | { kind: 'compiled'; output: CompileOutput }
-) & { current: () => boolean }
 
 /**
  * Settles one host id and runs `use` with the settlement while the request
- * is open: the key stays live (its generation known) until `use` ends.
+ * is open: the key stays live (its latest text known) until `use` ends.
  * Gives what `use` returns.
  */
 export async function settleModule<T>(
@@ -146,8 +112,8 @@ export async function settleModule<T>(
   const identity =
     own.lang === null && input.lang ? { ...own, lang: input.lang } : own
   if (identity.lang === null) {
-    // no key: nothing the core keeps of it, nothing to overtake it
-    return use({ kind: 'untouched', current: () => true })
+    // no key: nothing the core keeps of it
+    return use({ kind: 'untouched' })
   }
   const env = input.env
   const cache = planCacheFor(caches, env.name)
@@ -160,13 +126,12 @@ export async function settleModule<T>(
   const requested = outputOf(identity)
   // the request's text is the key's latest from its arrival on: a request
   // of another text arriving later supersedes it, whatever this one waits on
-  // (the key stays live until it ends, so its latest revision and its
-  // generation stay known)
+  // (the key stays live until it ends, so its latest revision stays known)
   cache.begin(key, rev)
   try {
-    let answered: { out: CompileOutput | null; generation: number }
+    let out: CompileOutput | null
     try {
-      answered = await answer(
+      out = await answer(
         input,
         identity,
         tier0Only,
@@ -184,54 +149,20 @@ export async function settleModule<T>(
         displayPath(identity.path, host.root),
       )
     }
-    const { out, generation } = answered
-    const current = () =>
-      cache.latestRevision(key) === rev && cache.generation(key) === generation
     if (out) {
-      return await use({ kind: 'compiled', output: out, current })
+      return await use({ kind: 'compiled', output: out })
     }
     if (identity.derived) {
       return await use({
         kind: 'compiled',
         output: emptyModule(identity, input, requested),
-        current,
       })
     }
-    return await use({ kind: 'untouched', current })
+    return await use({ kind: 'untouched' })
   } finally {
     cache.end(key)
   }
 }
-
-/**
- * Holds a key live while `use` runs, for a host's request the core does not
- * compile (an asset id a host judges by its file's facts alone): it has no
- * text of its own, so `current()` says that no event of the key's file
- * (`invalidate`: the file's text moved) and no request of another revision
- * came since it began. Two requests of one key with no event between them
- * are both current.
- */
-export async function holdKey<T>(
-  caches: CompilerCaches,
-  key: PlanKey,
-  use: (current: () => boolean) => T | Promise<T>,
-): Promise<T> {
-  const cache = planCacheFor(caches, key.env)
-  cache.begin(key, HELD_REVISION)
-  const generation = cache.generation(key)
-  try {
-    return await use(
-      () =>
-        cache.latestRevision(key) === HELD_REVISION &&
-        cache.generation(key) === generation,
-    )
-  } finally {
-    cache.end(key)
-  }
-}
-
-/** The revision of a held key (`holdKey`): no text's. */
-const HELD_REVISION = '\u0000held'
 
 /**
  * The empty module, the code and map of a derived id whose module has no
@@ -281,9 +212,8 @@ export function compileModule(
 }
 
 /**
- * The output of a request of `key` at revision `rev`, from a validated plan
- * hit, a compile in flight or its own compile, and the key's generation when
- * the core took it (the hit's accepting turn, the compile's settling turn).
+ * The output of a request of `key` at revision `rev`, from a plan hit, a
+ * compile in flight or its own compile.
  */
 async function answer(
   input: CompileInput,
@@ -294,7 +224,7 @@ async function answer(
   key: PlanKey,
   rev: string,
   requested: OutputId,
-): Promise<{ out: CompileOutput | null; generation: number }> {
+): Promise<CompileOutput | null> {
   const env = input.env
   const cache = planCacheFor(caches, env.name)
   const note = await textDiffers(
@@ -311,58 +241,15 @@ async function answer(
   for (;;) {
     const hit = cache.lookup(key, rev)
     if (hit) {
-      const accepted = () => {
-        count('planHits')
-        return {
-          out: noted(emitFrom(hit, requested, input, caches)),
-          generation: cache.generation(key),
-        }
-      }
-      if (caches.readers) {
-        // (the reader map evicts a plan whose answers changed)
-        return accepted()
-      }
-      // what was checked at the current versions stands (not asked again)
-      const checked = await stable(
-        hit.plan.dependencies,
-        fingerprintSourceFor(caches, host, env.name),
-        caches,
-        hit,
-        {
-          still: () => cache.lookup(key, rev) === hit,
-          accept: (at) => {
-            hit.resolvedAt = at.resolvedAt
-            hit.factsAt = at.factsAt
-            return accepted()
-          },
-          refuse: (fact) => {
-            cache.delete(key)
-            // this request compiles the file again; its other outputs,
-            // which the bundler holds from the plan, follow
-            caches.stale.add(env.name, identity.path)
-            if (caches.invalidations.size === 0) {
-              // `invalidate()` checks every fact again, and leaves
-              // resolutions and route-registry digests to the next request
-              count(fact ? 'staleHits' : 'lazyHits')
-            }
-          },
-        },
-      )
-      if (checked.kind === 'accepted') {
-        return checked.value
-      }
-      // refused, or evicted (and published again) meanwhile: look again
-      continue
+      count('planHits')
+      return noted(emitFrom(hit, requested, input, caches))
     }
     const flight = cache.flight(key)
     if (flight && flight.revision === rev) {
       // another request of this text is compiling it: its outcome answers this request too
       const shared = await flight.settled.catch(() => null)
       if (shared) {
-        return {
-          out: noted(emitSettled(shared.settled, requested, input, caches)),
-          generation: shared.generation,
-        }
+        return noted(emitSettled(shared, requested, input, caches))
       }
       // it threw: its request reports the error, this one compiles on its own
       continue
@@ -373,11 +260,7 @@ async function answer(
     }
     cache.fly(key, record)
     try {
-      const own = await record.settled
-      return {
-        out: noted(emitSettled(own.settled, requested, input, caches)),
-        generation: own.generation,
-      }
+      return noted(emitSettled(await record.settled, requested, input, caches))
     } finally {
       cache.land(key, record)
     }
@@ -434,13 +317,11 @@ async function textDiffers(
 }
 
 /**
- * Compiles a key at one revision: attempts until one is published or
- * superseded by a newer revision. An attempt whose dependencies changed
- * underneath it (snapshot validation, a generation bump) is retried, up to
- * `MAX_ATTEMPTS`. On a Vite dev server, the reader map's: an attempt runs
+ * Compiles a key at one revision and publishes its plan (refused when a
+ * newer text or a removal came meanwhile: the plan answers its own
+ * requests). On a Vite dev server, the reader map's rule: the compile runs
  * again while an event changed a part a reader read (`epoch`) and its text
- * is its key's latest, and publishes unvalidated (the map evicts a plan
- * whose answers change).
+ * is its key's latest.
  */
 async function settle(
   input: CompileInput,
@@ -450,20 +331,15 @@ async function settle(
   caches: CompilerCaches,
   key: PlanKey,
   rev: string,
-): Promise<SettledAt> {
+): Promise<Settled> {
   const cache = planCacheFor(caches, key.env)
   const readers = caches.readers
   // (the request that started it keeps the key live: `compileModule`)
-  let overtaken!: CacheEntry
-  // every attempt compiles the text this compile was given
   const compiledAt = Date.now()
-  for (let attempt = 1; readers || attempt <= MAX_ATTEMPTS; attempt++) {
-    const generation = cache.generation(key)
-    const fileSetVersion = caches.fileSetVersion
-    const factsVersion = caches.rawFacts.version
+  for (;;) {
     const epoch = readers?.epoch
-    const ledger = new DependencyLedger()
-    ledger.reads = readers?.begin(caches, key, ledger)
+    const reads = new ReadList()
+    reads.reads = readers?.begin(caches, key, reads)
     let published = false
     try {
       const result = await runAttempt(
@@ -472,7 +348,7 @@ async function settle(
         tier0Only,
         host,
         caches,
-        ledger,
+        reads,
         rev,
       )
       if (readers) {
@@ -483,68 +359,24 @@ async function settle(
       }
       if (result.kind !== 'plan') {
         if (cache.latestRevision(key) === rev && cache.holdsOther(key, rev)) {
-          // the file's text has no plan: the plan of its old text goes with
-          // its rows (a later event of what it read reports nothing)
+          // the file's text has no plan: the plan of its old text goes
           cache.delete(key)
         }
-        return { settled: result, generation: cache.generation(key) }
+        return result
       }
       const entry: CacheEntry = {
         key,
         revision: rev,
-        generation,
         plan: result.plan,
-        resolvedAt: fileSetVersion,
-        factsAt: factsVersion,
         compiledFor: outputOf(identity),
         compiledAt,
       }
-      entry.plan.dependencies = ledger.published()
-      if (readers) {
-        // (refused when a newer text or a removal moved the generation)
-        published = cache.set(entry)
-        return { settled: { kind: 'plan', entry }, generation }
-      }
-      // the snapshot: whether every fact the attempt recorded is still
-      // current (`stable`), and the key's generation unmoved since the
-      // attempt began, in the turn that publishes
-      const checked = await stable(
-        entry.plan.dependencies,
-        fingerprintSourceFor(caches, host, key.env),
-        caches,
-        entry,
-        {
-          // (a newer text, a removal or an eviction moved it)
-          still: () => cache.generation(key) === generation,
-          accept: (at) => {
-            entry.resolvedAt = at.resolvedAt
-            entry.factsAt = at.factsAt
-            cache.set(entry)
-          },
-        },
-      )
-      if (checked.kind === 'accepted' || cache.latestRevision(key) !== rev) {
-        // published, or superseded (a newer save, the file removed: never
-        // published, but its requests are answered)
-        return {
-          settled: { kind: 'plan', entry },
-          generation: entry.generation,
-        }
-      }
-      overtaken = entry
+      entry.plan.dependencies = reads.list()
+      published = cache.set(entry)
+      return { kind: 'plan', entry }
     } finally {
-      readers?.end(key, ledger, published)
+      readers?.end(key, reads, published)
     }
-  }
-  // Every attempt was overtaken (a save storm, a checkout touching several
-  // dependencies): the last plan answers without being published, so the
-  // next request compiles afresh, and the file enters its stale set: the
-  // host has its modules built again (Rsbuild and webpack at once, a Vite
-  // watch build at its rebuild)
-  caches.stale.add(key.env, identity.path)
-  return {
-    settled: { kind: 'plan', entry: overtaken },
-    generation: cache.generation(key),
   }
 }
 
@@ -625,7 +457,7 @@ async function runAttempt(
   tier0Only: boolean,
   host: HostServices,
   caches: CompilerCaches,
-  ledger: DependencyLedger,
+  list: ReadList,
   rev: string,
 ): Promise<AttemptResult> {
   const env = input.env
@@ -660,9 +492,8 @@ async function runAttempt(
   // ---- A: prefetch -----------------------------------------------------------
   const prefetched = new Map<string, unknown>()
   // One answer per fact for the whole attempt, however many reads ask it
-  // (a dependency saved between two reads, and saved back before the check,
-  // must not reach the plan as two texts): the first read's, which the
-  // ledger records and the snapshot check asks again
+  // (a dependency saved between two reads must not reach the plan as two
+  // texts): the first read's, which the read list records
   const answers = new Map<string, Promise<unknown>>()
   const once = <T>(id: string, read: () => Promise<T>): Promise<T> => {
     let answer = answers.get(id) as Promise<T> | undefined
@@ -677,7 +508,7 @@ async function runAttempt(
     importer: string,
   ): Promise<string | null> =>
     once(`resolve\0${importer}\0${specifier}`, async () => {
-      const entry: DependencyFingerprint & { kind: 'resolution' } = {
+      const entry: Read & { kind: 'resolution' } = {
         kind: 'resolution',
         env: env.name,
         importer,
@@ -691,7 +522,7 @@ async function runAttempt(
         specifier,
         entry,
       ))
-      ledger.record(entry)
+      list.record(`resolve\0${importer}\0${specifier}`, entry)
       // an external has nothing readable behind it
       return resolved === EXTERNAL_RESOLUTION ? null : resolved
     })
@@ -710,11 +541,11 @@ async function runAttempt(
     )
   // The reads of another file's parts: each returns one part and records
   // its key (README.md, "Values and summaries")
-  const reads = ledger.reads
+  const reads = list.reads
   const readableOf = async (canonicalId: string) => {
     reads?.(canonicalId, 'readable')
     const readable = (await factsOf(canonicalId)).summary !== null
-    ledger.recordPart(canonicalId, 'readable', readable)
+    list.recordPart(canonicalId, 'readable', readable)
     return readable
   }
   const parts: FileParts = {
@@ -723,20 +554,20 @@ async function runAttempt(
       const marker = await once(`marker\0${canonicalId}`, () =>
         awaitFacts(canonicalId, host.rawFacts.marker(canonicalId, env.name)),
       )
-      ledger.recordPart(canonicalId, 'marker', marker)
+      list.recordPart(canonicalId, 'marker', marker)
       return marker
     },
     readable: readableOf,
     shape: async (canonicalId) => {
       reads?.(canonicalId, 'shape')
       const { targetFacts } = await targetOf(canonicalId)
-      ledger.recordPart(canonicalId, 'shape', shapeKey(targetFacts))
+      list.recordPart(canonicalId, 'shape', shapeKey(targetFacts))
       return targetFacts
     },
     names: async (canonicalId) => {
       reads?.(canonicalId, 'names')
       const { targetFacts } = await targetOf(canonicalId)
-      ledger.recordPart(canonicalId, 'names', namesKey(targetFacts))
+      list.recordPart(canonicalId, 'names', namesKey(targetFacts))
       return targetFacts.exportNames
     },
   }
@@ -747,11 +578,11 @@ async function runAttempt(
       reads?.(canonicalId, 'readable')
       reads?.(canonicalId, `entry:${name}`)
       const { summary } = await factsOf(canonicalId)
-      ledger.recordPart(canonicalId, 'readable', summary !== null)
+      list.recordPart(canonicalId, 'readable', summary !== null)
       if (summary === null) {
         return undefined
       }
-      ledger.recordEntry(canonicalId, name, exportKeyOf(summary, name))
+      list.recordEntry(canonicalId, name, exportKeyOf(summary, name))
       return ownEntry(summary.exports, name) ?? null
     },
     starsOf: async (canonicalId) => (await parts.shape(canonicalId)).stars,
@@ -766,9 +597,17 @@ async function runAttempt(
       const ctx: PrefetchContext = {
         identity,
         host,
-        ledger,
         resolver,
         parts,
+        route: (path) => {
+          const routes = host.routes
+          list.record(`route\0${path}`, {
+            kind: 'route-registry',
+            path,
+            digest: routes?.digestFor(path) ?? null,
+          })
+          return routes?.lookup(path) ?? null
+        },
         resolve: (spec) => resolveFrom(spec, identity.canonicalId),
         resolveFrom,
         set: (data) => prefetched.set(p.name, data),
@@ -779,8 +618,8 @@ async function runAttempt(
     }),
   )
   if (withdrawn.size > 0) {
-    // a withdrawn planner keeps its recorded dependencies: the (possibly verbatim)
-    // plan is cached, so a dependency change can bring the module back
+    // a withdrawn planner keeps its recorded reads: the (possibly verbatim)
+    // plan is cached, so a change of what it read can bring the module back
     planners = planners.filter((p) => !withdrawn.has(p.name))
   }
 

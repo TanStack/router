@@ -1,9 +1,9 @@
 /** Toy planners and an in-memory host: they drive the engine's interfaces, not J2–J6. */
 import {
   RawFactsCache,
+  ReaderMap,
   compileModule,
   createCompilerCaches,
-  invalidate,
   sameFileSpecifier,
   settleModule,
 } from '../src/compiler'
@@ -12,8 +12,8 @@ import type {
   CompileOutput,
   CompilerCaches,
   EnvInfo,
+  FileChange,
   HostServices,
-  InvalidateChange,
   PlanContext,
   Planner,
   Settlement,
@@ -23,24 +23,22 @@ import type { Node } from 'yuku'
 
 export const ROUTER_SPEC = 'toy-router'
 
-export function takeStale(caches: CompilerCaches): Array<string> {
-  const out = new Set<string>()
-  for (const env of caches.plans.keys()) {
-    for (const path of caches.stale.take(env)) {
-      out.add(path)
-    }
-  }
-  return [...out].sort()
-}
+let events = 0
 
-export async function staleAfter(
+/** The files whose plans a file event evicted (the reader map's, as on a Vite dev server), each environment's resolver `host`. */
+export async function evictedBy(
   caches: CompilerCaches,
-  change: InvalidateChange,
-  hosts: Parameters<typeof invalidate>[2],
+  change: FileChange,
+  host: HostServices,
 ): Promise<Array<string>> {
-  takeStale(caches)
-  await invalidate(caches, change, hosts)
-  return takeStale(caches)
+  const keys = await caches.readers!.event(
+    caches,
+    `test\0${++events}`,
+    change,
+    'client',
+    () => host,
+  )
+  return [...new Set(keys.map((k) => k.canonicalId.split('?')[0]!))].sort()
 }
 
 export function envInfo(partial: Partial<EnvInfo> = {}): EnvInfo {
@@ -338,7 +336,9 @@ export class MemoryHost implements HostServices {
       recognizer: opts.recognizer,
       markerSpecifiers: opts.markerSpecifiers,
     })
-    this.caches = createCompilerCaches(this.rawFacts)
+    this.caches = createCompilerCaches(this.rawFacts, {
+      readers: new ReaderMap(),
+    })
   }
 
   async resolve(

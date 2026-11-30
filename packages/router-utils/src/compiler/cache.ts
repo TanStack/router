@@ -1,18 +1,20 @@
 /**
- * Caches (see README.md, "Caches and invalidation"): `PlanCache` with checked
- * hits, the `DependencyLedger` of an attempt's reads, the one snapshot check
- * (`stable`), and the dependents index of published plans. Only plain data is
- * retained.
+ * The plan memo and what a plan read (README.md, "Caches and freshness"):
+ * `PlanCache`, one plan per key at its latest text, never validated; the
+ * read list a compile builds (`ReadList`); and `ReadCheck`, a pass that asks
+ * entries of read lists again. Only plain data is retained.
  */
 import { pathOfId, planKeyString } from './identity'
 import { exportKeyOf } from './summary'
 import { namesKey, shapeKey } from './facts'
-import { cacheDisabled, count } from './stats'
+import { isAnalyzableSpecifier, readSourceFor } from './host'
+import { count } from './stats'
 import type { OutputId } from './rewrite'
 import type { PlanKey } from './identity'
 import type { EmitPlan } from './plan'
 import type { RawFacts, TargetFacts } from './facts'
 import type { Diagnostic } from './diagnostics'
+import type { CompilerCaches, HostServices } from './host'
 import type { Part } from './readers'
 
 /** What a compile read of one file: the key of each part it read (README.md, "Values and summaries"). */
@@ -34,8 +36,9 @@ export interface PartsRead {
   keys?: ReadonlyArray<string | null> | null
 }
 
-export type DependencyFingerprint =
-  /** The parts a plan read of one file, one record however many it read. */
+/** An entry of a read list: an answer a compile was given. */
+export type Read =
+  /** The parts a plan read of one file, one entry however many it read. */
   | ({ kind: 'parts'; canonicalId: string } & PartsRead)
   | { kind: 'route-registry'; path: string; digest: string | null }
   | {
@@ -49,35 +52,24 @@ export type DependencyFingerprint =
       seen?: unknown
     }
 
-function fingerprintId(fp: DependencyFingerprint): string {
-  switch (fp.kind) {
+/** The path an entry is about (null: none, an external or failed resolution). */
+export function readPath(r: Read): string | null {
+  switch (r.kind) {
     case 'parts':
-      return `parts:${fp.canonicalId}`
+      return pathOfId(r.canonicalId)
     case 'route-registry':
-      return `route:${fp.path}`
+      return r.path
     case 'resolution':
-      return `resolve:${fp.env}:${fp.importer}:${fp.specifier}`
-  }
-}
-
-/** The path a fingerprint depends on (for the dependents index and `invalidate`). */
-export function fingerprintPath(fp: DependencyFingerprint): string | null {
-  switch (fp.kind) {
-    case 'parts':
-      return pathOfId(fp.canonicalId)
-    case 'route-registry':
-      return fp.path
-    case 'resolution':
-      return fp.resolved === null || fp.resolved === EXTERNAL_RESOLUTION
+      return r.resolved === null || r.resolved === EXTERNAL_RESOLUTION
         ? null
-        : pathOfId(fp.resolved)
+        : pathOfId(r.resolved)
   }
 }
 
 /**
  * The `resolved` of a resolution the resolver answered `external`: an
- * answer like a found file (memoised, nothing readable behind it), which no
- * file appearing or disappearing replaces.
+ * answer like a found file (nothing readable behind it), which no file
+ * appearing or disappearing replaces.
  */
 export const EXTERNAL_RESOLUTION = '\u0000external'
 
@@ -85,37 +77,16 @@ export const EXTERNAL_RESOLUTION = '\u0000external'
 export const ROUTE_REGISTRY = '\u0000tanstack-route-registry'
 
 /**
- * Dependents-index buckets of the resolutions with no path to watch.
- * Failed ones: file add/unlink events re-resolve every entry of their bucket
- * (`invalidate`). External ones: a `package.json` or `tsconfig` change does.
- */
-export const UNRESOLVED_DEPENDENCY = '\u0000unresolved'
-export const EXTERNAL_DEPENDENCY = '\u0000externals'
-
-/** The dependents-index key of a fingerprint: its path, or a bucket of resolutions without one. */
-function fingerprintIndexKey(fp: DependencyFingerprint): string | null {
-  if (fp.kind === 'resolution') {
-    if (fp.resolved === null) {
-      return UNRESOLVED_DEPENDENCY
-    }
-    if (fp.resolved === EXTERNAL_RESOLUTION) {
-      return EXTERNAL_DEPENDENCY
-    }
-  }
-  return fingerprintPath(fp)
-}
-
-/**
- * What a plan's compile read: its key and dependencies, a webpack-family
+ * What a plan's compile read: its key and read list, a webpack-family
  * host's record of each module of the plan (`ModuleRecords`).
  */
 export interface PlanReads {
   key: PlanKey
-  dependencies: ReadonlyArray<DependencyFingerprint>
+  dependencies: ReadonlyArray<Read>
 }
 
-/** The current values fingerprints are validated against: a file's raw facts as `RawFactsCache` answers them. */
-export interface FingerprintSource {
+/** Where an entry is asked again: a file's raw facts as `RawFactsCache` answers them, the registry, the environment's resolver. */
+export interface ReadSource {
   facts: (canonicalId: string) => Promise<RawFacts>
   target: (canonicalId: string) => Promise<RawFacts>
   marker: (canonicalId: string) => Promise<TargetFacts['marker']>
@@ -124,50 +95,48 @@ export interface FingerprintSource {
   resolution: (importer: string, specifier: string) => Promise<string | null>
 }
 
-export async function fingerprintCurrent(
-  fp: DependencyFingerprint,
-  src: FingerprintSource,
-): Promise<boolean> {
-  switch (fp.kind) {
+/** Whether an entry gives the answer it recorded, asked again. */
+export async function readCurrent(r: Read, src: ReadSource): Promise<boolean> {
+  switch (r.kind) {
     case 'parts':
-      return partsCurrent(fp, src)
+      return partsCurrent(r, src)
     case 'route-registry':
-      return src.routeRegistryDigest(fp.path) === fp.digest
+      return src.routeRegistryDigest(r.path) === r.digest
     case 'resolution':
-      return (await src.resolution(fp.importer, fp.specifier)) === fp.resolved
+      return (await src.resolution(r.importer, r.specifier)) === r.resolved
   }
 }
 
 /** Whether every part a plan read of a file has the key it read. */
 async function partsCurrent(
-  fp: Extract<DependencyFingerprint, { kind: 'parts' }>,
-  src: FingerprintSource,
+  r: Extract<Read, { kind: 'parts' }>,
+  src: ReadSource,
 ): Promise<boolean> {
-  const id = fp.canonicalId
-  if (fp.marker !== undefined && (await src.marker(id)) !== fp.marker) {
+  const id = r.canonicalId
+  if (r.marker !== undefined && (await src.marker(id)) !== r.marker) {
     return false
   }
-  if (fp.readable !== undefined || fp.entries !== undefined) {
+  if (r.readable !== undefined || r.entries !== undefined) {
     const { summary } = await src.facts(id)
-    if (fp.readable !== undefined && (summary !== null) !== fp.readable) {
+    if (r.readable !== undefined && (summary !== null) !== r.readable) {
       return false
     }
-    const entries = fp.entries
+    const entries = r.entries
     if (
       entries !== undefined &&
       (summary === null ||
         !entries.every(
-          (n, i) => exportKeyOf(summary, n) === (fp.keys?.[i] ?? null),
+          (n, i) => exportKeyOf(summary, n) === (r.keys?.[i] ?? null),
         ))
     ) {
       return false
     }
   }
-  if (fp.shape !== undefined || fp.names !== undefined) {
+  if (r.shape !== undefined || r.names !== undefined) {
     const { targetFacts } = await src.target(id)
     if (
-      (fp.shape !== undefined && shapeKey(targetFacts) !== fp.shape) ||
-      (fp.names !== undefined && namesKey(targetFacts) !== fp.names)
+      (r.shape !== undefined && shapeKey(targetFacts) !== r.shape) ||
+      (r.names !== undefined && namesKey(targetFacts) !== r.names)
     ) {
       return false
     }
@@ -175,407 +144,122 @@ async function partsCurrent(
   return true
 }
 
-/**
- * The versions a snapshot's standing answers were checked at: its
- * resolutions at a `fileSetVersion` (no file event applied since), its raw
- * facts at a `RawFactsCache.version` (no raw fact went stale since).
- */
-export interface StandingAt {
-  resolvedAt: number
-  factsAt: number
+/** The file an entry is about; null: none (a known package is none, nor an external or a failed resolution). */
+export function fileOfRead(caches: CompilerCaches, r: Read): string | null {
+  const path = readPath(r)
+  const id =
+    r.kind === 'parts'
+      ? r.canonicalId
+      : r.kind === 'resolution'
+        ? r.resolved
+        : null
+  return path === null || (id !== null && caches.rawFacts.isKnownSpecifier(id))
+    ? null
+    : path
 }
 
-/** What `stable` reads the versions from (`CompilerCaches`). */
-interface Versions {
-  readonly fileSetVersion: number
-  readonly rawFacts: { readonly version: number }
-}
-
-/**
- * What a caller does with a snapshot check's verdict, each in the turn the
- * verdict is reached (nothing runs between the check and the act).
- */
-export interface SnapshotJudge<T> {
-  /** The entry judged is still the one (a hit: still the key's plan; an attempt: the key's generation unmoved). */
-  still: () => boolean
-  /** The snapshot is current: accepted at `at`. */
-  accept: (at: StandingAt) => T
-  /**
-   * A fingerprint is not current (`fact`: a raw fact, not only a
-   * resolution or a route-registry digest, which a request asks again by
-   * design).
-   */
-  refuse?: (fact: boolean) => void
-}
-
-/**
- * What one round of a snapshot check settled on: accepted (`accept`'s
- * value), refused, the entry judged no longer the one, or unsettled: a
- * version moved during the round, so what it read may be of before (`at`:
- * the versions the round began at).
- */
-export type Stability<T> =
-  | { kind: 'accepted'; value: T }
-  | { kind: 'refused' }
-  | { kind: 'gone' }
-  | { kind: 'unsettled'; at: StandingAt }
-
-/**
- * One round of `stable`: asks what may have moved since `at` (resolutions
- * once the file set moved, raw facts once their version did), then acts in
- * the same turn: `refuse` when a fingerprint is not current, `accept` when
- * both versions are unmoved since the round began and the route-registry
- * digests read again are current (a registry publication reaches
- * `invalidate` only on a dev server: a watch build sees it here).
- */
-async function checkSnapshot<T>(
-  fps: ReadonlyArray<DependencyFingerprint>,
-  src: FingerprintSource,
-  versions: Versions,
-  at: StandingAt,
-  judge: SnapshotJudge<T>,
-): Promise<Stability<T>> {
-  const begun: StandingAt = {
-    resolvedAt: versions.fileSetVersion,
-    factsAt: versions.rawFacts.version,
-  }
-  const failed = await failedKind(
-    fps,
-    src,
-    at.resolvedAt !== begun.resolvedAt,
-    at.factsAt !== begun.factsAt,
+/** Whether an entry is a failed resolution of a specifier the analysis resolves (a builtin's never is). */
+export function isFailed(
+  r: Read,
+): r is Read & { kind: 'resolution'; resolved: null } {
+  return (
+    r.kind === 'resolution' &&
+    r.resolved === null &&
+    isAnalyzableSpecifier(r.specifier)
   )
-  if (!judge.still()) {
-    return GONE
-  }
-  if (failed === null) {
-    if (
-      versions.fileSetVersion !== begun.resolvedAt ||
-      versions.rawFacts.version !== begun.factsAt
-    ) {
-      return { kind: 'unsettled', at: begun }
-    }
-    if (registryCurrent(fps, src)) {
-      return { kind: 'accepted', value: judge.accept(begun) }
-    }
-  }
-  judge.refuse?.(failed === 'fact')
-  return REFUSED
 }
 
 /**
- * `stable(snapshot)`, the one check of a plan's dependencies `fps`, read
- * at `at`, for an attempt before publication and a plan hit: rounds of `checkSnapshot` until one is not unsettled (each asks
- * again what the version that moved answers). A hit's plan is left only
- * through its refusal (an eviction) or its replacement by a request of
- * another text, never by a compile of its own text over it.
+ * One pass asking entries of read lists again (README.md, "Caches and
+ * freshness"): the webpack family's check, and R47 on a Vite dev server. A
+ * list holds another answer when an entry it is asked about gives another;
+ * each failed resolution is asked once per pass, whatever lists hold it. An
+ * entry that cannot be asked counts as another answer: its module compiles
+ * again, and the error comes back from that compile.
  */
-export async function stable<T>(
-  fps: ReadonlyArray<DependencyFingerprint>,
-  src: FingerprintSource,
-  versions: Versions,
-  at: StandingAt,
-  judge: SnapshotJudge<T>,
-): Promise<Exclude<Stability<T>, { kind: 'unsettled' }>> {
-  for (let standing = at; ; ) {
-    const checked = await checkSnapshot(fps, src, versions, standing, judge)
-    if (checked.kind !== 'unsettled') {
-      return checked
-    }
-    standing = checked.at
+export class ReadCheck {
+  private readonly failed = new Map<string, Promise<boolean>>()
+
+  constructor(
+    private readonly caches: CompilerCaches,
+    /** The host services of an environment's compiles: its entries are asked with them. */
+    private readonly services: (env: string) => HostServices,
+    /**
+     * Whether a resolution that found a file still gives that answer,
+     * asked without the resolver (webpack family: the file is still that
+     * file). Without it, the resolver is asked.
+     */
+    private readonly found?: (r: Read & { kind: 'resolution' }) => boolean,
+  ) {}
+
+  /** The file an entry is about (`fileOfRead`). */
+  fileOf(r: Read): string | null {
+    return fileOfRead(this.caches, r)
   }
-}
 
-/** Whether every route-registry digest of `fps` is current (a synchronous read). */
-function registryCurrent(
-  fps: ReadonlyArray<DependencyFingerprint>,
-  src: FingerprintSource,
-): boolean {
-  for (const fp of fps) {
-    if (
-      fp.kind === 'route-registry' &&
-      src.routeRegistryDigest(fp.path) !== fp.digest
-    ) {
-      return false
-    }
-  }
-  return true
-}
-
-const REFUSED: Stability<never> = { kind: 'refused' }
-const GONE: Stability<never> = { kind: 'gone' }
-
-/**
- * Asks the fingerprints of the asked kinds (every one at once: the checks
- * are independent reads); null when all are current, else the kind of what
- * failed (`fact` wins over `resolution`).
- */
-async function failedKind(
-  fps: ReadonlyArray<DependencyFingerprint>,
-  src: FingerprintSource,
-  resolutions: boolean,
-  facts: boolean,
-): Promise<'fact' | 'resolution' | null> {
-  if (!resolutions && !facts) {
-    return null
-  }
-  const checks: Array<Promise<'fact' | 'resolution' | null>> = []
-  for (const fp of fps) {
-    if (fp.kind === 'route-registry') {
-      continue
-    }
-    const resolution = fp.kind === 'resolution'
-    if (resolution ? resolutions : facts) {
-      checks.push(
-        fingerprintCurrent(fp, src).then((ok) =>
-          ok ? null : resolution ? 'resolution' : 'fact',
-        ),
-      )
-    }
-  }
-  const answers = await Promise.all(checks)
-  return answers.includes('fact')
-    ? 'fact'
-    : answers.includes('resolution')
-      ? 'resolution'
-      : null
-}
-
-/**
- * Reverse index: dependency path (or a bucket of resolutions without one) →
- * the keys whose published plan depends on it, with each
- * key's own buckets (`planKey → paths`) so publishing and evicting a plan
- * touch its rows only. An empty bucket is removed: the index holds rows of
- * live plans only. A compile in flight has no rows: its snapshot check
- * (`stable`) decides whether what it read is still current.
- */
-class DependentsIndex {
-  private readonly byPath = new Map<string, Map<string, PlanKey>>()
-  private readonly byKey = new Map<string, Set<string>>()
-  /**
-   * The dependency paths by the name a created file shares with them
-   * (`shadowedBy`): by directory and first name segment (`/app/x` for
-   * `/app/x.web.ts`), and the directory tree (each directory to the paths
-   * and directories directly in it).
-   */
-  private readonly byStem = new Map<string, string | Set<string>>()
-  private readonly byDir = new Map<string, Set<string>>()
-
-  /** The row of (path, key). */
-  private row(path: string, key: PlanKey): void {
-    let m = this.byPath.get(path)
-    if (!m) {
-      m = new Map()
-      this.byPath.set(path, m)
-      this.place(path)
-    }
-    const ks = planKeyString(key)
-    if (!m.has(ks)) {
-      m.set(ks, key)
-      let paths = this.byKey.get(ks)
-      if (!paths) {
-        paths = new Set()
-        this.byKey.set(ks, paths)
+  /** Whether read list `list` of environment `env` holds another answer now for an entry `asks` takes. */
+  moved(
+    env: string,
+    list: ReadonlyArray<Read>,
+    asks: (r: Read) => boolean,
+  ): boolean | Promise<boolean> {
+    const pending: Array<Promise<boolean>> = []
+    let src: ReadSource | undefined
+    for (const r of list) {
+      if (!asks(r)) {
+        continue
       }
-      paths.add(path)
-    }
-  }
-
-  /** The keys whose plan depends on `path`. */
-  get(path: string): Array<PlanKey> {
-    return [...(this.byPath.get(path)?.values() ?? [])]
-  }
-
-  /** Whether a plan depends on `path`. */
-  has(path: string): boolean {
-    return this.byPath.has(path)
-  }
-
-  /**
-   * The dependency paths whose resolution a file created at `added` may
-   * take: a file of its directory and first name segment (`x.ts` beside
-   * `x.web.ts`), any file under a directory of a name it completes (`x.ts`
-   * or `x.v2.ts` beside `x/index.ts` or `x.v2/index.ts`), or any file under
-   * a `package.json`'s directory. Looked up, not scanned: a checkout creates
-   * thousands of files.
-   */
-  shadowedBy(added: string): Array<string> {
-    const slash = added.lastIndexOf('/')
-    const dir = added.slice(0, slash)
-    const base = added.slice(slash + 1)
-    if (base === 'package.json') {
-      return this.under(dir)
-    }
-    const named = this.byStem.get(`${dir}/${base.split('.')[0]}`) ?? []
-    const out = typeof named === 'string' ? [named] : [...named]
-    for (let dot = base.indexOf('.'); ; dot = base.indexOf('.', dot + 1)) {
-      out.push(...this.under(`${dir}/${dot < 0 ? base : base.slice(0, dot)}`))
-      if (dot < 0) {
-        return out
-      }
-    }
-  }
-
-  /** Every dependency path under directory `dir`, at any depth. */
-  private under(dir: string): Array<string> {
-    const out: Array<string> = []
-    const dirs = [dir]
-    for (let d = dirs.pop(); d !== undefined; d = dirs.pop()) {
-      for (const child of this.byDir.get(d) ?? []) {
-        if (this.byPath.has(child)) {
-          out.push(child)
+      if (r.kind === 'resolution' && r.resolved !== null && this.found) {
+        if (!this.found(r)) {
+          return true
         }
-        if (this.byDir.has(child)) {
-          dirs.push(child)
-        }
+        continue
       }
+      src ??= readSourceFor(this.caches, this.services(env), env)
+      const ask = (source: ReadSource) =>
+        readCurrent(r, source).catch(() => false)
+      if (!isFailed(r)) {
+        pending.push(ask(src))
+        continue
+      }
+      const pair = `${env}\0${r.importer}\0${r.specifier}`
+      let now = this.failed.get(pair)
+      if (!now) {
+        now = ask(src)
+        this.failed.set(pair, now)
+      }
+      pending.push(now)
     }
-    return out
+    return pending.length === 0
+      ? false
+      : Promise.all(pending).then((oks) => oks.includes(false))
   }
-
-  /** Indexes a new dependency path by stem and directory (`shadowedBy`). */
-  private place(path: string): void {
-    const slash = path.lastIndexOf('/')
-    if (slash < 0) {
-      // (a bucket: the unresolved and external resolutions)
-      return
-    }
-    const base = path.slice(slash + 1)
-    const dot = base.indexOf('.')
-    if (dot >= 0) {
-      // (one path per stem is the rule: a string until a second one comes)
-      const stem = path.slice(0, slash + 1 + dot)
-      const named = this.byStem.get(stem)
-      if (named === undefined) {
-        this.byStem.set(stem, path)
-      } else if (typeof named === 'string') {
-        this.byStem.set(stem, new Set([named, path]))
-      } else {
-        named.add(path)
-      }
-    }
-    let child = path
-    for (let d = parentOf(child); d !== null; d = parentOf(child)) {
-      const children = this.byDir.get(d)
-      if (children) {
-        children.add(child)
-        return
-      }
-      this.byDir.set(d, new Set([child]))
-      child = d
-    }
-  }
-
-  /** Unindexes a dependency path without rows (`place` reversed). */
-  private displace(path: string): void {
-    const slash = path.lastIndexOf('/')
-    if (slash < 0) {
-      return
-    }
-    const dot = path.indexOf('.', slash + 1)
-    if (dot >= 0) {
-      const stem = path.slice(0, dot)
-      const named = this.byStem.get(stem)
-      if (named === path) {
-        this.byStem.delete(stem)
-      } else if (typeof named === 'object') {
-        named.delete(path)
-        if (named.size === 1) {
-          this.byStem.set(stem, [...named][0]!)
-        }
-      }
-    }
-    // a name stays in its directory while it is a path or a directory
-    let child = path
-    for (let d = parentOf(child); d !== null; d = parentOf(child)) {
-      if (this.byPath.has(child) || this.byDir.has(child)) {
-        return
-      }
-      const children = this.byDir.get(d)
-      children?.delete(child)
-      if (children === undefined || children.size > 0) {
-        return
-      }
-      this.byDir.delete(d)
-      child = d
-    }
-  }
-
-  /**
-   * Publication of a key's plan whose dependencies index under `paths`: the
-   * key's rows become exactly those.
-   */
-  publish(key: PlanKey, paths: ReadonlySet<string>): void {
-    const ks = planKeyString(key)
-    for (const path of [...(this.byKey.get(ks) ?? [])]) {
-      if (!paths.has(path)) {
-        this.remove(path, ks)
-      }
-    }
-    for (const path of paths) {
-      this.row(path, key)
-    }
-  }
-
-  /** Drops a key's rows (its plan is evicted). */
-  drop(key: PlanKey): void {
-    const ks = planKeyString(key)
-    for (const path of [...(this.byKey.get(ks) ?? [])]) {
-      this.remove(path, ks)
-    }
-  }
-
-  private remove(path: string, ks: string): void {
-    const m = this.byPath.get(path)
-    if (m) {
-      m.delete(ks)
-      if (m.size === 0) {
-        this.byPath.delete(path)
-        this.displace(path)
-      }
-    }
-    const paths = this.byKey.get(ks)
-    if (paths) {
-      paths.delete(path)
-      if (paths.size === 0) {
-        this.byKey.delete(ks)
-      }
-    }
-  }
-}
-
-/** The directory of a path (null: none, the root's parent). */
-function parentOf(path: string): string | null {
-  const slash = path.lastIndexOf('/')
-  return slash > 0 ? path.slice(0, slash) : null
 }
 
 /**
- * Records the facts an attempt acquires; the complete snapshot
- * (`published`) is checked before publication (`stable`). A fact is
- * recorded once per attempt, and the attempt reads one answer of it
- * (`runAttempt`), so the snapshot check decides whether that answer is
- * still current.
+ * The read list a compile builds as it reads (README.md, "Values and
+ * summaries"): an answer is recorded once, the first read's, and what was
+ * read of a file is one `parts` entry.
  */
-export class DependencyLedger {
-  readonly entries: Array<DependencyFingerprint> = []
-  private readonly byId = new Map<string, DependencyFingerprint>()
-  /** What the attempt read of each file: the key of each part, the first read's. */
+export class ReadList {
+  private readonly entries: Array<Read> = []
+  private readonly byId = new Set<string>()
+  /** What the compile read of each file: the key of each part, the first read's. */
   private readonly parts = new Map<string, PartReads>()
 
-  /** A Vite dev server's reader map: notes a row before each read, while the attempt owns its key's rows. */
+  /** A Vite dev server's reader map: notes a row before each read, while the compile owns its key's rows. */
   reads: ((id: string, part: Part) => void) | undefined
 
-  record(fp: DependencyFingerprint): void {
-    const id = fingerprintId(fp)
+  /** A resolution or a registry entry (`id`: one per answer). */
+  record(id: string, r: Read): void {
     if (this.byId.has(id)) {
       return
     }
-    if (fp.kind === 'route-registry') {
-      this.reads?.(ROUTE_REGISTRY, `entry:${fp.path}`)
+    if (r.kind === 'route-registry') {
+      this.reads?.(ROUTE_REGISTRY, `entry:${r.path}`)
     }
-    this.byId.set(id, fp)
-    this.entries.push(fp)
+    this.byId.add(id)
+    this.entries.push(r)
   }
 
   /** A read of one part of a file, with its key. */
@@ -608,30 +292,29 @@ export class DependencyLedger {
   }
 
   /**
-   * Every fact recorded, as a published plan keeps it: what was read of a
-   * file is one `parts` record. Entry names are sorted, so the star targets
-   * a lookup visited for the same names share one list.
+   * Every answer recorded, as a plan keeps it. Entry names are sorted, so
+   * the star targets a lookup visited for the same names share one list.
    */
-  published(): Array<DependencyFingerprint> {
+  list(): Array<Read> {
     const out = [...this.entries]
     const lists =
       this.parts.size > 1 ? new Map<string, ReadonlyArray<string>>() : null
     for (const [canonicalId, reads] of this.parts) {
-      const fp: Extract<DependencyFingerprint, { kind: 'parts' }> = {
+      const r: Extract<Read, { kind: 'parts' }> = {
         kind: 'parts',
         canonicalId,
       }
       if (reads.marker !== undefined) {
-        fp.marker = reads.marker
+        r.marker = reads.marker
       }
       if (reads.readable !== undefined) {
-        fp.readable = reads.readable
+        r.readable = reads.readable
       }
       if (reads.shape !== undefined) {
-        fp.shape = reads.shape
+        r.shape = reads.shape
       }
       if (reads.names !== undefined) {
-        fp.names = reads.names
+        r.names = reads.names
       }
       const keys = reads.keys
       if (keys) {
@@ -647,10 +330,10 @@ export class DependencyLedger {
         }
         // (sized once: a pushed array keeps room it does not use)
         const read = names.map((n) => keys.get(n) ?? null)
-        fp.entries = names
-        fp.keys = read.some((k) => k !== null) ? read : null
+        r.entries = names
+        r.keys = read.some((k) => k !== null) ? read : null
       }
-      out.push(fp)
+      out.push(r)
     }
     return out
   }
@@ -665,33 +348,10 @@ type PartReads = Omit<PartsRead, 'entries' | 'keys'> & {
   keys: Map<string, string | null> | undefined
 }
 
-/** The dependents-index buckets of a plan's dependencies. */
-function indexKeysOf(
-  dependencies: ReadonlyArray<DependencyFingerprint>,
-  resolutionsOnly = false,
-): Set<string> {
-  const keys = new Set<string>()
-  for (const fp of dependencies) {
-    const key =
-      resolutionsOnly && fp.kind !== 'resolution'
-        ? null
-        : fingerprintIndexKey(fp)
-    if (key !== null) {
-      keys.add(key)
-    }
-  }
-  return keys
-}
-
 export interface CacheEntry {
   key: PlanKey
   revision: string
-  generation: number
   plan: EmitPlan
-  /** The `fileSetVersion` the plan's resolutions were last validated at. */
-  resolvedAt: number
-  /** The `RawFactsCache.version` the plan's raw facts were last validated at. */
-  factsAt: number
   /** The output whose request compiled it, and when that compile started (`Date.now()`): see `textDiffers`. */
   compiledFor: OutputId
   compiledAt: number
@@ -704,43 +364,30 @@ export interface CacheEntry {
 export type Settled =
   | { kind: 'untouched' }
   | { kind: 'parse-error'; diagnostics: Array<Diagnostic> }
-  /** (unpublished when every attempt was overtaken: the last plan answers) */
+  /** (unpublished when a newer text or a removal came meanwhile: it answers its own requests) */
   | { kind: 'plan'; entry: CacheEntry }
 
-/**
- * What a compile settled on, and the key's generation when it did: the
- * generation an answer taken from it is current at (`settleModule`), the
- * same for every request that shares the compile.
- */
-export interface SettledAt {
-  settled: Settled
-  generation: number
-}
-
-/** The compile of a key at one revision, from its first attempt until it settled. */
+/** The compile of a key at one revision, from its start until it settled. */
 export interface InFlight {
   revision: string
-  settled: Promise<SettledAt>
+  settled: Promise<Settled>
 }
 
 /**
  * What the cache keeps of one key while it is live: from a request's
- * arrival until the key has no plan and no request in
- * progress (then it is retired: no attempt holds its generation number and
- * no request its revision any more, and the next request starts over).
+ * arrival until the key has no plan and no request in progress (then it is
+ * retired, and the next request starts over).
  */
 interface PlanRecord {
   key: PlanKey
   /** The path of the key's canonical id (`PlanCache.keysAt`). */
   path: string
-  /** Moved by a newer revision or an invalidation: attempts begun before it are stale. */
-  generation: number
   /**
    * The key's latest known text: its last request's (none after its file's
    * removal: `PlanCache.removed`). Only a compile of it publishes.
    */
   latest: string | undefined
-  /** Requests in progress (two quick saves overlap; a plan hit may wait on its validation). */
+  /** Requests in progress (two quick saves overlap). */
   active: number
   /** The published plan. */
   entry: CacheEntry | null
@@ -749,27 +396,18 @@ interface PlanRecord {
 }
 
 /**
- * One plan per (env, canonical id, config) at its latest content hash, with
- * one record per live key (`PlanRecord`), indexed by path so an invalidation
- * of a path never scans the cache.
+ * The plan memo of an environment: one plan per (canonical id, config) at
+ * its latest text, shared by the module's own and derived requests and
+ * never validated. A host drops what an event made stale (a Vite dev
+ * server's reader map, the webpack family's check, a watch rebuild).
+ * Indexed by path, so a path's keys are found without a scan.
  */
 export class PlanCache {
   private readonly records = new Map<string, PlanRecord>()
   /** Path → its live keys' records. */
   private readonly byPath = new Map<string, Map<string, PlanRecord>>()
-  readonly dependents = new DependentsIndex()
-  /**
-   * `TSR_COMPILER_NO_CACHE=plans`: no plan is a hit (`lookup`; measurement
-   * knob). A published plan is kept as with the cache on (its dependencies,
-   * its text for an event's comparison, the previous text a request is
-   * compared with), so only its reuse differs.
-   */
-  private readonly disabled = cacheDisabled('plans')
-  /** `resolutionsOnly`: a Vite dev server's, whose reader map finds the other dependents. */
-  constructor(
-    readonly env: string,
-    private readonly resolutionsOnly = false,
-  ) {}
+
+  constructor(readonly env: string) {}
 
   /** The key's record, created live. */
   private recordOf(key: PlanKey): PlanRecord {
@@ -780,7 +418,6 @@ export class PlanCache {
       r = {
         key,
         path,
-        generation: 0,
         latest: undefined,
         active: 0,
         entry: null,
@@ -797,10 +434,10 @@ export class PlanCache {
     return r
   }
 
-  /** Retires a record that holds nothing (`PlanRecord`); true when retired. */
-  private retire(ks: string, r: PlanRecord): boolean {
+  /** Retires a record that holds nothing (`PlanRecord`). */
+  private retire(ks: string, r: PlanRecord): void {
     if (r.entry || r.active > 0) {
-      return false
+      return
     }
     this.records.delete(ks)
     const keys = this.byPath.get(r.path)
@@ -810,11 +447,6 @@ export class PlanCache {
         this.byPath.delete(r.path)
       }
     }
-    return true
-  }
-
-  generation(key: PlanKey): number {
-    return this.records.get(planKeyString(key))?.generation ?? 0
   }
 
   /** Whether the core holds anything of `key`: a request in progress or a published plan. */
@@ -828,68 +460,27 @@ export class PlanCache {
 
   /**
    * A request of `key` arrives with the text at `revision`, once: its
-   * revision becomes the key's latest (a new one bumps the generation), and
-   * the key stays live until `end`. Noted again later (after a wait), an
-   * older text would take back the latest revision from a newer one that
-   * arrived meanwhile, and its compile would publish over the newer plan.
+   * revision becomes the key's latest, and the key stays live until `end`.
+   * Noted again later (after a wait), an older text would take back the
+   * latest revision from a newer one that arrived meanwhile, and its
+   * compile would publish over the newer plan.
    */
   begin(key: PlanKey, revision: string): void {
     const r = this.recordOf(key)
     r.active++
-    if (r.latest !== revision) {
-      r.latest = revision
-      r.generation++
-    }
+    r.latest = revision
   }
 
   /**
-   * The key's file changed; `revision`: its text as the event read it, or
-   * `undefined` when the compiler cannot compare it (a file it does not
-   * read: a module another plugin compiles from it, compiled in place).
-   * An event of the latest request's text moves nothing: a plan of an
-   * older text goes (that request moved the generation past it). An event
-   * of another text, or of one it cannot compare, is of a text no request
-   * settled: its plans of another text go, the generation moves (an
-   * attempt in flight compiles again, an open answer is not current), and
-   * the file is stale until a request settles the event's text. The event
-   * never sets the latest text: the file's raw text need not be what the
-   * bundler hands the compiler (a plugin before it may add a banner). True
-   * when the file is stale.
+   * The key's file is gone: its plan goes, and no compile publishes until a
+   * request notes its text (`begin`).
    */
-  supersede(key: PlanKey, revision: string | undefined): boolean {
+  removed(key: PlanKey): void {
     const r = this.records.get(planKeyString(key))
-    if (!r) {
-      return false
-    }
-    const kept =
-      revision !== undefined ? r.entry?.revision === revision : r.entry === null
-    if (revision !== undefined && r.latest === revision) {
-      return kept ? false : this.delete(key)
-    }
-    if (!kept) {
+    if (r) {
+      r.latest = undefined
       this.delete(key)
     }
-    if (this.records.get(planKeyString(key)) === r) {
-      r.generation++
-    }
-    return true
-  }
-
-  /**
-   * The key's file is gone: its plans go, and no compile publishes until a
-   * request notes its text (`begin`). True when a plan was evicted.
-   */
-  removed(key: PlanKey): boolean {
-    const r = this.records.get(planKeyString(key))
-    if (!r) {
-      return false
-    }
-    r.latest = undefined
-    const had = this.delete(key)
-    if (this.records.get(planKeyString(key)) === r) {
-      r.generation++
-    }
-    return had
   }
 
   /** A request of `key` ended (its compile published or not). */
@@ -921,12 +512,8 @@ export class PlanCache {
     }
   }
 
-  /** A hit by key and revision; the caller validates the dependency snapshot. */
+  /** The plan of `key` at `revision` (null: none). */
   lookup(key: PlanKey, revision: string): CacheEntry | null {
-    if (this.disabled) {
-      // (the plan is kept, as published, for everything but its reuse)
-      return null
-    }
     const e = this.records.get(planKeyString(key))?.entry
     return e && e.revision === revision ? e : null
   }
@@ -935,56 +522,36 @@ export class PlanCache {
     return this.records.get(planKeyString(key))?.entry ?? null
   }
 
-  /**
-   * Publishes; refuses stale completions (generation moved or a newer
-   * revision was seen). With plan caching off, the plan is kept all the same
-   * and never a hit (`lookup`).
-   */
+  /** Publishes; refuses a plan of a text that is not the key's latest (a newer request, the file removed). */
   set(entry: CacheEntry): boolean {
     const r = this.records.get(planKeyString(entry.key))
-    if (
-      !r ||
-      r.generation !== entry.generation ||
-      r.latest !== entry.revision
-    ) {
+    if (!r || r.latest !== entry.revision) {
       return false
     }
     r.entry = entry
     count('plans')
-    // its rows replace the key's previous plan's
-    this.dependents.publish(
-      entry.key,
-      indexKeysOf(entry.plan.dependencies, this.resolutionsOnly),
-    )
     // the compile is no longer in flight once it published: a request of its
-    // text from now on is a hit, and what it read is the plan's rows (an
-    // event checks them as any published plan's), not the flight's reads
+    // text from now on is a hit
     r.flight = null
     return true
   }
 
-  /**
-   * Evicts a key's published plan; true when it had one. The eviction of a
-   * plan of the key's latest text moves the generation: an attempt begun
-   * before it, and an answer taken before it, are of what was evicted. A
-   * plan of an older text has no current answer (the request of the newer
-   * text moved the generation past it): its eviction moves nothing, so
-   * nothing of the latest text compiles again for it.
-   */
-  delete(key: PlanKey): boolean {
+  /** Evicts a key's published plan. */
+  delete(key: PlanKey): void {
     const ks = planKeyString(key)
     const r = this.records.get(ks)
-    if (!r) {
-      return false
+    if (r) {
+      r.entry = null
+      this.retire(ks, r)
     }
-    const had = r.entry !== null
-    const moves = r.entry !== null && r.entry.revision === r.latest
-    r.entry = null
-    this.dependents.drop(key)
-    if (!this.retire(ks, r) && moves) {
-      r.generation++
+  }
+
+  /** Evicts every published plan (a file event outside a Vite dev server). */
+  clear(): void {
+    for (const [ks, r] of this.records) {
+      r.entry = null
+      this.retire(ks, r)
     }
-    return had
   }
 
   /** Whether the key holds a published plan that is not of text `revision`. */
@@ -993,19 +560,12 @@ export class PlanCache {
     return !!entry && entry.revision !== revision
   }
 
-  /** The dependencies of a key's published plan (null: none). */
-  dependenciesOf(key: PlanKey): ReadonlyArray<DependencyFingerprint> | null {
-    return (
-      this.records.get(planKeyString(key))?.entry?.plan.dependencies ?? null
-    )
-  }
-
-  /** The keys of the published plans. */
-  keys(): Array<PlanKey> {
-    const out: Array<PlanKey> = []
+  /** The published plans. */
+  plans(): Array<CacheEntry> {
+    const out: Array<CacheEntry> = []
     for (const r of this.records.values()) {
       if (r.entry) {
-        out.push(r.key)
+        out.push(r.entry)
       }
     }
     return out
@@ -1014,76 +574,5 @@ export class PlanCache {
   /** Live keys (published, or with a request or compile) whose canonical id lives at `path`. */
   keysAt(path: string): Array<PlanKey> {
     return [...(this.byPath.get(path)?.values() ?? [])].map((r) => r.key)
-  }
-}
-
-/**
- * The stale set of each environment: the files whose modules its bundler
- * must build again and will not build on its own (the dependents an
- * invalidation found stale, a registry change's file, a plan hit that
- * failed validation, a compile every attempt of which was overtaken). A
- * path stays until a host takes it.
- */
-export class StaleSets {
-  private readonly byEnv = new Map<string, Set<string>>()
-
-  add(env: string, path: string): void {
-    let set = this.byEnv.get(env)
-    if (!set) {
-      set = new Set()
-      this.byEnv.set(env, set)
-    }
-    if (!set.has(path)) {
-      set.add(path)
-      count('stalePaths')
-    }
-  }
-
-  /** Reads and empties the environment's set. */
-  take(env: string): Array<string> {
-    const set = this.byEnv.get(env)
-    if (!set) {
-      return []
-    }
-    this.byEnv.delete(env)
-    count('stalePaths', -set.size)
-    return [...set]
-  }
-
-  /**
-   * Paths an environment's bundler is building again now on its own (their
-   * files' events): its stale set lets them go.
-   */
-  drop(env: string, paths: Iterable<string>): void {
-    const set = this.byEnv.get(env)
-    if (!set) {
-      return
-    }
-    for (const path of paths) {
-      if (set.delete(path)) {
-        count('stalePaths', -1)
-      }
-    }
-    if (set.size === 0) {
-      this.byEnv.delete(env)
-    }
-  }
-
-  /** A removed file: no environment builds its modules again. */
-  remove(path: string): void {
-    for (const [env, set] of this.byEnv) {
-      if (set.delete(path)) {
-        count('stalePaths', -1)
-      }
-      if (set.size === 0) {
-        this.byEnv.delete(env)
-      }
-    }
-  }
-
-  /** An environment that compiles nothing more (`releaseEnvironment`). */
-  release(env: string): void {
-    count('stalePaths', -(this.byEnv.get(env)?.size ?? 0))
-    this.byEnv.delete(env)
   }
 }

@@ -181,7 +181,7 @@ export async function readersHotUpdate<
   change: { path: string; kind: 'change' | 'add' | 'unlink' },
   modules: Array<T>,
   event: { timestamp: number; read: () => string | Promise<string> },
-  hosts: (key: PlanKey) => HostServices,
+  hosts: (env: string) => HostServices,
 ): Promise<Array<T> | undefined> {
   const readers = caches.readers!
   const nodes = invalidateReaders(environment, [
@@ -212,7 +212,7 @@ export async function readersWatchChange<TNode>(
   environments: ReadonlyArray<ReaderEnvironment<TNode>>,
   caches: CompilerCaches,
   change: { path: string; kind: 'change' | 'add' | 'unlink' },
-  hosts: (key: PlanKey) => HostServices,
+  hosts: (env: string) => HostServices,
 ): Promise<void> {
   const keys = await caches.readers!.event(
     caches,

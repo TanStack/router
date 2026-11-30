@@ -8,18 +8,29 @@
  * it returns (`epoch`), unless its text is no longer its key's latest.
  *
  * The map keeps one direction: what a reader read, and the key of each
- * part, is its read list: the running attempt's ledger, or its published
- * plan's dependencies once the attempt published (one owner at a time:
- * `attempts`). Resolutions are not rows: an event asks the ones it may move
- * again through the dependents index, as `invalidate` does (R47).
+ * part, is its read list: the running attempt's, or its published plan's
+ * once the attempt published (one owner at a time: `attempts`).
+ * Resolutions are not rows: an event asks the ones it may move again, in
+ * one pass over the published plans (`ReadCheck`, R47).
  */
 import { exportKeyOf } from './summary'
-import { namesKey, shapeKey } from './facts'
+import { isVirtualId, namesKey, shapeKey } from './facts'
 import { pathOfId, planKeyString } from './identity'
-import { planCacheFor, revalidateDependents } from './host'
-import { ROUTE_REGISTRY, entryKey } from './cache'
-import type { CompilerCaches, HostServices, RouteRegistry } from './host'
-import type { DependencyFingerprint, DependencyLedger } from './cache'
+import { RESOLVER_CONFIG, planCacheFor } from './host'
+import {
+  EXTERNAL_RESOLUTION,
+  ROUTE_REGISTRY,
+  ReadCheck,
+  entryKey,
+  isFailed,
+} from './cache'
+import type {
+  CompilerCaches,
+  FileChange,
+  HostServices,
+  RouteRegistry,
+} from './host'
+import type { Read, ReadList } from './cache'
 import type { PlanKey } from './identity'
 
 /**
@@ -30,7 +41,7 @@ export type Part = 'marker' | 'readable' | 'shape' | 'names' | `entry:${string}`
 
 /** The key of `part` of `id` in a read list (undefined: not read yet). */
 function keyIn(
-  list: ReadonlyArray<DependencyFingerprint>,
+  list: ReadonlyArray<Read>,
   id: string,
   part: Part,
 ): string | undefined {
@@ -63,15 +74,15 @@ export class ReaderMap {
   private readonly keys = new Map<string, PlanKey>()
   /** Canonical id → part → readers. */
   private readonly byId = new Map<string, Map<Part, Set<string>>>()
-  /** Reader → the ledger of its running attempt, which owns its rows until it ends. */
-  private readonly attempts = new Map<string, DependencyLedger>()
+  /** Reader → the read list of its running attempt, which owns its rows until it ends. */
+  private readonly attempts = new Map<string, ReadList>()
   /** The comparisons running: a compile waits for them before it reads `epoch`. */
   private readonly running = new Set<Promise<unknown>>()
   /** One comparison per file event, for every environment's hook (by the event's key). */
   private readonly events = new Map<string, Promise<Array<PlanKey>>>()
 
   /**
-   * An attempt of `key` begins with `ledger`: the reader's rows go (it notes
+   * An attempt of `key` begins with `list`: the reader's rows go (it notes
    * them again as it reads), and only this attempt notes rows of the key
    * from now on (`answer` may compile two texts of one key at once). Gives
    * what notes a row, before the read.
@@ -79,14 +90,14 @@ export class ReaderMap {
   begin(
     caches: CompilerCaches,
     key: PlanKey,
-    ledger: DependencyLedger,
+    list: ReadList,
   ): (id: string, part: Part) => void {
     const ks = planKeyString(key)
     this.keys.set(ks, key)
     this.drop(caches, ks, key)
-    this.attempts.set(ks, ledger)
+    this.attempts.set(ks, list)
     return (id, part) => {
-      if (this.attempts.get(ks) !== ledger) {
+      if (this.attempts.get(ks) !== list) {
         return
       }
       let parts = this.byId.get(id)
@@ -103,15 +114,15 @@ export class ReaderMap {
     }
   }
 
-  /** The attempt of `key` with `ledger` ended: its rows stay as its plan's (`published`), or go. */
-  end(key: PlanKey, ledger: DependencyLedger, published: boolean): void {
+  /** The attempt of `key` with `list` ended: its rows stay as its plan's (`published`), or go. */
+  end(key: PlanKey, list: ReadList, published: boolean): void {
     const ks = planKeyString(key)
-    if (this.attempts.get(ks) !== ledger) {
+    if (this.attempts.get(ks) !== list) {
       return
     }
     this.attempts.delete(ks)
     if (!published) {
-      this.dropList(ks, ledger.published())
+      this.dropList(ks, list.list())
     }
   }
 
@@ -123,13 +134,10 @@ export class ReaderMap {
   }
 
   /** A reader's read list: its running attempt's, or its published plan's. */
-  private listOf(
-    caches: CompilerCaches,
-    ks: string,
-  ): ReadonlyArray<DependencyFingerprint> {
+  private listOf(caches: CompilerCaches, ks: string): ReadonlyArray<Read> {
     const key = this.keys.get(ks)!
     return (
-      this.attempts.get(ks)?.published() ??
+      this.attempts.get(ks)?.list() ??
       planCacheFor(caches, key.env).get(key)?.plan.dependencies ??
       []
     )
@@ -141,17 +149,14 @@ export class ReaderMap {
     if (plan) {
       this.dropList(ks, plan.plan.dependencies)
     }
-    const ledger = this.attempts.get(ks)
-    if (ledger) {
+    const list = this.attempts.get(ks)
+    if (list) {
       this.attempts.delete(ks)
-      this.dropList(ks, ledger.published())
+      this.dropList(ks, list.list())
     }
   }
 
-  private dropList(
-    ks: string,
-    list: ReadonlyArray<DependencyFingerprint>,
-  ): void {
+  private dropList(ks: string, list: ReadonlyArray<Read>): void {
     const unrow = (id: string, part: Part) => {
       const all = this.byId.get(id)
       if (all?.get(part)?.delete(ks) && all.get(part)!.size === 0) {
@@ -202,7 +207,7 @@ export class ReaderMap {
     now: (part: Part) => Promise<string>,
   ): Promise<Set<string>> {
     const stale = new Set<string>()
-    const lists = new Map<string, ReadonlyArray<DependencyFingerprint>>()
+    const lists = new Map<string, ReadonlyArray<Read>>()
     for (const [part, readers] of this.byId.get(id) ?? []) {
       const key = await now(part)
       for (const ks of readers) {
@@ -228,9 +233,9 @@ export class ReaderMap {
   event(
     caches: CompilerCaches,
     event: string,
-    change: { path: string; kind: 'change' | 'add' | 'unlink' },
+    change: FileChange,
     env: string,
-    hosts: (key: PlanKey) => HostServices,
+    hosts: (env: string) => HostServices,
     read?: () => Promise<string | null>,
   ): Promise<Array<PlanKey>> {
     let run = this.events.get(event)
@@ -249,15 +254,14 @@ export class ReaderMap {
 
   private async compare(
     caches: CompilerCaches,
-    change: { path: string; kind: 'change' | 'add' | 'unlink' },
+    change: FileChange,
     env: string,
-    hosts: (key: PlanKey) => HostServices,
+    hosts: (env: string) => HostServices,
     read: (() => Promise<string | null>) | undefined,
   ): Promise<Array<PlanKey>> {
     const id = change.path
     // (a creation or a removal moves the counter: a resolution in flight
     // across it may name what changed)
-    caches.fileSetVersion++
     if (change.kind !== 'change') {
       this.epoch++
     }
@@ -283,11 +287,30 @@ export class ReaderMap {
       )
       out.push(...this.evict(caches, stale))
     }
-    // the resolutions the event may move (R47): failed ones, ones a new
-    // file may take, ones that found the removed file
-    await revalidateDependents(caches, change, hosts, (_cache, key) =>
-      out.push(...this.evict(caches, [planKeyString(key)])),
-    )
+    // the resolutions the event may move (R47), asked again in one pass
+    const asks = resolutionAsks(change)
+    if (asks) {
+      const check = new ReadCheck(caches, hosts)
+      const moved: Array<Promise<void>> = []
+      for (const cache of caches.plans.values()) {
+        for (const entry of cache.plans()) {
+          const list = entry.plan.dependencies
+          const answer = check.moved(entry.key.env, list, asks(list, check))
+          const evict = (m: boolean) => {
+            // (still the key's plan: what replaced it read the files as they are)
+            if (m && cache.get(entry.key) === entry) {
+              out.push(...this.evict(caches, [planKeyString(entry.key)]))
+            }
+          }
+          if (answer instanceof Promise) {
+            moved.push(answer.then(evict))
+          } else {
+            evict(answer)
+          }
+        }
+      }
+      await Promise.all(moved)
+    }
     return out
   }
 
@@ -356,6 +379,89 @@ async function partKey(
       const summary = (await facts.get(id, env)).summary
       return entryKey(summary && exportKeyOf(summary, part.slice(6)))
     }
+  }
+}
+
+/**
+ * The resolutions of a read list a file event may move (R47), as entries
+ * to ask again: failed ones (any event of a file: one may hide a creation),
+ * ones that found the file when it was added or removed, ones a new file of
+ * their name may take (an add, or a change: a removal and a re-creation
+ * reported as one; every resolution of a list with one under a
+ * `package.json`'s directory, whose `imports` and `exports` decide more than
+ * the files beside it), and externals once a resolver's config changed.
+ * Null when none (a virtual module's change moves no file).
+ */
+function resolutionAsks(
+  change: FileChange,
+):
+  | ((list: ReadonlyArray<Read>, check: ReadCheck) => (r: Read) => boolean)
+  | null {
+  const { path, kind } = change
+  const virtual = isVirtualId(path)
+  const manifestAt = path.endsWith('/package.json')
+  const resolverConfig =
+    kind === 'change' && (manifestAt || RESOLVER_CONFIG.test(path))
+  const taken =
+    !virtual && (kind !== 'unlink' || manifestAt) ? shadowedBy(path) : null
+  if (virtual && kind === 'change') {
+    return null
+  }
+  return (list, check) => {
+    const own = (r: Read): boolean => {
+      if (r.kind !== 'resolution') {
+        return false
+      }
+      if (r.resolved === null) {
+        return !virtual && isFailed(r)
+      }
+      if (r.resolved === EXTERNAL_RESOLUTION) {
+        return resolverConfig
+      }
+      const file = check.fileOf(r)
+      return (
+        file !== null &&
+        (file === path ? kind !== 'change' : taken !== null && taken(file))
+      )
+    }
+    const under = (r: Read) => {
+      const file = r.kind === 'resolution' ? check.fileOf(r) : null
+      return file !== null && taken !== null && taken(file)
+    }
+    return manifestAt && list.some(under) ? (r) => r.kind === 'resolution' : own
+  }
+}
+
+/**
+ * Whether a file created at `added` may take a resolution that found
+ * `found`: a file of its directory and first name segment (`x.ts` beside
+ * `x.web.ts`), any file under a directory of a name it completes (`x.ts` or
+ * `x.v2.ts` beside `x/index.ts` or `x.v2/index.ts`), or any file under a
+ * `package.json`'s directory.
+ */
+function shadowedBy(added: string): (found: string) => boolean {
+  const slash = added.lastIndexOf('/')
+  const dir = added.slice(0, slash)
+  const base = added.slice(slash + 1)
+  const dirs: Array<string> = []
+  if (base === 'package.json') {
+    dirs.push(`${dir}/`)
+  } else {
+    for (let dot = base.indexOf('.'); ; dot = base.indexOf('.', dot + 1)) {
+      dirs.push(`${dir}/${dot < 0 ? base : base.slice(0, dot)}/`)
+      if (dot < 0) {
+        break
+      }
+    }
+  }
+  const stem = base === 'package.json' ? null : `${dir}/${base.split('.')[0]}`
+  return (found) => {
+    if (dirs.some((d) => found.startsWith(d))) {
+      return true
+    }
+    const at = found.lastIndexOf('/')
+    const dot = found.indexOf('.', at + 1)
+    return stem !== null && dot >= 0 && found.slice(0, dot) === stem
   }
 }
 

@@ -17,7 +17,6 @@ import {
   emptyModuleOutput,
   fileModifiedAt,
   identify,
-  invalidate,
   normalizePath,
   reportCompileDiagnostics,
 } from '@tanstack/router-utils/compiler'
@@ -42,7 +41,6 @@ import type {
   DiagnosticSink,
   EnvInfo,
   HostServices,
-  InvalidateChange,
   Planner,
   WarningLedger,
 } from '@tanstack/router-utils/compiler'
@@ -328,10 +326,5 @@ export class RouterCompiler {
         code: 'parse',
       }),
     )
-  }
-
-  /** The one invalidation operation for a file event. */
-  invalidate(path: string, kind: InvalidateChange['kind']): Promise<void> {
-    return invalidate(this.caches, { path, kind }, this.host)
   }
 }

@@ -3,8 +3,7 @@
  * an invalidation. Sole coverage: no oracle input reaches either yet.
  */
 import { describe, expect, it } from 'vitest'
-import { invalidate } from '../src/compiler'
-import { MemoryHost, dedent, staleAfter } from './helpers'
+import { MemoryHost, dedent, evictedBy } from './helpers'
 import type { EdgeRecord, Planner, PolicyContext } from '../src/compiler'
 
 function edgeRecorder(
@@ -99,7 +98,7 @@ describe('unresolved resolutions (J6.13)', () => {
     configKey: 'cfg',
   })
 
-  it('counts a plan stale when its resolution throws during an invalidation', async () => {
+  it('counts a plan stale when its resolution throws while a file event asks it again', async () => {
     const host = new MemoryHost({
       files: {
         '/app/a.ts': importer,
@@ -108,18 +107,18 @@ describe('unresolved resolutions (J6.13)', () => {
     })
     const planners = [denyServer([])]
     await host.compile('/app/a.ts', planners)
-    host.write('/app/other.ts', `export {}\n`)
-    await invalidate(host.caches, { path: '/app/other.ts', kind: 'add' }, host)
     const failing = {
       rawFacts: host.rawFacts,
       resolve: () => Promise.reject(new Error('resolver failed')),
     }
-    const res = await staleAfter(
+    // a file that may take the resolution of `./secret.server`
+    host.write('/app/secret.server.tsx', `export const s = 2\n`)
+    const res = await evictedBy(
       host.caches,
-      { path: '/app/secret.server.ts', kind: 'registry' },
+      { path: '/app/secret.server.tsx', kind: 'add' },
       failing,
     )
-    expect(res).toEqual(['/app/a.ts', '/app/secret.server.ts'])
+    expect(res).toEqual(['/app/a.ts'])
     expect(host.caches.plans.get('client')!.get(key('/app/a.ts'))).toBeNull()
   })
 })

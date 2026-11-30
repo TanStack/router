@@ -43,7 +43,7 @@ import type {
   RefTarget,
   RegionKind,
 } from './rewrite'
-import type { DependencyFingerprint } from './cache'
+import type { Read } from './cache'
 import type {
   PlannerConfig,
   PlannerFacts,
@@ -123,7 +123,7 @@ export interface EmitPlan {
   revision: string
   outputs: Record<string, OutputRecipe>
   facts: PlanFacts
-  dependencies: Array<DependencyFingerprint>
+  dependencies: Array<Read>
   diagnostics: Array<Diagnostic>
 }
 

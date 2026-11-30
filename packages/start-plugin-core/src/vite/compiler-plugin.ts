@@ -24,15 +24,15 @@ import {
   OutputBuilder,
   SAME_FILE_SPECIFIER_RE,
   SourceText,
-  expireVirtual,
+  fileChanged,
   identify,
-  invalidate,
   isAssetId,
   isFinalBuild,
   loadDerivedSource,
   normalizePath,
   readersHotUpdate,
   readersWatchChange,
+  rebuildStarts,
   resolveSameFileSpecifier,
   watchLoadedFile,
   withOwnSourcesNamedByFile,
@@ -52,7 +52,6 @@ import {
 import { optimizedDependency, watchesSentinel } from './compiler-state'
 import { compileHandlerReach } from './handler-reach'
 import {
-  buildInvalidationHosts,
   changeKindOf,
   devHosts,
   invalidateRemoved,
@@ -191,18 +190,13 @@ function envCompilerPlugins(
       }
       if (this.environment.mode === 'build' && this.meta.watchMode) {
         s.start.ip?.env(env.name).beginBuild()
-        // a file event's invalidation asks this environment's resolutions
-        // with its resolver; the build embeds the client build afresh, and
-        // compiles every module again (Rolldown's watch rebuilds run every
-        // `load` and `transform`): its stale set is built
-        s.resolvers.set(env.name, (source, importer, options) =>
-          this.resolve(source, importer, options),
-        )
+        // the build embeds the client build afresh, and compiles every
+        // module again (Rolldown's watch rebuilds run every `load` and
+        // `transform`): each plans again, and what it read of a virtual
+        // module (no file event names one) loads again
         s.embedded.delete(env.name)
-        // no file event names a virtual module: what it read loads again
-        expireVirtual(s.start.caches, env.name)
+        rebuildStarts(s.start.caches, env.name)
         s.watching.add(env.name)
-        s.start.caches.stale.take(env.name)
       }
       if (this.environment.mode === 'build' && env.type === 'client') {
         if (!this.meta.watchMode) {
@@ -425,13 +419,7 @@ function envCompilerPlugins(
         // ours (the client build a server build embeds), not a source
         return
       }
-      await invalidate(
-        s.start.caches,
-        change,
-        buildInvalidationHosts(state, s, environment, (source, importer) =>
-          this.resolve(source, importer, { skipSelf: true }),
-        ),
-      )
+      fileChanged(s.start.caches, change)
     },
     // a derived output's map names its file, not `route.tsx?tsr-split=…`,
     // `?tss-serverfn-split`, …

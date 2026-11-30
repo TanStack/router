@@ -519,19 +519,6 @@ export interface Session {
    * ending on the right document (KNOWN-BUGS).
    */
   clientBuilding: { ended: Promise<void>; end: () => void } | null
-  /**
-   * `build --watch`: each environment's resolver (its plugin context's, from
-   * its last build), for the invalidations of a file event: a plan's
-   * resolutions are asked again with its own environment's resolver.
-   */
-  readonly resolvers: Map<
-    string,
-    (
-      source: string,
-      importer?: string,
-      options?: { skipSelf?: boolean },
-    ) => Promise<{ id: string; external?: boolean | string } | null>
-  >
   /** Dev: the server functions the dev lookup warned about (once each). */
   readonly devWarned: Set<string>
   /** Dev: stops what the session listens to (`closeServer`). */
@@ -751,7 +738,6 @@ export class ViteCompilerState implements ClientBuilds {
       sentinel: undefined,
       watching: new Set(),
       clientBuilding: null,
-      resolvers: new Map(),
       devWarned: new Set(),
       disposers: [],
     }

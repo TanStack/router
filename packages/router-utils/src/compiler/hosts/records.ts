@@ -15,10 +15,10 @@
  * asked again at every compilation (Rspack's resolver reports nothing to
  * depend on for it).
  */
-import { fingerprintCurrent, fingerprintPath } from '../cache'
-import { fingerprintSourceFor, isAnalyzableSpecifier } from '../host'
+import { ReadCheck, fileOfRead, isFailed } from '../cache'
+import { planCacheFor } from '../host'
 import { rebuildModulesWhere } from './rebuild'
-import type { DependencyFingerprint, PlanReads } from '../cache'
+import type { PlanReads, Read } from '../cache'
 import type { CompilerCaches, HostServices } from '../host'
 import type { PlanKey } from '../identity'
 import type { IdleCompilerLike, RebuildCompilationLike } from './rebuild'
@@ -26,14 +26,14 @@ import type { IdleCompilerLike, RebuildCompilationLike } from './rebuild'
 /** What the check asks of its host. */
 export interface ModuleRecordsHost {
   caches: CompilerCaches
-  /** The host services of a compile environment's compiles: an entry of its lists is asked with them (`fingerprintCurrent`). */
+  /** The host services of a compile environment's compiles: an entry of its lists is asked with them (`ReadCheck`). */
   services: (env: string) => HostServices
   /**
    * Whether a resolution that found a file holds the answer it would be
    * given now, asked without the resolver: the file is still that file.
    * Without it, the resolver is asked.
    */
-  found?: (fp: DependencyFingerprint & { kind: 'resolution' }) => boolean
+  found?: (r: Read & { kind: 'resolution' }) => boolean
   /** Whether a restored list's key is this session's configuration of its environment: a list of another is stale. */
   configured: (key: PlanKey) => boolean
   /** Whether the compiler's cache outlives the process: only then can its first compilation restore modules. */
@@ -54,17 +54,6 @@ export interface HeldModules<TModule> {
   restored: (module: TModule) => PlanReads | null
   /** At a restore: whether a module restored without a list is stale (a file that is a route now). */
   unrecorded?: (module: TModule) => boolean
-}
-
-/** Whether an entry is a failed resolution of a specifier the analysis resolves (a builtin's never is). */
-function failed(
-  fp: DependencyFingerprint,
-): fp is DependencyFingerprint & { kind: 'resolution' } {
-  return (
-    fp.kind === 'resolution' &&
-    fp.resolved === null &&
-    isAnalyzableSpecifier(fp.specifier)
-  )
 }
 
 /**
@@ -109,32 +98,22 @@ export class ModuleRecords {
     }
   }
 
-  /** The file an entry is about; null: none (a known package is none, nor an external or a failed resolution). */
-  fileOf(fp: DependencyFingerprint): string | null {
-    const path = fingerprintPath(fp)
-    const id =
-      fp.kind === 'parts'
-        ? fp.canonicalId
-        : fp.kind === 'resolution'
-          ? fp.resolved
-          : null
-    return path === null ||
-      (id !== null && this.host.caches.rawFacts.isKnownSpecifier(id))
-      ? null
-      : path
+  /** The file an entry is about (`fileOfRead`). */
+  fileOf(r: Read): string | null {
+    return fileOfRead(this.host.caches, r)
   }
 
   /** The files the lists name: each compilation watches them (a file that is no module included). */
   paths(): Set<string> {
     const out = new Set<string>()
-    const seen = new Set<ReadonlyArray<DependencyFingerprint>>()
+    const seen = new Set<ReadonlyArray<Read>>()
     for (const { dependencies } of this.lists.values()) {
       if (seen.has(dependencies)) {
         continue
       }
       seen.add(dependencies)
-      for (const fp of dependencies) {
-        const path = this.fileOf(fp)
+      for (const r of dependencies) {
+        const path = this.fileOf(r)
         if (path !== null) {
           out.add(path)
         }
@@ -175,7 +154,8 @@ export class ModuleRecords {
    * the text current); a list of another configuration is stale. Otherwise
    * it is a cold build, and nothing is asked. The modules it holds unbuilt
    * whose list holds another answer are built again in this compilation,
-   * as are those of a route file whose registry entry changed.
+   * as are those of a route file whose registry entry changed; their plans
+   * go, so the rebuild plans them again.
    */
   async check<TModule extends { identifier: () => string; resource?: string }>(
     compilation: RebuildCompilationLike<TModule>,
@@ -193,9 +173,9 @@ export class ModuleRecords {
     const stale = new Set<string>()
     let held: Set<TModule> | undefined
     const holds = () => (held ??= new Set(modules.held))
-    /** The lists asked (null: every one), and which of their entries. */
-    let asked: Set<ReadonlyArray<DependencyFingerprint>> | null = null
-    let asks: (fp: DependencyFingerprint, path: string) => boolean
+    /** The lists asked (null: every one), and which of their entries (failed resolutions always). */
+    let asked: Set<ReadonlyArray<Read>> | null = null
+    let asks: (r: Read, path: string) => boolean
     if (first) {
       asked = new Set()
       const unbuilt = this.host.restores
@@ -218,17 +198,21 @@ export class ModuleRecords {
           stale.add(key!)
         }
       }
-      asks = (fp, path) => fp.kind !== 'parts' || !files.has(path)
+      asks = (r, path) => r.kind !== 'parts' || !files.has(path)
     } else {
       const listed = new Set([...changed, ...routes])
       asks = (_, path) => listed.has(path)
     }
-    const answers = new Map<
-      ReadonlyArray<DependencyFingerprint>,
-      boolean | Promise<boolean>
-    >()
-    /** The failed resolutions asked, by environment, importer and specifier: each once, whatever lists hold it. */
-    const retried = new Map<string, Promise<boolean>>()
+    const answers = new Map<ReadonlyArray<Read>, boolean | Promise<boolean>>()
+    const pass = new ReadCheck(
+      this.host.caches,
+      this.host.services,
+      this.host.found,
+    )
+    const ask = (r: Read) => {
+      const path = this.fileOf(r)
+      return path === null ? isFailed(r) : asks(r, path)
+    }
     const waits: Array<Promise<void>> = []
     for (const [key, reads] of this.lists) {
       const list = reads.dependencies
@@ -237,7 +221,7 @@ export class ModuleRecords {
       }
       let moved = answers.get(list)
       if (moved === undefined) {
-        moved = this.moved(reads, asks, retried)
+        moved = pass.moved(reads.key.env, list, ask)
         answers.set(list, moved)
       }
       if (moved === true) {
@@ -256,6 +240,21 @@ export class ModuleRecords {
     if (stale.size === 0 && routes.size === 0) {
       return
     }
+    // (a rebuild of an unchanged text would take its plan)
+    const { caches } = this.host
+    for (const key of stale) {
+      const reads = this.lists.get(key)
+      if (reads) {
+        planCacheFor(caches, reads.key.env).delete(reads.key)
+      }
+    }
+    for (const cache of caches.plans.values()) {
+      for (const path of routes) {
+        for (const key of cache.keysAt(path)) {
+          cache.delete(key)
+        }
+      }
+    }
     await rebuildModulesWhere(compilation, (m) => {
       if (!holds().has(m)) {
         return false
@@ -267,46 +266,5 @@ export class ModuleRecords {
       const key = modules.keyOf(m)
       return key !== null && stale.has(key) && !modules.built(m)
     })
-  }
-
-  /** Whether a list holds another answer now: the entries `asks` takes are asked, and its failed resolutions. */
-  private moved(
-    reads: PlanReads,
-    asks: (fp: DependencyFingerprint, path: string) => boolean,
-    retried: Map<string, Promise<boolean>>,
-  ): boolean | Promise<boolean> {
-    const pending: Array<Promise<boolean>> = []
-    const env = reads.key.env
-    for (const fp of reads.dependencies) {
-      const path = this.fileOf(fp)
-      if (path === null ? !failed(fp) : !asks(fp, path)) {
-        continue
-      }
-      if (fp.kind === 'resolution' && fp.resolved !== null && this.host.found) {
-        if (!this.host.found(fp)) {
-          return true
-        }
-        continue
-      }
-      const ask = () =>
-        fingerprintCurrent(
-          fp,
-          fingerprintSourceFor(this.host.caches, this.host.services(env), env),
-        )
-      if (path !== null || !failed(fp)) {
-        pending.push(ask())
-        continue
-      }
-      const pair = `${env}\0${fp.importer}\0${fp.specifier}`
-      let now = retried.get(pair)
-      if (!now) {
-        now = ask()
-        retried.set(pair, now)
-      }
-      pending.push(now)
-    }
-    return pending.length === 0
-      ? false
-      : Promise.all(pending).then((oks) => oks.includes(false))
   }
 }

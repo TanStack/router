@@ -280,14 +280,9 @@ export function startValueReader(
     // dependency of this plan, instead of the file's summary (the route tree
     // imports every route; reading them all gave it nothing but this).
     if (name === 'Route' && opts.answerFromRegistry) {
-      const routes = ctx.host.routes
       const filePath = identify(canonicalId).path
-      if (routes?.lookup(filePath)?.routerConstructor) {
-        ctx.ledger.record({
-          kind: 'route-registry',
-          path: filePath,
-          digest: routes.digestFor(filePath),
-        })
+      if (ctx.host.routes?.lookup(filePath)?.routerConstructor) {
+        ctx.route(filePath)
         memo.set(key, UNKNOWN)
         return UNKNOWN
       }
