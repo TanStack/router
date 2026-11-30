@@ -626,12 +626,8 @@ async function applyChange(
   }
   if (kind === 'registry') {
     // a module the host's route gate skipped has no plan to evict, and its
-    // bundler sees no file event: every environment that compiled, and
-    // every one whose bundler holds modules (`StaleSets.track`)
-    for (const env of new Set([
-      ...caches.plans.keys(),
-      ...caches.stale.trackedEnvs(),
-    ])) {
+    // bundler sees no file event: every environment that compiled
+    for (const env of caches.plans.keys()) {
       caches.stale.add(env, path)
     }
   }

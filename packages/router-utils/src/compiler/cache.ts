@@ -1026,23 +1026,6 @@ export class PlanCache {
  */
 export class StaleSets {
   private readonly byEnv = new Map<string, Set<string>>()
-  /** The environments whose bundler holds modules (`track`). */
-  private readonly tracked = new Set<string>()
-
-  /**
-   * The environment's bundler holds modules from now on (a Vite dev
-   * server's environment): a registry
-   * change stales its file there whether or not a plan of it exists (a
-   * module served before it was a route has none).
-   */
-  track(env: string): void {
-    this.tracked.add(env)
-  }
-
-  /** The tracked environments (`track`). */
-  trackedEnvs(): ReadonlySet<string> {
-    return this.tracked
-  }
 
   add(env: string, path: string): void {
     let set = this.byEnv.get(env)
@@ -1102,6 +1085,5 @@ export class StaleSets {
   release(env: string): void {
     count('stalePaths', -(this.byEnv.get(env)?.size ?? 0))
     this.byEnv.delete(env)
-    this.tracked.delete(env)
   }
 }

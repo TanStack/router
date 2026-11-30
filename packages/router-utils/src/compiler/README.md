@@ -417,8 +417,7 @@ text compiles waits for it and emits its own output from the result.
   - **Stale sets.** The plans found stale enter their environment's **stale set** (`caches.stale`): the files whose
     modules the bundler must build again and will not build on its own, kept until a host takes them
     (`take(env)`). The other writers: a registry
-    change (the file, in every environment that has compiled or whose bundler holds modules: `stale.track(env)`, a
-    webpack-family compiler from its first drain), a plan hit that fails validation (the file,
+    change (the file, in every environment that has compiled), a plan hit that fails validation (the file,
     so its other outputs follow; when no invalidation runs, counted as `staleHits` when a fact failed, a defect:
     `invalidate()` checks every fact, and as `lazyHits` when only a resolution or a route-registry digest did, which
     the next request asks again by design: `TSR_COMPILER_STATS`), and a compile every attempt of which was
