@@ -22,7 +22,6 @@ import { HydrationStrategy as HydrationStrategy_2 } from '@tanstack/start-client
 import { HydrationStrategyTypes } from '@tanstack/start-client-core/hydration';
 import { HydrationWhen } from '@tanstack/start-client-core/hydration';
 import { IdleHydrationOptions } from '@tanstack/start-client-core/hydration';
-import * as React_2 from 'react';
 import { VisibleHydrationOptions } from '@tanstack/start-client-core/hydration';
 
 // @public (undocumented)
@@ -71,18 +70,12 @@ export function media(query: string): ReactHydrationStrategy<'media', true> & Hy
 export function never(): ReactHydrationStrategy<'never', false>;
 
 // @public (undocumented)
-export type ReactHydrationStrategy<TWhen extends HydrationWhen = HydrationWhen, TCanPrefetch extends boolean = boolean> = HydrationStrategy_2<TWhen, TCanPrefetch> & {
-    _h: (this: ReactHydrationStrategy, props: HydrateProps) => React_2.JSX.Element;
-};
+export type ReactHydrationStrategy<TWhen extends HydrationWhen = HydrationWhen, TCanPrefetch extends boolean = boolean> = HydrationStrategy_2<TWhen, TCanPrefetch> & {};
 
 // @public (undocumented)
 export function visible(options?: VisibleHydrationOptions): ReactHydrationStrategy<'visible', true> & HydrationPrefetchStrategy<'visible'>;
 
 export { VisibleHydrationOptions }
-
-// Warnings were encountered during analysis:
-//
-// dist/esm/Hydrate.d.ts:5:5 - (ae-forgotten-export) The symbol "HydrateProps" needs to be exported by the entry point hydration.d.ts
 
 // (No @packageDocumentation comment for this package)
 

@@ -13,17 +13,10 @@
 import { HistoryAction } from '@tanstack/history';
 import { HistoryState } from '@tanstack/history';
 import { ParsedHistoryState } from '@tanstack/history';
-import { Readable } from 'node:stream';
-import { ReadableStream as ReadableStream_2 } from 'node:stream/web';
 import { RouterHistory } from '@tanstack/history';
 
-// @public (undocumented)
-export function attachRouterServerSsrUtils(input: {
-    router: AnyRouter;
-    manifest: ServerManifest | undefined;
-    getRequestAssets?: () => ManifestRouteAssets | undefined;
-}): void;
-
+// Warning: (ae-forgotten-export) The symbol "AnyRouter" needs to be exported by the entry point server.d.ts
+//
 // @public (undocumented)
 export function createRequestHandler<TRouter extends AnyRouter>(input: {
     createRouter: () => TRouter;
@@ -60,28 +53,9 @@ export type SsrResponse = {
     dispose: (reason?: unknown) => undefined;
 };
 
-// @public (undocumented)
-export function transformPipeableStreamWithRouter(router: AnyRouter, routerStream: Readable, opts?: TransformStreamWithRouterOptions): Readable;
-
-// Warning: (ae-forgotten-export) The symbol "AppStream" needs to be exported by the entry point server.d.ts
-//
-// @public (undocumented)
-export function transformReadableStreamWithRouter(router: AnyRouter, appStream: AppStream, opts?: TransformStreamWithRouterOptions): ReadableStream<Uint8Array<ArrayBufferLike>>;
-
-// @public (undocumented)
-export type TransformStreamWithRouterOptions = {
-    timeoutMs?: number;
-    lifetimeMs?: number;
-    signal?: AbortSignal;
-    rendererSafePoint?: 'script-close' | 'record-end';
-    onAbort?: (reason?: unknown) => void;
-};
-
 // Warnings were encountered during analysis:
 //
-// dist/esm/ssr/ssr-server.d.ts:7:5 - (ae-forgotten-export) The symbol "AnyRouter" needs to be exported by the entry point server.d.ts
-// dist/esm/ssr/ssr-server.d.ts:8:5 - (ae-forgotten-export) The symbol "ServerManifest" needs to be exported by the entry point server.d.ts
-// dist/esm/ssr/ssr-server.d.ts:9:5 - (ae-forgotten-export) The symbol "ManifestRouteAssets" needs to be exported by the entry point server.d.ts
+// dist/esm/ssr/createRequestHandler.d.ts:10:5 - (ae-forgotten-export) The symbol "ServerManifest" needs to be exported by the entry point server.d.ts
 
 // (No @packageDocumentation comment for this package)
 

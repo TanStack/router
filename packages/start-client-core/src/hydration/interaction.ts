@@ -338,5 +338,5 @@ export function interaction(
         : {
             [hydrateInteractionEventsAttribute]: eventKey,
           },
-  }
+  } as HydrationPrefetchStrategy<typeof interactionType>
 }

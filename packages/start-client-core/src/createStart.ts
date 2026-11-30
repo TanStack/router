@@ -71,6 +71,7 @@ export interface StartInstance<
         TRequestMiddlewares,
         TFunctionMiddlewares
       >
+  /** @internal */
   createMiddleware: CreateMiddlewareFn<Register>
 }
 

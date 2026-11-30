@@ -12,30 +12,18 @@
 
 import { AnyContext } from '@tanstack/router-core';
 import { AnyRoute } from '@tanstack/router-core';
-import { AnyRouter } from '@tanstack/router-core';
 import { AnySerializationAdapter } from '@tanstack/router-core';
-import { AnyValidator } from '@tanstack/router-core';
 import { Assign } from '@tanstack/router-core';
-import { Awaitable } from '@tanstack/router-core';
 import { ClientOnlyFn } from '@tanstack/start-fn-stubs';
 import { Constrain } from '@tanstack/router-core';
 import { createClientOnlyFn } from '@tanstack/start-fn-stubs';
 import { createIsomorphicFn } from '@tanstack/start-fn-stubs';
 import { createServerOnlyFn } from '@tanstack/start-fn-stubs';
-import { defaultSerovalDeserializerPlugins } from '@tanstack/router-core/ssr/client';
 import { Expand } from '@tanstack/router-core';
-import { hydrate } from '@tanstack/router-core/ssr/client';
 import { IntersectAssign } from '@tanstack/router-core';
 import { IsomorphicFn } from '@tanstack/start-fn-stubs';
 import { IsomorphicFnBase } from '@tanstack/start-fn-stubs';
-import { json } from '@tanstack/router-core/ssr/client';
-import { JsonResponse } from '@tanstack/router-core/ssr/client';
-import { mergeHeaders } from '@tanstack/router-core/ssr/client';
-import { OnRawStreamCallback } from '@tanstack/router-core';
-import { Plugin as Plugin_2 } from 'seroval';
-import { RawStream } from '@tanstack/router-core';
 import { Register } from '@tanstack/router-core';
-import { RegisteredRouter } from '@tanstack/router-core';
 import { RegisteredSerializableInput } from '@tanstack/router-core';
 import { ResolveAllParamsFromParent } from '@tanstack/router-core';
 import { ResolveValidatorInput } from '@tanstack/router-core';
@@ -52,12 +40,6 @@ export type AnyFunctionMiddleware = FunctionMiddlewareWithTypes<any, any, any, a
 // @public (undocumented)
 export type AnyRequestMiddleware = RequestMiddlewareWithTypes<any, any, any>;
 
-// @public (undocumented)
-export type AnyStartInstance = StartInstance<any, any, any, any>;
-
-// @public (undocumented)
-export type AnyStartInstanceOptions = StartInstanceOptions<any, any, any, any>;
-
 // @public
 export type AssignAllClientContextBeforeNext<TMiddlewares, TClientContext = undefined> = unknown extends TClientContext ? TClientContext : Assign<AssignAllMiddleware<TMiddlewares, 'allClientContextBeforeNext'>, TClientContext>;
 
@@ -69,29 +51,7 @@ export type AssignAllMethodContext<TRegister, TParentRoute extends AnyRoute, TSe
 // @public (undocumented)
 export type AssignAllMiddleware<TMiddlewares, TType extends keyof AnyFunctionMiddleware['~types'] | keyof AnyRequestMiddleware['~types'] | keyof AnyServerFn['~types'], TAcc = undefined> = TMiddlewares extends readonly [infer TMiddleware, ...infer TRest] ? TMiddleware extends AnyFunctionMiddleware | AnyRequestMiddleware | AnyServerFn ? AssignAllMiddleware<TRest, TType, Assign<TAcc, TMiddleware['~types'][TType & keyof TMiddleware['~types']]>> : TAcc : TAcc;
 
-// @public
-export interface ClientFnMeta {
-    id: string;
-}
-
 export { ClientOnlyFn }
-
-// @public (undocumented)
-export type CompiledFetcherFn<TRegister, TResponse> = {
-    (opts: CompiledFetcherFnOptions & ServerFnBaseOptions<TRegister, Method>): Promise<TResponse>;
-    url: string;
-    serverFnMeta: ServerFnMeta;
-};
-
-// @public (undocumented)
-export type CompiledFetcherFnOptions = {
-    method: Method;
-    data: unknown;
-    headers?: HeadersInit;
-    signal?: AbortSignal;
-    fetch?: CustomFetch;
-    context?: any;
-};
 
 export { createClientOnlyFn }
 
@@ -132,11 +92,6 @@ export interface CreateMethodFnOpts<TRegister, TParentRoute extends AnyRoute, TF
 // @public (undocumented)
 export const createMiddleware: CreateMiddlewareFn<{}>;
 
-// @public
-export function createNullProtoObject<T extends object>(source?: T): {
-    [K in keyof T]: T[K];
-};
-
 // Warning: (ae-forgotten-export) The symbol "CreateServerFn" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
@@ -164,18 +119,7 @@ export interface CsrfMiddlewareOptions<TRegister = Register, TMiddlewares = unkn
 export type CsrfSecFetchSite = 'same-origin' | 'same-site' | 'cross-site' | 'none';
 
 // @public (undocumented)
-export const csrfSymbol: unique symbol;
-
-// @public (undocumented)
 export type CustomFetch = typeof fetch extends (...args: infer A) => infer R ? (...args: A) => R : never;
-
-export { defaultSerovalDeserializerPlugins }
-
-// @public (undocumented)
-export function executeMiddleware(middlewares: Array<AnyFunctionMiddleware | AnyRequestMiddleware>, env: 'client' | 'server', opts: ServerFnMiddlewareOptions): Promise<ServerFnMiddlewareResult>;
-
-// @public (undocumented)
-export function execValidator(validator: AnyValidator, input: unknown): Promise<unknown>;
 
 // @public (undocumented)
 export type Fetcher<TMiddlewares, TInputValidator, TResponse> = undefined extends IntersectAllValidatorInputs<TMiddlewares, TInputValidator> ? OptionalFetcher<TMiddlewares, TInputValidator, TResponse> : RequiredFetcher<TMiddlewares, TInputValidator, TResponse>;
@@ -186,12 +130,6 @@ export type FetcherBaseOptions = {
     signal?: AbortSignal;
     fetch?: CustomFetch;
 };
-
-// @public (undocumented)
-export function flattenMiddlewares<T extends AnyFunctionMiddleware | AnyRequestMiddleware>(middlewares: Array<T>, maxDepth?: number, seen?: Set<T>): Array<T>;
-
-// @public
-export const FRAME_HEADER_SIZE = 9;
 
 // @public (undocumented)
 export type FunctionClientResultWithContext<in out TMiddlewares, in out TSendContext, in out TClientContext> = {
@@ -249,6 +187,8 @@ export interface FunctionMiddlewareClientFnOptions<in out TRegister, in out TMid
     next: FunctionMiddlewareClientNextFn<TRegister, TMiddlewares>;
     // (undocumented)
     sendContext: Expand<AssignAllServerSendContext<TMiddlewares>>;
+    // Warning: (ae-forgotten-export) The symbol "ClientFnMeta" needs to be exported by the entry point index.d.ts
+    //
     // (undocumented)
     serverFnMeta: ClientFnMeta;
     // (undocumented)
@@ -301,6 +241,8 @@ export interface FunctionMiddlewareServerFnOptions<in out TRegister, in out TMid
     method: Method;
     // (undocumented)
     next: FunctionMiddlewareServerNextFn<TRegister, TMiddlewares, TServerSendContext>;
+    // Warning: (ae-forgotten-export) The symbol "ServerFnMeta" needs to be exported by the entry point index.d.ts
+    //
     // (undocumented)
     serverFnMeta: ServerFnMeta;
     // (undocumented)
@@ -328,8 +270,6 @@ export interface FunctionMiddlewareWithTypes<TRegister, TMiddlewares, TInputVali
     //
     // (undocumented)
     '~types': FunctionMiddlewareTypes<TRegister, TMiddlewares, TInputValidator, TServerContext, TServerSendContext, TClientContext, TClientSendContext>;
-    // (undocumented)
-    options: FunctionMiddlewareOptions<TRegister, TMiddlewares, TInputValidator, TServerContext, TClientContext>;
 }
 
 // @public (undocumented)
@@ -344,29 +284,10 @@ export type FunctionServerResultWithContext<in out TRegister, in out TMiddleware
 };
 
 // @public (undocumented)
-export function getCsrfRequestValidationResult<TRegister, TMiddlewares>(opts: CsrfMiddlewareOptions<TRegister, TMiddlewares>, ctx: RequestServerOptions<TRegister, TMiddlewares>): Promise<boolean | undefined>;
-
-// @public
-export function getDefaultSerovalPlugins(signal?: AbortSignal): Array<Plugin_2<any, any>>;
-
-// Warning: (ae-forgotten-export) The symbol "AssignAllServerRequestContext" needs to be exported by the entry point index.d.ts
-//
-// @public (undocumented)
-export const getGlobalStartContext: () => Expand<AssignAllServerRequestContext<Register, []>> | undefined;
-
-// @public (undocumented)
-export const getRouterInstance: () => Awaitable<RegisteredRouter>;
-
-// @public
-export function getSerovalPlugins(routerPlugins: Array<Plugin_2<any, any>>): Array<Plugin_2<any, any>>;
-
-// @public (undocumented)
 export interface HandlersFnOpts<TRegister, TParentRoute extends AnyRoute, TFullPath extends string, TParams, TServerMiddlewares> {
     // (undocumented)
     createHandlers: CreateHandlersFn<TRegister, TParentRoute, TFullPath, TParams, TServerMiddlewares>;
 }
-
-export { hydrate }
 
 // Warning: (ae-forgotten-export) The symbol "IntersectAllMiddleware" needs to be exported by the entry point index.d.ts
 //
@@ -376,34 +297,15 @@ export type IntersectAllValidatorInputs<TMiddlewares, TInputValidator> = unknown
 // @public
 export type IntersectAllValidatorOutputs<TMiddlewares, TInputValidator> = unknown extends TInputValidator ? TInputValidator : TInputValidator extends undefined ? IntersectAllMiddleware<TMiddlewares, 'allOutput'> : IntersectAssign<IntersectAllMiddleware<TMiddlewares, 'allOutput'>, Awaited<ResolveValidatorOutput<TInputValidator>>>;
 
-// @public (undocumented)
-export function isCsrfRequestAllowed<TRegister, TMiddlewares>(opts: CsrfMiddlewareOptions<TRegister, TMiddlewares>, ctx: RequestServerOptions<TRegister, TMiddlewares>): Promise<boolean>;
-
 export { IsomorphicFn }
 
 export { IsomorphicFnBase }
-
-export { json }
-
-export { JsonResponse }
-
-export { mergeHeaders }
 
 // @public (undocumented)
 export type MergeMethodMiddlewares<TServerMiddlewares, TMethodMiddlewares> = TServerMiddlewares extends ReadonlyArray<any> ? TMethodMiddlewares extends ReadonlyArray<any> ? readonly [...TServerMiddlewares, ...TMethodMiddlewares] : TServerMiddlewares : TMethodMiddlewares;
 
 // @public (undocumented)
 export type Method = 'GET' | 'POST';
-
-// @public (undocumented)
-export type MiddlewareFn = (ctx: ServerFnMiddlewareOptions & {
-    next: NextFn;
-}) => Promise<ServerFnMiddlewareResult>;
-
-// @public (undocumented)
-export type NextFn = (ctx: ServerFnMiddlewareResult) => Promise<ServerFnMiddlewareResult>;
-
-export { OnRawStreamCallback }
 
 // Warning: (ae-forgotten-export) The symbol "FetcherBase" needs to be exported by the entry point index.d.ts
 //
@@ -414,8 +316,6 @@ export interface OptionalFetcher<TMiddlewares, TInputValidator, TResponse> exten
     // (undocumented)
     (options?: OptionalFetcherDataOptions<TMiddlewares, TInputValidator>): Promise<Awaited<TResponse>>;
 }
-
-export { RawStream }
 
 export { Register }
 
@@ -434,14 +334,6 @@ export interface RequestMiddlewareAfterServer<TRegister, TMiddlewares, TServerCo
 }
 
 // @public (undocumented)
-export interface RequestMiddlewareOptions<in out TRegister, in out TMiddlewares, in out TServerContext> {
-    // (undocumented)
-    middleware?: TMiddlewares;
-    // (undocumented)
-    server?: RequestServerFn<TRegister, TMiddlewares, TServerContext>;
-}
-
-// @public (undocumented)
 export interface RequestMiddlewareServer<TRegister, TMiddlewares> {
     // (undocumented)
     server: <TServerContext = undefined>(fn: RequestServerFn<TRegister, TMiddlewares, TServerContext>) => RequestMiddlewareAfterServer<TRegister, TMiddlewares, TServerContext>;
@@ -456,8 +348,6 @@ export interface RequestMiddlewareWithTypes<TRegister, TMiddlewares, TServerCont
     //
     // (undocumented)
     '~types': RequestMiddlewareTypes<TRegister, TMiddlewares, TServerContext>;
-    // (undocumented)
-    options: RequestMiddlewareOptions<TRegister, TMiddlewares, TServerContext>;
 }
 
 // @public (undocumented)
@@ -476,6 +366,8 @@ export interface RequestServerNextFnOptions<TServerContext> {
 
 // @public (undocumented)
 export interface RequestServerOptions<TRegister, TMiddlewares> {
+    // Warning: (ae-forgotten-export) The symbol "AssignAllServerRequestContext" needs to be exported by the entry point index.d.ts
+    //
     // (undocumented)
     context: Expand<AssignAllServerRequestContext<TRegister, TMiddlewares>>;
     handlerType: 'serverFn' | 'router';
@@ -554,26 +446,12 @@ export type RouteMethodNextResult<TContext> = {
 export type RouteMethodResult<TContext> = Response | undefined | RouteMethodNextResult<TContext>;
 
 // @public (undocumented)
-export interface RouterEntry {
-    // (undocumented)
-    getRouter: () => Awaitable<AnyRouter>;
-}
-
-// @public (undocumented)
 export interface RouteServerOptions<TRegister, TParentRoute extends AnyRoute, TFullPath extends string, TParams, TLoaderDeps, TLoaderFn, TRouterContext, TRouteContextFn, TBeforeLoadFn, TServerMiddlewares, THandlers> {
     // (undocumented)
     handlers?: Constrain<THandlers, Partial<Record<RouteMethod, RouteMethodHandlerFn<TRegister, TParentRoute, TFullPath, TParams, TServerMiddlewares, any, any>>> | ((opts: HandlersFnOpts<TRegister, TParentRoute, TFullPath, TParams, TServerMiddlewares>) => CustomHandlerFunctionsRecord<TRegister, TParentRoute, TFullPath, TParams, TServerMiddlewares, any, any>)>;
     // (undocumented)
     middleware?: Constrain<TServerMiddlewares, ReadonlyArray<AnyRequestMiddleware>>;
 }
-
-// @public (undocumented)
-export type RscStream<T> = {
-    __cacheState: T;
-};
-
-// @public
-export function safeObjectMerge<T extends Record<string, unknown>>(target: T | undefined, source: Record<string, unknown> | null | undefined): T;
 
 // Warning: (ae-forgotten-export) The symbol "ServerFnReturnType" needs to be exported by the entry point index.d.ts
 //
@@ -586,8 +464,6 @@ export type ServerFnBaseOptions<TRegister, TMethod extends Method = 'GET', TResp
     strict?: TStrict;
     middleware?: Constrain<TMiddlewares, ReadonlyArray<AnyFunctionMiddleware | AnyRequestMiddleware>>;
     validator?: ConstrainValidator<TRegister, TMethod, TInputValidator, TStrict>;
-    extractedFn?: CompiledFetcherFn<TRegister, TResponse>;
-    serverFn?: ServerFn<TRegister, TMethod, TMiddlewares, TInputValidator, TResponse, TStrict>;
 };
 
 // Warning: (ae-forgotten-export) The symbol "ServerFnWithTypes" needs to be exported by the entry point index.d.ts
@@ -599,8 +475,6 @@ export type ServerFnBaseOptions<TRegister, TMethod extends Method = 'GET', TResp
 export interface ServerFnBuilder<TRegister, TMethod extends Method = 'GET', TStrict extends ServerFnStrict = true> extends ServerFnWithTypes<TRegister, TMethod, undefined, undefined, undefined, TStrict>, ServerFnMiddleware<TRegister, TMethod, undefined, undefined, TStrict>, ServerFnValidator<TRegister, TMethod, undefined, TStrict>, ServerFnHandler<TRegister, TMethod, undefined, undefined, TStrict> {
     // (undocumented)
     <TNewMethod extends Method = TMethod, TNewStrict extends ServerFnStrict = TStrict>(options?: ServerFnOptions<TNewMethod, TNewStrict>): ServerFnBuilder<TRegister, TNewMethod, TNewStrict>;
-    // (undocumented)
-    options: ServerFnBaseOptions<TRegister, TMethod, unknown, undefined, undefined, TStrict>;
 }
 
 // @public (undocumented)
@@ -614,30 +488,6 @@ export interface ServerFnCtx<TRegister, TMethod, TMiddlewares, TInputValidator> 
     // (undocumented)
     serverFnMeta: ServerFnMeta;
 }
-
-// @public
-export interface ServerFnMeta extends ClientFnMeta {
-    filename: string;
-    name: string;
-}
-
-// @public (undocumented)
-export type ServerFnMiddlewareOptions = {
-    method: Method;
-    data: any;
-    headers?: HeadersInit;
-    signal?: AbortSignal;
-    sendContext?: any;
-    context?: any;
-    serverFnMeta: ClientFnMeta;
-    fetch?: CustomFetch;
-};
-
-// @public (undocumented)
-export type ServerFnMiddlewareResult = ServerFnMiddlewareOptions & {
-    result?: unknown;
-    error?: unknown;
-};
 
 // @public (undocumented)
 export interface ServerFnOptions<TMethod extends Method = Method, TStrict extends ServerFnStrict = true> {
@@ -666,15 +516,7 @@ export type ServerFnStrictOutput<TStrict extends ServerFnStrict> = TStrict exten
 export { ServerOnlyFn }
 
 // @public (undocumented)
-export interface StartEntry {
-    // (undocumented)
-    startInstance: AnyStartInstance | undefined;
-}
-
-// @public (undocumented)
 export interface StartInstance<in out TSerializationAdapters, in out TDefaultSsr, in out TRequestMiddlewares, in out TFunctionMiddlewares> {
-    // (undocumented)
-    createMiddleware: CreateMiddlewareFn<Register>;
     // (undocumented)
     getOptions: () => Promise<StartInstanceOptions<TSerializationAdapters, TDefaultSsr, TRequestMiddlewares, TFunctionMiddlewares>> | StartInstanceOptions<TSerializationAdapters, TDefaultSsr, TRequestMiddlewares, TFunctionMiddlewares>;
 }
@@ -698,38 +540,11 @@ export interface StartInstanceOptions<in out TSerializationAdapters, in out TDef
     };
 }
 
-// @public
-export function trackPostProcessPromise(promise: Promise<unknown>): void;
-
-// @public
-export const TSS_CONTENT_TYPE_FRAMED = "application/x-tss-framed";
-
-// @public
-export const TSS_CONTENT_TYPE_FRAMED_VERSIONED = "application/x-tss-framed; v=1";
-
-// @public (undocumented)
-export const TSS_FORMDATA_CONTEXT = "__TSS_CONTEXT";
-
-// @public
-export const TSS_FRAMED_PROTOCOL_VERSION = 1;
-
-// @public (undocumented)
-export const TSS_SERVER_FUNCTION: unique symbol;
-
-// @public (undocumented)
-export const X_TSS_CONTEXT = "x-tss-context";
-
-// @public (undocumented)
-export const X_TSS_RAW_RESPONSE = "x-tss-raw";
-
-// @public (undocumented)
-export const X_TSS_SERIALIZED = "x-tss-serialized";
-
 // Warnings were encountered during analysis:
 //
-// dist/esm/createMiddleware.d.ts:100:5 - (ae-forgotten-export) The symbol "AssignAllClientSendContext" needs to be exported by the entry point index.d.ts
-// dist/esm/createMiddleware.d.ts:131:5 - (ae-forgotten-export) The symbol "AssignAllClientContextAfterNext" needs to be exported by the entry point index.d.ts
-// dist/esm/createMiddleware.d.ts:132:5 - (ae-forgotten-export) The symbol "AssignAllServerSendContext" needs to be exported by the entry point index.d.ts
+// dist/esm/createMiddleware.d.ts:99:5 - (ae-forgotten-export) The symbol "AssignAllClientSendContext" needs to be exported by the entry point index.d.ts
+// dist/esm/createMiddleware.d.ts:130:5 - (ae-forgotten-export) The symbol "AssignAllClientContextAfterNext" needs to be exported by the entry point index.d.ts
+// dist/esm/createMiddleware.d.ts:131:5 - (ae-forgotten-export) The symbol "AssignAllServerSendContext" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

@@ -14,9 +14,12 @@ export type {
 } from './transformAssetUrls'
 
 export {
-  attachRouterServerSsrUtils,
   createRequestHandler,
   defineHandlerCallback,
+} from '@tanstack/router-core/ssr/server'
+/** @internal */
+export {
+  attachRouterServerSsrUtils,
   transformReadableStreamWithRouter,
   transformPipeableStreamWithRouter,
 } from '@tanstack/router-core/ssr/server'
@@ -24,8 +27,10 @@ export type { HandlerCallback } from '@tanstack/router-core/ssr/server'
 
 export * from './request-response'
 
+/** @internal */
 export * from './virtual-modules'
 
+/** @internal */
 export { HEADERS } from './constants'
 
 export type { RequestHandler, RequestOptions } from './request-handler'

@@ -13,11 +13,6 @@
 // @public (undocumented)
 export function createFromReadableStream<T = unknown>(stream: ReadableStream<Uint8Array>, options?: object): Promise<T>;
 
-// Warning: (ae-forgotten-export) The symbol "OnClientReference" needs to be exported by the entry point ssr-decode.d.ts
-//
-// @public (undocumented)
-export function setOnClientReference(callback: OnClientReference | undefined): void;
-
 // (No @packageDocumentation comment for this package)
 
 ```

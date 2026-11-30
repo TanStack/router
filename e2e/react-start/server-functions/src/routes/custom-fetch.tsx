@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import * as React from 'react'
 import { createMiddleware, createServerFn } from '@tanstack/react-start'
-import { getRequestHeaders } from '@tanstack/react-start/server'
+import { getRequest } from '@tanstack/react-start/server'
 import type { CustomFetch } from '@tanstack/react-start'
 
 /**
@@ -54,7 +54,7 @@ export const Route = createFileRoute('/custom-fetch')({
  * by checking for the presence of custom headers.
  */
 const getHeaders = createServerFn().handler(() => {
-  return Object.fromEntries(getRequestHeaders().entries())
+  return Object.fromEntries(getRequest().headers.entries())
 })
 
 /**
@@ -87,7 +87,7 @@ const customFetchMiddleware = createMiddleware({ type: 'function' }).client(
 const getHeadersWithMiddleware = createServerFn()
   .middleware([customFetchMiddleware])
   .handler(() => {
-    return Object.fromEntries(getRequestHeaders().entries())
+    return Object.fromEntries(getRequest().headers.entries())
   })
 
 /**
@@ -142,7 +142,7 @@ const secondMiddleware = createMiddleware({ type: 'function' }).client(
 const getHeadersWithChainedMiddleware = createServerFn()
   .middleware([firstMiddleware, secondMiddleware])
   .handler(() => {
-    return Object.fromEntries(getRequestHeaders().entries())
+    return Object.fromEntries(getRequest().headers.entries())
   })
 
 /**
@@ -159,7 +159,7 @@ const getHeadersWithChainedMiddleware = createServerFn()
 const getHeadersWithOverridableMiddleware = createServerFn()
   .middleware([customFetchMiddleware])
   .handler(() => {
-    return Object.fromEntries(getRequestHeaders().entries())
+    return Object.fromEntries(getRequest().headers.entries())
   })
 
 function CustomFetchComponent() {

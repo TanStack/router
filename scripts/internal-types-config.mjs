@@ -18,6 +18,9 @@
 // - The generated part of `paths` in every package tsconfig that defines its
 //   own `paths`, since `paths` does not merge across `extends`. Entries for the
 //   package's own specifiers are written by hand and kept.
+// - The same for every tsconfig under `e2e/` and `benchmarks/` that opts into
+//   the internal declarations by extending `packages/tsconfig.paths.json` and
+//   defines its own `paths`, such as a `~/*` alias. Its own entries are kept.
 //
 // Run it after changing a package's `exports` or workspace dependencies:
 //   node scripts/internal-types-config.mjs
@@ -114,6 +117,24 @@ export async function generate(root = defaultRoot) {
     }
   }
 
+  for (const configPath of findOptedInConfigs(root)) {
+    const config = readJson(configPath)
+    const ownPaths = config.compilerOptions?.paths
+    if (!ownPaths) {
+      continue
+    }
+    const merged = Object.fromEntries(
+      Object.entries(ownPaths).filter(([key]) => !(key in paths)),
+    )
+    for (const pkg of packages) {
+      for (const [specifier, target] of pkg.entries) {
+        merged[specifier] = [relativePath(path.dirname(configPath), target)]
+      }
+    }
+    config.compilerOptions.paths = merged
+    files.set(configPath, toJson(config))
+  }
+
   const prettierConfig = await prettier.resolveConfig(
     path.join(root, 'package.json'),
   )
@@ -182,6 +203,47 @@ export function findSelfImportProblems(root = defaultRoot) {
     }
   }
   return [...problems]
+}
+
+// The tsconfig files outside `packages/` that extend the map. Examples never
+// opt in, so only `e2e/` and `benchmarks/` are searched.
+function findOptedInConfigs(root) {
+  const mapFile = path.join(root, 'packages', 'tsconfig.paths.json')
+  const skip = new Set([
+    'node_modules',
+    'dist',
+    '.output',
+    '.tanstack',
+    '.nitro',
+  ])
+  const found = []
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        if (!skip.has(entry.name) && !entry.name.startsWith('.')) {
+          walk(path.join(dir, entry.name))
+        }
+      } else if (/^tsconfig(\..+)?\.json$/.test(entry.name)) {
+        const configPath = path.join(dir, entry.name)
+        const { extends: extended } = readJson(configPath)
+        const list = Array.isArray(extended) ? extended : [extended]
+        if (
+          list.some(
+            (item) =>
+              typeof item === 'string' && path.resolve(dir, item) === mapFile,
+          )
+        ) {
+          found.push(configPath)
+        }
+      }
+    }
+  }
+  for (const top of ['e2e', 'benchmarks']) {
+    if (fs.existsSync(path.join(root, top))) {
+      walk(path.join(root, top))
+    }
+  }
+  return found.sort()
 }
 
 function readPackages(root) {

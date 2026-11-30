@@ -1,10 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import * as React from 'react'
 import { createServerFn } from '@tanstack/react-start'
-import {
-  getRequestHeaders,
-  setResponseHeader,
-} from '@tanstack/react-start/server'
+import { getRequest, setResponseHeader } from '@tanstack/react-start/server'
 import type { RequestHeaderName } from '@tanstack/react-start/server'
 
 export const Route = createFileRoute('/headers')({
@@ -21,7 +18,7 @@ export const Route = createFileRoute('/headers')({
 
 export const getTestHeaders = createServerFn().handler(() => {
   setResponseHeader('x-test-header', 'test-value')
-  const reqHeaders = Object.fromEntries(getRequestHeaders().entries())
+  const reqHeaders = Object.fromEntries(getRequest().headers.entries())
 
   return {
     serverHeaders: reqHeaders,

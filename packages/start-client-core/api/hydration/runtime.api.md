@@ -10,59 +10,6 @@
 
 ```ts
 
-// @public (undocumented)
-export function clearResolvedGateIdsInMarker(marker: Element): void;
-
-// Warning: (ae-forgotten-export) The symbol "HydrationWhen" needs to be exported by the entry point runtime.d.ts
-//
-// @public (undocumented)
-export function createResolvedGate(id: string, when: HydrationWhen): HydrationGateRecord;
-
-// @public (undocumented)
-export function getFallbackHtml(id: string): string | undefined;
-
-// @public (undocumented)
-export function getMarkerGate(marker: Element): HydrationGateRecord | undefined;
-
-// @public (undocumented)
-export function getOrCreateGate(id: string, when: HydrationWhen): HydrationGateRecord;
-
-// Warning: (ae-forgotten-export) The symbol "HydrationRuntimeGate" needs to be exported by the entry point runtime.d.ts
-//
-// @public (undocumented)
-export type HydrationGateRecord = HydrationRuntimeGate & {
-    id: string;
-    when: HydrationWhen;
-    promise: Promise<void>;
-    consumers: number;
-    resolveListeners: Set<() => void>;
-};
-
-// @public (undocumented)
-export function onGateResolve(gate: HydrationGateRecord, listener: () => void): () => void;
-
-// @public (undocumented)
-export function releaseGate(gate: HydrationGateRecord): void;
-
-// @public (undocumented)
-export function resolveHydrationMarker(marker: Element): void;
-
-// @public (undocumented)
-export function runHydrationStrategyCleanup(cleanup: void | (() => void)): (() => void) | undefined;
-
-// @public (undocumented)
-export function saveFallbackHtml(id: string, element: Element): void;
-
-// Warning: (ae-forgotten-export) The symbol "HydrationPrefetchStrategy" needs to be exported by the entry point runtime.d.ts
-// Warning: (ae-forgotten-export) The symbol "HydrationPrefetchWaitReason" needs to be exported by the entry point runtime.d.ts
-//
-// @public (undocumented)
-export function waitForHydrationPrefetchStrategy(strategy: HydrationPrefetchStrategy, options: {
-    element: Element | null;
-    signal: AbortSignal;
-    onHydrate: (listener: () => void) => () => void;
-}): Promise<HydrationPrefetchWaitReason>;
-
 // (No @packageDocumentation comment for this package)
 
 ```

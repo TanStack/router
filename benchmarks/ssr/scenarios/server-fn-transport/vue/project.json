@@ -21,6 +21,10 @@
         {
           "projects": ["@tanstack/vue-start"],
           "target": "build"
+        },
+        {
+          "projects": ["@tanstack/vue-start"],
+          "target": "compile"
         }
       ],
       "options": {

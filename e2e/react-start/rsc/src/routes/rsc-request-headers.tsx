@@ -1,12 +1,12 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
-import { getRequestHeaders } from '@tanstack/react-start/server'
+import { getRequest } from '@tanstack/react-start/server'
 import { pageStyles } from '~/utils/styles'
 
 const getCookies = createServerFn({
   method: 'GET',
 }).handler(async () => {
-  return getRequestHeaders().get('cookie') ?? ''
+  return getRequest().headers.get('cookie') ?? ''
 })
 
 export const Route = createFileRoute('/rsc-request-headers')({

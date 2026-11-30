@@ -21,6 +21,10 @@
         {
           "projects": ["@tanstack/react-start"],
           "target": "build"
+        },
+        {
+          "projects": ["@tanstack/react-start"],
+          "target": "compile"
         }
       ],
       "options": {

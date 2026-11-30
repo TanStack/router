@@ -1,5 +1,7 @@
+/** @internal */
 export type { JsonResponse } from '@tanstack/router-core/ssr/client'
 
+/** @internal */
 export {
   defaultSerovalDeserializerPlugins,
   hydrate,
@@ -7,7 +9,9 @@ export {
   mergeHeaders,
 } from '@tanstack/router-core/ssr/client'
 
+/** @internal */
 export { RawStream } from '@tanstack/router-core'
+/** @internal */
 export type { OnRawStreamCallback } from '@tanstack/router-core'
 
 export {
@@ -48,7 +52,6 @@ export {
   type FunctionMiddlewareServerNextFn,
   type FunctionServerResultWithContext,
   type AnyRequestMiddleware,
-  type RequestMiddlewareOptions,
   type RequestMiddlewareWithTypes,
   type RequestMiddlewareServer,
   type RequestMiddlewareAfterServer,
@@ -61,12 +64,11 @@ export {
   type RequestServerNextFnOptions,
   type RequestServerResult,
 } from './createMiddleware'
+/** @internal */
+export type { RequestMiddlewareOptions } from './createMiddleware'
 export type {
-  CompiledFetcherFnOptions,
-  CompiledFetcherFn,
   CustomFetch,
   Fetcher,
-  RscStream,
   FetcherBaseOptions,
   ServerFn,
   ServerFnCtx,
@@ -74,23 +76,31 @@ export type {
   ServerFnStrict,
   ServerFnStrictInput,
   ServerFnStrictOutput,
-  MiddlewareFn,
-  ServerFnMiddlewareOptions,
-  ServerFnMiddlewareResult,
   ServerFnBuilder,
   ServerFnBaseOptions,
-  NextFn,
   Method,
   OptionalFetcher,
   RequiredFetcher,
 } from './createServerFn'
+/** @internal */
+export type {
+  CompiledFetcherFnOptions,
+  CompiledFetcherFn,
+  RscStream,
+  MiddlewareFn,
+  ServerFnMiddlewareOptions,
+  ServerFnMiddlewareResult,
+  NextFn,
+} from './createServerFn'
+/** @internal */
 export {
   execValidator,
   flattenMiddlewares,
   executeMiddleware,
 } from './createServerFn'
+export { createCsrfMiddleware } from './createCsrfMiddleware'
+/** @internal */
 export {
-  createCsrfMiddleware,
   csrfSymbol,
   getCsrfRequestValidationResult,
   isCsrfRequestAllowed,
@@ -101,6 +111,7 @@ export type {
   CsrfSecFetchSite,
 } from './createCsrfMiddleware'
 
+/** @internal */
 export {
   TSS_FORMDATA_CONTEXT,
   TSS_SERVER_FUNCTION,
@@ -112,26 +123,30 @@ export {
   X_TSS_RAW_RESPONSE,
   X_TSS_CONTEXT,
 } from './constants'
+/** @internal */
 export type { ClientFnMeta, ServerFnMeta } from './constants'
 
 export type * from './serverRoute'
 
+/** @internal */
 export type * from './startEntry'
 
 export { createStart } from './createStart'
-export type {
-  AnyStartInstance,
-  AnyStartInstanceOptions,
-  StartInstance,
-  StartInstanceOptions,
-} from './createStart'
+export type { StartInstance, StartInstanceOptions } from './createStart'
+/** @internal */
+export type { AnyStartInstance, AnyStartInstanceOptions } from './createStart'
 export type { Register } from '@tanstack/router-core'
 
+/** @internal */
 export { getRouterInstance } from './getRouterInstance'
+/** @internal */
 export {
   getDefaultSerovalPlugins,
   getSerovalPlugins,
 } from './getDefaultSerovalPlugins'
+/** @internal */
 export { getGlobalStartContext } from './getGlobalStartContext'
+/** @internal */
 export { safeObjectMerge, createNullProtoObject } from './safeObjectMerge'
+/** @internal */
 export { trackPostProcessPromise } from './client-rpc/serverFnFetcher'

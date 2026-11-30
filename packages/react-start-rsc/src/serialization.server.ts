@@ -227,4 +227,5 @@ const adapter = createSerializationAdapter({
 /**
  * Factory function for server-side RSC serialization adapter.
  */
+// @internal
 export const rscSerializationAdapter = () => [adapter]

@@ -1,5 +1,5 @@
-import { getCookies, setCookie } from '@tanstack/solid-start/server'
-import { createServerClient } from '@supabase/ssr'
+import { getRequest, setCookie } from '@tanstack/solid-start/server'
+import { createServerClient, parseCookieHeader } from '@supabase/ssr'
 
 export function getSupabaseServerClient() {
   return createServerClient(
@@ -8,10 +8,7 @@ export function getSupabaseServerClient() {
     {
       cookies: {
         getAll() {
-          return Object.entries(getCookies()).map(([name, value]) => ({
-            name,
-            value,
-          }))
+          return parseCookieHeader(getRequest().headers.get('cookie') ?? '')
         },
         setAll(cookies) {
           cookies.forEach((cookie) => {

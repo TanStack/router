@@ -504,12 +504,14 @@ export { createSerializationAdapter } from './ssr/serializer/transformer'
 /** @internal */
 export { makeSerovalPlugin } from './ssr/serializer/makeSerovalPlugin'
 
+/** @internal */
 export { RawStream } from './ssr/serializer/RawStream'
 export type {
-  OnRawStreamCallback,
   RawStreamHint,
   RawStreamOptions,
 } from './ssr/serializer/RawStream'
+/** @internal */
+export type { OnRawStreamCallback } from './ssr/serializer/RawStream'
 
 export { composeRewrites } from './rewrite'
 /** @internal */

@@ -4,6 +4,7 @@ export type HydrationStrategyWithRenderer<
   TStrategy extends HydrationStrategy,
   TRenderer,
 > = TStrategy & {
+  /** @internal */
   _h: TRenderer
 }
 

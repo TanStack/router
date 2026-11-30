@@ -46,7 +46,7 @@ const dynamicType = 'dynamic'
 const dynamicHydrateStrategy = {
   _t: dynamicType,
   _d: () => true,
-} satisfies HydrationStrategy<typeof dynamicType, false>
+} as HydrationStrategy<typeof dynamicType, false>
 
 function shouldDeferHydration(strategy: HydrationStrategy) {
   return strategy._d ? strategy._d() : strategy._t !== 'load'
@@ -71,6 +71,7 @@ function HydratedBoundary(props: {
   return props.children
 }
 
+// @internal
 /* @__NO_SIDE_EFFECTS__ */
 export function GenericHydrate(props: InternalHydrateProps) {
   const when = props.when

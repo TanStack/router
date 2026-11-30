@@ -10,58 +10,19 @@
 
 ```ts
 
-// @public (undocumented)
-export function clearResolvedGateIdsInMarker(marker: Element): void;
-
 // Warning: (ae-forgotten-export) The symbol "conditionType" needs to be exported by the entry point hydration.d.ts
 //
 // @public (undocumented)
 export function condition(condition: HydrationCondition): HydrationStrategy<typeof conditionType, false>;
 
 // @public (undocumented)
-export function createResolvedGate(id: string, when: HydrationWhen): HydrationGateRecord;
-
-// @public (undocumented)
-export function getFallbackHtml(id: string): string | undefined;
-
-// @public (undocumented)
-export function getMarkerGate(marker: Element): HydrationGateRecord | undefined;
-
-// @public (undocumented)
-export function getOrCreateGate(id: string, when: HydrationWhen): HydrationGateRecord;
-
-// @public (undocumented)
-export const hydrateIdAttribute = "data-ts-hydrate-id";
-
-// @public (undocumented)
-export const hydrateIdSelector = "[data-ts-hydrate-id]";
-
-// @public (undocumented)
-export const hydrateInteractionEventsAttribute = "data-ts-hydrate-interaction-events";
-
-// @public (undocumented)
-export const hydrateWhenAttribute = "data-ts-hydrate-when";
-
-// @public (undocumented)
 export type HydrationCondition = boolean | (() => boolean);
-
-// @public (undocumented)
-export type HydrationGateRecord = HydrationRuntimeGate & {
-    id: string;
-    when: HydrationWhen;
-    promise: Promise<void>;
-    consumers: number;
-    resolveListeners: Set<() => void>;
-};
 
 // @public (undocumented)
 export type HydrationInteractionEvent = 'auxclick' | 'click' | 'contextmenu' | 'dblclick' | 'focusin' | 'keydown' | 'keyup' | 'mousedown' | 'mouseenter' | 'mouseover' | 'mouseup' | 'pointerdown' | 'pointerenter' | 'pointerover' | 'pointerup';
 
 // @public (undocumented)
 export type HydrationInteractionEvents = HydrationInteractionEvent | ReadonlyArray<HydrationInteractionEvent>;
-
-// @public (undocumented)
-export type HydrationMarkerAttributes = Record<string, string | undefined>;
 
 // @public (undocumented)
 export type HydrationPrefetchContext = {
@@ -84,40 +45,14 @@ export type HydrationPrefetchWaitReason = 'prefetch' | 'hydrate' | 'abort';
 export type HydrationPrefetchWhen = Exclude<HydrationWhen, 'condition' | 'never' | 'dynamic'>;
 
 // @public (undocumented)
-export type HydrationRuntimeContext = {
-    element: Element | null;
-    gate?: HydrationRuntimeGate;
-    prefetch?: () => void;
-    delegated?: boolean;
-};
-
-// @public (undocumented)
-export type HydrationRuntimeGate = {
-    id?: string;
-    when?: HydrationWhen;
-    resolved: boolean;
-    resolve: () => void;
-};
-
-// @public (undocumented)
 export type HydrationStrategy<TWhen extends HydrationWhen = HydrationWhen, TCanPrefetch extends boolean = boolean> = {
-    _t?: TWhen;
-    readonly '~types'?: HydrationStrategyTypes<TWhen, TCanPrefetch>;
-    _d?: () => boolean;
-    _s?: (context: HydrationRuntimeContext) => void | (() => void);
-    _o?: (id: string) => void;
-    _a?: () => HydrationMarkerAttributes | undefined;
+    readonly '~types': HydrationStrategyTypes<TWhen, TCanPrefetch>;
 };
 
 // @public (undocumented)
 export type HydrationStrategyTypes<TWhen extends HydrationWhen = HydrationWhen, TCanPrefetch extends boolean = boolean> = {
     when: TWhen;
     canPrefetch: TCanPrefetch;
-};
-
-// @public (undocumented)
-export type HydrationStrategyWithRenderer<TStrategy extends HydrationStrategy, TRenderer> = TStrategy & {
-    _h: TRenderer;
 };
 
 // @public (undocumented)
@@ -139,9 +74,6 @@ export type IdleHydrationOptions = {
 // @public (undocumented)
 export function interaction(options?: InteractionHydrationOptions): HydrationPrefetchStrategy<typeof interactionType>;
 
-// @public (undocumented)
-export function listenForDelegatedHydrationIntent(element: Element, context: HydrationRuntimeContext): (() => void) | undefined;
-
 // Warning: (ae-forgotten-export) The symbol "loadType" needs to be exported by the entry point hydration.d.ts
 //
 // @public (undocumented)
@@ -157,21 +89,6 @@ export function media(query: string): HydrationPrefetchStrategy<typeof mediaType
 // @public (undocumented)
 export function never(): HydrationStrategy<typeof neverType, false>;
 
-// @public (undocumented)
-export function onGateResolve(gate: HydrationGateRecord, listener: () => void): () => void;
-
-// @public (undocumented)
-export function releaseGate(gate: HydrationGateRecord): void;
-
-// @public (undocumented)
-export function resolveHydrationMarker(marker: Element): void;
-
-// @public (undocumented)
-export function runHydrationStrategyCleanup(cleanup: void | (() => void)): (() => void) | undefined;
-
-// @public (undocumented)
-export function saveFallbackHtml(id: string, element: Element): void;
-
 // Warning: (ae-forgotten-export) The symbol "visibleType" needs to be exported by the entry point hydration.d.ts
 //
 // @public (undocumented)
@@ -182,16 +99,6 @@ export type VisibleHydrationOptions = {
     rootMargin?: string;
     threshold?: number | Array<number>;
 };
-
-// @public (undocumented)
-export function waitForHydrationPrefetchStrategy(strategy: HydrationPrefetchStrategy, options: {
-    element: Element | null;
-    signal: AbortSignal;
-    onHydrate: (listener: () => void) => () => void;
-}): Promise<HydrationPrefetchWaitReason>;
-
-// @public (undocumented)
-export function withHydrationRenderer<TStrategy extends HydrationStrategy, TRenderer>(strategy: TStrategy, renderer: TRenderer): HydrationStrategyWithRenderer<TStrategy, TRenderer>;
 
 // (No @packageDocumentation comment for this package)
 

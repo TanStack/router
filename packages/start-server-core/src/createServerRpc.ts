@@ -1,6 +1,7 @@
 import { TSS_SERVER_FUNCTION } from '@tanstack/start-client-core'
 import type { ServerFnMeta } from '@tanstack/start-client-core'
 
+// @internal
 export const createServerRpc = (
   serverFnMeta: ServerFnMeta,
   splitImportFn: (...args: any) => any,

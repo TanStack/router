@@ -8,6 +8,7 @@ import type {
 
 const hydrateIdSelector = `[${hydrateIdAttribute}]`
 
+/** @internal */
 export type HydrationGateRecord = HydrationRuntimeGate & {
   id: string
   when: HydrationWhen
@@ -20,6 +21,7 @@ const gateRegistry = /* @__PURE__ */ new Map<string, HydrationGateRecord>()
 const resolvedGateIds = /* @__PURE__ */ new Set<string>()
 const fallbackHtmlByGateId = /* @__PURE__ */ new Map<string, string>()
 
+// @internal
 export function createResolvedGate(
   id: string,
   when: HydrationWhen,
@@ -35,6 +37,7 @@ export function createResolvedGate(
   }
 }
 
+// @internal
 export function getOrCreateGate(
   id: string,
   when: HydrationWhen,
@@ -74,6 +77,7 @@ export function getOrCreateGate(
   return gate
 }
 
+// @internal
 export function releaseGate(gate: HydrationGateRecord) {
   resolvedGateIds.delete(gate.id)
   gate.consumers--
@@ -85,6 +89,7 @@ export function releaseGate(gate: HydrationGateRecord) {
   }
 }
 
+// @internal
 export function onGateResolve(gate: HydrationGateRecord, listener: () => void) {
   if (gate.resolved) {
     listener()
@@ -97,11 +102,13 @@ export function onGateResolve(gate: HydrationGateRecord, listener: () => void) {
   }
 }
 
+// @internal
 export function runHydrationStrategyCleanup(cleanup: void | (() => void)) {
   if (typeof cleanup === 'function') return cleanup
   return undefined
 }
 
+// @internal
 export function waitForHydrationPrefetchStrategy(
   strategy: HydrationPrefetchStrategy,
   options: {
@@ -147,11 +154,13 @@ export function waitForHydrationPrefetchStrategy(
   })
 }
 
+// @internal
 export function getMarkerGate(marker: Element) {
   const id = marker.getAttribute(hydrateIdAttribute)
   return id ? gateRegistry.get(id) : undefined
 }
 
+// @internal
 export function resolveHydrationMarker(marker: Element) {
   const id = marker.getAttribute(hydrateIdAttribute)
   const when = marker.getAttribute(hydrateWhenAttribute)
@@ -168,6 +177,7 @@ export function resolveHydrationMarker(marker: Element) {
   resolvedGateIds.add(id)
 }
 
+// @internal
 export function clearResolvedGateIdsInMarker(marker: Element) {
   const ownId = marker.getAttribute(hydrateIdAttribute)
   if (ownId) {
@@ -182,12 +192,14 @@ export function clearResolvedGateIdsInMarker(marker: Element) {
   })
 }
 
+// @internal
 export function saveFallbackHtml(id: string, element: Element) {
   if (!fallbackHtmlByGateId.has(id)) {
     fallbackHtmlByGateId.set(id, element.innerHTML)
   }
 }
 
+// @internal
 export function getFallbackHtml(id: string) {
   return fallbackHtmlByGateId.get(id)
 }

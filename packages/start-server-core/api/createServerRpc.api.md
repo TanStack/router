@@ -10,16 +10,6 @@
 
 ```ts
 
-import { ServerFnMeta } from '@tanstack/start-client-core';
-import { TSS_SERVER_FUNCTION } from '@tanstack/start-client-core';
-
-// @public (undocumented)
-export const createServerRpc: (serverFnMeta: ServerFnMeta, splitImportFn: (...args: any) => any) => ((...args: any) => any) & {
-    url: string;
-    serverFnMeta: ServerFnMeta;
-    [TSS_SERVER_FUNCTION]: boolean;
-};
-
 // (No @packageDocumentation comment for this package)
 
 ```

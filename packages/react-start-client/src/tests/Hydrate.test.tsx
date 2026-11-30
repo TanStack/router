@@ -509,7 +509,7 @@ describe('Hydrate', () => {
     const neverPrefetches = {
       _t: 'idle',
       _s: () => () => {},
-    } as HydrationPrefetchStrategy<'idle'>
+    } as unknown as HydrationPrefetchStrategy<'idle'>
 
     const { container, root } = await hydrateFromServer(
       <InternalHydrate

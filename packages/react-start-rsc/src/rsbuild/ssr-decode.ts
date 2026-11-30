@@ -122,7 +122,6 @@ async function createFromReadableStreamWithClientPreloads<T = unknown>(
   return decodeFlightStream<T>(stream, options)
 }
 
-export {
-  setOnClientReference,
-  createFromReadableStreamWithClientPreloads as createFromReadableStream,
-}
+export { createFromReadableStreamWithClientPreloads as createFromReadableStream }
+/** @internal */
+export { setOnClientReference }

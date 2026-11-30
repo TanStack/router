@@ -16,6 +16,7 @@ type RscCssTransformKind =
   | 'createCompositeComponent'
   | 'renderToReadableStream'
 
+// @internal
 export function createRscCssCompilerTransforms(opts: {
   loadCssExpression: string
   serverFnProviderOnly?: boolean | undefined

@@ -10,10 +10,6 @@
 
 ```ts
 
-import { rscSerializationAdapter } from '@tanstack/react-start-rsc/serialization.client';
-
-export { rscSerializationAdapter }
-
 // (No @packageDocumentation comment for this package)
 
 ```
