@@ -13,7 +13,7 @@ import type { PlanKey } from './identity'
 import type { EmitPlan } from './plan'
 import type { RawFacts, TargetFacts } from './facts'
 import type { Diagnostic } from './diagnostics'
-import type { AttemptReads } from './readers'
+import type { Part } from './readers'
 
 /** What a compile read of one file: the key of each part it read (README.md, "Values and summaries"). */
 export interface PartsRead {
@@ -78,6 +78,9 @@ export function fingerprintPath(fp: DependencyFingerprint): string | null {
  * file appearing or disappearing replaces.
  */
 export const EXTERNAL_RESOLUTION = '\u0000external'
+
+/** The route registry as a file of a Vite dev server's reader map: its parts are its entries by path. */
+export const ROUTE_REGISTRY = '\u0000tanstack-route-registry'
 
 /**
  * Dependents-index buckets of the resolutions with no path to watch.
@@ -566,15 +569,17 @@ export class DependencyLedger {
   /** What the attempt read of each file: the key of each part, the first read's. */
   private readonly parts = new Map<string, PartReads>()
 
-  /** A Vite dev server's reader map, told what the attempt reads while it owns its key's rows. */
-  reads: AttemptReads | undefined
+  /** A Vite dev server's reader map: notes a row before each read, while the attempt owns its key's rows. */
+  reads: ((id: string, part: Part) => void) | undefined
 
   record(fp: DependencyFingerprint): void {
     const id = fingerprintId(fp)
     if (this.byId.has(id)) {
       return
     }
-    this.reads?.fact(fp)
+    if (fp.kind === 'route-registry') {
+      this.reads?.(ROUTE_REGISTRY, `entry:${fp.path}`)
+    }
     this.byId.set(id, fp)
     this.entries.push(fp)
   }
@@ -585,7 +590,6 @@ export class DependencyLedger {
     part: TPart,
     key: Exclude<PartsRead[TPart], undefined>,
   ): void {
-    this.reads?.gave(canonicalId, part, String(key))
     const reads: Record<string, unknown> = this.readsOf(canonicalId)
     if (reads[part] === undefined) {
       reads[part] = key
@@ -594,7 +598,6 @@ export class DependencyLedger {
 
   /** A lookup read the entry `name` of a file (`key`: its `exportKeyOf` answer, null when it has none). */
   recordEntry(canonicalId: string, name: string, key: string | null): void {
-    this.reads?.gave(canonicalId, `entry:${name}`, entryKey(key))
     const keys = (this.readsOf(canonicalId).keys ??= new Map())
     if (!keys.has(name)) {
       keys.set(name, key)
@@ -671,10 +674,14 @@ type PartReads = Omit<PartsRead, 'entries' | 'keys'> & {
 /** The dependents-index buckets of a plan's dependencies. */
 function indexKeysOf(
   dependencies: ReadonlyArray<DependencyFingerprint>,
+  resolutionsOnly = false,
 ): Set<string> {
   const keys = new Set<string>()
   for (const fp of dependencies) {
-    const key = fingerprintIndexKey(fp)
+    const key =
+      resolutionsOnly && fp.kind !== 'resolution'
+        ? null
+        : fingerprintIndexKey(fp)
     if (key !== null) {
       keys.add(key)
     }
@@ -766,10 +773,10 @@ export class PlanCache {
    * compared with), so only its reuse differs.
    */
   private readonly disabled = cacheDisabled('plans')
-  /** `indexed`: false on a Vite dev server, whose reader map finds the dependents. */
+  /** `resolutionsOnly`: a Vite dev server's, whose reader map finds the other dependents. */
   constructor(
     readonly env: string,
-    private readonly indexed = true,
+    private readonly resolutionsOnly = false,
   ) {}
 
   /** The key's record, created live. */
@@ -958,9 +965,10 @@ export class PlanCache {
     r.restored = null
     count('plans')
     // its rows replace the key's previous plan's
-    if (this.indexed) {
-      this.dependents.publish(entry.key, indexKeysOf(entry.plan.dependencies))
-    }
+    this.dependents.publish(
+      entry.key,
+      indexKeysOf(entry.plan.dependencies, this.resolutionsOnly),
+    )
     // the compile is no longer in flight once it published: a request of its
     // text from now on is a hit, and what it read is the plan's rows (an
     // event checks them as any published plan's), not the flight's reads

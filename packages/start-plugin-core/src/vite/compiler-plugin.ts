@@ -54,9 +54,9 @@ import { compileHandlerReach } from './handler-reach'
 import {
   buildInvalidationHosts,
   changeKindOf,
+  devHosts,
   invalidateRemoved,
   keptByVite,
-  resolveAgain,
 } from './invalidation'
 import { ASSET_FILE_RE, latePassPlugin } from './late-pass-plugin'
 import { scriptTransform } from './script-transform'
@@ -382,7 +382,7 @@ function envCompilerPlugins(
         change,
         ctx.modules,
         ctx,
-        resolveAgain(state, s, environment),
+        devHosts(state, s, environment),
       )
     },
     // Where Vite calls no `hotUpdate`: bundled dev, and a dev server without
@@ -413,8 +413,11 @@ function envCompilerPlugins(
         if (!s.bundledDev && s.server?.config.server.hmr !== false) {
           return
         }
-        await readersWatchChange(environments, s.start.caches, change, (each) =>
-          resolveAgain(state, s, each as DevEnvironment),
+        await readersWatchChange(
+          environments,
+          s.start.caches,
+          change,
+          devHosts(state, s, environment),
         )
         return
       }

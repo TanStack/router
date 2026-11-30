@@ -19,7 +19,6 @@ import {
   DependencyLedger,
   EXTERNAL_RESOLUTION,
   StaleSets,
-  entryKey,
   stable,
 } from './cache'
 import { emitRecipe, substituteSpecifier } from './emit'
@@ -707,14 +706,14 @@ async function runAttempt(
   // its key (README.md, "Values and summaries")
   const reads = ledger.reads
   const readableOf = async (canonicalId: string) => {
-    reads?.row(canonicalId, 'readable')
+    reads?.(canonicalId, 'readable')
     const readable = (await factsOf(canonicalId)).summary !== null
     ledger.recordPart(canonicalId, 'readable', readable)
     return readable
   }
   const parts: FileParts = {
     marker: async (canonicalId) => {
-      reads?.row(canonicalId, 'marker')
+      reads?.(canonicalId, 'marker')
       const marker = await once(`marker\0${canonicalId}`, () =>
         awaitFacts(canonicalId, host.rawFacts.marker(canonicalId, env.name)),
       )
@@ -723,13 +722,13 @@ async function runAttempt(
     },
     readable: readableOf,
     shape: async (canonicalId) => {
-      reads?.row(canonicalId, 'shape')
+      reads?.(canonicalId, 'shape')
       const { targetFacts } = await targetOf(canonicalId)
       ledger.recordPart(canonicalId, 'shape', shapeKey(targetFacts))
       return targetFacts
     },
     names: async (canonicalId) => {
-      reads?.row(canonicalId, 'names')
+      reads?.(canonicalId, 'names')
       const { targetFacts } = await targetOf(canonicalId)
       ledger.recordPart(canonicalId, 'names', namesKey(targetFacts))
       return targetFacts.exportNames
@@ -739,12 +738,11 @@ async function runAttempt(
     // a lookup reads whether the file is readable and that entry, not the
     // file's others; its stars (the shape) only past a missing entry
     entryOf: async (canonicalId, name) => {
-      reads?.row(canonicalId, 'readable')
-      reads?.row(canonicalId, `entry:${name}`)
+      reads?.(canonicalId, 'readable')
+      reads?.(canonicalId, `entry:${name}`)
       const { summary } = await factsOf(canonicalId)
       ledger.recordPart(canonicalId, 'readable', summary !== null)
       if (summary === null) {
-        reads?.gave(canonicalId, `entry:${name}`, entryKey(null))
         return undefined
       }
       ledger.recordEntry(canonicalId, name, exportKeyOf(summary, name))

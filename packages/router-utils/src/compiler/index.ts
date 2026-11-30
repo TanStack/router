@@ -159,7 +159,7 @@ export {
   watchDependencies,
   withOwnSourcesNamedByFile,
 } from './hosts/vite'
-export type { ModuleGraphLike, ResolveAgain } from './hosts/vite'
+export type { ModuleGraphLike } from './hosts/vite'
 export { ReaderMap } from './readers'
 export { composeLoaderMap, loaderText, webpackResourceId } from './hosts/loader'
 export {

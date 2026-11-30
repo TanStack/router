@@ -760,7 +760,7 @@ export class ViteCompilerState implements ClientBuilds {
       // the route modules concerned: the server's own listener
       s.disposers.push(
         onRoutesChanged(this.opts.routerPluginContext, (next, previous) => {
-          invalidateRegistry(this, s, changedRoutePaths(next, previous))
+          void invalidateRegistry(this, s, changedRoutePaths(next, previous))
         }),
       )
     }

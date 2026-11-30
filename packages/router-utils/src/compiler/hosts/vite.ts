@@ -7,7 +7,7 @@ import { isVirtualId } from '../facts'
 import { positionSuffix } from '../diagnostics'
 import { readerPath } from '../readers'
 import type { DiagnosticPosition } from '../diagnostics'
-import type { CompilerCaches } from '../host'
+import type { CompilerCaches, HostServices } from '../host'
 import type { PlanKey } from '../identity'
 
 /** A message as a Vite plugin log (`this.warn`, `this.error`). */
@@ -156,18 +156,12 @@ function invalidateReaders<TNode>(
   return [...nodes]
 }
 
-/** A failed resolution asked again with an environment's resolver (null: still nothing). */
-export type ResolveAgain = (
-  importer: string,
-  specifier: string,
-) => Promise<unknown>
-
 /**
  * The `hotUpdate` of a Vite host (router and Start): the file event
  * compared once for every environment (`ReaderMap.event`, with the text
- * Vite read: its `read` waits out an in-place save's empty moment), the
- * virtual modules the update names, and on a creation this environment's
- * failed resolutions asked again (`resolve`); the readers whose answers
+ * Vite read: its `read` waits out an in-place save's empty moment; `hosts`:
+ * each environment's resolver, for the resolutions the event may move),
+ * and the virtual modules the update names; the readers whose answers
  * changed are invalidated and handed to Vite with the event's own modules
  * that the file's current plan still produces (`liveModules`).
  * `undefined`: Vite's own update.
@@ -187,23 +181,20 @@ export async function readersHotUpdate<
   change: { path: string; kind: 'change' | 'add' | 'unlink' },
   modules: Array<T>,
   event: { timestamp: number; read: () => string | Promise<string> },
-  resolve?: ResolveAgain,
+  hosts: (key: PlanKey) => HostServices,
 ): Promise<Array<T> | undefined> {
   const readers = caches.readers!
-  const keys = [
+  const nodes = invalidateReaders(environment, [
     ...(await readers.event(
       caches,
       `${change.kind}\0${change.path}\0${event.timestamp}`,
       change,
       environment.name,
+      hosts,
       () => Promise.resolve(event.read()).catch(() => null),
     )),
     ...readers.virtualChanged(caches, updatedVirtualIds(modules, change.path)),
-    ...(change.kind === 'add' && resolve
-      ? await readers.created(caches, environment.name, resolve)
-      : []),
-  ]
-  const nodes = invalidateReaders(environment, keys)
+  ])
   const live =
     (await liveModules(environment, caches, change.path, modules)) ?? modules
   const extra = nodes.filter((node) => !live.includes(node))
@@ -215,38 +206,23 @@ let watchEvents = 0
 /**
  * Where Vite calls no `hotUpdate` (bundled dev, a dev server without HMR):
  * the file event compared once, the file read as a compile reads it, and
- * each environment's readers whose answers changed invalidated
- * (`resolveOf`: an environment's resolver for its failed resolutions, on a
- * creation).
+ * each environment's readers whose answers changed invalidated.
  */
 export async function readersWatchChange<TNode>(
   environments: ReadonlyArray<ReaderEnvironment<TNode>>,
   caches: CompilerCaches,
   change: { path: string; kind: 'change' | 'add' | 'unlink' },
-  resolveOf?: (environment: ReaderEnvironment<TNode>) => ResolveAgain,
+  hosts: (key: PlanKey) => HostServices,
 ): Promise<void> {
-  const first = environments[0]
-  if (!first) {
-    return
-  }
-  const readers = caches.readers!
-  const keys = await readers.event(
+  const keys = await caches.readers!.event(
     caches,
     `watch\0${++watchEvents}`,
     change,
-    first.name,
+    environments[0]?.name ?? '',
+    hosts,
   )
   for (const environment of environments) {
-    invalidateReaders(environment, [
-      ...keys,
-      ...(change.kind === 'add' && resolveOf
-        ? await readers.created(
-            caches,
-            environment.name,
-            resolveOf(environment),
-          )
-        : []),
-    ])
+    invalidateReaders(environment, keys)
   }
 }
 

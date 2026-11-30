@@ -13,21 +13,33 @@ import {
 import type {
   HostServices,
   InvalidateChange,
-  ResolveAgain,
 } from '@tanstack/router-utils/compiler'
 import type { DevEnvironment, Environment } from 'vite'
 import type { Session, ViteCompilerState } from './compiler-state'
 
-/** A dev environment's failed resolutions asked again with its own resolver, as its compiles ask. */
-export function resolveAgain(
+/**
+ * The hosts of a dev file event's resolutions (R47), per environment: each
+ * plan's resolutions are asked again with its own environment's resolver,
+ * as its compiles ask (`own`: for an environment the dev server does not
+ * know).
+ */
+export function devHosts(
   state: ViteCompilerState,
   s: Session,
-  environment: DevEnvironment,
-): ResolveAgain {
-  const host = state.hostFor(s, environment, (specifier, importer) =>
-    environment.pluginContainer.resolveId(specifier, importer),
-  )
-  return (importer, specifier) => host.resolve(specifier, importer)
+  own: DevEnvironment,
+): (key: { env: string }) => HostServices {
+  const hosts = new Map<string, HostServices>()
+  return ({ env: name }) => {
+    let h = hosts.get(name)
+    if (!h) {
+      const environment = s.server?.environments[name] ?? own
+      h = state.hostFor(s, environment, (specifier, importer) =>
+        environment.pluginContainer.resolveId(specifier, importer),
+      )
+      hosts.set(name, h)
+    }
+    return h
+  }
 }
 
 /**
@@ -127,16 +139,19 @@ export function invalidateRemoved(
  * changed (`files`: the route gate decides before any compile, so no plan of
  * a file it skipped read the registry), built again and their updates sent.
  */
-export function invalidateRegistry(
+export async function invalidateRegistry(
   state: ViteCompilerState,
   s: Session,
   files: ReadonlyArray<string>,
-): void {
+): Promise<void> {
   if (!s.server) {
     return
   }
   const caches = s.start.caches
-  const keys = caches.readers!.registryChanged(caches, s.start.opts.routes)
+  const keys = await caches.readers!.registryChanged(
+    caches,
+    s.start.opts.routes,
+  )
   for (const environment of Object.values(s.server.environments)) {
     if (state.envNames.has(environment.name)) {
       reloadFiles(

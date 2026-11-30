@@ -182,10 +182,11 @@ export function createRouterCompilerVitePlugin(
         // entry changed (the route gate decides before any compile: no
         // plan of a file it skipped read the registry), built again
         const { caches, registry } = s.compiler
-        const keys = caches.readers!.registryChanged(caches, registry)
-        for (const environment of Object.values(server.environments)) {
-          reloadFiles(environment, files, keys, '[tanstack-router]')
-        }
+        void caches.readers!.registryChanged(caches, registry).then((keys) => {
+          for (const environment of Object.values(server.environments)) {
+            reloadFiles(environment, files, keys, '[tanstack-router]')
+          }
+        })
       })
       return s
     },
@@ -404,6 +405,7 @@ export function createRouterCompilerVitePlugin(
         { path: normalizePath(file), kind },
         modules,
         ctx,
+        () => s.compiler.host,
       )
     },
 
@@ -425,6 +427,7 @@ export function createRouterCompilerVitePlugin(
           Object.values(s.server?.environments ?? {}),
           s.compiler.caches,
           { path: normalizePath(id), kind },
+          () => s.compiler.host,
         )
         return
       }

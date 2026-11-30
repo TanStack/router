@@ -406,7 +406,7 @@ export interface CompilerCaches {
 export function planCacheFor(caches: CompilerCaches, env: string): PlanCache {
   let cache = caches.plans.get(env)
   if (!cache) {
-    cache = new PlanCache(env, !caches.readers)
+    cache = new PlanCache(env, !!caches.readers)
     caches.plans.set(env, cache)
   }
   return cache
@@ -638,6 +638,35 @@ async function applyChange(
       caches.stale.add(env, path)
     }
   }
+  await revalidateDependents(
+    caches,
+    change,
+    hostOf,
+    (cache, key) => {
+      cache.delete(key)
+      caches.stale.add(cache.env, identify(key.canonicalId).path)
+    },
+    repeat,
+  )
+}
+
+/**
+ * The dependents of a file event, re-validated: the plans that read the
+ * file, its failed resolutions (every event), the resolutions a new file may
+ * take (`DependentsIndex.shadowedBy`), and the externals once a resolver's
+ * config changed. Each plan found stale goes to `stale` in the turn it was
+ * judged, while it is still the key's plan (`repeat`: the event read the
+ * text the caches read: only failed resolutions may have moved).
+ */
+export async function revalidateDependents(
+  caches: CompilerCaches,
+  change: InvalidateChange,
+  hostOf: (key: PlanKey) => HostServices,
+  stale: (cache: PlanCache, key: PlanKey) => void,
+  repeat = false,
+): Promise<void> {
+  const virtual = isVirtualId(change.path)
+  const manifestAt = change.path.endsWith('/package.json')
   // (a repeat moved nothing: the first event moved the file set)
   const manifest = !repeat && change.kind === 'change' && manifestAt
   const resolverConfig =
@@ -664,18 +693,18 @@ async function applyChange(
       if (!fps) {
         continue
       }
-      let stale = fps.length === 0 && change.kind === 'registry'
+      let judgedStale = fps.length === 0 && change.kind === 'registry'
       for (const fp of fps) {
         // what read the removed file is stale, unasked
         if (
           (change.kind === 'unlink' && fingerprintPath(fp) === change.path) ||
           !(await checked(fp, src))
         ) {
-          stale = true
+          judgedStale = true
           break
         }
       }
-      if (stale) {
+      if (judgedStale) {
         if (cache.dependenciesOf(key) !== judged) {
           // the plan judged is gone meanwhile (an event of another path
           // evicted it, its file's removal took it out of the stale sets) or
@@ -683,8 +712,7 @@ async function applyChange(
           // replaced it decided its modules
           continue
         }
-        cache.delete(key)
-        caches.stale.add(cache.env, identify(key.canonicalId).path)
+        stale(cache, key)
       }
     }
   }
@@ -714,7 +742,7 @@ async function applyChange(
           !(change.kind === 'change' && fp.kind === 'resolution'),
       )
     }
-    if (kind !== 'registry' && !virtual) {
+    if (change.kind !== 'registry' && !virtual) {
       // failed resolutions have no path; re-resolve them all (the plans,
       // judged one after the other, ask the host once each, and each
       // environment's event of the path asks again). Every file event asks
