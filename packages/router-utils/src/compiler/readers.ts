@@ -288,24 +288,27 @@ export class ReaderMap {
       out.push(...this.evict(caches, stale))
     }
     // the resolutions the event may move (R47), asked again in one pass
-    const asks = resolutionAsks(change)
+    const check = new ReadCheck(caches, hosts)
+    const asks = resolutionAsks(change, check)
     if (asks) {
-      const check = new ReadCheck(caches, hosts)
       const moved: Array<Promise<void>> = []
       for (const cache of caches.plans.values()) {
         for (const entry of cache.plans()) {
           const list = entry.plan.dependencies
-          const answer = check.moved(entry.key.env, list, asks(list, check))
+          const answer = check.moved(entry.key.env, list, asks(list))
+          if (answer === false) {
+            continue
+          }
+          // (still the key's plan: what replaced it read the files as they are)
           const evict = (m: boolean) => {
-            // (still the key's plan: what replaced it read the files as they are)
             if (m && cache.get(entry.key) === entry) {
               out.push(...this.evict(caches, [planKeyString(entry.key)]))
             }
           }
-          if (answer instanceof Promise) {
-            moved.push(answer.then(evict))
+          if (answer === true) {
+            evict(true)
           } else {
-            evict(answer)
+            moved.push(answer.then(evict))
           }
         }
       }
@@ -390,46 +393,57 @@ async function partKey(
  * reported as one; every resolution of a list with one under a
  * `package.json`'s directory, whose `imports` and `exports` decide more than
  * the files beside it), and externals once a resolver's config changed.
- * Null when none (a virtual module's change moves no file).
+ * Every file a found resolution can be asked for is under the event's
+ * directory: one prefix test turns the others away. Null when none (a
+ * virtual module's change moves no file).
  */
 function resolutionAsks(
   change: FileChange,
-):
-  | ((list: ReadonlyArray<Read>, check: ReadCheck) => (r: Read) => boolean)
-  | null {
+  check: ReadCheck,
+): ((list: ReadonlyArray<Read>) => (r: Read) => boolean) | null {
   const { path, kind } = change
   const virtual = isVirtualId(path)
+  if (virtual && kind === 'change') {
+    return null
+  }
   const manifestAt = path.endsWith('/package.json')
   const resolverConfig =
     kind === 'change' && (manifestAt || RESOLVER_CONFIG.test(path))
   const taken =
     !virtual && (kind !== 'unlink' || manifestAt) ? shadowedBy(path) : null
-  if (virtual && kind === 'change') {
-    return null
-  }
-  return (list, check) => {
-    const own = (r: Read): boolean => {
-      if (r.kind !== 'resolution') {
-        return false
-      }
-      if (r.resolved === null) {
-        return !virtual && isFailed(r)
-      }
-      if (r.resolved === EXTERNAL_RESOLUTION) {
-        return resolverConfig
-      }
-      const file = check.fileOf(r)
-      return (
-        file !== null &&
-        (file === path ? kind !== 'change' : taken !== null && taken(file))
-      )
+  const dir = path.slice(0, path.lastIndexOf('/') + 1)
+  /** A found resolution of a file under the event's directory, with that file. */
+  const near = (r: Read): string | null =>
+    r.kind === 'resolution' && r.resolved !== null && r.resolved.startsWith(dir)
+      ? check.fileOf(r)
+      : null
+  const own = (r: Read): boolean => {
+    if (r.kind !== 'resolution') {
+      return false
     }
-    const under = (r: Read) => {
-      const file = r.kind === 'resolution' ? check.fileOf(r) : null
-      return file !== null && taken !== null && taken(file)
+    if (r.resolved === null) {
+      return !virtual && isFailed(r)
     }
-    return manifestAt && list.some(under) ? (r) => r.kind === 'resolution' : own
+    if (r.resolved === EXTERNAL_RESOLUTION) {
+      return resolverConfig
+    }
+    const file = near(r)
+    return (
+      file !== null &&
+      (file === path ? kind !== 'change' : taken !== null && taken(file))
+    )
   }
+  if (!manifestAt || taken === null) {
+    return () => own
+  }
+  const all = (r: Read) => r.kind === 'resolution'
+  return (list) =>
+    list.some((r) => {
+      const file = near(r)
+      return file !== null && taken(file)
+    })
+      ? all
+      : own
 }
 
 /**
