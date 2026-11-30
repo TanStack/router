@@ -55,6 +55,7 @@ import {
   buildInvalidationHosts,
   changeKindOf,
   invalidateFor,
+  invalidateRemoved,
   keptByVite,
 } from './invalidation'
 import { ASSET_FILE_RE, latePassPlugin } from './late-pass-plugin'
@@ -399,41 +400,42 @@ function envCompilerPlugins(
     async watchChange(id, event) {
       const environment = this.environment
       const s = state.sessionOf(environment)
-      if (
-        environment.mode === 'dev' &&
-        !(watches && (s.bundledDev || s.server?.config.server.hmr === false))
-      ) {
-        return
-      }
       // the file's path once, as every module id and compiler key holds it
       // (Rolldown reports its watcher's native path: backslashes on Windows)
       const change: InvalidateChange = {
         path: normalizePath(id),
         kind: changeKindOf(event.event),
       }
+      if (environment.mode === 'dev') {
+        if (!watches) {
+          return
+        }
+        const environments = s.server
+          ? Object.values(s.server.environments).filter((e) =>
+              state.envNames.has(e.name),
+            )
+          : [environment]
+        invalidateRemoved(environments, change)
+        if (!s.bundledDev && s.server?.config.server.hmr !== false) {
+          return
+        }
+        await invalidateFor(state, s, environment, change)
+        for (const each of environments) {
+          takeStaleModules(s.start.caches, each)
+        }
+        return
+      }
       if (change.path === s.sentinel) {
         // ours (the client build a server build embeds), not a source
         return
       }
-      if (environment.mode !== 'dev') {
-        await invalidate(
-          s.start.caches,
-          change,
-          buildInvalidationHosts(state, s, environment, (source, importer) =>
-            this.resolve(source, importer, { skipSelf: true }),
-          ),
-        )
-        return
-      }
-      await invalidateFor(state, s, environment, change)
-      const environments = s.server
-        ? Object.values(s.server.environments).filter((e) =>
-            state.envNames.has(e.name),
-          )
-        : [environment]
-      for (const each of environments) {
-        takeStaleModules(s.start.caches, each)
-      }
+      await invalidate(
+        s.start.caches,
+        change,
+        buildInvalidationHosts(state, s, environment, (source, importer) =>
+          this.resolve(source, importer, { skipSelf: true }),
+        ),
+      )
     },
     // a derived output's map names its file, not `route.tsx?tsr-split=…`,
     // `?tss-serverfn-split`, …

@@ -141,6 +141,42 @@ export function keptByVite(
 
 const KEPT = () => true
 
+/**
+ * WORKAROUND(vite): Vite 8.4.0's unlink (`onFileDelete`) never moves the
+ * removed file's modules' `lastInvalidationTimestamp`, so a transform
+ * overtaken by the deletion keeps its result cached, Vite serves it after
+ * the file is gone, and its hook writes its record (`keptByVite`). This
+ * invalidates the removed file's modules in each environment, as Vite does
+ * a changed file's, from `watchChange`, which Vite runs before
+ * `onFileDelete`.
+ * upstream: https://github.com/vitejs/vite/issues/24258 (the fix is in
+ * vitejs/vite#23533, open)
+ * Remove it once, on a fixed Vite, the repro
+ * (https://github.com/Sheraff/vite-unlink-stale-transform) prints
+ * `throws ERR_LOAD_URL` for both `npm run repro` and `npm run repro:hmr`,
+ * and our delete rows still pass with the call removed:
+ * `start-dev-freshness.test.ts` "a server fn file deleted while its compile
+ * waits" (the compile ends after the deletion), and
+ * `start-dev-settlement.test.ts` "the file removed and created again with
+ * the same bytes". No test exists only for it. To remove it, delete this
+ * function, its one call (`watchChange` in `compiler-plugin.ts`) and that
+ * import.
+ */
+export function invalidateRemoved(
+  environments: ReadonlyArray<DevEnvironment>,
+  change: InvalidateChange,
+): void {
+  if (change.kind !== 'unlink') {
+    return
+  }
+  for (const environment of environments) {
+    const graph = environment.moduleGraph
+    for (const node of graph.getModulesByFile(change.path) ?? []) {
+      graph.invalidateModule(node)
+    }
+  }
+}
+
 /** Registry changes (the generator published a new `routesByFile`): route modules whose entry changed re-plan (`kind: 'registry'`), and their updates are sent. */
 export async function invalidateRegistry(
   state: ViteCompilerState,
