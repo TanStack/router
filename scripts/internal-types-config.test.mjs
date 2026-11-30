@@ -70,6 +70,22 @@ const fixture = {
     extends: './tsconfig.json',
   }),
   'packages/binding/src/index.tsx': 'export {}',
+  'e2e/app/tsconfig.json': JSON.stringify({
+    extends: '../../packages/tsconfig.paths.json',
+    compilerOptions: {
+      paths: { '~/*': ['./src/*'], '@x/core': ['./stale.d.ts'] },
+    },
+  }),
+  'e2e/app/node_modules/dep/tsconfig.json': JSON.stringify({
+    extends: '../../../../packages/tsconfig.paths.json',
+    compilerOptions: { paths: { '~/*': ['./src/*'] } },
+  }),
+  'e2e/plain/tsconfig.json': JSON.stringify({
+    compilerOptions: { paths: { '~/*': ['./src/*'] } },
+  }),
+  'benchmarks/scenario/tsconfig.json': JSON.stringify({
+    extends: ['../../tsconfig.json', '../../packages/tsconfig.paths.json'],
+  }),
 }
 
 function setup() {
@@ -134,6 +150,33 @@ test('maps each entry point to dist-ts and lists workspace references', async (t
       '@x/binding': ['../binding/dist-ts/index'],
     },
   )
+})
+
+test('writes the map into an opted-in tsconfig outside packages that has its own paths', async (t) => {
+  const root = setup()
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const files = await generate(root)
+
+  // Its own entries stay, and the map's entries replace any stale copy.
+  assert.deepEqual(parse(files, root, 'e2e/app/tsconfig.json'), {
+    extends: '../../packages/tsconfig.paths.json',
+    compilerOptions: {
+      paths: {
+        '~/*': ['./src/*'],
+        '@x/binding': ['../../packages/binding/dist-ts/index'],
+        '@x/core': ['../../packages/core/dist-ts/index'],
+        '@x/core/server-entry': ['../../packages/core/dist-ts/entry/server'],
+      },
+    },
+  })
+  // Not opted in, without own paths, or inside node_modules: left alone.
+  for (const file of [
+    'e2e/plain/tsconfig.json',
+    'benchmarks/scenario/tsconfig.json',
+    'e2e/app/node_modules/dep/tsconfig.json',
+  ]) {
+    assert.equal(files.has(path.join(root, file)), false, file)
+  }
 })
 
 test('reports a self-import that does not resolve to source', async (t) => {
