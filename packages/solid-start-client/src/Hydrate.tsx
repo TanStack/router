@@ -21,6 +21,7 @@ export type SolidHydrationStrategy<
   TWhen extends HydrationWhen = HydrationWhen,
   TCanPrefetch extends boolean = boolean,
 > = CoreHydrationStrategy<TWhen, TCanPrefetch> & {
+  /** @internal */
   _h: (props: HydrateProps) => Solid.JSX.Element
 }
 
@@ -57,6 +58,7 @@ export type HydrateProps = HydrateOptions & {
   children: Solid.JSX.Element
 }
 
+/** @internal */
 export type InternalHydrateProps = HydrateProps & {
   h?: string
   p?: () => Promise<void>

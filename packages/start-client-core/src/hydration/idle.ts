@@ -31,5 +31,5 @@ export function idle(
       const timeoutId = globalThis.setTimeout(callback, timeout)
       return () => globalThis.clearTimeout(timeoutId)
     },
-  }
+  } as HydrationPrefetchStrategy<typeof idleType>
 }

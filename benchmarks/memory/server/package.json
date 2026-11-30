@@ -288,6 +288,12 @@
               "@benchmarks/memory-server-serialization-payload-vue"
             ],
             "target": "test:types:ssr"
+          },
+          {
+            "projects": [
+              "@tanstack/react-start"
+            ],
+            "target": "compile"
           }
         ],
         "options": {
