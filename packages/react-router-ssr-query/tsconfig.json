@@ -1,8 +1,12 @@
 {
-  "extends": "../../tsconfig.json",
+  "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "jsx": "react-jsx",
     "jsxImportSource": "react"
   },
-  "include": ["src", "tests", "vite.config.ts"]
+  "include": ["src", "tests", "vite.config.ts"],
+  "references": [
+    { "path": "../react-router/tsconfig.internal.json" },
+    { "path": "../router-ssr-query-core/tsconfig.internal.json" }
+  ]
 }

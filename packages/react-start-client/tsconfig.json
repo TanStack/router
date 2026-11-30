@@ -1,9 +1,14 @@
 {
-  "extends": "../../tsconfig.json",
+  "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "jsx": "react-jsx",
     "module": "esnext",
     "types": ["node"]
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "vite.config.ts"],
+  "references": [
+    { "path": "../react-router/tsconfig.internal.json" },
+    { "path": "../router-core/tsconfig.internal.json" },
+    { "path": "../start-client-core/tsconfig.internal.json" }
+  ]
 }

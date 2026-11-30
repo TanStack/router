@@ -1,10 +1,15 @@
 {
-  "extends": "../../tsconfig.json",
+  "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "jsx": "preserve",
     "jsxImportSource": "solid-js",
     "module": "esnext",
     "types": ["node"]
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "vite.config.ts"],
+  "references": [
+    { "path": "../react-start/tsconfig.internal.json" },
+    { "path": "../solid-start/tsconfig.internal.json" },
+    { "path": "../start-client-core/tsconfig.internal.json" }
+  ]
 }

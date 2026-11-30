@@ -1,9 +1,14 @@
 {
-  "extends": "../../tsconfig.json",
+  "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "jsx": "preserve",
     "jsxImportSource": "vue",
     "types": ["node"]
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "vite.config.ts"],
+  "references": [
+    { "path": "../router-core/tsconfig.internal.json" },
+    { "path": "../router-devtools-core/tsconfig.internal.json" },
+    { "path": "../vue-router/tsconfig.internal.json" }
+  ]
 }

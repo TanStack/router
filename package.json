@@ -63,15 +63,21 @@
     ],
     "targets": {
       "test:unit": {
-        "command": "node --test scripts/check-published-types.test.mjs",
+        "command": "node --test scripts/check-published-types.test.mjs scripts/internal-types-config.test.mjs",
         "dependsOn": [],
         "inputs": [
           "{workspaceRoot}/scripts/check-published-types.mjs",
           "{workspaceRoot}/scripts/check-published-types.test.mjs",
+          "{workspaceRoot}/scripts/internal-types-config.mjs",
+          "{workspaceRoot}/scripts/internal-types-config.test.mjs",
+          "{workspaceRoot}/tsconfig.json",
+          "{workspaceRoot}/prettier.config.js",
+          "{workspaceRoot}/packages/**/*",
           {
             "externalDependencies": [
               "typescript",
-              "@types/node"
+              "@types/node",
+              "prettier"
             ]
           },
           {

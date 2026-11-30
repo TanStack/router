@@ -17,7 +17,9 @@
       "{workspaceRoot}/.nx/workflows/ultracache-config.yaml",
       "{workspaceRoot}/.nvmrc",
       "{workspaceRoot}/package.json",
-      "{workspaceRoot}/tsconfig.json"
+      "{workspaceRoot}/tsconfig.json",
+      "{workspaceRoot}/packages/tsconfig.base.json",
+      "{workspaceRoot}/packages/tsconfig.paths.json"
     ],
     "dependentTaskOutputs": [
       {
@@ -47,27 +49,43 @@
       "cache": true,
       "inputs": ["sharedGlobals", "{workspaceRoot}/docs/**/*"]
     },
-    "test:eslint": {
-      "cache": true,
-      "dependsOn": ["^build", "build"],
-      "inputs": [
-        "default",
-        "^production",
-        "{workspaceRoot}/eslint.config.js",
-        "dependentTaskOutputs"
-      ]
-    },
-    "test:unit": {
-      "cache": true,
-      "dependsOn": ["^build"],
-      "inputs": [
-        "default",
-        "^production",
-        "{workspaceRoot}/eslint.config.js",
-        "dependentTaskOutputs"
-      ],
-      "outputs": ["{projectRoot}/coverage"]
-    },
+    "test:eslint": [
+      {
+        "cache": true,
+        "dependsOn": ["^build", "build"],
+        "inputs": [
+          "default",
+          "^production",
+          "{workspaceRoot}/eslint.config.js",
+          "dependentTaskOutputs"
+        ]
+      },
+      {
+        "filter": {
+          "projects": ["packages/*"]
+        },
+        "dependsOn": ["^compile"]
+      }
+    ],
+    "test:unit": [
+      {
+        "cache": true,
+        "dependsOn": ["^build"],
+        "inputs": [
+          "default",
+          "^production",
+          "{workspaceRoot}/eslint.config.js",
+          "dependentTaskOutputs"
+        ],
+        "outputs": ["{projectRoot}/coverage"]
+      },
+      {
+        "filter": {
+          "projects": ["packages/*"]
+        },
+        "dependsOn": ["^build", "^compile"]
+      }
+    ],
     "test:e2e": {
       "cache": true,
       "dependsOn": ["^build", "test:e2e--*"],
@@ -93,16 +111,24 @@
       "inputs": ["default", "^production"],
       "parallelism": false
     },
-    "test:types": {
-      "cache": true,
-      "dependsOn": ["^build", "build"],
-      "inputs": [
-        "default",
-        "^production",
-        "{workspaceRoot}/eslint.config.js",
-        "dependentTaskOutputs"
-      ]
-    },
+    "test:types": [
+      {
+        "cache": true,
+        "dependsOn": ["^build", "build"],
+        "inputs": [
+          "default",
+          "^production",
+          "{workspaceRoot}/eslint.config.js",
+          "dependentTaskOutputs"
+        ]
+      },
+      {
+        "filter": {
+          "projects": ["packages/*"]
+        },
+        "dependsOn": ["^compile"]
+      }
+    ],
     "test:types:client": {
       "cache": true,
       "inputs": [
@@ -133,18 +159,36 @@
         "dependentTaskOutputs"
       ]
     },
-    "build": {
+    "compile": {
       "cache": true,
-      "dependsOn": ["^build"],
-      "inputs": ["buildProduction", "^buildProduction", "dependentTaskOutputs"],
-      "outputs": [
-        "{projectRoot}/.netlify",
-        "{projectRoot}/.wrangler",
-        "{projectRoot}/.output",
-        "{projectRoot}/build",
-        "{projectRoot}/dist"
-      ]
+      "dependsOn": ["^compile"],
+      "inputs": ["production", "dependentTaskOutputs"],
+      "outputs": ["{projectRoot}/dist-ts"]
     },
+    "build": [
+      {
+        "cache": true,
+        "dependsOn": ["^build"],
+        "inputs": [
+          "buildProduction",
+          "^buildProduction",
+          "dependentTaskOutputs"
+        ],
+        "outputs": [
+          "{projectRoot}/.netlify",
+          "{projectRoot}/.wrangler",
+          "{projectRoot}/.output",
+          "{projectRoot}/build",
+          "{projectRoot}/dist"
+        ]
+      },
+      {
+        "filter": {
+          "projects": ["packages/*"]
+        },
+        "dependsOn": ["^build", "^compile"]
+      }
+    ],
     "test:build": {
       "cache": true,
       "dependsOn": ["build"],
