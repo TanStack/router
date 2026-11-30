@@ -109,7 +109,6 @@ const route = createRoute({
 ```tsx
 // Debug route tree in console
 console.log('Route tree:', router.routeTree)
-console.log('All routes:', router.routesById)
 ```
 
 3. **Check Parent Route Configuration**
@@ -667,9 +666,6 @@ router.getRoute('/users/$userId')
 
 // Check if route exists
 router.buildLocation({ to: '/some-path' })
-
-// View all registered routes
-Object.keys(router.routesById)
 ```
 
 ### Network Tab
