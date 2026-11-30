@@ -28,7 +28,6 @@ import type { Def } from './build'
 import type { Named } from './named'
 import type { Provenance } from './closure'
 
-export { listEnd, removeListItems } from './lists'
 export { sourceUses }
 
 /** An output no planner addresses: its view holds the edits addressed to every output. */

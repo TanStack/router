@@ -12,8 +12,6 @@
  */
 import {
   derivedIdOf,
-  listEnd,
-  removeListItems,
   sameFileSpecifier,
   stringLiteral,
 } from '@tanstack/router-utils/compiler'
@@ -60,30 +58,22 @@ export function planSplit(ctx: PlanContext, round: RouterRound): SplitGroups {
     route.options.kind === 'object' &&
     route.options.node.type === 'ObjectExpression'
   ) {
-    const props = route.options.node.properties as ReadonlyArray<Node>
-    const deleted = new Set<Node>()
+    const deleted: Array<Node> = []
     for (const option of plan.deleted) {
       if (plan.shadowing.has(option)) {
         // (a spread before it may hold the key: it keeps its place, or that value would win)
-        ctx.rewrites.edit({
-          range: { start: option.prop.start, end: option.prop.end },
+        ctx.replace({
+          node: option.prop,
           body: [
             { k: 'text', parts: [`${stringLiteral(option.key!)}: undefined`] },
           ],
           by: ROUTER_PLANNER,
         })
       } else {
-        deleted.add(option.prop)
+        deleted.push(option.prop)
       }
     }
-    removeListItems(
-      ctx,
-      props,
-      (p) => deleted.has(p),
-      deleted,
-      listEnd(ctx.analysis.source.code, props),
-      ROUTER_PLANNER,
-    )
+    ctx.erase({ items: deleted, by: ROUTER_PLANNER })
   }
 
   // one importer and one output per group
@@ -247,8 +237,8 @@ export function planSplit(ctx: PlanContext, round: RouterRound): SplitGroups {
       region = ctx.region(d.region, 'option-value')
       body.push({ k: 'text', parts: [`const ${split.name} = `] })
       if (d.shape === 'method') {
-        ctx.rewrites.edit({
-          range: d.property,
+        ctx.replace({
+          node: d.property,
           body: [
             { k: 'text', parts: [`${d.keyText}: `] },
             { k: 'slice', range: d.region },

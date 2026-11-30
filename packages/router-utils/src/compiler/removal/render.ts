@@ -47,7 +47,7 @@ export function render(a: RenderInput): boolean {
     view.isErasedRange(rangeOf(n))
   const edit = (range: Range, body: Array<Frag> = []) => {
     changed = true
-    rewrites.scopedEdit({ range, body, scope, by: BY })
+    rewrites.edit({ range, body, scope, by: BY })
   }
   const props = new Map<Node, Set<Node>>()
   const decls = new Map<Node, Set<Node>>()

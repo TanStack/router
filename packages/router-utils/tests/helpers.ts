@@ -236,8 +236,8 @@ export function toyEnvPlanner(spec = 'toy-start'): Planner {
             }
             if (s.imported === 'wrapServer') {
               if (env.type === 'server') {
-                ctx.rewrites.edit({
-                  range: { start: call.start, end: call.end },
+                ctx.replace({
+                  node: call,
                   body: [
                     { k: 'text', parts: ['tsrRpc('] },
                     { k: 'slice', range: { start: arg.start, end: arg.end } },
@@ -246,24 +246,24 @@ export function toyEnvPlanner(spec = 'toy-start'): Planner {
                   by: 'toy-env',
                 })
               } else {
-                ctx.rewrites.edit({
-                  range: { start: call.start, end: call.end },
+                ctx.replace({
+                  node: call,
                   body: [{ k: 'text', parts: ['tsrStub()'] }],
                   by: 'toy-env',
                 })
               }
             } else if (s.imported === 'clientOnly') {
               if (env.type === 'client') {
-                ctx.rewrites.edit({
-                  range: { start: call.start, end: call.end },
+                ctx.replace({
+                  node: call,
                   body: [
                     { k: 'slice', range: { start: arg.start, end: arg.end } },
                   ],
                   by: 'toy-env',
                 })
               } else {
-                ctx.rewrites.edit({
-                  range: { start: call.start, end: call.end },
+                ctx.replace({
+                  node: call,
                   body: [{ k: 'text', parts: ['(() => {})'] }],
                   by: 'toy-env',
                 })

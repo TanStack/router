@@ -12,7 +12,6 @@ import type { ClassifiedRef } from './analysis'
 import type { SymbolId } from './symbols'
 import type { RegionId } from './units'
 import type {
-  Edit,
   Frag,
   GenFrag,
   OutputId,
@@ -53,11 +52,10 @@ export interface ReadIndex {
 type MemberReads = Array<SymbolId>
 
 /**
- * Per region, derived once per plan from the tree's nodes and the inserts:
- * where a unit is in the tree, what its own text holds of the tree in walk order
- * (the nodes whose edits and placeholders are its text's, and the claimed
- * regions nested in it) and the inserts it holds
- * (`RegionTable.insertOwnerAt`).
+ * Per region, derived once per plan from the tree's nodes: where a unit is
+ * in the tree, what its own text holds of the tree in walk order (the nodes
+ * whose edits, placeholders and appends are its text's, and the claimed
+ * regions nested in it).
  */
 interface RegionIndex {
   /** Per unit region: the node on exactly its range (none: undefined). */
@@ -65,11 +63,9 @@ interface RegionIndex {
   /** Per unit region: the first marked node holding it whole (none: undefined, the module). */
   aroundNode: Array<RangeNode | undefined>
   text: Array<Array<RangeNode> | undefined>
-  inserts: Array<Array<Edit> | undefined>
 }
 
 const NO_NODES: ReadonlyArray<RangeNode> = []
-const NO_INSERTS: ReadonlyArray<Edit> = []
 
 export function readIndex(
   input: PlacementInput,
@@ -90,7 +86,6 @@ export function readIndex(
       return index
     }
     const text: RegionIndex['text'] = []
-    const inserts: RegionIndex['inserts'] = []
     const push = <T>(lists: Array<Array<T> | undefined>, id: RegionId, x: T) =>
       (lists[id] ??= []).push(x)
     const unitRegions = regions.regions
@@ -107,7 +102,10 @@ export function readIndex(
         }
         holder = n.region
       }
-      if (holder !== null && (n.edits !== null || n.places !== null)) {
+      if (
+        holder !== null &&
+        (n.edits !== null || n.places !== null || n.appends !== null)
+      ) {
         push(text, holder, n)
       }
       for (const c of n.children) {
@@ -117,10 +115,6 @@ export function readIndex(
       }
     }
     visit(regions.module, null)
-    for (const e of rewrites.inserts) {
-      // (`RewriteSet` refused an insert without an owner)
-      push(inserts, regions.insertOwnerAt(e.range.start)!.region, e)
-    }
     // where each unit is: a merge of the units with the module's nodes (both
     // in source order); a unit no node holds has none inside or around it
     // but the module's
@@ -140,7 +134,7 @@ export function readIndex(
         aroundNode[r.id] = n ?? regions.nodeAround(r.range)
       }
     }
-    index = { text, inserts, ownNode, aroundNode }
+    index = { text, ownNode, aroundNode }
     return index
   }
 
@@ -225,7 +219,7 @@ export function readIndex(
         read(n, (view.placeOf(n) ?? view.textOf(n))!)
       }
     },
-    insert: (e) => named(e.body),
+    append: (a) => named(a.body),
     member: (n) => {
       if (n === own) {
         return false
@@ -259,7 +253,7 @@ export function readIndex(
   /**
    * What a region reads in output `o`: one walk of its text there
    * (`OutputView.walk`). The source it renders reads the references it owns
-   * (inside it, outside the regions nested in it); an active node, an insert
+   * (inside it, outside the regions nested in it); an active node, an append
    * and the place of a claimed region nested in it read what their bodies
    * name. Whether the text renders is decided around it
    * (`OutputView.encloses`), for all of it. An unclaimed region nested in it is in its cluster
@@ -285,7 +279,7 @@ export function readIndex(
     if (own === null) {
       view.walk(at, r.range.start, r.range.end, reader)
     } else if (r.unit !== null && own.parent !== null) {
-      // (from the level around it: an insert at a unit's start is the unit's)
+      // (from the level around it: the text beside its node is the unit's)
       view.walk(own.parent, r.range.start, r.range.end, reader)
     } else {
       readOwn()
@@ -295,19 +289,13 @@ export function readIndex(
   /**
    * What a region's text names, rendered or not (the env module's source:
    * provenance): the references it owns, the
-   * bodies of the edits, placeholders and inserts of `o` in its text, the
+   * bodies of the edits, placeholders and appends of `o` in its text, the
    * places of the regions claimed in `o` nested in it (the text of one
    * claimed only for other outputs is its own).
    */
   function sourceReads(r: Region, o: OutputId, into: MemberReads): void {
-    const { inserts } = regionIndex()
     refReads(ownedRefs.get(r.id) ?? NO_REFS, r.range.start, r.range.end, into)
     textReads(r.id, o, into)
-    for (const e of inserts[r.id] ?? NO_INSERTS) {
-      if (rewrites.inScope(e.scope, o)) {
-        symRefsOf(e.body, into)
-      }
-    }
   }
 
   /** What the tree holds in region `id`'s text in `o` (`sourceReads`). */
@@ -334,6 +322,11 @@ export function readIndex(
       for (const p of n.places ?? []) {
         if (rewrites.inScope(p.scope, o)) {
           symRefsOf(p.body, into)
+        }
+      }
+      for (const a of n.appends ?? []) {
+        if (rewrites.inScope(a.scope, o)) {
+          symRefsOf(a.body, into)
         }
       }
     }

@@ -4,7 +4,7 @@ import { MemoryHost } from './helpers'
 import type { PlanContext, Planner } from '../src/compiler'
 import type { Node } from 'yuku'
 
-// Renderer contracts for any planner's edits, inserts and generated units,
+// Renderer contracts for any planner's edits and generated units,
 // checked as text and re-parsed. Sole coverage: no shipped planner writes these.
 
 const planner = (plan: (ctx: PlanContext) => void): Planner => ({

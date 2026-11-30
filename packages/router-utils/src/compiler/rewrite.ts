@@ -1,10 +1,11 @@
 /**
  * The regions and the rewrite tree (see README.md, "Units, regions, edits").
  *
- * Planners emit `Edit`s against original ranges whose bodies are fragments:
- * slices of the range they rewrite (rendered with what the output does
- * inside them), structured text (string parts and `SymRef`s), glue specifier
- * literals (`spec`) and context-aware reference rewrites (`ref`). Generated
+ * Edits (planners': `PlanContext`'s typed edits) rewrite nodes with bodies of
+ * fragments: slices of the node they rewrite (rendered with what the output
+ * does inside them), structured text (string parts and `SymRef`s), glue
+ * specifier literals (`spec`) and context-aware reference rewrites (`ref`);
+ * an append is generated text beside a node. Generated
  * units own claimed regions (`{ k: 'region' }`); the region renders inside
  * the owner wherever the owner is homed and a placeholder renders at the
  * original occurrence.
@@ -30,7 +31,7 @@ export type OutputId = 'env' | `derived:${string}`
 export function derivedIdOf(output: OutputId): string {
   return output.slice('derived:'.length)
 }
-/** The outputs an insert, a placeholder or a claim applies in (a planner's edit applies in every output). */
+/** The outputs a core edit, an append, a placeholder or a claim applies in (a planner's edit applies in every output). */
 export type EditScope =
   | 'all-outputs'
   | ReadonlyArray<OutputId>
@@ -107,6 +108,14 @@ export type GenFrag = Exclude<Frag, { k: 'slice' }> | RegionFrag
 export interface Edit {
   range: Range
   body: ReadonlyArray<Frag>
+  scope: EditScope
+  by: string
+}
+
+/** Generated text beside a node, at its place (`RewriteSet.append`). */
+export interface Append {
+  side: 'before' | 'after'
+  body: ReadonlyArray<PlaceFrag>
   scope: EditScope
   by: string
 }
@@ -193,8 +202,6 @@ export interface Placeholder extends Edit {
  * A range of the region tree: the module, a sub-region, the range of
  * planner edits, or several of them (one node per range). Nodes nest or are
  * disjoint, and nest or are disjoint with the units (`RegionTable.node`).
- * Zero-width ranges (inserts) are no nodes: they render at their position,
- * whose bytes decide whether they do.
  */
 export interface RangeNode {
   readonly start: number
@@ -210,9 +217,11 @@ export interface RangeNode {
   places: Array<Placeholder> | null
   /** The claim of the region on exactly this range (a second one is a conflict). */
   claim: RegionClaim | null
+  /** The text beside this range's place (`RewriteSet.append`), in call order. */
+  appends: Array<Append> | null
   /** The region on exactly this range, if any (a placement member). */
   region: RegionId | null
-  /** Whether this node or one inside it holds an edit, a placeholder or a claim (the others decide nothing: every walk skips them). */
+  /** Whether this node or one inside it holds an edit, a placeholder, a claim or an append (the others decide nothing: every walk skips them). */
   marked: boolean
 }
 
@@ -249,6 +258,7 @@ export class RegionTable {
       edits: null,
       places: null,
       claim: null,
+      appends: null,
       region: null,
       marked: false,
     }
@@ -333,39 +343,6 @@ export class RegionTable {
       }
       if (c.region !== null) {
         found = c.region
-      }
-      node = c
-    }
-  }
-
-  /**
-   * The one owner of an insert at `at`: the text holding its position, the
-   * innermost node strictly holding it. Its `level` renders the insert (the
-   * innermost marked such node, the module's root when none: `OutputView.walk`)
-   * and its `region` reads what the insert names (the innermost region
-   * strictly holding the position, else the unit holding the byte there: an
-   * insert at a unit's start is the unit's). A position no unit holds (a
-   * statement's keyword, between statements, the module's end) has none:
-   * `RewriteSet` refuses an insert there.
-   */
-  insertOwnerAt(at: number): { level: RangeNode; region: RegionId } | null {
-    const unit = this.unitAt(at, at)
-    if (unit === null) {
-      return null
-    }
-    let region = unit.id
-    let level = this.root
-    let node = this.root
-    for (;;) {
-      const c = node.children[lastStartingBy(node.children, at - 1)]
-      if (c === undefined || at >= c.end) {
-        return { level, region }
-      }
-      if (c.region !== null) {
-        region = c.region
-      }
-      if (c.marked) {
-        level = c
       }
       node = c
     }
@@ -471,6 +448,7 @@ export class RegionTable {
         edits: null,
         places: null,
         claim: null,
+        appends: null,
         region: unit,
         marked: false,
       }
@@ -502,6 +480,7 @@ export class RegionTable {
       edits: null,
       places: null,
       claim: null,
+      appends: null,
       region: unit,
       marked: false,
     }
@@ -636,8 +615,8 @@ export interface WalkVisitor {
   source: (start: number, end: number) => void
   /** An active node renders here, whole: its place (`OutputView.placeOf`, else its text). */
   node: (n: RangeNode) => void
-  /** An insert renders here. */
-  insert: (e: Edit) => void
+  /** Text beside a node renders here, at `at` (`RewriteSet.append`). */
+  append: (a: Append, at: number) => void
   /**
    * A node on exactly a region (a placement member) the walk would enter or
    * render: true when the visitor takes it (the walk goes past it).
@@ -645,22 +624,7 @@ export interface WalkVisitor {
   member?: (n: RangeNode) => boolean
 }
 
-export interface WalkOptions {
-  /**
-   * The inserts at this offset rendered before the text walked: at the
-   * start of an edit whose body is walked, or of a piece of the env module
-   * after the text before it (`includeEnd`).
-   */
-  skipAt?: number | null
-  /** The inserts at the span's end render too (the env module's text up to its next piece, or to its end). */
-  includeEnd?: boolean
-}
-
-const NO_OPTIONS: WalkOptions = {}
-
 export class RewriteSet {
-  /** The inserts (zero-width edits), by position then call order. */
-  readonly inserts: Array<Edit> = []
   /** The placeholders, in call order. */
   readonly places: Array<Placeholder> = []
   readonly generated: Array<GeneratedUnit> = []
@@ -674,11 +638,6 @@ export class RewriteSet {
   private envView: OutputView | undefined
   private owners: { version: number; owners: ReadonlySet<GenUnitId> } | null =
     null
-  /** The level each insert renders at (`insertLevel`), for one version of the set. */
-  private levels: {
-    version: number
-    of: Map<Edit, RangeNode>
-  } | null = null
 
   constructor(
     readonly regions: RegionTable,
@@ -690,42 +649,57 @@ export class RewriteSet {
   ) {}
 
   /**
-   * The text of `range` in every output where it renders: `body` in place
-   * of its source (an empty range: an insert in every output).
+   * The core's edit of `range`'s text, in the outputs of `scope` (default:
+   * every output): `body` in place of its source. Planners edit through the
+   * typed edits of `PlanContext`.
    */
-  edit(edit: { range: Range; body: ReadonlyArray<Frag>; by: string }): void {
-    this.add({ ...edit, scope: 'all-outputs' })
-  }
-
-  /**
-   * The core's removal only (`removal/render.ts`, not on `PlanContext`): an
-   * edit of the text in some outputs, where the code it removes is unused.
-   */
-  scopedEdit(edit: Edit): void {
-    this.add(edit)
-  }
-
-  /**
-   * Text inserted at `at` in `scope` (default: every output where the
-   * position renders). The text holding the byte at `at` owns it
-   * (`RegionTable.insertOwnerAt`): a position no statement's text holds is
-   * refused, and so is the end of a declarator (`const a = f(1)` ends
-   * before its line's end: the byte there is not its text), where an
-   * expression statement's end is its own; only an edit of its last
-   * expression appends to a declaration.
-   */
-  insert(insert: {
-    at: number
+  edit(edit: {
+    range: Range
     body: ReadonlyArray<Frag>
     by: string
     scope?: EditScope
   }): void {
-    this.add({
-      range: { start: insert.at, end: insert.at },
-      body: insert.body,
-      scope: insert.scope ?? 'all-outputs',
-      by: insert.by,
+    const e: Edit = { scope: 'all-outputs', ...edit }
+    const node = this.regions.node(e.range, e.by)
+    if (node === null) {
+      throw internalError(`an edit of ${e.by} is empty: it rewrites no text`)
+    }
+    ;(node.edits ??= []).push(e)
+    this.share(node)
+    this.regions.mark(node)
+    this.bump()
+  }
+
+  /**
+   * Text beside the node on `range`, at its place, in the outputs of
+   * `scope`: it renders before or after what stands there (its text, a
+   * placeholder, an erasure), and goes where its place goes. The node is in
+   * a statement's text: the statement reads what the text names.
+   */
+  append(a: {
+    range: Range
+    side: Append['side']
+    body: ReadonlyArray<PlaceFrag>
+    by: string
+    scope?: EditScope
+  }): void {
+    const node =
+      this.regions.unitAt(a.range.start, a.range.end) === null
+        ? null
+        : this.regions.node(a.range, a.by)
+    if (node === null) {
+      throw internalError(
+        `conflict: ${a.by} appends beside [${a.range.start}, ${a.range.end}), in no statement's text: nothing would read what it names`,
+      )
+    }
+    ;(node.appends ??= []).push({
+      side: a.side,
+      body: a.body,
+      scope: a.scope ?? 'all-outputs',
+      by: a.by,
     })
+    this.regions.mark(node)
+    this.bump()
   }
 
   /**
@@ -751,36 +725,6 @@ export class RewriteSet {
     this.share(node)
     this.regions.mark(node)
     this.places.push(p)
-    this.bump()
-  }
-
-  private add(edit: Edit): void {
-    const e = { ...edit }
-    if (edit.range.end <= edit.range.start) {
-      if (this.regions.unitAt(edit.range.start, edit.range.start) === null) {
-        throw internalError(
-          `conflict: an insert of ${edit.by} at ${edit.range.start} stands in no statement's text (no unit holds its position): nothing would read what it names`,
-        )
-      }
-      // (after the inserts at its position: in call order)
-      const inserts = this.inserts
-      let lo = 0
-      let hi = inserts.length
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1
-        if (inserts[mid]!.range.start <= e.range.start) {
-          lo = mid + 1
-        } else {
-          hi = mid
-        }
-      }
-      inserts.splice(lo, 0, e)
-    } else {
-      const node = this.regions.node(edit.range, edit.by)!
-      ;(node.edits ??= []).push(e)
-      this.share(node)
-      this.regions.mark(node)
-    }
     this.bump()
   }
 
@@ -883,20 +827,6 @@ export class RewriteSet {
     this.changes++
   }
 
-  /** The node whose level renders an insert: its owner's (`RegionTable.insertOwnerAt`). */
-  insertLevel(e: Edit): RangeNode {
-    if (this.levels === null || this.levels.version !== this.version) {
-      this.levels = { version: this.version, of: new Map() }
-    }
-    let level = this.levels.of.get(e)
-    if (level === undefined) {
-      // (`add` refused an insert without an owner)
-      level = this.regions.insertOwnerAt(e.range.start)!.level
-      this.levels.of.set(e, level)
-    }
-    return level
-  }
-
   /** Bumped by every change of the set (`OutputView` is read for one version). */
   get version(): number {
     return this.changes
@@ -995,8 +925,11 @@ export class RewriteSet {
   }
 }
 
-/** The rewrite set as planners see it (`PlanContext.rewrites`): the core's scoped edit is its own. */
-export type PlannerRewrites = Omit<RewriteSet, 'scopedEdit'>
+/** The rewrite set as planners see it (`PlanContext.rewrites`): they edit text through `PlanContext`'s typed edits. */
+export type PlannerRewrites = Omit<
+  RewriteSet,
+  'edit' | 'append' | 'ref' | 'declName'
+>
 
 export interface LivenessView {
   live: (ref: ClassifiedRef) => boolean
@@ -1052,24 +985,6 @@ function keeps(body: ReadonlyArray<Frag>, range: Range): boolean {
     )
   }
   return any
-}
-
-/** The index of the first item starting at or after `offset`. */
-function firstFrom(
-  items: ReadonlyArray<{ range: Range }>,
-  offset: number,
-): number {
-  let lo = 0
-  let hi = items.length
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1
-    if (items[mid]!.range.start < offset) {
-      lo = mid + 1
-    } else {
-      hi = mid
-    }
-  }
-  return lo
 }
 
 /**
@@ -1216,22 +1131,15 @@ export class OutputView {
   /**
    * Walks `[start, end)` of node `level`'s text (its source, or a slice an
    * edit of it keeps) in render order: the source between the nodes inside
-   * it, the active nodes whole (`placeOf`/`textOf` say what), the inserts
-   * belonging to it. A node that renders as its source is walked through
-   * (its source continues the text around it). An insert belongs to the
-   * innermost node strictly holding its position (the module holds its two
-   * ends). A slice that cuts an active node is a conflict: it would copy the
-   * text that node rewrites.
+   * it, the active nodes whole (`placeOf`/`textOf` say what), each with the
+   * text beside it (its appends). A node that renders as its source is
+   * walked through (its source continues the text around it). A slice that
+   * cuts an active node, or one with appends, is a conflict: it would copy
+   * the text that node rewrites.
    */
-  walk(
-    level: RangeNode,
-    start: number,
-    end: number,
-    v: WalkVisitor,
-    opts: WalkOptions = NO_OPTIONS,
-  ): void {
+  walk(level: RangeNode, start: number, end: number, v: WalkVisitor): void {
     const st = { pos: start }
-    this.walkLevel(level, start, end, v, opts, st)
+    this.walkLevel(level, start, end, v, st)
     if (end > st.pos) {
       v.source(st.pos, end)
     }
@@ -1242,94 +1150,67 @@ export class OutputView {
     a: number,
     b: number,
     v: WalkVisitor,
-    opts: WalkOptions,
     st: { pos: number },
   ): void {
-    const output = this.output
-    const root = level.parent === null
     const children = level.children
-    const inserts = this.set.inserts
-    const skipAt = opts.skipAt ?? null
-    // the inserts rendering at this level of the span are those it owns
-    // (`RegionTable.insertOwnerAt`) at `[a, lastAt]` (from `a`: the cursors
-    // start there), but at `skipAt`; with `includeEnd`, those at `b` too
-    // where it is no end of the level
-    const lastAt =
-      opts.includeEnd === true && (root || b < level.end) ? b : b - 1
-    let ci =
-      children.length === 0 ? 0 : Math.max(0, lastStartingBy(children, a))
-    let ii = inserts.length === 0 ? 0 : firstFrom(inserts, a)
-    for (;;) {
-      let c: RangeNode | undefined
-      while (ci < children.length) {
-        const x = children[ci]!
-        if (x.end <= a || !x.marked) {
-          ci++
-          continue
-        }
-        if (x.start < b) {
-          c = x
-        }
-        break
+    const flush = (to: number) => {
+      if (to > st.pos) {
+        v.source(st.pos, to)
+        st.pos = to
       }
-      let ins: Edit | undefined = inserts[ii]
-      if (ins !== undefined && ins.range.start > b) {
-        ins = undefined
-      }
-      if (c === undefined && ins === undefined) {
-        return
-      }
-      // the next item by position, an insert before a node at its position
-      if (
-        ins !== undefined &&
-        (c === undefined || ins.range.start <= c.start)
-      ) {
-        ii++
-        const at = ins.range.start
-        if (
-          at <= lastAt &&
-          at !== skipAt &&
-          this.set.insertLevel(ins) === level &&
-          this.set.inScope(ins.scope, output)
-        ) {
-          if (at > st.pos) {
-            v.source(st.pos, at)
-            st.pos = at
-          }
-          v.insert(ins)
-        }
+    }
+    for (
+      let ci =
+        children.length === 0 ? 0 : Math.max(0, lastStartingBy(children, a));
+      ci < children.length;
+      ci++
+    ) {
+      const n = children[ci]!
+      if (n.end <= a || !n.marked) {
         continue
       }
-      ci++
-      const n = c!
+      if (n.start >= b) {
+        return
+      }
       if (n.start < a || n.end > b) {
-        if (this.active(n)) {
+        if (this.active(n) || n.appends !== null) {
           throw internalError(
             `conflict: the text [${a}, ${b}) cuts ${n.by} [${n.start}, ${n.end}), which renders otherwise`,
           )
         }
-        this.walkLevel(n, Math.max(a, n.start), Math.min(b, n.end), v, opts, st)
+        this.walkLevel(n, Math.max(a, n.start), Math.min(b, n.end), v, st)
         continue
       }
-      if (n.region !== null && v.member !== undefined) {
-        if (n.start > st.pos) {
-          v.source(st.pos, n.start)
-          st.pos = n.start
-        }
-        if (v.member(n)) {
-          st.pos = n.end
-          continue
-        }
+      if (n.appends !== null) {
+        flush(n.start)
+        this.appendsOf(n, 'before', v)
       }
-      if (this.active(n)) {
-        if (n.start > st.pos) {
-          v.source(st.pos, n.start)
-          st.pos = n.start
-        }
+      let taken = false
+      if (n.region !== null && v.member !== undefined) {
+        flush(n.start)
+        taken = v.member(n)
+      }
+      if (taken) {
+        st.pos = n.end
+      } else if (this.active(n)) {
+        flush(n.start)
         v.node(n)
         st.pos = n.end
       } else {
-        this.walkLevel(n, n.start, n.end, v, opts, st)
+        this.walkLevel(n, n.start, n.end, v, st)
+      }
+      if (n.appends !== null) {
+        flush(n.end)
+        this.appendsOf(n, 'after', v)
+      }
+    }
+  }
+
+  /** The appends on `side` of node `n` in this output. */
+  private appendsOf(n: RangeNode, side: Append['side'], v: WalkVisitor): void {
+    for (const ap of n.appends!) {
+      if (ap.side === side && this.set.inScope(ap.scope, this.output)) {
+        v.append(ap, side === 'before' ? n.start : n.end)
       }
     }
   }
@@ -1371,7 +1252,7 @@ export class OutputView {
       let from = s
       const v: WalkVisitor = {
         source: () => {},
-        insert: () => {},
+        append: () => {},
         node: (c) => {
           if (c.claim !== null && this.keeps(c.claim)) {
             if (c.start > from) {
@@ -1417,7 +1298,7 @@ export class OutputView {
     }
     const visitor: WalkVisitor = {
       source: () => {},
-      insert: () => {},
+      append: () => {},
       node: (n) => {
         if (n.claim !== null && this.keeps(n.claim)) {
           text(n)

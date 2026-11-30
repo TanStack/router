@@ -41,7 +41,6 @@ import type {
   RefTarget,
   SubstEnv,
   SymRefContext,
-  WalkOptions,
   WalkVisitor,
 } from './rewrite'
 import type { Node } from 'yuku'
@@ -221,8 +220,7 @@ interface EnvPiece {
  * the statements placement rewrites, the generated units at their anchors,
  * the glue imports after the header and the export glue at the end. The
  * pieces at one position render in that order: the glue imports, the
- * generated units, the statement; what a planner inserts there renders
- * before them. Every piece is a statement of the module (F1: a removed
+ * generated units, the statement. Every piece is a statement of the module (F1: a removed
  * statement renders `SEAM`, any other piece starts with it).
  */
 function renderEnv(
@@ -348,22 +346,16 @@ function renderEnv(
   })
   const root = rewrites.regions.module
   let pos = 0
-  /** The inserts at `pos` rendered with the text before it (a piece followed them). */
-  let skipAt: number | null = null
-  // an insert at the start of a statement placement rewrites is that
-  // statement's text (its owner is a unit of it): it renders with what the
-  // statement keeps, never with the text before it
-  const rewrittenAt = new Set(rewritten.map((p) => p.start))
   // (F1: the source's text after a generated piece starts a statement too,
   // with its seam: `(globalThis).x = 1` after a generated `const a = f()`)
   const out = renderer.out
   let generated = false
-  const span = (end: number, includeEnd: boolean) => {
+  const span = (end: number) => {
     const seam = out.length
     if (generated) {
       out.push({ k: 'text', text: SEAM })
     }
-    renderer.renderSpan(root, pos, end, null, null, { skipAt, includeEnd })
+    renderer.renderSpan(root, pos, end, null, null)
     if (generated && out.lastRendered(seam + 1) === -1) {
       out.segments.splice(seam, 1)
     } else {
@@ -371,16 +363,15 @@ function renderEnv(
     }
   }
   for (const p of pieces) {
-    span(p.start, !rewrittenAt.has(p.start))
+    span(p.start)
     const from = out.length
-    renderer.renderPiece(p.start, p.body, p.gen, p.end > p.start)
+    renderer.renderPiece(p.body, p.gen, p.end > p.start)
     if (out.lastRendered(from) !== -1) {
       generated = p.end === p.start
     }
     pos = p.end
-    skipAt = p.end === p.start ? pos : null
   }
-  span(code.length, true)
+  span(code.length)
 }
 
 function anchoredGenerated(
@@ -757,8 +748,6 @@ function outputView(
   }
 }
 
-const NO_SPAN_OPTIONS: WalkOptions = {}
-
 /** The span being rendered (`Renderer.renderSpan`); one record per depth of nested spans, reused. */
 interface Span {
   owner: GeneratedUnit | null
@@ -771,7 +760,7 @@ interface Span {
 /**
  * Renders ranges and fragments of one output into its segments (`out`): the
  * segment visitor of the output's walk (`OutputView.walk`: source text,
- * active nodes whole, inserts), applying substitution environments and
+ * active nodes whole, appends), applying substitution environments and
  * context-aware reference rewrites. Its state is the stack of spans being
  * rendered; the characters of what rendered are `out`'s to read
  * (`RecipeWriter`).
@@ -805,26 +794,18 @@ class Renderer {
   /**
    * Renders a piece of the env module (`EnvPiece`), a statement of the
    * module. A statement placement rewrites (`rewrites`: its body names its
-   * text) owns the inserts at its start: they render first, once, and none
-   * of its body's slices renders them again; one it removes renders `SEAM`
-   * (F1).
+   * text) and removes renders `SEAM` (F1).
    */
   renderPiece(
-    start: number,
     body: ReadonlyArray<Frag | GenFrag>,
     gen: GeneratedUnit | null,
     rewrites: boolean,
   ): void {
     if (rewrites && body.length === 0) {
       this.out.push({ k: 'text', text: SEAM })
-    } else if (rewrites) {
-      const root = this.plan.rewrites.regions.module
-      this.piece(() => {
-        this.renderSpan(root, start, start, null, null, { includeEnd: true })
-        this.renderFrags(body, gen, null, root, start)
-      })
     } else {
-      this.piece(() => this.renderFrags(body, gen, null, null))
+      const level = rewrites ? this.plan.rewrites.regions.module : null
+      this.piece(() => this.renderFrags(body, gen, null, level))
     }
   }
 
@@ -897,11 +878,11 @@ class Renderer {
       }
       this.guardParen(n.start, at)
     },
-    insert: (e) => {
+    append: (a, offset) => {
       const span = this.span!
       const at = this.out.length
-      this.renderFrags(e.body, span.owner, span.env, null)
-      this.guardParen(e.range.start, at)
+      this.renderFrags(a.body, span.owner, span.env, null)
+      this.guardParen(offset, at)
     },
   }
 
@@ -912,7 +893,6 @@ class Renderer {
     end: number,
     owner: GeneratedUnit | null,
     env: SubstEnv | null,
-    opts: WalkOptions = NO_SPAN_OPTIONS,
   ): void {
     let subst: Array<ClassifiedRef> | null = null
     if (env && env.size > 0) {
@@ -942,7 +922,7 @@ class Renderer {
       span.si = 0
     }
     this.span = span
-    this.view.walk(level, start, end, this.spanVisitor, opts)
+    this.view.walk(level, start, end, this.spanVisitor)
     this.span = outer
     this.depth = depth
   }
@@ -950,19 +930,17 @@ class Renderer {
   /**
    * Renders fragments: `level`, the node whose text the body's slices are
    * (none in a generated unit, which names source text as the regions it
-   * claims); `skipAt`, where the inserts rendered before the body (a
-   * rewritten statement's start, `renderPiece`).
+   * claims).
    */
   renderFrags(
     frags: ReadonlyArray<Frag | GenFrag>,
     owner: GeneratedUnit | null,
     env: SubstEnv | null,
     level: RangeNode | null,
-    skipAt: number | null = null,
   ): void {
     const out = this.out
     const mergedEnv = mergeEnv(env, owner?.env)
-    // the generated unit's own body (not an edit, a placeholder, an insert
+    // the generated unit's own body (not an edit, a placeholder, an append
     // or what a region renders): its mapped text stands for no source text
     const ownBody = owner !== null && level === null && frags === owner.body
     for (const f of frags) {
@@ -977,14 +955,7 @@ class Renderer {
               `conflict: a body copies [${f.range.start}, ${f.range.end}), outside the text it rewrites${level ? ` [${level.start}, ${level.end})` : ''}`,
             )
           }
-          this.renderSpan(
-            level,
-            f.range.start,
-            f.range.end,
-            owner,
-            mergedEnv,
-            skipAt === null ? NO_SPAN_OPTIONS : { skipAt },
-          )
+          this.renderSpan(level, f.range.start, f.range.end, owner, mergedEnv)
           break
         }
         case 'region': {

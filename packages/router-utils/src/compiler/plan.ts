@@ -14,6 +14,7 @@ import { computePlacement } from './placement'
 import { freezePlan } from './freeze'
 import { RegionTable, RewriteSet } from './rewrite'
 import { internalError } from './self-checks'
+import { listEnd, removeItems } from './removal/lists'
 import type { Node } from 'yuku'
 import type {
   HeaderPolicy,
@@ -32,10 +33,12 @@ import type { SymbolId, SymbolTable } from './symbols'
 import type { RegionId } from './units'
 import type {
   EdgeProvenance,
+  EditScope,
   Frag,
   GlueImport,
   LivenessView,
   OutputId,
+  PlaceFrag,
   PlannerRewrites,
   RefTarget,
   RegionKind,
@@ -154,6 +157,21 @@ interface OutputSpec {
   imported?: ReadonlySet<SymbolId>
 }
 
+/** What `PlanContext.erase` takes out: list items, or a call link (`r.m(…)` and its callee's `r.m`). */
+type Erasure =
+  | { items: ReadonlyArray<Node>; by: string }
+  | {
+      link: { call: Node; member: { object: Node } }
+      scope: EditScope
+      by: string
+    }
+/** What `PlanContext.append` puts beside an item. */
+type Appended = ({ after: Node } | { before: Node }) & {
+  body: ReadonlyArray<PlaceFrag>
+  scope?: EditScope
+  by: string
+}
+
 /** What planner `TName` sees in phase B. */
 export interface PlanContext<TName extends string = string> {
   readonly analysis: ModuleAnalysis
@@ -172,7 +190,27 @@ export interface PlanContext<TName extends string = string> {
   fallbackAt: (range: Range, kind?: RegionKind) => FallbackRecord | undefined
   region: (range: Range, kind: Exclude<RegionKind, 'unit'>) => RegionId
   /**
-   * F5: replaces the env factory call `node` with the expression it keeps,
+   * Typed edit 1: `items`, of one list, leave it in every output (F2): object
+   * properties, each run with one adjacent comma; JSX attributes, each with
+   * the whitespace before it; a JSX element's children, as one run. A call
+   * `link` (`.m(…)` of `r.m(…)`: the call and its callee's member) leaves in
+   * the outputs of `scope`, with the call's text before its receiver: the
+   * call renders as its receiver.
+   */
+  erase: (e: Erasure) => void
+  /**
+   * Typed edit 2: `node` (an item, or a slot's whole content) renders `body`
+   * in every output, which copies text only as slices of nodes inside it.
+   */
+  replace: (r: { node: Node; body: ReadonlyArray<Frag>; by: string }) => void
+  /**
+   * Typed edit 3: generated text beside an item, `after` it (an appended
+   * item, F2) or `before` it, at its place, in the outputs of `scope`
+   * (default: every output).
+   */
+  append: (a: Appended) => void
+  /**
+   * Typed edit 4, F5: replaces the env factory call `node` with the expression it keeps,
    * or with generated text, in every output. The site is the call with
    * every parenthesis and type wrapper around it, which leave with it; the
    * site's parent picks the form: in a slot (a call argument, an object
@@ -338,6 +376,86 @@ export class AnalysisPlan implements PlanContext {
 
   region(range: Range, kind: Exclude<RegionKind, 'unit'>): RegionId {
     return this.regions.register(range, kind)
+  }
+
+  erase(e: Erasure): void {
+    const { by } = e
+    if ('link' in e) {
+      const { call, member } = e.link
+      for (const [start, end] of [
+        [call.start, member.object.start],
+        [member.object.end, call.end],
+      ] as const) {
+        if (end > start) {
+          this.rewrites.placeholder({
+            range: { start, end },
+            body: [],
+            scope: e.scope,
+            by,
+          })
+        }
+      }
+      return
+    }
+    const { items } = e
+    if (items.length === 0) {
+      return
+    }
+    const erase = (range: Range) => this.rewrites.edit({ range, body: [], by })
+    const holder = this.analysis.file.parentOf(items[0]!)
+    switch (holder?.type) {
+      case 'ObjectExpression': {
+        const list = holder.properties as ReadonlyArray<Node>
+        const gone = new Set(items)
+        removeItems(
+          list,
+          (p) => gone.has(p),
+          gone,
+          listEnd(this.analysis.source.code, list),
+          erase,
+        )
+        return
+      }
+      case 'JSXOpeningElement': {
+        // (the item and its separator apart: text appended after it stays)
+        for (const a of items) {
+          const i = holder.attributes.indexOf(a as never)
+          const before =
+            i > 0
+              ? holder.attributes[i - 1]!.end
+              : (holder.typeArguments?.end ?? holder.name.end)
+          if (a.start > before) {
+            erase({ start: before, end: a.start })
+          }
+          erase({ start: a.start, end: a.end })
+        }
+        return
+      }
+      case 'JSXElement':
+        erase({ start: items[0]!.start, end: items[items.length - 1]!.end })
+        return
+    }
+    throw internalError(`an erase of ${by} names no list's items`)
+  }
+
+  replace(r: { node: Node; body: ReadonlyArray<Frag>; by: string }): void {
+    this.rewrites.edit({
+      range: { start: r.node.start, end: r.node.end },
+      body: r.body,
+      by: r.by,
+    })
+  }
+
+  append(a: Appended): void {
+    const [side, node] =
+      'after' in a
+        ? (['after', a.after] as const)
+        : (['before', a.before] as const)
+    this.rewrites.append({
+      ...a,
+      range: { start: node.start, end: node.end },
+      side,
+    })
   }
 
   replaceExpression(r: {

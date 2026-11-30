@@ -21,8 +21,17 @@ describe('a kept slice cuts no edited region', () => {
     tier: 1,
     gate: () => true,
     plan(ctx) {
-      ctx.rewrites.edit({
-        range: lastRangeOf(code, outerText),
+      /** The node on exactly the last `text` of the code. */
+      const nodeOf = (text: string) => {
+        const r = lastRangeOf(code, text)
+        let n = ctx.t1.nodeAt(r.start)!
+        while (n.end < r.end) {
+          n = ctx.t1.parentOf(n)!
+        }
+        return n
+      }
+      ctx.replace({
+        node: nodeOf(outerText),
         body: [
           { k: 'text', parts: ['keep('] },
           { k: 'slice', range: lastRangeOf(code, kept) },
@@ -30,8 +39,8 @@ describe('a kept slice cuts no edited region', () => {
         ],
         by: 'toy-outer',
       })
-      ctx.rewrites.edit({
-        range: lastRangeOf(code, innerText),
+      ctx.replace({
+        node: nodeOf(innerText),
         body: [{ k: 'text', parts: ['stub()'] }],
         by: 'toy-inner',
       })

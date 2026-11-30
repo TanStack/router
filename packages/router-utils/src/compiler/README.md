@@ -33,11 +33,15 @@ emits its own output. Nothing depends on transform order.
   (route option values, Hydrate children, nested server-fn chains). A sub-region nests in one unit (on exactly its
   range at most): one holding statements is a conflict as it is registered.
 - **Rewrite tree** (`rewrite.ts`): every range a planner addresses has two answers per output: its **text** (what it
-  reads as wherever it renders) and its **place** (what stands where it is written). `edit` sets the text, in every
-  output: an edit's body names source text only as slices of the range it rewrites (rendered with what the output
+  reads as wherever it renders) and its **place** (what stands where it is written). A planner edits text through
+  four typed edits (`PlanContext`), each naming nodes: `erase` takes items out of their list in every output (F2:
+  object properties each run with one adjacent comma, JSX attributes each with the whitespace before it, a JSX
+  element's children as one run), or a call link (`.m(…)`) in some outputs, the call rendering as its receiver;
+  `replace` sets a node's text (an item, or a slot's whole content) in every output; `append` puts generated text
+  beside an item, after it (an appended item) or before it, at its place, in some outputs; `replaceExpression` is
+  F5's, below. An edit's body names source text only as slices of the node it rewrites (rendered with what the output
   does inside them), next to structured text with symbol references (`SymRef`), glue specifiers and context-aware
-  reference rewrites (shorthand properties expand, export names stay). `insert` adds text at a position, in some
-  outputs. `placeholder` puts generated text at a range's place in some outputs; the range's text then renders
+  reference rewrites (shorthand properties expand, export names stay). `placeholder` puts generated text at a range's place in some outputs; the range's text then renders
   nowhere there. A _generated unit_ can `claim` a region: the owner renders the region's text whole
   (`{ k: 'region' }`, its only way to name source text), wherever the owner is placed, and the claim's placeholder
   stands at its place, in the outputs of the claim's scope. An erasure enclosing the occurrence kills the claim and
@@ -55,8 +59,8 @@ emits its own output. Nothing depends on transform order.
   `deleteNodes`), whatever the planner did with it; a slice of any output over one, or text mapped into one, fails
   the module (an error in users' runs, a throw under the self-checks). A compile already holding an error is not
   checked. It catches a planner skipping a recognised site; not recognition failures, declarations only server code
-  reads, imports of server-only modules or unreadable route options. The core's removal (`removal/render.ts`) is the
-  only edit with a scope (`scopedEdit`, not on `PlanContext`). A generated unit has a home (`auto`: placement
+  reads, imports of server-only modules or unreadable route options. The core's edits (`RewriteSet.edit`: removal,
+  reference renames, the import attributes keyword) take ranges, and removal's a scope; planners have no range edit. A generated unit has a home (`auto`: placement
   decides; an output), or `env-readers`: placement copies it into every derived output importing a binding of the
   env module other than the ones it names, once inclusion is decided (route HMR registers the chunks reading what
   the route module keeps); it declares nothing, owns no claim and reads only its own imports.
@@ -81,13 +85,11 @@ emits its own output. Nothing depends on transform order.
   each unit is, and what each region's text holds of the tree, once per plan.
 - **One walk per output** (`OutputView.walk`): source text enters an output only through it. A node renders its
   place (`placeholderOf`: a placeholder, or a kept claim's) or its text (`editOf`: its edit's body, or its source
-  with the nodes inside it); a node that renders as its source is walked through. An insert has one owner, the
-  text holding its position (`RegionTable.insertOwnerAt`): the innermost node strictly holding it, whose level
-  renders it, and that text's region, else the unit holding the byte there, which reads what it names (one at a
-  claimed region's edge renders once, beside the placeholder; one at a unit's start is the unit's: it renders and
-  is read where the unit is). An insert where no unit holds the position (a statement's keyword, between
-  statements, the module's end) is refused: nothing would read what it names. A slice that cuts a node rewritten in that output fails the
-  compile in every mode (it would copy the text the node replaces). The renderer (`freeze.ts`), placement's reads
+  with the nodes inside it), with its appends beside it; a node that renders as its source is walked through. An
+  append is its node's: it renders, and is read, where the node's place is (beside a placeholder, an erasure, a
+  claim's placeholder), and an append on a node no statement holds is refused: nothing would read what it names. A
+  slice that cuts a node rewritten in that output, or one with appends, fails the compile in every mode (it would
+  copy the text the node replaces). The renderer (`freeze.ts`), placement's reads
   (`reads.ts`) and the erased parts are the walk's visitors; the point questions (whether a byte renders,
   the claims an output keeps) climb the tree from a position's innermost range asking each node the same two
   questions: a place without an owner erases the text, a claim's relocates it. A question costs the nesting depth,
@@ -96,10 +98,8 @@ emits its own output. Nothing depends on transform order.
 - **Outputs are put together from pieces** (`freeze.ts`). A derived output: its header, glue imports, the
   statements it includes and its generated units in order, export glue. The env module: the walk's text between
   its pieces, which are the statements placement rewrites (their recipes), the generated units at their anchors, the
-  glue imports after the header and the export glue at the end. At one position a planner's insert renders first
-  (with the text before it), then the glue imports, the generated units, the statement; at a statement placement
-  rewrites, the insert is the statement's and renders with what it
-  keeps. A planner's node that a piece's position cuts
+  glue imports after the header and the export glue at the end. At one position the glue imports render first, then
+  the generated units, the statement. A planner's node that a piece's position cuts
   fails the compile, as a slice cutting it does. Whether a byte renders in the env module is the tree's answer,
   else the rewritten statement's.
 - **Generated code declares its reads** (`SymRef`s); nothing is re-parsed to find them. Names come from one

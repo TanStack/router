@@ -175,8 +175,8 @@ export function planHmrHoists(ctx: PlanContext, round: RouterRound): void {
       by: ROUTER_PLANNER,
     })
     if (method) {
-      ctx.rewrites.edit({
-        range: { start: option.prop.start, end: option.prop.end },
+      ctx.replace({
+        node: option.prop,
         body: [
           { k: 'text', parts: [`${option.keyText}: `] },
           { k: 'slice', range },

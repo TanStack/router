@@ -51,7 +51,7 @@ export interface SplitDecision {
   /** The value node (a method's function). */
   valueNode: Node
   /** The property (`loader() {…}`, `component: …`). */
-  property: Range
+  property: Node
   /** The key as written, for whole-property placeholders (a shorthand's: `component: …`). */
   keyText: string
   /** The module binding a shorthand denotes. */
@@ -385,7 +385,7 @@ export function splitPlanOf(
             : 'init',
         region,
         valueNode: value,
-        property: { start: target.prop.start, end: target.prop.end },
+        property: target.prop,
         keyText: target.keyText,
         shorthandSym: shorthand ? valueSym : null,
       })

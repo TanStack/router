@@ -11,16 +11,16 @@
  */
 import { unwrapExpression } from '@tanstack/router-utils/compiler'
 import type {
-  Frag,
   YukuNode as Node,
   PlanContext,
   Range,
+  TextFrag,
 } from '@tanstack/router-utils/compiler'
 import type { StartAnalysis } from '../compiler/start-analysis'
 
 const RSC_CSS_OPTIONS_KEY = '__tanstackStartRscCss'
 
-const text = (t: string): Frag => ({ k: 'text', parts: [t] })
+const text = (t: string): TextFrag => ({ k: 'text', parts: [t] })
 const rangeOf = (n: Node): Range => ({ start: n.start, end: n.end })
 
 /** The CSS loader `loadCss` given to each RSC call of the module. */
@@ -41,8 +41,8 @@ export function planRscCss(
       if (arg.type === 'SpreadElement') {
         continue
       }
-      ctx.rewrites.edit({
-        range: { start: arg.end, end: arg.end },
+      ctx.append({
+        after: arg,
         body: [text(`, { ${RSC_CSS_OPTIONS_KEY}: ${loadCss} }`)],
         by,
       })
@@ -78,14 +78,13 @@ function wrapJsxLeaves(
     case 'JSXElement':
     case 'JSXFragment': {
       const bare = inner === expr
-      ctx.rewrites.edit({
-        range: { start: expr.start, end: expr.start },
-        body: [text(bare ? `<>{${loadCss}}` : `<>{${loadCss}}{`)],
-        by,
-      })
-      ctx.rewrites.edit({
-        range: { start: expr.end, end: expr.end },
-        body: [text(bare ? '</>' : '}</>')],
+      ctx.replace({
+        node: expr,
+        body: [
+          text(bare ? `<>{${loadCss}}` : `<>{${loadCss}}{`),
+          { k: 'slice', range: rangeOf(expr) },
+          text(bare ? '</>' : '}</>'),
+        ],
         by,
       })
       return true

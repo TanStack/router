@@ -87,7 +87,6 @@ export type {
   PlanEdges,
   PlanFacts,
 } from './plan'
-export { listEnd, removeListItems } from './removal/index'
 export {
   applyCall,
   applyMember,

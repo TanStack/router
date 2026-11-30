@@ -1,12 +1,11 @@
 /**
  * The items of a comma-separated list (declarators, pattern or object
  * properties) that leave it: one helper for the core's removals
- * (`render.ts`) and for the planners'.
+ * (`render.ts`) and for the planners' (`PlanContext.erase`).
  */
 import { nextToken } from '../source'
 import type { Node } from 'yuku'
 import type { Range } from '../header'
-import type { PlanContext } from '../plan'
 
 /**
  * Removes the gone items of a comma-separated list, computed from the
@@ -55,21 +54,7 @@ export function removeItems(
   }
 }
 
-/** `removeItems` for a planner: it passes the items it removes as both `gone` and `pruned`. */
-export function removeListItems(
-  ctx: PlanContext,
-  items: ReadonlyArray<Node>,
-  gone: (item: Node) => boolean,
-  pruned: ReadonlySet<Node>,
-  closing: number | null,
-  by: string,
-): void {
-  removeItems(items, gone, pruned, closing, (range) =>
-    ctx.rewrites.edit({ range, body: [], by }),
-  )
-}
-
-/** Where a list ends: after its last item and the comma that may follow it (`closing` of `removeListItems`; `{ , }` is no syntax). */
+/** Where a list ends: after its last item and the comma that may follow it (`closing` of `removeItems`; `{ , }` is no syntax). */
 export function listEnd(code: string, items: ReadonlyArray<Node>): number {
   const last = items[items.length - 1]!
   const next = nextToken(code, last.end)

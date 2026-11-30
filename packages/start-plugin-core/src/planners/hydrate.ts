@@ -13,7 +13,7 @@
  * planners erase or the envs resolve: server and client must emit the same
  * prefix for every boundary.
  *
- * - Every env inserts ` h="<id>"` into the opening tag of each boundary the
+ * - Every env appends ` h="<id>"` to the opening tag of each boundary the
  *   client may extract (anything but a literal `split={false}` with children
  *   that are not text only), so the server's and the client's hydration ids
  *   match; the client keeps it on a boundary whose children it keeps in
@@ -37,11 +37,9 @@ import {
   VALUE,
   derivedIdOf,
   isKnownSpecifier,
-  listEnd,
   ownEntry,
   propertyKeyName,
   recognizeImport,
-  removeListItems,
   sameFileSpecifier,
   staticMemberName,
   unwrapExpression,
@@ -251,8 +249,8 @@ interface Boundary {
   /** False for a literal `split={false}`: neither extracted nor prefixed, on the server and the client alike. */
   split: boolean
   children: ChildrenShape | null
-  /** Where the prefix (and `p`) attributes are inserted. */
-  insertAt: number
+  /** What the prefix (and `p`) attributes follow: the last attribute, the type arguments or the tag name. */
+  prefixAfter: Node
   /** Source order among the boundaries the client extracts (generated names only). */
   index: number
 }
@@ -377,7 +375,7 @@ function findBoundaries(
       id,
       split,
       children,
-      insertAt: insertPoint(opening),
+      prefixAfter: prefixAnchor(opening),
       index: split && children ? index++ : -1,
     })
   }
@@ -400,11 +398,12 @@ function isLiteralSplitFalse(opening: JSXOpeningElement): boolean {
 }
 
 /** After the last attribute (or the tag name) of the opening tag, before `>` or `/>`. */
-function insertPoint(opening: JSXOpeningElement): number {
+function prefixAnchor(opening: JSXOpeningElement): Node {
   // right after the last attribute, the type arguments or the tag name: a
   // comment between them and `>` (`<Hydrate // note\n>`) stays a comment
-  const last = opening.attributes[opening.attributes.length - 1]
-  return last ? last.end : (opening.typeArguments?.end ?? opening.name.end)
+  return (opening.attributes.at(-1) ??
+    opening.typeArguments ??
+    opening.name) as Node
 }
 
 /** JSX drops whitespace-only text that spans lines (Babel's `cleanJSXElementLiteralChild`). */
@@ -659,14 +658,14 @@ function chunkExportName(b: Boundary): string {
   return `H${b.index}`
 }
 
-/** Inserts ` h="<id>"` (both envs) and, on the client, ` p={TsrHydrate<n>.preload}`. */
+/** Appends ` h="<id>"` (both envs) and, on the client, ` p={TsrHydrate<n>.preload}`. */
 function prefix(ctx: PlanContext, b: Boundary, lazy: SymbolId | null): void {
   const parts: Array<string | SymRef> = [` h="${b.id}"`]
   if (lazy !== null) {
     parts.push(' p={', { sym: lazy }, '.preload}')
   }
-  ctx.rewrites.edit({
-    range: { start: b.insertAt, end: b.insertAt },
+  ctx.append({
+    after: b.prefixAfter,
     body: [{ k: 'text', parts }],
     by: HYDRATE_PLANNER,
   })
@@ -691,8 +690,8 @@ function boundaryError(
 
 interface Scan {
   ok: boolean
-  /** Solid `ref={x}` attributes naming a binding: the identifier range and symbol. */
-  refAttrs: Array<{ range: Range; sym: SymbolId }>
+  /** Solid `ref={x}` attributes naming a binding: the identifier, its range and symbol. */
+  refAttrs: Array<{ node: Node; range: Range; sym: SymbolId }>
   /** The outermost functions and instance-field initialisers of the children (`walkMoved`'s `callables`). */
   callables: Array<Range>
 }
@@ -846,7 +845,7 @@ function validate(
           const ref =
             target.type === 'Identifier' ? refAt(target.start) : undefined
           if (ref) {
-            scan.refAttrs.push({ range: ref.range, sym: ref.sym })
+            scan.refAttrs.push({ node: target, range: ref.range, sym: ref.sym })
           }
         }
       }
@@ -1195,8 +1194,8 @@ function extract(
   for (const s of setterProps) {
     const setter = symbols.declare(s.prop, 'synthetic')
     env.set(setter, { member: [props!, s.prop] })
-    ctx.rewrites.edit({
-      range: s.range,
+    ctx.replace({
+      node: s.node,
       body: [{ k: 'text', parts: [{ sym: setter }], mapTo: s.range.start }],
       by: HYDRATE_PLANNER,
     })
@@ -1364,21 +1363,10 @@ function addLazyConst(
 
 /** Erases a statically visible `fallback` (what only it read goes with it: the core's removal). */
 function stripFallback(ctx: PlanContext, b: Boundary): void {
-  const erase = (range: Range) => {
-    ctx.rewrites.edit({
-      range,
-      body: [],
-      by: HYDRATE_PLANNER,
-    })
-  }
-  let prevEnd = b.opening.typeArguments?.end ?? b.opening.name.end
   for (const a of b.opening.attributes) {
-    const before = prevEnd
-    prevEnd = a.end
     if (a.type === 'JSXAttribute') {
       if (a.name.type === 'JSXIdentifier' && a.name.name === 'fallback') {
-        // with the whitespace before it
-        erase({ start: before, end: a.end })
+        ctx.erase({ items: [a as Node], by: HYDRATE_PLANNER })
       }
       continue
     }
@@ -1386,19 +1374,10 @@ function stripFallback(ctx: PlanContext, b: Boundary): void {
     if (obj) {
       // with their commas (a lone `fallback: …,` leaves `{}`, not `{ , }`)
       const props = obj.properties as ReadonlyArray<Node>
-      const fallbacks = new Set(
-        props.filter((p) => propertyKeyName(p) === 'fallback'),
-      )
-      if (fallbacks.size > 0) {
-        removeListItems(
-          ctx,
-          props,
-          (p) => fallbacks.has(p),
-          fallbacks,
-          listEnd(ctx.analysis.source.code, props),
-          HYDRATE_PLANNER,
-        )
-      }
+      ctx.erase({
+        items: props.filter((p) => propertyKeyName(p) === 'fallback'),
+        by: HYDRATE_PLANNER,
+      })
     }
   }
 }

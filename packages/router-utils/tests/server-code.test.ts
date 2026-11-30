@@ -89,8 +89,8 @@ const CASES: Array<{
       const ident = reference(ctx.analysis.source.code)
       const node = ctx.t1.nodeAt(ident.start)!
       const binding = ctx.analysis.file.referenceOf(node)!.binding!
-      ctx.rewrites.edit({
-        range: ident,
+      ctx.replace({
+        node,
         body: [
           {
             k: 'ref',

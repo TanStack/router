@@ -1,6 +1,6 @@
 /**
  * What generated text names, where it stands in the source: the bodies of
- * edits and placeholders, the placeholders of claims, the inserts. A
+ * edits, placeholders and appends, the placeholders of claims. A
  * reference of the source has a position and a binding; so has a name a
  * planner wrote. The closure and the mark read both the same way.
  */
@@ -81,6 +81,9 @@ export class NamedText {
       if (n.claim !== null) {
         add(n.start, n.end, n.claim.placeholder, null, n)
       }
+      for (const a of n.appends ?? []) {
+        add(n.start, n.end, a.body, a.scope, n)
+      }
       for (const c of n.children) {
         if (c.marked) {
           visit(c)
@@ -89,13 +92,6 @@ export class NamedText {
     }
     if (rewrites.regions.marked) {
       visit(rewrites.regions.module)
-    }
-    for (const e of rewrites.inserts) {
-      add(e.range.start, e.range.start, e.body, e.scope, null)
-    }
-    // (the walk is in source order: only the inserts can be out of place)
-    if (rewrites.inserts.length > 0) {
-      list.sort((x, y) => x.at - y.at)
     }
     this.list = list
     return list

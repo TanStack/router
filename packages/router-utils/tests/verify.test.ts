@@ -167,9 +167,13 @@ describe('the verifier on a var only erased code read', () => {
     tier: 1,
     gate: () => true,
     plan(ctx) {
-      const at = code.indexOf('console.log')
-      ctx.rewrites.edit({
-        range: { start: at, end: code.indexOf(')', at) + 1 },
+      const { t1 } = ctx
+      // (`console.log(hidden)`: the call around its callee's object)
+      const call = t1.parentOf(
+        t1.parentOf(t1.nodeAt(code.indexOf('console'))!)!,
+      )!
+      ctx.replace({
+        node: call,
         body: [],
         by: 'toy-eraser',
       })

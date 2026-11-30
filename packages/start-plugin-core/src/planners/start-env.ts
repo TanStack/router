@@ -634,17 +634,8 @@ function planStartEnv(
           : provider === 'lazy' && recv.kind === 'serverFn'
             ? { kinds: ['split' as const] }
             : null
-      if (scope === null) {
-        continue
-      }
-      const { call, member } = link
-      for (const range of [
-        { start: call.start, end: member.object.start },
-        { start: member.object.end, end: call.end },
-      ]) {
-        if (range.end > range.start) {
-          rewrites.placeholder({ range, body: [], scope, by })
-        }
+      if (scope !== null) {
+        ctx.erase({ link, scope, by })
       }
     }
   }
@@ -873,22 +864,16 @@ function planStartEnv(
         continue
       }
       // the children between the tags and a `children` prop
-      for (const a of el.openingElement.attributes) {
-        if (
-          a.type === 'JSXAttribute' &&
-          a.name.type === 'JSXIdentifier' &&
-          a.name.name === 'children'
-        ) {
-          rewrites.edit({ range: rangeOf(a), body: [], by })
-        }
-      }
-      if (el.closingElement) {
-        rewrites.edit({
-          range: { start: el.openingElement.end - 1, end: el.end },
-          body: [text('/>')],
-          by,
-        })
-      }
+      ctx.erase({
+        items: el.openingElement.attributes.filter(
+          (a) =>
+            a.type === 'JSXAttribute' &&
+            a.name.type === 'JSXIdentifier' &&
+            a.name.name === 'children',
+        ),
+        by,
+      })
+      ctx.erase({ items: el.children, by })
     }
   }
 
@@ -996,8 +981,8 @@ function planStartEnv(
       // ours would scope it, but a later transform may print them away:
       // @swc/core does)
       const call = site.handlerCall
-      rewrites.edit({
-        range: rangeOf(call),
+      ctx.replace({
+        node: call,
         body: [
           text(
             continuedByCall(file, call, keptBy) ? '' : '/* @__PURE__ */ ',
@@ -1082,8 +1067,8 @@ function planStartEnv(
         by,
       })
     } else {
-      rewrites.insert({
-        at: h.start,
+      ctx.append({
+        before: h,
         body: [text({ sym: rpcLocal.sym }, ', ')],
         scope: providerScope,
         by,
