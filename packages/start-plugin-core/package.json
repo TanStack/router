@@ -25,7 +25,7 @@
     "typescript"
   ],
   "scripts": {
-    "clean": "rimraf ./dist && rimraf ./coverage",
+    "clean": "rimraf ./dist ./dist-ts && rimraf ./coverage",
     "clean:snapshots": "rimraf **/*snapshot* --glob",
     "test": "pnpm test:eslint && pnpm test:types && pnpm test:build && pnpm test:unit && pnpm test:integration",
     "test:unit": "vitest --project unit",
@@ -39,6 +39,7 @@
     "test:types:ts60": "tsc6",
     "test:types:ts70": "tsc",
     "test:build": "publint --strict && attw --ignore-rules no-resolution --pack . && node ../../scripts/check-published-types.mjs",
+    "compile": "tsc6 -p tsconfig.internal.json",
     "build": "vite build"
   },
   "nx": {

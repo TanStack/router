@@ -24,9 +24,10 @@
     "typescript"
   ],
   "scripts": {
-    "clean": "rimraf ./dist && rimraf ./coverage",
+    "clean": "rimraf ./dist ./dist-ts && rimraf ./coverage",
     "test:eslint": "eslint ./src",
     "test:build": "publint --strict && attw --ignore-rules no-resolution --pack . && node ../../scripts/check-published-types.mjs",
+    "compile": "tsc6 -p tsconfig.internal.json",
     "build": "vite build"
   },
   "type": "module",

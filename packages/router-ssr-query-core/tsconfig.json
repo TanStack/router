@@ -1,4 +1,5 @@
 {
-  "extends": "../../tsconfig.json",
-  "include": ["src", "vite.config.ts", "tests", "vite-minify-plugin.ts"]
+  "extends": "../tsconfig.base.json",
+  "include": ["src", "vite.config.ts", "tests", "vite-minify-plugin.ts"],
+  "references": [{ "path": "../router-core/tsconfig.internal.json" }]
 }

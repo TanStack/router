@@ -1,5 +1,5 @@
 {
-  "extends": "../../tsconfig.json",
+  "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "jsx": "react-jsx",
     "module": "esnext",
@@ -11,5 +11,11 @@
     "vite.config.ts",
     "vitest.bench.config.ts",
     "../start-client-core/src/start-entry.d.ts"
+  ],
+  "references": [
+    { "path": "../history/tsconfig.internal.json" },
+    { "path": "../router-core/tsconfig.internal.json" },
+    { "path": "../start-client-core/tsconfig.internal.json" },
+    { "path": "../start-storage-context/tsconfig.internal.json" }
   ]
 }

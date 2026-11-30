@@ -1,9 +1,14 @@
 {
-  "extends": "../../tsconfig.json",
+  "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "jsx": "preserve",
     "jsxImportSource": "vue",
     "module": "esnext"
   },
-  "include": ["src", "tests", "vite.config.ts"]
+  "include": ["src", "tests", "vite.config.ts"],
+  "references": [
+    { "path": "../router-core/tsconfig.internal.json" },
+    { "path": "../start-server-core/tsconfig.internal.json" },
+    { "path": "../vue-router/tsconfig.internal.json" }
+  ]
 }

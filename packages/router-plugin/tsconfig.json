@@ -1,9 +1,16 @@
 {
-  "extends": "../../tsconfig.json",
+  "extends": "../tsconfig.base.json",
   "include": ["src", "vite.config.ts", "tests"],
   "exclude": ["tests/**/test-files/**", "tests/**/snapshots/**"],
   "compilerOptions": {
     "jsx": "react-jsx",
     "types": ["node"]
-  }
+  },
+  "references": [
+    { "path": "../react-router/tsconfig.internal.json" },
+    { "path": "../router-core/tsconfig.internal.json" },
+    { "path": "../router-generator/tsconfig.internal.json" },
+    { "path": "../router-utils/tsconfig.internal.json" },
+    { "path": "../virtual-file-routes/tsconfig.internal.json" }
+  ]
 }

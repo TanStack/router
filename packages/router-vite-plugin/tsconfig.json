@@ -1,8 +1,9 @@
 {
-  "extends": "../../tsconfig.json",
+  "extends": "../tsconfig.base.json",
   "include": ["src", "vite.config.ts", "tests"],
   "exclude": ["tests/test-files/**", "tests/snapshots/**"],
   "compilerOptions": {
     "jsx": "react-jsx"
-  }
+  },
+  "references": [{ "path": "../router-plugin/tsconfig.internal.json" }]
 }
