@@ -5,7 +5,7 @@
  * watch compilation (`watchRun`) and of a production run (`run`: the session's
  * `beginRun`, whoever runs the compiler), the intake of the file events
  * (`watchRun`), the `finishMake` check of the modules' records
- * (`RecordCheck`) and replay of server-fn and import-protection
+ * (`ModuleRecords`) and replay of server-fn and import-protection
  * `buildInfo` (persistent cache), the import-protection build reports
  * (`processAssets`: the mocks in its chunks) and dev reports (`finishModules`),
  * the custom server-fn id patching, and the client route tree rebuild when
@@ -68,7 +68,8 @@ import type { NodeGraph } from '../import-protection/graph-trace'
 import type { EdgeViolation } from '../import-protection/violations'
 import type {
   LocatedDiagnostic,
-  ModuleRecord,
+  ModuleRecords,
+  PlanReads,
 } from '@tanstack/router-utils/compiler'
 import type {
   RsbuildPluginAPI,
@@ -490,8 +491,8 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         )
       }
       // a loader's `getResolve()` resolver, without the resolve context that
-      // records what it looks at as dependencies of the module compiling (the
-      // session takes the context's account itself, `reads`). Got
+      // records what it looks at as dependencies of the module compiling (its
+      // answer's lists go to the session, `reads`). Got
       // (`esm`: the resolver of the imports it analyses, with their `exports` conditions)
       // at the first resolution, in a compilation: one got before the
       // compiler's first compilation keeps a file system cache that no
@@ -501,7 +502,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
       let resolver: ReturnType<typeof compiler.resolverFactory.get> | undefined
       session.resolvers.set(
         environment.name,
-        (dir, request, options, context) =>
+        (dir, request, options) =>
           new Promise((resolve) => {
             try {
               resolver ??= compiler.resolverFactory.get('normal', {
@@ -510,19 +511,13 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
               const resolving = options
                 ? resolver.withOptions(options)
                 : resolver
-              resolving.resolve(
-                {},
-                dir,
-                request,
-                context ?? {},
-                (error, result) => {
-                  resolve(
-                    !error && typeof result === 'string'
-                      ? canonicalResource(result)
-                      : null,
-                  )
-                },
-              )
+              resolving.resolve({}, dir, request, {}, (error, result, seen) => {
+                resolve(
+                  !error && typeof result === 'string'
+                    ? { id: canonicalResource(result), seen }
+                    : null,
+                )
+              })
             } catch {
               resolve(null)
             }
@@ -774,7 +769,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
       // another one, once the compiler is idle (in `done` Rspack has not
       // marked it so: a compilation asked for there would start inside it)
       compiler.hooks.afterDone.tap(PLUGIN_NAME, () => {
-        own.check?.compiled()
+        own.records?.compiled()
       })
 
       // a child compiler's compilation (a worker plugin's): its modules
@@ -843,12 +838,12 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
           locateDiagnostics(compilation, WebpackError, LOCATED_DIAGNOSTICS)
         })
         if (compiler.watchMode) {
-          // Rspack watches every path the compiler's check holds (no module
+          // Rspack watches every file the compiler's records name (no module
           // depends on them: a body edit builds nothing, and the check decides
           // which modules a change makes stale), a file no module imports
           // included; a compilation's watched files last for it alone
           compilation.hooks.finishModules.tap(PLUGIN_NAME, () => {
-            for (const file of own.check?.paths() ?? []) {
+            for (const file of own.records?.paths() ?? []) {
               if (path.isAbsolute(file)) {
                 compilation.fileDependencies.add(path.normalize(file))
               }
@@ -952,12 +947,14 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                         undefined,
                         undefined,
                         resolve &&
-                          ((specifier, importer) =>
-                            resolve(
-                              path.dirname(identify(importer).path),
-                              specifier,
-                              undefined,
-                            )),
+                          (async (specifier, importer) =>
+                            (
+                              await resolve(
+                                path.dirname(identify(importer).path),
+                                specifier,
+                                undefined,
+                              )
+                            )?.id ?? null),
                       )
                       for (const report of reports) {
                         ;(report.severity === 'error'
@@ -1656,7 +1653,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
       }
 
       // the check and the replay of this compilation's modules (built now or restored from
-      // the persistent cache): the check of their records (`RecordCheck`: the paths the
+      // the persistent cache): the check of their records (`ModuleRecords`: the paths the
       // compilation lists, the failed resolutions, the route files whose registry entry
       // changed; at a compiler's first compilation every record of a module it did not
       // build), the modules holding another answer built again, then the import-protection
@@ -1697,8 +1694,8 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                   }
                 }
               }
-              if (own.check && checksRecords(own)) {
-                await checkRecords(own.check, compilation)
+              if (own.records && checksRecords(own)) {
+                await checkRecords(own.records, compilation)
               }
               const envs = ipEnvs()
               // a compiler's first compilation on a persistent cache judges what it
@@ -1773,19 +1770,21 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
       )
 
       /**
-       * The compilation's check of its modules' records (`RecordCheck`):
+       * The compilation's check of its modules' records (`ModuleRecords`):
        * the modules Rspack holds (`rspackHolds`: `compilation.modules` also
        * lists dropped modules a watch-written cache restored, and
-       * `rebuildModule` on one panics), with what the compilation lists.
+       * `rebuildModule` on one panics), with what the compilation lists. A
+       * restored list is read once for the modules that hold its text.
        */
       async function checkRecords(
-        check: NonNullable<typeof own.check>,
+        records: ModuleRecords,
         compilation: Rspack.Compilation,
       ): Promise<void> {
         const modified = new Set(
           [...(compiler.modifiedFiles ?? [])].map(normalizePath),
         )
-        await check.check(
+        const lists = new Map<string, PlanReads>()
+        await records.check(
           compilation as never,
           {
             held: (function* () {
@@ -1798,13 +1797,24 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                 }
               }
             })(),
+            keyOf: (m) =>
+              m.resource ? keyOf(m as ModuleLike & { resource: string }) : null,
             pathOf: (m) => (m.resource ? resourcePath(m.resource) : null),
             built: (m) =>
               m.resource !== undefined &&
               compiledHere(m as ModuleLike & { resource: string }),
-            recordOf: (m) =>
-              (partOf(m.buildInfo, READS_PART) as ModuleRecord | undefined) ??
-              null,
+            restored: (m) => {
+              const text = partOf(m.buildInfo, READS_PART)
+              if (typeof text !== 'string') {
+                return null
+              }
+              let list = lists.get(text)
+              if (!list) {
+                list = JSON.parse(text) as PlanReads
+                lists.set(text, list)
+              }
+              return list
+            },
           },
           [
             ...modified,

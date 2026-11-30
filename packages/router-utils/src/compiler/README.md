@@ -478,36 +478,33 @@ text compiles waits for it and emits its own output from the result.
 | host                     | where                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Router, Vite             | `router-plugin/src/hosts/vite.ts` (+ `session.ts`): native plugin, hook filters (no module of `node_modules`), `load` for derived ids, `hotUpdate` invalidation                                                                                                                                                                                                                                                                                                                                                |
-| Router, Rspack / webpack | `router-plugin/src/hosts/webpack.ts`, `loader.ts`: the plugin's own loader on every JS module outside `node_modules` (compiles route modules, composes input maps, `addDependency`, records what each compile read); the record check at `finishMake` (`RecordCheck`)                                                                                                                                                                                                                                          |
+| Router, Rspack / webpack | `router-plugin/src/hosts/webpack.ts`, `loader.ts`: the plugin's own loader on every JS module outside `node_modules` (compiles route modules, composes input maps, `addDependency`, records what each compile read); the record check at `finishMake` (`ModuleRecords`)                                                                                                                                                                                                                                        |
 | Router, esbuild          | `router-plugin/src/esbuild.ts`: generator only; `autoCodeSplitting` throws                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Start, Vite              | `start-plugin-core/src/vite/compiler-plugin.ts` (+ `compiler-state.ts`, `invalidation.ts`, `late-pass-plugin.ts`, `server-fn-plugins.ts`, `handler-reach.ts`, `planning.ts`, `bundled-dev.ts`) over the Start session (`compiler/session.ts`, both Start hosts): Start planners and the router planner in one compile per module and env; the client build the server embeds is one record of the run (`ClientBuildRecord`), and a watch build's server watches a sentinel the client rewrites when it differs |
 | Start, Rsbuild           | `start-plugin-core/src/rsbuild/` ([COMPILER_ARCHITECTURE.md](../../../start-plugin-core/src/rsbuild/COMPILER_ARCHITECTURE.md)): Rspack loaders per compile environment (an Rspack layer is one), facts in `buildInfo` replayed for the persistent cache                                                                                                                                                                                                                                                        |
 
 The bundler-shaped helpers the hosts share (a Vite build's last pass, derived ids' `load`, module-graph
 invalidation and live modules of a hot update, a webpack-family loader's map and module id,
-the webpack-family record check (`RecordCheck`, below), emitted maps' text, the key of a persistent cache, a loader's
+the webpack-family record check (`ModuleRecords`, below), emitted maps' text, the key of a persistent cache, a loader's
 diagnostics at their positions) live in
 `hosts/`, exported apart from the core model, which uses none of them.
 
-**The webpack family's freshness** (`hosts/records.ts`) is one rule: a module's record lists every answer its compile
-was given; the bundler says which paths changed; the answers about those paths are asked again, and a module that
-holds another answer is rebuilt (`rebuildModules`, at `finishMake`). The record (`ModuleRecord`, in `buildInfo`,
-restored with its module; `recordOfReads` of `CompileOutput.reads`) holds the key of each part its plan read of a
-path (`partNow` asks it again), each route-registry digest, `present` of each resolution's answer (the real file its
-path leads to) and of each linked path the resolver went through, and each resolution that failed. A compiler writes
-records only when it can check them (it watches, or its cache outlives the process). A path that would newly take a
-resolution is the bundler's own dependency: the host forwards each resolution's missed paths to its readers
-(`addMissingDependency`; its manifests: `addDependency`), and Rspack rebuilds them when one appears. Per compiler
-(`RecordCheck`): `consulted`, the parts of each path it last compared (each compilation watches them, a file that is
-no module included), and `failed`, the failed resolutions (Rspack's resolver reports nothing to depend on for them),
-asked again at every compilation. A record write adds what a map does not hold; the check alone replaces a value (a
-reader built in the same `make` as the change has the new answer before the check). The check runs at every
-compilation after a compiler's first: the listed paths' parts compared, the failed pairs asked, then one scan of the
-held modules' records when something differs. A compiler's first compilation is a restore when it holds recorded
-modules it did not build: every answer of their records is asked again (a file whose module it holds unbuilt is not
-read: the bundler's snapshot found its text current), and a record of another configuration is stale; otherwise it is
-a cold build and nothing is checked. A route file whose registry entry changed has its modules built again at the
-next check, which an idle compiler is asked for. The maps never shrink; nothing of them is persisted.
+**The webpack family's freshness** (`hosts/records.ts`) is one rule: a module's record is its plan's read list
+(`CompileOutput.reads`); the bundler says which paths changed; the entries about those paths are asked again
+(`fingerprintCurrent`), and a module whose list holds another answer is rebuilt (`rebuildModules`, at `finishMake`).
+Each compiler holds its modules' lists by reference (`ModuleRecords`), when it can check them (it watches, or its
+cache outlives the process); each compilation watches the files they name, a file that is no module included. A
+resolution that found a file may be asked by its host without the resolver (Start's Rsbuild host: the file is still
+that file, `present`, as are the linked paths to it). A path that would newly take a resolution is the bundler's own
+dependency: the host's resolver gives what it looked at with its answer (`seen`, on the resolution's entry, which the
+core never reads), and the host forwards each resolution's missed paths to the readers of its plan
+(`addMissingDependency`; its manifests: `addDependency`), once per plan, and drops them. A failed resolution is asked
+again at every compilation (Rspack's resolver reports nothing to depend on for it). A compiler whose cache outlives
+the process also keeps each list in its module's `buildInfo` (JSON: a found resolution is its file); its first
+compilation is a restore: the lists of the modules it holds and did not build are read back, and each entry is asked,
+but what a list read of a file whose module it holds unbuilt (the bundler's snapshot found its text current); a list
+of another configuration is stale. A route file whose registry entry changed has its modules built again at the next
+check, which an idle compiler is asked for.
 
 A persistent bundler cache restores modules without compiling them, so Start's Rsbuild host adds `compilerCacheKey`
 (the compiler packages' manifests, and their built scripts outside `node_modules`) to the cache's version.

@@ -103,7 +103,7 @@ export type { AbstractValue, RecognizerTable } from './values'
 export { LookupPath } from './resolve'
 export { buildSummary } from './summary'
 export { isVirtualId, RawFactsCache } from './facts'
-export type { PlanReads, StaleSets } from './cache'
+export type { DependencyFingerprint, PlanReads, StaleSets } from './cache'
 export {
   expireVirtual,
   fileModifiedAt,
@@ -167,21 +167,8 @@ export {
   reportingFailure,
 } from './hosts/rebuild'
 export type { IdleCompilerLike, RebuildCompilationLike } from './hosts/rebuild'
-export {
-  LINK_PART,
-  PRESENT_PART,
-  ROUTE_PART,
-  RecordCheck,
-  partNow,
-  recordOfReads,
-} from './hosts/records'
-export type {
-  CheckedModules,
-  ModuleRecord,
-  RecordAnswer,
-  RecordCheckHost,
-  ResolutionAccount,
-} from './hosts/records'
+export { ModuleRecords } from './hosts/records'
+export type { HeldModules, ModuleRecordsHost } from './hosts/records'
 export { emittedMapTexts } from './hosts/emitted-maps'
 export type {
   EmittedMapsCompilerLike,

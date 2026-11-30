@@ -45,6 +45,8 @@ export type DependencyFingerprint =
       specifier: string
       /** The target's canonical id; `EXTERNAL_RESOLUTION`: external; null: unresolved. */
       resolved: string | null
+      /** What the host's resolver looked at (`HostServices.resolve`), kept for the host: the core never reads it. */
+      seen?: unknown
     }
 
 function fingerprintId(fp: DependencyFingerprint): string {
@@ -104,9 +106,8 @@ function fingerprintIndexKey(fp: DependencyFingerprint): string | null {
 }
 
 /**
- * What a plan's compile read (plain data): its key and dependencies, which
- * a webpack-family host records with each module of the plan
- * (`recordOfReads`).
+ * What a plan's compile read: its key and dependencies, a webpack-family
+ * host's record of each module of the plan (`ModuleRecords`).
  */
 export interface PlanReads {
   key: PlanKey

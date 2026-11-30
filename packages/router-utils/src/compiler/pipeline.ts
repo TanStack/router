@@ -45,7 +45,12 @@ import {
 } from './self-checks'
 import { verifyPlan } from './verify'
 import { checkServerCode } from './server-code'
-import type { CacheEntry, Settled, SettledAt } from './cache'
+import type {
+  CacheEntry,
+  DependencyFingerprint,
+  Settled,
+  SettledAt,
+} from './cache'
 import type { RawSourceMap } from './output-builder'
 import type { Diagnostic } from './diagnostics'
 import type { Range } from './header'
@@ -672,19 +677,21 @@ async function runAttempt(
     importer: string,
   ): Promise<string | null> =>
     once(`resolve\0${importer}\0${specifier}`, async () => {
-      const resolved = await resolveForAnalysis(
-        caches,
-        host,
-        importer,
-        specifier,
-      )
-      ledger.record({
+      const entry: DependencyFingerprint & { kind: 'resolution' } = {
         kind: 'resolution',
         env: env.name,
         importer,
         specifier,
-        resolved,
-      })
+        resolved: null,
+      }
+      const resolved = (entry.resolved = await resolveForAnalysis(
+        caches,
+        host,
+        importer,
+        specifier,
+        entry,
+      ))
+      ledger.record(entry)
       // an external has nothing readable behind it
       return resolved === EXTERNAL_RESOLUTION ? null : resolved
     })

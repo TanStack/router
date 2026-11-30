@@ -3,7 +3,7 @@
  * installs the loader rule (every JS module outside `node_modules`: the
  * loader compiles route modules, env and derived ids, and passes the rest
  * through, and records what each route module's compile read), the check of
- * those records at `finishMake` (`RecordCheck`: the route modules whose
+ * those records at `finishMake` (`ModuleRecords`: the route modules whose
  * registry entry changed, and at a restore from a persistent cache the
  * modules whose record is of another entry or configuration, built again),
  * and the mode from the compiler's options (never `process.env.NODE_ENV`).
@@ -13,12 +13,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  RecordCheck,
+  ModuleRecords,
   displayPath,
   emittedMapTexts,
   locateDiagnostics,
   normalizePath,
-  partNow,
   pathOfId,
   reportingFailure,
   webpackResourceId,
@@ -46,7 +45,7 @@ import type { Config } from '../core/config'
 import type {
   EmittedMapsCompilerLike,
   IdleCompilerLike,
-  ModuleRecord,
+  PlanReads,
   RebuildCompilationLike,
 } from '@tanstack/router-utils/compiler'
 
@@ -219,29 +218,29 @@ export function createRouterCompilerWebpackPlugin(
         JS_FILE_RE.test(resource) &&
         session.routeEntry(normalizePath(resource)) !== null
       // a compiler that watches, or whose cache outlives the process, checks
-      // the records of the modules it keeps or restores (`RecordCheck`)
+      // the records of the modules it keeps or restores (`ModuleRecords`)
       const cache = compiler.options.cache as { type?: string } | undefined
       const persistent = typeof cache === 'object' && cache.type !== 'memory'
-      const check = new RecordCheck(
+      const checks = () => persistent || compiler.watchMode === true
+      const check = new ModuleRecords(
         {
-          ask: (id, part, env) =>
-            partNow(id, part, env, {
-              rawFacts: session.caches.rawFacts,
-              routes: session.host.routes,
-              presentOf: () => null,
-            }),
-          // (the router planner resolves nothing)
-          resolves: () => Promise.resolve(false),
-          configured: (env, config) =>
-            env === envName && config === session.configKey(envType),
+          caches: session.caches,
+          services: () => session.host,
+          configured: (key) =>
+            key.env === envName && key.configKey === session.configKey(envType),
           restores: persistent,
         },
         compiler,
       )
       const records: LoaderRecords = {
         compiled: new Set(),
-        records: () => persistent || compiler.watchMode === true,
-        wrote: (record) => check.wrote(record),
+        set: (resource, reads) => {
+          if (!checks()) {
+            return undefined
+          }
+          check.set(resource, reads)
+          return persistent && reads ? JSON.stringify(reads) : undefined
+        },
       }
       registry.set(
         instance,
@@ -258,7 +257,7 @@ export function createRouterCompilerWebpackPlugin(
       )
       // the rule reads no mutable state: a module stays one module when its
       // file becomes a route or stops being one (the loader decides), so a
-      // registry change rebuilds it in place (`RecordCheck`; Rspack never
+      // registry change rebuilds it in place (`ModuleRecords`; Rspack never
       // calls a `rebuildModule` callback of a module whose rules match
       // otherwise)
       compiler.options.module.rules.unshift({
@@ -326,7 +325,7 @@ export function createRouterCompilerWebpackPlugin(
           }
         })
       })
-      // the check (`RecordCheck`): the files the bundler lists (a route
+      // the check (`ModuleRecords`): the files the bundler lists (a route
       // module's own are the bundler's), the route files whose registry
       // entry changed, and at a compiler's first compilation the modules a
       // persistent cache restored: one whose record is of another registry
@@ -336,12 +335,13 @@ export function createRouterCompilerWebpackPlugin(
       // restored without a record whose file is a route now. (Child
       // compilers take the parent's `finishMake` taps.)
       compiler.hooks.finishMake.tapPromise(PLUGIN_NAME, async (compilation) => {
-        if (compilation.compiler !== compiler || !records.records()) {
+        if (compilation.compiler !== compiler || !checks()) {
           return
         }
         const modified = new Set(
           [...(compiler.modifiedFiles ?? [])].map(normalizePath),
         )
+        const lists = new Map<string, PlanReads>()
         await reportingFailure(
           compiler,
           compilation.errors,
@@ -354,14 +354,21 @@ export function createRouterCompilerWebpackPlugin(
               compilation as unknown as RebuildCompilationLike<ModuleLike>,
               {
                 held: compilation.modules,
+                keyOf: (m) => m.resource ?? null,
                 pathOf: (m) => (m.resource ? resourcePath(m.resource) : null),
                 built: (m) =>
                   m.resource !== undefined && records.compiled.has(m.resource),
-                recordOf: (m) => {
+                restored: (m) => {
                   const text = m.buildInfo?.[RECORD_BUILD_INFO_FIELD]
-                  return typeof text === 'string'
-                    ? (JSON.parse(text) as ModuleRecord)
-                    : null
+                  if (typeof text !== 'string') {
+                    return null
+                  }
+                  let list = lists.get(text)
+                  if (!list) {
+                    list = JSON.parse(text) as PlanReads
+                    lists.set(text, list)
+                  }
+                  return list
                 },
                 unrecorded: (m) =>
                   m.resource !== undefined &&

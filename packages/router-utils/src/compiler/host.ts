@@ -165,7 +165,7 @@ export interface CompileOutput {
   dependencies: Array<string>
   /**
    * The key and dependencies of the plan the output came from, which a
-   * webpack-family host records with the module (`recordOfReads`); null
+   * webpack-family host records with the module (`ModuleRecords`); null
    * without a plan (a parse error).
    */
   reads: PlanReads | null
@@ -214,7 +214,7 @@ export interface HostServices {
   resolve: (
     specifier: string,
     importerCanonicalId: string,
-  ) => Promise<{ id: string; external?: boolean } | null>
+  ) => Promise<{ id: string; external?: boolean; seen?: unknown } | null>
   rawFacts: RawFactsCache
   /** The project root: messages name a file relative to it (`displayPath`). */
   root?: string
@@ -910,6 +910,8 @@ export async function resolveForAnalysis(
   host: HostServices,
   importerCanonicalId: string,
   specifier: string,
+  /** The ledger's entry of the resolution: it keeps what the resolver looked at (`seen`). */
+  entry?: { seen?: unknown },
 ): Promise<string | null> {
   if (caches.rawFacts.isKnownSpecifier(specifier)) {
     // known packages are recognised by specifier, never resolved
@@ -922,6 +924,9 @@ export async function resolveForAnalysis(
   const r = await host.resolve(specifier, importerCanonicalId)
   if (!r) {
     return null
+  }
+  if (entry && r.seen !== undefined) {
+    entry.seen = r.seen
   }
   return r.external ? EXTERNAL_RESOLUTION : identify(r.id).canonicalId
 }

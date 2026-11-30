@@ -6,18 +6,19 @@
  * module's layer); the loader implementation compiling every id (env and
  * derived) of a module of a compile environment through the shared Start
  * session (`compiler/session.ts`), from one `pre` loader per compiler
- * (`compiler-loader.ts`); the server-fn facts and the record of what each
- * compile read in the modules' `buildInfo`, which each compiler's check
- * asks again (`RecordCheck`: the bundler lists the changed paths; a module
- * depends on no file but its own, its resolutions' missed paths and
- * manifests); and the intake of file events and registry changes. The
+ * (`compiler-loader.ts`); the server-fn facts and each module's record,
+ * its plan's read list, which its compiler's check asks again
+ * (`ModuleRecords`: the bundler lists the changed paths; a module depends
+ * on no file but its own, its resolutions' missed paths and manifests),
+ * kept in `buildInfo` where the cache outlives the process; and the intake
+ * of file events and registry changes. The
  * Rspack hooks live in `host-plugin.ts`; this module is bundler-API free
  * except for the loader context shape.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import {
-  RecordCheck,
+  ModuleRecords,
   composeLoaderMap,
   count,
   identify,
@@ -26,9 +27,7 @@ import {
   loaderText,
   locatedDiagnostic,
   normalizePath,
-  partNow,
   pathOfId,
-  recordOfReads,
   webpackResourceId,
 } from '@tanstack/router-utils/compiler'
 import { StartCompilerSession } from '../compiler/session'
@@ -65,13 +64,14 @@ import type { ImportRewrite } from '../planners/edges'
 import type { ServerFnFact } from '../server-fns/registry'
 import type { Rspack } from '@rsbuild/core'
 import type {
+  DependencyFingerprint,
   HostServices,
   IdleCompilerLike,
   InputSourceMap,
   LocatedDiagnostic,
   LocatedDiagnosticsOptions,
+  PlanReads,
   RecordMapText,
-  ResolutionAccount,
 } from '@tanstack/router-utils/compiler'
 
 /**
@@ -127,7 +127,7 @@ export interface ServerFnBuildInfo {
  * value by value: a reader of one part reads that part).
  */
 interface BuildInfoParts {
-  /** What the module's compile read (`READS_PART`, a `ModuleRecord`'s JSON), on a compiler that checks records (`checksRecords`). */
+  /** What the module's compile read (`READS_PART`: its read list as JSON, `persisted`), on a compiler whose cache outlives the process. */
   reads?: string
   /** The server functions the module declares as it is served (`SERVER_FNS_PART`); a provider module's always, also none. */
   fns?: ServerFnBuildInfo
@@ -142,7 +142,7 @@ interface BuildInfoParts {
 }
 
 /**
- * Whether a compiler checks records (`RecordCheck`): it watches, or its
+ * Whether a compiler checks records (`ModuleRecords`): it watches, or its
  * cache outlives the process. Only then does a compile record what it read,
  * and its resolutions' missed paths become the module's.
  */
@@ -186,11 +186,21 @@ type StartRsbuildSessionOptions = Omit<
   | 'label'
 >
 
-/** A resolve context: what a resolution looked at, filled by Rspack's resolver. */
-export interface ResolveContext {
-  fileDependencies: Set<string>
-  missingDependencies: Set<string>
+/** What Rspack's resolver looked at for a resolution (its answer's lists, by reference). */
+export interface ResolverSeen {
+  fileDependencies?: ReadonlyArray<string>
+  missingDependencies?: ReadonlyArray<string>
 }
+
+/**
+ * A resolution of a read list (`HostServices.resolve`'s `seen` until its
+ * plan's record is made) and, where they differ from its file, the real
+ * file its path leads to and the linked paths it went through (`reads`).
+ */
+type RecordedResolution = Extract<
+  DependencyFingerprint,
+  { kind: 'resolution' }
+> & { present?: string | null; links?: Array<string> }
 
 /** What the loader implementation uses of Rspack's loader context. */
 interface LoaderContextLike extends LoaderChainLike {
@@ -249,8 +259,8 @@ interface CompilerState {
   watcher: { readonly watchMode: boolean } | null
   /** Whether the compiler's resolver keeps symbolic links (`resolve.symlinks: false`): `present` is then a real path. */
   keepsLinks: boolean
-  /** The compiler's check of its modules' records (one per run: `begin`). */
-  check: RecordCheck | null
+  /** The compiler's records of its modules (one per run: `begin`). */
+  records: ModuleRecords | null
   /** The compile environments whose modules it builds, by key (its own first). */
   envs: Map<string, EnvState>
 }
@@ -304,9 +314,7 @@ export class StartRsbuildCompilerSession {
       specifier: string,
       /** A layer environment's rule options over the compiler's (`hostFor`). */
       options: Rspack.RuleSetRule['resolve'],
-      /** The resolve context: what the resolver looked at (`resolutionAccount`). */
-      context?: ResolveContext,
-    ) => Promise<string | null>
+    ) => Promise<{ id: string; seen: ResolverSeen | undefined } | null>
   >()
   /** RSC on: the server compiler's RSC layer is the `rsc` environment. */
   private readonly rscEnabled: boolean
@@ -314,7 +322,7 @@ export class StartRsbuildCompilerSession {
   private started = false
   /** The Start session's options (`begin`): every run's are the same. */
   private readonly startOptions: StartRsbuildSessionOptions
-  /** The Rspack compilers (`registerCompiler`), whose checks each run makes again. */
+  /** The Rspack compilers (`registerCompiler`), whose records each run makes again. */
   private readonly idleCompilers = new Map<string, IdleCompilerLike>()
   /** What is told of an import-protection edge module each run defines (`onEdgeModule`). */
   private readonly edgeModuleListeners: Array<EdgeModuleListener> = []
@@ -336,7 +344,7 @@ export class StartRsbuildCompilerSession {
         persistsModules: false,
         watcher: null,
         keepsLinks: false,
-        check: null,
+        records: null,
         envs: new Map(),
       }
       this.compilers.set(name, compiler)
@@ -399,10 +407,9 @@ export class StartRsbuildCompilerSession {
       this.start.ip?.onEdgeModule(listener)
     }
     for (const [name, compiler] of this.idleCompilers) {
-      this.newCheck(name, compiler)
+      this.newRecords(name, compiler)
     }
     this.hosts.clear()
-    this.accounts.clear()
     this.realPaths.clear()
     this.missing.clear()
     this.reportedWarnings.clear()
@@ -877,8 +884,6 @@ export class StartRsbuildCompilerSession {
     }
   }
 
-  /** What the resolver reported of each resolution of the analysis (`<env>\0<importer>\0<specifier>`), for the readers that take it. */
-  private readonly accounts = new Map<string, ResolutionAccount>()
   /** `realpath` of each candidate path, between file events (`fileEvents`). */
   private readonly realPaths = new Map<string, string | null>()
 
@@ -906,46 +911,6 @@ export class StartRsbuildCompilerSession {
       this.realPaths.set(file, real)
     }
     return real
-  }
-
-  /**
-   * What the resolver reported of a resolution (`context`, the resolve
-   * context it filled), for its readers: the paths it missed and the
-   * manifests it read (each reader's dependencies), `present` of the file
-   * found (its own path when the resolver resolves links: that path is the
-   * answer), and the linked paths: a file dependency other than the file
-   * found and a manifest, whose real path is the file found's.
-   */
-  private resolutionAccount(
-    found: string | null,
-    context: ResolveContext,
-    keepsLinks: boolean,
-  ): ResolutionAccount {
-    const missing = [...context.missingDependencies]
-    count('missedPaths', missing.length)
-    const manifests: Array<string> = []
-    const candidates: Array<string> = []
-    const file =
-      found === null ? null : normalizePath(found.replace(/[?#].*$/s, ''))
-    for (const dep of context.fileDependencies) {
-      if (path.basename(dep) === 'package.json') {
-        manifests.push(dep)
-      } else if (file !== null && normalizePath(dep) !== file) {
-        candidates.push(normalizePath(dep))
-      }
-    }
-    if (file === null) {
-      return { missing, manifests, present: null, links: [] }
-    }
-    const present =
-      keepsLinks && !file.includes('/node_modules/.virtual/')
-        ? this.realOf(file)
-        : file
-    const links = candidates.filter(
-      (dep) => present !== null && this.realOf(dep) === present,
-    )
-    count('linkedPaths', links.length)
-    return { missing, manifests, present, links }
   }
 
   /**
@@ -1000,28 +965,18 @@ export class StartRsbuildCompilerSession {
       }
       // Rspack's resolver is given the importer's directory (`resolve(_context, path, request)`,
       // 2.3.1: the context never reaches the native resolver). On a compiler
-      // that checks records, its resolve context's account is the readers'
-      // (`accounts`, `reads`)
+      // that checks records, what it looked at rides on the resolution's
+      // entry of the read list, for its readers (`reads`)
       const options = env.resolve
       const { compiler: state } = env
       host = this.start.host(
         async (specifier, importer) => {
-          const context: ResolveContext | undefined = checksRecords(state)
-            ? { fileDependencies: new Set(), missingDependencies: new Set() }
-            : undefined
-          const id = await resolve(
+          const found = await resolve(
             path.dirname(pathOfId(importer)),
             specifier,
             options,
-            context,
           )
-          if (context) {
-            this.accounts.set(
-              `${env.name}\0${importer}\0${specifier}`,
-              this.resolutionAccount(id, context, state.keepsLinks),
-            )
-          }
-          return id === null ? null : { id }
+          return found && !checksRecords(state) ? { id: found.id } : found
         },
         { importRewrite: this.importRewrite(env.compiler) },
       )
@@ -1065,13 +1020,15 @@ export class StartRsbuildCompilerSession {
     }
     // the index of the records of modules the compilation no longer depends on
     const envs = new Set([...this.envsOf(compiler)].map((env) => env.name))
-    for (const key of this.accounts.keys()) {
-      const [env, importer] = key.split('\0', 2) as [string, string]
-      if (envs.has(env) && !keepEnv(pathOfId(importer))) {
-        this.accounts.delete(key)
-      }
-    }
     this.start.retainCommitted(envs, keepEnv)
+    const kept = (key: string) => {
+      const at = key.indexOf('\0')
+      return (
+        !envs.has(key.slice(0, at)) ||
+        keepEnv(resourcePath(key.slice(at + 1).replace(/^\0/, '')))
+      )
+    }
+    this.compiler(compiler).records?.retain(kept)
     for (const set of [
       this.recorded,
       this.fnModules,
@@ -1079,11 +1036,7 @@ export class StartRsbuildCompilerSession {
       this.packageUses,
     ]) {
       for (const key of set) {
-        const at = key.indexOf('\0')
-        if (
-          envs.has(key.slice(0, at)) &&
-          !keepEnv(resourcePath(key.slice(at + 1).replace(/^\0/, '')))
-        ) {
+        if (!kept(key)) {
           set.delete(key)
         }
       }
@@ -1111,41 +1064,36 @@ export class StartRsbuildCompilerSession {
   }
 
   /**
-   * A compiler, with its check (`RecordCheck`), made again for each run
+   * A compiler, with its records (`ModuleRecords`), made again for each run
    * (`begin`). Under RSC, Rspack's coordinator starts each client
-   * compilation from a server compilation: the client's check asks the
+   * compilation from a server compilation: the client's records ask the
    * server compiler for one.
    */
   registerCompiler(name: string, compiler: IdleCompilerLike): void {
     this.idleCompilers.set(name, compiler)
-    this.newCheck(name, compiler)
+    this.newRecords(name, compiler)
   }
 
-  private newCheck(name: string, compiler: IdleCompilerLike): void {
+  private newRecords(name: string, compiler: IdleCompilerLike): void {
     const state = this.compiler(name)
-    const sources = {
-      rawFacts: this.start.rawFacts,
-      routes: this.start.opts.routes,
-      presentOf: (file: string) => this.presentOf(file),
-    }
-    state.check = new RecordCheck(
+    state.records = new ModuleRecords(
       {
-        ask: (id, part, env) => partNow(id, part, env, sources),
-        resolves: async (env, pair) => {
-          const at = pair.indexOf('\0')
-          const specifier = pair.slice(at + 1)
+        caches: this.start.caches,
+        services: (env) => this.hostFor(this.env(env)),
+        // the file is still that file, as are the linked paths to it
+        found: (fp: RecordedResolution) => {
+          const file = pathOfId(fp.resolved!)
+          const present = fp.present === undefined ? file : fp.present
           return (
-            isAnalyzableSpecifier(specifier) &&
-            (await this.hostFor(this.env(env)).resolve(
-              specifier,
-              pair.slice(0, at),
-            )) !== null
+            this.presentOf(file) === present &&
+            (fp.links ?? []).every((link) => this.presentOf(link) === present)
           )
         },
-        configured: (env, config) => {
-          const known = this.envs.get(env)
+        configured: (key) => {
+          const known = this.envs.get(key.env)
           return (
-            known?.compiler === state && this.start.configured(config, known)
+            known?.compiler === state &&
+            this.start.configured(key.configKey, known)
           )
         },
         restores: state.persistsModules,
@@ -1162,7 +1110,7 @@ export class StartRsbuildCompilerSession {
   private unlistenRoutes: (() => void) | null = null
 
   /**
-   * Tells each compiler's check of the route files whose registry entry
+   * Tells each compiler's records of the route files whose registry entry
    * changed (the generator published new route ids: Rspack sees no file
    * event for them): their modules are built again, once per publication
    * for every compiler of the session; returns the unsubscribe.
@@ -1172,7 +1120,7 @@ export class StartRsbuildCompilerSession {
   }): () => void {
     this.unlistenRoutes ??= generator.onRoutesChanged((files) => {
       for (const compiler of this.compilers.values()) {
-        compiler.check?.routesChanged(files)
+        compiler.records?.routesChanged(files)
       }
     })
     return () => {
@@ -1368,11 +1316,11 @@ export class StartRsbuildCompilerSession {
       ) {
         env.compiled.add(ctx.resource)
       }
+      const reads = this.reads(ctx, env, key, record.reads)
       if (o.kind === 'passthrough') {
         this.record(ctx, key, { fns: none })
         return
       }
-      const reads = this.reads(ctx, env, record)
       if (o.kind === 'failed') {
         // the module fails: its errors and what it read (an edit of that
         // may build it again), and nothing else its previous build left
@@ -1415,54 +1363,72 @@ export class StartRsbuildCompilerSession {
 
   /**
    * Each plan's record (by its dependencies, which the plan's outputs
-   * share): the record's JSON and the dependencies its resolutions give
-   * each module of the plan.
+   * share): its list as `buildInfo` keeps it (`persisted`), and the paths
+   * its resolutions missed and the manifests they read, which each module
+   * of the plan depends on.
    */
   private readonly planRecords = new WeakMap<
     object,
-    { text: string; missing: Array<string>; manifests: Array<string> }
+    { text?: string; missing: Array<string>; manifests: Array<string> }
   >()
 
   /**
-   * The record of what a module's compile read (`recordOfReads`, as JSON),
-   * on a compiler that checks records: one per plan, which the compiler's
-   * check takes (`RecordCheck.wrote`) and every module of the plan holds;
-   * its resolutions' accounts become each module's dependencies (the paths
-   * a resolution missed, which Rspack watches for the module, and the
-   * manifests it read). Undefined otherwise.
+   * A module's record, on a compiler that checks records: its plan's read
+   * list (`reads`, null: none), which the compiler's records take; each of
+   * its resolutions' missed paths (Rspack builds the module again when one
+   * appears) and manifests becomes the module's dependency. Gives the list
+   * as JSON where the cache outlives the process (`persisted`).
    */
   private reads(
     ctx: LoaderContextLike,
     env: EnvState,
-    record: { reads: Parameters<typeof recordOfReads>[0] | null },
+    key: RecordKey,
+    reads: PlanReads | null,
   ): string | undefined {
-    const check = env.compiler.check
-    if (!record.reads || !check || !checksRecords(env.compiler)) {
+    const state = env.compiler
+    if (!state.records || !checksRecords(state)) {
       return undefined
     }
-    let plan = this.planRecords.get(record.reads.dependencies)
+    if (!key.child) {
+      // (a child compiler's module is another module, which no check of
+      // this compiler's compilations holds)
+      state.records.set(key.key, reads)
+    }
+    if (!reads) {
+      return undefined
+    }
+    let plan = this.planRecords.get(reads.dependencies)
     if (!plan) {
       const missing = new Set<string>()
       const manifests = new Set<string>()
-      const reads = recordOfReads(record.reads, this.start.rawFacts, (fp) => {
-        const account = this.accounts.get(
-          `${fp.env}\0${fp.importer}\0${fp.specifier}`,
-        )
-        for (const file of account?.missing ?? []) {
+      for (const fp of reads.dependencies as ReadonlyArray<RecordedResolution>) {
+        const seen = fp.seen as ResolverSeen | undefined
+        if (seen === undefined) {
+          continue
+        }
+        // (forwarded once: the resolver's lists are not kept)
+        fp.seen = undefined
+        count('missedPaths', seen.missingDependencies?.length ?? 0)
+        for (const file of seen.missingDependencies ?? []) {
           missing.add(file)
         }
-        for (const file of account?.manifests ?? []) {
-          manifests.add(file)
+        for (const file of seen.fileDependencies ?? []) {
+          if (path.basename(file) === 'package.json') {
+            manifests.add(file)
+          }
         }
-        return account ?? null
-      })
-      check.wrote(reads)
+        if (state.persistsModules || state.keepsLinks) {
+          this.foundAt(fp, seen, state.keepsLinks)
+        }
+      }
       plan = {
-        text: JSON.stringify(reads),
+        text: state.persistsModules
+          ? this.persisted(state.records, reads)
+          : undefined,
         missing: [...missing],
         manifests: [...manifests],
       }
-      this.planRecords.set(record.reads.dependencies, plan)
+      this.planRecords.set(reads.dependencies, plan)
     }
     for (const file of plan.missing) {
       ctx.addMissingDependency(file)
@@ -1471,6 +1437,77 @@ export class StartRsbuildCompilerSession {
       ctx.addDependency(file)
     }
     return plan.text
+  }
+
+  /**
+   * Where a resolution that found a file leads: `present`, the real file
+   * its path leads to, when the resolver keeps links (Rspack's own answer
+   * is a real path otherwise), and `links`, the other paths it went through
+   * to it (a file it looked at, no manifest, whose real path is that file).
+   * Each is kept where it differs from the file.
+   */
+  private foundAt(
+    fp: RecordedResolution,
+    seen: ResolverSeen,
+    keepsLinks: boolean,
+  ): void {
+    // (a resolution the resolver answered has its file)
+    if (fp.resolved === null) {
+      return
+    }
+    const file = pathOfId(fp.resolved)
+    const present =
+      keepsLinks && !file.includes('/node_modules/.virtual/')
+        ? this.realOf(file)
+        : file
+    if (present !== file) {
+      fp.present = present
+    }
+    for (const dep of seen.fileDependencies ?? []) {
+      const link = normalizePath(dep)
+      if (
+        present !== null &&
+        link !== file &&
+        path.basename(link) !== 'package.json' &&
+        this.realOf(link) === present
+      ) {
+        ;(fp.links ??= []).push(link)
+        count('linkedPaths')
+      }
+    }
+  }
+
+  /**
+   * A read list as `buildInfo` keeps it (JSON): what a restore asks. A
+   * resolution that found a file is that file, with `present` and its
+   * links; a failed one, its pair; of no file (an external, a known
+   * package), nothing.
+   */
+  private persisted(records: ModuleRecords, reads: PlanReads): string {
+    const dependencies: Array<object> = []
+    for (const fp of reads.dependencies) {
+      if (fp.kind !== 'resolution') {
+        dependencies.push(fp)
+      } else if (fp.resolved === null) {
+        if (isAnalyzableSpecifier(fp.specifier)) {
+          const { env, importer, specifier } = fp
+          dependencies.push({
+            kind: 'resolution',
+            env,
+            importer,
+            specifier,
+            resolved: null,
+          })
+        }
+      } else if (records.fileOf(fp) !== null) {
+        const { resolved, present, links } = fp as RecordedResolution
+        dependencies.push({ kind: 'resolution', resolved, present, links })
+      }
+    }
+    return JSON.stringify({
+      key: { env: reads.key.env, configKey: reads.key.configKey },
+      dependencies,
+    })
   }
 
   /**

@@ -261,19 +261,21 @@ re-export from the start.
 
 ## Development invalidation
 
-One rule (router-utils' `RecordCheck`, which the router plugin's webpack-family host uses too): a module's record
-lists every answer its compile was given (the parts it read of each path, each resolution's `present`, the failed
-resolutions); the bundler says which paths changed (`modifiedFiles`, `removedFiles`); the answers about those paths
-are asked again, and a module that holds another answer is built again. At `watchRun` each compiler marks what the
-caches read of its listed paths stale (another compiler's list of the same change repeats it harmlessly); at
-`finishMake` (stage −20, after the client route tree's rebuild) its check compares the listed paths' parts with the
-ones it last compared, asks its failed resolutions again, and, when something differs, builds again in place each
-module it holds whose record holds another answer (`rebuildModules`), in the compilation of the event. Each
-compilation watches every path the check holds, a file no module imports included (its edit then builds nothing).
-A file created where a resolution would now find it is Rspack's own: the module's missing dependencies (the paths
-its resolutions missed) rebuild it. A dev server started again on the persistent cache asks, at each compiler's
-first `finishMake`, every answer of the records of the modules the cache restored (a file Rspack holds unbuilt is
-not read: its snapshot found the text current), and builds again the modules holding another answer, or a record of
+One rule (router-utils' `ModuleRecords`, which the router plugin's webpack-family host uses too): a module's record
+is its plan's read list; the bundler says which paths changed (`modifiedFiles`, `removedFiles`); the entries about
+those paths are asked again, and a module whose list holds another answer is built again. At `watchRun` each compiler
+marks what the caches read of its listed paths stale (another compiler's list of the same change repeats it
+harmlessly); at `finishMake` (stage −20, after the client route tree's rebuild) one pass over its lists asks the
+entries of the listed paths and the failed resolutions, and builds again in place each module it holds whose list
+holds another answer (`rebuildModules`), in the compilation of the event. A resolution that found a file is asked
+without the resolver: its file is still that file. Each compilation watches every file the lists name, a file no
+module imports included (its edit then builds nothing). A file created where a resolution would now find it is
+Rspack's own: the resolver's answer gives the paths it missed, by reference on the resolution's entry, and every
+module of the plan depends on them (forwarded once per plan; the lists are then dropped). With a persistent cache
+each list is also kept in `buildInfo` (JSON; a found resolution is its file, with the real file and linked paths it
+leads to where they differ); a dev server or build started again on the cache reads back, at each compiler's first
+`finishMake`, the lists of the modules the cache restored, asks their entries (a file Rspack holds unbuilt is not
+read: its snapshot found the text current), and builds again the modules holding another answer, or a list of
 another configuration. Under RSC, Rspack's coordinator lists the server compilation's changed files for the client
 compilation it starts.
 A route-registry change (the generator published new route ids) has each compiler build the modules of the files

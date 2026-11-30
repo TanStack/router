@@ -9,7 +9,7 @@
  */
 import { RSPACK_BUILD_INFO_KEY } from '../import-protection/violations'
 
-/** What the module's compile read (`ModuleRecord` of router-utils; kept as one JSON string), which its compiler's check asks again. */
+/** What the module's compile read (its plan's read list, as one JSON string), which its compiler's restore asks again. */
 export const READS_PART = 'tanstack.start.reads'
 /** The server functions the module declares as it is served (`ServerFnBuildInfo`). */
 export const SERVER_FNS_PART = 'tanstack.start.serverFns'
@@ -38,7 +38,6 @@ export function putParts(
     if (value === undefined) {
       delete buildInfo[part]
     } else {
-      // (the reads come as one JSON string: a structured value is converted member by member)
       buildInfo[part] = value
     }
   }
@@ -49,10 +48,7 @@ export function partOf(
   buildInfo: Record<string, unknown> | undefined,
   part: string,
 ): unknown {
-  const value = buildInfo?.[part]
-  return part === READS_PART && typeof value === 'string'
-    ? JSON.parse(value)
-    : value
+  return buildInfo?.[part]
 }
 
 /** Whether a module's `buildInfo` holds a part of a record. */
