@@ -1478,36 +1478,28 @@ export class StartRsbuildCompilerSession {
   }
 
   /**
-   * A read list as `buildInfo` keeps it (JSON): what a restore asks. A
-   * resolution that found a file is that file, with `present` and its
-   * links; a failed one, its pair; of no file (an external, a known
-   * package), nothing.
+   * A read list as `buildInfo` keeps it (JSON): what a restore asks, each
+   * entry once. A resolution that found a file is that file, with
+   * `present` and its links; of no file (an external, a known package),
+   * nothing.
    */
   private persisted(records: ModuleRecords, reads: PlanReads): string {
-    const dependencies: Array<object> = []
+    const entries = new Set<string>()
     for (const fp of reads.dependencies) {
-      if (fp.kind !== 'resolution') {
-        dependencies.push(fp)
-      } else if (fp.resolved === null) {
-        if (isAnalyzableSpecifier(fp.specifier)) {
-          const { env, importer, specifier } = fp
-          dependencies.push({
-            kind: 'resolution',
-            env,
-            importer,
-            specifier,
-            resolved: null,
-          })
-        }
-      } else if (records.fileOf(fp) !== null) {
+      if (
+        fp.kind !== 'resolution' ||
+        (fp.resolved === null && isAnalyzableSpecifier(fp.specifier))
+      ) {
+        entries.add(JSON.stringify(fp))
+      } else if (fp.resolved !== null && records.fileOf(fp) !== null) {
         const { resolved, present, links } = fp as RecordedResolution
-        dependencies.push({ kind: 'resolution', resolved, present, links })
+        entries.add(
+          JSON.stringify({ kind: 'resolution', resolved, present, links }),
+        )
       }
     }
-    return JSON.stringify({
-      key: { env: reads.key.env, configKey: reads.key.configKey },
-      dependencies,
-    })
+    const { env, configKey } = reads.key
+    return `{"key":${JSON.stringify({ env, configKey })},"dependencies":[${[...entries].join(',')}]}`
   }
 
   /**
