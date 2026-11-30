@@ -361,16 +361,16 @@ text compiles waits for it and emits its own output from the result.
   that depend on its path; a compile running has no rows: its snapshot check asks again what the event moved (the file
   set, the raw facts), and refuses or accepts in its own turn.
 - **A Vite dev server** keeps a reader map instead (`readers.ts`, `CompilerCaches.readers`): each read of another
-  file's part notes its reader before the read, and each part the key its readers were given. A file event (its
-  `hotUpdate`, or `watchChange` where Vite calls none: bundled dev, `server.hmr: false`) compares the parts that have
-  readers once for every environment, with the text Vite read when it did; a changed part evicts its readers' plans
-  and Vite invalidates their modules (the one-argument form: a transform in flight is dropped). A removal drops the
-  file's own rows and plans (`PlanCache.removed`: only a compile of a key's latest text publishes) and evicts its
-  readers. The route registry is a file of the map (its parts: its entries by path, keyed by `digestFor`), and each
-  publication is its event. A creation asks the failed resolutions again. A plan hit is not validated, the dependents
-  index is not fed, and a compile across an event that evicted a reader runs again before it returns (`epoch`) while
-  its text is its key's latest. A reader's own rows are its read list: the running attempt's ledger, or the published
-  plan's dependencies.
+  file's part notes its reader before the read. A file event (its `hotUpdate`, or `watchChange` where Vite calls none:
+  bundled dev, `server.hmr: false`) compares the parts that have readers once for every environment, with the text Vite
+  read when it did: a reader whose own read list (the running attempt's ledger, or its published plan's
+  dependencies) holds another key for a part loses its plan, and Vite invalidates its modules (the one-argument form:
+  a transform in flight is dropped). A removal drops the file's own rows and plans (`PlanCache.removed`: only a
+  compile of a key's latest text publishes) and evicts its readers. The route registry is a file of the map (its
+  parts: its entries by path, keyed by `digestFor`), and each publication is its event, compared in its own turn.
+  Resolutions are no rows: every file event re-validates the ones it may move as `invalidate` does
+  (`revalidateDependents`, below; R47), through a dependents index of resolutions only. A plan hit is not validated, and a compile across an event that evicted a
+  reader runs again before it returns (`epoch`) while its text is its key's latest.
 - `invalidate(caches, change, hosts)` is **the** invalidation operation of the other hosts (webpack family, a Vite
   watch build): they call it for every file event they see (every hook, every environment) and for registry
   changes. Calls for one path run one after the other;
