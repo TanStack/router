@@ -195,7 +195,9 @@
       "inputs": [
         "buildProduction",
         "dependentTaskOutputs",
-        "{workspaceRoot}/scripts/check-published-types.mjs"
+        "{workspaceRoot}/scripts/check-published-types.mjs",
+        "{workspaceRoot}/scripts/api-report.mjs",
+        { "externalDependencies": ["@microsoft/api-extractor"] }
       ]
     },
     "test:e2e*": {

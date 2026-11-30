@@ -34,7 +34,7 @@
     "test:types:ts59": "node ../../node_modules/typescript59/lib/tsc.js",
     "test:types:ts60": "tsc6",
     "test:types:ts70": "tsc",
-    "test:build": "publint --strict && attw --ignore-rules no-resolution --pack . && node ../../scripts/check-published-types.mjs",
+    "test:build": "publint --strict && attw --ignore-rules no-resolution --pack . && node ../../scripts/check-published-types.mjs && node ../../scripts/api-report.mjs --check",
     "compile": "tsc6 -p tsconfig.internal.json",
     "build": "vite build"
   },

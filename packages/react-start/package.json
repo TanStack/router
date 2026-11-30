@@ -26,7 +26,7 @@
   "scripts": {
     "clean": "rimraf ./dist ./dist-ts && rimraf ./coverage",
     "test": "pnpm test:build",
-    "test:build": "publint --strict && attw --ignore-rules no-resolution --pack . && node ../../scripts/check-published-types.mjs",
+    "test:build": "publint --strict && attw --ignore-rules no-resolution --pack . && node ../../scripts/check-published-types.mjs && node ../../scripts/api-report.mjs --check",
     "compile": "tsc6 -p tsconfig.internal.json",
     "build": "vite build && vite build -c vite.config.server-entry.ts"
   },
