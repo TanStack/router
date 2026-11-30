@@ -1,6 +1,7 @@
 import type { SSROption } from './router'
 import type { AnySerializationAdapter } from './ssr/serializer/transformer'
 
+/** @internal */
 export interface RouterConfigOptions<
   in out TSerializationAdapters,
   in out TDefaultSsr,
@@ -9,6 +10,7 @@ export interface RouterConfigOptions<
   defaultSsr?: TDefaultSsr
 }
 
+/** @internal */
 export interface RouterConfig<
   in out TSerializationAdapters,
   in out TDefaultSsr,
@@ -18,6 +20,7 @@ export interface RouterConfig<
   defaultSsr: TDefaultSsr | undefined
 }
 
+/** @internal */
 export interface RouterConfigTypes<
   in out TSerializationAdapters,
   in out TDefaultSsr,
@@ -40,4 +43,5 @@ export const createRouterConfig = <
   } as RouterConfig<TSerializationAdapters, TDefaultSsr>
 }
 
+/** @internal */
 export type AnyRouterConfig = RouterConfig<any, any>
