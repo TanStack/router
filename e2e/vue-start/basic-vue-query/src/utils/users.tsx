@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/vue-query'
 import { createIsomorphicFn } from '@tanstack/vue-start'
-import { getRequestUrl } from '@tanstack/vue-start/server'
+import { getRequest } from '@tanstack/vue-start/server'
 import axios from 'redaxios'
 
 export type User = {
@@ -10,7 +10,7 @@ export type User = {
 }
 
 const getOrigin = createIsomorphicFn()
-  .server(() => getRequestUrl().origin)
+  .server(() => new URL(getRequest().url).origin)
   .client(() => window.location.origin)
 
 export const usersQueryOptions = () =>

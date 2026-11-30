@@ -699,7 +699,7 @@ test('nested star re-exported server function factory middleware executes correc
 test('server-only imports in middleware.server() are stripped from client build', async ({
   page,
 }) => {
-  // This test verifies that server-only imports (like getRequestHeaders from @tanstack/react-start/server)
+  // This test verifies that server-only imports (like getRequest from @tanstack/react-start/server)
   // inside createMiddleware().server() are properly stripped from the client build.
   // If the .server() part is not removed, the build would fail with node:async_hooks externalization errors.
   // The fact that this page loads at all proves the server code was stripped correctly.
@@ -722,7 +722,7 @@ test('middleware factories with server-only imports are stripped from client bui
   // This test verifies that middleware factories (functions returning createMiddleware().server())
   // with server-only imports are properly stripped from the client build.
   // If the .server() part inside the factory is not removed, the build would fail with
-  // node:async_hooks externalization errors because getRequestHeaders uses node:async_hooks internally.
+  // node:async_hooks externalization errors because getRequest uses node:async_hooks internally.
   // The fact that this page loads at all proves the server code was stripped correctly.
   await page.goto('/middleware/middleware-factory')
 
