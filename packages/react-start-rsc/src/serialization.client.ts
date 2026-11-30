@@ -51,4 +51,5 @@ const adapter = createSerializationAdapter({
   },
 })
 
+// @internal
 export const rscSerializationAdapter = () => [adapter]

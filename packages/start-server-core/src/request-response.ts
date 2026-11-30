@@ -1,12 +1,20 @@
 export {
+  deleteCookie,
+  getCookie,
+  getRequest,
+  getRequestHeader,
+  handleStartError,
+  setCookie,
+  setResponseHeader,
+  setResponseHeaders,
+  setResponseStatus,
+} from './internal-request-response'
+/** @internal */
+export {
   appendResponseHeader,
   clearResponseHeaders,
   createServerEntry,
-  deleteCookie,
-  getCookie,
   getCookies,
-  getRequest,
-  getRequestHeader,
   getRequestHeaders,
   getRequestHost,
   getRequestIP,
@@ -15,16 +23,12 @@ export {
   getResponseHeader,
   getResponseHeaders,
   getResponseStatus,
-  handleStartError,
   removeResponseHeader,
-  setCookie,
-  setResponseHeader,
-  setResponseHeaders,
-  setResponseStatus,
 } from './internal-request-response'
 
 export type {
-  ReadonlyResponseHeaders,
   RequestHeaderName,
   ResponseHeaderName,
 } from './internal-request-response'
+/** @internal */
+export type { ReadonlyResponseHeaders } from './internal-request-response'

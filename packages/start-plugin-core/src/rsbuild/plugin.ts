@@ -67,6 +67,7 @@ type RspackCompiler = Rspack.Compiler
 type RspackCompilationExtended = Rspack.Compilation
 type RspackAsset = ReturnType<RspackCompilationExtended['getAssets']>[number]
 
+// @internal
 export function tanStackStartRsbuild(
   corePluginOpts: TanStackStartRsbuildPluginCoreOptions,
   startPluginOpts: TanStackStartRsbuildInputConfig = {},
