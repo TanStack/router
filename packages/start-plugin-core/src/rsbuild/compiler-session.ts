@@ -70,7 +70,6 @@ import type {
   InputSourceMap,
   LocatedDiagnostic,
   LocatedDiagnosticsOptions,
-  ModuleRecord,
   RecordMapText,
   ResolutionAccount,
 } from '@tanstack/router-utils/compiler'
@@ -128,8 +127,8 @@ export interface ServerFnBuildInfo {
  * value by value: a reader of one part reads that part).
  */
 interface BuildInfoParts {
-  /** What the module's compile read (`READS_PART`), on a compiler that checks records (`CompilerState.records`). */
-  reads?: ModuleRecord
+  /** What the module's compile read (`READS_PART`, a `ModuleRecord`'s JSON), on a compiler that checks records (`checksRecords`). */
+  reads?: string
   /** The server functions the module declares as it is served (`SERVER_FNS_PART`); a provider module's always, also none. */
   fns?: ServerFnBuildInfo
   /** The errors that fail the module, located (`LOCATED_DIAGNOSTICS`). */
@@ -1415,38 +1414,63 @@ export class StartRsbuildCompilerSession {
   }
 
   /**
-   * The record of what a module's compile read (`recordOfReads`), on a
-   * compiler that checks records: its check takes it (`RecordCheck.wrote`),
-   * and each resolution's account becomes the module's dependencies (a plan
-   * shared by the module's outputs gives each the same: the paths a
-   * resolution missed, which Rspack watches for the module, and the
+   * Each plan's record (by its dependencies, which the plan's outputs
+   * share): the record's JSON and the dependencies its resolutions give
+   * each module of the plan.
+   */
+  private readonly planRecords = new WeakMap<
+    object,
+    { text: string; missing: Array<string>; manifests: Array<string> }
+  >()
+
+  /**
+   * The record of what a module's compile read (`recordOfReads`, as JSON),
+   * on a compiler that checks records: one per plan, which the compiler's
+   * check takes (`RecordCheck.wrote`) and every module of the plan holds;
+   * its resolutions' accounts become each module's dependencies (the paths
+   * a resolution missed, which Rspack watches for the module, and the
    * manifests it read). Undefined otherwise.
    */
   private reads(
     ctx: LoaderContextLike,
     env: EnvState,
     record: { reads: Parameters<typeof recordOfReads>[0] | null },
-  ): ModuleRecord | undefined {
+  ): string | undefined {
     const check = env.compiler.check
     if (!record.reads || !check || !checksRecords(env.compiler)) {
       return undefined
     }
-    const reads = recordOfReads(record.reads, this.start.rawFacts, (fp) => {
-      const account = this.accounts.get(
-        `${fp.env}\0${fp.importer}\0${fp.specifier}`,
-      )
-      if (account) {
-        for (const file of account.missing) {
-          ctx.addMissingDependency(file)
+    let plan = this.planRecords.get(record.reads.dependencies)
+    if (!plan) {
+      const missing = new Set<string>()
+      const manifests = new Set<string>()
+      const reads = recordOfReads(record.reads, this.start.rawFacts, (fp) => {
+        const account = this.accounts.get(
+          `${fp.env}\0${fp.importer}\0${fp.specifier}`,
+        )
+        for (const file of account?.missing ?? []) {
+          missing.add(file)
         }
-        for (const file of account.manifests) {
-          ctx.addDependency(file)
+        for (const file of account?.manifests ?? []) {
+          manifests.add(file)
         }
+        return account ?? null
+      })
+      check.wrote(reads)
+      plan = {
+        text: JSON.stringify(reads),
+        missing: [...missing],
+        manifests: [...manifests],
       }
-      return account ?? null
-    })
-    check.wrote(reads)
-    return reads
+      this.planRecords.set(record.reads.dependencies, plan)
+    }
+    for (const file of plan.missing) {
+      ctx.addMissingDependency(file)
+    }
+    for (const file of plan.manifests) {
+      ctx.addDependency(file)
+    }
+    return plan.text
   }
 
   /**

@@ -38,8 +38,8 @@ export function putParts(
     if (value === undefined) {
       delete buildInfo[part]
     } else {
-      // (the reads as one string: a structured value is converted member by member)
-      buildInfo[part] = part === READS_PART ? JSON.stringify(value) : value
+      // (the reads come as one JSON string: a structured value is converted member by member)
+      buildInfo[part] = value
     }
   }
 }
