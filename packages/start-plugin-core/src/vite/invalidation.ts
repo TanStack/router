@@ -139,19 +139,16 @@ export function invalidateRemoved(
  * changed (`files`: the route gate decides before any compile, so no plan of
  * a file it skipped read the registry), built again and their updates sent.
  */
-export async function invalidateRegistry(
+export function invalidateRegistry(
   state: ViteCompilerState,
   s: Session,
   files: ReadonlyArray<string>,
-): Promise<void> {
+): void {
   if (!s.server) {
     return
   }
   const caches = s.start.caches
-  const keys = await caches.readers!.registryChanged(
-    caches,
-    s.start.opts.routes,
-  )
+  const keys = caches.readers!.registryChanged(caches, s.start.opts.routes)
   for (const environment of Object.values(s.server.environments)) {
     if (state.envNames.has(environment.name)) {
       reloadFiles(

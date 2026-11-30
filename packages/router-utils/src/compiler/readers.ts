@@ -199,7 +199,7 @@ export class ReaderMap {
   private async changed(
     caches: CompilerCaches,
     id: string,
-    now: (part: Part) => string | Promise<string>,
+    now: (part: Part) => Promise<string>,
   ): Promise<Set<string>> {
     const stale = new Set<string>()
     const lists = new Map<string, ReadonlyArray<DependencyFingerprint>>()
@@ -308,14 +308,29 @@ export class ReaderMap {
     return this.evict(caches, stale)
   }
 
-  /** A publication of the route registry: the readers of each entry whose digest changed go. */
-  async registryChanged(
+  /**
+   * A publication of the route registry: the readers of each entry whose
+   * digest changed go. A registry read notes its row in its own turn, and
+   * each publication is compared in its own: every reader of an entry read
+   * the same digest, so one reader's tells.
+   */
+  registryChanged(
     caches: CompilerCaches,
     routes: RouteRegistry,
-  ): Promise<Array<PlanKey>> {
-    const stale = await this.changed(caches, ROUTE_REGISTRY, (part) =>
-      entryKey(routes.digestFor(part.slice(6))),
-    )
+  ): Array<PlanKey> {
+    const stale = new Set<string>()
+    for (const [part, readers] of this.byId.get(ROUTE_REGISTRY) ?? []) {
+      const [first] = readers
+      if (
+        first !== undefined &&
+        keyIn(this.listOf(caches, first), ROUTE_REGISTRY, part) !==
+          entryKey(routes.digestFor(part.slice(6)))
+      ) {
+        for (const ks of readers) {
+          stale.add(ks)
+        }
+      }
+    }
     return this.evict(caches, stale)
   }
 }
