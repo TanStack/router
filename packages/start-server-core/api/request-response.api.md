@@ -10,35 +10,17 @@
 
 ```ts
 
-import { AssetCrossOrigin } from '@tanstack/router-core';
 import { CookieSerializeOptions } from 'cookie-es';
-import { RequestHeaderMap } from 'fetchdts';
 import { RequestHeaderName } from 'fetchdts';
 import { ResponseHeaderMap } from 'fetchdts';
 import { ResponseHeaderName } from 'fetchdts';
 import { TypedHeaders } from 'fetchdts';
 
 // @public
-export function appendResponseHeader(name: ResponseHeaderName, value: string | Array<string>): void;
-
-// @public (undocumented)
-export function clearResponseHeaders(headerNames?: Array<ResponseHeaderName>): void;
-
-// @public
-export function createServerEntry<TRegister = unknown>(entry: {
-    fetch: RequestHandler<TRegister>;
-}): {
-    fetch: RequestHandler<TRegister>;
-};
-
-// @public
 export function deleteCookie(name: string, options?: CookieSerializeOptions): void;
 
 // @public
 export function getCookie(name: string): string | undefined;
-
-// @public
-export function getCookies(): Record<string, string>;
 
 // @public (undocumented)
 export function getRequest(): Request;
@@ -47,48 +29,7 @@ export function getRequest(): Request;
 export function getRequestHeader(name: RequestHeaderName): string | undefined;
 
 // @public (undocumented)
-export function getRequestHeaders(): TypedHeaders<RequestHeaderMap>;
-
-// @public
-export function getRequestHost(opts?: {
-    xForwardedHost?: boolean;
-}): string;
-
-// @public (undocumented)
-export function getRequestIP(opts?: {
-    xForwardedFor?: boolean;
-}): string | undefined;
-
-// @public
-export function getRequestProtocol(opts?: {
-    xForwardedProto?: boolean;
-}): 'http' | 'https' | (string & {});
-
-// @public
-export function getRequestUrl(opts?: {
-    xForwardedHost?: boolean;
-    xForwardedProto?: boolean;
-}): URL;
-
-// @public (undocumented)
-export function getResponseHeader(name: ResponseHeaderName): string | undefined;
-
-// @public
-export function getResponseHeaders(): ReadonlyResponseHeaders;
-
-// @public (undocumented)
-export function getResponseStatus(): number;
-
-// @public (undocumented)
 export function handleStartError(error: unknown): Response;
-
-// @public
-export type ReadonlyResponseHeaders = Omit<TypedHeaders<ResponseHeaderMap>, 'append' | 'delete' | 'set' | 'forEach'> & {
-    forEach: (callback: (value: string, name: ResponseHeaderName, headers: ReadonlyResponseHeaders) => void, thisArg?: unknown) => void;
-};
-
-// @public (undocumented)
-export function removeResponseHeader(name: ResponseHeaderName): void;
 
 export { RequestHeaderName }
 
@@ -100,15 +41,13 @@ export function setCookie(name: string, value: string, options?: CookieSerialize
 // @public (undocumented)
 export function setResponseHeader(name: ResponseHeaderName, value: string | Array<string>): void;
 
+// Warning: (ae-forgotten-export) The symbol "ReadonlyResponseHeaders" needs to be exported by the entry point request-response.d.ts
+//
 // @public (undocumented)
 export function setResponseHeaders(headers: TypedHeaders<ResponseHeaderMap> | ReadonlyResponseHeaders): void;
 
 // @public (undocumented)
 export function setResponseStatus(code?: number, text?: string): void;
-
-// Warnings were encountered during analysis:
-//
-// dist/esm/internal-request-response.d.ts:96:5 - (ae-forgotten-export) The symbol "RequestHandler" needs to be exported by the entry point request-response.d.ts
 
 // (No @packageDocumentation comment for this package)
 

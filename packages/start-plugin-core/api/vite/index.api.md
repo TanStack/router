@@ -10,90 +10,10 @@
 
 ```ts
 
-import type * as babel_2 from '@babel/core';
 import { CodeSplittingOptions } from '@tanstack/router-plugin';
 import { GeneratorPlugin } from '@tanstack/router-generator';
-import { Plugin as Plugin_2 } from 'vite';
-import { PluginOption } from 'vite';
-import type * as t from '@babel/types';
 import { VirtualRootRoute } from '@tanstack/virtual-file-routes';
 import { z } from 'zod';
-
-// @public (undocumented)
-export function createVirtualModule(opts: {
-    name: string;
-    moduleId: string;
-    load: VirtualModuleLoadHandler;
-    apply?: Plugin_2['apply'];
-    applyToEnvironment?: Plugin_2['applyToEnvironment'];
-    enforce?: Plugin_2['enforce'];
-    sharedDuringBuild?: boolean;
-}): Plugin_2;
-
-// @public (undocumented)
-export const START_ENVIRONMENT_NAMES: {
-    readonly server: "ssr";
-    readonly client: "client";
-};
-
-// @public (undocumented)
-export interface StartCompilerImportTransform {
-    // (undocumented)
-    detect: RegExp;
-    // Warning: (ae-forgotten-export) The symbol "StartCompilerEnvironment" needs to be exported by the entry point index.d.ts
-    //
-    // (undocumented)
-    environment?: StartCompilerEnvironment | Array<StartCompilerEnvironment> | undefined;
-    // Warning: (ae-forgotten-export) The symbol "StartCompilerImportTransformImport" needs to be exported by the entry point index.d.ts
-    //
-    // (undocumented)
-    imports: Array<StartCompilerImportTransformImport>;
-    // (undocumented)
-    name: string;
-    // (undocumented)
-    order?: 'pre' | 'post' | undefined;
-    // (undocumented)
-    transform: (candidates: Array<StartCompilerTransformCandidate>, context: StartCompilerTransformContext) => void;
-}
-
-// @public (undocumented)
-export interface StartCompilerTransformCandidate {
-    // (undocumented)
-    path: babel_2.NodePath<t.CallExpression>;
-}
-
-// @public (undocumented)
-export interface StartCompilerTransformContext {
-    // (undocumented)
-    readonly ast: t.File;
-    // (undocumented)
-    readonly code: string;
-    // (undocumented)
-    readonly env: StartCompilerEnvironment;
-    // (undocumented)
-    readonly envName: string;
-    // Warning: (ae-forgotten-export) The symbol "CompileStartFrameworkOptions" needs to be exported by the entry point index.d.ts
-    //
-    // (undocumented)
-    readonly framework: CompileStartFrameworkOptions;
-    // (undocumented)
-    readonly id: string;
-    // (undocumented)
-    readonly mode: 'dev' | 'build';
-    // (undocumented)
-    parseExpression: (code: string) => t.Expression;
-    // (undocumented)
-    readonly providerEnvName: string;
-    // (undocumented)
-    readonly root: string;
-    // (undocumented)
-    readonly types: typeof t;
-    // (undocumented)
-    warn?: (message: string) => void;
-}
-
-// @public (undocumented)
-export function tanStackStartVite(corePluginOpts: TanStackStartVitePluginCoreOptions, startPluginOpts: TanStackStartViteInputConfig | undefined): Array<PluginOption>;
 
 // Warning: (ae-forgotten-export) The symbol "tanstackStartViteOptionsSchema" needs to be exported by the entry point index.d.ts
 //
@@ -106,38 +26,9 @@ export type TanStackStartViteInputConfig = z.input<typeof tanstackStartViteOptio
     };
 };
 
-// Warning: (ae-forgotten-export) The symbol "TanStackStartCoreOptions" needs to be exported by the entry point index.d.ts
-//
-// @public (undocumented)
-export type TanStackStartVitePluginCoreOptions = TanStackStartCoreOptions & {
-    providerEnvironmentName: string;
-    ssrIsProvider: boolean;
-    ssrResolverStrategy: SsrResolverStrategy;
-};
-
-// @public (undocumented)
-export const VITE_ENVIRONMENT_NAMES: {
-    readonly server: "ssr";
-    readonly client: "client";
-};
-
-// @public (undocumented)
-export interface ViteRscForwardSsrResolverStrategy {
-    // (undocumented)
-    exportName: 'getServerFnById';
-    // (undocumented)
-    sourceEntry: string;
-    // (undocumented)
-    sourceEnvironmentName: string;
-    // (undocumented)
-    type: 'vite-rsc-forward';
-}
-
 // Warnings were encountered during analysis:
 //
-// dist/esm/vite/createVirtualModule.d.ts:6:5 - (ae-forgotten-export) The symbol "VirtualModuleLoadHandler" needs to be exported by the entry point index.d.ts
 // dist/esm/vite/schema.d.ts:609:13 - (ae-forgotten-export) The symbol "InlineCssInputOptions" needs to be exported by the entry point index.d.ts
-// dist/esm/vite/types.d.ts:14:5 - (ae-forgotten-export) The symbol "SsrResolverStrategy" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

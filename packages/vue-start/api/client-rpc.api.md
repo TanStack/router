@@ -10,9 +10,6 @@
 
 ```ts
 
-
-export * from "@tanstack/start-client-core/client-rpc";
-
 // (No @packageDocumentation comment for this package)
 
 ```

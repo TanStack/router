@@ -10,11 +10,6 @@
 
 ```ts
 
-// @public (undocumented)
-export const HEADERS: {
-    readonly TSS_SHELL: "X-TSS_SHELL";
-};
-
 // (No @packageDocumentation comment for this package)
 
 ```

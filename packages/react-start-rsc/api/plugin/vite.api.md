@@ -10,21 +10,6 @@
 
 ```ts
 
-import { PluginOption } from 'vite';
-import { TanStackStartVitePluginCoreOptions } from '@tanstack/start-plugin-core/vite';
-
-// @public (undocumented)
-export function configureRsc(): {
-    envName: string;
-    providerEnvironmentName: TanStackStartVitePluginCoreOptions['providerEnvironmentName'];
-    ssrResolverStrategy: TanStackStartVitePluginCoreOptions['ssrResolverStrategy'];
-    serializationAdapters: TanStackStartVitePluginCoreOptions['serializationAdapters'];
-    compilerTransforms: TanStackStartVitePluginCoreOptions['compilerTransforms'];
-};
-
-// @public (undocumented)
-export function reactStartRscVitePlugin(): PluginOption;
-
 // (No @packageDocumentation comment for this package)
 
 ```

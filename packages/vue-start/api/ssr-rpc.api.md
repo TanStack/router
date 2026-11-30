@@ -10,10 +10,6 @@
 
 ```ts
 
-import { createSsrRpc } from '@tanstack/start-server-core/createSsrRpc';
-
-export { createSsrRpc }
-
 // (No @packageDocumentation comment for this package)
 
 ```

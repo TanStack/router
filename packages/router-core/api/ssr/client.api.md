@@ -12,18 +12,13 @@
 
 import { HistoryAction } from '@tanstack/history';
 import { HistoryState } from '@tanstack/history';
-import { OutgoingHttpHeaders } from 'node:http2';
 import { ParsedHistoryState } from '@tanstack/history';
-import { Plugin as Plugin_2 } from 'seroval';
 import { RouterHistory } from '@tanstack/history';
 
 // Warning: (ae-forgotten-export) The symbol "SerializationAdapter" needs to be exported by the entry point client.d.ts
 //
 // @public (undocumented)
 export type AnySerializationAdapter = SerializationAdapter<any, any, any>;
-
-// @public
-export const defaultSerovalDeserializerPlugins: Array<Plugin_2<any, any>>;
 
 // @public (undocumented)
 export interface DehydratedMatch {
@@ -57,49 +52,6 @@ export interface DehydratedRouter {
     matches: Array<DehydratedMatch>;
 }
 
-// Warning: (ae-forgotten-export) The symbol "AnyRouter" needs to be exported by the entry point client.d.ts
-//
-// @public (undocumented)
-export function hydrate(router: AnyRouter): Promise<void>;
-
-// @public @deprecated (undocumented)
-export function json<TData>(payload: TData, init?: ResponseInit): JsonResponse<TData>;
-
-// @public @deprecated (undocumented)
-export interface JsonResponse<TData> extends Response {
-    // (undocumented)
-    json: () => Promise<TData>;
-}
-
-// Warning: (ae-forgotten-export) The symbol "AnyHeaders" needs to be exported by the entry point client.d.ts
-//
-// @public (undocumented)
-export function mergeHeaders(...headers: Array<AnyHeaders>): Headers;
-
-// @public (undocumented)
-export interface TsrSsrGlobal {
-    // (undocumented)
-    buffer: Array<() => void>;
-    // (undocumented)
-    c: () => void;
-    // (undocumented)
-    e: () => void;
-    // (undocumented)
-    h: () => void;
-    // (undocumented)
-    hydrated?: boolean;
-    // (undocumented)
-    initialized?: boolean;
-    // (undocumented)
-    p: (script: () => void) => void;
-    // (undocumented)
-    router?: DehydratedRouter;
-    // (undocumented)
-    streamEnded?: boolean;
-    // (undocumented)
-    t?: Map<string, (value: any) => any>;
-}
-
 // (No @packageDocumentation comment for this package)
 
 ```
@@ -109,14 +61,6 @@ export interface TsrSsrGlobal {
 > The `declare module` and `declare global` blocks in the declaration files that this entry reaches in `dist/esm`, which API Extractor leaves out of the report above. Paths are relative to `dist/esm`.
 
 ```ts
-
-// load-client.d.ts
-declare global {
-    interface Window {
-        [GLOBAL_TSR]?: TsrSsrGlobal;
-        [GLOBAL_SEROVAL]?: any;
-    }
-}
 
 // router.d.ts
 declare global {

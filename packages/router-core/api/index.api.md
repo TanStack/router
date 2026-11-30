@@ -328,6 +328,8 @@ export interface DefaultSerializable {
     null: null;
     // (undocumented)
     number: number;
+    // Warning: (ae-forgotten-export) The symbol "RawStream" needs to be exported by the entry point index.d.ts
+    //
     // (undocumented)
     RawStream: RawStream;
     // (undocumented)
@@ -827,9 +829,6 @@ export type NotFoundRouteProps = {
 };
 
 // @public (undocumented)
-export type OnRawStreamCallback = (streamId: number, stream: ReadableStream<Uint8Array>) => void;
-
-// @public (undocumented)
 export interface OptionalStructuralSharing<TStructuralSharing, TConstraint> {
     // (undocumented)
     readonly structuralSharing?: Constrain<TStructuralSharing, TConstraint> | undefined;
@@ -901,15 +900,6 @@ export type PickOptional<T> = {
 
 // @public (undocumented)
 export type PreloadRouteFn<TRouteTree extends AnyRoute, TTrailingSlashOption extends TrailingSlashOption, TDefaultStructuralSharingOption extends boolean, TRouterHistory extends RouterHistory, TDehydrated extends Record<string, any> = Record<string, any>> = <TFrom extends RoutePaths<TRouteTree> | string = string, TTo extends string | undefined = undefined, TMaskFrom extends RoutePaths<TRouteTree> | string = TFrom, TMaskTo extends string = ''>(opts: NavigateOptions<RouterCore<TRouteTree, TTrailingSlashOption, TDefaultStructuralSharingOption, TRouterHistory, TDehydrated>, TFrom, TTo, TMaskFrom, TMaskTo>) => Promise<Array<AnyRouteMatch> | undefined>;
-
-// @public
-export class RawStream {
-    constructor(stream: ReadableStream<Uint8Array>, options?: RawStreamOptions);
-    // (undocumented)
-    readonly hint: RawStreamHint;
-    // (undocumented)
-    readonly stream: ReadableStream<Uint8Array>;
-}
 
 // @public (undocumented)
 export type RawStreamHint = 'binary' | 'text';

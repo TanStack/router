@@ -63,15 +63,7 @@ export type HydrationStrategy<TWhen extends HydrationWhen = HydrationWhen, TCanP
 export { HydrationWhen }
 
 // @public (undocumented)
-export type InternalHydrateProps = HydrateProps & {
-    h?: string;
-    p?: () => Promise<void>;
-};
-
-// @public (undocumented)
-export type ReactHydrationStrategy<TWhen extends HydrationWhen = HydrationWhen, TCanPrefetch extends boolean = boolean> = HydrationStrategy_2<TWhen, TCanPrefetch> & {
-    _h: (this: ReactHydrationStrategy, props: HydrateProps) => React_2.JSX.Element;
-};
+export type ReactHydrationStrategy<TWhen extends HydrationWhen = HydrationWhen, TCanPrefetch extends boolean = boolean> = HydrationStrategy_2<TWhen, TCanPrefetch> & {};
 
 // (No @packageDocumentation comment for this package)
 

@@ -11,12 +11,8 @@
 ```ts
 
 import { AnyRouter } from '@tanstack/router-core';
-import { App } from 'vue';
 import { JSX } from 'vue/jsx-runtime';
 import * as Vue from 'vue';
-
-// @public
-export function configureHydrationSuppressions(app: App, _router: AnyRouter): void;
 
 // @public
 export function hydrateStart(): Promise<AnyRouter>;
