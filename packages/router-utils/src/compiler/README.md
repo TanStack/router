@@ -503,7 +503,9 @@ the process also keeps each list in its module's `buildInfo` (JSON: a found reso
 compilation is a restore: the lists of the modules it holds and did not build are read back, and each entry is asked,
 but what a list read of a file whose module it holds unbuilt (the bundler's snapshot found its text current); a list
 of another configuration is stale. A route file whose registry entry changed has its modules built again at the next
-check, which an idle compiler is asked for.
+check, which an idle compiler is asked for. A module handed to the bundler's `rebuildModule` is the bundler's: a
+rebuild that fails fails its compilation once every module was handed over, asks for no other, and the bundler's next
+compilation builds the module.
 
 A persistent bundler cache restores modules without compiling them, so Start's Rsbuild host adds `compilerCacheKey`
 (the compiler packages' manifests, and their built scripts outside `node_modules`) to the cache's version.

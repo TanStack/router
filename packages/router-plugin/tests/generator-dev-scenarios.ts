@@ -671,6 +671,8 @@ export async function expectRouteIdChangeRebuildsRoute(
     /** The route file is rewritten unchanged in the same edit. */
     rewritten?: boolean
     webpack?: GeneratorDevAppOptions['webpack']
+    /** An edit of another file after the id change, before the route is looked at. */
+    then?: Record<string, string>
   } = {},
 ) {
   const { app, holdingContact } = await routeIdChangeApp(bundler, {
@@ -682,6 +684,9 @@ export async function expectRouteIdChangeRebuildsRoute(
     ...(options.rewritten && { 'routes/contact.tsx': contact }),
   })
   expect(await app.read('routes/contact.tsx')).toBe(contact)
+  if (options.then) {
+    await app.edit(options.then)
+  }
   await expectContactAtAbout(app, holdingContact)
   return app
 }

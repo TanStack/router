@@ -118,7 +118,12 @@ export async function rebuildModules<
   )
 }
 
-/** Rebuilds the modules of `compilation` that `wanted` takes, in place. */
+/**
+ * Rebuilds the modules of `compilation` that `wanted` takes, in place. A
+ * failed rebuild rejects once every module was handed over (the first
+ * failure): a handed module is the bundler's, which builds it again at its
+ * next compilation.
+ */
 export async function rebuildModulesWhere<
   TModule extends { identifier: () => string; resource?: string },
   TDependency,
@@ -162,11 +167,19 @@ export async function rebuildModulesWhere<
   // one pass per module, skipping one the rebuild before it removed (Rspack
   // panics on a module outside its graph; `has` asks the graph natively
   // instead of scanning it)
+  let failure: { error: unknown } | undefined
   for (let i = 0; i < pending.length; i++) {
     const m = pending[i]!
     if (i === 0 || compilation.modules.has(m)) {
-      await rebuild(compilation, m)
+      try {
+        await rebuild(compilation, m)
+      } catch (error) {
+        failure ??= { error }
+      }
     }
+  }
+  if (failure) {
+    throw failure.error
   }
 }
 
