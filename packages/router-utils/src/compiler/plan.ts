@@ -14,7 +14,7 @@ import { computePlacement } from './placement'
 import { freezePlan } from './freeze'
 import { RegionTable, RewriteSet } from './rewrite'
 import { internalError } from './self-checks'
-import { listEnd, removeItems } from './removal/lists'
+import { removeItems } from './removal/lists'
 import type { Node } from 'yuku'
 import type {
   HeaderPolicy,
@@ -405,13 +405,12 @@ export class AnalysisPlan implements PlanContext {
     const holder = this.analysis.file.parentOf(items[0]!)
     switch (holder?.type) {
       case 'ObjectExpression': {
-        const list = holder.properties as ReadonlyArray<Node>
         const gone = new Set(items)
         removeItems(
-          list,
+          this.analysis.source.code,
+          holder.properties as ReadonlyArray<Node>,
           (p) => gone.has(p),
           gone,
-          listEnd(this.analysis.source.code, list),
           erase,
         )
         return

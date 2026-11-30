@@ -49,12 +49,13 @@ export function render(a: RenderInput): boolean {
     changed = true
     rewrites.edit({ range, body, scope, by: BY })
   }
-  const props = new Map<Node, Set<Node>>()
-  const decls = new Map<Node, Set<Node>>()
-  const group = (map: Map<Node, Set<Node>>, list: Node, item: Node) => {
-    let set = map.get(list)
+  /** Per list holder (a declaration, an object pattern): its items that leave now. */
+  const lists = new Map<Node, Set<Node>>()
+  const group = (item: Node) => {
+    const holder = file.parentOf(item)!
+    let set = lists.get(holder)
     if (!set) {
-      map.set(list, (set = new Set()))
+      lists.set(holder, (set = new Set()))
     }
     set.add(item)
   }
@@ -85,12 +86,10 @@ export function render(a: RenderInput): boolean {
         removeStatement(d.node, d.slot)
         break
       case 'item':
-        if (d.kind === 'declarator') {
-          group(decls, file.parentOf(d.node)!, d.node)
-        } else if (d.kind === 'property' && restStays(d.parent)) {
+        if (d.kind === 'property' && restStays(d.parent)) {
           contract(d)
         } else {
-          group(props, file.parentOf(d.node)!, d.node)
+          group(d.node)
         }
         break
       case 'hole': {
@@ -182,33 +181,23 @@ export function render(a: RenderInput): boolean {
       leave(d)
     }
   }
-  for (const [pat, pruned] of props) {
-    if (pat.type !== 'ObjectPattern') {
-      continue
-    }
-    const items = pat.properties as ReadonlyArray<Node>
-    // the pattern's own `}` (its range covers a type annotation): past the
-    // last property, a trailing comma and the comments
-    let closing = nextToken(code, items[items.length - 1]!.end)
-    if (code[closing] === ',') {
-      closing = nextToken(code, closing + 1)
-    }
-    removeItems(items, (p) => pruned.has(p) || erased(p), pruned, closing, edit)
-  }
-  for (const [statement, pruned] of decls) {
-    if (statement.type !== 'VariableDeclaration') {
-      continue
-    }
-    const items = statement.declarations as ReadonlyArray<Node>
-    const gone = (d: Node) => pruned.has(d) || erased(d)
-    if (items.every(gone)) {
-      // (the others were erased before: the statement goes, by its slot)
-      const def = defs.all.find((x) => x.node === statement)
+  // (F2: each run of items that leave takes one adjacent comma; a
+  // declaration whose declarators all leave goes, by its slot)
+  for (const [holder, pruned] of lists) {
+    const declares = holder.type === 'VariableDeclaration'
+    // (else an object pattern's properties)
+    const items: ReadonlyArray<Node> = declares
+      ? holder.declarations
+      : (holder as { properties: Array<Node> }).properties
+    const gone = (item: Node) => pruned.has(item) || erased(item)
+    if (declares && items.every(gone)) {
+      // (the others were erased before)
+      const def = defs.all.find((x) => x.node === holder)
       if (def !== undefined) {
-        removeStatement(statement, def.slot)
+        removeStatement(holder, def.slot)
       }
     } else {
-      removeItems(items, gone, pruned, null, edit)
+      removeItems(code, items, gone, pruned, edit)
     }
   }
   return changed
