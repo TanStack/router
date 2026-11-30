@@ -123,6 +123,7 @@
     "@tanstack/router-core": "workspace:*",
     "@tanstack/router-generator": "workspace:*",
     "@tanstack/router-utils": "workspace:*",
+    "@tanstack/virtual-file-routes": "workspace:*",
     "chokidar": "catalog:",
     "unplugin": "^3.5.0",
     "zod": "catalog:"
