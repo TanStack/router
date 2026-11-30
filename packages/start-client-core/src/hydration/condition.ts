@@ -16,5 +16,5 @@ export function condition(
         gate!.resolve()
       }
     },
-  }
+  } as HydrationStrategy<typeof conditionType, false>
 }

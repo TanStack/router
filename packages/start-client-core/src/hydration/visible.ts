@@ -93,5 +93,5 @@ export function visible(
         cleanupVisibleObserverEntry(key, observer, elements)
       }
     },
-  }
+  } as HydrationPrefetchStrategy<typeof visibleType>
 }

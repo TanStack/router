@@ -42,7 +42,7 @@ const dynamicType = 'dynamic'
 const dynamicHydrateStrategy = {
   _t: dynamicType,
   _d: () => true,
-} satisfies HydrationStrategy<typeof dynamicType, false>
+} as HydrationStrategy<typeof dynamicType, false>
 
 function shouldDeferHydration(strategy: HydrationStrategy) {
   return strategy._d ? strategy._d() : strategy._t !== 'load'

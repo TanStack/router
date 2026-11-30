@@ -24,6 +24,7 @@ export type ReactHydrationStrategy<
   TWhen extends HydrationWhen = HydrationWhen,
   TCanPrefetch extends boolean = boolean,
 > = CoreHydrationStrategy<TWhen, TCanPrefetch> & {
+  /** @internal */
   _h: (this: ReactHydrationStrategy, props: HydrateProps) => React.JSX.Element
 }
 
@@ -60,6 +61,7 @@ export type HydrateProps = HydrateOptions & {
   children: React.ReactNode
 }
 
+/** @internal */
 export type InternalHydrateProps = HydrateProps & {
   h?: string
   p?: () => Promise<void>
