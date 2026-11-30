@@ -11,14 +11,11 @@
 ```ts
 
 import { HistoryAction } from '@tanstack/history';
-import { HistoryLocation } from '@tanstack/history';
 import { HistoryState } from '@tanstack/history';
 import { OutgoingHttpHeaders } from 'node:http2';
 import { ParsedHistoryState } from '@tanstack/history';
 import { Plugin as Plugin_2 } from 'seroval';
-import { PluginInfo } from 'seroval';
 import { RouterHistory } from '@tanstack/history';
-import { SerovalNode } from 'seroval';
 
 // Warning: (ae-forgotten-export) The symbol "SerializationAdapter" needs to be exported by the entry point client.d.ts
 //
@@ -26,18 +23,7 @@ import { SerovalNode } from 'seroval';
 export type AnySerializationAdapter = SerializationAdapter<any, any, any>;
 
 // @public
-export function createDefaultSerovalPlugins(signal?: AbortSignal): Array<Plugin_2<any, any>>;
-
-// Warning: (ae-forgotten-export) The symbol "RawStreamRPCNode" needs to be exported by the entry point client.d.ts
-//
-// @public
-export function createRawStreamDeserializePlugin(getStream: (id: number) => ReadableStream<Uint8Array>): Plugin_2<ReadableStream<Uint8Array<ArrayBufferLike>>, RawStreamRPCNode>;
-
-// @public
 export const defaultSerovalDeserializerPlugins: Array<Plugin_2<any, any>>;
-
-// @public (undocumented)
-export const defaultSerovalPlugins: Plugin_2<any, any>[];
 
 // @public (undocumented)
 export interface DehydratedMatch {
@@ -84,11 +70,6 @@ export interface JsonResponse<TData> extends Response {
     // (undocumented)
     json: () => Promise<TData>;
 }
-
-// Warning: (ae-forgotten-export) The symbol "AdapterNode" needs to be exported by the entry point client.d.ts
-//
-// @public
-export function makeSerovalPlugin(serializationAdapter: AnySerializationAdapter): Plugin_2<any, AdapterNode>;
 
 // Warning: (ae-forgotten-export) The symbol "AnyHeaders" needs to be exported by the entry point client.d.ts
 //

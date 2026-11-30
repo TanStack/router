@@ -11,12 +11,6 @@
 
 ```ts
 
-// @public (undocumented)
-export const isServer = false;
-
-// @public (undocumented)
-export const loadServerRoute: never;
-
 // (No @packageDocumentation comment for this package)
 
 ```
