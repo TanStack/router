@@ -1,4 +1,5 @@
 {
+  "extends": "../../../packages/tsconfig.paths.json",
   "include": ["**/*.ts", "**/*.tsx"],
   "compilerOptions": {
     "strict": true,
@@ -14,7 +15,342 @@
     "allowJs": true,
     "forceConsistentCasingInFileNames": true,
     "paths": {
-      "~/*": ["./src/*"]
+      "~/*": ["./src/*"],
+      "@tanstack/arktype-adapter": [
+        "../../../packages/arktype-adapter/dist-ts/index"
+      ],
+      "@tanstack/eslint-plugin-router": [
+        "../../../packages/eslint-plugin-router/dist-ts/index"
+      ],
+      "@tanstack/eslint-plugin-start": [
+        "../../../packages/eslint-plugin-start/dist-ts/index"
+      ],
+      "@tanstack/history": ["../../../packages/history/dist-ts/index"],
+      "@tanstack/react-router": [
+        "../../../packages/react-router/dist-ts/index"
+      ],
+      "@tanstack/react-router/ssr/server": [
+        "../../../packages/react-router/dist-ts/ssr/server"
+      ],
+      "@tanstack/react-router/ssr/client": [
+        "../../../packages/react-router/dist-ts/ssr/client"
+      ],
+      "@tanstack/react-router-devtools": [
+        "../../../packages/react-router-devtools/dist-ts/index"
+      ],
+      "@tanstack/react-router-ssr-query": [
+        "../../../packages/react-router-ssr-query/dist-ts/index"
+      ],
+      "@tanstack/react-start": ["../../../packages/react-start/dist-ts/index"],
+      "@tanstack/react-start/client": [
+        "../../../packages/react-start/dist-ts/client"
+      ],
+      "@tanstack/react-start/hydration": [
+        "../../../packages/react-start/dist-ts/hydration"
+      ],
+      "@tanstack/react-start/client-rpc": [
+        "../../../packages/react-start/dist-ts/client-rpc"
+      ],
+      "@tanstack/react-start/server": [
+        "../../../packages/react-start/dist-ts/server"
+      ],
+      "@tanstack/react-start/server-rpc": [
+        "../../../packages/react-start/dist-ts/server-rpc"
+      ],
+      "@tanstack/react-start/ssr-rpc": [
+        "../../../packages/react-start/dist-ts/ssr-rpc"
+      ],
+      "@tanstack/react-start/plugin/vite": [
+        "../../../packages/react-start/dist-ts/plugin/vite"
+      ],
+      "@tanstack/react-start/plugin/rsbuild": [
+        "../../../packages/react-start/dist-ts/plugin/rsbuild"
+      ],
+      "@tanstack/react-start/server-entry": [
+        "../../../packages/react-start/dist-ts/default-entry/server"
+      ],
+      "@tanstack/react-start/rsc": [
+        "../../../packages/react-start/dist-ts/rsc"
+      ],
+      "@tanstack/react-start/rsc/serialization/server": [
+        "../../../packages/react-start/dist-ts/rsc/serialization/server"
+      ],
+      "@tanstack/react-start/rsc/serialization/client": [
+        "../../../packages/react-start/dist-ts/rsc/serialization/client"
+      ],
+      "@tanstack/react-start/rsbuild/browser-decode": [
+        "../../../packages/react-start/dist-ts/rsbuild/browser-decode"
+      ],
+      "@tanstack/react-start/rsbuild/ssr-decode": [
+        "../../../packages/react-start/dist-ts/rsbuild/ssr-decode"
+      ],
+      "@tanstack/react-start/server-only": [
+        "../../../packages/react-start/dist-ts/server-only"
+      ],
+      "@tanstack/react-start/client-only": [
+        "../../../packages/react-start/dist-ts/client-only"
+      ],
+      "@tanstack/react-start-client": [
+        "../../../packages/react-start-client/dist-ts/index"
+      ],
+      "@tanstack/react-start-client/hydration": [
+        "../../../packages/react-start-client/dist-ts/hydration"
+      ],
+      "@tanstack/react-start-client/Hydrate": [
+        "../../../packages/react-start-client/dist-ts/Hydrate"
+      ],
+      "@tanstack/react-start-rsc": [
+        "../../../packages/react-start-rsc/dist-ts/index"
+      ],
+      "@tanstack/react-start-rsc/serialization.client": [
+        "../../../packages/react-start-rsc/dist-ts/serialization.client"
+      ],
+      "@tanstack/react-start-rsc/serialization.server": [
+        "../../../packages/react-start-rsc/dist-ts/serialization.server"
+      ],
+      "@tanstack/react-start-rsc/plugin/vite": [
+        "../../../packages/react-start-rsc/dist-ts/plugin/vite"
+      ],
+      "@tanstack/react-start-rsc/plugin/rscCssTransform": [
+        "../../../packages/react-start-rsc/dist-ts/plugin/rscCssTransform"
+      ],
+      "@tanstack/react-start-rsc/rsbuild/ssr-decode": [
+        "../../../packages/react-start-rsc/dist-ts/rsbuild/ssr-decode"
+      ],
+      "@tanstack/react-start-rsc/rsbuild/browser-decode": [
+        "../../../packages/react-start-rsc/dist-ts/rsbuild/browser-decode"
+      ],
+      "@tanstack/react-start-server": [
+        "../../../packages/react-start-server/dist-ts/index"
+      ],
+      "@tanstack/router-cli": ["../../../packages/router-cli/dist-ts/index"],
+      "@tanstack/router-core": ["../../../packages/router-core/dist-ts/index"],
+      "@tanstack/router-core/ssr/server": [
+        "../../../packages/router-core/dist-ts/ssr/server"
+      ],
+      "@tanstack/router-core/ssr/client": [
+        "../../../packages/router-core/dist-ts/ssr/client"
+      ],
+      "@tanstack/router-core/isServer": [
+        "../../../packages/router-core/dist-ts/isServer/client"
+      ],
+      "@tanstack/router-core/scroll-restoration-script": [
+        "../../../packages/router-core/dist-ts/scroll-restoration-script/server"
+      ],
+      "@tanstack/router-devtools": [
+        "../../../packages/router-devtools/dist-ts/index"
+      ],
+      "@tanstack/router-devtools-core": [
+        "../../../packages/router-devtools-core/dist-ts/index"
+      ],
+      "@tanstack/router-generator": [
+        "../../../packages/router-generator/dist-ts/index"
+      ],
+      "@tanstack/router-plugin": [
+        "../../../packages/router-plugin/dist-ts/index"
+      ],
+      "@tanstack/router-plugin/vite": [
+        "../../../packages/router-plugin/dist-ts/vite"
+      ],
+      "@tanstack/router-plugin/context": [
+        "../../../packages/router-plugin/dist-ts/context"
+      ],
+      "@tanstack/router-plugin/rspack": [
+        "../../../packages/router-plugin/dist-ts/rspack"
+      ],
+      "@tanstack/router-plugin/webpack": [
+        "../../../packages/router-plugin/dist-ts/webpack"
+      ],
+      "@tanstack/router-plugin/esbuild": [
+        "../../../packages/router-plugin/dist-ts/esbuild"
+      ],
+      "@tanstack/router-ssr-query-core": [
+        "../../../packages/router-ssr-query-core/dist-ts/index"
+      ],
+      "@tanstack/router-utils": [
+        "../../../packages/router-utils/dist-ts/index"
+      ],
+      "@tanstack/router-vite-plugin": [
+        "../../../packages/router-vite-plugin/dist-ts/index"
+      ],
+      "@tanstack/solid-router": [
+        "../../../packages/solid-router/dist-ts/index"
+      ],
+      "@tanstack/solid-router/ssr/server": [
+        "../../../packages/solid-router/dist-ts/ssr/server"
+      ],
+      "@tanstack/solid-router/ssr/client": [
+        "../../../packages/solid-router/dist-ts/ssr/client"
+      ],
+      "@tanstack/solid-router-devtools": [
+        "../../../packages/solid-router-devtools/dist-ts/index"
+      ],
+      "@tanstack/solid-router-ssr-query": [
+        "../../../packages/solid-router-ssr-query/dist-ts/index"
+      ],
+      "@tanstack/solid-start": ["../../../packages/solid-start/dist-ts/index"],
+      "@tanstack/solid-start/client": [
+        "../../../packages/solid-start/dist-ts/client"
+      ],
+      "@tanstack/solid-start/hydration": [
+        "../../../packages/solid-start/dist-ts/hydration"
+      ],
+      "@tanstack/solid-start/client-rpc": [
+        "../../../packages/solid-start/dist-ts/client-rpc"
+      ],
+      "@tanstack/solid-start/server-rpc": [
+        "../../../packages/solid-start/dist-ts/server-rpc"
+      ],
+      "@tanstack/solid-start/ssr-rpc": [
+        "../../../packages/solid-start/dist-ts/ssr-rpc"
+      ],
+      "@tanstack/solid-start/server": [
+        "../../../packages/solid-start/dist-ts/server"
+      ],
+      "@tanstack/solid-start/plugin/vite": [
+        "../../../packages/solid-start/dist-ts/plugin/vite"
+      ],
+      "@tanstack/solid-start/plugin/rsbuild": [
+        "../../../packages/solid-start/dist-ts/plugin/rsbuild"
+      ],
+      "@tanstack/solid-start/server-entry": [
+        "../../../packages/solid-start/dist-ts/default-entry/server"
+      ],
+      "@tanstack/solid-start/server-only": [
+        "../../../packages/solid-start/dist-ts/server-only"
+      ],
+      "@tanstack/solid-start/client-only": [
+        "../../../packages/solid-start/dist-ts/client-only"
+      ],
+      "@tanstack/solid-start-client": [
+        "../../../packages/solid-start-client/dist-ts/index"
+      ],
+      "@tanstack/solid-start-client/hydration": [
+        "../../../packages/solid-start-client/dist-ts/hydration"
+      ],
+      "@tanstack/solid-start-client/Hydrate": [
+        "../../../packages/solid-start-client/dist-ts/Hydrate"
+      ],
+      "@tanstack/solid-start-server": [
+        "../../../packages/solid-start-server/dist-ts/index"
+      ],
+      "@tanstack/start-client-core": [
+        "../../../packages/start-client-core/dist-ts/index"
+      ],
+      "@tanstack/start-client-core/client": [
+        "../../../packages/start-client-core/dist-ts/client/index"
+      ],
+      "@tanstack/start-client-core/client-rpc": [
+        "../../../packages/start-client-core/dist-ts/client-rpc/index"
+      ],
+      "@tanstack/start-client-core/hydration": [
+        "../../../packages/start-client-core/dist-ts/hydration"
+      ],
+      "@tanstack/start-client-core/hydration/constants": [
+        "../../../packages/start-client-core/dist-ts/hydration/constants"
+      ],
+      "@tanstack/start-client-core/hydration/runtime": [
+        "../../../packages/start-client-core/dist-ts/hydration/runtime"
+      ],
+      "@tanstack/start-fn-stubs": [
+        "../../../packages/start-fn-stubs/dist-ts/index"
+      ],
+      "@tanstack/start-plugin-core": [
+        "../../../packages/start-plugin-core/dist-ts/index"
+      ],
+      "@tanstack/start-plugin-core/utils": [
+        "../../../packages/start-plugin-core/dist-ts/utils"
+      ],
+      "@tanstack/start-plugin-core/vite": [
+        "../../../packages/start-plugin-core/dist-ts/vite/index"
+      ],
+      "@tanstack/start-plugin-core/rsbuild": [
+        "../../../packages/start-plugin-core/dist-ts/rsbuild/index"
+      ],
+      "@tanstack/start-plugin-core/rsbuild/types": [
+        "../../../packages/start-plugin-core/dist-ts/rsbuild/types"
+      ],
+      "@tanstack/start-server-core": [
+        "../../../packages/start-server-core/dist-ts/index"
+      ],
+      "@tanstack/start-server-core/createServerRpc": [
+        "../../../packages/start-server-core/dist-ts/createServerRpc"
+      ],
+      "@tanstack/start-server-core/createSsrRpc": [
+        "../../../packages/start-server-core/dist-ts/createSsrRpc"
+      ],
+      "@tanstack/start-server-core/request-response": [
+        "../../../packages/start-server-core/dist-ts/request-response"
+      ],
+      "@tanstack/start-server-core/constants": [
+        "../../../packages/start-server-core/dist-ts/constants"
+      ],
+      "@tanstack/start-server-core/virtual-modules": [
+        "../../../packages/start-server-core/dist-ts/virtual-modules"
+      ],
+      "@tanstack/start-static-server-functions": [
+        "../../../packages/start-static-server-functions/dist-ts/index"
+      ],
+      "@tanstack/start-storage-context": [
+        "../../../packages/start-storage-context/dist-ts/index"
+      ],
+      "@tanstack/valibot-adapter": [
+        "../../../packages/valibot-adapter/dist-ts/index"
+      ],
+      "@tanstack/virtual-file-routes": [
+        "../../../packages/virtual-file-routes/dist-ts/index"
+      ],
+      "@tanstack/vue-router": ["../../../packages/vue-router/dist-ts/index"],
+      "@tanstack/vue-router/ssr/server": [
+        "../../../packages/vue-router/dist-ts/ssr/server"
+      ],
+      "@tanstack/vue-router/ssr/client": [
+        "../../../packages/vue-router/dist-ts/ssr/client"
+      ],
+      "@tanstack/vue-router-devtools": [
+        "../../../packages/vue-router-devtools/dist-ts/index"
+      ],
+      "@tanstack/vue-router-ssr-query": [
+        "../../../packages/vue-router-ssr-query/dist-ts/index"
+      ],
+      "@tanstack/vue-start": ["../../../packages/vue-start/dist-ts/index"],
+      "@tanstack/vue-start/client": [
+        "../../../packages/vue-start/dist-ts/client"
+      ],
+      "@tanstack/vue-start/client-rpc": [
+        "../../../packages/vue-start/dist-ts/client-rpc"
+      ],
+      "@tanstack/vue-start/server-rpc": [
+        "../../../packages/vue-start/dist-ts/server-rpc"
+      ],
+      "@tanstack/vue-start/ssr-rpc": [
+        "../../../packages/vue-start/dist-ts/ssr-rpc"
+      ],
+      "@tanstack/vue-start/server": [
+        "../../../packages/vue-start/dist-ts/server"
+      ],
+      "@tanstack/vue-start/plugin/vite": [
+        "../../../packages/vue-start/dist-ts/plugin/vite"
+      ],
+      "@tanstack/vue-start/plugin/rsbuild": [
+        "../../../packages/vue-start/dist-ts/plugin/rsbuild"
+      ],
+      "@tanstack/vue-start/server-entry": [
+        "../../../packages/vue-start/dist-ts/default-entry/server"
+      ],
+      "@tanstack/vue-start/server-only": [
+        "../../../packages/vue-start/dist-ts/server-only"
+      ],
+      "@tanstack/vue-start/client-only": [
+        "../../../packages/vue-start/dist-ts/client-only"
+      ],
+      "@tanstack/vue-start-client": [
+        "../../../packages/vue-start-client/dist-ts/index"
+      ],
+      "@tanstack/vue-start-server": [
+        "../../../packages/vue-start-server/dist-ts/index"
+      ],
+      "@tanstack/zod-adapter": ["../../../packages/zod-adapter/dist-ts/index"]
     },
     "noEmit": true,
     "types": ["vite/client"]
