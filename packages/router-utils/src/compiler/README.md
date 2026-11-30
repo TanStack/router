@@ -372,13 +372,15 @@ output from the result.
     `digestFor`), and each publication is its event, compared in its own turn. A compile across an event that evicted
     a reader, or across a creation or a removal, runs again before it returns (`epoch`) while its text is its key's
     latest.
-  - **Resolutions (R47)** are no rows: every file event asks again, in one pass over the published plans (`ReadCheck`,
-    each failed resolution once whatever plans hold it), the failed resolutions (any event of a file may hide a
-    creation: chokidar folds a removal and a re-creation into one change), the ones that found the file when it was
-    added or removed, the ones a new file of their name may take (a file of the same name with another extension, or
-    under a directory a resolution went into; every resolution of a plan with one under a changed `package.json`'s
-    directory), and the externals once a `package.json` or a `tsconfig` changed. A plan whose answer moved is evicted
-    like a reader (a resolver that throws evicts it, and its next compile reports the error).
+  - **Resolutions (R47)** are rows of their answer (`resolutionRow`: failed, external, or the file found), written and
+    dropped with the reader's other rows. Every file event asks again, in one pass (`ReadCheck`, each failed
+    resolution once whatever readers hold it), the resolutions of the readers of the rows it may move: the failed
+    ones (any event of a file may hide a creation: chokidar folds a removal and a re-creation into one change), the
+    ones that found the file when it was added or removed, the ones a new file of their name may take (a file of the
+    same name with another extension, or under a directory a resolution went into; every resolution of a reader with
+    one under a changed `package.json`'s directory), and the externals once a `package.json` or a `tsconfig` changed.
+    A file's change asks none of its own importers. A reader whose answer moved is evicted (a resolver that throws
+    evicts it, and its next compile reports the error).
   - **The webpack family** checks its modules' records (below, `ModuleRecords`, the same `ReadCheck` pass): a module
     whose list holds another answer is rebuilt and its plan goes. Start's Rsbuild host drops every plan at a file
     event (`fileChanged` for each listed path): Rspack rebuilds a reader of its own (a path its resolution missed was
