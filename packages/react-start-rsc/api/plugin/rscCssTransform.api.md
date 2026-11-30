@@ -10,14 +10,6 @@
 
 ```ts
 
-import { StartCompilerImportTransform } from '@tanstack/start-plugin-core';
-
-// @public (undocumented)
-export function createRscCssCompilerTransforms(opts: {
-    loadCssExpression: string;
-    serverFnProviderOnly?: boolean | undefined;
-}): Array<StartCompilerImportTransform>;
-
 // (No @packageDocumentation comment for this package)
 
 ```

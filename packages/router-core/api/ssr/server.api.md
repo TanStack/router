@@ -13,22 +13,10 @@
 import { HistoryAction } from '@tanstack/history';
 import { HistoryState } from '@tanstack/history';
 import { ParsedHistoryState } from '@tanstack/history';
-import { Readable } from 'node:stream';
-import { ReadableStream as ReadableStream_2 } from 'node:stream/web';
 import { RouterHistory } from '@tanstack/history';
 
 // Warning: (ae-forgotten-export) The symbol "AnyRouter" needs to be exported by the entry point server.d.ts
-// Warning: (ae-forgotten-export) The symbol "ServerSsr" needs to be exported by the entry point server.d.ts
 //
-// @public (undocumented)
-export function attachRouterServerSsrUtils<TRouter extends AnyRouter>(input: {
-    router: TRouter;
-    request?: Request;
-    streaming?: SsrStreamingOption<TRouter>;
-    manifest: ServerManifest | undefined;
-    getRequestAssets?: () => ManifestRouteAssets | undefined;
-}): ServerSsr;
-
 // @public (undocumented)
 export function createRequestHandler<TRouter extends AnyRouter>(input: {
     createRouter: () => TRouter;
@@ -82,28 +70,9 @@ export type SsrStreamingOption<TRouter extends AnyRouter = RegisteredRouter> = S
     matches: ReadonlyArray<SsrStreamingMatch<TRouter>>;
 }) => Awaitable<SsrStreamingConfig | undefined>);
 
-// @public (undocumented)
-export function transformPipeableStreamWithRouter(router: AnyRouter, routerStream: Readable, opts?: TransformStreamWithRouterOptions): Readable;
-
-// Warning: (ae-forgotten-export) The symbol "AppStream" needs to be exported by the entry point server.d.ts
-// Warning: (ae-forgotten-export) The symbol "ReadableTransformOptions" needs to be exported by the entry point server.d.ts
-//
-// @public (undocumented)
-export function transformReadableStreamWithRouter(router: AnyRouter, appStream: AppStream, opts?: ReadableTransformOptions): ReadableStream<Uint8Array<ArrayBufferLike>>;
-
-// @public (undocumented)
-export type TransformStreamWithRouterOptions = {
-    timeoutMs?: number;
-    lifetimeMs?: number;
-    signal?: AbortSignal;
-    rendererSafePoint?: 'script-close' | 'record-end';
-    onAbort?: (reason?: unknown) => void;
-};
-
 // Warnings were encountered during analysis:
 //
-// dist/esm/ssr/ssr-server.d.ts:10:3 - (ae-forgotten-export) The symbol "ServerManifest" needs to be exported by the entry point server.d.ts
-// dist/esm/ssr/ssr-server.d.ts:11:3 - (ae-forgotten-export) The symbol "ManifestRouteAssets" needs to be exported by the entry point server.d.ts
+// dist/esm/ssr/createRequestHandler.d.ts:9:3 - (ae-forgotten-export) The symbol "ServerManifest" needs to be exported by the entry point server.d.ts
 // dist/esm/ssr/streaming.d.ts:39:3 - (ae-forgotten-export) The symbol "SsrStreamingMatch" needs to be exported by the entry point server.d.ts
 
 // (No @packageDocumentation comment for this package)
