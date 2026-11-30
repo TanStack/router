@@ -290,11 +290,13 @@ export { default } from './src/default'
     ).toEqual([1, 1, 1, 'arrow', 'default'])
   })
 
-  // Not `new new Outer` on Rsbuild: SWC 1.15.33's minifier prints
-  // `new new O()().label` as `new new O().label` (main's output too).
+  // Unminified: SWC's minifier prints `(0, new F)()` as `new F()` and
+  // `new new O()().label` as `new new O().label` (KNOWN-BUGS, "Upstream
+  // issues"); the compiler's output is this row's subject
   test('a server-only fn whose implementation is a `new` without arguments, called or read in place: the server calls or reads the constructed value', async () => {
     const { ssr } = await buildStart({
       bundler,
+      minify: false,
       files: {
         'entry.ts': `import { createServerOnlyFn } from '@tanstack/react-start'
 const Factory = class {
@@ -320,16 +322,10 @@ export const readTwice = () => createServerOnlyFn(new new Outer).label
     expect(
       (
         await ssr.run(
-          `return [entry.read(), entry.called(), entry.readGeneric(), entry.calledGeneric()${bundler === 'vite' ? ', entry.readTwice(), entry.calledTwice()' : ''}]`,
+          `return [entry.read(), entry.called(), entry.readGeneric(), entry.calledGeneric(), entry.readTwice(), entry.calledTwice()]`,
         )
       ).result,
-    ).toEqual([
-      'constructed',
-      7,
-      'constructed',
-      7,
-      ...(bundler === 'vite' ? ['constructed', 7] : []),
-    ])
+    ).toEqual(['constructed', 7, 'constructed', 7, 'constructed', 7])
   })
 
   test('a route file with one: the page renders, and its server code stays out of the client', async () => {
