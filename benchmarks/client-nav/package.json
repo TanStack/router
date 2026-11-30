@@ -199,6 +199,7 @@
         ],
         "dependsOn": [
           "^build",
+          "^compile",
           {
             "projects": [
               "@benchmarks/client-nav-async-pipeline-react",

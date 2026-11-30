@@ -128,7 +128,7 @@ export function createRequestHandler<TRouter extends AnyRouter>({
   }
 }
 
-/** @private Shared by standalone and TanStack Start document handlers. */
+/** @internal Shared by standalone and TanStack Start document handlers. */
 export function getSsrResponseHeaders(router: AnyRouter, contentType: string) {
   let first: AnyHeaders
   let inputs: Array<AnyHeaders> | undefined
