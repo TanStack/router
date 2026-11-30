@@ -127,9 +127,11 @@ export interface RouteMatch<
   id: string
   routeId: TRouteId
   fullPath: TFullPath
+  /** @internal */
   index: number
   pathname: string
   params: TAllParams
+  /** @internal */
   _strictParams: TAllParams
   status: 'pending' | 'success' | 'error' | 'notFound'
   isFetching: false | 'beforeLoad' | 'loader'
@@ -146,13 +148,19 @@ export interface RouteMatch<
   __beforeLoadContext?: Record<string, unknown>
   context: TAllContext
   search: TFullSearchSchema
+  /** @internal */
   _strictSearch: TFullSearchSchema
   abortController: AbortController
   cause: 'preload' | 'enter' | 'stay'
+  /** @internal */
   loaderDeps: TLoaderDeps
+  /** @internal */
   preload: boolean
+  /** @internal */
   invalid: boolean
+  /** @internal */
   headers?: Record<string, string>
+  /** @internal */
   _notFound?: boolean
   staticData: StaticDataRouteOption
   /** This attribute is not reactive */

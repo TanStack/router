@@ -26,6 +26,7 @@ export interface RouterConfigTypes<
   defaultSsr: TDefaultSsr
 }
 
+// @internal
 export const createRouterConfig = <
   const TSerializationAdapters extends ReadonlyArray<AnySerializationAdapter> =
     [],

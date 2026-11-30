@@ -21,23 +21,35 @@ type SubscriberArgs = {
 }
 
 export interface RouterHistory {
+  /** @internal */
   location: HistoryLocation
+  /** @internal */
   length: number
+  /** @internal */
   subscribers: Set<(opts: SubscriberArgs) => void>
+  /** @internal */
   subscribe: (cb: (opts: SubscriberArgs) => void) => () => void
   push: (path: string, state?: any, navigateOpts?: NavigateOptions) => void
   replace: (path: string, state?: any, navigateOpts?: NavigateOptions) => void
   go: (index: number, navigateOpts?: NavigateOptions) => void
   back: (navigateOpts?: NavigateOptions) => void
   forward: (navigateOpts?: NavigateOptions) => void
+  /** @internal */
   canGoBack: () => boolean
+  /** @internal */
   createHref: (href: string) => string
+  /** @internal */
   block: (blocker: NavigationBlocker) => () => void
+  /** @internal */
   flush: () => void
   destroy: () => void
+  /** @internal */
   notify: (action: SubscriberHistoryAction) => void
+  /** @internal */
   _getBlockers: () => Array<NavigationBlocker>
+  /** @internal */
   _ignoreSubscribers?: boolean
+  /** @internal */
   _ignoreNextBeforeUnload?: (href: string) => void
 }
 
@@ -110,6 +122,7 @@ const beforeUnloadEvent = 'beforeunload'
 // eslint-disable-next-line no-control-regex
 const protocolRelativePrefix = /^[\x00-\x20]*(?:[\\/][\t\n\r]*){2,}/
 
+// @internal
 export function normalizeProtocolRelative(url: string): string {
   const match = protocolRelativePrefix.exec(url)
   return match ? '/' + url.slice(match[0].length) : url
@@ -126,6 +139,7 @@ function normalizeHref(href: string): string {
   return normalizeProtocolRelative(href)
 }
 
+// @internal
 export function createHistory(opts: {
   getLocation: () => HistoryLocation
   getLength: () => number
@@ -736,6 +750,7 @@ export function createServerHistory(href: string): RouterHistory {
   return new ServerHistory(parseHref(href, undefined))
 }
 
+// @internal
 export function parseHref(
   href: string,
   state: ParsedHistoryState | undefined,
