@@ -110,6 +110,37 @@ export async function invalidateFor(
   })
 }
 
+/**
+ * Whether Vite keeps what a hook of module `id`, begun now, returns
+ * (`TransformHooks.kept`): Vite has not invalidated the module since. It
+ * compares the same stamp before it keeps a transform's result. A module
+ * with no node yet (a first load) has stamp 0. A build keeps every result.
+ * A bundled environment has no module graph: the core's check.
+ */
+export function keptByVite(
+  environment: Environment,
+  id: string,
+): (() => boolean) | undefined {
+  if (environment.mode !== 'dev') {
+    return KEPT
+  }
+  if (environment.config.isBundled) {
+    return undefined
+  }
+  const graph = environment.moduleGraph
+  const node = graph.getModuleById(id)
+  const stamp = node?.lastInvalidationTimestamp ?? 0
+  return () => {
+    const now = graph.getModuleById(id)
+    return (
+      (node === undefined || now === node) &&
+      (now?.lastInvalidationTimestamp ?? 0) === stamp
+    )
+  }
+}
+
+const KEPT = () => true
+
 /** Registry changes (the generator published a new `routesByFile`): route modules whose entry changed re-plan (`kind: 'registry'`), and their updates are sent. */
 export async function invalidateRegistry(
   state: ViteCompilerState,

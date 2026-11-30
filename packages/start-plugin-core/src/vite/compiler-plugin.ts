@@ -55,6 +55,7 @@ import {
   buildInvalidationHosts,
   changeKindOf,
   invalidateFor,
+  keptByVite,
 } from './invalidation'
 import { ASSET_FILE_RE, latePassPlugin } from './late-pass-plugin'
 import { scriptTransform } from './script-transform'
@@ -340,6 +341,7 @@ function envCompilerPlugins(
             {
               warn: (d) => this.warn(d.message),
               committed: () => state.afterCommit(s, env),
+              kept: keptByVite(this.environment, id),
             },
           )
           if (outcome.kind === 'failed' && outcome.error) {

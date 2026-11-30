@@ -14,6 +14,7 @@ import {
 } from '@tanstack/router-utils/compiler'
 import { isVueSfc } from '../compiler/vue'
 import { inputMapOf } from './compiler-state'
+import { keptByVite } from './invalidation'
 import type { InputSourceMap } from '@tanstack/router-utils/compiler'
 import type { Plugin } from 'vite'
 import type { ViteCompilerState, ViteStartEnvironment } from './compiler-state'
@@ -85,6 +86,7 @@ export function scriptTransform(
         warn: (d, at, generated, module) =>
           sinkOf().warn(d, at, generated, module),
         committed: () => state.afterCommit(s, env),
+        kept: keptByVite(environment, id),
       },
     )
     if (outcome.kind === 'passthrough') {

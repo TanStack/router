@@ -242,10 +242,8 @@ export interface ScriptRequest {
 /**
  * An asset id (`x.ts?raw`, `x.svg?url`, `?inline`, `?worker`, a file the
  * bundler loads as no script): never compiled, judged by import protection
- * alone (a denied file's text is served as its mock). The core holds its
- * key while it is judged (`holdKey`): an event of its file overtakes the
- * answer, which then commits and reports nothing; two loads with no event
- * between them both commit, in either order.
+ * alone (a denied file's text is served as its mock). An answer the
+ * bundler no longer keeps commits and reports nothing (`transformAsset`).
  */
 export interface AssetRequest {
   moduleType: 'asset'
@@ -311,6 +309,13 @@ export interface TransformHooks {
   warn?: NonNullable<StartDiagnosticSink['warn']>
   /** After a commit, before the caller gets its answer (Vite: the dev reporter's flush, `reloadMismatched`). */
   committed?: () => void | Promise<void>
+  /**
+   * Whether the bundler keeps what this hook returns, read before each
+   * write (the commit, each report): in place of the core's `current()`
+   * and `holdKey` (Vite: its module not invalidated since the hook began).
+   * Absent: the core's.
+   */
+  kept?: () => boolean
   /**
    * Every answer's own record, current or not, in the turn of its commit
    * and before it: the host's instance-local store of what this run served
@@ -631,9 +636,10 @@ export class StartCompilerSession {
    * One module of the bundler's main transform, settled in the core and
    * judged: admitted (`compiles`) → settled → diagnosed (pure) → judged by
    * import protection → its edge modules defined (every answer: its code
-   * names them) → the outcome; then, for a current answer only (no newer
-   * answer of the module exists: `settleModule`'s `current()`, read in the
-   * commit's turn), the commit: the registry, import protection's importer
+   * names them) → the outcome; then, for a current answer only (one the
+   * bundler keeps, `hooks.kept`; absent: no newer answer of the module
+   * exists, `settleModule`'s `current()`; read in the commit's turn), the
+   * commit: the registry, import protection's importer
    * record, the committed-id set, then the warnings (claimed in the run's
    * ledger), import protection's reports (each while the answer is still
    * current) and `hooks.committed`; a compile error commits nothing. The caller
@@ -692,7 +698,8 @@ export class StartCompilerSession {
       return { outcome: PASSTHROUGH, committed: false }
     }
     const input = { ...req, late }
-    return this.settleCore(input, host(), async ({ output, current }) => {
+    return this.settleCore(input, host(), async ({ output, current: core }) => {
+      const current = hooks.kept ?? core
       let answer =
         admitted && output ? this.answer(req, identity, output) : PASSED
       if (answer instanceof Promise) {
@@ -795,9 +802,10 @@ export class StartCompilerSession {
   /**
    * `transform` of an asset id: import protection's verdict on it
    * (`ImportProtectionEnv.assetOutput`: a denied file's text is its mock),
-   * judged while the core holds its key (`holdKey`), committed (or the
-   * record retired, when nothing denies it) and reported only while no event
-   * of its file overtook it; the committed-id set follows (a host keeps the
+   * committed (or the record retired, when nothing denies it) and reported
+   * only while the bundler keeps it (`hooks.kept`; absent: while the core
+   * holds its key, `holdKey`, and no event of its file overtook it); the
+   * committed-id set follows (a host keeps the
    * asset's own record: Rsbuild's `buildInfo`). Nothing writes the
    * registry.
    */
@@ -810,12 +818,9 @@ export class StartCompilerSession {
       hooks.sink?.(PASSTHROUGH, NO_RECORD, true)
       return { outcome: PASSTHROUGH, committed: false }
     }
-    const key = {
-      env: req.env.name,
-      canonicalId: identify(req.id).canonicalId,
-      configKey: ASSET_CONFIG_KEY,
-    }
-    return holdKey(this.caches, key, async (current) => {
+    const judge = async (
+      current: () => boolean,
+    ): Promise<{ outcome: ModuleOutcome; committed: boolean }> => {
       const out = await ipEnv.assetOutput(req.id, (path) =>
         this.rawFacts.marker(path, req.env.name),
       )
@@ -872,7 +877,18 @@ export class StartCompilerSession {
         await committed
       }
       return { outcome, committed: true }
-    })
+    }
+    return hooks.kept
+      ? judge(hooks.kept)
+      : holdKey(
+          this.caches,
+          {
+            env: req.env.name,
+            canonicalId: identify(req.id).canonicalId,
+            configKey: ASSET_CONFIG_KEY,
+          },
+          judge,
+        )
   }
 
   /**
@@ -1012,16 +1028,16 @@ export class StartCompilerSession {
 
   /**
    * Compiles one id (env or derived) of a module of an environment outside
-   * any host's module (Vite's RSC handler reach, a prebuild scan): the
-   * server functions a current answer reports (none included) replace the
-   * module's in the registry. Its output, null when untouched.
+   * any host's module (Vite's RSC handler reach, at a build's start: each
+   * answer is kept): the server functions it reports (none included)
+   * replace the module's in the registry. Its output, null when untouched.
    */
   compile(
     input: StartCompileInput,
     host: HostServices,
   ): Promise<CompileOutput | null> {
-    return this.settleCore(input, host, ({ output, current }) => {
-      if (current() && !this.opts.serverFnsAtSettlement) {
+    return this.settleCore(input, host, ({ output }) => {
+      if (!this.opts.serverFnsAtSettlement) {
         this.registry.set(
           input.env,
           identify(input.id).canonicalId,
