@@ -34,24 +34,6 @@ export function createHashHistory(opts?: {
     window?: any;
 }): RouterHistory;
 
-// @public (undocumented)
-export function createHistory(opts: {
-    getLocation: () => HistoryLocation;
-    getLength: () => number;
-    pushState: (path: string, state: any) => void;
-    replaceState: (path: string, state: any) => void;
-    go: (n: number, ignoreBlocker: boolean) => void;
-    back: (ignoreBlocker: boolean) => void;
-    forward: (ignoreBlocker: boolean) => void;
-    createHref: (path: string) => string;
-    flush?: () => void;
-    destroy?: () => void;
-    onBlocked?: () => void;
-    getBlockers?: () => Array<NavigationBlocker>;
-    setBlockers?: (blockers: Array<NavigationBlocker>) => void;
-    notifyOnIndexChange?: boolean;
-}): RouterHistory;
-
 // @public
 export function createMemoryHistory(opts?: {
     initialEntries: Array<string>;
@@ -81,15 +63,6 @@ export interface NavigateOptions {
 }
 
 // @public (undocumented)
-export type NavigationBlocker = {
-    blockerFn: BlockerFn;
-    enableBeforeUnload?: (() => boolean) | boolean;
-};
-
-// @public (undocumented)
-export function normalizeProtocolRelative(url: string): string;
-
-// @public (undocumented)
 export type ParsedHistoryState = HistoryState & {
     key?: string;
     __TSR_key?: string;
@@ -109,50 +82,19 @@ export interface ParsedPath {
 }
 
 // @public (undocumented)
-export function parseHref(href: string, state: ParsedHistoryState | undefined): HistoryLocation;
-
-// @public (undocumented)
 export interface RouterHistory {
     // (undocumented)
     back: (navigateOpts?: NavigateOptions) => void;
     // (undocumented)
-    block: (blocker: NavigationBlocker) => () => void;
-    // (undocumented)
-    canGoBack: () => boolean;
-    // (undocumented)
-    createHref: (href: string) => string;
-    // (undocumented)
     destroy: () => void;
-    // (undocumented)
-    flush: () => void;
     // (undocumented)
     forward: (navigateOpts?: NavigateOptions) => void;
     // (undocumented)
-    _getBlockers: () => Array<NavigationBlocker>;
-    // (undocumented)
     go: (index: number, navigateOpts?: NavigateOptions) => void;
-    // (undocumented)
-    _ignoreNextBeforeUnload?: (href: string) => void;
-    // (undocumented)
-    _ignoreSubscribers?: boolean;
-    // (undocumented)
-    length: number;
-    // (undocumented)
-    location: HistoryLocation;
-    // Warning: (ae-forgotten-export) The symbol "SubscriberHistoryAction" needs to be exported by the entry point index.d.ts
-    //
-    // (undocumented)
-    notify: (action: SubscriberHistoryAction) => void;
     // (undocumented)
     push: (path: string, state?: any, navigateOpts?: NavigateOptions) => void;
     // (undocumented)
     replace: (path: string, state?: any, navigateOpts?: NavigateOptions) => void;
-    // (undocumented)
-    subscribe: (cb: (opts: SubscriberArgs) => void) => () => void;
-    // Warning: (ae-forgotten-export) The symbol "SubscriberArgs" needs to be exported by the entry point index.d.ts
-    //
-    // (undocumented)
-    subscribers: Set<(opts: SubscriberArgs) => void>;
 }
 
 // (No @packageDocumentation comment for this package)

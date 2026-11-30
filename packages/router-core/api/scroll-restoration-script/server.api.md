@@ -10,42 +10,6 @@
 
 ```ts
 
-import { HistoryAction } from '@tanstack/history';
-import { HistoryLocation } from '@tanstack/history';
-import { HistoryState } from '@tanstack/history';
-import { ParsedHistoryState } from '@tanstack/history';
-import { RouterHistory } from '@tanstack/history';
-
-// Warning: (ae-forgotten-export) The symbol "AnyRouter" needs to be exported by the entry point server.d.ts
-//
-// @public (undocumented)
-export function getScrollRestorationScriptForRouter(router: AnyRouter): string | null;
-
 // (No @packageDocumentation comment for this package)
-
-```
-
-## Augmentations
-
-> The `declare module` and `declare global` blocks in the declaration files that this entry reaches in `dist/esm`, which API Extractor leaves out of the report above. Paths are relative to `dist/esm`.
-
-```ts
-
-// load-client.d.ts
-declare global {
-    interface Window {
-        [GLOBAL_TSR]?: TsrSsrGlobal;
-        [GLOBAL_SEROVAL]?: any;
-    }
-}
-
-// router.d.ts
-declare global {
-    var __TSR_CACHE__: {
-        routeTree: AnyRoute;
-        caseSensitive: boolean | undefined;
-        processRouteTreeResult: RouteTreeCaches<AnyRoute>;
-    } | undefined;
-}
 
 ```

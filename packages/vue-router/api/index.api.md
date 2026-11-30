@@ -19,13 +19,10 @@ import { AnyRedirect } from '@tanstack/router-core';
 import { AnyRoute } from '@tanstack/router-core';
 import { AnyRouteMatch } from '@tanstack/router-core';
 import { AnyRouter } from '@tanstack/router-core';
-import { AnyRouterWithContext } from '@tanstack/router-core';
-import { AnyRouteWithContext } from '@tanstack/router-core';
 import { AnySchema } from '@tanstack/router-core';
 import { AnySerializationAdapter } from '@tanstack/router-core';
 import { AnyValidator } from '@tanstack/router-core';
 import { AnyValidatorAdapter } from '@tanstack/router-core';
-import { AnyValidatorFn } from '@tanstack/router-core';
 import { AnyValidatorObj } from '@tanstack/router-core';
 import { AssetCrossOriginConfig } from '@tanstack/router-core';
 import { Assign } from '@tanstack/router-core';
@@ -38,27 +35,18 @@ import { BeforeLoadContextParameter } from '@tanstack/router-core';
 import { BlockerFn } from '@tanstack/history';
 import { BuildLocationFn } from '@tanstack/router-core';
 import { BuildNextOptions } from '@tanstack/router-core';
-import { cleanPath } from '@tanstack/router-core';
-import { CommitLocationOptions } from '@tanstack/router-core';
 import { composeRewrites } from '@tanstack/router-core';
 import { Constrain } from '@tanstack/router-core';
 import { ConstrainLiteral } from '@tanstack/router-core';
 import { ContextAsyncReturnType } from '@tanstack/router-core';
 import { ContextOptions } from '@tanstack/router-core';
 import { ContextReturnType } from '@tanstack/router-core';
-import { ControllablePromise } from '@tanstack/router-core';
-import { ControlledPromise } from '@tanstack/router-core';
 import { createBrowserHistory } from '@tanstack/history';
-import { createControlledPromise } from '@tanstack/router-core';
 import { CreateFileRoute } from '@tanstack/router-core';
 import { createHashHistory } from '@tanstack/history';
-import { createHistory } from '@tanstack/history';
-import { CreateLazyFileRoute } from '@tanstack/router-core';
 import { createMemoryHistory } from '@tanstack/history';
-import { createRouterConfig } from '@tanstack/router-core';
 import { CreateRouterFn } from '@tanstack/router-core';
 import { createSerializationAdapter } from '@tanstack/router-core';
-import { deepEqual } from '@tanstack/router-core';
 import { DeepPartial } from '@tanstack/router-core';
 import { DEFAULT_PROTOCOL_ALLOWLIST } from '@tanstack/router-core';
 import { defaultParseSearch } from '@tanstack/router-core';
@@ -68,14 +56,12 @@ import { defer } from '@tanstack/router-core';
 import { DeferredPromise } from '@tanstack/router-core';
 import { DeferredPromiseState } from '@tanstack/router-core';
 import { ErrorComponentProps } from '@tanstack/router-core';
-import { ErrorRouteProps } from '@tanstack/router-core';
 import { Expand } from '@tanstack/router-core';
 import { FileBaseRouteOptions } from '@tanstack/router-core';
 import { FileRoutesByPath } from '@tanstack/router-core';
 import { FileRouteTypes } from '@tanstack/router-core';
 import { FromPathOption } from '@tanstack/router-core';
 import { FullSearchSchemaOption } from '@tanstack/router-core';
-import { functionalUpdate } from '@tanstack/router-core';
 import { HistoryAction } from '@tanstack/history';
 import { HistoryLocation } from '@tanstack/history';
 import { HistoryState } from '@tanstack/history';
@@ -91,12 +77,10 @@ import { InferSelected } from '@tanstack/router-core';
 import { InferShouldThrow } from '@tanstack/router-core';
 import { InferStrict } from '@tanstack/router-core';
 import { InferTo } from '@tanstack/router-core';
-import { interpolatePath } from '@tanstack/router-core';
 import { IntersectAssign } from '@tanstack/router-core';
 import { isMatch } from '@tanstack/router-core';
 import { isNotFound } from '@tanstack/router-core';
 import { isRedirect } from '@tanstack/router-core';
-import { joinPaths } from '@tanstack/router-core';
 import { JSX } from 'vue/jsx-runtime';
 import { lazyFn } from '@tanstack/router-core';
 import { LazyRouteOptions } from '@tanstack/router-core';
@@ -114,10 +98,7 @@ import { MakeRouteMatch } from '@tanstack/router-core';
 import { MakeRouteMatchUnion } from '@tanstack/router-core';
 import { Manifest } from '@tanstack/router-core';
 import { MaskOptions } from '@tanstack/router-core';
-import { MatchLocation } from '@tanstack/router-core';
 import { MatchRouteOptions } from '@tanstack/router-core';
-import { MergeAll } from '@tanstack/router-core';
-import { MetaDescriptor } from '@tanstack/router-core';
 import { NavigateFn } from '@tanstack/router-core';
 import { NavigateOptions } from '@tanstack/router-core';
 import { notFound } from '@tanstack/router-core';
@@ -130,7 +111,6 @@ import { ParseParamsFn } from '@tanstack/router-core';
 import { ParseRoute } from '@tanstack/router-core';
 import { parseSearchWith } from '@tanstack/router-core';
 import { PathParamOptions } from '@tanstack/router-core';
-import { PreloadableObj } from '@tanstack/router-core';
 import { Redirect } from '@tanstack/router-core';
 import { redirect } from '@tanstack/router-core';
 import { RedirectOptions } from '@tanstack/router-core';
@@ -144,11 +124,9 @@ import { RelativeToPathAutoComplete } from '@tanstack/router-core';
 import { RemountDepsOptions } from '@tanstack/router-core';
 import { RemoveLeadingSlashes } from '@tanstack/router-core';
 import { RemoveTrailingSlashes } from '@tanstack/router-core';
-import { replaceEqualDeep } from '@tanstack/router-core';
 import { ReservedProps } from '@vue/runtime-dom';
 import { ResolveAllContext } from '@tanstack/router-core';
 import { ResolveAllParamsFromParent } from '@tanstack/router-core';
-import { ResolvedRedirect } from '@tanstack/router-core';
 import { ResolveFullPath } from '@tanstack/router-core';
 import { ResolveFullSearchSchema } from '@tanstack/router-core';
 import { ResolveFullSearchSchemaInput } from '@tanstack/router-core';
@@ -156,7 +134,6 @@ import { ResolveId } from '@tanstack/router-core';
 import { ResolveLoaderData } from '@tanstack/router-core';
 import { ResolveOptionalParams } from '@tanstack/router-core';
 import { ResolveParams } from '@tanstack/router-core';
-import { resolvePath } from '@tanstack/router-core';
 import { ResolveRelativePath } from '@tanstack/router-core';
 import { ResolveRequiredParams } from '@tanstack/router-core';
 import { ResolveRoute } from '@tanstack/router-core';
@@ -180,18 +157,14 @@ import { Route as Route_2 } from '@tanstack/router-core';
 import { RouteById } from '@tanstack/router-core';
 import { RouteConstraints } from '@tanstack/router-core';
 import { RouteContext } from '@tanstack/router-core';
-import { RouteContextFn } from '@tanstack/router-core';
 import { RouteContextOptions } from '@tanstack/router-core';
 import { RouteContextParameter } from '@tanstack/router-core';
 import { RouteIds } from '@tanstack/router-core';
-import { RouteLinkEntry } from '@tanstack/router-core';
-import { RouteLoaderEntry } from '@tanstack/router-core';
 import { RouteLoaderFn } from '@tanstack/router-core';
 import { RouteMask } from '@tanstack/router-core';
 import { RouteMatch } from '@tanstack/router-core';
 import { RouteOptions } from '@tanstack/router-core';
 import { RoutePathOptions } from '@tanstack/router-core';
-import { RoutePathOptionsIntersection } from '@tanstack/router-core';
 import { RoutePaths } from '@tanstack/router-core';
 import { RouterConstructorOptions } from '@tanstack/router-core';
 import { RouterContextOptions } from '@tanstack/router-core';
@@ -199,7 +172,6 @@ import { RouterCore } from '@tanstack/router-core';
 import { RouterEvent } from '@tanstack/router-core';
 import { RouterEvents } from '@tanstack/router-core';
 import { RouterHistory } from '@tanstack/history';
-import { RouterListener } from '@tanstack/router-core';
 import { RouterManagedTag } from '@tanstack/router-core';
 import { RouterOptions } from '@tanstack/router-core';
 import { RouterState } from '@tanstack/router-core';
@@ -228,11 +200,8 @@ import { ToSubOptions } from '@tanstack/router-core';
 import { ToSubOptionsProps } from '@tanstack/router-core';
 import { TrailingSlashOption } from '@tanstack/router-core';
 import { TrimPath } from '@tanstack/router-core';
-import { trimPath } from '@tanstack/router-core';
 import { TrimPathLeft } from '@tanstack/router-core';
-import { trimPathLeft } from '@tanstack/router-core';
 import { TrimPathRight } from '@tanstack/router-core';
-import { trimPathRight } from '@tanstack/router-core';
 import { UpdatableRouteOptions } from '@tanstack/router-core';
 import { UpdatableStaticRouteOption } from '@tanstack/router-core';
 import { UseLoaderDataResult } from '@tanstack/router-core';
@@ -244,16 +213,8 @@ import { UseRouteContextOptions } from '@tanstack/router-core';
 import { UseRouteContextResult } from '@tanstack/router-core';
 import { UseSearchResult } from '@tanstack/router-core';
 import { ValidateFromPath } from '@tanstack/router-core';
-import { ValidateId } from '@tanstack/router-core';
 import { ValidateNavigateOptions } from '@tanstack/router-core';
-import { ValidateNavigateOptionsArray } from '@tanstack/router-core';
-import { ValidateParams } from '@tanstack/router-core';
 import { ValidateRedirectOptions } from '@tanstack/router-core';
-import { ValidateRedirectOptionsArray } from '@tanstack/router-core';
-import { ValidateSearch } from '@tanstack/router-core';
-import { ValidateToPath } from '@tanstack/router-core';
-import { ValidateUseParamsResult } from '@tanstack/router-core';
-import { ValidateUseSearchResult } from '@tanstack/router-core';
 import { Validator } from '@tanstack/router-core';
 import { ValidatorAdapter } from '@tanstack/router-core';
 import { ValidatorFn } from '@tanstack/router-core';
@@ -285,10 +246,6 @@ export { AnyRouteMatch }
 
 export { AnyRouter }
 
-export { AnyRouterWithContext }
-
-export { AnyRouteWithContext }
-
 export { AnySchema }
 
 export { AnySerializationAdapter }
@@ -297,12 +254,7 @@ export { AnyValidator }
 
 export { AnyValidatorAdapter }
 
-export { AnyValidatorFn }
-
 export { AnyValidatorObj }
-
-// @public (undocumented)
-export function Asset(asset: RouterManagedTag): any;
 
 export { Assign }
 
@@ -401,8 +353,6 @@ export const CatchNotFound: Vue.DefineComponent<Vue.ExtractPropTypes<{
     };
 }>> & Readonly<{}>, {}, {}, {}, {}, string, Vue.ComponentProvideOptions, true, {}, any>;
 
-export { cleanPath }
-
 // @public
 export const ClientOnly: Vue.DefineComponent<Vue.ExtractPropTypes<{
     fallback: {
@@ -424,8 +374,6 @@ export const ClientOnly: Vue.DefineComponent<Vue.ExtractPropTypes<{
     }>;
 }, {}, {}, {}, string, Vue.ComponentProvideOptions, true, {}, any>;
 
-export { CommitLocationOptions }
-
 export { composeRewrites }
 
 export { Constrain }
@@ -436,13 +384,7 @@ export { ContextOptions }
 
 export { ContextReturnType }
 
-export { ControllablePromise }
-
-export { ControlledPromise }
-
 export { createBrowserHistory }
-
-export { createControlledPromise }
 
 export { CreateFileRoute }
 
@@ -450,10 +392,6 @@ export { CreateFileRoute }
 export function createFileRoute<TFilePath extends keyof FileRoutesByPath, TParentRoute extends AnyRoute = FileRoutesByPath[TFilePath]['parentRoute'], TId extends RouteConstraints['TId'] = FileRoutesByPath[TFilePath]['id'], TPath extends RouteConstraints['TPath'] = FileRoutesByPath[TFilePath]['path'], TFullPath extends RouteConstraints['TFullPath'] = FileRoutesByPath[TFilePath]['fullPath']>(path?: TFilePath): FileRoute<TFilePath, TParentRoute, TId, TPath, TFullPath>['createRoute'];
 
 export { createHashHistory }
-
-export { createHistory }
-
-export { CreateLazyFileRoute }
 
 // @public (undocumented)
 export function createLazyFileRoute<TFilePath extends keyof FileRoutesByPath, TRoute extends FileRoutesByPath[TFilePath]['preLoaderRoute']>(id: TFilePath): (opts: LazyRouteOptions) => LazyRoute<TRoute>;
@@ -486,11 +424,7 @@ export function createRouteMask<TRouteTree extends AnyRoute, TFrom extends strin
 // @public (undocumented)
 export const createRouter: CreateRouterFn;
 
-export { createRouterConfig }
-
 export { createSerializationAdapter }
-
-export { deepEqual }
 
 export { DEFAULT_PROTOCOL_ALLOWLIST }
 
@@ -527,8 +461,6 @@ export { ErrorComponentProps }
 // @public (undocumented)
 export type ErrorRouteComponent = RouteComponent<ErrorComponentProps>;
 
-export { ErrorRouteProps }
-
 export { Expand }
 
 export { FileBaseRouteOptions }
@@ -542,20 +474,13 @@ export class FileRoute<TFilePath extends keyof FileRoutesByPath, TParentRoute ex
     createRoute: <TRegister = Register, TSearchValidator = undefined, TParams = ResolveParams<TPath>, TRouteContextFn = AnyContext, TBeforeLoadFn = AnyContext, TLoaderDeps extends Record<string, any> = {}, TLoaderFn = undefined, TChildren = unknown, TSSR = unknown, TMiddlewares = unknown, THandlers = undefined>(options?: FileBaseRouteOptions<TRegister, TParentRoute, TId, TPath, TSearchValidator, TParams, TLoaderDeps, TLoaderFn, AnyContext, TRouteContextFn, TBeforeLoadFn, AnyContext, TSSR, TMiddlewares, THandlers> & UpdatableRouteOptions<TParentRoute, TId, TFullPath, TParams, TSearchValidator, TLoaderFn, TLoaderDeps, AnyContext, TRouteContextFn, TBeforeLoadFn>) => Route_2<TRegister, TParentRoute, TPath, TFullPath, TFilePath, TId, TSearchValidator, TParams, AnyContext, TRouteContextFn, TBeforeLoadFn, TLoaderDeps, TLoaderFn, TChildren, unknown, TSSR, TMiddlewares, THandlers>;
     // (undocumented)
     path?: TFilePath | undefined;
-    // (undocumented)
-    silent?: boolean;
 }
-
-// @public @deprecated (undocumented)
-export function FileRouteLoader<TFilePath extends keyof FileRoutesByPath, TRoute extends FileRoutesByPath[TFilePath]['preLoaderRoute']>(_path: TFilePath): <TLoaderFn>(loaderFn: Constrain<TLoaderFn, RouteLoaderEntry<Register, TRoute['parentRoute'], TRoute['types']['id'], TRoute['types']['params'], TRoute['types']['loaderDeps'], TRoute['types']['routerContext'], TRoute['types']['routeContextFn'], TRoute['types']['beforeLoadFn']>>) => TLoaderFn;
 
 export { FileRoutesByPath }
 
 export { FileRouteTypes }
 
 export { FullSearchSchemaOption }
-
-export { functionalUpdate }
 
 // @public (undocumented)
 export function getRouteApi<const TId, TRouter extends AnyRouter = RegisteredRouter>(id: ConstrainLiteral<TId, RouteIds<TRouter['routeTree']>>): RouteApi<TId, TRouter>;
@@ -610,8 +535,6 @@ export { InferStrict }
 
 export { InferTo }
 
-export { interpolatePath }
-
 export { IntersectAssign }
 
 export { isMatch }
@@ -619,8 +542,6 @@ export { isMatch }
 export { isNotFound }
 
 export { isRedirect }
-
-export { joinPaths }
 
 export { lazyFn }
 
@@ -724,36 +645,12 @@ export { MakeRouteMatchUnion }
 
 export { Manifest }
 
-// @public (undocumented)
-export const Match: Vue.DefineComponent<Vue.ExtractPropTypes<{
-    routeId: {
-        type: StringConstructor;
-        required: true;
-    };
-}>, () => VNode, {}, {}, {}, Vue.ComponentOptionsMixin, Vue.ComponentOptionsMixin, {}, string, Vue.PublicProps, Readonly<Vue.ExtractPropTypes<{
-    routeId: {
-        type: StringConstructor;
-        required: true;
-    };
-}>> & Readonly<{}>, {}, {}, {}, {}, string, Vue.ComponentProvideOptions, true, {}, any>;
-
-// @public (undocumented)
-export const Matches: Vue.DefineComponent<{}, () => Vue.VNode<Vue.RendererNode, Vue.RendererElement, {
-    [key: string]: any;
-}>, {}, {}, {}, Vue.ComponentOptionsMixin, Vue.ComponentOptionsMixin, {}, string, Vue.PublicProps, Readonly<{}> & Readonly<{}>, {}, {}, {}, {}, string, Vue.ComponentProvideOptions, true, {}, any>;
-
-export { MatchLocation }
-
 // Warning: (ae-forgotten-export) The symbol "MatchRouteComponentType" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
 export const MatchRoute: MatchRouteComponentType;
 
 export { MatchRouteOptions }
-
-export { MergeAll }
-
-export { MetaDescriptor }
 
 // @public (undocumented)
 export function Navigate<TRouter extends AnyRouter = RegisteredRouter, const TFrom extends string = string, const TTo extends string | undefined = undefined, const TMaskFrom extends string = TFrom, const TMaskTo extends string = ''>(props: NavigateOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>): null;
@@ -791,8 +688,6 @@ export { parseSearchWith }
 
 export { PathParamOptions }
 
-export { PreloadableObj }
-
 export { Redirect }
 
 export { redirect }
@@ -817,13 +712,9 @@ export { RemoveLeadingSlashes }
 
 export { RemoveTrailingSlashes }
 
-export { replaceEqualDeep }
-
 export { ResolveAllContext }
 
 export { ResolveAllParamsFromParent }
-
-export { ResolvedRedirect }
 
 export { ResolveFullPath }
 
@@ -838,8 +729,6 @@ export { ResolveLoaderData }
 export { ResolveOptionalParams }
 
 export { ResolveParams }
-
-export { resolvePath }
 
 export { ResolveRelativePath }
 
@@ -951,15 +840,11 @@ export { RouteConstraints }
 
 export { RouteContext }
 
-export { RouteContextFn }
-
 export { RouteContextOptions }
 
 export { RouteContextParameter }
 
 export { RouteIds }
-
-export { RouteLinkEntry }
 
 export { RouteLoaderFn }
 
@@ -971,8 +856,6 @@ export { RouteOptions }
 
 export { RoutePathOptions }
 
-export { RoutePathOptionsIntersection }
-
 // @public (undocumented)
 export class Router<in out TRouteTree extends AnyRoute, in out TTrailingSlashOption extends TrailingSlashOption = 'never', in out TDefaultStructuralSharingOption extends boolean = false, in out TRouterHistory extends RouterHistory = RouterHistory, in out TDehydrated extends Record<string, any> = Record<string, any>> extends RouterCore<TRouteTree, TTrailingSlashOption, TDefaultStructuralSharingOption, TRouterHistory, TDehydrated> {
     constructor(options: RouterConstructorOptions<TRouteTree, TTrailingSlashOption, TDefaultStructuralSharingOption, TRouterHistory, TDehydrated>);
@@ -982,30 +865,11 @@ export { RouterConstructorOptions }
 
 export { RouterContextOptions }
 
-// @public (undocumented)
-export const RouterContextProvider: Vue.DefineComponent<Vue.ExtractPropTypes<{
-    router: {
-        type: ObjectConstructor;
-        required: true;
-    };
-}>, () => Vue.VNode<Vue.RendererNode, Vue.RendererElement, {
-    [key: string]: any;
-}> | Vue.VNode<Vue.RendererNode, Vue.RendererElement, {
-    [key: string]: any;
-}>[] | undefined, {}, {}, {}, Vue.ComponentOptionsMixin, Vue.ComponentOptionsMixin, {}, string, Vue.PublicProps, Readonly<Vue.ExtractPropTypes<{
-    router: {
-        type: ObjectConstructor;
-        required: true;
-    };
-}>> & Readonly<{}>, {}, {}, {}, {}, string, Vue.ComponentProvideOptions, true, {}, any>;
-
 export { RouterEvent }
 
 export { RouterEvents }
 
 export { RouterHistory }
-
-export { RouterListener }
 
 export { RouterManagedTag }
 
@@ -1094,15 +958,9 @@ export { TrailingSlashOption }
 
 export { TrimPath }
 
-export { trimPath }
-
 export { TrimPathLeft }
 
-export { trimPathLeft }
-
 export { TrimPathRight }
-
-export { trimPathRight }
 
 export { UpdatableRouteOptions }
 
@@ -1227,12 +1085,7 @@ export function useRouterState<TRouter extends AnyRouter = RegisteredRouter, TSe
 // @public (undocumented)
 export function useSearch<TRouter extends AnyRouter = RegisteredRouter, const TFrom extends string | undefined = undefined, TStrict extends boolean = true, TThrow extends boolean = true, TSelected = unknown>(opts: UseSearchOptions<TRouter, TFrom, TStrict, ThrowConstraint<TStrict, TThrow>, TSelected>): Vue.Ref<ThrowOrOptional<UseSearchResult<TRouter, TFrom, TStrict, TSelected>, TThrow>>;
 
-// @public (undocumented)
-export const useTags: (assetCrossOrigin?: AssetCrossOriginConfig) => () => RouterManagedTag[];
-
 export { ValidateFromPath }
-
-export { ValidateId }
 
 // @public (undocumented)
 export type ValidateLinkOptions<TRouter extends AnyRouter = RegisteredRouter, TOptions = unknown, TDefaultFrom extends string = string, TComp = 'a'> = Constrain<TOptions, LinkComponentProps<TComp, TRouter, InferFrom<TOptions, TDefaultFrom>, InferTo<TOptions>, InferMaskFrom<TOptions>, InferMaskTo<TOptions>>>;
@@ -1244,27 +1097,7 @@ export type ValidateLinkOptionsArray<TRouter extends AnyRouter = RegisteredRoute
 
 export { ValidateNavigateOptions }
 
-export { ValidateNavigateOptionsArray }
-
-export { ValidateParams }
-
 export { ValidateRedirectOptions }
-
-export { ValidateRedirectOptionsArray }
-
-export { ValidateSearch }
-
-export { ValidateToPath }
-
-// @public (undocumented)
-export type ValidateUseParamsOptions<TOptions, TRouter extends AnyRouter = RegisteredRouter> = Constrain<TOptions, UseParamsOptions<TRouter, InferFrom<TOptions>, InferStrict<TOptions>, InferShouldThrow<TOptions>, InferSelected<TOptions>>>;
-
-export { ValidateUseParamsResult }
-
-// @public (undocumented)
-export type ValidateUseSearchOptions<TOptions, TRouter extends AnyRouter = RegisteredRouter> = Constrain<TOptions, UseSearchOptions<TRouter, InferFrom<TOptions>, InferStrict<TOptions>, InferShouldThrow<TOptions>, InferSelected<TOptions>>>;
-
-export { ValidateUseSearchResult }
 
 export { Validator }
 
@@ -1273,9 +1106,6 @@ export { ValidatorAdapter }
 export { ValidatorFn }
 
 export { ValidatorObj }
-
-// @public (undocumented)
-export type VueNode = Vue.VNode;
 
 // (No @packageDocumentation comment for this package)
 
@@ -1292,17 +1122,12 @@ declare module "@tanstack/history" {
     interface HistoryState {
         __tempLocation?: HistoryLocation;
         __tempKey?: string;
-        __hashScrollIntoViewOptions?: boolean | ScrollIntoViewOptions;
     }
 }
 
 // Matches.d.ts
 declare module "@tanstack/router-core" {
     interface RouteMatchExtensions {
-        meta?: Array<Vue.ComponentOptions["meta"] | undefined>;
-        links?: Array<Vue.ComponentOptions["link"] | undefined>;
-        scripts?: Array<Vue.ComponentOptions["script"] | undefined>;
-        headScripts?: Array<Vue.ComponentOptions["script"] | undefined>;
     }
 }
 
