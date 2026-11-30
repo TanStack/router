@@ -46,6 +46,14 @@
     "vite": "^8.0.14"
   },
   "nx": {
+    "targets": {
+      "build": {
+        "dependsOn": [
+          "^build",
+          "^compile"
+        ]
+      }
+    },
     "metadata": {
       "playwrightModes": [
         {

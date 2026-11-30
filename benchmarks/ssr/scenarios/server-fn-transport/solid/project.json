@@ -21,6 +21,10 @@
         {
           "projects": ["@tanstack/solid-start"],
           "target": "build"
+        },
+        {
+          "projects": ["@tanstack/solid-start"],
+          "target": "compile"
         }
       ],
       "options": {

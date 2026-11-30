@@ -60,6 +60,12 @@
         "dependsOn": [
           "^build"
         ]
+      },
+      "build": {
+        "dependsOn": [
+          "^build",
+          "^compile"
+        ]
       }
     },
     "metadata": {

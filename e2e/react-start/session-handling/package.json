@@ -48,6 +48,12 @@
       },
       "test:e2e--rsbuild-ssr": {
         "parallelism": false
+      },
+      "build": {
+        "dependsOn": [
+          "^build",
+          "^compile"
+        ]
       }
     },
     "metadata": {

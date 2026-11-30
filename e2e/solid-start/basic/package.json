@@ -44,6 +44,14 @@
     "vite-plugin-solid": "^2.11.11"
   },
   "nx": {
+    "targets": {
+      "build": {
+        "dependsOn": [
+          "^build",
+          "^compile"
+        ]
+      }
+    },
     "metadata": {
       "playwrightModes": [
         {
