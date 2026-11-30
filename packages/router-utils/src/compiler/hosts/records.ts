@@ -57,7 +57,9 @@ export interface HeldModules<TModule> {
 }
 
 /** Whether an entry is a failed resolution of a specifier the analysis resolves (a builtin's never is). */
-function failed(fp: DependencyFingerprint): boolean {
+function failed(
+  fp: DependencyFingerprint,
+): fp is DependencyFingerprint & { kind: 'resolution' } {
   return (
     fp.kind === 'resolution' &&
     fp.resolved === null &&
@@ -225,6 +227,8 @@ export class ModuleRecords {
       ReadonlyArray<DependencyFingerprint>,
       boolean | Promise<boolean>
     >()
+    /** The failed resolutions asked, by environment, importer and specifier: each once, whatever lists hold it. */
+    const retried = new Map<string, Promise<boolean>>()
     const waits: Array<Promise<void>> = []
     for (const [key, reads] of this.lists) {
       const list = reads.dependencies
@@ -233,7 +237,7 @@ export class ModuleRecords {
       }
       let moved = answers.get(list)
       if (moved === undefined) {
-        moved = this.moved(reads, asks)
+        moved = this.moved(reads, asks, retried)
         answers.set(list, moved)
       }
       if (moved === true) {
@@ -269,6 +273,7 @@ export class ModuleRecords {
   private moved(
     reads: PlanReads,
     asks: (fp: DependencyFingerprint, path: string) => boolean,
+    retried: Map<string, Promise<boolean>>,
   ): boolean | Promise<boolean> {
     const pending: Array<Promise<boolean>> = []
     const env = reads.key.env
@@ -283,12 +288,22 @@ export class ModuleRecords {
         }
         continue
       }
-      pending.push(
+      const ask = () =>
         fingerprintCurrent(
           fp,
           fingerprintSourceFor(this.host.caches, this.host.services(env), env),
-        ),
-      )
+        )
+      if (path !== null || !failed(fp)) {
+        pending.push(ask())
+        continue
+      }
+      const pair = `${env}\0${fp.importer}\0${fp.specifier}`
+      let now = retried.get(pair)
+      if (!now) {
+        now = ask()
+        retried.set(pair, now)
+      }
+      pending.push(now)
     }
     return pending.length === 0
       ? false
