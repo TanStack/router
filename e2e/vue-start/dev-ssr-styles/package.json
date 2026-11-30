@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite dev --port 3000",
     "dev:e2e": "vite dev --port 0",
-    "build": "vite build && tsc --noEmit",
+    "build": "vite build && tsc --noEmit && tsc --noEmit -p tests",
     "start": "pnpx srvx --prod -s ../client dist/server/server.js",
     "test:e2e:dev": "MODE=dev playwright test --project=chromium",
     "test:e2e": "pnpm run test:e2e:dev && pnpm run test:e2e:dev:bundled-dev",
@@ -28,5 +28,15 @@
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vite": "^8.0.14",
     "@typescript/native": "npm:typescript@^7.0.2"
+  },
+  "nx": {
+    "targets": {
+      "build": {
+        "dependsOn": [
+          "^build",
+          "^compile"
+        ]
+      }
+    }
   }
 }

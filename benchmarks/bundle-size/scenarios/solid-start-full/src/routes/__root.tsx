@@ -1,5 +1,4 @@
 import {
-  Asset,
   Await,
   Block,
   CatchBoundary,
@@ -9,12 +8,9 @@ import {
   ErrorComponent,
   HeadContent,
   Link,
-  Match,
   MatchRoute,
-  Matches,
   Navigate,
   Outlet,
-  RouterContextProvider,
   ScriptOnce,
   Scripts,
   ScrollRestoration,
@@ -41,7 +37,6 @@ import {
   useRouter,
   useRouterState,
   useSearch,
-  useTags,
 } from '@tanstack/solid-router'
 import {
   createMiddleware,
@@ -100,7 +95,6 @@ function RootComponent() {
   const canGoBack = useCanGoBack()
   const navigate = useNavigate()
   const scrollEntry = useElementScrollRestoration({ id: 'root-scroll' })
-  const tags = useTags()
   const invokeServerFn = useServerFn(helloServerFn)
 
   useBlocker({
@@ -135,7 +129,6 @@ function RootComponent() {
     useLocation,
     useCanGoBack,
     useElementScrollRestoration,
-    useTags,
     Await,
     CatchBoundary,
     CatchNotFound,
@@ -143,16 +136,12 @@ function RootComponent() {
     DefaultGlobalNotFound,
     ErrorComponent,
     Link,
-    Match,
     MatchRoute,
-    Matches,
     Navigate,
     Outlet,
-    RouterContextProvider,
     ScrollRestoration,
     Block,
     ScriptOnce,
-    Asset,
     HeadContent,
     Scripts,
   ]
@@ -178,7 +167,6 @@ function RootComponent() {
   void canGoBack()
   void navigate
   void scrollEntry
-  void tags()
   void routeMatchResult()
   void invokeServerFn
 
@@ -189,10 +177,6 @@ function RootComponent() {
       </head>
       <body>
         <ScriptOnce>{'window.__tsr_bundle_size = true'}</ScriptOnce>
-        <Asset
-          tag="meta"
-          attrs={{ name: 'bundle-size', content: 'solid-start-full' }}
-        />
         <Link {...linkProps}>home</Link>
         <SvgLink to="/" aria-label="svg-home">
           <circle cx="8" cy="8" r="7" />
@@ -210,9 +194,6 @@ function RootComponent() {
         <CatchNotFound fallback={() => <DefaultGlobalNotFound />}>
           <span data-test="catch-not-found" />
         </CatchNotFound>
-        <RouterContextProvider router={router}>
-          {() => <span data-test="nested-router-context" />}
-        </RouterContextProvider>
         <ScrollRestoration />
         <Outlet />
         <Scripts />

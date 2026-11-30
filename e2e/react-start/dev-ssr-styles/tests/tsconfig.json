@@ -1,0 +1,11 @@
+{
+  // These tests import `DEV_STYLES_ATTR`, which is not in the published
+  // declarations of @tanstack/router-core. The map selects the internal
+  // declarations of the workspace packages; it has no effect at runtime.
+  "extends": ["../tsconfig.json", "../../../../packages/tsconfig.paths.json"],
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["."],
+  "exclude": []
+}

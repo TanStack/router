@@ -1,4 +1,5 @@
-import { createFileRoute, deepEqual } from '@tanstack/vue-router'
+import { createFileRoute } from '@tanstack/vue-router'
+import { isEqualData } from '~/utils/isEqualData'
 
 import { createServerFn } from '@tanstack/vue-start'
 import { fooFnInsideFactoryFile } from './-functions/createFooServerFn'
@@ -164,7 +165,7 @@ const Test = defineComponent({
     const result = ref<null | unknown>(null)
     const comparison = computed(() => {
       if (result.value) {
-        const isEqual = deepEqual(result.value, props.expected)
+        const isEqual = isEqualData(result.value, props.expected)
         return isEqual ? 'equal' : 'not equal'
       }
       return 'Loading...'
