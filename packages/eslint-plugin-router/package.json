@@ -15,12 +15,13 @@
     "url": "https://github.com/sponsors/tannerlinsley"
   },
   "scripts": {
-    "clean": "rimraf ./dist ./coverage",
+    "clean": "rimraf ./dist ./dist-ts ./coverage",
     "test:eslint": "eslint ./src",
     "test:types": "tsc",
     "test:unit": "vitest",
     "test:unit:dev": "pnpm run test:unit --watch --typecheck",
     "test:build": "publint --strict && attw --pack . && node ../../scripts/check-published-types.mjs",
+    "compile": "tsc -p tsconfig.internal.json",
     "build": "tsdown && tsc --noEmit"
   },
   "type": "module",

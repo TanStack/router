@@ -1,5 +1,5 @@
 {
-  "extends": "../../tsconfig.json",
+  "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "jsx": "preserve",
     "jsxImportSource": "vue"
@@ -10,5 +10,9 @@
     "vite.config.ts",
     "tsdown.config.ts",
     "eslint.config.ts"
+  ],
+  "references": [
+    { "path": "../router-ssr-query-core/tsconfig.internal.json" },
+    { "path": "../vue-router/tsconfig.internal.json" }
   ]
 }
