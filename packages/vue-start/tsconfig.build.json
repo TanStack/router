@@ -1,13 +1,7 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "rootDir": "./src",
-    // The default entries import this package by name. Use the source, dist is
-    // being built.
-    "paths": {
-      "@tanstack/vue-start/client": ["./src/client.tsx"],
-      "@tanstack/vue-start/server": ["./src/server.tsx"]
-    }
+    "rootDir": "./src"
   },
   "include": ["src"]
 }

@@ -11,6 +11,7 @@ types
 build
 */build
 dist
+dist-ts
 .output
 lib
 es

@@ -8,6 +8,11 @@ import unusedImports from 'eslint-plugin-unused-imports'
 export default [
   ...tanstackConfig,
   {
+    // The internal declarations written by each package's `compile` target.
+    name: 'tanstack/internal-declarations',
+    ignores: ['**/dist-ts/**'],
+  },
+  {
     name: 'tanstack/temp',
     rules: {
       '@typescript-eslint/no-unsafe-function-type': 'off',
