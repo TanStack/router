@@ -19,18 +19,22 @@ export type {
   HandlerCallbackResult,
   SsrResponse,
 } from './handlerCallback'
+/** @internal */
 export {
   transformPipeableStreamWithRouter,
+  transformHtmlStringWithRouter,
   transformReadableStreamWithRouter,
 } from './transformStreamWithRouter'
 /** @internal */
-export { transformHtmlStringWithRouter } from './transformStreamWithRouter'
 export type { TransformStreamWithRouterOptions } from './transformStreamWithRouter'
 /** @internal */
 export { renderSsrHtmlResponse } from './renderSsrHtmlResponse'
-export { attachRouterServerSsrUtils } from './ssr-server'
 /** @internal */
-export { getNormalizedURL, getOrigin } from './ssr-server'
+export {
+  attachRouterServerSsrUtils,
+  getNormalizedURL,
+  getOrigin,
+} from './ssr-server'
 /** @internal */
 export { defaultSerovalDeserializerPlugins } from './serializer/seroval-plugins'
 /** @internal */
