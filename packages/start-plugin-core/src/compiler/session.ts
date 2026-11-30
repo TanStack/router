@@ -92,7 +92,7 @@ import type {
  * `rsc`).
  */
 export interface StartCompilerEnvironment {
-  /** The key of its state: plans, stale sets, import protection, registry snapshots, edge keys, configuration. */
+  /** The key of its state: plans, import protection, registry snapshots, edge keys, configuration. */
   name: string
   type: 'client' | 'server'
   /**
@@ -131,7 +131,7 @@ export interface StartCompilerSessionOptions {
   framework: CompileStartFrameworkOptions
   /** From the bundler's command or action, never `process.env.NODE_ENV`. */
   mode: 'dev' | 'build'
-  /** A Vite dev server's reader map: file events and registry publications reach it instead of `invalidate`. */
+  /** A Vite dev server's reader map: file events and registry publications reach it. */
   readers?: ReaderMap
   root: string
   srcDirectory: string
@@ -428,7 +428,6 @@ export class StartCompilerSession {
     )
     this.rawFacts = new RawFactsCache({
       readFile: opts.readFile,
-      modifiedAt: fileModifiedAt,
       loadVirtual: opts.loadVirtual,
       recognizer: startRecognizer(),
       jsx: opts.framework,

@@ -51,7 +51,7 @@ describe('a module edited while marker reads it', () => {
     if (event === 'expireVirtual') {
       cache.expireVirtual('client')
     } else if (event === 'event with its text') {
-      cache.markStale(id, { text: edited, revision: 'edited' })
+      cache.markStale(id, Promise.resolve(edited))
     } else {
       cache.markStale(id)
     }

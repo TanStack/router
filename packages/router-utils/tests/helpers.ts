@@ -323,15 +323,12 @@ export class MemoryHost implements HostServices {
   readonly rawFacts: RawFactsCache
   readonly caches: CompilerCaches
   private readonly opts: MemoryHostOptions
-  private readonly writtenAt = new Map<string, number>()
-  private writes = 0
 
   constructor(opts: MemoryHostOptions) {
     this.opts = opts
     this.files = { ...opts.files }
     this.rawFacts = new RawFactsCache({
       readFile: (p) => this.readFile(p),
-      modifiedAt: (p) => Promise.resolve(this.writtenAt.get(p) ?? null),
       loadVirtual: (id) => Promise.resolve(opts.virtual?.[id] ?? null),
       recognizer: opts.recognizer,
       markerSpecifiers: opts.markerSpecifiers,
@@ -380,7 +377,6 @@ export class MemoryHost implements HostServices {
 
   write(path: string, code: string): void {
     this.files[path] = code
-    this.writtenAt.set(path, ++this.writes)
   }
 
   compile(

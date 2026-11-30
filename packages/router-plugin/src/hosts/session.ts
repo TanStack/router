@@ -179,7 +179,6 @@ export class RouterCompiler {
     this.warnings = internals.warnings
     const rawFacts = new RawFactsCache({
       readFile: (p) => fs.promises.readFile(p, 'utf8').catch(() => null),
-      modifiedAt: fileModifiedAt,
       loadVirtual: () => Promise.resolve(null),
       recognizer: EMPTY_RECOGNIZER,
       jsx: opts.config.target,

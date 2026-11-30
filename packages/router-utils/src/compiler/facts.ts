@@ -1,6 +1,6 @@
 /**
  * `RawFacts`: the one owner of raw module text per canonical id (see
- * README.md, "Caches and invalidation"). Serves summaries (raw domain) and J6
+ * README.md, "Caches and freshness"). Serves summaries (raw domain) and J6
  * target facts (marker, export names, imports) from the same
  * read. Content-addressed, lazily built, invalidated by the watcher through
  * `markStale`.
@@ -8,7 +8,8 @@
  * Identity and invalidation contract. An entry holds the facts of one text,
  * and is invalidated by what can change that text:
  * - a file's text, one entry per canonical id for every environment (a file
- *   reads the same for all of them): its file events (`invalidate`);
+ *   reads the same for all of them): its file events (the reader map, a
+ *   host's `fileChanged`);
  * - a virtual module's text (`isVirtualId`), one entry per environment and
  *   id: each environment's bundler loads the id itself (`loadVirtual`; a
  *   plugin's `load` may answer each environment differently, and a compile
@@ -18,26 +19,23 @@
  *   the reader map's `virtualChanged`), which reaches the entries of every
  *   environment (`byPath`). A Vite watch rebuild tells nothing: it expires
  *   its environment's (`expireVirtual`).
- * A resolution's change is not a fact of this cache: `invalidate` asks the
+ * A resolution's change is not a fact of this cache: the hosts ask the
  * resolutions concerned again (a file appearing, a file removed).
  *
  * Rule: anything that changes an answer of `RawFactsCache` goes through
- * `markStale`, `forget`, `retain`, `expireVirtual` or `releaseVirtual`. They
- * move `version`, and a plan whose facts were validated at the current
- * version is not asked again (`CacheEntry.factsAt`), so a change made any
- * other way serves stale plans.
+ * `markStale`, `forget`, `retain`, `expireVirtual` or `releaseVirtual`.
  * That includes a file a read found missing: its facts are not kept, and the
  * host that saw the miss marks it stale when the file may have appeared. A
  * virtual module's miss is kept, as its text would be (no file event names
  * it).
  */
-import { identify, isCommonJsPath, revision } from './identity'
+import { identify, isCommonJsPath } from './identity'
 import { parseModule } from './source'
 import { DEFAULT_MARKERS, ModuleAnalysis } from './analysis'
 import { buildSummary, exportKeysOf } from './summary'
 import { ownEntry } from './strings'
 import { EMPTY_RECOGNIZER, isKnownSpecifier } from './values'
-import { cacheDisabled, count, countFromEnv } from './stats'
+import { count, countFromEnv } from './stats'
 import type { JsxDialect } from './analysis'
 import type { ModuleSummary } from './summary'
 import type { ParseModuleOptions } from './source'
@@ -110,12 +108,6 @@ interface RawFactsOptions {
    * target facts are parsed only when asked (`getTarget`).
    */
   opaque?: (path: string) => boolean
-  /**
-   * A file's modification time in milliseconds (null: unknown; a whole
-   * number of seconds counts as unknown). Without it, every file event that
-   * reads a file empty waits for its text (`readChange`).
-   */
-  modifiedAt?: (path: string) => Promise<number | null>
 }
 
 /**
@@ -199,14 +191,6 @@ async function readNonEmpty<T extends Text>(
   return text
 }
 
-const EMPTY_REVISION = revision('')
-/**
- * `seen` of a path read since the last event that changed it, by a read not
- * compared with the event's text (a cold read is not hashed: an event of the
- * path applies) or that differed from it.
- */
-const UNKNOWN = '\u0000unknown'
-
 interface FactsEntry {
   /** The module's canonical id (the entry's key is the id and, for a virtual module, the environment: `keyOf`). */
   readonly id: string
@@ -219,62 +203,22 @@ interface FactsEntry {
   held: boolean
   /**
    * The text of the entry's next build: a read in flight, or the text a
-   * file event read (`readChange`). `get` and `marker` share it, and the
+   * file event read (`markStale`). `get` and `marker` share it, and the
    * first of them to have it takes it (`takeText`).
    */
   reading: Promise<Text> | null
 }
-
-/** A file event's read of a file (`readChange`): its text and the text's `revision` (null: the file is gone). */
-export type EventRead =
-  | { text: string; revision: string }
-  | { text: null; revision: null }
 
 export class RawFactsCache {
   /** Entry key (`keyOf`) → entry. */
   private readonly entries = new Map<string, FactsEntry>()
   /** Path → keys of `entries` at it (`markStale`/`forget` without a scan; every environment's entry of a virtual id). */
   private readonly byPath = new Map<string, Set<string>>()
-  /**
-   * `TSR_COMPILER_NO_CACHE=facts`: every read rebuilds (a measurement knob);
-   * each entry is kept for all but its reuse, and a file that does not parse
-   * keeps the facts it last parsed to.
-   */
-  private readonly noFacts = cacheDisabled('facts')
-  /**
-   * Path → the revision of the text the last file event that changed it
-   * read, while every read since read the same (`UNKNOWN` once a read was
-   * not compared or differed): what a file event compares the file with
-   * (`readChange`). Kept for the paths with entries, and for the paths an
-   * event read (a file with a plan only, a `package.json`, a created file)
-   * until they are removed.
-   */
-  private readonly seen = new Map<string, string>()
-  /** Path → reads of it in flight: their texts are not in `seen` yet. */
-  private readonly reads = new Map<string, number>()
-  /**
-   * Path → the modification time of the file (null: unknown) when a file
-   * event's read found it empty and waited for its text in vain
-   * (`readChange`): an event that finds it so again at a known time is a
-   * repeat of that one, and a reader does not wait again (`maySave`).
-   */
-  private readonly emptyAt = new Map<string, number | null>()
+  /** Moves whenever a fact this cache answers may change: a read across it is not published. */
   private changes = 0
 
   constructor(private readonly opts: RawFactsOptions) {
     countFromEnv()
-  }
-
-  /**
-   * Moves whenever a fact this cache answers may change: an entry marked
-   * stale, forgotten or dropped. A `markStale` moves it even with nothing
-   * kept at the path, since a missing file's facts aren't kept and may be
-   * read differently now (Rsbuild's `forgetMisses`). A fact read while the
-   * version stays the same is still the cache's answer (plan validation
-   * skips it: `CacheEntry.factsAt`).
-   */
-  get version(): number {
-    return this.changes
   }
 
   /** Whether `specifier` is a known package of the recognizer: it is never read or resolved: its exports are known by name. */
@@ -293,117 +237,21 @@ export class RawFactsCache {
   }
 
   /**
-   * Marks the facts at `path` stale. `read`: what a file event read
-   * (`readChange`), or its text as the host reads it (Vite's `read`, which
-   * waits out an in-place save's empty moment): the path's text from now
-   * on, which the entries' next builds take instead of reading the file
-   * again.
+   * Marks the facts at `path` stale. `read`: its text as the host read it
+   * for the event (Vite's `read`, which waits out an in-place save's empty
+   * moment): the path's text from now on, which the entries' next builds
+   * take instead of reading the file again.
    */
-  markStale(path: string, read?: EventRead | Promise<string | null>): void {
+  markStale(path: string, read?: Promise<string | null>): void {
     this.changes++
-    // (with the facts knob off too: an event's empty read is what `maySave`
-    // asks of the file)
-    if (read !== undefined && !(read instanceof Promise)) {
-      if (read.text === null) {
-        this.seen.delete(path)
-        this.emptyAt.delete(path)
-      } else {
-        this.seen.set(path, read.revision)
-      }
-    }
     for (const key of this.byPath.get(path) ?? []) {
       const e = this.entries.get(key)!
       e.stale = true
       // a read in flight may hold the text from before the event: it is not published
       e.pending = null
       e.markerless = false
-      e.reading =
-        read === undefined
-          ? null
-          : read instanceof Promise
-            ? read
-            : Promise.resolve(read.text)
+      e.reading = read ?? null
     }
-  }
-
-  /**
-   * Whether the cache holds anything read of `path`, or reads it now: an
-   * event of a path it does not know changes no answer of it.
-   */
-  knows(path: string): boolean {
-    return this.byPath.has(path) || this.seen.has(path) || this.reads.has(path)
-  }
-
-  /** Whether the cache holds facts of `path`, or reads it now (what `seen` alone records is no fact). */
-  holds(path: string): boolean {
-    return this.byPath.has(path) || this.reads.has(path)
-  }
-
-  /**
-   * A file event's read of `path`: its text, and whether it is the same as
-   * what the cache read of the path since the last event that changed it
-   * (never while a read of the path is in flight, which may hold another
-   * text). `readable`: false for a file the compiler has no language for (an
-   * asset), which is never read (its text is `''`, as for its facts). The
-   * caller applies a differing text with `markStale`. An empty read is read
-   * again for a moment (`readSaved`: an in-place save reported between
-   * truncation and write), unless an event's read found it empty and waited
-   * in vain, and the file was not modified since (`modifiedAt`: a repeat of
-   * that event, through another hook), or `dependedOn` says nothing depends
-   * on the file's text (an empty read of it changes no answer: a later
-   * write is read when something reads the file). The same text proves that no fact of
-   * the file moved, not that the file was there all along: the caller still
-   * moves the file set for an `add` or a removal.
-   */
-  async readChange(
-    path: string,
-    readable: boolean,
-    dependedOn: () => boolean,
-  ): Promise<EventRead & { same: boolean }> {
-    const seen = () => this.seen.get(path)
-    let text: string | null = ''
-    if (readable) {
-      text = await this.readEvent(path)
-      // (`emptyAt` holds the path only while this event's read is the one
-      // that waited in vain, or a repeat of it)
-      let waitedInVain = false
-      if (text === '' && dependedOn()) {
-        // a whole number of seconds is unknown: on a filesystem of coarse
-        // times (HFS+, ext3, FAT, some network shares) a save stamps the
-        // file as the write before it did within that second
-        let at = (await this.opts.modifiedAt?.(path)) ?? null
-        if (at !== null && at % 1000 === 0) {
-          at = null
-        }
-        if (
-          at === null ||
-          this.emptyAt.get(path) !== at ||
-          seen() !== EMPTY_REVISION
-        ) {
-          text = await readNonEmpty(() => this.readEvent(path))
-          if (text === '') {
-            this.emptyAt.set(path, at)
-            waitedInVain = true
-          }
-        } else {
-          waitedInVain = true
-        }
-      }
-      if (!waitedInVain) {
-        this.emptyAt.delete(path)
-      }
-    }
-    if (text === null) {
-      return { text, revision: null, same: false }
-    }
-    const rev = readable ? revision(text) : EMPTY_REVISION
-    const same = !this.noFacts && seen() === rev && !this.reads.has(path)
-    return { text, revision: rev, same }
-  }
-
-  private readEvent(path: string): Promise<string | null> {
-    count('eventReads')
-    return this.opts.readFile(path)
   }
 
   /**
@@ -413,8 +261,6 @@ export class RawFactsCache {
    */
   forget(path: string): void {
     this.changes++
-    this.seen.delete(path)
-    this.emptyAt.delete(path)
     for (const key of [...(this.byPath.get(path) ?? [])]) {
       // a read in flight is not published
       const e = this.entries.get(key)!
@@ -474,11 +320,6 @@ export class RawFactsCache {
         e.pending = null
         e.reading = null
         this.deleteEntry(key)
-        const path = identify(e.id).path
-        if (!this.byPath.has(path)) {
-          this.seen.delete(path)
-          this.emptyAt.delete(path)
-        }
       }
     }
   }
@@ -527,9 +368,7 @@ export class RawFactsCache {
   ): Promise<RawFacts> {
     const key = this.keyOf(canonicalId, env)
     let e = this.entries.get(key)
-    // (`noFacts`: the entry is kept for all but its reuse: a file that stops
-    // parsing keeps the facts it last parsed to, as with the cache on)
-    if (e && e.facts && !e.stale && !this.noFacts) {
+    if (e && e.facts && !e.stale) {
       count('factsHits')
       return e.facts
     }
@@ -655,8 +494,6 @@ export class RawFactsCache {
     if (this.isKnownSpecifier(canonicalId)) {
       return null
     }
-    // (kept with the knob off too, as `get` keeps its entries under
-    // `noFacts`: an expiry or a change event of the module finds it)
     const entry = e ?? this.entryOf(canonicalId, null)
     if (!e) {
       this.setEntry(key, entry)
@@ -801,39 +638,7 @@ export class RawFactsCache {
       return ''
     }
     count('factsReads')
-    const path = id.path
-    this.reads.set(path, (this.reads.get(path) ?? 0) + 1)
-    let text: string | null
-    try {
-      text = await this.opts.readFile(path)
-    } finally {
-      const n = this.reads.get(path)! - 1
-      if (n > 0) {
-        this.reads.set(path, n)
-      } else {
-        this.reads.delete(path)
-      }
-    }
-    if (text !== '') {
-      // (a read that found text, or no file, ends what an event's empty
-      // read confirmed: `maySave`)
-      this.emptyAt.delete(path)
-    }
-    if (!this.noFacts) {
-      // (in the same step as the read's end: an event never finds a read
-      // that ended and is not in `seen`)
-      // (the text is hashed only to check an event's: a cold read is not)
-      const seen = this.seen.get(path)
-      if (text === null) {
-        this.seen.delete(path)
-      } else if (
-        seen === undefined ||
-        (seen !== UNKNOWN && seen !== revision(text))
-      ) {
-        this.seen.set(path, UNKNOWN)
-      }
-    }
-    return text
+    return this.opts.readFile(id.path)
   }
 
   /**
@@ -862,26 +667,15 @@ export class RawFactsCache {
    * Whether an empty read of a module may be its in-place save between the
    * truncation and the write (`readSaved` reads it again for a moment): its
    * file held a module (`prior`, or a text read before its last event:
-   * `held`), or the last event of the file read it
-   * empty without waiting for its text (the event is no evidence that it
-   * is empty: a compile that reads it after the event waits for the text).
-   * An event that waited in vain (`emptyAt`) is: the file is empty, and
-   * no reader waits again for that event. A file the
-   * compiler does not read (an asset, `?raw`: no language) reads as `''`
-   * and never waits.
+   * `held`). A file the compiler does not read (an asset, `?raw`: no
+   * language) reads as `''` and never waits.
    */
   private maySave(canonicalId: string, entry: FactsEntry): boolean {
-    const id = identify(canonicalId)
-    if (isVirtualId(canonicalId) || id.lang === null) {
+    if (isVirtualId(canonicalId) || identify(canonicalId).lang === null) {
       return false
     }
     const prior = entry.facts
-    return (
-      !this.emptyAt.has(id.path) &&
-      (entry.held ||
-        (prior !== null && this.heldModule(canonicalId, prior)) ||
-        this.seen.get(id.path) === EMPTY_REVISION)
-    )
+    return entry.held || (prior !== null && this.heldModule(canonicalId, prior))
   }
 
   /** Whether `facts` are of a module other than an empty file's (parsed as a module unless its path is CommonJS). */
