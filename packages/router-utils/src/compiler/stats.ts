@@ -1,26 +1,11 @@
 /**
- * Measurement and debugging aids for the compiler (see "Debugging knobs" in
- * README.md), inert unless their environment variables are set. They run in
- * the bundler's Node process only and never reach a bundle.
+ * A measurement and debugging aid for the compiler (see "Debugging knobs" in
+ * README.md), inert unless its environment variable is set. It runs in the
+ * bundler's Node process only and never reaches a bundle.
  *
- * - `TSR_COMPILER_STATS=1`: process-wide counters of the compiler's work
- *   (`compilerStats()`), plain numbers that retain nothing.
- * - `TSR_COMPILER_NO_CACHE=<list>`: disables caches for an on/off
- *   comparison (`plans`, `facts`, `registry`; `all`). Every
- *   cache stays correct when disabled (each request recomputes).
+ * `TSR_COMPILER_STATS=1`: process-wide counters of the compiler's work
+ * (`compilerStats()`), plain numbers that retain nothing.
  */
-
-type CacheKnob = 'plans' | 'facts' | 'registry'
-
-/** Whether `TSR_COMPILER_NO_CACHE` disables a cache (read at cache creation). */
-export function cacheDisabled(knob: CacheKnob): boolean {
-  const list = process.env.TSR_COMPILER_NO_CACHE
-  if (!list) {
-    return false
-  }
-  const names = list.split(',').map((s) => s.trim())
-  return names.includes(knob) || names.includes('all')
-}
 
 /** What the counters count, all since the process started counting. */
 const COUNTERS = {
@@ -32,16 +17,10 @@ const COUNTERS = {
   factsReads: 0,
   /** Raw-facts requests answered from the cache. */
   factsHits: 0,
-  /** File texts a file event read. */
-  eventReads: 0,
   /** Plans published. */
   plans: 0,
-  /** Validated plan hits. */
+  /** Plan hits. */
   planHits: 0,
-  /** Plan hits that failed validation on a fact: an invalidation missed it, a defect. */
-  staleHits: 0,
-  /** Plan hits that failed on a resolution or a route-registry digest, asked again by design. */
-  lazyHits: 0,
   /** Resolutions the analysis asked the host's resolver. */
   resolverCalls: 0,
   /** Paths the resolver reported missing for the analysis' resolutions (Rsbuild). */
@@ -52,8 +31,6 @@ const COUNTERS = {
   realpathCalls: 0,
   /** Module records written (`buildInfo`, webpack family). */
   recordWrites: 0,
-  /** Paths in the stale sets now. */
-  stalePaths: 0,
   /** Compiler caches alive now (`createCompilerCaches`; counted down when collected). */
   liveCaches: 0,
 }

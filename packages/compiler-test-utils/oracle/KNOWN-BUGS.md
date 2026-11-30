@@ -189,18 +189,6 @@ function info not found` when one of them calls it, and the build says nothing, 
   reader's, never both) leaves the importers compiled against the empty module, as is, until another event of the
   file. Both real watchers measured (chokidar, Rspack's native watcher) send a second event for a write that late, so in practice it is one
   build against the empty file, then the right one. No row (the outcome is the limit).
-- **A text requested again while its first compile still runs (A, B, A) is compiled twice at one generation**
-  (settlement step 6a re-check, Gemini; on `a37f4609fd` too). The first compile of A is overtaken by B's request and
-  attempts again; A's second request finds no compile of A in flight (B's replaced it) and starts its own. Both
-  publish at the generation of A's second request, the later over the earlier: when a file created meanwhile moves a
-  resolution no event re-checks (an alias target elsewhere), both answers are current with different facts and the
-  file is not stale. Core API only; a host requests one text twice in a row only on a quick save and revert. No row.
-- **`TSR_COMPILER_NO_CACHE=plans`: a second compile of the same text replaces the plan without evicting it**
-  (settlement step 6a review, Gemini; checked after the re-check fixes). With plan reuse off a request compiles
-  instead of checking a hit, and its publication replaces the published plan of its own text with the generation
-  unmoved: an open answer of the first plan stays current and the file is not stale, where with the cache on the
-  hit's refusal evicts it (a resolution moved by a tsconfig edit between the two requests). A measurement knob: the
-  cache-equivalence runs compare outputs, not `current()` of overlapping requests. No row.
 - **Vite watch build: a custom server fn id whose definition moves to another module is not found** (whole-PR review
   S1-22, decision D-22 pending): the id allocator never releases an id in a watch build, so the moved definition gets
   another id (`greet_fixed_1`) and a call of the custom id answers "Server function info not found" until a restart.

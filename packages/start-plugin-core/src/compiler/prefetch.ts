@@ -205,7 +205,7 @@ export function isPlainRead(
 
 interface ValueReaderOptions {
   table: RecognizerTable
-  /** `TSR_COMPILER_NO_CACHE=registry` turns it off: the route file's summary answers. */
+  /** Whether a route file's `Route` is answered from its registry entry; false: the file's summary answers. */
   answerFromRegistry: boolean
   /**
    * The modules the reader enters (default: every one): an import or a
@@ -375,7 +375,7 @@ export function startValueReader(
 interface PrefetchOptions {
   table: RecognizerTable
   late?: boolean
-  /** `TSR_COMPILER_NO_CACHE=registry` turns it off: the route file's summary answers. */
+  /** Whether a route file's `Route` is answered from its registry entry; false: the file's summary answers. */
   answerFromRegistry: boolean
   /** Whose modules' exports are followed (`PackageClasses.readsOnDemand`). */
   classes: Pick<PackageClasses, 'readsOnDemand'>

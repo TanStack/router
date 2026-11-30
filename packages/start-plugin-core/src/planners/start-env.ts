@@ -17,7 +17,6 @@
  * function-local declarators and destructured bindings.
  */
 import {
-  cacheDisabled,
   contextOwner,
   derivedIdOf,
   identifierBase,
@@ -402,7 +401,6 @@ export function startEnvPlanner(opts: {
   classes: Pick<PackageClasses, 'readsOnDemand'>
 }): Planner<typeof START_ENV> {
   const table = startRecognizer()
-  const answerFromRegistry = !cacheDisabled('registry')
   return {
     name: START_ENV,
     tier: 1,
@@ -411,7 +409,7 @@ export function startEnvPlanner(opts: {
       const result = await prefetchStartValues(t0, ctx, {
         table,
         late: opts.late,
-        answerFromRegistry,
+        answerFromRegistry: true,
         classes: opts.classes,
       })
       ctx.set(result)

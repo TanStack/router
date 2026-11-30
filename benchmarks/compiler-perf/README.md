@@ -230,23 +230,15 @@ app with splitting and HMR off: nothing reaches the compiler).
   belongs to a package), A → B (`--owner-detail <name>` lists one owner's
   largest objects with their paths).
 
-### Compiler introspection and cache knobs (dev-only measurement aids)
+### Compiler introspection (a dev-only measurement aid)
 
 Environment variables read by `@tanstack/router-utils/compiler` (inert unless
 set; Node-side only, never in a bundle):
 
 - `TSR_COMPILER_STATS=1`: process-wide counters of the compiler's work
-  (parses, reads, plans and hits, resolver calls, stale paths, live caches:
+  (parses, reads, plans and hits, resolver calls, live caches:
   `compilerStats()`; the dev driver and `scripts/ipc-agent.mjs` answer
   `{ type: 'stats' }` with them under the label `compiler`).
-- `TSR_COMPILER_NO_CACHE=<list>`: disables caches for on/off measurements:
-  `plans` (no plan is published: every request, derived ids included,
-  plans again), `facts` (summaries and target facts re-read and re-parsed
-  on every request), `registry` (a route file's `Route` read from the file, not the route registry), `all`. Outputs are
-  identical with any knob (compare the runs' `outputHash`). Emitted outputs
-  are not cached: nothing to switch off.
-- `scripts/cache-knobs.mjs --out <dir>`: runs the harness per (round, knob),
-  interleaved, and tabulates medians per knob against "all on".
 
 ### Attribution
 

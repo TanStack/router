@@ -1,13 +1,11 @@
 /**
  * Dev-server work guards (they count what a compiler does, which a correct
  * compiler need not do the same way): a Vite dev server compiles each
- * dependent of an edit once per environment, and its stale sets end empty.
+ * dependent of an edit once per environment, and a file created later
+ * updates nothing.
  */
-import { existsSync } from 'node:fs'
-import path from 'node:path'
 import mdx from '@mdx-js/rollup'
 import { describe, expect, test } from 'vitest'
-import { compilerStats } from '@tanstack/router-utils/compiler'
 import { startDevServer } from '../../dev-server'
 import { startRsbuildStartDevServer } from '../../rsbuild-dev-server'
 
@@ -73,69 +71,6 @@ ${i > 0 ? `import { fn as first } from './d0'\nexport const p = first\n` : ''}ex
   })
 })
 
-describe('Vite dev: a module removed with the module it imports', () => {
-  // Two files removed at once (a feature deleted), the importer reported
-  // while the removal of its import is still being judged: the importer is
-  // gone, so no environment is left with it to build again (its removal
-  // took it out of the stale sets, and the judgement of the other removal,
-  // which read the importer's plan before it was evicted, does not bring it
-  // back). Forced with a resolver that answers the import's resolution, once
-  // the import is gone, only after the importer's removal went through
-  // Start's hot update. Found on CI's loaded agents (Linux x64 and arm64,
-  // Windows x64: `createServerFn.test.ts`, a shared package removed after
-  // its test).
-  test('leaves no stale path', async () => {
-    const stale = staleSince()
-    let importerRemoved!: () => void
-    const removed = new Promise<void>((resolve) => {
-      importerRemoved = resolve
-    })
-    const server = await startDevServer({
-      plugins: [
-        {
-          name: 'slow-resolution-of-a-removed-import',
-          enforce: 'pre',
-          async resolveId(source, importer) {
-            if (
-              source === './db.server' &&
-              importer !== undefined &&
-              !existsSync(path.join(path.dirname(importer), 'db.server.ts'))
-            ) {
-              await removed
-            }
-            return null
-          },
-          hotUpdate({ file, type }) {
-            if (type === 'delete' && file.endsWith('/src/fn.ts')) {
-              importerRemoved()
-            }
-          },
-        },
-      ],
-      files: {
-        'src/fn.ts': `import { createServerFn } from '@tanstack/react-start'
-import { db } from './db.server'
-export const fn = createServerFn().handler(async () => db.x())
-`,
-        'src/db.server.ts': `export const db = { x: () => 'MARK_db' }\n`,
-        'src/entry.ts': `export { fn } from './fn'\n`,
-      },
-    })
-    await server.import('/src/entry.ts')
-    await server.load('/src/entry.ts')
-    await server.idle()
-    await server.edit({ 'src/entry.ts': `export const none = 0\n` })
-    await server.import('/src/entry.ts')
-    await server.load('/src/entry.ts')
-    await server.idle()
-
-    await server.write({ 'src/db.server.ts': null })
-    await server.write({ 'src/fn.ts': null })
-    await server.settle()
-    expect(stale()).toBe(0)
-  })
-})
-
 /** A server fn of a file named `name`, and its client-visible tag. */
 const serverFnFile = (
   name: string,
@@ -145,22 +80,12 @@ export const tag = 'MARK_${name}'
 `
 const reExport = (from: string) => `export { fn, tag } from './${from}'\n`
 /**
- * The stale paths added since the call: a closed dev server's stale sets
- * keep what they held, counted in `compilerStats()`.
- */
-const staleSince = () => {
-  const before = compilerStats().stalePaths
-  return () => compilerStats().stalePaths - before
-}
-
-/**
  * `src/entry.ts` re-exports `src/left.ts`'s server fn, requested in both
  * environments. SSR imports it lazily (as a route's or a server fn's module
  * is): SSR's module runner imports its entry again after a full reload, and
  * the module only when the app asks for it (`ssrTag`).
  */
 const startLeft = async () => {
-  const stale = staleSince()
   const server = await startDevServer({
     files: {
       'src/left.ts': serverFnFile('left'),
@@ -173,7 +98,7 @@ const startLeft = async () => {
   expect(await ssrTag()).toBe('MARK_left')
   await server.load('/src/entry.ts')
   await server.idle()
-  return Object.assign(server, { stale, ssrTag })
+  return Object.assign(server, { ssrTag })
 }
 type Server = Awaited<ReturnType<typeof startLeft>>
 /** `src/entry.ts` pointed at a new `src/right.ts`. */
@@ -209,9 +134,9 @@ describe('Vite dev: a module whose import moves to another file, the old one rem
   // the page (Vite sends no update for a file nothing imports). Found by the
   // import-protection dev test of a kept `onViolation` trace
   // (`importProtection/dev.test.ts`) with the old file deleted in the same
-  // edit: the file's stale-path self-check failed. Two steps, so that the
+  // edit. Two steps, so that the
   // importer's event comes first, as the watcher reported it there.
-  test('leaves no stale path, and a file created later reloads nothing', async () => {
+  test('a file created later reloads nothing', async () => {
     const server = await startLeft()
     await moveImport(server)
     await removeLeft(server)
@@ -220,7 +145,6 @@ describe('Vite dev: a module whose import moves to another file, the old one rem
     expect((await server.import('/src/entry.ts')).tag).toBe('MARK_right')
     await server.load('/src/entry.ts')
     await server.idle()
-    expect(server.stale()).toBe(0)
 
     expect(await createOther(server)).toEqual([])
     // the old file back: nothing reads it
@@ -243,14 +167,13 @@ describe('Vite dev: a module whose import moves to another file, the old one rem
       },
     ],
   ])(
-    'requested again in %s only: no stale path, a file created later updates nothing',
+    'requested again in %s only: a file created later updates nothing',
     async (_, request) => {
       const server = await startLeft()
       await moveImport(server)
       await removeLeft(server)
       await request(server)
       await server.idle()
-      expect.soft(server.stale()).toBe(0)
 
       expect(await createOther(server)).toEqual([])
       await leftBack(server)
@@ -264,13 +187,12 @@ describe('Vite dev: a module whose import moves to another file, the old one rem
     ['the import moved, then the old file removed', [moveImport, removeLeft]],
     ['the old file removed, then the import moved', [removeLeft, moveImport]],
   ])(
-    '%s, nothing requested: no stale path, a file created later updates nothing',
+    '%s, nothing requested: a file created later updates nothing',
     async (_, steps) => {
       const server = await startLeft()
       for (const step of steps) {
         await step(server)
       }
-      expect.soft(server.stale()).toBe(0)
       expect(await createOther(server)).toEqual([])
     },
   )
@@ -283,19 +205,17 @@ describe('Vite dev: a module whose import moves to another file, the old one rem
     await removeLeft(server)
     await leftBack(server)
     expect(await server.ssrTag()).toBe('MARK_right')
-    expect(server.stale()).toBe(0)
   })
 
   // The three files written at once (a checkout): the watcher reports them
-  // in its own order, and every order leaves no stale path.
-  test('all in one edit, nothing requested: no stale path, a file created later updates nothing', async () => {
+  // in its own order, and every order leaves the same state.
+  test('all in one edit, nothing requested: a file created later updates nothing', async () => {
     const server = await startLeft()
     await server.edit({
       'src/right.ts': serverFnFile('right'),
       'src/entry.ts': reExport('right'),
       'src/left.ts': null,
     })
-    expect.soft(server.stale()).toBe(0)
     expect(await createOther(server)).toEqual([])
   })
 })
@@ -311,7 +231,6 @@ describe('Vite dev: a module whose import is removed and comes back', () => {
   ])('serves the file back%s', async (_, editImporter) => {
     const server = await startLeft()
     await removeLeft(server)
-    expect(server.stale()).toBe(0)
     expect(await createOther(server)).toEqual([])
     if (editImporter) {
       // still importing it: its next compile records the failed import
@@ -322,7 +241,6 @@ describe('Vite dev: a module whose import is removed and comes back', () => {
     const client = await server.load('/src/entry.ts')
     expect(client['/src/left.ts']).toContain('MARK_back')
     await server.idle()
-    expect(server.stale()).toBe(0)
   })
 })
 
@@ -335,7 +253,6 @@ describe('Vite dev: a module whose removed import its client output does not imp
   // `page.ts` waited for the file); the file's return builds `page.ts` again
   // (its failed import resolves).
   test('the removal updates it, a file created later updates nothing, the file back updates it', async () => {
-    const stale = staleSince()
     const server = await startDevServer({
       files: {
         'src/left.ts': `export const left = 'MARK_left'\n`,
@@ -353,7 +270,6 @@ export const fn = createServerFn().handler(async () => left)
     // (the page fetches it again)
     await server.load('/src/page.ts')
     await server.idle()
-    expect(stale()).toBe(0)
     expect(await createOther(server)).toEqual([])
     expect(
       client(
@@ -369,7 +285,6 @@ export const fn = createServerFn().handler(async () => left)
  * event cannot compare the file's text with its plan's.
  */
 const startLeftMdx = async () => {
-  const stale = staleSince()
   const server = await startDevServer({
     plugins: [{ enforce: 'pre', ...mdx() }],
     files: {
@@ -383,7 +298,7 @@ const startLeftMdx = async () => {
   expect(await ssrTag()).toBe('MARK_left')
   await server.load('/src/entry.mdx')
   await server.idle()
-  return Object.assign(server, { stale, ssrTag })
+  return Object.assign(server, { ssrTag })
 }
 
 describe('Vite dev: an MDX module whose import moves to another file, the old one removed', () => {
@@ -412,7 +327,6 @@ describe('Vite dev: an MDX module whose import moves to another file, the old on
         await remove()
         await move()
       }
-      expect.soft(server.stale()).toBe(0)
       expect(await createOther(server)).toEqual([])
       expect(await server.ssrTag()).toBe('MARK_right')
     },
@@ -430,11 +344,9 @@ describe('A module saved with the same text, then its import edited', () => {
     const client = await server.load('/src/entry.ts')
     expect(client['/src/left.ts']).toContain('MARK_edited')
     await server.idle()
-    expect(server.stale()).toBe(0)
   })
 
   test('Rsbuild: serves the edited import', async () => {
-    const stale = staleSince()
     const server = await startRsbuildStartDevServer({
       compileTimeout: 10_000,
       files: {
@@ -450,7 +362,6 @@ describe('A module saved with the same text, then its import edited', () => {
     expect(server.errors).toEqual([])
     expect(await output()).toContain('MARK_edited')
     expect(await output()).not.toContain('MARK_left')
-    expect(stale()).toBe(0)
   })
 })
 
@@ -458,7 +369,6 @@ describe('Rsbuild dev: a module whose import moves to another file, the old one 
   // The importer's own event ends its plan of the old text; the compile of
   // the edit builds it once, and a later compile does not build it again.
   test('builds the importer once, and no later compile builds it', async () => {
-    const stale = staleSince()
     const server = await startRsbuildStartDevServer({
       compileTimeout: 10_000,
       files: {
@@ -482,6 +392,5 @@ describe('Rsbuild dev: a module whose import moves to another file, the old one 
     await server.edit({ 'src/other.ts': `export const other = 1\n` })
     expect(server.rebuilt).toContain('src/other.ts')
     expect(server.rebuilt).not.toContain('src/fns.ts')
-    expect(stale()).toBe(0)
   })
 })

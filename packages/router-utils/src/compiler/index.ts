@@ -138,7 +138,7 @@ export type { Settlement } from './pipeline'
 export type { ServerOnlyText } from './server-code'
 export { invariantDiagnostic, invariantViolated } from './self-checks'
 export type { InvariantViolation } from './self-checks'
-export { cacheDisabled, compilerStats, count, counting } from './stats'
+export { compilerStats, count, counting } from './stats'
 export type { CompilerCounter } from './stats'
 
 // bundler-shaped helpers of the hosts (Vite builds, webpack-family loaders and
