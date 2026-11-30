@@ -63,9 +63,11 @@
     ],
     "targets": {
       "test:unit": {
-        "command": "node --test scripts/check-published-types.test.mjs scripts/internal-types-config.test.mjs",
+        "command": "node --test scripts/api-report.test.mjs scripts/check-published-types.test.mjs scripts/internal-types-config.test.mjs",
         "dependsOn": [],
         "inputs": [
+          "{workspaceRoot}/scripts/api-report.mjs",
+          "{workspaceRoot}/scripts/api-report.test.mjs",
           "{workspaceRoot}/scripts/check-published-types.mjs",
           "{workspaceRoot}/scripts/check-published-types.test.mjs",
           "{workspaceRoot}/scripts/internal-types-config.mjs",
@@ -75,6 +77,7 @@
           "{workspaceRoot}/packages/**/*",
           {
             "externalDependencies": [
+              "@microsoft/api-extractor",
               "typescript",
               "@types/node",
               "prettier"
@@ -91,6 +94,7 @@
   "devDependencies": {
     "@changesets/changelog-github": "^0.7.0",
     "@changesets/cli": "^2.30.0",
+    "@microsoft/api-extractor": "catalog:",
     "@nx/devkit": "24.0.0",
     "@playwright/test": "catalog:",
     "@swc-node/register": "^1.11.1",
