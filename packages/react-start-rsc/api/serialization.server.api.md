@@ -25,3 +25,19 @@ slotUsagesStream: ReadableStream<any> | undefined;
 // (No @packageDocumentation comment for this package)
 
 ```
+
+## Augmentations
+
+> The `declare module` and `declare global` blocks in the declaration files that this entry reaches in `dist/esm`, which API Extractor leaves out of the report above. Paths are relative to `dist/esm`.
+
+```ts
+
+// ServerComponentTypes.d.ts
+declare module "@tanstack/router-core" {
+    interface SerializableExtensions {
+        CompositeComponent: AnyCompositeComponent;
+        RenderableServerComponent: AnyRenderableServerComponent;
+    }
+}
+
+```

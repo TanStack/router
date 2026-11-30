@@ -1215,3 +1215,93 @@ export { ValidatorObj }
 // (No @packageDocumentation comment for this package)
 
 ```
+
+## Augmentations
+
+> The `declare module` and `declare global` blocks in the declaration files that this entry reaches in `dist/esm`, which API Extractor leaves out of the report above. Paths are relative to `dist/esm`.
+
+```ts
+
+// history.d.ts
+declare module "@tanstack/history" {
+    interface HistoryState {
+        __tempLocation?: HistoryLocation;
+        __tempKey?: string;
+        __hashScrollIntoViewOptions?: boolean | ScrollIntoViewOptions;
+    }
+}
+
+// Matches.d.ts
+declare module "@tanstack/router-core" {
+    interface RouteMatchExtensions {
+        meta?: Array<React.JSX.IntrinsicElements["meta"] | undefined>;
+        links?: Array<React.JSX.IntrinsicElements["link"] | undefined>;
+        scripts?: Array<React.JSX.IntrinsicElements["script"] | undefined>;
+        styles?: Array<React.JSX.IntrinsicElements["style"] | undefined>;
+        headScripts?: Array<React.JSX.IntrinsicElements["script"] | undefined>;
+    }
+}
+
+// fileRoute.d.ts
+declare module "@tanstack/router-core" {
+    interface LazyRoute<in out TRoute extends AnyRoute> {
+        useMatch: UseMatchRoute<TRoute["id"]>;
+        useRouteContext: UseRouteContextRoute<TRoute["id"]>;
+        useSearch: UseSearchRoute<TRoute["id"]>;
+        useParams: UseParamsRoute<TRoute["id"]>;
+        useLoaderDeps: UseLoaderDepsRoute<TRoute["id"]>;
+        useLoaderData: UseLoaderDataRoute<TRoute["id"]>;
+        useNavigate: () => UseNavigateResult<TRoute["fullPath"]>;
+    }
+}
+
+// route.d.ts
+declare module "@tanstack/router-core" {
+    interface UpdatableRouteOptionsExtensions {
+        component?: RouteComponent;
+        errorComponent?: false | null | undefined | ErrorRouteComponent;
+        notFoundComponent?: NotFoundRouteComponent;
+        pendingComponent?: RouteComponent;
+    }
+    interface RootRouteOptionsExtensions {
+        shellComponent?: ({ children, }: {
+            children: React.ReactNode;
+        }) => React.ReactNode;
+    }
+    interface RouteExtensions<in out TId extends string, in out TFullPath extends string> {
+        useMatch: UseMatchRoute<TId>;
+        useRouteContext: UseRouteContextRoute<TId>;
+        useSearch: UseSearchRoute<TId>;
+        useParams: UseParamsRoute<TId>;
+        useLoaderDeps: UseLoaderDepsRoute<TId>;
+        useLoaderData: UseLoaderDataRoute<TId>;
+        useNavigate: () => UseNavigateResult<TFullPath>;
+        Link: LinkComponentRoute<TFullPath>;
+    }
+}
+
+// router.d.ts
+declare module "@tanstack/router-core" {
+    interface RouterOptionsExtensions {
+        defaultComponent?: RouteComponent;
+        defaultErrorComponent?: ErrorRouteComponent;
+        defaultPendingComponent?: RouteComponent;
+        defaultNotFoundComponent?: NotFoundRouteComponent;
+        Wrap?: (props: {
+            children: any;
+        }) => React.JSX.Element;
+        InnerWrap?: (props: {
+            children: any;
+        }) => React.JSX.Element;
+        defaultOnCatch?: (error: unknown, errorInfo: React.ErrorInfo) => void;
+    }
+}
+
+// ssr/serializer.d.ts
+declare module "@tanstack/router-core" {
+    interface SerializerExtensions {
+        ReadableStream: React.JSX.Element;
+    }
+}
+
+```

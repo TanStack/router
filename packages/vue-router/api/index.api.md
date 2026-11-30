@@ -1280,3 +1280,80 @@ export type VueNode = Vue.VNode;
 // (No @packageDocumentation comment for this package)
 
 ```
+
+## Augmentations
+
+> The `declare module` and `declare global` blocks in the declaration files that this entry reaches in `dist/esm`, which API Extractor leaves out of the report above. Paths are relative to `dist/esm`.
+
+```ts
+
+// history.d.ts
+declare module "@tanstack/history" {
+    interface HistoryState {
+        __tempLocation?: HistoryLocation;
+        __tempKey?: string;
+        __hashScrollIntoViewOptions?: boolean | ScrollIntoViewOptions;
+    }
+}
+
+// Matches.d.ts
+declare module "@tanstack/router-core" {
+    interface RouteMatchExtensions {
+        meta?: Array<Vue.ComponentOptions["meta"] | undefined>;
+        links?: Array<Vue.ComponentOptions["link"] | undefined>;
+        scripts?: Array<Vue.ComponentOptions["script"] | undefined>;
+        headScripts?: Array<Vue.ComponentOptions["script"] | undefined>;
+    }
+}
+
+// fileRoute.d.ts
+declare module "@tanstack/router-core" {
+    interface LazyRoute<in out TRoute extends AnyRoute> {
+        useMatch: UseMatchRoute<TRoute["id"]>;
+        useRouteContext: UseRouteContextRoute<TRoute["id"]>;
+        useSearch: UseSearchRoute<TRoute["id"]>;
+        useParams: UseParamsRoute<TRoute["id"]>;
+        useLoaderDeps: UseLoaderDepsRoute<TRoute["id"]>;
+        useLoaderData: UseLoaderDataRoute<TRoute["id"]>;
+        useNavigate: () => UseNavigateResult<TRoute["fullPath"]>;
+    }
+}
+
+// route.d.ts
+declare module "@tanstack/router-core" {
+    interface UpdatableRouteOptionsExtensions {
+        component?: RouteComponent | VueSFC;
+        errorComponent?: false | null | undefined | ErrorRouteComponent | VueSFC;
+        notFoundComponent?: NotFoundRouteComponent | VueSFC;
+        pendingComponent?: RouteComponent | VueSFC;
+    }
+    interface RouteExtensions<in out TId extends string, in out TFullPath extends string> {
+        useMatch: UseMatchRoute<TId>;
+        useRouteContext: UseRouteContextRoute<TId>;
+        useSearch: UseSearchRoute<TId>;
+        useParams: UseParamsRoute<TId>;
+        useLoaderDeps: UseLoaderDepsRoute<TId>;
+        useLoaderData: UseLoaderDataRoute<TId>;
+        useNavigate: () => UseNavigateResult<TFullPath>;
+        Link: LinkComponentRoute<TFullPath>;
+    }
+}
+
+// router.d.ts
+declare module "@tanstack/router-core" {
+    interface RouterOptionsExtensions {
+        defaultComponent?: RouteComponent | VueSFC;
+        defaultErrorComponent?: ErrorRouteComponent | VueSFC;
+        defaultPendingComponent?: RouteComponent | VueSFC;
+        defaultNotFoundComponent?: NotFoundRouteComponent | VueSFC;
+        Wrap?: (props: {
+            children: any;
+        }) => VNode;
+        InnerWrap?: (props: {
+            children: any;
+        }) => VNode;
+        defaultOnCatch?: (error: unknown) => void;
+    }
+}
+
+```

@@ -23,3 +23,19 @@ export * from "@tanstack/router-core/ssr/client";
 // (No @packageDocumentation comment for this package)
 
 ```
+
+## Augmentations
+
+> The `declare module` and `declare global` blocks in the declaration files that this entry reaches in `dist/esm`, which API Extractor leaves out of the report above. Paths are relative to `dist/esm`.
+
+```ts
+
+// client/hydrateStart.d.ts
+declare global {
+    interface ImportMeta {
+        hot?: HotContext;
+        webpackHot?: HotContext;
+    }
+}
+
+```
