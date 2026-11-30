@@ -8,9 +8,8 @@
  * declares the binding it names. Only what is reached can ever leave: code
  * the source never used from removed text stays as written.
  *
- * A binding is reached with a cause, carried along the closure:
- * - `USED`: from text the env module no longer holds (erased, or moved to
- *   another output): a candidate;
+ * A binding reached is a candidate. It is reached with causes, carried
+ * along the closure:
  * - `ERASED`: from text no output holds. Only along this cause is a type
  *   alias or an interface a name: text that names it has used what it names;
  * - `NAMED`: text the env module erases names it, by value or in a type, or
@@ -35,11 +34,10 @@ import type { SymbolId, SymbolTable } from '../symbols'
 import type { Definitions } from './build'
 import type { NamedText } from './named'
 
-export const USED = 1
-export const ERASED = 2
-export const NAMED = 4
+const ERASED = 2
+const NAMED = 4
 const REMOVED = 8
-const CAUSES = USED | ERASED | NAMED | REMOVED
+const CAUSES = ERASED | NAMED | REMOVED
 /** In `follow`'s record: the declaration was read for its imports too. */
 const WITH_IMPORTS = 16
 
@@ -322,7 +320,7 @@ export function closure(a: ClosureInput): Provenance {
   const parts: Array<Part> = []
   for (const p of envView.erasedParts()) {
     const everywhere = every === envView || every.isErasedAt(p.start)
-    const cause = USED | NAMED | REMOVED | (everywhere ? ERASED : 0)
+    const cause = NAMED | REMOVED | (everywhere ? ERASED : 0)
     parts.push({ ...p, value: cause, type: cause, relay: everywhere })
   }
   for (const claim of rewrites.claims.values()) {
@@ -339,8 +337,8 @@ export function closure(a: ClosureInput): Provenance {
     // followed from it, D1)
     parts.push({
       ...rewrites.regions.get(claim.region).range,
-      value: USED | REMOVED | (erasure ? NAMED : 0),
-      type: USED | REMOVED,
+      value: REMOVED | (erasure ? NAMED : 0),
+      type: REMOVED,
       relay: false,
     })
   }
@@ -365,8 +363,8 @@ export function closure(a: ClosureInput): Provenance {
     parts.push({
       start: r.start,
       end: r.end,
-      value: USED | ERASED | REMOVED,
-      type: USED | ERASED | REMOVED,
+      value: ERASED | REMOVED,
+      type: ERASED | REMOVED,
       relay: true,
     })
   // (an exported erased declaration is a type unit of the module's own, not
@@ -443,7 +441,7 @@ export function closure(a: ClosureInput): Provenance {
     const before = (followed ??= new Map()).get(decl.start) ?? 0
     if ((before | key) !== before) {
       followed.set(decl.start, before | key)
-      types.in(decl, (inner) => typed(inner, b | USED, true, imports))
+      types.in(decl, (inner) => typed(inner, b, true, imports))
     }
   }
   /**
@@ -626,7 +624,7 @@ export function closure(a: ClosureInput): Provenance {
       }
       typed(
         { at, sym: b.id as SymbolId, named: table.resolve(b, ref) },
-        USED | ERASED,
+        ERASED,
         true,
         false,
       )
