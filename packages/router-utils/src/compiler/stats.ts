@@ -52,8 +52,10 @@ const COUNTERS = {
   realpathCalls: 0,
   /** Module records written (`buildInfo`, webpack family). */
   recordWrites: 0,
-  /** Paths a restore asked again (`restorePlans`: the distinct paths its plans read). */
+  /** Paths a restore asked again (`RecordCheck`: the distinct paths its records name, less the files it holds unbuilt). */
   restorePaths: 0,
+  /** Failed resolutions a check asked again (`RecordCheck`). */
+  failedAsked: 0,
   /** Paths in the stale sets now. */
   stalePaths: 0,
   /** Compiler caches alive now (`createCompilerCaches`; counted down when collected). */

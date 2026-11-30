@@ -80,7 +80,7 @@ import type {
   EnvInfo,
   HostServices,
   InputSourceMap,
-  PersistedPlan,
+  PlanReads,
   Planner,
   ReaderMap,
   RouteRegistry,
@@ -342,8 +342,8 @@ export interface ModuleRecord {
   warnings: Array<ReportedDiagnostic>
   /** A Start use in a package (`usesStartInPackage`). */
   packageUse: boolean
-  /** The plan's key and dependencies, for a cache that outlives the process. */
-  plan: PersistedPlan | null
+  /** What the plan's compile read (its key and dependencies), for a webpack-family record. */
+  reads: PlanReads | null
 }
 
 const NO_RECORD: ModuleRecord = {
@@ -351,7 +351,7 @@ const NO_RECORD: ModuleRecord = {
   ip: null,
   warnings: [],
   packageUse: false,
-  plan: null,
+  reads: null,
 }
 
 const PASSTHROUGH: ModuleOutcome = { kind: 'passthrough' }
@@ -763,7 +763,7 @@ export class StartCompilerSession {
       packageUse: output
         ? this.usesStartInPackage(output, identity.path)
         : false,
-      plan: output?.persisted ?? null,
+      reads: output?.reads ?? null,
     }
   }
 

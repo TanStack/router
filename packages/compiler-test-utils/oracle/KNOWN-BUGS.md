@@ -189,17 +189,6 @@ function info not found` when one of them calls it, and the build says nothing, 
   reader's, never both) leaves the importers compiled against the empty module, as is, until another event of the
   file. Both real watchers measured (chokidar, Rspack's native watcher) send a second event for a write that late, so in practice it is one
   build against the empty file, then the right one. No row (the outcome is the limit).
-- **A restore checked while a request of its key runs and ends installs its plan afterwards** (settlement step 6a
-  review, Astra; on `a37f4609fd` too). `restorePlans` checks a persisted plan, and installs it when its check accepts,
-  unless the key then has a plan or a request. A request that settled and ended during the check (an untouched
-  compile of the module, or its file's removal) leaves no record, so the restore installs the dependencies that
-  request retired: a later change of one of them stales the untouched or removed module. Core API only: the hosts
-  restore in a compiler's first `finishMake`, before its modules are requested. No row.
-- **Two persisted snapshots of one key: the last restored wins** (settlement step 6a review, Astra and Fable; on
-  `a37f4609fd` too). `PlanCache.restore` replaces a restored plan with the next one of its key, so the first
-  snapshot's dependencies leave the index: a change of one of them stales nothing. router-plugin's webpack host groups
-  the plans it restores by serialized snapshot, so two module instances of one key with different reads reach the
-  core together (Start's Rsbuild host picks one per key). No row.
 - **A text requested again while its first compile still runs (A, B, A) is compiled twice at one generation**
   (settlement step 6a re-check, Gemini; on `a37f4609fd` too). The first compile of A is overtaken by B's request and
   attempts again; A's second request finds no compile of A in flight (B's replaced it) and starts its own. Both
@@ -266,6 +255,19 @@ function info not found` when one of them calls it, and the build says nothing, 
 
 ## Accepted limits
 
+- **Rsbuild, webpack family: a failed import that no output of the compiler keeps gives no compilation when its file
+  appears** (arch-merged-v8 §4, limit 1; Rspack 2.3.3's resolver reports nothing to depend on for a failure, probe
+  R7). The module's record holds the failed resolution, and the compiler's next compilation asks it again and builds
+  the module (as before, `forgetMisses` at every `make`). No row (the outcome is the limit).
+- **Rsbuild, webpack family: a symbolic link retargeted or removed while the dev server runs gives no compilation**
+  (arch-merged-v8 §4, limit 2; probes L2, U1: Rspack 2.3.3 reports neither, for its own imports either; chokidar has
+  the same gap, DECISIONS 2391). The next start, cold or restored, follows the link: a restore asks every linked path
+  a record names. No row.
+- **Rsbuild, `resolve.symlinks: false`: a directory link retargeted offline to a file older than the cache leaves the
+  restored bundle running the old target's code** (arch-merged-v8 §4, limit 3; probe S1). The record check sees the
+  change and builds the reader again, but Rspack holds the target module under the linked path and reuses its cached
+  code; main behaves the same. With links resolved (the default) a restore equals a cold build. Workaround: clear
+  the persistent cache (`node_modules/.cache`), or save the new target. No row.
 - **What a serial test's resources print is not told apart when two are open at once** (`capturePrinted` of
   `src/diagnostic-channel.ts`): the process has one console, so every capture open at once (two dev servers, a dev
   server and a build) receives everything printed meanwhile; a silent server's diagnostics can hold the other's

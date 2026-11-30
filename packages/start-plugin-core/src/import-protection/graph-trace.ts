@@ -117,8 +117,7 @@ export class IdsByFile {
  * (importer id → its edges, with the revision of the input they were judged
  * in), replaced when the importer is judged again. Bounded by the live
  * modules. It feeds traces (diagnostics) and the decisions on a module that
- * is its own violation: an unchecked importer makes it real (`incoming`), a
- * stale one explains it (`explainedByStaleImporter`).
+ * is its own violation: an unchecked importer makes it real (`incoming`).
  */
 export class EdgeIndex {
   private readonly forward = new Map<

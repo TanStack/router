@@ -2,26 +2,25 @@
  * Rspack / webpack host of the router compiler: `apply`
  * installs the loader rule (every JS module outside `node_modules`: the
  * loader compiles route modules, env and derived ids, and passes the rest
- * through), the
- * one invalidation operation on `watchRun` and on registry changes, whose
- * stale set the compiler takes at `finishMake` (`StaleSetDrain`), the plans
- * of the route modules a persistent cache restores (checked at the first
- * `finishMake`), and the mode from the compiler's options (never
- * `process.env.NODE_ENV`). HMR style is always `'webpack'`.
+ * through, and records what each route module's compile read), the check of
+ * those records at `finishMake` (`RecordCheck`: the route modules whose
+ * registry entry changed, and at a restore from a persistent cache the
+ * modules whose record is of another entry or configuration, built again),
+ * and the mode from the compiler's options (never `process.env.NODE_ENV`).
+ * HMR style is always `'webpack'`.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  StaleSetDrain,
+  RecordCheck,
   displayPath,
   emittedMapTexts,
   locateDiagnostics,
   normalizePath,
+  partNow,
   pathOfId,
-  pathsOf,
   reportingFailure,
-  restorePlans,
   webpackResourceId,
 } from '@tanstack/router-utils/compiler'
 import { resolvePluginConfig } from '../core/config'
@@ -38,17 +37,16 @@ import {
 import {
   LOADER_REGISTRY,
   LOCATED_DIAGNOSTICS,
-  PLAN_BUILD_INFO_FIELD,
+  RECORD_BUILD_INFO_FIELD,
   createLoaderImpl,
 } from './loader'
-import type { LoaderImpl, PersistedModules } from './loader'
+import type { LoaderImpl, LoaderRecords } from './loader'
 import type { RouterPluginContext } from '../core/router-plugin-context'
 import type { Config } from '../core/config'
 import type {
   EmittedMapsCompilerLike,
   IdleCompilerLike,
-  PersistedPlan,
-  PlanKey,
+  ModuleRecord,
   RebuildCompilationLike,
 } from '@tanstack/router-utils/compiler'
 
@@ -57,8 +55,9 @@ type WebpackPluginOptions = Partial<Config> | (() => Partial<Config>)
 /** The parts of a webpack / Rspack compiler the host uses. */
 export interface CompilerLike extends IdleCompilerLike {
   name?: string
-  /** In watch mode: the files changed since the last compilation, as one starts. */
+  /** In watch mode: the files changed and removed since the last compilation, as one starts. */
   modifiedFiles?: ReadonlySet<string>
+  removedFiles?: ReadonlySet<string>
   watchMode?: boolean
   /** The project root (`context`). */
   context: string
@@ -74,12 +73,6 @@ export interface CompilerLike extends IdleCompilerLike {
       tap: (name: string, fn: (compilation: CompilationLike) => void) => void
     }
     beforeRun: { tap: (name: string, fn: () => void) => void }
-    make: {
-      tap: (
-        name: string,
-        fn: (compilation: { compiler?: unknown }) => void,
-      ) => void
-    }
     finishMake: {
       tapPromise: (
         name: string,
@@ -93,20 +86,13 @@ export interface CompilerLike extends IdleCompilerLike {
     afterDone: { tap: (name: string, fn: () => void) => void }
     watchRun: {
       tap: (options: { name: string; stage: number }, fn: () => void) => void
-      tapPromise: (
-        name: string,
-        fn: (compiler: {
-          modifiedFiles?: ReadonlySet<string>
-          removedFiles?: ReadonlySet<string>
-        }) => Promise<void>,
-      ) => void
     }
     watchClose: { tap: (name: string, fn: () => void) => void }
     shutdown: { tapPromise: (name: string, fn: () => Promise<void>) => void }
   }
 }
 
-/** The parts of a module the stale-set drain and the plan restore use. */
+/** The parts of a module the record check uses. */
 interface ModuleLike {
   identifier: () => string
   resource?: string
@@ -130,9 +116,9 @@ const PLUGIN_NAME = 'tanstack-router:compiler'
 const JS_FILE_RE = /\.[cm]?[jt]sx?$/
 
 /**
- * The file of a module resource, as the stale sets spell it
+ * The file of a module resource, as the registry spells it
  * (`identify(webpackResourceId(resource)).path`: the id before its query),
- * without parsing the query: the drain asks it of every module of every
+ * without parsing the query: the check asks it of every module of a
  * compilation.
  */
 function resourcePath(resource: string): string {
@@ -232,13 +218,31 @@ export function createRouterCompilerWebpackPlugin(
       const isRouteFile = (resource: string) =>
         JS_FILE_RE.test(resource) &&
         session.routeEntry(normalizePath(resource)) !== null
-      // the bundler's cache outlives the process: route modules carry their
-      // plan, which the first compilation checks for the modules restored
+      // a compiler that watches, or whose cache outlives the process, checks
+      // the records of the modules it keeps or restores (`RecordCheck`)
       const cache = compiler.options.cache as { type?: string } | undefined
-      const persisted: PersistedModules | null =
-        typeof cache === 'object' && cache.type !== 'memory'
-          ? { compiled: new Set() }
-          : null
+      const persistent = typeof cache === 'object' && cache.type !== 'memory'
+      const check = new RecordCheck(
+        {
+          ask: (id, part, env) =>
+            partNow(id, part, env, {
+              rawFacts: session.caches.rawFacts,
+              routes: session.host.routes,
+              presentOf: () => null,
+            }),
+          // (the router planner resolves nothing)
+          resolves: () => Promise.resolve(false),
+          configured: (env, config) =>
+            env === envName && config === session.configKey(envType),
+          restores: persistent,
+        },
+        compiler,
+      )
+      const records: LoaderRecords = {
+        compiled: new Set(),
+        records: () => persistent || compiler.watchMode === true,
+        wrote: (record) => check.wrote(record),
+      }
       registry.set(
         instance,
         createLoaderImpl(
@@ -249,12 +253,12 @@ export function createRouterCompilerWebpackPlugin(
             mode,
             isRouteFile,
           ),
-          persisted,
+          records,
         ),
       )
       // the rule reads no mutable state: a module stays one module when its
       // file becomes a route or stops being one (the loader decides), so a
-      // registry change rebuilds it in place (`StaleSetDrain`; Rspack never
+      // registry change rebuilds it in place (`RecordCheck`; Rspack never
       // calls a `rebuildModule` callback of a module whose rules match
       // otherwise)
       compiler.options.module.rules.unshift({
@@ -263,37 +267,17 @@ export function createRouterCompilerWebpackPlugin(
         enforce: 'pre',
         use: [{ loader: routerLoaderPath(), options: { instance } }],
       })
-      // the modules of the environment's stale set (the dependents of its
-      // file events, the route files whose registry entry changed: the
-      // bundler sees no file event for them) are built again in the
-      // compilation that takes it
-      const drain = new StaleSetDrain(session.caches, {
-        tag: '[tanstack-router]',
-        root: compiler.context,
-      })
-      drain.register(envName, compiler)
-      // the registry's changes reach the plans from `apply` (a `run()`, the
-      // first watching) until a watching closes or the compiler shuts down,
-      // and again from the start of each `watchRun`: the same compiler may
-      // watch again after its watching closed
+      // the route files whose registry entry changed (the bundler sees no
+      // file event for them) are built again at the next check, from `apply`
+      // (a `run()`, the first watching) until a watching closes or the
+      // compiler shuts down, and again from the start of each `watchRun`:
+      // the same compiler may watch again after its watching closed
       let unsubscribe: (() => void) | undefined
       const subscribe = () => {
         unsubscribe ??= onRoutesChanged(
           routerPluginContext,
           (next, previous) => {
-            Promise.all(
-              changedRoutePaths(next, previous).map((file) =>
-                session.invalidate(file, 'registry'),
-              ),
-            )
-              .catch((error: unknown) => {
-                console.error(
-                  `[tanstack-router] invalidating after a route change failed:`,
-                  error,
-                )
-              })
-              // (what the change made stale before a failure gets its compilation)
-              .then(() => drain.registryChanged())
+            check.routesChanged(changedRoutePaths(next, previous))
           },
         )
       }
@@ -314,12 +298,8 @@ export function createRouterCompilerWebpackPlugin(
         }
       })
       const WebpackError = compiler.webpack?.WebpackError ?? Error
-      /** A failed `watchRun` of ours, reported by the compilation it started (`reportingFailure`). */
-      const failedBeforeCompilation: Array<Error> = []
-      const failure = (what: string) => ({ tag: '[tanstack-router]', what })
       compiler.hooks.thisCompilation?.tap(PLUGIN_NAME, (compilation) => {
-        compilation.errors.push(...failedBeforeCompilation.splice(0))
-        persisted?.compiled.clear()
+        records.compiled.clear()
         // the loader's diagnostics at their positions: the bundlers keep
         // none of a loader's warning or error
         compilation.hooks.afterSeal.tap(PLUGIN_NAME, () =>
@@ -346,111 +326,59 @@ export function createRouterCompilerWebpackPlugin(
           }
         })
       })
-      // edits and removals, invalidated before the compilation starts (all
-      // at once: calls for one path queue in the core)
-      compiler.hooks.watchRun.tapPromise(PLUGIN_NAME, (c) =>
-        reportingFailure(
-          compiler,
-          failedBeforeCompilation,
-          failure('Finding the routes the changed files affect'),
-          async () => {
-            const changed = [...(c.modifiedFiles ?? [])].map(
-              (f) => [f, 'change'] as const,
-            )
-            const removed = [...(c.removedFiles ?? [])].map(
-              (f) => [f, 'unlink'] as const,
-            )
-            if (changed.length > 0 || removed.length > 0) {
-              drain.caused(envName)
-            }
-            await Promise.all(
-              [...changed, ...removed].map(([file, kind]) =>
-                session.invalidate(normalizePath(file), kind),
-              ),
-            )
-          },
-        ),
-      )
-      // (child compilers take the parent's `finishMake` taps)
-      compiler.hooks.make.tap(PLUGIN_NAME, (compilation) => {
-        if (compilation.compiler === compiler) {
-          drain.building(
-            envName,
-            [...(compiler.modifiedFiles ?? [])].map(normalizePath),
-          )
-        }
-      })
-      // a compiler's first compilation restores the modules of an earlier
-      // process from the bundler's cache (built under the route list of
-      // then): their plans are checked, a stale one's modules are built
-      // again with the others of the set, and the environment has plans the
-      // registry's changes reach from then on
-      // the first compilation only: the persistent cache restores modules
-      // there alone (undocumented bundler behaviour, `restorePlans`)
-      let restoring = persisted !== null
+      // the check (`RecordCheck`): the files the bundler lists (a route
+      // module's own are the bundler's), the route files whose registry
+      // entry changed, and at a compiler's first compilation the modules a
+      // persistent cache restored: one whose record is of another registry
+      // entry or configuration (an edit the bundler's cache does not see:
+      // `tsr.config.json`, options computed from the environment, a bundler
+      // config outside its `buildDependencies`) is built again, as is one
+      // restored without a record whose file is a route now. (Child
+      // compilers take the parent's `finishMake` taps.)
       compiler.hooks.finishMake.tapPromise(PLUGIN_NAME, async (compilation) => {
-        if (compilation.compiler === compiler) {
-          await reportingFailure(
-            compiler,
-            compilation.errors,
-            failure('Building the out-of-date route modules again'),
-            async () => {
-              if (restoring) {
-                restoring = false
-                await restoreRoutePlans(compilation.modules)
-              }
-              await drain.rebuild(
-                envName,
-                compilation as unknown as RebuildCompilationLike<ModuleLike>,
-                resourcePath,
-              )
-            },
-          )
+        if (compilation.compiler !== compiler || !records.records()) {
+          return
         }
-      })
-      // a plan compiled under another configuration (an edit the bundler's
-      // cache does not see: `tsr.config.json`, options computed from the
-      // environment, a bundler config outside its `buildDependencies`) is
-      // stale: its module is built again, as is a module restored without a
-      // plan whose file is a route now
-      const restoreRoutePlans = async (modules: Iterable<ModuleLike>) => {
-        // (each persisted string parsed once: modules of one file share it)
-        const plans = new Map<string, PersistedPlan>()
-        for (const m of modules) {
-          if (!m.resource || persisted!.compiled.has(m.resource)) {
-            continue
-          }
-          const text = m.buildInfo?.[PLAN_BUILD_INFO_FIELD]
-          if (typeof text !== 'string') {
-            const file = resourcePath(m.resource)
-            if (isRouteFile(file)) {
-              session.caches.stale.add(envName, file)
-            }
-          } else if (!plans.has(text)) {
-            plans.set(text, JSON.parse(text) as PersistedPlan)
-          }
-        }
-        const configKey = session.configKey(envType)
-        const current: Array<PersistedPlan> = []
-        const stale: Array<PlanKey> = []
-        for (const plan of plans.values()) {
-          if (plan.key.configKey === configKey) {
-            current.push(plan)
-          } else {
-            stale.push(plan.key)
-          }
-        }
-        stale.push(
-          ...(await restorePlans(session.caches, current, session.host)),
+        const modified = new Set(
+          [...(compiler.modifiedFiles ?? [])].map(normalizePath),
         )
-        for (const file of pathsOf(stale, envName)) {
-          session.caches.stale.add(envName, file)
-        }
-      }
-      // what became stale after a compilation's drain (a registry change
-      // published meanwhile, a compile overtaken) gets another one
+        await reportingFailure(
+          compiler,
+          compilation.errors,
+          {
+            tag: '[tanstack-router]',
+            what: 'Building the out-of-date route modules again',
+          },
+          () =>
+            check.check(
+              compilation as unknown as RebuildCompilationLike<ModuleLike>,
+              {
+                held: compilation.modules,
+                pathOf: (m) => (m.resource ? resourcePath(m.resource) : null),
+                built: (m) =>
+                  m.resource !== undefined && records.compiled.has(m.resource),
+                recordOf: (m) => {
+                  const text = m.buildInfo?.[RECORD_BUILD_INFO_FIELD]
+                  return typeof text === 'string'
+                    ? (JSON.parse(text) as ModuleRecord)
+                    : null
+                },
+                unrecorded: (m) =>
+                  m.resource !== undefined &&
+                  isRouteFile(resourcePath(m.resource)),
+              },
+              [
+                ...modified,
+                ...[...(compiler.removedFiles ?? [])].map(normalizePath),
+              ],
+              modified,
+            ),
+        )
+      })
+      // a registry change published after a compilation's check gets
+      // another one (in `afterDone`: in `done` the compiler is not idle yet)
       compiler.hooks.afterDone.tap(PLUGIN_NAME, () => {
-        drain.compiled(envName)
+        check.compiled()
       })
       // the session lives as long as the compiler: until it shuts down
       // (`compiler.close()`, after a one-shot `run()` too) or stops watching

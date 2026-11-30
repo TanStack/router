@@ -4,12 +4,7 @@
  * no public input reaches these interleavings deterministically.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  expireVirtual,
-  invalidate,
-  restorePlans,
-  revision,
-} from '../src/compiler'
+import { expireVirtual, invalidate, revision } from '../src/compiler'
 import {
   MemoryHost,
   dedent,
@@ -521,41 +516,6 @@ describe('a cache knob and what a dependency save reaches', () => {
   })
 })
 
-describe('a restored plan, and an untouched compile of its module', () => {
-  async function restored() {
-    const files = {
-      '/app/a.ts': "import { make } from './b'\nexport const x = make\n",
-      '/app/b.ts': 'export const make = 1\n',
-    }
-    const first = memoryHost(files)
-    const persisted = (await first.compile('/app/a.ts', [toySummaryPlanner()]))!
-      .persisted!
-    const host = memoryHost(files)
-    expect(await restorePlans(host.caches, [persisted], host)).toEqual([])
-    return host
-  }
-
-  // the untouched compile is now the latest answer: nothing read `b.ts`
-  it('a change of what the restored plan read stales nothing', async () => {
-    const host = await restored()
-    expect(
-      await host.compile('/app/a.ts', [toySummaryPlanner()], {
-        code: 'export const x = 1\n',
-      }),
-    ).toBeNull()
-    host.write('/app/b.ts', 'export function make() {}\n')
-    await invalidate(host.caches, { path: '/app/b.ts', kind: 'change' }, host)
-    expect(host.caches.stale.take(CLIENT.name)).toEqual([])
-  })
-
-  it('without a compile, a change of what the restored plan read stales its module', async () => {
-    const host = await restored()
-    host.write('/app/b.ts', 'export function make() {}\n')
-    await invalidate(host.caches, { path: '/app/b.ts', kind: 'change' }, host)
-    expect(host.caches.stale.take(CLIENT.name)).toEqual(['/app/a.ts'])
-  })
-})
-
 describe('an older text whose plan hit fails while the newer text publishes', () => {
   it.for(['together', 'newer first'] as const)(
     'the newer plan stays published and its answer current (%s)',
@@ -888,17 +848,6 @@ describe('a resolution that moves during a check', () => {
     release()
     expect(factsOf(await compiling)).toEqual(await cold())
     expect(factsOf(await host.compile(PAGE, planners()))).toEqual(await cold())
-  })
-
-  it('a restored plan whose resolution moves during its check is reported stale', async () => {
-    const persisted = (await setup().host.compile(PAGE, planners()))!.persisted!
-    const { host, arm, retarget } = setup()
-    const { reached, release } = arm()
-    const restoring = restorePlans(host.caches, [persisted], host)
-    await reached
-    await retarget()
-    release()
-    expect(await restoring).toEqual([persisted.key])
   })
 
   it('a request of the same text arriving during its compile joins it: one attempt', async () => {

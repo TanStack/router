@@ -60,7 +60,7 @@ import {
   formatUncheckedImporters,
   formatViolation,
 } from './trace'
-import type { Planner, StaleSets } from '@tanstack/router-utils/compiler'
+import type { Planner } from '@tanstack/router-utils/compiler'
 import type {
   ImportProtectionConfig,
   ImportProtectionMode,
@@ -243,23 +243,6 @@ export class ImportProtection {
   ) {
     this.planner = importEdgesPlanner(this)
     this.report = { config, readSource, framework, rsc }
-  }
-
-  /**
-   * The compiler's stale sets, from a host whose compilations build their
-   * stale paths again before they end (Rsbuild's `finishMake` drain): there
-   * an importer whose plan is stale in an environment explains the presence
-   * of what it imports (a module edited to be marked is built before its
-   * unchanged importer). Vite's hooks take their sets before any module is
-   * compiled again: an importer is compiled again first, and the module is
-   * reported once, at the import; a path stale there after the take waits
-   * for the next file event, so it explains nothing.
-   */
-  stale: Pick<StaleSets, 'holds' | 'add'> | null = null
-
-  /** Reads `stale` (Rsbuild). */
-  useStaleImporters(stale: Pick<StaleSets, 'holds' | 'add'>): void {
-    this.stale = stale
   }
 
   /** The marker specifiers to give the session's `RawFactsCache` (every analysis must agree on markers). */
@@ -880,8 +863,6 @@ export interface IpRecord {
   edges: ReturnType<typeof judgedEdgesOf>
   /** The verdict on a module that is its own violation; null: it is none. */
   self: Served | null
-  /** Dev: the module's file, stale in this environment until an importer whose plan is stale is built (`staleImporterExplains`); null: none. */
-  stale: string | null
 }
 
 /** An edge module a judgement's code names (`defineEdges`), with `allowImport`'s decision on it (null: undecided, the mock). */
@@ -1154,7 +1135,6 @@ class ImportProtectionEnv {
       // imported before is no edge any more, nor a real demand it made
       edges: judged,
       self: null,
-      stale: null,
     }
     const defers =
       this.ip.config.mode === 'dev' && this.ip.config.behavior === 'error'
@@ -1207,11 +1187,6 @@ class ImportProtectionEnv {
     }
     judgement.mock = this.mockOf(self)
     if (this.ip.config.mode !== 'dev') {
-      return judgement
-    }
-    const stale = this.staleImporterExplains(self)
-    if (stale) {
-      judgement.record.stale = stale
       return judgement
     }
     const errors: Array<DevReport> = []
@@ -1335,9 +1310,6 @@ class ImportProtectionEnv {
       this.served.set(normalizePath(importerId), record.self)
     } else if (this.served.size > 0) {
       this.served.delete(normalizePath(importerId))
-    }
-    if (record.stale) {
-      this.ip.stale?.add(this.name, record.stale)
     }
   }
 
@@ -1592,32 +1564,6 @@ class ImportProtectionEnv {
   /** Whether a module that is its own violation has real demand, known without asking, from the edges its compile can read (`incoming` without a graph). */
   private selfAllowed(self: EdgeViolation): boolean {
     return this.demanded(self, this.incoming(self, null))
-  }
-
-  /**
-   * Development: whether an importer whose plan is stale in its environment
-   * explains the presence of a module that is its own violation (a module
-   * edited to be marked, built before its unchanged importer): the
-   * importer's rebuild reports the import or allows it. The module is then
-   * stale too, judged again once the importer is built (it is reported if
-   * something else still brings it). The importers are those the guess
-   * reads: this environment's, and the handoff's. Gives the module's file,
-   * which the commit makes stale (`IpRecord.stale`), or null.
-   */
-  private staleImporterExplains(self: EdgeViolation): string | null {
-    const stale = this.ip.stale
-    if (!stale) {
-      return null
-    }
-    const target = self.resolved!
-    for (const env of [this, ...this.ip.handoffSources(this.name, target)]) {
-      for (const importerId of env.edges.importers(target)) {
-        if (stale.holds(env.name, traceFile(importerId))) {
-          return traceFile(self.importerId)
-        }
-      }
-    }
-    return null
   }
 
   /** The denied client-reference imports of `target` by `importerId` recorded here, one per import (a specifier: `EdgeViolation.handoff`). @internal */

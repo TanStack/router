@@ -404,7 +404,7 @@ text compiles waits for it and emits its own output from the result.
     of the text the event read stays, with its rows (a touch, a request of the new text ahead of its event); an evicted one's file enters the
     stale set, for a bundler that skipped building it (webpack's content-hash snapshot of a file written unchanged
     after a loader before the compiler rewrote it; the takers let the event's own file go). A compile of a key's
-    latest text without a plan (untouched, empty, not parsed) evicts the plan of an older one, or a restored one. A removal evicts the file's plans and stales every plan that read the
+    latest text without a plan (untouched, empty, not parsed) evicts the plan of an older one. A removal evicts the file's plans and stales every plan that read the
     file, unasked, on every host alike: its modules are built again at once, against what its imports find now
     (another file: `./b` found `b.ts` and finds `b/index.ts`; an external; or nothing, a failed resolution that every
     later file event asks again, so the file's return or a fallback created later builds them again). Vite dev keeps
@@ -423,9 +423,7 @@ text compiles waits for it and emits its own output from the result.
     `invalidate()` checks every fact, and as `lazyHits` when only a resolution or a route-registry digest did, which
     the next request asks again by design: `TSR_COMPILER_STATS`), and a compile every attempt of which was
     overtaken.
-  - **Takers.** The webpack-family hosts take their environments' sets at `finishMake` (`StaleSetDrain`: a compiler
-    takes the sets of the environments it builds, and builds a module again when its own environment's set holds its
-    file), and a Vite watch build at each environment's `buildStart`: a Rolldown watch rebuild runs
+  - **Takers.** A Vite watch build at each environment's `buildStart`: a Rolldown watch rebuild runs
     every `load` and `transform` again, so it builds every stale module (an assumption test in
     `start-build-watch.test.ts` fails if a rebuild stops doing so).
   - **Virtual modules.** Raw facts are of a text: a file's, one entry for every environment, or a virtual module's
@@ -441,7 +439,7 @@ text compiles waits for it and emits its own output from the result.
     but those that list its names. A published plan keeps one `parts` record per file it read: the key of each part,
     and the entry names with their keys, or none when the file exports none of them (a barrel's star targets are
     visited for every name, so one record per name grew with names × targets).
-- **One snapshot check** (`stable(snapshot)`, for an attempt before publication, a plan hit and `restorePlans`): a
+- **One snapshot check** (`stable(snapshot)`, for an attempt before publication and a plan hit): a
   snapshot is the dependencies read plus the `fileSetVersion` and
   `RawFactsCache.version` they were checked at (`CacheEntry.resolvedAt`, `factsAt`). The asynchronous part asks what
   may have moved: resolutions once the file set moved, raw facts once their version did. The caller acts in the turn
@@ -457,21 +455,15 @@ text compiles waits for it and emits its own output from the result.
   may have appeared; a virtual module's miss is kept, as its text would be: no file event names it).
 - **The generation.** Evicting a plan of the key's latest text moves it (`PlanCache.delete`: a failed hit, an
   invalidation, a registry change, an own-file event of another text): an attempt begun before it does not publish,
-  and an answer taken before it is not current. A plan of an older text, or a restored one, has no current answer:
-  its eviction moves nothing. An own-file event of another text than the latest request's, or of a text the compiler
+  and an answer taken before it is not current. A plan of an older text has no current answer: its eviction moves
+  nothing. An own-file event of another text than the latest request's, or of a text the compiler
   cannot compare, moves it too (`PlanCache.supersede`), and one of the latest request's text moves nothing.
-- `restorePlans(caches, plans, hosts)`: a host with a persistent bundler cache persists each output's plan key and
-  dependencies (`CompileOutput.persisted`) with its module; a later process checks them for the modules the cache
-  restores without compiling: a current plan (`stable`, installed in its accepting turn unless the key has a plan or a
-  request of its own) joins its environment's plans as a _restored_ plan (never a hit; its
-  dependencies are in the dependents index, so `invalidate()` reports it like any plan; a compile replaces it), a stale
-  one is returned for the host to build again.
 - `releaseEnvironment(caches, env)` is the end of an environment's lifetime: a production build releases an
   environment's plans as soon as that environment's build is finished (several environments build one after the
   other in one process). Raw facts are shared by the environments and stay, but for its virtual modules' (no other
   environment reads them).
 - Resolutions: each compile records its answers in its ledger; validation asks the module's resolver again (its
-  host's: `invalidate` and `restorePlans` take the host of each plan's key) only once a file event was applied since
+  host's: `invalidate` takes the host of each plan's key) only once a file event was applied since
   the plan's resolutions were validated (`CompilerCaches.fileSetVersion`). An environment has one resolver (Rsbuild's
   RSC layer, which resolves with `react-server` through rule options, is an environment of its own).
 - Not cached: resolutions across compiles (each compile asks the resolver, so a barrel's re-exports are asked once per
@@ -486,16 +478,36 @@ text compiles waits for it and emits its own output from the result.
 | host                     | where                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Router, Vite             | `router-plugin/src/hosts/vite.ts` (+ `session.ts`): native plugin, hook filters (no module of `node_modules`), `load` for derived ids, `hotUpdate` invalidation                                                                                                                                                                                                                                                                                                                                                |
-| Router, Rspack / webpack | `router-plugin/src/hosts/webpack.ts`, `loader.ts`: the plugin's own loader on every JS module outside `node_modules` (compiles route modules, composes input maps, `addDependency`); the stale set built again at `finishMake` (`StaleSetDrain`)                                                                                                                                                                                                                                                               |
+| Router, Rspack / webpack | `router-plugin/src/hosts/webpack.ts`, `loader.ts`: the plugin's own loader on every JS module outside `node_modules` (compiles route modules, composes input maps, `addDependency`, records what each compile read); the record check at `finishMake` (`RecordCheck`)                                                                                                                                                                                                                                          |
 | Router, esbuild          | `router-plugin/src/esbuild.ts`: generator only; `autoCodeSplitting` throws                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Start, Vite              | `start-plugin-core/src/vite/compiler-plugin.ts` (+ `compiler-state.ts`, `invalidation.ts`, `late-pass-plugin.ts`, `server-fn-plugins.ts`, `handler-reach.ts`, `planning.ts`, `bundled-dev.ts`) over the Start session (`compiler/session.ts`, both Start hosts): Start planners and the router planner in one compile per module and env; the client build the server embeds is one record of the run (`ClientBuildRecord`), and a watch build's server watches a sentinel the client rewrites when it differs |
 | Start, Rsbuild           | `start-plugin-core/src/rsbuild/` ([COMPILER_ARCHITECTURE.md](../../../start-plugin-core/src/rsbuild/COMPILER_ARCHITECTURE.md)): Rspack loaders per compile environment (an Rspack layer is one), facts in `buildInfo` replayed for the persistent cache                                                                                                                                                                                                                                                        |
 
 The bundler-shaped helpers the hosts share (a Vite build's last pass, derived ids' `load`, module-graph
 invalidation and live modules of a hot update, a webpack-family loader's map and module id,
-the webpack-family stale-set drain (`StaleSetDrain`: rebuilds at `finishMake`, a compilation for an idle compiler), emitted maps' text, the key of a persistent cache, a loader's
+the webpack-family record check (`RecordCheck`, below), emitted maps' text, the key of a persistent cache, a loader's
 diagnostics at their positions) live in
 `hosts/`, exported apart from the core model, which uses none of them.
+
+**The webpack family's freshness** (`hosts/records.ts`) is one rule: a module's record lists every answer its compile
+was given; the bundler says which paths changed; the answers about those paths are asked again, and a module that
+holds another answer is rebuilt (`rebuildModules`, at `finishMake`). The record (`ModuleRecord`, in `buildInfo`,
+restored with its module; `recordOfReads` of `CompileOutput.reads`) holds the key of each part its plan read of a
+path (`partNow` asks it again), each route-registry digest, `present` of each resolution's answer (the real file its
+path leads to) and of each linked path the resolver went through, and each resolution that failed. A compiler writes
+records only when it can check them (it watches, or its cache outlives the process). A path that would newly take a
+resolution is the bundler's own dependency: the host forwards each resolution's missed paths to its readers
+(`addMissingDependency`; its manifests: `addDependency`), and Rspack rebuilds them when one appears. Per compiler
+(`RecordCheck`): `consulted`, the parts of each path it last compared (each compilation watches them, a file that is
+no module included), and `failed`, the failed resolutions (Rspack's resolver reports nothing to depend on for them),
+asked again at every compilation. A record write adds what a map does not hold; the check alone replaces a value (a
+reader built in the same `make` as the change has the new answer before the check). The check runs at every
+compilation after a compiler's first: the listed paths' parts compared, the failed pairs asked, then one scan of the
+held modules' records when something differs. A compiler's first compilation is a restore when it holds recorded
+modules it did not build: every answer of their records is asked again (a file whose module it holds unbuilt is not
+read: the bundler's snapshot found its text current), and a record of another configuration is stale; otherwise it is
+a cold build and nothing is checked. A route file whose registry entry changed has its modules built again at the
+next check, which an idle compiler is asked for. The maps never shrink; nothing of them is persisted.
 
 A persistent bundler cache restores modules without compiling them, so Start's Rsbuild host adds `compilerCacheKey`
 (the compiler packages' manifests, and their built scripts outside `node_modules`) to the cache's version.
@@ -601,7 +613,8 @@ nothing per compile.
 - `TSR_COMPILER_STATS=1`: process-wide counters of the compiler's work (`stats.ts` lists them): parses (a compile's
   own, and of other files' raw facts), raw-facts reads and hits, file events' reads, plans published and plan hits
   (validated, stale, lazy), resolver calls, the Rsbuild resolver's missed and linked paths
-  with the `realpath` calls that found them, module records written, paths a restore asked again, the paths in the
+  with the `realpath` calls that found them, module records written, paths a restore asked again, failed resolutions a
+  check asked again, the paths in the
   stale sets and the compiler caches alive. Counting starts when a compiler cache is created with the variable set;
   the counters are plain numbers on `globalThis[Symbol.for('tanstack.compiler.stats')]`, shared by the copies of the
   package in one process, and retain nothing. Read them in the same process with `compilerStats()` from

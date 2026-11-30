@@ -8,20 +8,18 @@ import { OWNED_QUERY_KEYS, identify, pathOfId, planKeyString } from './identity'
 import {
   EXTERNAL_DEPENDENCY,
   EXTERNAL_RESOLUTION,
-  NEVER_CHECKED,
   PlanCache,
   UNRESOLVED_DEPENDENCY,
   fingerprintCurrent,
   fingerprintPath,
-  stable,
 } from './cache'
 import { isVirtualId } from './facts'
-import { count, counting } from './stats'
+import { count } from './stats'
 import type {
   DependencyFingerprint,
   DependencyLedger,
   FingerprintSource,
-  PersistedPlan,
+  PlanReads,
   StaleSets,
 } from './cache'
 import type { ModuleAnalysis } from './analysis'
@@ -166,11 +164,11 @@ export interface CompileOutput {
   /** Paths to watch / addDependency. */
   dependencies: Array<string>
   /**
-   * The key and dependencies of the plan the output came from, for a host
-   * that persists them with the module (`restorePlans`); null without a plan
-   * (a parse error).
+   * The key and dependencies of the plan the output came from, which a
+   * webpack-family host records with the module (`recordOfReads`); null
+   * without a plan (a parse error).
    */
-  persisted: PersistedPlan | null
+  reads: PlanReads | null
   /** The output the request mapped to. */
   output: OutputId
 }
@@ -469,8 +467,7 @@ type InvalidationHosts = HostServices | ((key: PlanKey) => HostServices)
  * re-creation the watcher folded into one change): a plan whose unresolved
  * specifier now resolves is a dependent; an add or a change also
  * re-resolves the resolutions the file may take (`DependentsIndex.shadowedBy`). A registry change stales the file in every environment
- * that has compiled or whose bundler holds modules. Restored plans (`restorePlans`) are checked like
- * published ones. Each plan's fingerprints are checked with its host
+ * that has compiled or whose bundler holds modules. Each plan's fingerprints are checked with its host
  * (`hosts` of its key: the resolver its module resolves with). A removal
  * applied is told to the session (`CompilerCaches.removed`).
  */
@@ -831,81 +828,6 @@ export function dependencyPaths(
     }
   }
   return out
-}
-
-/**
- * The files the plans of an environment's modules at `paths` read: what a
- * host whose modules depend on their own file only has its bundler watch
- * (the invalidation of a change decides which modules are stale).
- */
-export function planDependencyFiles(
-  caches: CompilerCaches,
-  env: string,
-  paths: Iterable<string>,
-): Set<string> {
-  const out = new Set<string>()
-  const cache = caches.plans.get(env)
-  if (cache) {
-    for (const path of paths) {
-      for (const key of cache.keysAt(path)) {
-        dependencyPaths(cache.dependenciesOf(key) ?? [], caches, out)
-      }
-    }
-  }
-  return out
-}
-
-/**
- * Restores plans an earlier process published, which the host persisted
- * with their modules (`CompileOutput.persisted`) and the bundler's
- * persistent cache restored without compiling them: a plan whose
- * dependencies are all current joins its environment's plans (the session's
- * invalidation finds it stale like a plan compiled now); the keys of the
- * others are returned, their modules are to be compiled again. Each plan
- * is checked with its host (`hosts` of its key).
- * The hosts call it in a compiler's first compilation only, relying on
- * undocumented bundler behaviour: Rspack and webpack restore modules from
- * their persistent cache in a compiler's first compilation only (Rspack
- * loads the cache's module graph in a build, never in a rebuild). A later
- * compilation that restored modules would serve them without this check.
- * No upstream issue (private behaviour).
- */
-export async function restorePlans(
-  caches: CompilerCaches,
-  plans: Iterable<PersistedPlan>,
-  hosts: InvalidationHosts,
-): Promise<Array<PlanKey>> {
-  const hostOf = typeof hosts === 'function' ? hosts : () => hosts
-  const stale: Array<PlanKey> = []
-  const all = [...plans]
-  if (counting()) {
-    const paths = new Set<string>()
-    for (const plan of all) {
-      dependencyPaths(plan.dependencies, caches, paths)
-    }
-    count('restorePaths', paths.size)
-  }
-  await Promise.all(
-    all.map(async (plan) => {
-      const env = plan.key.env
-      // installed in the accepting turn (`PlanCache.restore`: a key with a
-      // published plan or a request in progress keeps its own)
-      const checked = await stable(
-        plan.dependencies,
-        fingerprintSourceFor(caches, hostOf(plan.key), env),
-        caches,
-        NEVER_CHECKED,
-        {
-          still: () => true,
-          accept: () => planCacheFor(caches, env).restore(plan),
-        },
-      )
-      if (checked.kind !== 'accepted') {
-        stale.push(plan.key)
-      }
-    }),
-  )
-  return stale
 }
 
 /**

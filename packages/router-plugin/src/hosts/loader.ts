@@ -12,12 +12,14 @@ import {
   composeLoaderMap,
   loaderText,
   locatedDiagnostic,
+  recordOfReads,
   webpackResourceId,
 } from '@tanstack/router-utils/compiler'
 import type { RouterCompiler } from './session'
 import type {
   LocatedDiagnostic,
   LocatedDiagnosticsOptions,
+  ModuleRecord,
   RecordMapText,
 } from '@tanstack/router-utils/compiler'
 
@@ -48,20 +50,22 @@ export type LoaderImpl = (
 export const LOADER_REGISTRY = '__tanstackRouterCompilers'
 
 /**
- * The `buildInfo` field holding the key and dependencies of a route
- * module's plan, as JSON, when the bundler's cache outlives the process
- * (checked at a compiler's first `finishMake`: `restorePlans`).
+ * The `buildInfo` field holding a route module's record (`ModuleRecord`,
+ * as JSON): what its compile read, which the host's check asks again
+ * (`RecordCheck`).
  */
-export const PLAN_BUILD_INFO_FIELD = 'tanstack.router.plan'
+export const RECORD_BUILD_INFO_FIELD = 'tanstack.router.record'
 
 /**
- * A compiler whose cache outlives the process (webpack's `filesystem`,
- * Rspack's `persistent` cache): the loader persists each route module's
- * plan with the module, and records the resources it compiled in the
- * current compilation (`compiled`: the others the bundler restored).
+ * What the loader tells its host of each compilation: the resources it
+ * compiled (`compiled`: the others the bundler kept or restored), and, on
+ * a compiler that can check them (`records()`: watching, or a cache that
+ * outlives the process), each route module's record (`wrote`).
  */
-export interface PersistedModules {
+export interface LoaderRecords {
   compiled: Set<string>
+  records: () => boolean
+  wrote: (record: ModuleRecord) => void
 }
 
 /**
@@ -89,9 +93,10 @@ export function createLoaderImpl(
   compiler: RouterCompiler,
   env: { name: string; type: 'client' | 'server' },
   recordMapText: RecordMapText | null,
-  persisted: PersistedModules | null,
+  records: LoaderRecords,
 ): LoaderImpl {
   return async (ctx, bytes, inputMap) => {
+    records.compiled.add(ctx.resource)
     const id = webpackResourceId(ctx.resource)
     let source: string | undefined
     const result = await compiler.transform({
@@ -105,6 +110,10 @@ export function createLoaderImpl(
       moduleType: () =>
         ctx._module?.type?.startsWith('asset') ? 'asset' : 'js',
     })
+    if (result.kind !== 'compiled') {
+      // (the bundler keeps a custom field of the module's previous build)
+      delete ctx._module?.buildInfo?.[RECORD_BUILD_INFO_FIELD]
+    }
     if (result.kind === 'pass') {
       return { code: bytes, map: inputMap }
     }
@@ -115,11 +124,16 @@ export function createLoaderImpl(
     const { output: out, file } = result
     const text = source!
     const buildInfo = ctx._module?.buildInfo
-    if (persisted) {
-      persisted.compiled.add(ctx.resource)
-      if (buildInfo && out.persisted) {
-        buildInfo[PLAN_BUILD_INFO_FIELD] = JSON.stringify(out.persisted)
-      }
+    if (buildInfo && out.reads && records.records()) {
+      const record = recordOfReads(
+        out.reads,
+        compiler.caches.rawFacts,
+        () => null,
+      )
+      buildInfo[RECORD_BUILD_INFO_FIELD] = JSON.stringify(record)
+      records.wrote(record)
+    } else {
+      delete buildInfo?.[RECORD_BUILD_INFO_FIELD]
     }
     for (const dep of out.dependencies) {
       if (dep !== file) {

@@ -9,8 +9,8 @@
  */
 import { RSPACK_BUILD_INFO_KEY } from '../import-protection/violations'
 
-/** The key and dependencies of the module's plan (`PersistedPlan`; kept as one JSON string). */
-export const PLAN_PART = 'tanstack.start.plan'
+/** What the module's compile read (`ModuleRecord` of router-utils; kept as one JSON string), which its compiler's check asks again. */
+export const READS_PART = 'tanstack.start.reads'
 /** The server functions the module declares as it is served (`ServerFnBuildInfo`). */
 export const SERVER_FNS_PART = 'tanstack.start.serverFns'
 /** The warnings the module's latest compile found, before the once-per-run rule (`FoundWarning`). */
@@ -21,7 +21,7 @@ export const PACKAGE_USE_PART = 'tanstack.start.packageUse'
 export const IMPORT_PROTECTION_PART = RSPACK_BUILD_INFO_KEY
 
 const PARTS = [
-  PLAN_PART,
+  READS_PART,
   SERVER_FNS_PART,
   FOUND_WARNINGS_PART,
   PACKAGE_USE_PART,
@@ -38,8 +38,8 @@ export function putParts(
     if (value === undefined) {
       delete buildInfo[part]
     } else {
-      // (the plan as one string: a structured value is converted member by member)
-      buildInfo[part] = part === PLAN_PART ? JSON.stringify(value) : value
+      // (the reads as one string: a structured value is converted member by member)
+      buildInfo[part] = part === READS_PART ? JSON.stringify(value) : value
     }
   }
 }
@@ -50,7 +50,7 @@ export function partOf(
   part: string,
 ): unknown {
   const value = buildInfo?.[part]
-  return part === PLAN_PART && typeof value === 'string'
+  return part === READS_PART && typeof value === 'string'
     ? JSON.parse(value)
     : value
 }

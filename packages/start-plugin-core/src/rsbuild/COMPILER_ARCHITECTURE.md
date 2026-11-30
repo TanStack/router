@@ -16,7 +16,7 @@ compiler core (`@tanstack/router-utils/compiler`, [README](../../../router-utils
   (`../compiler/session.ts`, also Vite's: compiler caches, raw facts, import protection, the server-function registry
   and id allocator, the planners and configuration per compile environment, the reporting policy): the compile
   environments of each compiler (`envOf`, the one reader of a module's Rspack layer), the loader implementation, the
-  invalidation operation, the resolver module content. It owns a compiler's production runs (`beginRun`, from each
+  intake of file events, each compiler's record check, the resolver module content. It owns a compiler's production runs (`beginRun`, from each
   environment compiler's `run`, whoever runs it: Rsbuild dispatches its build hooks only in `build()`): the first
   compiler to start a run generates the routes once for all; a run after another begins with a new bundler-free
   session, as a new process does (no file events come between two runs: an earlier run's facts, plans and released
@@ -66,10 +66,11 @@ what a watch-written cache restored.
 1. **A module's record is what the loader served**, written once per loader run at its exit
    (`StartRsbuildCompilerSession.record`, the session's sink: the loader hands each module to
    `StartCompilerSession.transform`, which calls the sink with every answer's outcome, current or not, before the
-   commit of a current one): compiled and served as it is (its plan, when the cache outlives the
-   process, its server functions, the warnings its compile found, a package's Start use, import protection's record);
+   commit of a current one): compiled and served as it is (what its compile read, when the compiler checks records:
+   it watches or its cache outlives the process; its server functions, the warnings its compile found, a package's Start use, import protection's record);
    served as its mock (the same, without server functions); not compiled (served as its bytes: nothing, and what an
-   earlier compile left is removed, import protection's record included); failed (its located errors only). The asset
+   earlier compile left is removed, import protection's record included); failed (its located errors, and what its
+   compile read). The asset
    and edge passes write through it too. A provider module (`?tss-serverfn-handler`, `?tss-serverfn-split`) always
    records what it provides, also nothing: an empty provider and one not built yet are different facts. One index
    (`recorded`, by resource and instance: the host's, as long-lived as the compilers' modules, not the session's
@@ -79,7 +80,7 @@ what a watch-written cache restored.
    `current()` when its record is written: the module's request stays open until then) takes nothing out of the index.
 2. **The registry is derived at settlement from the modules the compilation holds, by one writer**
    (`deriveServerFns`; the session's `serverFnsAtSettlement`: on this host a compile registers nothing, Vite is
-   unchanged). It runs at `finishMake` stage −20, after the drain, and in a closure round that follows builds (the last
+   unchanged). It runs at `finishMake` stage −20, after the record check, and in a closure round that follows builds (the last
    run derives again when a loader ran since: `loaderRuns`). A function needs a real caller: a defining module declares
    its functions when an entry reaches it without passing the server-function resolver (Start's own module, which
    imports the provider of everything it lists); a provider is admitted when something asks for its file's functions
@@ -125,21 +126,22 @@ their file at the same revision. The planners run in the core's fixed order: `st
 environment separation; RSC CSS in the `rsc` environment), `hydrate`, `router` (every other environment; route
 HMR in the development client), `import-edges` (import protection). The loader composes its source map with the input map, names the absolute file
 as the map source, writes the module's record into `module.buildInfo` (rule 1), and fails the module on an error
-diagnostic. A module depends on no file but its own
-(Rspack builds it again for a change of its file only): the compiler's invalidation decides which modules a change
-makes stale (see "Development invalidation"). The analysis resolves through the resolver a loader's `getResolve()`
-gives, asked outside the loader (whose resolve context records every file it looks at as a dependency); its answers
-are memoised until a file appears or disappears.
+diagnostic. A module depends on no file but its own, the paths its resolutions missed and the manifests they read
+(Rspack builds it again for a change of those only): the compiler's record check decides which modules a change of
+what they read makes stale (see "Development invalidation"). The analysis resolves through the resolver a loader's
+`getResolve()` gives, asked outside the loader (whose resolve context records every file it looks at as a
+dependency), with a resolve context of the session's own when the compiler checks records: its account becomes the
+readers' dependencies and records.
 
 Dependency modules under `node_modules` that import protection does not check are passed through without a parse
 when their text names nothing the planners recognise (`compiler/scope.ts`, the rule the Vite host shares).
 
 ## Compile environments and layers
 
-A Start plan belongs to a compile environment: its key names the state (plans, stale sets,
+A Start plan belongs to a compile environment: its key names the state (plans,
 import protection's edges, ledger and records, registry snapshots, edge keys, the configuration digest), its type is
 the Rsbuild environment's, and one host compiler builds its modules (its resolver, input file system, virtual files,
-watcher and drain entry stay the compiler's: `CompilerState`). Each Rsbuild environment is one: `client` and `ssr`;
+watcher and record check stay the compiler's: `CompilerState`). Each Rsbuild environment is one: `client` and `ssr`;
 without RSC the `ssr` environment is the server-function provider. With RSC the server compiler builds a second one,
 `rsc`: the modules of the `react-server-components` layer, where server components render and which provides the
 server functions (their provider modules are the `?tss-serverfn-split` derived outputs of their files, placed in the
@@ -153,9 +155,9 @@ environment of its own (`<compiler>:<layer>`), which resolves with the compiler'
 persisted edge-module request of a restored importer finds it before any module of the layer was seen
 (`envOfKey`). An import-protection edge module belongs to the environment its id names, whatever layer a user's rule
 puts the file in (`envOfModule`: an `.mjs` rule's), for the loader, the chunk-list reader and the graph. A file both layers
-compile is a module of each environment, with its own plan, import-protection records, stale-set entry and
+compile is a module of each environment, with its own plan, record, import-protection records and
 registry snapshot: every operation of the host groups modules by environment before it deduplicates by resource
-(the drain, the restore, the chunk-list reader, the graph, `hold`, the served ledger's rebuilds, the snapshots, the
+(the restore, the chunk-list reader, the graph, `hold`, the served ledger's rebuilds, the snapshots, the
 warnings). Import protection reads one graph per compilation (`rspackNodeGraph`, built on its first read):
 a node is a module of one environment, and its importers are nodes of their own environments (an issuer-layer
 rule: an SSR-layer module importing the RSC layer's server-fn module; a user's rule moving an imported file to its
@@ -259,32 +261,24 @@ re-export from the start.
 
 ## Development invalidation
 
-Each environment compiler forwards its own file events to the compiler core's invalidation, which compares the file
-with what the caches read (another compiler's event of the same change is a repeat and changes nothing) and puts the
-files of the plans it finds stale in each compile environment's stale set. The session keeps no record of the events. An edit
-or a removal of a file the last compilation read is forwarded at `watchRun` (a file's facts need no resolver, and a
-resolution that found a removed file is stale); a created file at `make`, once Rspack's resolver forgot what it found
-in the last compilation (a file that appeared takes the resolutions it shadows). At `finishMake` (stage −20, after the
-client route tree's rebuild) each compiler takes the stale sets of its compile environments and builds again in place
-the modules whose own environment's set holds their file (`rebuildModules`; the twin of a file in the other layer is
-not built), in the compilation of the event: an edit's, a creation's and a route change's dependents alike.
-What becomes stale after that (another environment's event, a registry change, a compile overtaken) is built by
-another compilation: after every compilation (`afterDone`, once Rspack marked the compiler idle) and after a registry
-change, each idle compiler with a non-empty set is asked for one, at most three in a row without a file event or a
-registry change of its own (a module whose rebuild finds itself stale again waits for the next event): router-utils'
-`StaleSetDrain`, which the router plugin's webpack-family host uses too. Under RSC a
-server compilation's event puts the client's dependents in its set before the coordinator starts the client
-compilation, which drains them (Start starts none beside it).
-A dependent is built after the file whose event made it stale (in `make`, the drain at `finishMake`): a module edited
-to be marked is built while its unchanged importer's plan still imports it. Import protection reads the stale sets
-(`useStaleImporters`, Rsbuild only): an importer whose plan is stale in the environment explains the module's presence, so the module
-is served as its mock without a report and is stale itself; the importer's rebuild reports the import (or allows it),
-and the module's own rebuild after it reports the module if something else still brings it.
-A dev server started again on the persistent cache checks, at its compilers' first `finishMake`, the plans persisted
-with the modules the cache restored: a module whose plan read facts that changed meanwhile (or another configuration's
-plan) enters the stale set, built by the same drain; the others' plans join the session's invalidation.
-A route-registry change (the generator published new route ids) evicts the plans of the files concerned and puts them
-in every environment's stale set; the session listens once for all its compilers. The generator runs once before a
+One rule (router-utils' `RecordCheck`, which the router plugin's webpack-family host uses too): a module's record
+lists every answer its compile was given (the parts it read of each path, each resolution's `present`, the failed
+resolutions); the bundler says which paths changed (`modifiedFiles`, `removedFiles`); the answers about those paths
+are asked again, and a module that holds another answer is built again. At `watchRun` each compiler marks what the
+caches read of its listed paths stale (another compiler's list of the same change repeats it harmlessly); at
+`finishMake` (stage −20, after the client route tree's rebuild) its check compares the listed paths' parts with the
+ones it last compared, asks its failed resolutions again, and, when something differs, builds again in place each
+module it holds whose record holds another answer (`rebuildModules`), in the compilation of the event. Each
+compilation watches every path the check holds, a file no module imports included (its edit then builds nothing).
+A file created where a resolution would now find it is Rspack's own: the module's missing dependencies (the paths
+its resolutions missed) rebuild it. A dev server started again on the persistent cache asks, at each compiler's
+first `finishMake`, every answer of the records of the modules the cache restored (a file Rspack holds unbuilt is
+not read: its snapshot found the text current), and builds again the modules holding another answer, or a record of
+another configuration. Under RSC, Rspack's coordinator lists the server compilation's changed files for the client
+compilation it starts.
+A route-registry change (the generator published new route ids) has each compiler build the modules of the files
+concerned again at its next check (an idle compiler is asked for a compilation; under RSC the server's, which starts
+the client's); the session listens once for all its compilers. The generator runs once before a
 production build and before each watch compilation, with the compiler's file events (and its own watcher for files
 outside the bundle); the client compiler builds its tree module again at `finishMake` (stage −30) when it was built
 from another tree than the one served now (rule 3: the client's pruned route set changed without the tree file

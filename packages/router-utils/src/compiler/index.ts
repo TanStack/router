@@ -103,7 +103,7 @@ export type { AbstractValue, RecognizerTable } from './values'
 export { LookupPath } from './resolve'
 export { buildSummary } from './summary'
 export { isVirtualId, RawFactsCache } from './facts'
-export type { PersistedPlan, StaleSets } from './cache'
+export type { PlanReads, StaleSets } from './cache'
 export {
   expireVirtual,
   fileModifiedAt,
@@ -111,9 +111,7 @@ export {
   isAnalyzableSpecifier,
   liveKey,
   OWNED_QUERY_RE,
-  planDependencyFiles,
   releaseEnvironment,
-  restorePlans,
 } from './host'
 export type {
   CompileConfig,
@@ -164,13 +162,26 @@ export { ReaderMap } from './readers'
 export { composeLoaderMap, loaderText, webpackResourceId } from './hosts/loader'
 export {
   RSPACK_REBUILD_CALLBACKS_FIXED_IN,
-  StaleSetDrain,
-  pathsOf,
   rebuildModules,
   rebuildModulesWhere,
   reportingFailure,
 } from './hosts/rebuild'
 export type { IdleCompilerLike, RebuildCompilationLike } from './hosts/rebuild'
+export {
+  LINK_PART,
+  PRESENT_PART,
+  ROUTE_PART,
+  RecordCheck,
+  partNow,
+  recordOfReads,
+} from './hosts/records'
+export type {
+  CheckedModules,
+  ModuleRecord,
+  RecordAnswer,
+  RecordCheckHost,
+  ResolutionAccount,
+} from './hosts/records'
 export { emittedMapTexts } from './hosts/emitted-maps'
 export type {
   EmittedMapsCompilerLike,

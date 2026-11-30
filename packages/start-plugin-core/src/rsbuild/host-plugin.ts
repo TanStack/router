@@ -3,21 +3,18 @@
  * compile environments of its layers: `StartRsbuildCompilerSession.envOf`):
  * installs the loader implementation on the compiler, the generator as a precondition of a
  * watch compilation (`watchRun`) and of a production run (`run`: the session's
- * `beginRun`, whoever runs the compiler), the intake of the file events into
- * the one invalidation operation (`watchRun`, `make`), the `finishMake`
- * drain of the environment's stale set and replay of plan, server-fn and import-protection
+ * `beginRun`, whoever runs the compiler), the intake of the file events
+ * (`watchRun`), the `finishMake` check of the modules' records
+ * (`RecordCheck`) and replay of server-fn and import-protection
  * `buildInfo` (persistent cache), the import-protection build reports
  * (`processAssets`: the mocks in its chunks) and dev reports (`finishModules`),
  * the custom server-fn id patching, and the client route tree rebuild when
  * its pruned routes change without the tree file changing.
  */
-import { realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import {
   compilerCacheKey,
-  count,
-  counting,
   emittedMapTexts,
   identify,
   invariantViolated,
@@ -39,6 +36,7 @@ import {
   LOCATED_DIAGNOSTICS,
   assetType,
   canonicalResource,
+  checksRecords,
   holdsRecord,
   resourcePath,
 } from './compiler-session'
@@ -47,7 +45,7 @@ import { lateFileTypeCheck } from './late-pass'
 import {
   FOUND_WARNINGS_PART,
   IMPORT_PROTECTION_PART,
-  PLAN_PART,
+  READS_PART,
   SERVER_FNS_PART,
   partOf,
 } from './module-record'
@@ -70,7 +68,7 @@ import type { NodeGraph } from '../import-protection/graph-trace'
 import type { EdgeViolation } from '../import-protection/violations'
 import type {
   LocatedDiagnostic,
-  PersistedPlan,
+  ModuleRecord,
 } from '@tanstack/router-utils/compiler'
 import type {
   RsbuildPluginAPI,
@@ -212,9 +210,6 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
   /** The type of the compile environment of a module (`envOf`), for the late pass's check. */
   const envTypeOf = (module: unknown) =>
     envOf(module as { resource?: string; layer?: string | null }).type
-  /** The key of the compile environment of a module (`envOf`), for the drain. */
-  const envKeyOf = (module: unknown): string =>
-    envOf(module as { resource?: string; layer?: string | null }).name
   /** The key of the compile environment of a module of a compilation (`envOf`), for the chunk and graph readers. */
   const envKeyOfModule = (module: object, holder: object): string =>
     envOf(module as ModuleLike, holder as ModuleLike).name
@@ -495,7 +490,8 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         )
       }
       // a loader's `getResolve()` resolver, without the resolve context that
-      // records what it looks at as dependencies of the module compiling. Got
+      // records what it looks at as dependencies of the module compiling (the
+      // session takes the context's account itself, `reads`). Got
       // (`esm`: the resolver of the imports it analyses, with their `exports` conditions)
       // at the first resolution, in a compilation: one got before the
       // compiler's first compilation keeps a file system cache that no
@@ -505,7 +501,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
       let resolver: ReturnType<typeof compiler.resolverFactory.get> | undefined
       session.resolvers.set(
         environment.name,
-        (dir, request, options) =>
+        (dir, request, options, context) =>
           new Promise((resolve) => {
             try {
               resolver ??= compiler.resolverFactory.get('normal', {
@@ -514,19 +510,12 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
               const resolving = options
                 ? resolver.withOptions(options)
                 : resolver
-              const account = counting() ? resolverAccount() : null
               resolving.resolve(
                 {},
                 dir,
                 request,
-                account ?? {},
+                context ?? {},
                 (error, result) => {
-                  if (account) {
-                    countAccount(
-                      account,
-                      !error && typeof result === 'string' ? result : null,
-                    )
-                  }
                   resolve(
                     !error && typeof result === 'string'
                       ? canonicalResource(result)
@@ -539,10 +528,11 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
             }
           }),
       )
-      session.registerCompiler(environment.name, compiler)
-
       const cache = compiler.options.cache
       own.persistsModules = typeof cache === 'object' && cache.type !== 'memory'
+      own.watcher = compiler
+      own.keepsLinks = compiler.options.resolve.symlinks === false
+      session.registerCompiler(environment.name, compiler)
 
       // import-protection edge modules are virtual files of the compiler of their
       // environment, written when they are defined (the importer's compile). With a
@@ -713,79 +703,38 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         },
       )
 
-      /** A modified file's event (`CompilationFiles.eventOf`): edited, created, or a watched directory. */
-      const eventOf = (file: string) =>
-        session.files.eventOf(environment.name, file)
-      // edits and removals of files the last compilation read, invalidated before this
-      // compilation starts (a file's facts need no resolver, and a resolution that found a
-      // removed file is stale): the modules of their stale dependents are built at its
-      // `finishMake`
+      // the paths the compilation lists as edited, created and removed: what
+      // the caches read of them is read again before it builds (the check at
+      // its `finishMake` compares their parts)
       compiler.hooks.watchRun.tapPromise(PLUGIN_NAME, (c) =>
         reporting(
           failedBeforeCompilation,
-          'Finding the modules the changed files affect',
+          'Reading the changed files',
           async () => {
             // (once the reports of the compilation that failed before it are
             // made: `failedReports`)
             await failedReports
             const modified = [...(c.modifiedFiles ?? [])]
             const removed = [...(c.removedFiles ?? [])]
-            if (modified.length > 0 || removed.length > 0) {
-              session.drain.caused(environment.name)
-            }
             for (const { ip } of ipEnvs()) {
               ip.beginBuild()
             }
-            await session.invalidateFileEvents([
-              ...modified
-                .filter(
-                  (file) =>
-                    eventOf(file) === 'change' && !isPackageManifest(file),
-                )
-                .map((file) => ({ file, kind: 'change' as const })),
-              ...removed.map((file) => ({ file, kind: 'unlink' as const })),
-            ])
+            session.fileEvents(modified, removed)
             await opts.generator.watchRun(modified, removed)
           },
         ),
       )
-      // created files, invalidated once Rspack's resolver forgot what it found in the last
-      // compilation (at `make`, before the modules build; a new file may take resolutions):
-      // the modules of their stale dependents are built at this compilation's `finishMake`
-      compiler.hooks.make.tapPromise(PLUGIN_NAME, (compilation) =>
-        reporting(
-          compilation.errors,
-          'Finding the modules the created files affect',
-          async () => {
-            if (compilation.compiler !== compiler) {
-              return
-            }
-            // Rspack reports no event for a file created while nothing depended on it (a
-            // target deleted and recreated between edits): missing-file facts are read again
-            session.forgetMisses()
-            const modified = [...(compiler.modifiedFiles ?? [])]
-            await session.invalidateFileEvents(
-              modified
-                .filter(
-                  (file) => eventOf(file) === 'add' || isPackageManifest(file),
-                )
-                .map((file) => ({
-                  file,
-                  kind: isPackageManifest(file)
-                    ? ('change' as const)
-                    : ('add' as const),
-                })),
-            )
-            session.drain.building(
-              environment.name,
-              modified.map(normalizePath),
-            )
-          },
-        ),
-      )
-      // a registry change (the generator published new route ids): its files
-      // are stale in each environment (the session listens once for all
-      // compilers)
+      // Rspack reports no event for a file created while nothing depended on
+      // it (a target deleted and recreated between edits): missing-file facts
+      // are read again in each compilation
+      compiler.hooks.make.tap(PLUGIN_NAME, (compilation) => {
+        if (compilation.compiler === compiler) {
+          session.forgetMisses()
+        }
+      })
+      // a registry change (the generator published new route ids): its files'
+      // modules are built again in each compiler (the session listens once
+      // for all compilers)
       const unsubscribeRoutes = session.listenToRoutes(opts.generator)
 
       // (the context outlives the compiler: a second `build()` of the
@@ -810,7 +759,6 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         const changed = session.files.record(
           environment.name,
           stats.compilation.fileDependencies as Iterable<string>,
-          stats.compilation.contextDependencies as Iterable<string>,
         )
         if (session.start.opts.mode === 'dev') {
           if (changed) {
@@ -822,12 +770,11 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         }
       })
 
-      // what became stale after this compilation's drain (another environment's event, a
-      // registry change, a compile overtaken) is built by another one; once the compiler is
-      // idle (in `done` Rspack has not marked it so: a compilation asked for there would
-      // start inside it)
+      // a registry change published after this compilation's check gets
+      // another one, once the compiler is idle (in `done` Rspack has not
+      // marked it so: a compilation asked for there would start inside it)
       compiler.hooks.afterDone.tap(PLUGIN_NAME, () => {
-        session.drain.compiled(environment.name)
+        own.check?.compiled()
       })
 
       // a child compiler's compilation (a worker plugin's): its modules
@@ -896,26 +843,15 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
           locateDiagnostics(compilation, WebpackError, LOCATED_DIAGNOSTICS)
         })
         if (compiler.watchMode) {
-          // Rspack watches the files the plans of the compilation's modules read (no
-          // module depends on them: whether a change makes a module stale is the
-          // invalidation's to decide), a file no output imports any more included
-          compilation.hooks.finishModules.tap(PLUGIN_NAME, (modules) => {
-            // each environment's module paths
-            const paths = new Map<string, Set<string>>()
-            for (const m of modules) {
-              const module = m as unknown as ModuleLike
-              if (module.resource) {
-                const env = envOf(module).name
-                let own = paths.get(env)
-                if (!own) {
-                  own = new Set()
-                  paths.set(env, own)
-                }
-                own.add(resourcePath(module.resource))
+          // Rspack watches every path the compiler's check holds (no module
+          // depends on them: a body edit builds nothing, and the check decides
+          // which modules a change makes stale), a file no module imports
+          // included; a compilation's watched files last for it alone
+          compilation.hooks.finishModules.tap(PLUGIN_NAME, () => {
+            for (const file of own.check?.paths() ?? []) {
+              if (path.isAbsolute(file)) {
+                compilation.fileDependencies.add(path.normalize(file))
               }
-            }
-            for (const file of session.dependencyFiles(paths)) {
-              compilation.fileDependencies.add(path.normalize(file))
             }
           })
         }
@@ -1587,28 +1523,16 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
             }
             continue
           }
-          if (child) {
-            const keys = new Set(stale.map((s) => `${s.env.name}\0${s.id}`))
-            await rebuildModulesWhere(compilation, (m) => {
-              const module = m as unknown as ModuleLike
-              return (
-                module.resource !== undefined &&
-                keys.has(
-                  `${envOf(module).name}\0${canonicalResource(module.resource)}`,
-                )
+          const keys = new Set(stale.map((s) => `${s.env.name}\0${s.id}`))
+          await rebuildModulesWhere(compilation, (m) => {
+            const module = m as unknown as ModuleLike
+            return (
+              module.resource !== undefined &&
+              keys.has(
+                `${envOf(module).name}\0${canonicalResource(module.resource)}`,
               )
-            })
-          } else {
-            for (const s of stale) {
-              session.start.caches.stale.add(s.env.name, resourcePath(s.id))
-            }
-            await session.drain.rebuild(
-              environment.name,
-              compilation,
-              resourcePath,
-              envKeyOf,
             )
-          }
+          })
           graph = null
           unheld = !child
           built = true
@@ -1731,14 +1655,15 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         )
       }
 
-      // the drain and the replay of this compilation's modules (built now or restored from
-      // the persistent cache): the plans of restored modules, then the modules of the
-      // environment's stale set built again (a restored module whose plan read facts that
-      // changed since, or no plan of this configuration, is in it; so are the dependents an
-      // invalidation found stale), then the import-protection records of restored modules
-      // (a module restored with a record of another version is built again, and so, in dev,
-      // is one restored with violations or an edge module restored with pending ones:
-      // another session reported them), and the environment's server-fn snapshot. Only a compiler's first compilation restores modules (Rspack
+      // the check and the replay of this compilation's modules (built now or restored from
+      // the persistent cache): the check of their records (`RecordCheck`: the paths the
+      // compilation lists, the failed resolutions, the route files whose registry entry
+      // changed; at a compiler's first compilation every record of a module it did not
+      // build), the modules holding another answer built again, then the import-protection
+      // records of restored modules (a module restored with a record of another version is
+      // built again, and so, in dev, is one restored with violations or an edge module
+      // restored with pending ones: another session reported them), and the environment's
+      // server-fn snapshot. Only a compiler's first compilation restores modules (Rspack
       // loads the cache's module graph in a build, never in a rebuild)
       compiler.hooks.finishMake.tapPromise(
         { name: `${PLUGIN_NAME}:replay`, stage: -20 },
@@ -1754,37 +1679,27 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                 !session.files.compiled(environment.name) &&
                 own.persistsModules
               ) {
-                const restored: Array<{ plan: PersistedPlan; env: EnvState }> =
-                  []
                 for (const m of compilation.modules) {
                   const module = m as unknown as ModuleLike
                   const buildInfo = module.buildInfo
-                  const records = !!buildInfo && holdsRecord(buildInfo)
                   if (
-                    !records ||
-                    !module.resource ||
-                    compiledHere(module as ModuleLike & { resource: string })
+                    buildInfo &&
+                    module.resource &&
+                    holdsRecord(buildInfo) &&
+                    !compiledHere(module as ModuleLike & { resource: string })
                   ) {
-                    continue
-                  }
-                  const env = envOf(module)
-                  // (a compile in this process replaces them)
-                  session.noteRestored(env.name, module.resource, buildInfo)
-                  const plan = partOf(buildInfo, PLAN_PART) as
-                    | PersistedPlan
-                    | undefined
-                  if (plan) {
-                    restored.push({ plan, env })
+                    // (a compile in this process replaces them)
+                    session.noteRestored(
+                      envOf(module).name,
+                      module.resource,
+                      buildInfo,
+                    )
                   }
                 }
-                await session.restorePlans(restored)
               }
-              await session.drain.rebuild(
-                environment.name,
-                compilation,
-                resourcePath,
-                envKeyOf,
-              )
+              if (own.check && checksRecords(own)) {
+                await checkRecords(own.check, compilation)
+              }
               const envs = ipEnvs()
               // a compiler's first compilation on a persistent cache judges what it
               // restored: its modules' import-protection records are replayed first (each in
@@ -1857,6 +1772,48 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
           ),
       )
 
+      /**
+       * The compilation's check of its modules' records (`RecordCheck`):
+       * the modules Rspack holds (`rspackHolds`: `compilation.modules` also
+       * lists dropped modules a watch-written cache restored, and
+       * `rebuildModule` on one panics), with what the compilation lists.
+       */
+      async function checkRecords(
+        check: NonNullable<typeof own.check>,
+        compilation: Rspack.Compilation,
+      ): Promise<void> {
+        const modified = new Set(
+          [...(compiler.modifiedFiles ?? [])].map(normalizePath),
+        )
+        await check.check(
+          compilation as never,
+          {
+            held: (function* () {
+              const held = rspackHolds(compilation as never, {
+                clientReferences,
+              })
+              for (const m of compilation.modules) {
+                if (held(m as never)) {
+                  yield m as unknown as ModuleLike
+                }
+              }
+            })(),
+            pathOf: (m) => (m.resource ? resourcePath(m.resource) : null),
+            built: (m) =>
+              m.resource !== undefined &&
+              compiledHere(m as ModuleLike & { resource: string }),
+            recordOf: (m) =>
+              (partOf(m.buildInfo, READS_PART) as ModuleRecord | undefined) ??
+              null,
+          },
+          [
+            ...modified,
+            ...[...(compiler.removedFiles ?? [])].map(normalizePath),
+          ],
+          modified,
+        )
+      }
+
       // each compilation's closure (`close`, a child compiler's too: it runs these taps
       // on its own compilation): after the replay and the registry's refresh (stage -20)
       // and before the RSC plugin's client handoff (stage 0: the native ServerPlugin
@@ -1904,46 +1861,5 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
           ),
       )
     },
-  }
-}
-
-/** What the resolver reports of a resolution of the analysis: asked only while counting (`TSR_COMPILER_STATS=1`). */
-interface ResolverAccount {
-  fileDependencies: Set<string>
-  missingDependencies: Set<string>
-}
-
-function resolverAccount(): ResolverAccount {
-  return { fileDependencies: new Set(), missingDependencies: new Set() }
-}
-
-/**
- * Counts what the resolver reported: the paths it missed, and its linked
- * paths (a file dependency other than the file found and a manifest, whose
- * real path is the file found's), with the `realpath` calls that found them.
- */
-function countAccount(account: ResolverAccount, found: string | null): void {
-  count('missedPaths', account.missingDependencies.size)
-  if (found === null) {
-    return
-  }
-  const file = found.replace(/[?#].*$/s, '')
-  const real = (p: string): string | null => {
-    count('realpathCalls')
-    try {
-      return realpathSync(p)
-    } catch {
-      return null
-    }
-  }
-  let target: string | null | undefined
-  for (const dep of account.fileDependencies) {
-    if (dep === file || path.basename(dep) === 'package.json') {
-      continue
-    }
-    target ??= real(file)
-    if (target !== null && real(dep) === target) {
-      count('linkedPaths')
-    }
   }
 }

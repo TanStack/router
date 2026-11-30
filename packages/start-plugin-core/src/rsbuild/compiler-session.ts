@@ -6,31 +6,29 @@
  * module's layer); the loader implementation compiling every id (env and
  * derived) of a module of a compile environment through the shared Start
  * session (`compiler/session.ts`), from one `pre` loader per compiler
- * (`compiler-loader.ts`); the server-fn facts and the plan's dependencies
- * persisted in the modules' `buildInfo`; and the intake of file events and
- * registry changes into the one invalidation operation, whose stale sets
- * the compilers take at `finishMake` (a module depends on no file but its
- * own). The Rspack hooks live in `host-plugin.ts`; this module is
- * bundler-API free except for the loader context shape.
+ * (`compiler-loader.ts`); the server-fn facts and the record of what each
+ * compile read in the modules' `buildInfo`, which each compiler's check
+ * asks again (`RecordCheck`: the bundler lists the changed paths; a module
+ * depends on no file but its own, its resolutions' missed paths and
+ * manifests); and the intake of file events and registry changes. The
+ * Rspack hooks live in `host-plugin.ts`; this module is bundler-API free
+ * except for the loader context shape.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import {
-  StaleSetDrain,
+  RecordCheck,
   composeLoaderMap,
   count,
-  displayPath,
   identify,
-  invalidate,
+  isAnalyzableSpecifier,
   langFromId,
   loaderText,
   locatedDiagnostic,
   normalizePath,
+  partNow,
   pathOfId,
-  pathsOf,
-  planDependencyFiles,
-  planKeyString,
-  restorePlans,
+  recordOfReads,
   webpackResourceId,
 } from '@tanstack/router-utils/compiler'
 import { StartCompilerSession } from '../compiler/session'
@@ -48,7 +46,7 @@ import {
   FOUND_WARNINGS_PART,
   IMPORT_PROTECTION_PART,
   PACKAGE_USE_PART,
-  PLAN_PART,
+  READS_PART,
   SERVER_FNS_PART,
   holdsParts,
   partOf,
@@ -70,12 +68,11 @@ import type {
   HostServices,
   IdleCompilerLike,
   InputSourceMap,
-  InvalidateChange,
   LocatedDiagnostic,
   LocatedDiagnosticsOptions,
-  PersistedPlan,
-  PlanKey,
+  ModuleRecord,
   RecordMapText,
+  ResolutionAccount,
 } from '@tanstack/router-utils/compiler'
 
 /**
@@ -131,8 +128,8 @@ export interface ServerFnBuildInfo {
  * value by value: a reader of one part reads that part).
  */
 interface BuildInfoParts {
-  /** The plan's key and dependencies (`PLAN_PART`). */
-  plan?: PersistedPlan
+  /** What the module's compile read (`READS_PART`), on a compiler that checks records (`CompilerState.records`). */
+  reads?: ModuleRecord
   /** The server functions the module declares as it is served (`SERVER_FNS_PART`); a provider module's always, also none. */
   fns?: ServerFnBuildInfo
   /** The errors that fail the module, located (`LOCATED_DIAGNOSTICS`). */
@@ -143,12 +140,15 @@ interface BuildInfoParts {
   packageUse?: boolean
   /** Import protection's record of the module (`ImportProtectionEnv.buildInfoOf`). */
   ip?: { key: string; value: unknown } | null
-  /**
-   * A newer answer of the module overtook this one (`current()`, read at the
-   * record): it may finish after the newer one, so it takes nothing out of
-   * the host's index of records (`recorded`).
-   */
-  overtaken?: boolean
+}
+
+/**
+ * Whether a compiler checks records (`RecordCheck`): it watches, or its
+ * cache outlives the process. Only then does a compile record what it read,
+ * and its resolutions' missed paths become the module's.
+ */
+export function checksRecords(compiler: CompilerState): boolean {
+  return compiler.persistsModules || compiler.watcher?.watchMode === true
 }
 
 /** Whether a module's `buildInfo` holds a record of Start's (`StartRsbuildCompilerSession.record`). */
@@ -187,12 +187,19 @@ type StartRsbuildSessionOptions = Omit<
   | 'label'
 >
 
+/** A resolve context: what a resolution looked at, filled by Rspack's resolver. */
+export interface ResolveContext {
+  fileDependencies: Set<string>
+  missingDependencies: Set<string>
+}
+
 /** What the loader implementation uses of Rspack's loader context. */
 interface LoaderContextLike extends LoaderChainLike {
   resource: string
   resourcePath: string
   sourceMap?: boolean
   addDependency: (file: string) => void
+  addMissingDependency: (file: string) => void
   emitWarning: (error: Error) => void
   _module?: {
     buildInfo?: Record<string, unknown>
@@ -234,11 +241,17 @@ interface CompilerState {
   recordMapText: RecordMapText | null
   /**
    * Whether the compiler's cache outlives the process (Rspack's persistent or
-   * filesystem cache): only then do modules carry their plan (another process
-   * restores them; Rspack copies a module's custom `buildInfo` into the
-   * module at every build while any cache is on).
+   * filesystem cache): another process restores its modules (Rspack copies
+   * a module's custom `buildInfo` into the module at every build while any
+   * cache is on).
    */
   persistsModules: boolean
+  /** The Rspack compiler, once its plugin applied: whether it watches (`checksRecords`). */
+  watcher: { readonly watchMode: boolean } | null
+  /** Whether the compiler's resolver keeps symbolic links (`resolve.symlinks: false`): `present` is then a real path. */
+  keepsLinks: boolean
+  /** The compiler's check of its modules' records (one per run: `begin`). */
+  check: RecordCheck | null
   /** The compile environments whose modules it builds, by key (its own first). */
   envs: Map<string, EnvState>
 }
@@ -292,18 +305,18 @@ export class StartRsbuildCompilerSession {
       specifier: string,
       /** A layer environment's rule options over the compiler's (`hostFor`). */
       options: Rspack.RuleSetRule['resolve'],
+      /** The resolve context: what the resolver looked at (`resolutionAccount`). */
+      context?: ResolveContext,
     ) => Promise<string | null>
   >()
-  /** The compilers' side of the stale sets: each takes its environments' at `finishMake` (`start`'s). */
-  drain!: StaleSetDrain
   /** RSC on: the server compiler's RSC layer is the `rsc` environment. */
   private readonly rscEnabled: boolean
-  /** Whether the constructor created the Start session and the drain. */
+  /** Whether the constructor created the Start session. */
   private started = false
   /** The Start session's options (`begin`): every run's are the same. */
   private readonly startOptions: StartRsbuildSessionOptions
-  /** The compilers of the drain (`registerCompiler`), registered again with each run's. */
-  private readonly drainCompilers = new Map<string, IdleCompilerLike>()
+  /** The Rspack compilers (`registerCompiler`), whose checks each run makes again. */
+  private readonly idleCompilers = new Map<string, IdleCompilerLike>()
   /** What is told of an import-protection edge module each run defines (`onEdgeModule`). */
   private readonly edgeModuleListeners: Array<EdgeModuleListener> = []
   /**
@@ -322,6 +335,9 @@ export class StartRsbuildCompilerSession {
         transformImport: [],
         recordMapText: null,
         persistsModules: false,
+        watcher: null,
+        keepsLinks: false,
+        check: null,
         envs: new Map(),
       }
       this.compilers.set(name, compiler)
@@ -380,20 +396,15 @@ export class StartRsbuildCompilerSession {
       // our virtual modules go through `readFile`
       loadVirtual: () => Promise.resolve(null),
     })
-    // the environment compilers build their stale paths again at
-    // `finishMake`: a stale importer explains a marked module (ruling B)
-    this.start.ip?.useStaleImporters(this.start.caches.stale)
     for (const listener of this.edgeModuleListeners) {
       this.start.ip?.onEdgeModule(listener)
     }
-    this.drain = new StaleSetDrain(this.start.caches, {
-      tag: '[tanstack-start]',
-      root: this.startOptions.root,
-    })
-    for (const [name, compiler] of this.drainCompilers) {
-      this.registerDrain(name, compiler)
+    for (const [name, compiler] of this.idleCompilers) {
+      this.newCheck(name, compiler)
     }
     this.hosts.clear()
+    this.accounts.clear()
+    this.realPaths.clear()
     this.missing.clear()
     this.reportedWarnings.clear()
     this.sealed.clear()
@@ -430,7 +441,7 @@ export class StartRsbuildCompilerSession {
     this.start.ip?.onEdgeModule(listener)
   }
 
-  /** A compile environment of `compiler`, known from here on (the session's, the drain's). */
+  /** A compile environment of `compiler`, known from here on (the session's). */
   private addEnv(
     env: StartCompilerEnvironment,
     compiler: CompilerState,
@@ -442,7 +453,6 @@ export class StartRsbuildCompilerSession {
     // (the constructor's are in the options of the session it begins)
     if (this.started) {
       this.start.addEnvironment(env)
-      this.drain.addEnvironment(compiler.name, env.name)
       for (const listener of this.listeners.get(compiler.name) ?? []) {
         listener(state)
       }
@@ -664,7 +674,7 @@ export class StartRsbuildCompilerSession {
     const errors = outcome.errors ?? []
     const found = outcome.found ?? []
     const any =
-      outcome.plan !== undefined ||
+      outcome.reads !== undefined ||
       outcome.fns !== undefined ||
       errors.length > 0 ||
       found.length > 0 ||
@@ -673,7 +683,7 @@ export class StartRsbuildCompilerSession {
     const index = (set: Set<string>, holds: boolean) => {
       if (holds) {
         set.add(key)
-      } else if (!outcome.overtaken) {
+      } else {
         set.delete(key)
       }
     }
@@ -698,7 +708,7 @@ export class StartRsbuildCompilerSession {
       delete buildInfo[LOCATED_DIAGNOSTICS.field]
     }
     putParts(buildInfo, {
-      [PLAN_PART]: outcome.plan,
+      [READS_PART]: outcome.reads,
       [SERVER_FNS_PART]: outcome.fns,
       [FOUND_WARNINGS_PART]: found.length > 0 ? found : undefined,
       [PACKAGE_USE_PART]: outcome.packageUse === true ? true : undefined,
@@ -842,6 +852,104 @@ export class StartRsbuildCompilerSession {
   }
 
   /**
+   * The paths a compiler's compilation lists as modified and removed (native
+   * spellings), before it builds: what the caches read of them is read
+   * again (a removed file's facts and the session's records of it go), a
+   * plan's resolutions are asked again at its next request, and `present`
+   * is asked again. Another compiler's list of the same change repeats it
+   * harmlessly.
+   */
+  fileEvents(modified: Iterable<string>, removed: Iterable<string>): void {
+    const { caches, rawFacts } = this.start
+    let any = false
+    for (const file of modified) {
+      any = true
+      rawFacts.markStale(normalizePath(file))
+    }
+    for (const file of removed) {
+      any = true
+      const path = normalizePath(file)
+      rawFacts.forget(path)
+      caches.removed?.(path)
+    }
+    if (any) {
+      caches.fileSetVersion++
+      this.realPaths.clear()
+    }
+  }
+
+  /** What the resolver reported of each resolution of the analysis (`<env>\0<importer>\0<specifier>`), for the readers that take it. */
+  private readonly accounts = new Map<string, ResolutionAccount>()
+  /** `realpath` of each candidate path, between file events (`fileEvents`). */
+  private readonly realPaths = new Map<string, string | null>()
+
+  /**
+   * The real file a path leads to (null: none): `present`, at the record
+   * and at the check. Our virtual modules (Rspack's `VirtualModulesPlugin`
+   * files, which no file system Start reads holds) are their own files for
+   * the session's life: nothing removes one, no link leads there, and what
+   * each holds is rule 3's (`generated-module.ts`).
+   */
+  private presentOf(file: string): string | null {
+    return file.includes('/node_modules/.virtual/') ? file : this.realOf(file)
+  }
+
+  /** `realpath` of a file on disk (null: none), once between file events (`realPaths`). */
+  private realOf(file: string): string | null {
+    let real = this.realPaths.get(file)
+    if (real === undefined) {
+      count('realpathCalls')
+      try {
+        real = normalizePath(fs.realpathSync(file))
+      } catch {
+        real = null
+      }
+      this.realPaths.set(file, real)
+    }
+    return real
+  }
+
+  /**
+   * What the resolver reported of a resolution (`context`, the resolve
+   * context it filled), for its readers: the paths it missed and the
+   * manifests it read (each reader's dependencies), `present` of the file
+   * found (its own path when the resolver resolves links: that path is the
+   * answer), and the linked paths: a file dependency other than the file
+   * found and a manifest, whose real path is the file found's.
+   */
+  private resolutionAccount(
+    found: string | null,
+    context: ResolveContext,
+    keepsLinks: boolean,
+  ): ResolutionAccount {
+    const missing = [...context.missingDependencies]
+    count('missedPaths', missing.length)
+    const manifests: Array<string> = []
+    const candidates: Array<string> = []
+    const file =
+      found === null ? null : normalizePath(found.replace(/[?#].*$/s, ''))
+    for (const dep of context.fileDependencies) {
+      if (path.basename(dep) === 'package.json') {
+        manifests.push(dep)
+      } else if (file !== null && normalizePath(dep) !== file) {
+        candidates.push(normalizePath(dep))
+      }
+    }
+    if (file === null) {
+      return { missing, manifests, present: null, links: [] }
+    }
+    const present =
+      keepsLinks && !file.includes('/node_modules/.virtual/')
+        ? this.realOf(file)
+        : file
+    const links = candidates.filter(
+      (dep) => present !== null && this.realOf(dep) === present,
+    )
+    count('linkedPaths', links.length)
+    return { missing, manifests, present, links }
+  }
+
+  /**
    * The import rewrite of a compiler: the file a request with inline
    * loaders loads (`!!raw-loader!./x.ts`, `-!./x.ts`: its last segment,
    * whatever loaders run on it), and `source.transformImport`.
@@ -892,15 +1000,28 @@ export class StartRsbuildCompilerSession {
         )
       }
       // Rspack's resolver is given the importer's directory (`resolve(_context, path, request)`,
-      // 2.3.1: the context never reaches the native resolver)
+      // 2.3.1: the context never reaches the native resolver). On a compiler
+      // that checks records, its resolve context's account is the readers'
+      // (`accounts`, `reads`)
       const options = env.resolve
+      const { compiler: state } = env
       host = this.start.host(
         async (specifier, importer) => {
+          const context: ResolveContext | undefined = checksRecords(state)
+            ? { fileDependencies: new Set(), missingDependencies: new Set() }
+            : undefined
           const id = await resolve(
             path.dirname(pathOfId(importer)),
             specifier,
             options,
+            context,
           )
+          if (context) {
+            this.accounts.set(
+              `${env.name}\0${importer}\0${specifier}`,
+              this.resolutionAccount(id, context, state.keepsLinks),
+            )
+          }
           return id === null ? null : { id }
         },
         { importRewrite: this.importRewrite(env.compiler) },
@@ -908,11 +1029,6 @@ export class StartRsbuildCompilerSession {
       this.hosts.set(env.name, host)
     }
     return host
-  }
-
-  /** The host of a plan's module: its environment's (the plan key names it). */
-  private hostOfPlan(key: PlanKey): HostServices {
-    return this.hostFor(this.env(key.env))
   }
 
   /** What each compiler's last compilation depended on (its file events; dev: `retain`). */
@@ -950,6 +1066,12 @@ export class StartRsbuildCompilerSession {
     }
     // the index of the records of modules the compilation no longer depends on
     const envs = new Set([...this.envsOf(compiler)].map((env) => env.name))
+    for (const key of this.accounts.keys()) {
+      const [env, importer] = key.split('\0', 2) as [string, string]
+      if (envs.has(env) && !keepEnv(pathOfId(importer))) {
+        this.accounts.delete(key)
+      }
+    }
     this.start.retainCommitted(envs, keepEnv)
     for (const set of [
       this.recorded,
@@ -990,149 +1112,73 @@ export class StartRsbuildCompilerSession {
   }
 
   /**
-   * The one invalidation operation: the stale plans' files enter their
-   * environment's stale set, which its compiler takes at `finishMake`.
-   */
-  async invalidate(
-    file: string,
-    kind: InvalidateChange['kind'],
-  ): Promise<void> {
-    await invalidate(
-      this.start.caches,
-      { path: normalizePath(file), kind },
-      (key) => this.hostOfPlan(key),
-    )
-  }
-
-  /**
-   * The file events of a compilation that starts: each compiler
-   * forwards its own (a repeat of another compiler's changes nothing), all
-   * at once (calls for one path queue in the core).
-   */
-  async invalidateFileEvents(
-    events: ReadonlyArray<{ file: string; kind: FileEventKind }>,
-  ): Promise<void> {
-    await Promise.all(
-      events.map(({ file, kind }) => this.invalidate(file, kind)),
-    )
-  }
-
-  /**
-   * A compiler, with the environments it builds, for the stale-set drain.
-   * Under RSC, Rspack's coordinator starts each client compilation from a
-   * server compilation: the client's stale set gets the server compiler a
-   * compilation.
+   * A compiler, with its check (`RecordCheck`), made again for each run
+   * (`begin`). Under RSC, Rspack's coordinator starts each client
+   * compilation from a server compilation: the client's check asks the
+   * server compiler for one.
    */
   registerCompiler(name: string, compiler: IdleCompilerLike): void {
-    this.drainCompilers.set(name, compiler)
-    this.registerDrain(name, compiler)
+    this.idleCompilers.set(name, compiler)
+    this.newCheck(name, compiler)
   }
 
-  private registerDrain(name: string, compiler: IdleCompilerLike): void {
-    this.drain.register(
-      name,
+  private newCheck(name: string, compiler: IdleCompilerLike): void {
+    const state = this.compiler(name)
+    const sources = {
+      rawFacts: this.start.rawFacts,
+      routes: this.start.opts.routes,
+      presentOf: (file: string) => this.presentOf(file),
+    }
+    state.check = new RecordCheck(
+      {
+        ask: (id, part, env) => partNow(id, part, env, sources),
+        resolves: async (env, pair) => {
+          const at = pair.indexOf('\0')
+          const specifier = pair.slice(at + 1)
+          return (
+            isAnalyzableSpecifier(specifier) &&
+            (await this.hostFor(this.env(env)).resolve(
+              specifier,
+              pair.slice(0, at),
+            )) !== null
+          )
+        },
+        configured: (env, config) => {
+          const known = this.envs.get(env)
+          return (
+            known?.compiler === state && this.start.configured(config, known)
+          )
+        },
+        restores: state.persistsModules,
+      },
       compiler,
       this.rscEnabled && name === RSBUILD_ENVIRONMENT_NAMES.client
-        ? RSBUILD_ENVIRONMENT_NAMES.server
+        ? () =>
+            this.idleCompilers.get(RSBUILD_ENVIRONMENT_NAMES.server) ?? compiler
         : undefined,
     )
-    for (const env of this.envsOf(name)) {
-      this.drain.addEnvironment(name, env.name)
-    }
   }
 
   /** Unsubscribes the route listener (`listenToRoutes`). */
   private unlistenRoutes: (() => void) | null = null
 
   /**
-   * Invalidates the route files whose registry entry changed (the generator
-   * published new route ids: Rspack sees no file event for them), once per
-   * publication for every compiler of the session; returns the
-   * unsubscribe.
+   * Tells each compiler's check of the route files whose registry entry
+   * changed (the generator published new route ids: Rspack sees no file
+   * event for them): their modules are built again, once per publication
+   * for every compiler of the session; returns the unsubscribe.
    */
   listenToRoutes(generator: {
     onRoutesChanged: (listener: (files: Array<string>) => void) => () => void
   }): () => void {
     this.unlistenRoutes ??= generator.onRoutesChanged((files) => {
-      this.registryChanged(files).catch((error: unknown) => {
-        console.error(
-          `[tanstack-start] invalidating ${files.map((file) => displayPath(file, this.startOptions.root)).join(', ')} after a route change failed:`,
-          error,
-        )
-      })
+      for (const compiler of this.compilers.values()) {
+        compiler.check?.routesChanged(files)
+      }
     })
     return () => {
       this.unlistenRoutes?.()
       this.unlistenRoutes = null
-    }
-  }
-
-  /**
-   * A registry change: its files are stale in every environment that
-   * compiled; idle compilers are asked to build them (after a failed
-   * invalidation too: what it made stale before gets its compilation).
-   */
-  private async registryChanged(files: ReadonlyArray<string>): Promise<void> {
-    try {
-      await Promise.all(files.map((file) => this.invalidate(file, 'registry')))
-    } finally {
-      this.drain.registryChanged()
-    }
-  }
-
-  /**
-   * The files the plans of a compilation's modules read, but the modules'
-   * own (`planDependencyFiles`): `paths`, each environment's module paths.
-   */
-  dependencyFiles(
-    paths: ReadonlyMap<string, ReadonlySet<string>>,
-  ): Set<string> {
-    const out = new Set<string>()
-    for (const [env, own] of paths) {
-      for (const file of planDependencyFiles(this.start.caches, env, own)) {
-        if (!own.has(file) && path.isAbsolute(file)) {
-          out.add(file)
-        }
-      }
-    }
-    return out
-  }
-
-  /**
-   * The plans an earlier process persisted with a compiler's modules
-   * (`PLAN_PART`), which Rspack's persistent cache restored
-   * without a compile, each with its module's environment (`envOf`): each
-   * one of that environment, compiled with this session's configuration,
-   * and whose dependencies are all current joins the session's plans
-   * (`restorePlans`); the files of the others enter their module's
-   * environment's stale set (built again by the drain that follows).
-   */
-  async restorePlans(
-    modules: Iterable<{ plan: PersistedPlan; env: EnvState }>,
-  ): Promise<void> {
-    const current = new Map<string, PersistedPlan>()
-    const stale: Array<{ env: string; key: PlanKey }> = []
-    for (const { plan, env } of modules) {
-      if (
-        plan.key.env === env.name &&
-        this.start.configured(plan.key.configKey, env)
-      ) {
-        current.set(planKeyString(plan.key), plan)
-      } else {
-        stale.push({ env: env.name, key: plan.key })
-      }
-    }
-    for (const key of await restorePlans(
-      this.start.caches,
-      current.values(),
-      (key) => this.hostOfPlan(key),
-    )) {
-      stale.push({ env: key.env, key })
-    }
-    for (const { env, key } of stale) {
-      for (const file of pathsOf([key])) {
-        this.start.caches.stale.add(env, file)
-      }
     }
   }
 
@@ -1316,21 +1362,23 @@ export class StartRsbuildCompilerSession {
       identity.derived?.kind === 'handler'
         ? { version: 4, canonicalId: identity.canonicalId, facts: [] }
         : undefined
-    return (o, record, current) => {
+    return (o, record) => {
       if (
         !key.child &&
         (o.kind !== 'passthrough' || this.recorded.has(key.key))
       ) {
         env.compiled.add(ctx.resource)
       }
-      const overtaken = !current
       if (o.kind === 'passthrough') {
-        this.record(ctx, key, { fns: none, overtaken })
+        this.record(ctx, key, { fns: none })
         return
       }
+      const reads = this.reads(ctx, env, record)
       if (o.kind === 'failed') {
-        // the module fails: its errors, and nothing its previous build left
+        // the module fails: its errors and what it read (an edit of that
+        // may build it again), and nothing else its previous build left
         this.record(ctx, key, {
+          reads,
           errors: o.error
             ? (o.error as DevViolationError).reports.map((report) => ({
                 severity: 'error' as const,
@@ -1340,13 +1388,11 @@ export class StartRsbuildCompilerSession {
             : o.errors.map((e) =>
                 locatedDiagnostic('error', e.d.message, e.at),
               ),
-          overtaken,
         })
         return
       }
       this.record(ctx, key, {
-        plan:
-          env.compiler.persistsModules && record.plan ? record.plan : undefined,
+        reads,
         fns: record.fns
           ? {
               version: 4,
@@ -1364,9 +1410,43 @@ export class StartRsbuildCompilerSession {
         }),
         packageUse: record.packageUse,
         ip: record.ip,
-        overtaken,
       })
     }
+  }
+
+  /**
+   * The record of what a module's compile read (`recordOfReads`), on a
+   * compiler that checks records: its check takes it (`RecordCheck.wrote`),
+   * and each resolution's account becomes the module's dependencies (a plan
+   * shared by the module's outputs gives each the same: the paths a
+   * resolution missed, which Rspack watches for the module, and the
+   * manifests it read). Undefined otherwise.
+   */
+  private reads(
+    ctx: LoaderContextLike,
+    env: EnvState,
+    record: { reads: Parameters<typeof recordOfReads>[0] | null },
+  ): ModuleRecord | undefined {
+    const check = env.compiler.check
+    if (!record.reads || !check || !checksRecords(env.compiler)) {
+      return undefined
+    }
+    const reads = recordOfReads(record.reads, this.start.rawFacts, (fp) => {
+      const account = this.accounts.get(
+        `${fp.env}\0${fp.importer}\0${fp.specifier}`,
+      )
+      if (account) {
+        for (const file of account.missing) {
+          ctx.addMissingDependency(file)
+        }
+        for (const file of account.manifests) {
+          ctx.addDependency(file)
+        }
+      }
+      return account ?? null
+    })
+    check.wrote(reads)
+    return reads
   }
 
   /**
@@ -1486,37 +1566,20 @@ export class StartRsbuildCompilerSession {
 }
 
 /**
- * What each compiler's last compilation depended on (`fileDependencies`,
- * `contextDependencies`), normalized: tells a modified file's event. A file
- * no compiler's last compilation knows was created (an `add`: it may take
- * resolutions that failed before); one any compiler's knows was edited:
- * under RSC, Rspack's coordinator tells the client compiler the server's
- * changed files, which the client's compilation never read. A directory a
- * compilation watched (Tailwind CSS's scan) is reported as modified when
- * anything below it changes, which creates no file of its name.
+ * What each compiler's last compilation depended on (`fileDependencies`),
+ * normalized: what the session keeps state of (`retain`).
  */
 export class CompilationFiles {
-  private readonly byEnv = new Map<
-    string,
-    { files: ReadonlySet<string>; directories: ReadonlySet<string> }
-  >()
+  private readonly byEnv = new Map<string, { files: ReadonlySet<string> }>()
 
   /** Records an environment's compilation; whether its files differ from the last one's. */
-  record(
-    envName: string,
-    files: Iterable<string>,
-    directories: Iterable<string>,
-  ): boolean {
+  record(envName: string, files: Iterable<string>): boolean {
     const live = new Set<string>()
     for (const f of files) {
       live.add(normalizePath(f))
     }
-    const dirs = new Set<string>()
-    for (const d of directories) {
-      dirs.add(normalizePath(d))
-    }
     const before = this.byEnv.get(envName)?.files
-    this.byEnv.set(envName, { files: live, directories: dirs })
+    this.byEnv.set(envName, { files: live })
     return !(
       before?.size === live.size && [...live].every((f) => before.has(f))
     )
@@ -1525,23 +1588,6 @@ export class CompilationFiles {
   /** Whether an environment's compilation finished before (its first restores a persistent cache). */
   compiled(envName: string): boolean {
     return this.byEnv.has(envName)
-  }
-
-  /** The event of `file`, modified for the compilation `envName` starts (nothing known before its first: an edit). */
-  eventOf(envName: string, file: string): FileEventKind | null {
-    if (!this.compiled(envName)) {
-      return 'change'
-    }
-    const path = normalizePath(file)
-    if (this.known(path)) {
-      return 'change'
-    }
-    for (const { directories } of this.byEnv.values()) {
-      if (directories.has(path)) {
-        return null
-      }
-    }
-    return 'add'
   }
 
   /** Whether any environment's last compilation depended on the file (a normalized path). */
@@ -1578,7 +1624,6 @@ function moduleTypeOf(type: string | undefined): 'js' | 'asset' | 'other' {
 }
 
 /** A file event of a compilation: an edit, a creation, a removal. */
-export type FileEventKind = 'change' | 'add' | 'unlink'
 
 /**
  * A module resource as a compiler id. Rspack's RSC plugin requests a
@@ -1615,10 +1660,10 @@ export function canonicalResource(resource: string): string {
 }
 
 /**
- * The file of a module resource, as the stale sets and the plans spell it
+ * The file of a module resource, as the plans and records spell it
  * (`identify(canonicalResource(resource)).path`: the id before its query),
- * without parsing the query: the drain and the watched-file scan ask it of
- * every module of every compilation.
+ * without parsing the query: the check asks it of every module of a
+ * compilation.
  */
 export function resourcePath(resource: string): string {
   return pathOfId(webpackResourceId(resource))

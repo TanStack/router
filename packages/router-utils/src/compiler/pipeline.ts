@@ -257,7 +257,7 @@ function emptyModule(
     facts: { marker: null, planners: {} },
     diagnostics: [],
     dependencies: [],
-    persisted: null,
+    reads: null,
     output: requested,
   }
 }
@@ -478,9 +478,8 @@ async function settle(
       }
       if (result.kind !== 'plan') {
         if (cache.latestRevision(key) === rev && cache.holdsOther(key, rev)) {
-          // the file's text has no plan: the plan of its old text, or a
-          // restored one, goes with its rows (a later event of what it read
-          // reports nothing)
+          // the file's text has no plan: the plan of its old text goes with
+          // its rows (a later event of what it read reports nothing)
           cache.delete(key)
         }
         return { settled: result, generation: cache.generation(key) }
@@ -561,7 +560,7 @@ function emitSettled(
       facts: { marker: null, planners: {} },
       diagnostics: settled.diagnostics,
       dependencies: [],
-      persisted: null,
+      reads: null,
       output: requested,
     }
   }
@@ -598,7 +597,7 @@ function emitFrom(
     get dependencies() {
       return [...dependencyPaths(plan.dependencies, caches)]
     },
-    persisted: { key: entry.key, dependencies: plan.dependencies },
+    reads: { key: entry.key, dependencies: plan.dependencies },
     output: requested,
   }
 }

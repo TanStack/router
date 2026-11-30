@@ -104,11 +104,11 @@ function fingerprintIndexKey(fp: DependencyFingerprint): string | null {
 }
 
 /**
- * A plan's dependencies as a host persists them with the plan's module
- * (plain data): a later process restores them (`restorePlans`) for a module
- * the bundler's persistent cache restores without compiling it.
+ * What a plan's compile read (plain data): its key and dependencies, which
+ * a webpack-family host records with each module of the plan
+ * (`recordOfReads`).
  */
-export interface PersistedPlan {
+export interface PlanReads {
   key: PlanKey
   dependencies: ReadonlyArray<DependencyFingerprint>
 }
@@ -183,12 +183,6 @@ export interface StandingAt {
   resolvedAt: number
   factsAt: number
 }
-
-/** A snapshot checked by nothing yet (a restored plan): every answer is asked. */
-export const NEVER_CHECKED: StandingAt = Object.freeze({
-  resolvedAt: -1,
-  factsAt: -1,
-})
 
 /** What `stable` reads the versions from (`CompilerCaches`). */
 interface Versions {
@@ -270,8 +264,7 @@ async function checkSnapshot<T>(
 
 /**
  * `stable(snapshot)`, the one check of a plan's dependencies `fps`, read
- * at `at`, for an attempt before publication, a plan hit and a restored
- * plan: rounds of `checkSnapshot` until one is not unsettled (each asks
+ * at `at`, for an attempt before publication and a plan hit: rounds of `checkSnapshot` until one is not unsettled (each asks
  * again what the version that moved answers). A hit's plan is left only
  * through its refusal (an eviction) or its replacement by a request of
  * another text, never by a compile of its own text over it.
@@ -349,7 +342,7 @@ async function failedKind(
 
 /**
  * Reverse index: dependency path (or a bucket of resolutions without one) →
- * the keys whose published (or restored) plan depends on it, with each
+ * the keys whose published plan depends on it, with each
  * key's own buckets (`planKey → paths`) so publishing and evicting a plan
  * touch its rows only. An empty bucket is removed: the index holds rows of
  * live plans only. A compile in flight has no rows: its snapshot check
@@ -731,7 +724,7 @@ export interface InFlight {
 
 /**
  * What the cache keeps of one key while it is live: from a request's
- * arrival, or a restored plan, until the key has no plan and no request in
+ * arrival until the key has no plan and no request in
  * progress (then it is retired: no attempt holds its generation number and
  * no request its revision any more, and the next request starts over).
  */
@@ -750,8 +743,6 @@ interface PlanRecord {
   active: number
   /** The published plan. */
   entry: CacheEntry | null
-  /** A plan known by its dependencies only (`PlanCache.restore`). */
-  restored: PersistedPlan | null
   /** The compile in flight: requests at its revision wait for it instead of compiling again. */
   flight: InFlight | null
 }
@@ -792,7 +783,6 @@ export class PlanCache {
         latest: undefined,
         active: 0,
         entry: null,
-        restored: null,
         flight: null,
       }
       this.records.set(ks, r)
@@ -808,7 +798,7 @@ export class PlanCache {
 
   /** Retires a record that holds nothing (`PlanRecord`); true when retired. */
   private retire(ks: string, r: PlanRecord): boolean {
-    if (r.entry || r.restored || r.active > 0) {
+    if (r.entry || r.active > 0) {
       return false
     }
     this.records.delete(ks)
@@ -826,7 +816,7 @@ export class PlanCache {
     return this.records.get(planKeyString(key))?.generation ?? 0
   }
 
-  /** Whether the core holds anything of `key`: a request in progress, a published or restored plan. */
+  /** Whether the core holds anything of `key`: a request in progress or a published plan. */
   live(key: PlanKey): boolean {
     return this.records.has(planKeyString(key))
   }
@@ -870,11 +860,8 @@ export class PlanCache {
     if (!r) {
       return false
     }
-    // (a published and a restored plan are never both held)
     const kept =
-      revision !== undefined
-        ? r.entry?.revision === revision
-        : r.entry === null && r.restored === null
+      revision !== undefined ? r.entry?.revision === revision : r.entry === null
     if (revision !== undefined && r.latest === revision) {
       return kept ? false : this.delete(key)
     }
@@ -962,7 +949,6 @@ export class PlanCache {
       return false
     }
     r.entry = entry
-    r.restored = null
     count('plans')
     // its rows replace the key's previous plan's
     this.dependents.publish(
@@ -977,13 +963,12 @@ export class PlanCache {
   }
 
   /**
-   * Evicts a key's published or restored plan; true when it had one. The
-   * eviction of a plan of the key's latest text moves the generation: an
-   * attempt begun before it, and an answer taken before it, are of what was
-   * evicted. A plan of an older text has no current answer (the request of
-   * the newer text moved the generation past it), and a restored plan none
-   * at all (it is never a hit): their eviction moves nothing, so nothing of
-   * the latest text compiles again for it.
+   * Evicts a key's published plan; true when it had one. The eviction of a
+   * plan of the key's latest text moves the generation: an attempt begun
+   * before it, and an answer taken before it, are of what was evicted. A
+   * plan of an older text has no current answer (the request of the newer
+   * text moved the generation past it): its eviction moves nothing, so
+   * nothing of the latest text compiles again for it.
    */
   delete(key: PlanKey): boolean {
     const ks = planKeyString(key)
@@ -991,10 +976,9 @@ export class PlanCache {
     if (!r) {
       return false
     }
-    const had = r.entry !== null || r.restored !== null
+    const had = r.entry !== null
     const moves = r.entry !== null && r.entry.revision === r.latest
     r.entry = null
-    r.restored = null
     this.dependents.drop(key)
     if (!this.retire(ks, r) && moves) {
       r.generation++
@@ -1002,50 +986,31 @@ export class PlanCache {
     return had
   }
 
-  /**
-   * Whether the key holds a plan that is not of text `revision`: a
-   * published plan of another text, or a restored one (known by its
-   * dependencies only).
-   */
+  /** Whether the key holds a published plan that is not of text `revision`. */
   holdsOther(key: PlanKey, revision: string): boolean {
-    const r = this.records.get(planKeyString(key))
-    if (!r) {
-      return false
-    }
-    return r.entry ? r.entry.revision !== revision : r.restored !== null
+    const entry = this.records.get(planKeyString(key))?.entry
+    return !!entry && entry.revision !== revision
   }
 
-  /**
-   * Adds a plan known by its dependencies only (`restored`); a key with a
-   * published plan or a request in progress keeps its own.
-   */
-  restore(plan: PersistedPlan): void {
-    const live = this.records.get(planKeyString(plan.key))
-    if (live && (live.entry || live.active > 0)) {
-      return
-    }
-    this.recordOf(plan.key).restored = plan
-    this.dependents.publish(plan.key, indexKeysOf(plan.dependencies))
-  }
-
-  /** The dependencies of a key's published or restored plan (null: none). */
+  /** The dependencies of a key's published plan (null: none). */
   dependenciesOf(key: PlanKey): ReadonlyArray<DependencyFingerprint> | null {
-    const r = this.records.get(planKeyString(key))
-    return r?.entry?.plan.dependencies ?? r?.restored?.dependencies ?? null
+    return (
+      this.records.get(planKeyString(key))?.entry?.plan.dependencies ?? null
+    )
   }
 
-  /** The keys of the published and restored plans. */
+  /** The keys of the published plans. */
   keys(): Array<PlanKey> {
     const out: Array<PlanKey> = []
     for (const r of this.records.values()) {
-      if (r.entry || r.restored) {
+      if (r.entry) {
         out.push(r.key)
       }
     }
     return out
   }
 
-  /** Live keys (published, restored, or with a request or compile) whose canonical id lives at `path`. */
+  /** Live keys (published, or with a request or compile) whose canonical id lives at `path`. */
   keysAt(path: string): Array<PlanKey> {
     return [...(this.byPath.get(path)?.values() ?? [])].map((r) => r.key)
   }
@@ -1064,8 +1029,8 @@ export class StaleSets {
   private readonly tracked = new Set<string>()
 
   /**
-   * The environment's bundler holds modules from now on (a dev server's
-   * environment, a compiler past its first compilation's make): a registry
+   * The environment's bundler holds modules from now on (a Vite dev
+   * server's environment): a registry
    * change stales its file there whether or not a plan of it exists (a
    * module served before it was a route has none).
    */
@@ -1099,21 +1064,6 @@ export class StaleSets {
     this.byEnv.delete(env)
     count('stalePaths', -set.size)
     return [...set]
-  }
-
-  /** Whether the environment's set holds a path. */
-  has(env: string): boolean {
-    return this.byEnv.has(env)
-  }
-
-  /** The paths of the environment's set, left in it. */
-  paths(env: string): Array<string> {
-    return [...(this.byEnv.get(env) ?? [])]
-  }
-
-  /** Whether the environment's set holds `path`. */
-  holds(env: string, path: string): boolean {
-    return this.byEnv.get(env)?.has(path) ?? false
   }
 
   /**
