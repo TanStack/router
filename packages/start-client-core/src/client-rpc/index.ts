@@ -1,4 +1,6 @@
+/** @internal */
 export { createClientRpc } from './createClientRpc'
+/** @internal */
 export {
   FRAME_HEADER_SIZE,
   FRAME_TYPE_CHUNK,

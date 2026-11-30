@@ -90,6 +90,7 @@ export interface RsbuildEnvironmentPlanResult {
   alias: Record<string, string>
 }
 
+// @internal
 export function createRsbuildEnvironmentPlan(opts: {
   root: string
   entryAliases: RsbuildResolvedEntryAliases

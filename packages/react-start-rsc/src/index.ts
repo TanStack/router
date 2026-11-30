@@ -11,6 +11,7 @@ export type {
 } from './ServerComponentTypes'
 
 // CSS hrefs symbol for type-safe access
+/** @internal */
 export { SERVER_COMPONENT_CSS_HREFS } from './ServerComponentTypes'
 
 // Stubs for RSC-only functions - throw if called outside RSC context

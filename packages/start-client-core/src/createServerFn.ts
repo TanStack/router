@@ -375,7 +375,9 @@ export type Fetcher<TMiddlewares, TInputValidator, TResponse> =
 export interface FetcherBase {
   [TSS_SERVER_FUNCTION]: true
   url: string
+  /** @internal */
   method: Method
+  /** @internal */
   __executeServer: (opts: {
     method: Method
     data: unknown
@@ -497,7 +499,9 @@ export type ServerFnBaseOptions<
     ReadonlyArray<AnyFunctionMiddleware | AnyRequestMiddleware>
   >
   validator?: ConstrainValidator<TRegister, TMethod, TInputValidator, TStrict>
+  /** @internal */
   extractedFn?: CompiledFetcherFn<TRegister, TResponse>
+  /** @internal */
   serverFn?: ServerFn<
     TRegister,
     TMethod,
@@ -750,6 +754,7 @@ export interface ServerFnBuilder<
   >(
     options?: ServerFnOptions<TNewMethod, TNewStrict>,
   ): ServerFnBuilder<TRegister, TNewMethod, TNewStrict>
+  /** @internal */
   options: ServerFnBaseOptions<
     TRegister,
     TMethod,
@@ -776,6 +781,7 @@ export interface ServerFnWithTypes<
     TResponse,
     TStrict
   >
+  /** @internal */
   options: ServerFnBaseOptions<
     TRegister,
     TMethod,
