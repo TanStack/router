@@ -1,4 +1,5 @@
-import { createFileRoute, deepEqual } from '@tanstack/solid-router'
+import { createFileRoute } from '@tanstack/solid-router'
+import { isEqualData } from '~/utils/isEqualData'
 
 import { createSignal, For } from 'solid-js'
 import { createServerFn } from '@tanstack/solid-start'
@@ -153,7 +154,7 @@ function Test(props: TestCase) {
   const [result, setResult] = createSignal<null | unknown>(null)
   function comparison() {
     if (result()) {
-      const isEqual = deepEqual(result(), props.expected)
+      const isEqual = isEqualData(result(), props.expected)
       return isEqual ? 'equal' : 'not equal'
     }
     return 'Loading...'

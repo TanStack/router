@@ -5,6 +5,7 @@ import { hydrate } from '@tanstack/react-router/ssr/client'
 import { isServer } from '@tanstack/router-core/isServer'
 import { createDiagnostics, hashLinkCount } from '../fixture'
 import { createFixtureRouter } from './app'
+import type { AnyRouteMatch } from '@tanstack/react-router'
 
 export const serverEnvironment = isServer
 let router: ReturnType<typeof createFixtureRouter> | undefined
@@ -64,11 +65,11 @@ export function ready() {
 }
 
 export function snapshot() {
-  const matches = router?.stores.matches.get()
+  const matches: Array<AnyRouteMatch> | undefined = router?.state.matches
   return {
     diagnostics: { ...diagnostics },
     errors: [...errors],
-    location: router?.stores.location.get().href,
+    location: router?.state.location.href,
     matches: matches?.map((match) => ({
       status: match.status,
       context: match.context,
