@@ -9,9 +9,10 @@
  *
  * The map keeps one direction: what a reader read, and the key of each
  * part, is its read list: the running attempt's, or its published plan's
- * once the attempt published (one owner at a time: `attempts`).
- * Resolutions are not rows: an event asks the ones it may move again, in
- * one pass over the published plans (`ReadCheck`, R47).
+ * once the attempt published (one owner at a time: `attempts`). A
+ * resolution's row is of its answer (`resolutionRow`: failed, external, or
+ * the file found): an event asks again, in one pass (`ReadCheck`, R47), the
+ * resolutions of the readers of the rows it may move.
  */
 import { exportKeyOf } from './summary'
 import { isVirtualId, namesKey, shapeKey } from './facts'
@@ -35,9 +36,31 @@ import type { PlanKey } from './identity'
 
 /**
  * A part of a file (README.md, "Values and summaries"); of the route
- * registry (`ROUTE_REGISTRY`), an entry by route file path.
+ * registry (`ROUTE_REGISTRY`), an entry by route file path; of a
+ * resolution's row (`resolutionRow`), its resolutions.
  */
-export type Part = 'marker' | 'readable' | 'shape' | 'names' | `entry:${string}`
+export type Part =
+  | 'marker'
+  | 'readable'
+  | 'shape'
+  | 'names'
+  | 'resolution'
+  | `entry:${string}`
+
+/** The rows of resolutions that found no file, and of those that found an external. */
+const FAILED_ROW = '\u0000resolve:failed'
+const EXTERNAL_ROW = '\u0000resolve:external'
+/** The prefix of the row of the resolutions that found a file. */
+const FOUND_ROW = '\u0000resolve:'
+
+/** The reader map's row of a resolution's answer (R47): failed, external, or the file found. */
+export function resolutionRow(resolved: string | null): string {
+  return resolved === null
+    ? FAILED_ROW
+    : resolved === EXTERNAL_RESOLUTION
+      ? EXTERNAL_ROW
+      : FOUND_ROW + pathOfId(resolved)
+}
 
 /** The key of `part` of `id` in a read list (undefined: not read yet). */
 function keyIn(
@@ -53,7 +76,7 @@ function keyIn(
       }
     } else if (fp.kind === 'parts' && fp.canonicalId === id) {
       if (name === null) {
-        const key = fp[part as Exclude<Part, `entry:${string}`>]
+        const key = fp[part as Exclude<Part, 'resolution' | `entry:${string}`>]
         return key === undefined ? undefined : String(key)
       }
       const at = fp.entries?.indexOf(name) ?? -1
@@ -169,7 +192,9 @@ export class ReaderMap {
     for (const fp of list) {
       if (fp.kind === 'route-registry') {
         unrow(ROUTE_REGISTRY, `entry:${fp.path}`)
-      } else if (fp.kind === 'parts') {
+      } else if (fp.kind === 'resolution') {
+        unrow(resolutionRow(fp.resolved), 'resolution')
+      } else {
         for (const part of ['marker', 'readable', 'shape', 'names'] as const) {
           if (fp[part] !== undefined) {
             unrow(fp.canonicalId, part)
@@ -288,28 +313,52 @@ export class ReaderMap {
       out.push(...this.evict(caches, stale))
     }
     // the resolutions the event may move (R47), asked again in one pass
+    // the resolutions the event may move (R47), of the readers of the rows
+    // it may move, asked again in one pass
     const check = new ReadCheck(caches, hosts)
     const asks = resolutionAsks(change, check)
     if (asks) {
+      const readers = new Set<string>()
+      const add = (row: string) => {
+        for (const ks of this.byId.get(row)?.get('resolution') ?? []) {
+          readers.add(ks)
+        }
+      }
+      add(FAILED_ROW)
+      if (
+        change.kind === 'change' &&
+        (id.endsWith('/package.json') || RESOLVER_CONFIG.test(id))
+      ) {
+        add(EXTERNAL_ROW)
+      }
+      // (every file the event may move is under its directory)
+      const moves = fileMoves(change)
+      const under = FOUND_ROW + id.slice(0, id.lastIndexOf('/') + 1)
+      for (const row of this.byId.keys()) {
+        if (row.startsWith(under) && moves(row.slice(FOUND_ROW.length))) {
+          add(row)
+        }
+      }
       const moved: Array<Promise<void>> = []
-      for (const cache of caches.plans.values()) {
-        for (const entry of cache.plans()) {
-          const list = entry.plan.dependencies
-          const answer = check.moved(entry.key.env, list, asks(list))
-          if (answer === false) {
-            continue
+      for (const ks of readers) {
+        const key = this.keys.get(ks)!
+        const cache = planCacheFor(caches, key.env)
+        const plan = cache.get(key)
+        const list = this.listOf(caches, ks)
+        const answer = check.moved(key.env, list, asks(list))
+        if (answer === false) {
+          continue
+        }
+        // (still the reader's plan: what replaced it read the files as they are)
+        const evict = (m: boolean) => {
+          if (m && cache.get(key) === plan) {
+            out.push(...this.evict(caches, [ks]))
           }
-          // (still the key's plan: what replaced it read the files as they are)
-          const evict = (m: boolean) => {
-            if (m && cache.get(entry.key) === entry) {
-              out.push(...this.evict(caches, [planKeyString(entry.key)]))
-            }
-          }
-          if (answer === true) {
-            evict(true)
-          } else {
-            moved.push(answer.then(evict))
-          }
+        }
+        if (answer === true) {
+          evict(true)
+        } else {
+          moved.push(answer.then(evict))
         }
       }
       await Promise.all(moved)
@@ -393,9 +442,7 @@ async function partKey(
  * reported as one; every resolution of a list with one under a
  * `package.json`'s directory, whose `imports` and `exports` decide more than
  * the files beside it), and externals once a resolver's config changed.
- * Every file a found resolution can be asked for is under the event's
- * directory: one prefix test turns the others away. Null when none (a
- * virtual module's change moves no file).
+ * Null when none (a virtual module's change moves no file).
  */
 function resolutionAsks(
   change: FileChange,
@@ -409,41 +456,37 @@ function resolutionAsks(
   const manifestAt = path.endsWith('/package.json')
   const resolverConfig =
     kind === 'change' && (manifestAt || RESOLVER_CONFIG.test(path))
-  const taken =
-    !virtual && (kind !== 'unlink' || manifestAt) ? shadowedBy(path) : null
-  const dir = path.slice(0, path.lastIndexOf('/') + 1)
-  /** A found resolution of a file under the event's directory, with that file. */
-  const near = (r: Read): string | null =>
-    r.kind === 'resolution' && r.resolved !== null && r.resolved.startsWith(dir)
-      ? check.fileOf(r)
-      : null
-  const own = (r: Read): boolean => {
-    if (r.kind !== 'resolution') {
-      return false
-    }
-    if (r.resolved === null) {
-      return !virtual && isFailed(r)
-    }
-    if (r.resolved === EXTERNAL_RESOLUTION) {
-      return resolverConfig
-    }
-    const file = near(r)
-    return (
-      file !== null &&
-      (file === path ? kind !== 'change' : taken !== null && taken(file))
-    )
+  const moves = fileMoves(change)
+  const found = (r: Read): boolean => {
+    const file = r.kind === 'resolution' ? check.fileOf(r) : null
+    return file !== null && moves(file)
   }
-  if (!manifestAt || taken === null) {
+  const own = (r: Read): boolean =>
+    r.kind === 'resolution' &&
+    (r.resolved === null
+      ? !virtual && isFailed(r)
+      : r.resolved === EXTERNAL_RESOLUTION
+        ? resolverConfig
+        : found(r))
+  if (!manifestAt) {
     return () => own
   }
   const all = (r: Read) => r.kind === 'resolution'
-  return (list) =>
-    list.some((r) => {
-      const file = near(r)
-      return file !== null && taken(file)
-    })
-      ? all
-      : own
+  return (list) => (list.some(found) ? all : own)
+}
+
+/**
+ * Whether a file event may move a resolution that found `file`: the file
+ * itself when it was added or removed, or a file a new one may take.
+ */
+function fileMoves(change: FileChange): (file: string) => boolean {
+  const { path, kind } = change
+  const taken =
+    !isVirtualId(path) && (kind !== 'unlink' || path.endsWith('/package.json'))
+      ? shadowedBy(path)
+      : null
+  return (file) =>
+    file === path ? kind !== 'change' : taken !== null && taken(file)
 }
 
 /**

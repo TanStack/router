@@ -16,6 +16,7 @@ import { parseModule } from './source'
 import { ModuleAnalysis } from './analysis'
 import { AnalysisPlan } from './plan'
 import { EXTERNAL_RESOLUTION, ReadList } from './cache'
+import { resolutionRow } from './readers'
 import { emitRecipe, substituteSpecifier } from './emit'
 import { dedupeEdges, sourceEdges, wholeModule } from './edges'
 import { SourceText } from './output-builder'
@@ -523,6 +524,7 @@ async function runAttempt(
         entry,
       ))
       list.record(`resolve\0${importer}\0${specifier}`, entry)
+      list.reads?.(resolutionRow(resolved), 'resolution')
       // an external has nothing readable behind it
       return resolved === EXTERNAL_RESOLUTION ? null : resolved
     })
