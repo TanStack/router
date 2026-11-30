@@ -1377,10 +1377,9 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
        * resolver must have (a build has no next compilation). A child's
        * closure reads its own graph (its entry, its imports: what a build
        * of the child alone gives) and builds its own modules: the resolver,
-       * `hold` and the restored edge modules are the compiler's state, and
-       * the drain takes the compiler's stale sets. No count bounds it: a
-       * denied module is built as its real module at most once per
-       * compilation (`flipped`), each resolver content once, each restored
+       * `hold` and the restored edge modules are the compiler's state. No
+       * count bounds it: a denied module is built as its real module at most
+       * once per compilation (`flipped`), each resolver content once, each restored
        * edge module once; a round that builds only mocks brings no module
        * (a mock imports the mock runtime only), so the round after it
        * builds no mock. So rounds are at most 2 · (modules built real +

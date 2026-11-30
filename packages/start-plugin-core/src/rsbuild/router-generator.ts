@@ -91,7 +91,7 @@ export interface RsbuildRouteGenerator {
     removed: ReadonlyArray<string>,
   ) => Promise<void>
   close: () => Promise<void>
-  /** Route files whose registry entry changed (the compilers invalidate their plans); gives the unsubscribe. */
+  /** Route files whose registry entry changed (the compilers build them again); gives the unsubscribe. */
   onRoutesChanged: (listener: (files: Array<string>) => void) => () => void
   /** The client's route tree module. */
   clientRouteTree: {

@@ -334,137 +334,79 @@ into).
 
 | phase | what                                                                                                                                                                                                                                                                                                        |
 | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A     | identify (canonical id = host id minus compiler-owned query keys), validated plan-cache lookup, parse, Tier 0 analysis (imports/exports/edges/markers), each planner's `gate`, async `prefetch` (resolutions, other files' parts; may withdraw the planner)                                                 |
+| A     | identify (canonical id = host id minus compiler-owned query keys), plan memo lookup, parse, Tier 0 analysis (imports/exports/edges/markers), each planner's `gate`, async `prefetch` (resolutions, other files' parts; may withdraw the planner)                                                            |
 | B     | synchronous `plan` of every planner in order on an `AnalysisPlan`, `resolve()` (claims, clusters, roots, homes, glue, the removal), `freeze()` (`freeze.ts`) into a plain-data `EmitPlan`, beside the per-output edges the policies read (`edges.ts`, one builder for both tiers; not cached with the plan) |
-| C     | per-output edge `policy` (import protection substitutes specifiers), snapshot validation of every dependency, publication to the cache                                                                                                                                                                      |
+| C     | per-output edge `policy` (import protection substitutes specifiers), publication to the plan memo                                                                                                                                                                                                           |
 | D     | emission of the requested output, on demand                                                                                                                                                                                                                                                                 |
 
-Tier 1 (units, symbols, classified references) is built only when a planner needs it. Phase C restarts the compile
-(up to 3 attempts) when a dependency changed underneath it or an eviction or its file's event of another text moved
-its key's generation; a compile overtaken by a newer revision of its own file is returned but not published. A request settles on the module untouched or compiled (a derived id
-of an untouched module is the empty module) and its host acts on it while the request is open (`settleModule(input,
-host, caches, use)`; `compileModule` is its output): `current()` says no newer answer of the key exists (the key's
-latest text is the request's, and its generation is the one the answer was taken at: a request of another text, a
-file event, a removal or an eviction moves it; sibling outputs of one text share it). A host writes shared state
-only for a current answer, such as Start's server-function registry. A revision is newer by its request's arrival, noted once: a request that waits (a plan hit's
-validation, a compile it shares) and then compiles never takes back the latest revision from one that arrived meanwhile. Requests of one text share one compile: a request (any id of the file) arriving while that
-text compiles waits for it and emits its own output from the result.
+Tier 1 (units, symbols, classified references) is built only when a planner needs it. A compile publishes its plan
+only while its text is its key's latest (a newer request, the file's removal: the plan answers its own requests). A
+request settles on the module untouched or compiled (a derived id of an untouched module is the empty module) and its
+host acts on it while the request is open (`settleModule(input, host, caches, use)`; `compileModule` is its output). A
+host writes shared state (Start's server-function registry, import protection's records) only for an answer its
+bundler keeps: on a Vite dev server, one whose module Vite has not invalidated since the hook began; a build, Vite's
+bundled client and the webpack family keep every result (each runs a module's hooks before it delivers the next event
+that could overtake them). A revision is newer by its request's arrival, noted once: a request that waits (a compile it
+shares) and then compiles never takes back the latest revision from one that arrived meanwhile. Requests of one text
+share one compile: a request (any id of the file) arriving while that text compiles waits for it and emits its own
+output from the result.
 
-## Caches and invalidation (`cache.ts`, `host.ts`)
+## Caches and freshness (`cache.ts`, `host.ts`, `readers.ts`)
 
-- `PlanCache`: one plan per (env, canonical id, config key; the late pass is a second config key of a file), the latest revision only. A hit is _validated_ (same canonical identity,
-  input hash, config/env digest, and every dependency fingerprint still current). Live keys (published, or with a
-  request in progress) are indexed by path, so `invalidate()` finds a changed file's plans without scanning.
-- `DependencyLedger`: dependencies are recorded as facts are acquired (resolutions, failed ones included, the parts
-  read of each file, route registry digests), and a `DependentsIndex` maps a
-  published (or restored) plan's dependencies back to it, until it is evicted or replaced. An event checks the plans
-  that depend on its path; a compile running has no rows: its snapshot check asks again what the event moved (the file
-  set, the raw facts), and refuses or accepts in its own turn.
-- **A Vite dev server** keeps a reader map instead (`readers.ts`, `CompilerCaches.readers`): each read of another
-  file's part notes its reader before the read. A file event (its `hotUpdate`, or `watchChange` where Vite calls none:
-  bundled dev, `server.hmr: false`) compares the parts that have readers once for every environment, with the text Vite
-  read when it did: a reader whose own read list (the running attempt's ledger, or its published plan's
-  dependencies) holds another key for a part loses its plan, and Vite invalidates its modules (the one-argument form:
-  a transform in flight is dropped). A removal drops the file's own rows and plans (`PlanCache.removed`: only a
-  compile of a key's latest text publishes) and evicts its readers. The route registry is a file of the map (its
-  parts: its entries by path, keyed by `digestFor`), and each publication is its event, compared in its own turn.
-  Resolutions are no rows: every file event re-validates the ones it may move as `invalidate` does
-  (`revalidateDependents`, below; R47), through a dependents index of resolutions only. A plan hit is not validated, and a compile across an event that evicted a
-  reader runs again before it returns (`epoch`) while its text is its key's latest.
-- `invalidate(caches, change, hosts)` is **the** invalidation operation of the other hosts (webpack family, a Vite
-  watch build): they call it for every file event they see (every hook, every environment) and for registry
-  changes. Calls for one path run one after the other;
-  `caches.settled()` resolves once none runs. The call returns nothing.
-  - **Repeats are harmless.** The raw-facts cache keeps the revision of the text it read of each path (`seen`); the
-    event reads the file once, and a change whose text is what the caches read (an echo, a touch, the same event
-    through a second hook) marks no fact stale.
-  - **An event is judged by the file as it is.** A removal of a file that reads back is an add, and a change of one that
-    reads nothing a removal. An event
-    that reads the file empty reads it again for a moment (an in-place save reported between truncation and write),
-    when a raw fact or a plan depends on the file's text, unless an event read it empty and waited in vain and the file's modification time is the same (a repeat of that
-    event through another hook; a time of whole seconds counts as unknown: a filesystem of coarse times stamps a save
-    like the write before it).
-  - **Every file event moves the file set** (`fileSetVersion`), a repeat included: any may hide a creation (chokidar
-    folds a removal and a re-creation within its window into one change; Rspack lists a file back in its batch as
-    modified). So a plan's resolutions are asked again at its next request, and a
-    snapshot check asks its resolutions again once an event ran since they were checked (`stable`, below). The event also asks the failed resolutions of every published plan, and the resolutions the file may take
-    (a file of the same name with another extension, or of a directory a resolution went into, looked up in the
-    dependents index by directory and name, not scanned).
-  - **Dependents.** A change marks the file's raw facts stale (its next build takes the text the event read) and
-    re-validates dependents' fingerprints with each environment's own resolver (a resolver that throws makes the plan
-    stale, and its next compile reports the error). A plan answers for its file's text: the file's change evicts its
-    plans of another text in every environment (`PlanCache.supersede`). The event never sets the key's latest text
-    from the file's raw text (an upstream plugin may hand the compiler another text: a banner). An event of another
-    text than the latest request's, or of a text the compiler cannot compare (a file it does not read: a module another
-    plugin compiles from it, compiled in place, such as `.mdx` or a Vue SFC's blocks, whose every event reads the same),
-    is of a text no request settled: the key's generation moves (a compile running attempts again, an open answer is
-    not current) and the file enters the stale set until a request settles the event's text. An event of the latest
-    request's text moves nothing. Only the file's removal clears the latest text (`PlanCache.removed`): no compile
-    running publishes until a request notes its text. A plan
-    of the text the event read stays, with its rows (a touch, a request of the new text ahead of its event); an evicted one's file enters the
-    stale set, for a bundler that skipped building it (webpack's content-hash snapshot of a file written unchanged
-    after a loader before the compiler rewrote it; the takers let the event's own file go). A compile of a key's
-    latest text without a plan (untouched, empty, not parsed) evicts the plan of an older one. A removal evicts the file's plans and stales every plan that read the
-    file, unasked, on every host alike: its modules are built again at once, against what its imports find now
-    (another file: `./b` found `b.ts` and finds `b/index.ts`; an external; or nothing, a failed resolution that every
-    later file event asks again, so the file's return or a fallback created later builds them again). Vite dev keeps
-    no module of a removed import waiting: the removal's update invalidates the importer, as Rsbuild, webpack and a
-    watch build rebuild it (an import its output keeps fails there; one the compile erased does not). Events of
-    different paths run at once: a plan judged stale is evicted and enters the stale set only if it is still the key's
-    plan once its checks answered (another event may have evicted it meanwhile, e.g. its own file's removal, which
-    took the file out of the stale sets). A removal is told to the session (`createCompilerCaches`' `removed`: Start forgets the file's server
-    functions and import protection's records there).
-  - **Stale sets.** The plans found stale enter their environment's **stale set** (`caches.stale`): the files whose
-    modules the bundler must build again and will not build on its own, kept until a host takes them
-    (`take(env)`). The other writers: a registry
-    change (the file, in every environment that has compiled), a plan hit that fails validation (the file,
-    so its other outputs follow; when no invalidation runs, counted as `staleHits` when a fact failed, a defect:
-    `invalidate()` checks every fact, and as `lazyHits` when only a resolution or a route-registry digest did, which
-    the next request asks again by design: `TSR_COMPILER_STATS`), and a compile every attempt of which was
-    overtaken.
-  - **Takers.** A Vite watch build at each environment's `buildStart`: a Rolldown watch rebuild runs
-    every `load` and `transform` again, so it builds every stale module (an assumption test in
-    `start-build-watch.test.ts` fails if a rebuild stops doing so).
-  - **Virtual modules.** Raw facts are of a text: a file's, one entry for every environment, or a virtual module's
-    (`isVirtualId`), one entry per environment, since each environment's bundler loads the id itself and a plugin's
-    `load` may answer each differently (R36: the summary domain is the exact-id load). No file event names a virtual
-    module: its host's update does. A Vite dev host's `hotUpdate` evicts the readers of each virtual module its update
-    lists (a plugin that regenerated one puts it there) or that imports one of them (a file the module's `load`
-    watched, which Vite records as an import), unasked (`ReaderMap.virtualChanged`): every environment's entry is
-    stale. A Vite watch rebuild tells no virtual module's change: each environment's `buildStart` expires
-    the virtual modules it read and evicts its plans that read one (`expireVirtual`): the rebuild loads them again.
-  - **Parts.** A change of a file invalidates an importer only when a part it read changed (an absent name appearing
-    counts: its entry was read as none). An export added to a widely imported module re-plans none of its importers
-    but those that list its names. A published plan keeps one `parts` record per file it read: the key of each part,
-    and the entry names with their keys, or none when the file exports none of them (a barrel's star targets are
-    visited for every name, so one record per name grew with names × targets).
-- **One snapshot check** (`stable(snapshot)`, for an attempt before publication and a plan hit): a
-  snapshot is the dependencies read plus the `fileSetVersion` and
-  `RawFactsCache.version` they were checked at (`CacheEntry.resolvedAt`, `factsAt`). The asynchronous part asks what
-  may have moved: resolutions once the file set moved, raw facts once their version did. The caller acts in the turn
-  the verdict is reached: it refuses (a fingerprint not current: a failed hit evicts and is counted there) or accepts
-  (both versions unmoved since the round began, the route-registry digests read again: a watch build's registry
-  publication calls no `invalidate`), and only while the entry judged is still the one (a hit: still the key's plan;
-  an attempt: the key's generation unmoved). A version that moved during a round makes the check ask again what it
-  answers (it ends once a round overlaps no event: a hit during an event storm waits for the storm). A hit's plan is
-  left only through its refusal, an eviction, never replaced by a compile of its own text. An attempt reads one answer of each fact,
-  however many reads ask it (`runAttempt`): what the ledger records is what the plan was made of. The raw-facts
-  version moves on every `markStale`, `forget`, `retain` drop, `expireVirtual` and `releaseVirtual`, which is how
-  anything that changes a raw-facts answer reaches the cache (a host that saw a file missing marks it stale when it
-  may have appeared; a virtual module's miss is kept, as its text would be: no file event names it).
-- **The generation.** Evicting a plan of the key's latest text moves it (`PlanCache.delete`: a failed hit, an
-  invalidation, a registry change, an own-file event of another text): an attempt begun before it does not publish,
-  and an answer taken before it is not current. A plan of an older text has no current answer: its eviction moves
-  nothing. An own-file event of another text than the latest request's, or of a text the compiler
-  cannot compare, moves it too (`PlanCache.supersede`), and one of the latest request's text moves nothing.
+- `PlanCache`, the plan memo: one plan per (env, canonical id, config key; the late pass is a second config key of a
+  file) at the key's latest text, shared by the module's own and derived requests, and never validated. Live keys
+  (published, or with a request in progress) are indexed by path.
+- **What a plan read** is its read list (`ReadList`, then `EmitPlan.dependencies`): each answer a compile was given,
+  once, the first read's (one answer per fact for the whole compile, however many reads ask it): its resolutions,
+  failed ones included, the parts read of each file (one `parts` entry per file: the key of each part, and the entry
+  names with their keys, or none when the file exports none of them), and the route registry digests it read.
+- **A reader is recompiled only when an answer it was given changes**; finding the readers is the host's part, and so
+  is dropping their plans:
+  - **A Vite dev server** keeps a reader map (`readers.ts`, `CompilerCaches.readers`): each read of another file's part
+    notes its reader before the read. A file event (its `hotUpdate`, or `watchChange` where Vite calls none: bundled
+    dev, `server.hmr: false`) compares the parts that have readers once for every environment, with the text Vite read
+    when it did: a reader whose own read list (the running compile's, or its published plan's) holds another key for a
+    part loses its plan, and Vite invalidates its modules (the one-argument form: a transform in flight is dropped). A
+    removal drops the file's own rows and plans (`PlanCache.removed`: only a compile of a key's latest text publishes)
+    and evicts its readers. The route registry is a file of the map (its parts: its entries by path, keyed by
+    `digestFor`), and each publication is its event, compared in its own turn. A compile across an event that evicted
+    a reader, or across a creation or a removal, runs again before it returns (`epoch`) while its text is its key's
+    latest.
+  - **Resolutions (R47)** are no rows: every file event asks again, in one pass over the published plans (`ReadCheck`,
+    each failed resolution once whatever plans hold it), the failed resolutions (any event of a file may hide a
+    creation: chokidar folds a removal and a re-creation into one change), the ones that found the file when it was
+    added or removed, the ones a new file of their name may take (a file of the same name with another extension, or
+    under a directory a resolution went into; every resolution of a plan with one under a changed `package.json`'s
+    directory), and the externals once a `package.json` or a `tsconfig` changed. A plan whose answer moved is evicted
+    like a reader (a resolver that throws evicts it, and its next compile reports the error).
+  - **The webpack family** checks its modules' records (below, `ModuleRecords`, the same `ReadCheck` pass): a module
+    whose list holds another answer is rebuilt and its plan goes. Start's Rsbuild host drops every plan at a file
+    event (`fileChanged` for each listed path): Rspack rebuilds a reader of its own (a path its resolution missed was
+    created, a manifest it read changed), and the same text would take its plan.
+  - **A Vite watch build** drops an environment's plans at each rebuild's `buildStart` (`rebuildStarts`): Rolldown
+    runs every `load` and `transform` again (an assumption test in `start-build-watch.test.ts` fails if a rebuild
+    stops doing so), and the watcher reports the files the plans read (`watchDependencies`). Its file events mark
+    raw facts stale (`fileChanged`).
+- **Virtual modules.** Raw facts are of a text: a file's, one entry for every environment, or a virtual module's
+  (`isVirtualId`), one entry per environment, since each environment's bundler loads the id itself and a plugin's
+  `load` may answer each differently (R36: the summary domain is the exact-id load). No file event names a virtual
+  module: its host's update does. A Vite dev host's `hotUpdate` evicts the readers of each virtual module its update
+  lists (a plugin that regenerated one puts it there) or that imports one of them (a file the module's `load`
+  watched, which Vite records as an import), unasked (`ReaderMap.virtualChanged`): every environment's entry is
+  stale. A Vite watch rebuild tells no virtual module's change: each environment's `buildStart` expires the virtual
+  modules it read (`rebuildStarts`).
+- **Raw facts** change only through `markStale`, `forget`, `retain`, `expireVirtual` and `releaseVirtual` (a host that
+  saw a file missing marks it stale when it may have appeared; a virtual module's miss is kept, as its text would be).
+  A read of a module that held text and finds it empty reads it again for a moment (an in-place save reported between
+  truncation and write). A removal is told to the session (`createCompilerCaches`' `removed`: Start forgets the file's
+  server functions and import protection's records there).
 - `releaseEnvironment(caches, env)` is the end of an environment's lifetime: a production build releases an
   environment's plans as soon as that environment's build is finished (several environments build one after the
   other in one process). Raw facts are shared by the environments and stay, but for its virtual modules' (no other
   environment reads them).
-- Resolutions: each compile records its answers in its ledger; validation asks the module's resolver again (its
-  host's: `invalidate` takes the host of each plan's key) only once a file event was applied since
-  the plan's resolutions were validated (`CompilerCaches.fileSetVersion`). An environment has one resolver (Rsbuild's
-  RSC layer, which resolves with `react-server` through rule options, is an environment of its own).
+- Resolutions are asked again with each plan's own environment's resolver (`ReadCheck`'s services). An environment
+  has one resolver (Rsbuild's RSC layer, which resolves with `react-server` through rule options, is an environment
+  of its own).
 - Not cached: resolutions across compiles (each compile asks the resolver, so a barrel's re-exports are asked once per
   importing module; the bundler's resolver keeps its own cache) and emitted outputs (emission from a frozen recipe
   costs microseconds).
@@ -490,7 +432,8 @@ diagnostics at their positions) live in
 
 **The webpack family's freshness** (`hosts/records.ts`) is one rule: a module's record is its plan's read list
 (`CompileOutput.reads`); the bundler says which paths changed; the entries about those paths are asked again
-(`fingerprintCurrent`), and a module whose list holds another answer is rebuilt (`rebuildModules`, at `finishMake`).
+(`ReadCheck`), and a module whose list holds another answer is rebuilt (`rebuildModules`, at `finishMake`), its plan
+dropped.
 Each compiler holds its modules' lists by reference (`ModuleRecords`), when it can check them (it watches, or its
 cache outlives the process); each compilation watches the files they name, a file that is no module included. A
 resolution that found a file may be asked by its host without the resolver (Start's Rsbuild host: the file is still
@@ -588,14 +531,6 @@ Environment variables read by the bundler's Node process (never by a bundle). Th
 API: names and output may change. Unset, they cost one `process.env` read when a cache or session is created and
 nothing per compile.
 
-- `TSR_COMPILER_NO_CACHE=<list>`: disables caches, comma-separated: `plans` (no plan is a hit, every request
-  compiles again; a published plan is kept for all else, so an edit still reports the modules that read it, an event
-  of the text it was compiled from keeps it, and a request is compared with its text), `facts` (every raw-facts read of a file re-reads and re-analyses it), `registry` (a route file's `Route` is read from the file instead of
-  answered from the route registry's `routerConstructor`), or `all`. Output must be identical with any combination; only speed
-  changes. Use it on a report of stale or wrong output after an edit (HMR serving old code, a split that ignores a
-  changed dependency, a dev/build mismatch): if `all` fixes it, an invalidation is missing; bisect with the single
-  names to find the cache, then reproduce it as a dev-server test of the consumer's oracle (an edit and what the page
-  or the next request shows).
 - `TSR_COMPILER_VERIFY=1`: after every compile, each emitted output is re-parsed and checked against the plan
   (`verify.ts`), independently of what placement believes: every output parses; no output assigns a binding it
   imports (a); a same-file import names a runtime export of its home (b); every surviving top-level statement is
@@ -609,11 +544,9 @@ nothing per compile.
   throws; unset (users' dev servers, builds and their own tests), a violation is one `internal-invariant` warning for
   the module (an internal compiler error, please report it: the output may be wrong).
 - `TSR_COMPILER_STATS=1`: process-wide counters of the compiler's work (`stats.ts` lists them): parses (a compile's
-  own, and of other files' raw facts), raw-facts reads and hits, file events' reads, plans published and plan hits
-  (validated, stale, lazy), resolver calls, the Rsbuild resolver's missed and linked paths
-  with the `realpath` calls that found them, module records written, paths a restore asked again, failed resolutions a
-  check asked again, the paths in the
-  stale sets and the compiler caches alive. Counting starts when a compiler cache is created with the variable set;
+  own, and of other files' raw facts), raw-facts reads and hits, plans published and plan hits, resolver calls, the
+  Rsbuild resolver's missed and linked paths with the `realpath` calls that found them, module records written, and
+  the compiler caches alive. Counting starts when a compiler cache is created with the variable set;
   the counters are plain numbers on `globalThis[Symbol.for('tanstack.compiler.stats')]`, shared by the copies of the
   package in one process, and retain nothing. Read them in the same process with `compilerStats()` from
   `@tanstack/router-utils/compiler` (e.g. a temporary `setInterval(() => console.log(compilerStats()), 10_000)` in

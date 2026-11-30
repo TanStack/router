@@ -474,7 +474,7 @@ export function importEdgesPlanner(
               resolved = target
               // a client reference: nothing of the module runs here, the
               // import hands it to SSR (read only for a denied target:
-              // other edges keep the marker-only fingerprint)
+              // other edges read the marker only)
               handoff =
                 clientReferences && (await ctx.parts.shape(target)).useClient
               break

@@ -121,7 +121,7 @@ export function onRoutesChanged(
  * The paths whose registry entry differs between two registries (a
  * symlinked route file's real path is one of its keys: bundlers resolve
  * modules to it, so that is where the compiler's plans live; the hosts
- * invalidate every path listed).
+ * build every path listed again).
  *
  * @private TanStack Start's wiring, not public API.
  */

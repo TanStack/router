@@ -581,7 +581,7 @@ export function routerRouteId(routeId: string): string {
   return routeId === '/__root' ? '__root__' : routeId
 }
 
-/** The route-registry dependency fingerprint of a file: its route id, its kind and whether the router's constructor made its Route. */
+/** The registry digest of a file's entry: its route id, its kind and whether the router's constructor made its Route. */
 export function routeEntryDigest(entry: RouteEntryFacts | null): string | null {
   return entry
     ? `${entry.routeId}\u0000${entry.kind}\u0000${entry.routerConstructor ? 'router' : 'foreign'}`

@@ -2,7 +2,8 @@
 
 - `src/compiler/` is the compiler core shared by `router-plugin` and `start-plugin-core`. Read its
   [README](src/compiler/README.md) before changing it. Keep its invariants: no Yuku object reachable from a cache or from
-  plan facts, plan reuse only after validation, edges per output, every cache bounded and invalidated through `invalidate()`.
+  plan facts, a plan answers only its own text and goes when an answer it read changes (the hosts' rule), edges per
+  output, every cache bounded.
 - Core changes are tested by behaviour, through the public plugins in the oracle suites of the consuming packages
   (router-plugin, router-generator, start-plugin-core: [compiler-test-utils/AGENTS.md](../compiler-test-utils/AGENTS.md)):
   a change a user can see needs a test there. `tests/` holds only what no public input reaches: the safety nets

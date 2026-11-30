@@ -162,8 +162,8 @@ function decodeOwnedValue(value: string): string {
 
 /**
  * `identify(id).path` without parsing the query (a path ends at the first
- * `?`: `splitQuery`): what the caches index fingerprints and keys by, read
- * per fingerprint of every dependent an invalidation checks.
+ * `?`: `splitQuery`): what the caches index keys and read lists by, read
+ * per entry of every read list a check asks.
  */
 export function pathOfId(id: string): string {
   const q = id.indexOf('?')

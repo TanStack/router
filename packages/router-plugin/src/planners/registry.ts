@@ -35,7 +35,7 @@ export class RouteRegistryView implements RouteRegistry {
       : null
   }
 
-  /** The route-registry fingerprint of a file (`HostServices.routes`); the generator's error for every file while the routes were never generated. */
+  /** The registry digest of a file (`HostServices.routes`); the generator's error for every file while the routes were never generated. */
   digestFor(path: string): string | null {
     const failure = this.context.generationFailure
     return failure !== undefined
