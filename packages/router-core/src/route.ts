@@ -661,6 +661,7 @@ export interface Route<
 > extends RouteExtensions<TId, TFullPath> {
   path: TPath
   parentRoute: TParentRoute
+  /** @internal */
   children?: TChildren
   types: RouteTypes<
     TRegister,
@@ -682,6 +683,7 @@ export interface Route<
     TServerMiddlewares,
     THandlers
   >
+  /** @internal */
   options: RouteOptions<
     TRegister,
     TParentRoute,
@@ -700,6 +702,7 @@ export interface Route<
     TServerMiddlewares,
     THandlers
   >
+  /** @internal */
   isRoot: TParentRoute extends AnyRoute ? true : false
   lazyFn?: () => Promise<
     LazyRoute<
@@ -731,8 +734,10 @@ export interface Route<
   _branch?: ReadonlyArray<AnyRoute>
   /** @internal */
   _interpolation?: RouteInterpolation
+  /** @internal */
   rank: number
   to: TrimPathRight<TFullPath>
+  /** @internal */
   init: (originalIndex: number) => void
   update: (
     options: UpdatableRouteOptions<
@@ -1645,7 +1650,9 @@ export class BaseRoute<
   in out TServerMiddlewares = unknown,
   in out THandlers = undefined,
 > {
+  /** @internal */
   isRoot: TParentRoute extends AnyRoute ? true : false
+  /** @internal */
   options: RouteOptions<
     TRegister,
     TParentRoute,
@@ -1689,8 +1696,11 @@ export class BaseRoute<
   }
 
   // Optional
+  /** @internal */
   children?: TChildren
+  /** @internal */
   originalIndex?: number
+  /** @internal */
   rank!: number
   lazyFn?: () => Promise<
     LazyRoute<
@@ -1771,6 +1781,7 @@ export class BaseRoute<
     THandlers
   >
 
+  /** @internal */
   init = (originalIndex: number): void => {
     this.originalIndex = originalIndex
     // Rebuilding a tree can change the ancestors of an existing route.
@@ -1922,6 +1933,7 @@ export class BaseRoute<
     return this as any
   }
 
+  /** @internal */
   updateLoader = <TNewLoaderFn>(options: {
     loader: Constrain<
       TNewLoaderFn,

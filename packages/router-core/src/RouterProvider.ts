@@ -17,6 +17,7 @@ export interface CommitLocationOptions {
   viewTransition?: boolean | ViewTransitionOptions
   /**
    * @deprecated All navigations use transitions under the hood now
+   * @internal
    **/
   startTransition?: boolean
   ignoreBlocker?: boolean
@@ -41,7 +42,9 @@ export type BuildLocationFn = <
 >(
   opts: ToOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo> & {
     leaveParams?: boolean
+    /** @internal */
     _includeValidateSearch?: boolean
+    /** @internal */
     _isNavigate?: boolean
   },
 ) => ParsedLocation

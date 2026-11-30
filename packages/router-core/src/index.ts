@@ -1,8 +1,12 @@
 export * from './global'
 
-export { TSR_DEFERRED_PROMISE, defer } from './defer'
+export { defer } from './defer'
+/** @internal */
+export { TSR_DEFERRED_PROMISE } from './defer'
 export type { DeferredPromiseState, DeferredPromise } from './defer'
+/** @internal */
 export { invariant } from './invariant'
+/** @internal */
 export { preloadWarning } from './link'
 export type {
   IsRequiredParams,
@@ -91,6 +95,7 @@ export type {
   ManifestAssetLink,
   ScriptFormat,
 } from './manifest'
+/** @internal */
 export {
   DEV_STYLES_ATTR,
   appendUniqueUserTags,
@@ -103,11 +108,13 @@ export {
   resolveManifestCssLink,
 } from './manifest'
 export { isMatch } from './Matches'
+/** @internal */
 export {
   _getAssetMatches,
   _getRenderedMatches,
   _isRouteDeparting,
 } from './load-client'
+/** @internal */
 export { composeSsrBodyScripts, getSsrBodyScriptParts } from './ssr/bodyScripts'
 export type {
   AnyMatchAndValue,
@@ -128,6 +135,7 @@ export type {
   MakeRouteMatchFromRoute,
   MatchRouteOptions,
 } from './Matches'
+/** @internal */
 export {
   joinPaths,
   cleanPath,
@@ -141,6 +149,7 @@ export {
   getRouteSegments,
   hasMissingPathParams,
 } from './path'
+/** @internal */
 export { encode, decode } from './qss'
 export { rootRouteId } from './root'
 export type { RootRouteId } from './root'
@@ -233,6 +242,7 @@ export type {
   RootRoute,
   FilebaseRouteOptionsInterface,
 } from './route'
+/** @internal */
 export {
   createNonReactiveMutableStore,
   createNonReactiveReadonlyStore,
@@ -244,13 +254,11 @@ export type {
   RouterStores,
   RouterWritableStore,
 } from './stores'
+export { RouterCore, lazyFn, SearchParamError, PathParamError } from './router'
+/** @internal */
 export {
   defaultSerializeError,
   getLocationChangeInfo,
-  RouterCore,
-  lazyFn,
-  SearchParamError,
-  PathParamError,
   getInitialRouterState,
   trailingSlashOptions,
 } from './router'
@@ -314,6 +322,8 @@ export type { SearchSerializer, SearchParser } from './searchParams'
 
 export type { OptionalStructuralSharing } from './structuralSharing'
 
+export { DEFAULT_PROTOCOL_ALLOWLIST } from './utils'
+/** @internal */
 export {
   functionalUpdate,
   hasKeys,
@@ -322,7 +332,6 @@ export {
   createControlledPromise,
   isPromise,
   isModuleNotFoundError,
-  DEFAULT_PROTOCOL_ALLOWLIST,
   escapeHtml,
   getUrlScheme,
   isDangerousProtocol,
@@ -419,16 +428,14 @@ export type {
   AnyRedirect,
 } from './redirect'
 
-export {
-  redirect,
-  isRedirect,
-  isResolvedRedirect,
-  parseRedirect,
-} from './redirect'
+export { redirect, isRedirect } from './redirect'
+/** @internal */
+export { isResolvedRedirect, parseRedirect } from './redirect'
 
 export type { NotFoundError } from './not-found'
 export { isNotFound, notFound } from './not-found'
 
+/** @internal */
 export {
   defaultGetScrollRestorationKey,
   getElementScrollRestorationEntry,
@@ -478,6 +485,7 @@ export type {
 } from './ssr/serializer/transformer'
 
 export { createSerializationAdapter } from './ssr/serializer/transformer'
+/** @internal */
 export { makeSerovalPlugin } from './ssr/serializer/makeSerovalPlugin'
 
 export { RawStream } from './ssr/serializer/RawStream'
@@ -487,5 +495,7 @@ export type {
   RawStreamOptions,
 } from './ssr/serializer/RawStream'
 
-export { composeRewrites, executeRewriteInput } from './rewrite'
+export { composeRewrites } from './rewrite'
+/** @internal */
+export { executeRewriteInput } from './rewrite'
 export type { LocationRewrite, LocationRewriteFunction } from './router'

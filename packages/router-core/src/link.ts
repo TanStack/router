@@ -321,7 +321,10 @@ export interface NavigateOptionProps {
    * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/NavigateOptionsType#resetscroll)
    */
   resetScroll?: boolean
-  /** @deprecated All navigations now use startTransition under the hood */
+  /**
+   * @deprecated All navigations now use startTransition under the hood
+   * @internal
+   */
   startTransition?: boolean
   /**
    * If set to `true`, the router will wrap the resulting navigation in a `document.startViewTransition()` call.
@@ -370,6 +373,7 @@ export interface MaskOptions<
   in out TMaskFrom extends string,
   in out TMaskTo extends string,
 > {
+  /** @internal */
   _fromLocation?: ParsedLocation
   mask?: ToMaskOptions<TRouter, TMaskFrom, TMaskTo>
 }
@@ -438,6 +442,7 @@ export type ToSubOptionsProps<
   hash?: true | Updater<string>
   state?: true | NonNullableUpdater<ParsedHistoryState, HistoryState>
   from?: FromPathOption<TRouter, TFrom> & {}
+  /** @internal */
   unsafeRelative?: 'path'
 }
 
