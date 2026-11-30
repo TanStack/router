@@ -3,6 +3,17 @@
 export {
   defer,
   isMatch,
+  rootRouteId,
+  defaultParseSearch,
+  defaultStringifySearch,
+  parseSearchWith,
+  stringifySearchWith,
+  retainSearchParams,
+  stripSearchParams,
+  createSerializationAdapter,
+} from '@tanstack/router-core'
+/** @internal */
+export {
   joinPaths,
   cleanPath,
   trimPathLeft,
@@ -10,18 +21,10 @@ export {
   trimPath,
   resolvePath,
   interpolatePath,
-  rootRouteId,
-  defaultParseSearch,
-  defaultStringifySearch,
-  parseSearchWith,
-  stringifySearchWith,
   functionalUpdate,
   replaceEqualDeep,
   deepEqual,
   createControlledPromise,
-  retainSearchParams,
-  stripSearchParams,
-  createSerializationAdapter,
 } from '@tanstack/router-core'
 
 export type {
@@ -108,11 +111,12 @@ export type {
 } from '@tanstack/router-core'
 
 export {
-  createHistory,
   createBrowserHistory,
   createHashHistory,
   createMemoryHistory,
 } from '@tanstack/history'
+/** @internal */
+export { createHistory } from '@tanstack/history'
 
 export type {
   BlockerFn,
@@ -127,16 +131,18 @@ export type { AwaitOptions } from './awaited'
 
 export { CatchBoundary, ErrorComponent } from './CatchBoundary'
 export { ClientOnly, useHydrated } from './ClientOnly'
+/** @internal */
 export { reactUse, useLayoutEffect } from './utils'
 
 export {
   FileRoute,
   createFileRoute,
-  FileRouteLoader,
   LazyRoute,
   createLazyRoute,
   createLazyFileRoute,
 } from './fileRoute'
+/** @internal */
+export { FileRouteLoader } from './fileRoute'
 
 export * from './history'
 
@@ -225,17 +231,20 @@ export type {
 } from './link'
 
 export {
-  Matches,
   useMatchRoute,
   MatchRoute,
   useMatches,
   useParentMatches,
   useChildMatches,
 } from './Matches'
+/** @internal */
+export { Matches } from './Matches'
 
 export type { UseMatchRouteOptions, MakeMatchRouteOptions } from './Matches'
 
-export { Match, Outlet } from './Match'
+export { Outlet } from './Match'
+/** @internal */
+export { Match } from './Match'
 
 export { useMatch } from './useMatch'
 export { useLoaderDeps } from './useLoaderDeps'
@@ -244,9 +253,10 @@ export { useLoaderData } from './useLoaderData'
 export {
   redirect,
   isRedirect,
-  createRouterConfig,
   DEFAULT_PROTOCOL_ALLOWLIST,
 } from '@tanstack/router-core'
+/** @internal */
+export { createRouterConfig } from '@tanstack/router-core'
 
 export {
   RouteApi,
@@ -274,7 +284,9 @@ export { createRouter, Router } from './router'
 
 export { lazyFn, SearchParamError } from '@tanstack/router-core'
 
-export { RouterProvider, RouterContextProvider } from './RouterProvider'
+export { RouterProvider } from './RouterProvider'
+/** @internal */
+export { RouterContextProvider } from './RouterProvider'
 export type { RouterProps } from './RouterProvider'
 
 export {
@@ -333,8 +345,10 @@ export type {
 } from '@tanstack/router-core'
 
 export { ScriptOnce } from './ScriptOnce'
+/** @internal */
 export { Asset } from './Asset'
 export { HeadContent } from './HeadContent'
+/** @internal */
 export { useTags } from './headContentUtils'
 export { Scripts } from './Scripts'
 export type * from './ssr/serializer'

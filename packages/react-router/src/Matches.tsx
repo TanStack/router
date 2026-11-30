@@ -32,10 +32,15 @@ import type {
 
 declare module '@tanstack/router-core' {
   export interface RouteMatchExtensions {
+    /** @internal */
     meta?: Array<React.JSX.IntrinsicElements['meta'] | undefined>
+    /** @internal */
     links?: Array<React.JSX.IntrinsicElements['link'] | undefined>
+    /** @internal */
     scripts?: Array<React.JSX.IntrinsicElements['script'] | undefined>
+    /** @internal */
     styles?: Array<React.JSX.IntrinsicElements['style'] | undefined>
+    /** @internal */
     headScripts?: Array<React.JSX.IntrinsicElements['script'] | undefined>
   }
 }
