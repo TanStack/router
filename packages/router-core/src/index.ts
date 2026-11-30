@@ -1,8 +1,12 @@
 export * from './global'
 
-export { TSR_DEFERRED_PROMISE, defer } from './defer'
+export { defer } from './defer'
+/** @internal */
+export { TSR_DEFERRED_PROMISE } from './defer'
 export type { DeferredPromiseState, DeferredPromise } from './defer'
+/** @internal */
 export { invariant } from './invariant'
+/** @internal */
 export { preloadWarning } from './link'
 export type {
   IsRequiredParams,
@@ -61,11 +65,12 @@ export type {
   InferFileRouteTypes,
   FileRouteTypes,
   FileRoutesByPath,
-  CreateFileRoute,
   LazyRoute,
   LazyRouteOptions,
-  CreateLazyFileRoute,
+  CreateFileRoute,
 } from './fileRoute'
+/** @internal */
+export type { CreateLazyFileRoute } from './fileRoute'
 
 export type { ParsedLocation } from './location'
 export type {
@@ -82,7 +87,6 @@ export type {
   RouterManagedTag,
   RouterManagedTitleTag,
   RouterManagedMetaTag,
-  RouterManagedInlineCssTag,
   RouterManagedScriptTag,
   RouterManagedLinkTag,
   RouterManagedStyleTag,
@@ -91,6 +95,9 @@ export type {
   ManifestAssetLink,
   ScriptFormat,
 } from './manifest'
+/** @internal */
+export type { RouterManagedInlineCssTag } from './manifest'
+/** @internal */
 export {
   DEV_STYLES_ATTR,
   appendUniqueUserTags,
@@ -103,11 +110,13 @@ export {
   resolveManifestCssLink,
 } from './manifest'
 export { isMatch } from './Matches'
+/** @internal */
 export {
   _getAssetMatches,
   _getRenderedMatches,
   _isRouteDeparting,
 } from './load-client'
+/** @internal */
 export { composeSsrBodyScripts, getSsrBodyScriptParts } from './ssr/bodyScripts'
 export type {
   AnyMatchAndValue,
@@ -128,6 +137,7 @@ export type {
   MakeRouteMatchFromRoute,
   MatchRouteOptions,
 } from './Matches'
+/** @internal */
 export {
   joinPaths,
   cleanPath,
@@ -141,6 +151,7 @@ export {
   getRouteSegments,
   hasMissingPathParams,
 } from './path'
+/** @internal */
 export { encode, decode } from './qss'
 export { rootRouteId } from './root'
 export type { RootRouteId } from './root'
@@ -151,10 +162,8 @@ export type {
   SearchSchemaInput,
   AnyContext,
   RouteContext,
-  PreloadableObj,
   RoutePathOptions,
   StaticDataRouteOption,
-  RoutePathOptionsIntersection,
   SearchFilter,
   SearchMiddlewareContext,
   SearchMiddleware,
@@ -163,12 +172,6 @@ export type {
   InferFullSearchSchemaInput,
   InferAllParams,
   InferAllContext,
-  MetaDescriptor,
-  RouteLinkEntry,
-  SearchValidator,
-  AnySearchValidator,
-  DefaultSearchValidator,
-  ErrorRouteProps,
   ErrorComponentProps,
   DefaultErrorBoundaryTypes,
   ErrorBoundaryTypes,
@@ -186,10 +189,6 @@ export type {
   TrimPath,
   TrimPathLeft,
   TrimPathRight,
-  ResolveSearchSchemaFnInput,
-  ResolveSearchSchemaInput,
-  ResolveSearchSchemaFn,
-  ResolveSearchSchema,
   ResolveFullSearchSchema,
   ResolveFullSearchSchemaInput,
   ResolveAllContext,
@@ -203,16 +202,13 @@ export type {
   RemountDepsOptions,
   MakeRemountDepsOptionsUnion,
   ResolveFullPath,
-  AnyRouteWithContext,
   RouteOptions,
   FileBaseRouteOptions,
   BaseRouteOptions,
   UpdatableRouteOptions,
   LoaderStaleReloadMode,
   RouteLoaderFn,
-  RouteLoaderEntry,
   LoaderFnContext,
-  RouteContextFn,
   ContextOptions,
   RouteContextOptions,
   SsrContextOptions,
@@ -232,7 +228,26 @@ export type {
   ResolveRequiredParams,
   RootRoute,
   FilebaseRouteOptionsInterface,
+  RouteLoaderEntry,
 } from './route'
+/** @internal */
+export type {
+  PreloadableObj,
+  RoutePathOptionsIntersection,
+  MetaDescriptor,
+  RouteLinkEntry,
+  SearchValidator,
+  AnySearchValidator,
+  DefaultSearchValidator,
+  ErrorRouteProps,
+  ResolveSearchSchemaFnInput,
+  ResolveSearchSchemaInput,
+  ResolveSearchSchemaFn,
+  ResolveSearchSchema,
+  AnyRouteWithContext,
+  RouteContextFn,
+} from './route'
+/** @internal */
 export {
   createNonReactiveMutableStore,
   createNonReactiveReadonlyStore,
@@ -241,16 +256,15 @@ export type {
   RouterBatchFn,
   RouterReadableStore,
   GetStoreConfig,
-  RouterStores,
   RouterWritableStore,
 } from './stores'
+/** @internal */
+export type { RouterStores } from './stores'
+export { RouterCore, lazyFn, SearchParamError, PathParamError } from './router'
+/** @internal */
 export {
   defaultSerializeError,
   getLocationChangeInfo,
-  RouterCore,
-  lazyFn,
-  SearchParamError,
-  PathParamError,
   getInitialRouterState,
   trailingSlashOptions,
 } from './router'
@@ -260,11 +274,9 @@ export type {
   TrailingSlashOption,
   Register,
   AnyRouter,
-  AnyRouterWithContext,
   RegisteredRouter,
   RouterState,
   BuildNextOptions,
-  RouterListener,
   RouterEvent,
   ListenerFn,
   RouterEvents,
@@ -277,30 +289,32 @@ export type {
   RouterOptions,
   RouterConstructorOptions,
   UpdateFn,
-  ParseLocationFn,
   InvalidateFn,
-  ControllablePromise,
-  EmitFn,
   LoadFn,
   SubscribeFn,
-  CommitLocationFn,
-  GetMatchRoutesFn,
   MatchRoutesFn,
-  StartTransitionFn,
-  LoadRouteChunkFn,
   ClearCacheFn,
   CreateRouterFn,
   SSROption,
 } from './router'
+/** @internal */
+export type {
+  AnyRouterWithContext,
+  RouterListener,
+  ParseLocationFn,
+  ControllablePromise,
+  EmitFn,
+  CommitLocationFn,
+  GetMatchRoutesFn,
+  StartTransitionFn,
+  LoadRouteChunkFn,
+} from './router'
 
 export * from './config'
 
-export type {
-  MatchLocation,
-  CommitLocationOptions,
-  NavigateFn,
-  BuildLocationFn,
-} from './RouterProvider'
+export type { NavigateFn, BuildLocationFn } from './RouterProvider'
+/** @internal */
+export type { MatchLocation, CommitLocationOptions } from './RouterProvider'
 
 export { retainSearchParams, stripSearchParams } from './searchMiddleware'
 
@@ -314,6 +328,8 @@ export type { SearchSerializer, SearchParser } from './searchParams'
 
 export type { OptionalStructuralSharing } from './structuralSharing'
 
+export { DEFAULT_PROTOCOL_ALLOWLIST } from './utils'
+/** @internal */
 export {
   functionalUpdate,
   hasKeys,
@@ -322,7 +338,6 @@ export {
   createControlledPromise,
   isPromise,
   isModuleNotFoundError,
-  DEFAULT_PROTOCOL_ALLOWLIST,
   escapeHtml,
   getUrlScheme,
   isDangerousProtocol,
@@ -330,25 +345,18 @@ export {
 } from './utils'
 export type {
   NoInfer,
-  IsAny,
   PickAsRequired,
-  PickRequired,
   PickOptional,
-  WithoutEmpty,
   Expand,
   DeepPartial,
   MakeDifferenceOptional,
-  IsUnion,
   IsNonEmptyObject,
   Assign,
   IntersectAssign,
-  Timeout,
   Updater,
   NonNullableUpdater,
-  StringLiteral,
   ThrowOrOptional,
   ThrowConstraint,
-  ControlledPromise,
   ExtractObjects,
   PartialMergeAllObject,
   MergeAllPrimitive,
@@ -356,14 +364,24 @@ export type {
   PartialMergeAll,
   Constrain,
   ConstrainLiteral,
-  UnionToIntersection,
-  MergeAllObjects,
-  MergeAll,
   ValidateJSON,
   StrictOrFrom,
   LooseReturnType,
   LooseAsyncReturnType,
   Awaitable,
+  UnionToIntersection,
+} from './utils'
+/** @internal */
+export type {
+  IsAny,
+  PickRequired,
+  WithoutEmpty,
+  IsUnion,
+  Timeout,
+  StringLiteral,
+  ControlledPromise,
+  MergeAllObjects,
+  MergeAll,
 } from './utils'
 
 export type {
@@ -374,13 +392,11 @@ export type {
   AnyStandardSchemaValidateSuccess,
   AnyStandardSchemaValidateFailure,
   AnyStandardSchemaValidateIssue,
-  AnyStandardSchemaValidateInput,
   AnyStandardSchemaValidate,
   ValidatorObj,
   AnyValidatorObj,
   ValidatorAdapter,
   AnyValidatorAdapter,
-  AnyValidatorFn,
   ValidatorFn,
   Validator,
   AnyValidator,
@@ -388,10 +404,15 @@ export type {
   DefaultValidator,
   ResolveSearchValidatorInputFn,
   ResolveSearchValidatorInput,
-  ResolveValidatorInputFn,
-  ResolveValidatorInput,
   ResolveValidatorOutputFn,
   ResolveValidatorOutput,
+  ResolveValidatorInput,
+  ResolveValidatorInputFn,
+} from './validators'
+/** @internal */
+export type {
+  AnyStandardSchemaValidateInput,
+  AnyValidatorFn,
 } from './validators'
 
 export type {
@@ -415,20 +436,19 @@ export type {
   RedirectOptions,
   RedirectOptionsRoute,
   RedirectFnRoute,
-  ResolvedRedirect,
   AnyRedirect,
 } from './redirect'
+/** @internal */
+export type { ResolvedRedirect } from './redirect'
 
-export {
-  redirect,
-  isRedirect,
-  isResolvedRedirect,
-  parseRedirect,
-} from './redirect'
+export { redirect, isRedirect } from './redirect'
+/** @internal */
+export { isResolvedRedirect, parseRedirect } from './redirect'
 
 export type { NotFoundError } from './not-found'
 export { isNotFound, notFound } from './not-found'
 
+/** @internal */
 export {
   defaultGetScrollRestorationKey,
   getElementScrollRestorationEntry,
@@ -443,21 +463,24 @@ export type {
 
 export type {
   ValidateFromPath,
-  ValidateToPath,
-  ValidateSearch,
-  ValidateParams,
   InferFrom,
   InferTo,
   InferMaskTo,
   InferMaskFrom,
   ValidateNavigateOptions,
-  ValidateNavigateOptionsArray,
   ValidateRedirectOptions,
+  InferSelected,
+  InferShouldThrow,
+  InferStrict,
+} from './typePrimitives'
+/** @internal */
+export type {
+  ValidateToPath,
+  ValidateSearch,
+  ValidateParams,
+  ValidateNavigateOptionsArray,
   ValidateRedirectOptionsArray,
   ValidateId,
-  InferStrict,
-  InferShouldThrow,
-  InferSelected,
   ValidateUseSearchResult,
   ValidateUseParamsResult,
 } from './typePrimitives'
@@ -478,6 +501,7 @@ export type {
 } from './ssr/serializer/transformer'
 
 export { createSerializationAdapter } from './ssr/serializer/transformer'
+/** @internal */
 export { makeSerovalPlugin } from './ssr/serializer/makeSerovalPlugin'
 
 export { RawStream } from './ssr/serializer/RawStream'
@@ -487,5 +511,7 @@ export type {
   RawStreamOptions,
 } from './ssr/serializer/RawStream'
 
-export { composeRewrites, executeRewriteInput } from './rewrite'
+export { composeRewrites } from './rewrite'
+/** @internal */
+export { executeRewriteInput } from './rewrite'
 export type { LocationRewrite, LocationRewriteFunction } from './router'

@@ -86,12 +86,17 @@
         "{workspaceRoot}/benchmarks/client-nav/scenarios/links/shared.ts",
         "{workspaceRoot}/benchmarks/client-nav/setup-helpers.ts",
         "{workspaceRoot}/benchmarks/client-nav/tsconfig.json",
-        "{workspaceRoot}/benchmarks/client-nav/vitest.setup.ts"
+        "{workspaceRoot}/benchmarks/client-nav/vitest.setup.ts",
+        "{workspaceRoot}/packages/tsconfig.paths.json"
       ],
       "dependsOn": [
         {
           "projects": ["@tanstack/react-router"],
           "target": "build"
+        },
+        {
+          "projects": ["@tanstack/react-router"],
+          "target": "compile"
         }
       ],
       "options": {

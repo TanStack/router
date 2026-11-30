@@ -278,24 +278,26 @@ function Component() {
 
 <!-- ::end:framework -->
 
-If you need to preload only the JS chunk of a route, you can use the router's `loadRouteChunk` method. It accepts a route object and returns a promise that resolves when the route chunk is loaded.
+If you need to preload only the JS chunk of a route, you can use the router's `loadRouteChunk` method. It accepts a route object, such as the `Route` a route file exports, and returns a promise that resolves when the route chunk is loaded.
 
 <!-- ::start:framework -->
 
 # React
 
 ```tsx
+import { Route as IndexRoute } from './routes/index'
+import { Route as PostsRoute } from './routes/posts'
+
 function Component() {
   const router = useRouter()
 
   useEffect(() => {
     async function preloadRouteChunks() {
       try {
-        const postsRoute = router.routesByPath['/posts']
         await Promise.all([
-          router.loadRouteChunk(router.routesByPath['/']),
-          router.loadRouteChunk(postsRoute),
-          router.loadRouteChunk(postsRoute.parentRoute),
+          router.loadRouteChunk(IndexRoute),
+          router.loadRouteChunk(PostsRoute),
+          router.loadRouteChunk(PostsRoute.parentRoute),
         ])
       } catch (err) {
         // Failed to preload route chunk
@@ -312,17 +314,19 @@ function Component() {
 # Solid
 
 ```tsx
+import { Route as IndexRoute } from './routes/index'
+import { Route as PostsRoute } from './routes/posts'
+
 function Component() {
   const router = useRouter()
 
   createEffect(() => {
     async function preloadRouteChunks() {
       try {
-        const postsRoute = router.routesByPath['/posts']
         await Promise.all([
-          router.loadRouteChunk(router.routesByPath['/']),
-          router.loadRouteChunk(postsRoute),
-          router.loadRouteChunk(postsRoute.parentRoute),
+          router.loadRouteChunk(IndexRoute),
+          router.loadRouteChunk(PostsRoute),
+          router.loadRouteChunk(PostsRoute.parentRoute),
         ])
       } catch (err) {
         // Failed to preload route chunk

@@ -9,6 +9,7 @@ The `RouteMatch` type represents a route match in TanStack Router.
 interface RouteMatch {
   id: string
   routeId: string
+  fullPath: Route['fullPath']
   pathname: string
   params: Route['allParams']
   status: 'pending' | 'success' | 'error' | 'notFound'
@@ -25,6 +26,8 @@ interface RouteMatch {
   ssr?: boolean | 'data-only'
 }
 ```
+
+`fullPath` is the full path of the matched route, such as `/posts/$postId`. You can pass it as the `from` of a `Link` or `navigate` call to resolve a relative path from that match.
 
 `status` describes the match's render state. `isFetching` independently exposes
 active `beforeLoad` or loader work. In particular, a successful match can report

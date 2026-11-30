@@ -235,6 +235,7 @@ declare const matchPhase: unique symbol
  */
 type SettledMatch = WorkMatch & { readonly [matchPhase]: 'settled' }
 
+/** @internal */
 export type LoadTransaction = [
   controller: AbortController,
   redirects: number,
@@ -250,6 +251,7 @@ export type LoadTransaction = [
   refresh?: [handoff: NonNullable<AnyRouter['_handoff']> | undefined],
 ]
 
+/** @internal */
 export type PendingSession = [
   generation: LoadTransaction,
   boundaryId: string,
@@ -1621,6 +1623,7 @@ function publishMatches(
   router.stores.setMatches(matches)
 }
 
+// @internal
 export function commitMatches(
   router: CoordinatorRouter,
   tx: LoadTransaction,

@@ -11,13 +11,9 @@
 ```ts
 
 import { HistoryAction } from '@tanstack/history';
-import { HistoryLocation } from '@tanstack/history';
 import { HistoryState } from '@tanstack/history';
 import { ParsedHistoryState } from '@tanstack/history';
-import { Plugin as Plugin_2 } from 'seroval';
-import { PluginInfo } from 'seroval';
 import { RouterHistory } from '@tanstack/history';
-import { SerovalNode } from 'seroval';
 
 // Warning: (ae-forgotten-export) The symbol "CurrentPath" needs to be exported by the entry point index.d.ts
 // Warning: (ae-forgotten-export) The symbol "ParentPath" needs to be exported by the entry point index.d.ts
@@ -73,23 +69,7 @@ export type AnyRouteMatch = RouteMatch<any, any, any, any, any, any, any>;
 export type AnyRouter = RouterCore<any, any, any, any, any>;
 
 // @public (undocumented)
-export type AnyRouterConfig = RouterConfig<any, any>;
-
-// @public (undocumented)
-export type AnyRouterWithContext<TContext> = RouterCore<AnyRouteWithContext<TContext>, any, any, any, any>;
-
-// @public (undocumented)
-export type AnyRouteWithContext<TContext> = AnyRoute & {
-    types: {
-        allContext: TContext;
-    };
-};
-
-// @public (undocumented)
 export type AnySchema = {};
-
-// @public (undocumented)
-export type AnySearchValidator = SearchValidator<any, any>;
 
 // @public (undocumented)
 export type AnySerializationAdapter = SerializationAdapter<any, any, any>;
@@ -101,12 +81,6 @@ export type AnyStandardSchemaValidate = (value: unknown) => (AnyStandardSchemaVa
 export interface AnyStandardSchemaValidateFailure {
     // (undocumented)
     readonly issues: ReadonlyArray<AnyStandardSchemaValidateIssue>;
-}
-
-// @public (undocumented)
-export interface AnyStandardSchemaValidateInput {
-    // (undocumented)
-    readonly value: any;
 }
 
 // @public (undocumented)
@@ -133,13 +107,7 @@ export type AnyValidator = Validator<any, any>;
 export type AnyValidatorAdapter = ValidatorAdapter<any, any>;
 
 // @public (undocumented)
-export type AnyValidatorFn = ValidatorFn<any, any>;
-
-// @public (undocumented)
 export type AnyValidatorObj = ValidatorObj<any, any>;
-
-// @public (undocumented)
-export function appendUniqueUserTags(target: Array<RouterManagedTag>, tags: Array<RouterManagedTag>): void;
 
 // @public (undocumented)
 export type AssetCrossOrigin = 'anonymous' | 'use-credentials';
@@ -176,29 +144,17 @@ export class BaseRoute<in out TRegister = Register, in out TParentRoute extends 
     // (undocumented)
     _addFileTypes: RouteAddFileTypesFn<TRegister, TParentRoute, TPath, TFullPath, TCustomId, TId, TSearchValidator, TParams, TRouterContext, TRouteContextFn, TBeforeLoadFn, TLoaderDeps, TLoaderFn, TChildren, TSSR, TServerMiddlewares, THandlers>;
     // (undocumented)
-    children?: TChildren;
-    // (undocumented)
     get fullPath(): TFullPath;
     // (undocumented)
     get id(): TId;
-    // (undocumented)
-    init: (originalIndex: number) => void;
-    // (undocumented)
-    isRoot: TParentRoute extends AnyRoute ? true : false;
     // (undocumented)
     lazy: RouteLazyFn<Route<TRegister, TParentRoute, TPath, TFullPath, TCustomId, TId, TSearchValidator, TParams, TRouterContext, TRouteContextFn, TBeforeLoadFn, TLoaderDeps, TLoaderFn, TChildren, TFileRouteTypes, TSSR, TServerMiddlewares, THandlers>>;
     // (undocumented)
     lazyFn?: () => Promise<LazyRoute<Route<TRegister, TParentRoute, TPath, TFullPath, TCustomId, TId, TSearchValidator, TParams, TRouterContext, TRouteContextFn, TBeforeLoadFn, TLoaderDeps, TLoaderFn, TChildren, TFileRouteTypes, TSSR, TServerMiddlewares, THandlers>>>;
     // (undocumented)
-    options: RouteOptions<TRegister, TParentRoute, TId, TCustomId, TFullPath, TPath, TSearchValidator, TParams, TLoaderDeps, TLoaderFn, TRouterContext, TRouteContextFn, TBeforeLoadFn, TSSR, TServerMiddlewares, THandlers>;
-    // (undocumented)
-    originalIndex?: number;
-    // (undocumented)
     parentRoute: TParentRoute;
     // (undocumented)
     get path(): TPath;
-    // (undocumented)
-    rank: number;
     redirect: RedirectFnRoute<TFullPath>;
     // (undocumented)
     get to(): TrimPathRight<TFullPath>;
@@ -206,10 +162,6 @@ export class BaseRoute<in out TRegister = Register, in out TParentRoute extends 
     types: RouteTypes<TRegister, TParentRoute, TPath, TFullPath, TCustomId, TId, TSearchValidator, TParams, TRouterContext, TRouteContextFn, TBeforeLoadFn, TLoaderDeps, TLoaderFn, TChildren, TFileRouteTypes, TSSR, TServerMiddlewares, THandlers>;
     // (undocumented)
     update: (options: UpdatableRouteOptions<TParentRoute, TCustomId, TFullPath, TParams, TSearchValidator, TLoaderFn, TLoaderDeps, TRouterContext, TRouteContextFn, TBeforeLoadFn>) => this;
-    // (undocumented)
-    updateLoader: <TNewLoaderFn>(options: {
-        loader: Constrain<TNewLoaderFn, RouteLoaderFn<TRegister, TParentRoute, TCustomId, TParams, TLoaderDeps, TRouterContext, TRouteContextFn, TBeforeLoadFn>>;
-    }) => BaseRoute<TRegister, TParentRoute, TPath, TFullPath, TCustomId, TId, TSearchValidator, TParams, TRouterContext, TRouteContextFn, TBeforeLoadFn, TLoaderDeps, TNewLoaderFn, TChildren, TFileRouteTypes, TSSR, TServerMiddlewares, THandlers>;
 }
 
 // @public (undocumented)
@@ -238,14 +190,9 @@ export interface BeforeLoadContextOptions<in out TRegister, in out TParentRoute 
 // @public (undocumented)
 export type BeforeLoadContextParameter<TParentRoute extends AnyRoute, TRouterContext, TRouteContextFn> = Assign<RouteContextParameter<TParentRoute, TRouterContext>, ContextReturnType<TRouteContextFn>>;
 
-// @public
-export function buildDevStylesUrl(basepath: string, routeIds: Array<string>): string;
-
 // @public (undocumented)
 export type BuildLocationFn = <TRouter extends RegisteredRouter, TTo extends string | undefined, TFrom extends RoutePaths<TRouter['routeTree']> | string = string, TMaskFrom extends RoutePaths<TRouter['routeTree']> | string = TFrom, TMaskTo extends string = ''>(opts: ToOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo> & {
     leaveParams?: boolean;
-    _includeValidateSearch?: boolean;
-    _isNavigate?: boolean;
 }) => ParsedLocation;
 
 // @public (undocumented)
@@ -253,13 +200,9 @@ export interface BuildNextOptions {
     // (undocumented)
     from?: string;
     // (undocumented)
-    _fromLocation?: ParsedLocation;
-    // (undocumented)
     hash?: true | Updater<string>;
     // (undocumented)
     href?: string;
-    // (undocumented)
-    _isNavigate?: boolean;
     // (undocumented)
     mask?: {
         to?: string | number | null;
@@ -277,12 +220,7 @@ export interface BuildNextOptions {
     state?: true | NonNullableUpdater<ParsedHistoryState, HistoryState>;
     // (undocumented)
     to?: string | number | null;
-    // (undocumented)
-    unsafeRelative?: 'path';
 }
-
-// @public
-export function cleanPath(path: string): string;
 
 // @public (undocumented)
 export type ClearCacheFn<TRouter extends AnyRouter> = (opts?: {
@@ -295,25 +233,6 @@ export type ClearCacheFn<TRouter extends AnyRouter> = (opts?: {
 // @public (undocumented)
 export type CodeRouteToPath<TRouter extends AnyRouter> = ParseRouteWithoutBranches<TRouter['routeTree']> extends infer TRoute extends AnyRoute ? TRoute extends any ? RouteToByRouter<TRouter, TRoute> : never : never;
 
-// @public (undocumented)
-export type CommitLocationFn = (input: ParsedLocation & CommitLocationOptions) => Promise<void>;
-
-// @public (undocumented)
-export interface CommitLocationOptions {
-    // (undocumented)
-    hashScrollIntoView?: boolean | ScrollIntoViewOptions;
-    // (undocumented)
-    ignoreBlocker?: boolean;
-    // (undocumented)
-    replace?: boolean;
-    // (undocumented)
-    resetScroll?: boolean;
-    // @deprecated (undocumented)
-    startTransition?: boolean;
-    // (undocumented)
-    viewTransition?: boolean | ViewTransitionOptions;
-}
-
 // @public
 export function composeRewrites(rewrites: Array<LocationRewrite>): {
     input: (input: {
@@ -323,12 +242,6 @@ export function composeRewrites(rewrites: Array<LocationRewrite>): {
         url: URL;
     }) => URL;
 };
-
-// Warning: (ae-forgotten-export) The symbol "SsrBodyScriptParts" needs to be exported by the entry point index.d.ts
-// Warning: (ae-forgotten-export) The symbol "InitialHydrationScriptTags" needs to be exported by the entry point index.d.ts
-//
-// @public (undocumented)
-export function composeSsrBodyScripts(input: SsrBodyScriptParts, initialHydrationScripts?: InitialHydrationScriptTags): Array<RouterManagedTag>;
 
 // @public (undocumented)
 export type Constrain<T, TConstraint, TDefault = TConstraint> = (T extends TConstraint ? T : never) | TDefault;
@@ -364,48 +277,16 @@ export interface ContextOptions<in out TParentRoute extends AnyRoute, in out TPa
 // @public (undocumented)
 export type ContextReturnType<TContextFn> = unknown extends TContextFn ? TContextFn : LooseReturnType<TContextFn> extends never ? AnyContext : LooseReturnType<TContextFn>;
 
-// @public (undocumented)
-export type ControllablePromise<T = any> = Promise<T> & {
-    resolve: (value: T) => void;
-    reject: (value?: any) => void;
-};
-
-// @public (undocumented)
-export type ControlledPromise<T> = Promise<T> & {
-    resolve: (value: T) => void;
-    reject: (value: any) => void;
-    status: 'pending' | 'resolved' | 'rejected';
-    value?: T;
-};
-
-// @public
-export function createControlledPromise<T>(onResolve?: (value: T) => void): ControlledPromise<T>;
-
 // Warning: (ae-forgotten-export) The symbol "FileRouteOptions" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
 export type CreateFileRoute<TFilePath extends string, TParentRoute extends AnyRoute, TId extends RouteConstraints['TId'], TPath extends RouteConstraints['TPath'], TFullPath extends RouteConstraints['TFullPath']> = <TRegister = Register, TSearchValidator = undefined, TParams = ResolveParams<TPath>, TRouteContextFn = AnyContext, TBeforeLoadFn = AnyContext, TLoaderDeps extends Record<string, any> = {}, TLoaderFn = undefined, TSSR = unknown, TServerMiddlewares = unknown, THandlers = undefined>(options?: FileRouteOptions<TRegister, TFilePath, TParentRoute, TId, TPath, TFullPath, TSearchValidator, TParams, TRouteContextFn, TBeforeLoadFn, TLoaderDeps, TLoaderFn, TSSR, TServerMiddlewares, THandlers>) => Route<TRegister, TParentRoute, TPath, TFullPath, TFilePath, TId, TSearchValidator, TParams, AnyContext, TRouteContextFn, TBeforeLoadFn, TLoaderDeps, TLoaderFn, unknown, unknown, TSSR, TServerMiddlewares, THandlers>;
 
 // @public (undocumented)
-export function createInlineCssStyleAsset(css: string): ManifestInlineCss;
-
-// @public (undocumented)
-export type CreateLazyFileRoute<TRoute extends AnyRoute> = (opts: LazyRouteOptions) => LazyRoute<TRoute>;
-
-// @public (undocumented)
 export type CreateMatchAndValue<TMatch, TValue> = TValue extends any ? {
     match: TMatch;
     value: TValue;
 } : never;
-
-// @public
-export function createNonReactiveMutableStore<TValue>(initialValue: TValue): RouterWritableStore<TValue>;
-
-// @public
-export function createNonReactiveReadonlyStore<TValue>(read: () => TValue): RouterReadableStore<TValue>;
-
-// @public (undocumented)
-export const createRouterConfig: <const TSerializationAdapters extends ReadonlyArray<AnySerializationAdapter> = [], TDefaultSsr extends SSROption = SSROption>(options: RouterConfigOptions<TSerializationAdapters, TDefaultSsr>) => RouterConfig<TSerializationAdapters, TDefaultSsr>;
 
 // @public (undocumented)
 export type CreateRouterFn = <TRouteTree extends AnyRoute, TTrailingSlashOption extends TrailingSlashOption = 'never', TDefaultStructuralSharingOption extends boolean = false, TRouterHistory extends RouterHistory = RouterHistory, TDehydrated extends Record<string, any> = Record<string, any>>(options: undefined extends number ? 'strictNullChecks must be enabled in tsconfig.json' : RouterConstructorOptions<TRouteTree, TTrailingSlashOption, TDefaultStructuralSharingOption, TRouterHistory, TDehydrated>) => RouterCore<TRouteTree, TTrailingSlashOption, TDefaultStructuralSharingOption, TRouterHistory, TDehydrated>;
@@ -414,12 +295,6 @@ export type CreateRouterFn = <TRouteTree extends AnyRoute, TTrailingSlashOption 
 //
 // @public
 export function createSerializationAdapter<TInput = unknown, TOutput = unknown, const TExtendsAdapters extends ReadonlyArray<AnySerializationAdapter> | never = never>(opts: CreateSerializationAdapterOptions<TInput, TOutput, TExtendsAdapters>): SerializationAdapter<TInput, TOutput, TExtendsAdapters>;
-
-// @public
-export function decode(str: any): any;
-
-// @public
-export function deepEqual(a: any, b: any, partial?: boolean, explicitUndefined?: boolean): boolean;
 
 // @public (undocumented)
 export type DeepPartial<T> = T extends object ? {
@@ -436,16 +311,10 @@ export interface DefaultErrorBoundaryTypes {
 }
 
 // @public
-export const defaultGetScrollRestorationKey: (location: ParsedLocation) => string;
-
-// @public
 export const defaultParseSearch: (searchStr: string) => AnySchema;
 
 // @public (undocumented)
 export type DefaultRemountDepsFn<TRouteTree extends AnyRoute> = (opts: MakeRemountDepsOptionsUnion<TRouteTree>) => any;
-
-// @public (undocumented)
-export type DefaultSearchValidator = SearchValidator<Record<string, unknown>, AnySchema>;
 
 // @public (undocumented)
 export interface DefaultSerializable {
@@ -472,14 +341,6 @@ export interface DefaultSerializable {
     // (undocumented)
     void: void;
 }
-
-// @public
-export function defaultSerializeError(err: unknown): {
-    name: string;
-    message: string;
-} | {
-    data: unknown;
-};
 
 // @public
 export const defaultStringifySearch: (search: Record<string, any>) => string;
@@ -511,15 +372,6 @@ export type DeferredPromiseState<T> = {
     error: unknown;
 };
 
-// @public (undocumented)
-export const DEV_STYLES_ATTR = "data-tanstack-router-dev-styles";
-
-// @public (undocumented)
-export type EmitFn = (routerEvent: RouterEvent) => void;
-
-// @public
-export function encode(obj: Record<string, any>, stringify?: (value: any) => string): string;
-
 // @public
 export interface ErrorBoundaryTypes extends DefaultErrorBoundaryTypes {
 }
@@ -532,24 +384,6 @@ export type ErrorComponentProps<TError = ErrorBoundaryTypes['error']> = {
     };
     reset: () => void;
 };
-
-// @public @deprecated (undocumented)
-export type ErrorRouteProps = {
-    error: unknown;
-    info?: {
-        componentStack: string;
-    };
-    reset: () => void;
-};
-
-// @public
-export function escapeHtml(str: string): string;
-
-// @public
-export function exactPathTest(pathName1: string, pathName2: string, basepath: string): boolean;
-
-// @public
-export function executeRewriteInput(rewrite: LocationRewrite | undefined, url: URL): URL;
 
 // @public (undocumented)
 export type Expand<T> = T extends object ? T extends infer O ? O extends Function ? O : {
@@ -633,90 +467,12 @@ export interface FullSearchSchemaOption<in out TParentRoute extends AnyRoute, in
     search: Expand<ResolveFullSearchSchema<TParentRoute, TSearchValidator>>;
 }
 
-// @public
-export function functionalUpdate<TPrevious, TResult = TPrevious>(updater: Updater<TPrevious, TResult> | NonNullableUpdater<TPrevious, TResult>, previous: TPrevious): TResult;
-
-// @public (undocumented)
-export function getAssetCrossOrigin(assetCrossOrigin: AssetCrossOriginConfig | undefined, kind: 'script' | 'stylesheet'): AssetCrossOrigin | undefined;
-
-// @public
-export function _getAssetMatches(matches: Array<AnyRouteMatch>): Array<AnyRouteMatch>;
-
-// @public (undocumented)
-export function getElementScrollRestorationEntry(router: AnyRouter, options: ({
-    id: string;
-    getElement?: () => Window | Element | undefined | null;
-} | {
-    id?: string;
-    getElement: () => Window | Element | undefined | null;
-}) & {
-    getKey?: (location: ParsedLocation) => string;
-}): ScrollRestorationEntry | undefined;
-
-// @public
-export function getInitialRouterState(location: ParsedLocation): RouterState<any>;
-
-// @public
-export function getLocationChangeInfo(location: ParsedLocation, resolvedLocation?: ParsedLocation): {
-    fromLocation: ParsedLocation<{}> | undefined;
-    toLocation: ParsedLocation<{}>;
-    pathChanged: boolean;
-    hrefChanged: boolean;
-    hashChanged: boolean;
-};
-
-// @public (undocumented)
-export function getManifestScriptFormat(manifest: {
-    scriptFormat?: ScriptFormat;
-} | undefined): ScriptFormat;
-
-// @public (undocumented)
-export type GetMatchRoutesFn = (pathname: string) => [
-matchedRoutes: ReadonlyArray<AnyRoute>,
-rawParams: Record<string, string>,
-foundRoute: AnyRoute | undefined
-];
-
-// @public
-export function _getRenderedMatches(matches: Array<AnyRouteMatch>): Array<AnyRouteMatch>;
-
-// Warning: (ae-forgotten-export) The symbol "RouteInterpolation" needs to be exported by the entry point index.d.ts
-//
-// @public (undocumented)
-export function getRouteSegments(route: AnyRoute): RouteInterpolation | undefined;
-
-// @public (undocumented)
-export function getScriptPreloadAttrs(manifest: {
-    scriptFormat?: ScriptFormat;
-} | undefined, link: ManifestAssetLink, assetCrossOrigin?: AssetCrossOriginConfig): {
-    rel: 'modulepreload' | 'preload';
-    as?: 'script';
-    href: string;
-    fetchPriority: 'low';
-    crossOrigin?: AssetCrossOrigin;
-};
-
-// @public (undocumented)
-export function getSsrBodyScriptParts(matches: Array<AnyRouteMatch>, manifest: Manifest | undefined, nonce: string | undefined, routeScriptAttrs?: Record<string, unknown>): SsrBodyScriptParts;
-
 // Warning: (ae-forgotten-export) The symbol "StoreConfig" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
 export type GetStoreConfig = (opts: {
     isServer?: boolean;
 }) => StoreConfig;
-
-// @public (undocumented)
-export function getStylesheetHref(asset: ManifestCssLink): string;
-
-// @public
-export function getUrlScheme(url: string): string | undefined;
-
-// @public (undocumented)
-export function hasKeys(obj: Record<string, unknown>): boolean;
-
-// @public
-export function hasMissingPathParams(segments: RouteInterpolation, params: Record<string, unknown>): boolean;
 
 // @public (undocumented)
 export type InferAllContext<TRoute> = unknown extends TRoute ? TRoute : TRoute extends {
@@ -797,9 +553,6 @@ export type InlineCssTemplate = {
     urls: Array<string>;
 };
 
-// @public
-export function interpolatePath(path: string, segments: RouteInterpolation, params: Record<string, unknown>, decoder?: (encoded: string) => string, usedParams?: Record<string, unknown>): string;
-
 // @public (undocumented)
 export type IntersectAssign<TLeft, TRight> = TLeft extends any ? TRight extends any ? IsNonEmptyObject<TLeft> extends false ? TRight : IsNonEmptyObject<TRight> extends false ? TLeft : TRight & TLeft : never : never;
 
@@ -809,15 +562,6 @@ export type InvalidateFn<TRouter extends AnyRouter> = (opts?: {
     sync?: boolean;
     forcePending?: boolean;
 }) => Promise<void>;
-
-// @public (undocumented)
-export function invariant(): never;
-
-// @public (undocumented)
-export type IsAny<TValue, TYesResult, TNoResult = TValue> = 1 extends 0 & TValue ? TYesResult : TNoResult;
-
-// @public
-export function isDangerousProtocol(url: string, allowlist: Set<string>): boolean;
 
 // @public (undocumented)
 export type IsMatch<TMatch, TPath> = IsMatchParse<TPath, TMatch extends any ? {
@@ -843,39 +587,17 @@ export type IsMatchPath<TParentPath extends string, TMatchAndValue extends AnyMa
 // @public (undocumented)
 export type IsMatchResult<TKey, TMatchAndValue extends AnyMatchAndValue> = TMatchAndValue extends any ? TKey extends keyof TMatchAndValue['value'] ? TMatchAndValue['match'] : never : never;
 
-// @public
-export function isModuleNotFoundError(error: any): boolean;
-
 // @public (undocumented)
 export type IsNonEmptyObject<T> = T extends object ? keyof T extends never ? false : true : false;
 
 // @public
 export function isNotFound(obj: any): obj is NotFoundError;
 
-// @public (undocumented)
-export function isPromise<T>(value: Promise<Awaited<T>> | T): value is Promise<Awaited<T>>;
-
 // @public
 export function isRedirect(obj: any): obj is AnyRedirect;
 
 // @public (undocumented)
 export type IsRequiredParams<TParams> = Record<never, never> extends TParams ? never : true;
-
-// @public
-export function isResolvedRedirect(obj: any): obj is AnyRedirect & {
-    options: {
-        href: string;
-    };
-};
-
-// @public
-export function _isRouteDeparting(router: AnyRouter, routeId: string | undefined, location: ParsedLocation): unknown;
-
-// @public (undocumented)
-export type IsUnion<T, U extends T = T> = (T extends any ? (U extends T ? false : true) : never) extends false ? false : true;
-
-// @public
-export function joinPaths(paths: Array<string | undefined>): string;
 
 // @public
 export function lazyFn<T extends Record<string, (...args: Array<any>) => any>, TKey extends keyof T = 'default'>(fn: () => Promise<T>, key?: TKey): (...args: Parameters<T[TKey]>) => Promise<Awaited<ReturnType<T[TKey]>>>;
@@ -939,12 +661,7 @@ export type LoadFn = (opts?: {
     action?: {
         type: HistoryAction;
     };
-    _signal?: AbortSignal;
-    _skipLocationUpdate?: boolean;
 }) => Promise<void>;
-
-// @public (undocumented)
-export type LoadRouteChunkFn = (route: AnyRoute) => Promise<Array<void>>;
 
 // @public (undocumented)
 export type LocationRewrite = {
@@ -994,11 +711,6 @@ export type MakeRouteMatchFromRoute<TRoute extends AnyRoute> = RouteMatch<TRoute
 // @public (undocumented)
 export type MakeRouteMatchUnion<TRouter extends AnyRouter = RegisteredRouter, TRoute extends AnyRoute = ParseRoute<TRouter['routeTree']>> = TRoute extends any ? RouteMatch<TRoute['id'], TRoute['fullPath'], TRoute['types']['allParams'], TRoute['types']['fullSearchSchema'], TRoute['types']['loaderData'], TRoute['types']['allContext'], TRoute['types']['loaderDeps']> : never;
 
-// Warning: (ae-forgotten-export) The symbol "AdapterNode" needs to be exported by the entry point index.d.ts
-//
-// @public
-export function makeSerovalPlugin(serializationAdapter: AnySerializationAdapter): Plugin_2<any, AdapterNode>;
-
 // @public (undocumented)
 export type Manifest = {
     scriptFormat?: ScriptFormat;
@@ -1042,21 +754,7 @@ export type ManifestScript = Omit<RouterManagedScriptTag, 'tag'>;
 // @public (undocumented)
 export interface MaskOptions<in out TRouter extends AnyRouter, in out TMaskFrom extends string, in out TMaskTo extends string> {
     // (undocumented)
-    _fromLocation?: ParsedLocation;
-    // (undocumented)
     mask?: ToMaskOptions<TRouter, TMaskFrom, TMaskTo>;
-}
-
-// @public (undocumented)
-export interface MatchLocation {
-    // (undocumented)
-    caseSensitive?: boolean;
-    // (undocumented)
-    from?: string;
-    // (undocumented)
-    fuzzy?: boolean;
-    // (undocumented)
-    to?: string | number | null;
 }
 
 // @public (undocumented)
@@ -1088,36 +786,7 @@ export interface MatchRoutesOpts {
 }
 
 // @public (undocumented)
-export type MergeAll<TUnion> = MergeAllObjects<TUnion> | ExtractPrimitives<TUnion>;
-
-// @public
-export type MergeAllObjects<TUnion, TIntersected = UnionToIntersection<ExtractObjects<TUnion>>> = [keyof TIntersected] extends [never] ? never : {
-    [TKey in keyof TIntersected]: TUnion extends any ? TUnion[TKey & keyof TUnion] : never;
-};
-
-// @public (undocumented)
 export type MergeAllPrimitive = ReadonlyArray<any> | number | string | bigint | boolean | symbol | undefined | null;
-
-// @public (undocumented)
-export type MetaDescriptor = {
-    charSet: 'utf-8';
-} | {
-    title: string;
-} | {
-    name: string;
-    content: string;
-} | {
-    property: string;
-    content: string;
-} | {
-    httpEquiv: string;
-    content: string;
-} | {
-    'script:ld+json': LdJsonObject;
-} | {
-    tagName: 'meta' | 'link';
-    [name: string]: string;
-} | Record<string, unknown>;
 
 // @public (undocumented)
 export type NavigateFn = <TRouter extends RegisteredRouter, TTo extends string | undefined, TFrom extends RoutePaths<TRouter['routeTree']> | string = string, TMaskFrom extends RoutePaths<TRouter['routeTree']> | string = TFrom, TMaskTo extends string = ''>(opts: NavigateOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>) => Promise<void>;
@@ -1192,13 +861,7 @@ export interface ParsedLocation<TSearchObj extends AnySchema = {}> {
 }
 
 // @public (undocumented)
-export type ParseLocationFn<TRouteTree extends AnyRoute> = (locationToParse: HistoryLocation, previousLocation?: ParsedLocation<FullSearchSchema<TRouteTree>>) => ParsedLocation<FullSearchSchema<TRouteTree>>;
-
-// @public (undocumented)
 export type ParseParamsFn<in out TPath extends string, in out TParams> = (rawParams: Expand<ResolveParams<TPath>>) => TParams | false;
-
-// @public
-export function parseRedirect(obj: any): Redirect<AnyRouter, string, ".", string, ""> | undefined;
 
 // @public (undocumented)
 export type ParseRoute<TRouteTree, TAcc = TRouteTree> = TRouteTree extends {
@@ -1237,20 +900,7 @@ export type PickOptional<T> = {
 };
 
 // @public (undocumented)
-export type PickRequired<T> = {
-    [K in keyof T as undefined extends T[K] ? never : K]: T[K];
-};
-
-// @public (undocumented)
-export type PreloadableObj = {
-    preload?: () => Promise<void> | undefined;
-};
-
-// @public (undocumented)
 export type PreloadRouteFn<TRouteTree extends AnyRoute, TTrailingSlashOption extends TrailingSlashOption, TDefaultStructuralSharingOption extends boolean, TRouterHistory extends RouterHistory, TDehydrated extends Record<string, any> = Record<string, any>> = <TFrom extends RoutePaths<TRouteTree> | string = string, TTo extends string | undefined = undefined, TMaskFrom extends RoutePaths<TRouteTree> | string = TFrom, TMaskTo extends string = ''>(opts: NavigateOptions<RouterCore<TRouteTree, TTrailingSlashOption, TDefaultStructuralSharingOption, TRouterHistory, TDehydrated>, TFrom, TTo, TMaskFrom, TMaskTo>) => Promise<Array<AnyRouteMatch> | undefined>;
-
-// @public (undocumented)
-export const preloadWarning = "Error preloading route! \u261D\uFE0F";
 
 // @public
 export class RawStream {
@@ -1338,14 +988,8 @@ export interface RemountDepsOptions<in out TRouteId, in out TFullSearchSchema, i
 // @public (undocumented)
 export type RemoveLeadingSlashes<T> = T & `/${string}` extends never ? T : T extends `/${infer R}` ? R : T;
 
-// @public
-export function removeTrailingSlash(value: string, basepath: string): string;
-
 // @public (undocumented)
 export type RemoveTrailingSlashes<T> = T & `${string}/` extends never ? T : T extends `${infer R}/` ? R : T;
-
-// @public
-export function replaceEqualDeep<T>(prev: any, next: T, _nullProto?: boolean, _depth?: number): T;
 
 // @public (undocumented)
 export interface RequiredToOptions<in out TRouter extends AnyRouter, in out TFrom extends string, in out TTo extends string | undefined> {
@@ -1362,9 +1006,6 @@ export type ResolveAllParamsFromParent<TParentRoute extends AnyRoute, TParams> =
 //
 // @public (undocumented)
 export type ResolveCurrentPath<TFrom extends string, TTo extends string> = TTo extends '.' ? TFrom : TTo extends './' ? AddTrailingSlash<TFrom> : TTo & `./${string}` extends never ? never : TTo extends `./${infer TRest}` ? AddLeadingSlash<JoinPath<TFrom, TRest>> : never;
-
-// @public (undocumented)
-export type ResolvedRedirect<TRouter extends AnyRouter = RegisteredRouter, TFrom extends string = string, TTo extends string = '', TMaskFrom extends string = TFrom, TMaskTo extends string = ''> = Redirect<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>;
 
 // @public (undocumented)
 export type ResolveFullPath<TParentRoute extends AnyRoute, TPath extends string, TPrefixed = RoutePrefix<TParentRoute['fullPath'], TPath>> = TPrefixed extends RootRouteId ? '/' : TPrefixed;
@@ -1385,19 +1026,6 @@ export type ResolveId<TParentRoute, TCustomId extends string, TPath extends stri
 // @public (undocumented)
 export type ResolveLoaderData<TLoaderFn> = unknown extends TLoaderFn ? TLoaderFn : LooseAsyncReturnType<ResolveRouteLoaderFn<TLoaderFn>> extends never ? undefined : LooseAsyncReturnType<ResolveRouteLoaderFn<TLoaderFn>>;
 
-// @public (undocumented)
-export function resolveManifestAssetLink(link: ManifestAssetLink): {
-    href: string;
-    crossOrigin?: AssetCrossOrigin;
-};
-
-// @public (undocumented)
-export function resolveManifestCssLink(link: ManifestCssLink): {
-    href: string;
-    crossOrigin?: AssetCrossOrigin;
-    "data-tanstack-router-dev-styles"?: true;
-};
-
 // Warning: (ae-forgotten-export) The symbol "ParsePathParams" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
@@ -1412,11 +1040,6 @@ export type ResolveParams<TPath extends string, T = string> = ResolveRequiredPar
 //
 // @public (undocumented)
 export type ResolveParentPath<TFrom extends string, TTo extends string> = TTo extends '../' | '..' ? TFrom extends '' | '/' ? never : AddLeadingSlash<RemoveLastSegment<TFrom>> : TTo & `../${string}` extends never ? AddLeadingSlash<JoinPath<TFrom, TTo>> : TFrom extends '' | '/' ? never : TTo extends `../${infer ToRest}` ? ResolveParentPath<RemoveLastSegment<TFrom>, ToRest> : AddLeadingSlash<JoinPath<TFrom, TTo>>;
-
-// Warning: (ae-forgotten-export) The symbol "SieveCache" needs to be exported by the entry point index.d.ts
-//
-// @public
-export function resolvePath(base: string, to: string, trailingSlash?: 'always' | 'never' | 'preserve', cache?: SieveCache<string, string>): string;
 
 // @public (undocumented)
 export type ResolveRelativePath<TFrom, TTo = '.'> = string extends TFrom ? TTo : string extends TTo ? TFrom : undefined extends TTo ? TFrom : TTo extends string ? TFrom extends string ? TTo extends `/${string}` ? TTo : TTo extends `..${string}` ? ResolveParentPath<TFrom, TTo> : TTo extends `.${string}` ? ResolveCurrentPath<TFrom, TTo> : AddLeadingSlash<JoinPath<TFrom, TTo>> : never : never;
@@ -1433,18 +1056,6 @@ export type ResolveRoute<TRouter extends AnyRouter, TFrom, TTo, TPath = ResolveR
 
 // @public (undocumented)
 export type ResolveRouteContext<TRouteContextFn, TBeforeLoadFn> = Assign<ContextReturnType<TRouteContextFn>, ContextAsyncReturnType<TBeforeLoadFn>>;
-
-// @public (undocumented)
-export type ResolveSearchSchema<TSearchValidator> = unknown extends TSearchValidator ? TSearchValidator : TSearchValidator extends AnyStandardSchemaValidator ? NonNullable<TSearchValidator['~standard']['types']>['output'] : TSearchValidator extends AnyValidatorAdapter ? TSearchValidator['types']['output'] : TSearchValidator extends AnyValidatorObj ? ResolveSearchSchemaFn<TSearchValidator['parse']> : ResolveSearchSchemaFn<TSearchValidator>;
-
-// @public (undocumented)
-export type ResolveSearchSchemaFn<TSearchValidator> = TSearchValidator extends (...args: any) => infer TSearchSchema ? TSearchSchema : AnySchema;
-
-// @public (undocumented)
-export type ResolveSearchSchemaFnInput<TSearchValidator> = TSearchValidator extends (input: infer TSearchSchemaInput) => any ? TSearchSchemaInput extends SearchSchemaInput ? Omit<TSearchSchemaInput, keyof SearchSchemaInput> : ResolveSearchSchemaFn<TSearchValidator> : AnySchema;
-
-// @public (undocumented)
-export type ResolveSearchSchemaInput<TSearchValidator> = TSearchValidator extends AnyStandardSchemaValidator ? NonNullable<TSearchValidator['~standard']['types']>['input'] : TSearchValidator extends AnyValidatorAdapter ? TSearchValidator['types']['input'] : TSearchValidator extends AnyValidatorObj ? ResolveSearchSchemaFnInput<TSearchValidator['parse']> : ResolveSearchSchemaFnInput<TSearchValidator>;
 
 // @public (undocumented)
 export type ResolveSearchValidatorInput<TValidator> = TValidator extends AnyStandardSchemaValidator ? NonNullable<TValidator['~standard']['types']>['input'] : TValidator extends AnyValidatorAdapter ? TValidator['types']['input'] : TValidator extends AnyValidatorObj ? ResolveSearchValidatorInputFn<TValidator['parse']> : ResolveSearchValidatorInputFn<TValidator>;
@@ -1522,23 +1133,13 @@ export interface Route<in out TRegister, in out TParentRoute extends AnyRoute, i
     // (undocumented)
     _addFileTypes: RouteAddFileTypesFn<TRegister, TParentRoute, TPath, TFullPath, TCustomId, TId, TSearchValidator, TParams, TRouterContext, TRouteContextFn, TBeforeLoadFn, TLoaderDeps, TLoaderFn, TChildren, TSSR, TServerMiddlewares, THandlers>;
     // (undocumented)
-    children?: TChildren;
-    // (undocumented)
-    init: (originalIndex: number) => void;
-    // (undocumented)
-    isRoot: TParentRoute extends AnyRoute ? true : false;
-    // (undocumented)
     lazy: RouteLazyFn<Route<TRegister, TParentRoute, TPath, TFullPath, TCustomId, TId, TSearchValidator, TParams, TRouterContext, TRouteContextFn, TBeforeLoadFn, TLoaderDeps, TLoaderFn, TChildren, TFileRouteTypes, TSSR, TServerMiddlewares, THandlers>>;
     // (undocumented)
     lazyFn?: () => Promise<LazyRoute<Route<TRegister, TParentRoute, TPath, TFullPath, TCustomId, TId, TSearchValidator, TParams, TRouterContext, TRouteContextFn, TBeforeLoadFn, TLoaderDeps, TLoaderFn, TChildren, TFileRouteTypes, TSSR, TServerMiddlewares, THandlers>>>;
     // (undocumented)
-    options: RouteOptions<TRegister, TParentRoute, TId, TCustomId, TFullPath, TPath, TSearchValidator, TParams, TLoaderDeps, TLoaderFn, TRouterContext, TRouteContextFn, TBeforeLoadFn, TSSR, TServerMiddlewares, THandlers>;
-    // (undocumented)
     parentRoute: TParentRoute;
     // (undocumented)
     path: TPath;
-    // (undocumented)
-    rank: number;
     redirect: RedirectFnRoute<TFullPath>;
     // (undocumented)
     to: TrimPathRight<TFullPath>;
@@ -1587,9 +1188,6 @@ export interface RouteContext {
 }
 
 // @public (undocumented)
-export type RouteContextFn<in out TParentRoute extends AnyRoute, in out TSearchValidator, in out TParams, in out TRouterContext, in out TRouteId> = (ctx: RouteContextOptions<TParentRoute, TSearchValidator, TParams, TRouterContext, TRouteId>) => any;
-
-// @public (undocumented)
 export interface RouteContextOptions<in out TParentRoute extends AnyRoute, in out TParams, in out TRouterContext, in out TLoaderDeps, in out TRouteId> extends ContextOptions<TParentRoute, TParams, TRouteId> {
     // (undocumented)
     context: Expand<RouteContextParameter<TParentRoute, TRouterContext>>;
@@ -1615,9 +1213,6 @@ export type RouteIds<TRouteTree extends AnyRoute> = InferFileRouteTypes<TRouteTr
 
 // @public (undocumented)
 export type RouteLazyFn<TRoute extends AnyRoute> = (lazyFn: () => Promise<LazyRoute<TRoute>>) => TRoute;
-
-// @public (undocumented)
-export type RouteLinkEntry = {};
 
 // @public (undocumented)
 export type RouteLoaderEntry<TRegister, TParentRoute extends AnyRoute = AnyRoute, TId extends string = string, TParams = {}, TLoaderDeps = {}, TRouterContext = {}, TRouteContextFn = AnyContext, TBeforeLoadFn = AnyContext, TServerMiddlewares = unknown, THandlers = undefined> = RouteLoaderFn<TRegister, TParentRoute, TId, TParams, TLoaderDeps, TRouterContext, TRouteContextFn, TBeforeLoadFn, TServerMiddlewares, THandlers> | RouteLoaderObject<TRegister, TParentRoute, TId, TParams, TLoaderDeps, TRouterContext, TRouteContextFn, TBeforeLoadFn, TServerMiddlewares, THandlers>;
@@ -1650,29 +1245,17 @@ export interface RouteMatch<out TRouteId, out TFullPath, out TAllParams, out TFu
     // (undocumented)
     fullPath: TFullPath;
     // (undocumented)
-    headers?: Record<string, string>;
-    // (undocumented)
     id: string;
-    // (undocumented)
-    index: number;
-    // (undocumented)
-    invalid: boolean;
     // (undocumented)
     isFetching: false | 'beforeLoad' | 'loader';
     // (undocumented)
     loaderData?: TLoaderData;
-    // (undocumented)
-    loaderDeps: TLoaderDeps;
-    // (undocumented)
-    _notFound?: boolean;
     // (undocumented)
     params: TAllParams;
     // (undocumented)
     paramsError: unknown;
     // (undocumented)
     pathname: string;
-    // (undocumented)
-    preload: boolean;
     // (undocumented)
     routeId: TRouteId;
     // (undocumented)
@@ -1684,10 +1267,6 @@ export interface RouteMatch<out TRouteId, out TFullPath, out TAllParams, out TFu
     staticData: StaticDataRouteOption;
     // (undocumented)
     status: 'pending' | 'success' | 'error' | 'notFound';
-    // (undocumented)
-    _strictParams: TAllParams;
-    // (undocumented)
-    _strictSearch: TFullSearchSchema;
     // (undocumented)
     updatedAt: number;
 }
@@ -1708,12 +1287,6 @@ export type RoutePathOptions<TCustomId, TPath> = {
     id: TCustomId;
 };
 
-// @public (undocumented)
-export type RoutePathOptionsIntersection<TCustomId, TPath> = {
-    path: TPath;
-    id: TCustomId;
-};
-
 // Warning: (ae-forgotten-export) The symbol "CodeRoutePaths" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
@@ -1724,32 +1297,6 @@ export type RoutePrefix<TPrefix extends string, TPath extends string> = string e
 
 // @public (undocumented)
 export type RouterBatchFn = (fn: () => void) => void;
-
-// @public (undocumented)
-export interface RouterConfig<in out TSerializationAdapters, in out TDefaultSsr> {
-    // (undocumented)
-    '~types': RouterConfigTypes<TSerializationAdapters, TDefaultSsr>;
-    // (undocumented)
-    defaultSsr: TDefaultSsr | undefined;
-    // (undocumented)
-    serializationAdapters: TSerializationAdapters;
-}
-
-// @public (undocumented)
-export interface RouterConfigOptions<in out TSerializationAdapters, in out TDefaultSsr> {
-    // (undocumented)
-    defaultSsr?: TDefaultSsr;
-    // (undocumented)
-    serializationAdapters?: TSerializationAdapters;
-}
-
-// @public (undocumented)
-export interface RouterConfigTypes<in out TSerializationAdapters, in out TDefaultSsr> {
-    // (undocumented)
-    defaultSsr: TDefaultSsr;
-    // (undocumented)
-    serializationAdapters: TSerializationAdapters;
-}
 
 // @public (undocumented)
 export type RouterConstructorOptions<TRouteTree extends AnyRoute, TTrailingSlashOption extends TrailingSlashOption, TDefaultStructuralSharingOption extends boolean, TRouterHistory extends RouterHistory, TDehydrated extends Record<string, any>> = Omit<RouterOptions<TRouteTree, TTrailingSlashOption, TDefaultStructuralSharingOption, TRouterHistory, TDehydrated>, 'context' | 'serializationAdapters' | 'defaultSsr'> & RouterContextOptions<TRouteTree>;
@@ -1765,65 +1312,20 @@ export type RouterContextOptions<TRouteTree extends AnyRoute> = AnyContext exten
 
 // @public (undocumented)
 export interface RouterCore<in out TRouteTree extends AnyRoute, in out TTrailingSlashOption extends TrailingSlashOption, in out TDefaultStructuralSharingOption extends boolean, in out TRouterHistory extends RouterHistory = RouterHistory, in out TDehydrated extends Record<string, any> = Record<string, any>> {
-    // Warning: (ae-forgotten-export) The symbol "LoaderFlight" needs to be exported by the entry point index.d.ts
-    _flights?: Map<string, LoaderFlight>;
-    // Warning: (ae-forgotten-export) The symbol "HydrationHandoff" needs to be exported by the entry point index.d.ts
-    _handoff?: HydrationHandoff;
-    _lifecycleEnd?: number;
-    // Warning: (ae-forgotten-export) The symbol "PendingSession" needs to be exported by the entry point index.d.ts
-    _pending?: PendingSession;
-    _preflight?: AbortController;
-    _preloads?: Map<AbortController, Array<AnyRouteMatch>>;
-    _refreshRoute: (() => Promise<void>) | undefined;
-    _rendered?: [
-    offered?: Array<AnyRouteMatch>,
-    settle?: (rendered: boolean) => void
-    ];
-    _replaceRouteChunk: ((route: AnyRoute, lazyFn: AnyRoute['lazyFn']) => void) | undefined;
-    // Warning: (ae-forgotten-export) The symbol "ServerLoadResult" needs to be exported by the entry point index.d.ts
-    _serverResult?: ServerLoadResult;
-    // (undocumented)
-    shouldViewTransition?: boolean | ViewTransitionOptions;
-    // Warning: (ae-forgotten-export) The symbol "LoadTransaction" needs to be exported by the entry point index.d.ts
-    _tx?: LoadTransaction;
 }
 
 // @public
 export class RouterCore<in out TRouteTree extends AnyRoute, in out TTrailingSlashOption extends TrailingSlashOption, in out TDefaultStructuralSharingOption extends boolean, in out TRouterHistory extends RouterHistory = RouterHistory, in out TDehydrated extends Record<string, any> = Record<string, any>> {
     // @deprecated
     constructor(options: RouterConstructorOptions<TRouteTree, TTrailingSlashOption, TDefaultStructuralSharingOption, TRouterHistory, TDehydrated>, getStoreConfig: GetStoreConfig);
-    // (undocumented)
-    basepath: string;
-    // (undocumented)
-    batch: (fn: () => void) => void;
-    buildAndCommitLocation: (input?: BuildNextOptions & CommitLocationOptions) => Promise<void>;
     buildLocation: BuildLocationFn;
-    // Warning: (ae-forgotten-export) The symbol "RouteTreeCaches" needs to be exported by the entry point index.d.ts
-    //
-    // (undocumented)
-    buildRouteTree: () => RouteTreeCaches<TRouteTree>;
-    _cache: Map<string, AnyRouteMatch>;
     // (undocumented)
     clearCache: ClearCacheFn<this>;
-    commitLocation: CommitLocationFn;
-    // (undocumented)
-    _commitPromise: (Promise<void> & {
-        resolve: () => void;
-    }) | undefined;
-    _committed: Array<AnyRouteMatch>;
-    // (undocumented)
-    emit: EmitFn;
-    // (undocumented)
-    getMatchedRoutes: GetMatchRoutesFn;
     // (undocumented)
     history: TRouterHistory;
     invalidate: InvalidateFn<RouterCore<TRouteTree, TTrailingSlashOption, TDefaultStructuralSharingOption, TRouterHistory, TDehydrated>>;
     // (undocumented)
-    isServer: boolean;
-    // (undocumented)
     isShell(): boolean;
-    // (undocumented)
-    latestLocation: ParsedLocation<FullSearchSchema<TRouteTree>>;
     // (undocumented)
     load: LoadFn;
     // (undocumented)
@@ -1836,71 +1338,20 @@ export class RouterCore<in out TRouteTree extends AnyRoute, in out TTrailingSlas
     // (undocumented)
     options: PickAsRequired<RouterOptions<TRouteTree, TTrailingSlashOption, TDefaultStructuralSharingOption, TRouterHistory, TDehydrated>, 'stringifySearch' | 'parseSearch' | 'context'>;
     // (undocumented)
-    origin: string;
-    parseLocation: ParseLocationFn<TRouteTree>;
-    // (undocumented)
-    readonly pathParamsDecoder?: (encoded: string) => string;
-    // (undocumented)
-    _pendingLocation?: ParsedLocation<FullSearchSchema<TRouteTree>>;
-    // (undocumented)
     preloadRoute: PreloadRouteFn<TRouteTree, TTrailingSlashOption, TDefaultStructuralSharingOption, TRouterHistory, TDehydrated>;
-    // Warning: (ae-forgotten-export) The symbol "ProcessedTree" needs to be exported by the entry point index.d.ts
-    //
-    // (undocumented)
-    processedTree: ProcessedTree<TRouteTree, any, any>;
-    // (undocumented)
-    protocolAllowlist: Set<string>;
-    // (undocumented)
-    resolvePathCache: SieveCache<string, string>;
-    // (undocumented)
-    resolveRedirect: (redirect: AnyRedirect) => AnyRedirect;
-    // (undocumented)
-    rewrite?: LocationRewrite;
     // (undocumented)
     routesById: RoutesById<TRouteTree>;
     // (undocumented)
-    routesByPath: RoutesByPath<TRouteTree>;
-    // (undocumented)
     routeTree: TRouteTree;
-    // (undocumented)
-    _scroll: {
-        n: boolean;
-        h?: boolean;
-        e?: boolean;
-        s?: boolean;
-        r?: boolean;
-    };
     // Warning: (ae-forgotten-export) The symbol "ServerSsr" needs to be exported by the entry point index.d.ts
     //
     // (undocumented)
     serverSsr?: ServerSsr;
-    // Warning: (ae-forgotten-export) The symbol "RouterSsrLifecycle" needs to be exported by the entry point index.d.ts
-    //
-    // (undocumented)
-    serverSsrLifecycle?: RouterSsrLifecycle;
-    // (undocumented)
-    setRoutes(caches: RouteTreeCaches<TRouteTree>): void;
-    // (undocumented)
-    ssr?: {
-        manifest: Manifest | undefined;
-    };
-    // (undocumented)
-    startTransition: StartTransitionFn;
-    // (undocumented)
-    startViewTransition: (fn: () => Promise<void>) => any;
     // (undocumented)
     get state(): RouterState<TRouteTree>;
-    // (undocumented)
-    stores: RouterStores<TRouteTree>;
     subscribe: SubscribeFn;
     // (undocumented)
-    subscribers: Set<RouterListener<RouterEvent>>;
-    // (undocumented)
-    tempLocationKey: string | undefined;
-    // (undocumented)
     update: UpdateFn<TRouteTree, TTrailingSlashOption, TDefaultStructuralSharingOption, TRouterHistory, TDehydrated>;
-    // (undocumented)
-    updateLatestLocation: () => void;
 }
 
 // @public (undocumented)
@@ -1935,17 +1386,6 @@ export interface RouterEvents {
         type: 'onResolved';
     } & NavigationEventInfo;
 }
-
-// @public (undocumented)
-export type RouterListener<TRouterEvent extends RouterEvent> = {
-    eventType: TRouterEvent['type'];
-    fn: ListenerFn<TRouterEvent>;
-};
-
-// @public (undocumented)
-export type RouterManagedInlineCssTag = RouterManagedStyleTag & {
-    inlineCss: true;
-};
 
 // @public (undocumented)
 export type RouterManagedLinkTag = {
@@ -1988,8 +1428,6 @@ export type RouterManagedTitleTag = {
 
 // @public (undocumented)
 export interface RouterOptions<TRouteTree extends AnyRoute, TTrailingSlashOption extends TrailingSlashOption, TDefaultStructuralSharingOption extends boolean = false, TRouterHistory extends RouterHistory = RouterHistory, TDehydrated = undefined> extends RouterOptionsExtensions {
-    // (undocumented)
-    additionalContext?: any;
     basepath?: string;
     caseSensitive?: boolean;
     context?: InferRouterContext<TRouteTree>;
@@ -2013,9 +1451,6 @@ export interface RouterOptions<TRouteTree extends AnyRoute, TTrailingSlashOption
     getScrollRestorationKey?: (location: ParsedLocation) => string;
     history?: TRouterHistory;
     hydrate?: (dehydrated: TDehydrated) => Awaitable<void>;
-    isPrerendering?: boolean;
-    isServer?: boolean;
-    isShell?: boolean;
     notFoundMode?: 'root' | 'fuzzy';
     // @deprecated
     notFoundRoute?: AnyRoute;
@@ -2070,31 +1505,6 @@ export interface RouterState<in out TRouteTree extends AnyRoute = AnyRoute, in o
     resolvedLocation?: ParsedLocation<FullSearchSchema<TRouteTree>>;
     // (undocumented)
     status: 'pending' | 'idle';
-}
-
-// @public (undocumented)
-export interface RouterStores<in out TRouteTree extends AnyRoute> {
-    // (undocumented)
-    __store: RouterReadableStore<RouterState<TRouteTree>>;
-    // Warning: (ae-forgotten-export) The symbol "MatchStore" needs to be exported by the entry point index.d.ts
-    //
-    // (undocumented)
-    byRoute: Map<string, MatchStore>;
-    getMatchStore: (routeId: string) => RouterReadableStore<AnyRouteMatch | undefined>;
-    // (undocumented)
-    ids: RouterWritableStore<Array<string>>;
-    // (undocumented)
-    location: RouterWritableStore<ParsedLocation<FullSearchSchema<TRouteTree>>>;
-    // Warning: (ae-forgotten-export) The symbol "ReadableStore" needs to be exported by the entry point index.d.ts
-    //
-    // (undocumented)
-    matches: ReadableStore<Array<AnyRouteMatch>>;
-    // (undocumented)
-    resolvedLocation: RouterWritableStore<ParsedLocation<FullSearchSchema<TRouteTree>> | undefined>;
-    // (undocumented)
-    setMatches: (nextMatches: Array<AnyRouteMatch>) => void;
-    // (undocumented)
-    status: RouterWritableStore<RouterState<TRouteTree>['status']>;
 }
 
 // @public (undocumented)
@@ -2226,9 +1636,6 @@ export type SearchSchemaInput = {
 export type SearchSerializer = (searchObj: Record<string, any>) => string;
 
 // @public (undocumented)
-export type SearchValidator<TInput, TOutput> = ValidatorObj<TInput, TOutput> | ValidatorFn<TInput, TOutput> | ValidatorAdapter<TInput, TOutput> | StandardSchemaValidator<TInput, TOutput> | undefined;
-
-// @public (undocumented)
 export type Serializable = SerializableExtensions[keyof SerializableExtensions];
 
 // @public (undocumented)
@@ -2282,9 +1689,6 @@ export type ServerManifestInlineCss = {
 export type ServerManifestRoute = ManifestRoute;
 
 // @public (undocumented)
-export function setupScrollRestoration(router: AnyRouter, force?: boolean): void;
-
-// @public (undocumented)
 export interface SsrContextOptions<in out TParentRoute extends AnyRoute, in out TSearchValidator, in out TParams> {
     // (undocumented)
     location: ParsedLocation;
@@ -2336,14 +1740,8 @@ export interface StandardSchemaValidatorTypes<TInput, TOutput> {
 }
 
 // @public (undocumented)
-export type StartTransitionFn = (fn: () => void, expected: Array<AnyRouteMatch>) => Promise<boolean>;
-
-// @public (undocumented)
 export interface StaticDataRouteOption {
 }
-
-// @public (undocumented)
-export const storageKey = "tsr-scroll-restoration-v1_3";
 
 // @public (undocumented)
 export type StrictOrFrom<TRouter extends AnyRouter, TFrom, TStrict extends boolean = true> = TStrict extends false ? {
@@ -2360,9 +1758,6 @@ export type StringifyParamsFn<in out TPath extends string, in out TParams> = (pa
 // @public
 export function stringifySearchWith(stringify: (search: any) => string, parser?: (str: string) => any): (search: Record<string, any>) => string;
 
-// @public (undocumented)
-export type StringLiteral<T> = T extends string ? string extends T ? string : T : never;
-
 // @public
 export function stripSearchParams<TSearchSchema, TOptionalProps = PickOptional<NoInfer_2<TSearchSchema>>, const TValues = Partial<NoInfer_2<TSearchSchema>> | Array<keyof TOptionalProps>, const TInput = IsRequiredParams<TSearchSchema> extends never ? TValues | true : TValues>(input: NoInfer_2<TInput>): SearchMiddleware<TSearchSchema>;
 
@@ -2374,9 +1769,6 @@ export type ThrowConstraint<TStrict extends boolean, TThrow extends boolean> = T
 
 // @public (undocumented)
 export type ThrowOrOptional<T, TThrow extends boolean> = TThrow extends true ? T : T | undefined;
-
-// @public (undocumented)
-export type Timeout = ReturnType<typeof setTimeout>;
 
 // @public (undocumented)
 export type ToMaskOptions<TRouter extends AnyRouter = RegisteredRouter, TMaskFrom extends string = string, TMaskTo extends string = '.'> = ToSubOptions<TRouter, TMaskFrom, TMaskTo> & {
@@ -2399,42 +1791,24 @@ export type ToSubOptionsProps<TRouter extends AnyRouter = RegisteredRouter, TFro
     hash?: true | Updater<string>;
     state?: true | NonNullableUpdater<ParsedHistoryState, HistoryState>;
     from?: FromPathOption<TRouter, TFrom> & {};
-    unsafeRelative?: 'path';
 };
 
+// Warning: (ae-forgotten-export) The symbol "trailingSlashOptions" needs to be exported by the entry point index.d.ts
+//
 // @public (undocumented)
 export type TrailingSlashOption = (typeof trailingSlashOptions)[keyof typeof trailingSlashOptions];
 
 // @public (undocumented)
 export type TrailingSlashOptionByRouter<TRouter extends AnyRouter> = TrailingSlashOption extends TRouter['options']['trailingSlash'] ? 'never' : NonNullable<TRouter['options']['trailingSlash']>;
 
-// @public
-export const trailingSlashOptions: {
-    readonly always: "always";
-    readonly never: "never";
-    readonly preserve: "preserve";
-};
-
 // @public (undocumented)
 export type TrimPath<T extends string> = '' extends T ? '' : TrimPathRight<TrimPathLeft<T>>;
-
-// @public
-export function trimPath(path: string): string;
 
 // @public (undocumented)
 export type TrimPathLeft<T extends string> = T extends `${RootRouteId}/${infer U}` ? TrimPathLeft<U> : T extends `/${infer U}` ? TrimPathLeft<U> : T;
 
-// @public
-export function trimPathLeft(path: string): string;
-
 // @public (undocumented)
 export type TrimPathRight<T extends string> = T extends '/' ? '/' : T extends `${infer U}/` ? TrimPathRight<U> : T;
-
-// @public
-export function trimPathRight(path: string): string;
-
-// @public
-export const TSR_DEFERRED_PROMISE: unique symbol;
 
 // Warning: (ae-forgotten-export) The symbol "TSR_SERIALIZABLE_2" needs to be exported by the entry point index.d.ts
 //
@@ -2553,9 +1927,6 @@ export type UseSearchResult<TRouter extends AnyRouter, TFrom, TStrict extends bo
 export type ValidateFromPath<TRouter extends AnyRouter = RegisteredRouter, TFrom = string> = FromPathOption<TRouter, TFrom>;
 
 // @public (undocumented)
-export type ValidateId<TRouter extends AnyRouter = RegisteredRouter, TId extends string = string> = ConstrainLiteral<TId, RouteIds<TRouter['routeTree']>>;
-
-// @public (undocumented)
 export type ValidateJSON<T> = ((...args: Array<any>) => any) extends T ? unknown extends T ? never : 'Function is not serializable' : {
     [K in keyof T]: ValidateJSON<T[K]>;
 };
@@ -2564,23 +1935,7 @@ export type ValidateJSON<T> = ((...args: Array<any>) => any) extends T ? unknown
 export type ValidateNavigateOptions<TRouter extends AnyRouter = RegisteredRouter, TOptions = unknown, TDefaultFrom extends string = string> = Constrain<TOptions, NavigateOptions<TRouter, InferFrom<TOptions, TDefaultFrom>, InferTo<TOptions>, InferMaskFrom<TOptions>, InferMaskTo<TOptions>>>;
 
 // @public (undocumented)
-export type ValidateNavigateOptionsArray<TRouter extends AnyRouter = RegisteredRouter, TOptions extends ReadonlyArray<any> = ReadonlyArray<unknown>, TDefaultFrom extends string = string> = {
-    [K in keyof TOptions]: ValidateNavigateOptions<TRouter, TOptions[K], TDefaultFrom>;
-};
-
-// @public (undocumented)
-export type ValidateParams<TRouter extends AnyRouter = RegisteredRouter, TTo extends string | undefined = undefined, TFrom extends string = string> = PathParamOptions<TRouter, TFrom, TTo>;
-
-// @public (undocumented)
 export type ValidateRedirectOptions<TRouter extends AnyRouter = RegisteredRouter, TOptions = unknown, TDefaultFrom extends string = string> = Constrain<TOptions, RedirectOptions<TRouter, InferFrom<TOptions, TDefaultFrom>, InferTo<TOptions>, InferMaskFrom<TOptions>, InferMaskTo<TOptions>>>;
-
-// @public (undocumented)
-export type ValidateRedirectOptionsArray<TRouter extends AnyRouter = RegisteredRouter, TOptions extends ReadonlyArray<any> = ReadonlyArray<unknown>, TDefaultFrom extends string = string> = {
-    [K in keyof TOptions]: ValidateRedirectOptions<TRouter, TOptions[K], TDefaultFrom>;
-};
-
-// @public (undocumented)
-export type ValidateSearch<TRouter extends AnyRouter = RegisteredRouter, TTo extends string | undefined = undefined, TFrom extends string = string> = SearchParamOptions<TRouter, TFrom, TTo>;
 
 // Warning: (ae-forgotten-export) The symbol "RegisteredReadableStream" needs to be exported by the entry point index.d.ts
 // Warning: (ae-forgotten-export) The symbol "ValidateSerializableArray" needs to be exported by the entry point index.d.ts
@@ -2596,15 +1951,6 @@ export type ValidateSerializable<T, TSerializable> = T extends TSerializable ? T
 
 // @public (undocumented)
 export type ValidateSerializableInput<TRegister, T> = ValidateSerializable<T, RegisteredSerializableInput<TRegister>>;
-
-// @public (undocumented)
-export type ValidateToPath<TRouter extends AnyRouter = RegisteredRouter, TTo extends string | undefined = undefined, TFrom extends string = string> = ToPathOption<TRouter, TFrom, TTo>;
-
-// @public (undocumented)
-export type ValidateUseParamsResult<TOptions, TRouter extends AnyRouter = RegisteredRouter> = Constrain<TOptions, UseParamsResult<TRouter, InferFrom<TOptions>, InferStrict<TOptions>, InferSelected<TOptions>>>;
-
-// @public (undocumented)
-export type ValidateUseSearchResult<TOptions, TRouter extends AnyRouter = RegisteredRouter> = UseSearchResult<TRouter, InferFrom<TOptions>, InferStrict<TOptions>, InferSelected<TOptions>>;
 
 // @public (undocumented)
 export type Validator<TInput, TOutput> = ValidatorObj<TInput, TOutput> | ValidatorFn<TInput, TOutput> | ValidatorAdapter<TInput, TOutput> | StandardSchemaValidator<TInput, TOutput> | undefined;
@@ -2641,14 +1987,12 @@ export interface ViewTransitionOptions {
     }) => Array<string> | false);
 }
 
-// @public (undocumented)
-export type WithoutEmpty<T> = T extends any ? ({} extends T ? never : T) : never;
-
 // Warnings were encountered during analysis:
 //
+// dist/esm/defer.d.ts:36:5 - (ae-forgotten-export) The symbol "defaultSerializeError" needs to be exported by the entry point index.d.ts
+// dist/esm/manifest.d.ts:84:5 - (ae-forgotten-export) The symbol "DEV_STYLES_ATTR" needs to be exported by the entry point index.d.ts
 // dist/esm/route.d.ts:45:5 - (ae-forgotten-export) The symbol "SearchMiddlewareMeta" needs to be exported by the entry point index.d.ts
 // dist/esm/route.d.ts:89:9 - (ae-forgotten-export) The symbol "ValidateParsedParams" needs to be exported by the entry point index.d.ts
-// dist/esm/route.d.ts:129:5 - (ae-forgotten-export) The symbol "LdJsonObject" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 
@@ -2664,14 +2008,6 @@ export type WithoutEmpty<T> = T extends any ? ({} extends T ? never : T) : never
 declare global {
     interface Window {
         __TSR_ROUTER__?: AnyRouter;
-    }
-}
-
-// load-client.d.ts
-declare global {
-    interface Window {
-        [GLOBAL_TSR]?: TsrSsrGlobal;
-        [GLOBAL_SEROVAL]?: any;
     }
 }
 

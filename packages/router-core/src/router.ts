@@ -355,6 +355,7 @@ export interface RouterOptions<
    */
   context?: InferRouterContext<TRouteTree>
 
+  /** @internal */
   additionalContext?: any
 
   /**
@@ -419,16 +420,19 @@ export interface RouterOptions<
    *
    * @default typeof document !== 'undefined'
    * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/RouterOptionsType#isserver-property)
+   * @internal
    */
   isServer?: boolean
 
   /**
    * @default false
+   * @internal
    */
   isShell?: boolean
 
   /**
    * @default false
+   * @internal
    */
   isPrerendering?: boolean
 
@@ -591,8 +595,11 @@ export interface BuildNextOptions {
   }
   from?: string
   href?: string
+  /** @internal */
   _fromLocation?: ParsedLocation
+  /** @internal */
   unsafeRelative?: 'path'
+  /** @internal */
   _isNavigate?: boolean
 }
 
@@ -779,8 +786,9 @@ export type EmitFn = (routerEvent: RouterEvent) => void
 export type LoadFn = (opts?: {
   sync?: boolean
   action?: { type: HistoryAction }
+  /** @internal */
   _signal?: AbortSignal
-  /** @private Reuse the location already prepared for this SSR request. */
+  /** @internal Reuse the location already prepared for this SSR request. */
   _skipLocationUpdate?: boolean
 }) => Promise<void>
 
@@ -979,6 +987,7 @@ export function lifecycleEnd(matches: Array<AnyRouteMatch>) {
 }
 
 /** Run route lifecycle callbacks in leave/enter/stay phases. */
+// @internal
 export function runRouteLifecycle(
   router: AnyRouter,
   previous: Array<AnyRouteMatch>,
@@ -1079,34 +1088,36 @@ export interface RouterCore<
   in out TRouterHistory extends RouterHistory = RouterHistory,
   in out TDehydrated extends Record<string, any> = Record<string, any>,
 > {
+  /** @internal */
   shouldViewTransition?: boolean | ViewTransitionOptions
   /**
    * Foreground lifecycle boundary survives invalidation/background statuses.
    * Zero or undefined means the whole branch participates.
+   * @internal
    */
   _lifecycleEnd?: number
-  /** Current client load transaction and owner of navigation writes. */
+  /** @internal Current client load transaction and owner of navigation writes. */
   _tx?: LoadTransaction
-  /** Joinable in-flight loader generations keyed by match ID. */
+  /** @internal Joinable in-flight loader generations keyed by match ID. */
   _flights?: Map<string, LoaderFlight>
-  /** Active speculative lanes retained for cancellation, invalidation, and cache clearing. */
+  /** @internal Active speculative lanes retained for cancellation, invalidation, and cache clearing. */
   _preloads?: Map<AbortController, Array<AnyRouteMatch>>
-  /** Owns cancellable work before a client transaction publishes. */
+  /** @internal Owns cancellable work before a client transaction publishes. */
   _preflight?: AbortController
-  /** Transfers one reconstructed SSR prefix into its initial client load. */
+  /** @internal Transfers one reconstructed SSR prefix into its initial client load. */
   _handoff?: HydrationHandoff
-  /** Pending-boundary reveal and minimum-visible timing state. */
+  /** @internal Pending-boundary reveal and minimum-visible timing state. */
   _pending?: PendingSession
-  /** Result of the latest server load, used to render or redirect. */
+  /** @internal Result of the latest server load, used to render or redirect. */
   _serverResult?: ServerLoadResult
-  /** Framework publication waiting for an exact render acknowledgement. */
+  /** @internal Framework publication waiting for an exact render acknowledgement. */
   _rendered?: [
     offered?: Array<AnyRouteMatch>,
     settle?: (rendered: boolean) => void,
   ]
-  /** Development-only HMR reload for a route and its descendants. */
+  /** @internal Development-only HMR reload for a route and its descendants. */
   _refreshRoute: (() => Promise<void>) | undefined
-  /** Development-only replacement for a route's lazy chunk owner. */
+  /** @internal Development-only replacement for a route's lazy chunk owner. */
   _replaceRouteChunk:
     | ((route: AnyRoute, lazyFn: AnyRoute['lazyFn']) => void)
     | undefined
@@ -1134,9 +1145,11 @@ export class RouterCore<
   in out TDehydrated extends Record<string, any> = Record<string, any>,
 > {
   // Option-independent properties
+  /** @internal */
   tempLocationKey: string | undefined = `${Math.round(
     Math.random() * 10000000,
   )}`
+  /** @internal */
   _scroll: {
     n: boolean // Reset scroll on the next render.
     // True until the current PUSH/REPLACE renders, so its hash owns window scroll.
@@ -1145,15 +1158,19 @@ export class RouterCore<
     s?: boolean // Snapshot/lifecycle listeners installed.
     r?: boolean // Render listener installed.
   } = { n: true }
+  /** @internal */
   subscribers = new Set<RouterListener<RouterEvent>>()
-  /** Accepted off-screen loader generations keyed by match ID. */
+  /** @internal Accepted off-screen loader generations keyed by match ID. */
   _cache = new Map<string, AnyRouteMatch>()
-  /** Accepted semantic lane, excluding temporary pending presentation. */
+  /** @internal Accepted semantic lane, excluding temporary pending presentation. */
   _committed: Array<AnyRouteMatch> = []
 
   // Must build in constructor
+  /** @internal */
   stores!: RouterStores<TRouteTree>
+  /** @internal */
   private getStoreConfig!: GetStoreConfig
+  /** @internal */
   batch!: (fn: () => void) => void
 
   options!: PickAsRequired<
@@ -1167,16 +1184,25 @@ export class RouterCore<
     'stringifySearch' | 'parseSearch' | 'context'
   >
   history!: TRouterHistory
+  /** @internal */
   rewrite?: LocationRewrite
+  /** @internal */
   origin!: string
+  /** @internal */
   latestLocation!: ParsedLocation<FullSearchSchema<TRouteTree>>
+  /** @internal */
   _pendingLocation?: ParsedLocation<FullSearchSchema<TRouteTree>>
+  /** @internal */
   basepath!: string
   routeTree!: TRouteTree
   routesById!: RoutesById<TRouteTree>
+  /** @internal */
   routesByPath!: RoutesByPath<TRouteTree>
+  /** @internal */
   processedTree!: ProcessedTree<TRouteTree, any, any>
+  /** @internal */
   resolvePathCache!: SieveCache<string, string>
+  /** @internal */
   private lightweightCache!: WeakMap<
     ParsedLocation,
     LightweightRouteMatchCacheEntry
@@ -1185,9 +1211,13 @@ export class RouterCore<
   // options object a Link owns. Links pass a new object when their values change.
   // Client only: server renders never repeat an options object, so server
   // bundles fold `isServer` and drop the cache entirely.
+  /** @internal */
   private staticLocations: WeakMap<object, ParsedLocation> | undefined
+  /** @internal */
   isServer!: boolean
+  /** @internal */
   readonly pathParamsDecoder?: (encoded: string) => string
+  /** @internal */
   protocolAllowlist!: Set<string>
 
   /**
@@ -1229,6 +1259,7 @@ export class RouterCore<
     }
   }
 
+  /** @internal */
   startTransition: StartTransitionFn = async (fn) => {
     fn()
     return false
@@ -1374,6 +1405,7 @@ export class RouterCore<
     return this.stores.__store.get()
   }
 
+  /** @internal */
   updateLatestLocation = () => {
     this.latestLocation = this.parseLocation(
       this.history.location,
@@ -1381,6 +1413,7 @@ export class RouterCore<
     )
   }
 
+  /** @internal */
   buildRouteTree = (): RouteTreeCaches<TRouteTree> => {
     const result = processRouteTree(this.routeTree, this.options.caseSensitive)
     if (this.options.routeMasks) {
@@ -1393,6 +1426,7 @@ export class RouterCore<
     }
   }
 
+  // @internal
   setRoutes(caches: RouteTreeCaches<TRouteTree>) {
     Object.assign(this, caches)
     this.lightweightCache = new WeakMap()
@@ -1431,6 +1465,7 @@ export class RouterCore<
     }
   }
 
+  /** @internal */
   emit: EmitFn = (routerEvent) => {
     for (const listener of this.subscribers) {
       if (listener.eventType === routerEvent.type) {
@@ -1446,6 +1481,7 @@ export class RouterCore<
   /**
    * Parse a HistoryLocation into a strongly-typed ParsedLocation using the
    * current router options, rewrite rules and search parser/stringifier.
+   * @internal
    */
   parseLocation: ParseLocationFn<TRouteTree> = (
     locationToParse,
@@ -1542,6 +1578,7 @@ export class RouterCore<
     return this.matchRoutesInternal(pathnameOrNext, locationSearchOrOpts)
   }
 
+  // @internal
   private matchRoutesInternal(
     next: ParsedLocation,
     opts?: MatchRoutesOpts,
@@ -1776,6 +1813,7 @@ export class RouterCore<
     return matches
   }
 
+  /** @internal */
   getMatchedRoutes: GetMatchRoutesFn = (pathname) => {
     const rawParams: Record<string, string> = Object.create(null)
     const match = findRouteMatch(
@@ -1798,6 +1836,7 @@ export class RouterCore<
    * Only computes fullPath, accumulated search, and params - skipping expensive
    * operations like AbortController, loaderDeps, and full match objects.
    */
+  // @internal
   private matchRoutesLightweight(
     location: ParsedLocation,
   ): LightweightRouteMatchResult {
@@ -2209,11 +2248,13 @@ export class RouterCore<
     return next
   }
 
+  /** @internal */
   _commitPromise: (Promise<void> & { resolve: () => void }) | undefined
 
   /**
    * Commit a previously built location to history (push/replace), optionally
    * using view transitions and scroll restoration options.
+   * @internal
    */
   commitLocation: CommitLocationFn = async ({
     viewTransition,
@@ -2320,7 +2361,7 @@ export class RouterCore<
     return this._commitPromise
   }
 
-  /** Convenience helper: build a location from options, then commit it. */
+  /** @internal Convenience helper: build a location from options, then commit it. */
   buildAndCommitLocation = ({
     replace,
     resetScroll,
@@ -2423,6 +2464,7 @@ export class RouterCore<
     await loadClientRoute(this, opts)
   }
 
+  /** @internal */
   startViewTransition = (fn: () => Promise<void>) => {
     // Determine if we should start a view transition from the navigation
     // or from the router default
@@ -2562,6 +2604,7 @@ export class RouterCore<
     return this.load({ sync: opts?.sync })
   }
 
+  /** @internal */
   resolveRedirect = (redirect: AnyRedirect): AnyRedirect => {
     const options = redirect.options
     let href = redirect.headers.get('Location') || options.href
@@ -2724,12 +2767,14 @@ export class RouterCore<
     return match.rawParams
   }
 
+  /** @internal */
   ssr?: {
     manifest: Manifest | undefined
   }
 
   serverSsr?: ServerSsr
 
+  /** @internal */
   serverSsrLifecycle?: RouterSsrLifecycle
 }
 

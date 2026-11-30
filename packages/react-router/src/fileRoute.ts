@@ -76,6 +76,7 @@ export class FileRoute<
   TFullPath extends RouteConstraints['TFullPath'] =
     FileRoutesByPath[TFilePath]['fullPath'],
 > {
+  /** @internal */
   silent?: boolean
 
   constructor(
