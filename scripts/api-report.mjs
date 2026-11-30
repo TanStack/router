@@ -81,6 +81,7 @@ export function generateReports(packageDir) {
     // trees repeat the same `declare global` blocks, so a program that mixes
     // them is not what any user compiles.
     const trees = Map.groupBy(entries, (entry) => entry.tree)
+    const augmentations = createAugmentationReader(compilerOptions)
     for (const treeEntries of trees.values()) {
       const files = treeEntries.map((entry) =>
         path.join(packageDir, entry.file),
@@ -136,7 +137,11 @@ export function generateReports(packageDir) {
           path.join(tmp, reportName + reportExtension),
           'utf8',
         )
-        reports.set(entry.report, addEntryHeader(generated, packageDir, entry))
+        reports.set(
+          entry.report,
+          addEntryHeader(generated, packageDir, entry) +
+            augmentationSection(packageDir, entry, augmentations),
+        )
       }
     }
   } finally {
@@ -312,6 +317,159 @@ const jsxNames = {
   [ts.JsxEmit.ReactNative]: 'react-native',
   [ts.JsxEmit.ReactJSX]: 'react-jsx',
   [ts.JsxEmit.ReactJSXDev]: 'react-jsxdev',
+}
+
+// API Extractor leaves module augmentations (`declare module '<specifier>'`)
+// and `declare global` blocks out of its report, yet they are public API: the
+// bindings add fields to router-core's interfaces that way. This section lists
+// every such block in the declaration files that an entry reaches inside its
+// own tree, printed by the TypeScript printer without comments and without the
+// source layout, so that only a change to a declaration shows up.
+function createAugmentationReader(compilerOptions) {
+  const { options } = ts.convertCompilerOptionsFromJson(compilerOptions, '/')
+  const printer = ts.createPrinter({
+    newLine: ts.NewLineKind.LineFeed,
+    removeComments: true,
+  })
+  const files = new Map()
+  const read = (file) => {
+    let result = files.get(file)
+    if (!result) {
+      const sf = ts.createSourceFile(
+        file,
+        fs.readFileSync(file, 'utf8'),
+        ts.ScriptTarget.Latest,
+        true,
+      )
+      result = { imports: importedSpecifiers(sf), blocks: [] }
+      for (const statement of sf.statements) {
+        if (
+          ts.isModuleDeclaration(statement) &&
+          (ts.isStringLiteral(statement.name) ||
+            statement.flags & ts.NodeFlags.GlobalAugmentation)
+        ) {
+          result.blocks.push({
+            target: ts.isStringLiteral(statement.name)
+              ? statement.name.text
+              : undefined,
+            position: statement.getStart(sf),
+            text: printDetached(printer, statement),
+          })
+        }
+      }
+      files.set(file, result)
+    }
+    return result
+  }
+  return { options, read }
+}
+
+// Prints a declaration as if it had been built by hand: with every node
+// detached from the source positions, the printer puts each member on its own
+// line and writes string literals with double quotes, whatever the emitter's
+// layout and quote style were.
+function printDetached(printer, node) {
+  const detach = (n) => {
+    n.pos = -1
+    n.end = -1
+    ts.forEachChild(n, detach)
+  }
+  detach(node)
+  const empty = ts.createSourceFile(
+    'augmentation.d.ts',
+    '',
+    ts.ScriptTarget.Latest,
+  )
+  return printer.printNode(ts.EmitHint.Unspecified, node, empty)
+}
+
+function importedSpecifiers(sf) {
+  const found = []
+  const add = (node) => {
+    if (node && ts.isStringLiteralLike(node)) {
+      found.push(node.text)
+    }
+  }
+  const visit = (node) => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      add(node.moduleSpecifier)
+    } else if (ts.isImportTypeNode(node)) {
+      add(
+        ts.isLiteralTypeNode(node.argument) ? node.argument.literal : undefined,
+      )
+    } else if (
+      ts.isImportEqualsDeclaration(node) &&
+      ts.isExternalModuleReference(node.moduleReference)
+    ) {
+      add(node.moduleReference.expression)
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sf)
+  return found
+}
+
+function augmentationSection(packageDir, entry, { options, read }) {
+  const treeDir = path.join(packageDir, 'dist', entry.tree)
+  const start = path.join(packageDir, entry.file)
+  const seen = new Set([start])
+  const queue = [start]
+  const blocks = []
+  while (queue.length > 0) {
+    const file = queue.shift()
+    const { imports, blocks: own } = read(file)
+    const relative = path.relative(treeDir, file).split(path.sep).join('/')
+    for (const block of own) {
+      blocks.push({ ...block, file: relative })
+    }
+    for (const specifier of imports) {
+      const resolved = ts.resolveModuleName(specifier, file, options, ts.sys)
+        .resolvedModule?.resolvedFileName
+      if (!resolved) {
+        continue
+      }
+      const real = fs.realpathSync(resolved)
+      if (!isInside(treeDir, real) || seen.has(real)) {
+        continue
+      }
+      seen.add(real)
+      queue.push(real)
+    }
+  }
+  if (blocks.length === 0) {
+    return ''
+  }
+  // Module augmentations by specifier, then `declare global`, then by file and
+  // position.
+  const key = (b) => (b.target === undefined ? '1' : `0${b.target}`)
+  blocks.sort(
+    (a, b) =>
+      compare(key(a), key(b)) ||
+      compare(a.file, b.file) ||
+      a.position - b.position,
+  )
+  const treePath = path.posix.join('dist', entry.tree)
+  return [
+    '',
+    '## Augmentations',
+    '',
+    `> The \`declare module\` and \`declare global\` blocks in the declaration files that this entry reaches in \`${treePath}\`, which API Extractor leaves out of the report above. Paths are relative to \`${treePath}\`.`,
+    '',
+    '```ts',
+    '',
+    ...blocks.flatMap((b) => [`// ${b.file}`, b.text, '']),
+    '```',
+    '',
+  ].join('\n')
+}
+
+function compare(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+function isInside(dir, file) {
+  const relative = path.relative(dir, file)
+  return !relative.startsWith('..') && !path.isAbsolute(relative)
 }
 
 // Names the declaration file and the import paths that reach it, after API
