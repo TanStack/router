@@ -223,12 +223,11 @@ import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without aski
 ## Known incorrect rejections (accepted, R89)
 
 - **An importer outside the scope (`srcDirectory`/`include`) gets the mock of an in-scope denied file it imports.**
-  SPEC J6.7, J6.1. File-name denials only (`*.server.*`, `files`): a marked file is a violation for such an importer,
-  reported at its import (node_modules policy, decision 7). A denied file is judged from the plain imports of it the compiler indexed (at its own compile, and
-  again when they change: design 4), and an importer outside the scope is never compiled by import protection. A dev
-  server serves the mock and reports the denied file; a build serves the mock and prints one warning per denied file
-  whose every importer is exempt or outside the scope, naming the file, its importers and the fix (not a violation: no
-  `onViolation` call, no failure with the `error` behaviour).
+  SPEC J6.7, J6.1. File-name denials only (`*.server.*`, `files`): a marked file is denied to such an importer too
+  (node_modules policy, decision 7). A denied file is judged from the plain imports of it the compiler indexed (at its own compile, and
+  again when they change: design 4), and an importer outside the scope is never compiled by import protection. Dev
+  servers and builds serve the mock and report the denied file as its own violation, its trace naming the importer
+  (decision 12-01: the `error` behaviour fails the build).
   `start-plugin-core/tests/integration/importProtection/unchecked-importers.test.ts` (Vite build, Vite dev, Vite
   bundled dev, Rsbuild build, Rsbuild dev): "an importer outside srcDirectory gets the real module of an in-scope
   denied file it imports, and is not reported"; its controls show exempt importers' plain imports get the real module.
@@ -809,21 +808,16 @@ code.test.ts`: "a root route's components load with the route module" (Vite and 
   or keep the option in the route module (`codeSplitGroupings`). No test (the outcome is the limit).
 - **Pattern imports are not covered by import protection** (R142, SPEC J6.7): `import.meta.glob`, a template-literal
   `import()`, Rsbuild's `import.meta.webpackContext` / `require.context`. A pattern importer, exempt or outside the
-  scope, gets the denied file's shared module, its mock (`allowImport` is not asked: SPEC J6.6), and a build warns
-  once about the file, naming it, its importers and the fix (import the file statically from a module that `exclude`
-  or `ignoreImporters` exempts inside the scope). `unchecked-importers.test.ts`: "a build warns once about each denied
-  file whose every importer is exempt or outside srcDirectory, …", "a build with the error behaviour does not fail on
-  them, and warns the same", "a dev server reports each denied file only an unchecked importer reaches".
-- **Dev reports a denied file a pattern import reaches as its own violation, not at the pattern import** (Astra
-  round-2 re-check 8; as before this redesign; SPEC J6.5, J6.7). The dev servers (Vite, bundled dev, Rsbuild)
-  compile the denied file before the bundler links the pattern importer to it, so `onViolation` gets the denied file
-  as `importer`, with no `importerLoc`; the printed report locates the pattern import when the trace already knows
-  it. Builds report each checked importer at its pattern import. Reporting only: the client gets the mock.
-  `glob-edges.test.ts`: "each denied import is reported" (the dev hosts' rows).
+  scope, gets the denied file's shared module, its mock (`allowImport` is not asked: SPEC J6.6), and the file is
+  reported as its own violation, its trace naming the importer and the call (fix: import the file statically from a
+  module that `exclude` or `ignoreImporters` exempts inside the scope, or `excludeFiles` for a file rule).
+  `unchecked-importers.test.ts`: "each denied file only an unchecked importer reaches is reported as its own
+  violation", "a build with the error behaviour fails, reporting each of them".
 - **An exempt importer gets the mock where its own compile cannot see what denies the file** (ip-design-v2 §2,
   v3 §4; SPEC J6.7): a marker only the compiled module holds (an SFC's `<script>`, an MDX file, one a transform adds),
   a marked member of an Rsbuild `source.transformImport` rewrite or inline-loader request, a marked virtual module,
-  and a file's text or data (`?raw`, JSON). Each import shares the file's module, its mock. The safe direction; corpus 0 (no app sets `ignoreImporters`, `exclude` or `allowImport`). On Rsbuild, a vouched
+  and a file's text or data (`?raw`, JSON). Each import shares the file's module, its mock, reported as the file's
+  own violation. The safe direction; corpus 0 (no app sets `ignoreImporters`, `exclude` or `allowImport`). On Rsbuild, a vouched
   import of another file whose path holds a `!` does not resolve (Rspack reads `!` as a loader separator; head's
   allowed import failed wherever the `!` was). No test.
 - **A `?tss-real` an unread import writes names the real file** (ip-design-v4 §2): a flag in an edge no plan reads (a

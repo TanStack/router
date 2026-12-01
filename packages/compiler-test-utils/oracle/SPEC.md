@@ -924,7 +924,7 @@ createServerFn().validator(s); export const f = base.handler(h)`), user factorie
   table (`client.specifiers` adds; `files`, `excludeFiles`, `server.specifiers` replace). Importers checked: those
   under `srcDirectory` (or `include`) minus `exclude`/`ignoreImporters`. A marker denies its file to every importer
   that is not exempt or allowed, wherever the importer is (outside the scope, a package's module the compiler does
-  not compile: reported at its import of the file, which shares the file's mock: J6.7),
+  not compile: the file's mock, the file's own violation: J6.7),
   and a bare import of a marked file is a violation where it survives whatever
   `sideEffects` declares. Vite and Rsbuild; every Start env
   (client-type and server-type). A specifier rule matches the specifier **the user wrote**: a bundler rewrite of the
@@ -937,7 +937,10 @@ createServerFn().validator(s); export const f = base.handler(h)`), user factorie
   import; nothing of it ships if it drops it). A denied file the bundler still loads through it is denied itself.
   With RSC, a `'use client'` module a server component imports is a client reference where server components render
   (Vite `rsc`, the Rsbuild RSC layer): there its file pattern and marker do not deny the import and its own imports are
-  not judged (a specifier rule still matches); SSR and the client judge it, as the import-protection guide says.
+  not judged (a specifier rule still matches), and no importer vouches for it (no `?tss-real`: one client instance);
+  SSR and the client judge it, as the import-protection guide says. The bundler's import that brings it to SSR is
+  not read: SSR judges the file by itself (J6.7), whatever `allowImport` answers about the server component's
+  import or whether the server component is exempt; `server.excludeFiles` opens a file rule.
 - **J6.2 Type-only edges are ignored**; mixed imports count.
 - **J6.3 Behaviour.** Default dev `mock` (warn once, replace with a recursive-Proxy mock), default build `error`
   (fail the build); overridable globally or per mode, including `mock` in production builds; `enabled: false`
@@ -986,22 +989,24 @@ createServerFn().validator(s); export const f = base.handler(h)`), user factorie
   imports included; returning `true` allows the import: real module, no mock, no report, no `onViolation` call. An
   import is a file's request of a specifier in an environment, resolved to one file (environment, importer, raw
   specifier, target): two declarations of one specifier in a file, or a static and a dynamic import of it, are one
-  import, asked at the first (`importerLoc`). Only an import the compiler reads is asked: an import that shares
-  its module (J6.7's list) never is, nor a URL of a denied file. One exception reads its answer: with RSC, a
-  server component's import of a denied `'use client'` file (asked in `rsc`) makes the file's module in SSR real
-  when every such import is allowed.
+  import, asked at the first (`importerLoc`). Only an import the compiler reads of a target that is code is
+  asked: an import that shares its module (J6.7's list) never is, nor an import of a target that is not code (a
+  text, data or style file, a URL, a virtual module), whose module is its own whatever the import.
 - **J6.7 Exemptions give the real module.** What an import gets never depends on another import. An import the
   compiler reads, in an importer exempted by `ignoreImporters` or `exclude`, gets the real module and nothing is
   reported for it. An importer merely outside `include` gets the real module of a file outside it too when only its
   name denies it; a marker in it, wherever its compile finds one, gives the mock and the report, and so does an
-  in-scope file (R89's warning). 'Real' is for code (a script, an SFC, an MDX module) whose denial the importer's
+  in-scope file (R89). 'Real' is for code (a script, an SFC, an MDX module) whose denial the importer's
   compile can see: its file rule, or a marker in a script file. Every other import of a denied file shares its
   module, its mock (J6.6: `allowImport` is not asked; `excludeFiles` or the rules open the file). That is:
   a pattern import (`import.meta.glob`, a template-literal `import()`, `require.context` /
   `import.meta.webpackContext`; R142); an import a plugin or the bundler adds or rewrites
   (`source.transformImport`); an importer the compiler does not compile; a file's text or data (`?raw`, JSON, CSS);
-  a virtual module; a marker only the compiled module holds. It is reported at a checked importer and warned about
-  at an unchecked one. A file's text, URL or data is denied by its name, or by a server-only marker its text
+  a virtual module; a marker only the compiled module holds; the SSR module of a `'use client'` file a server
+  component imports (J6.1). In dev and in builds it is reported as the denied file's own violation, whoever its
+  importers are (checked, exempt, outside the scope), with the trace from an entry to it (the importer and, for a
+  pattern import, its call); `behavior: 'error'` fails on it (decision 12-01). A virtual module is no file:
+  `exclude` and `ignoreImporters` never exempt one. A file's text, URL or data is denied by its name, or by a server-only marker its text
   mentions (string escapes decoded). A URL of a denied file (`?url`, `?worker`, an image import, `new URL`, CSS
   `url()`) names an empty file, reported, and `allowImport` is not asked (Vite's forced `?inline` inside `new URL`
   and CSS `url()`: KNOWN-BUGS). Further, a denied target matched by `excludeFiles` is not checked at all; non-exempt
