@@ -1,7 +1,7 @@
 /**
  * An Rsbuild build whose user rule puts `.mjs` files (as import protection's
  * edge modules are) in a layer: a live denied import still fails the build
- * with `behavior: 'error'`.
+ * with `behavior: 'error'`, and gets its mock with `behavior: 'mock'`.
  */
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
@@ -46,4 +46,37 @@ export function read() {
       expect([...new Set(reported)]).toEqual(['ssr ./private.client'])
     },
   )
+
+  test('with the rule and behavior mock, the server gets the mock of the denied import', async () => {
+    const built = await buildStart({
+      bundler: 'rsbuild',
+      entry: { client: 'src/client.ts', ssr: 'src/server.ts' },
+      files: {
+        'src/client.ts': `export const client = 1\n`,
+        'src/server.ts': `export { read } from './feature'\n`,
+        'src/feature.ts': `import { denied } from './private.client'
+export function read() {
+  return denied()
+}
+`,
+        'src/private.client.ts': `export const denied = () => 'MARK_DENIED'\n`,
+      },
+      rsbuildConfig: {
+        environments: {
+          ssr: {
+            tools: {
+              rspack: {
+                module: { rules: [{ test: /\.mjs$/, layer: 'libraries' }] },
+              },
+            },
+          },
+        },
+      },
+      start: { importProtection: { behavior: 'mock' } } as never,
+    })
+    expect(built.violations.map((v) => `${v.env} ${v.specifier}`)).toEqual([
+      'ssr ./private.client',
+    ])
+    expect(built.ssr.where(/MARK_DENIED/)).toBe('nowhere')
+  })
 })

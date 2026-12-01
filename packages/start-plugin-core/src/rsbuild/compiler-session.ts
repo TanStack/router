@@ -16,6 +16,7 @@
  * except for the loader context shape.
  */
 import fs from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import {
   ModuleRecords,
@@ -59,7 +60,6 @@ import type {
   StartCompilerSessionOptions,
 } from '../compiler/session'
 import type { LoaderChainLike } from './vue'
-import type { EdgeModuleListener } from '../import-protection/session'
 import type { DevViolationError } from '../import-protection/report'
 import type { ImportRewrite } from '../planners/edges'
 import type { ServerFnFact } from '../server-fns/registry'
@@ -119,6 +119,20 @@ export interface ServerFnBuildInfo {
   canonicalId: string
   facts: Array<ServerFnFact>
 }
+
+/**
+ * The file Rspack's import-protection edge modules and mock runtime are a
+ * query of (`rspackEdgeModuleIds`), under a `package.json` of its own that
+ * declares no `sideEffects` (shipped in `src`).
+ */
+export const EDGE_STUB = path.join(
+  path.dirname(
+    createRequire(import.meta.url).resolve(
+      '@tanstack/start-plugin-core/package.json',
+    ),
+  ),
+  'src/import-protection/rspack-edge/edge.mjs',
+)
 
 /**
  * What a module's compile leaves on the module (`buildInfo`, which Rspack
@@ -324,8 +338,6 @@ export class StartRsbuildCompilerSession {
   private readonly startOptions: StartRsbuildSessionOptions
   /** The Rspack compilers (`registerCompiler`), whose records each run makes again. */
   private readonly idleCompilers = new Map<string, IdleCompilerLike>()
-  /** What is told of an import-protection edge module each run defines (`onEdgeModule`). */
-  private readonly edgeModuleListeners: Array<EdgeModuleListener> = []
   /**
    * The production run in progress (`beginRun`): the compilers that started
    * it, and its preparation.
@@ -379,9 +391,7 @@ export class StartRsbuildCompilerSession {
         ? RSBUILD_RSC_ENVIRONMENT
         : RSBUILD_ENVIRONMENT_NAMES.server,
       hmrStyle: 'webpack',
-      edgeModuleIds: rspackEdgeModuleIds(
-        `${normalizePath(this.startOptions.root)}/node_modules/.virtual/tanstack-start/import-protection`,
-      ),
+      edgeModuleIds: rspackEdgeModuleIds(EDGE_STUB),
       // (the host plugin's `finishModules`)
       reportsSharedLate: true,
       // (from each compilation's modules, restored ones included: `host-plugin.ts`)
@@ -390,9 +400,6 @@ export class StartRsbuildCompilerSession {
       // our virtual modules go through `readFile`
       loadVirtual: () => Promise.resolve(null),
     })
-    for (const listener of this.edgeModuleListeners) {
-      this.start.ip?.onEdgeModule(listener)
-    }
     for (const [name, compiler] of this.idleCompilers) {
       this.newRecords(name, compiler)
     }
@@ -426,12 +433,6 @@ export class StartRsbuildCompilerSession {
     }
     this.run.compilers.add(compiler)
     return this.run.ready
-  }
-
-  /** Tells `listener` of each import-protection edge module a compile defines, in every run. */
-  onEdgeModule(listener: EdgeModuleListener): void {
-    this.edgeModuleListeners.push(listener)
-    this.start.ip?.onEdgeModule(listener)
   }
 
   /** A compile environment of `compiler`, known from here on (the session's). */

@@ -64,7 +64,6 @@ import type {
 import type {
   EdgeModuleContent,
   EdgeModuleIds,
-  EdgeModuleRef,
   ProductionMock,
 } from './edge-modules'
 import type { NodeGraph, SourceReader, Trace } from './graph-trace'
@@ -109,18 +108,12 @@ export interface CreateImportProtectionOptions {
   reportsSharedLate?: boolean
 }
 
-/** The code of one of our modules, for a host's `load` (or virtual file). */
+/** The code of one of our modules, for a host's `load` (Rspack: its loader). */
 interface EdgeModuleLoad {
   code: string
   /** Vite `moduleSideEffects`: false for the runtime, true for an evaluated mock (`EdgeModuleContent.evaluated`), else analysed (null). */
   moduleSideEffects: boolean | null
 }
-
-export type EdgeModuleListener = (
-  specifier: string,
-  load: EdgeModuleLoad,
-  ref: EdgeModuleRef,
-) => void
 
 /** Creates the session's import protection; null when `enabled: false` (register nothing). */
 export function createImportProtection(
@@ -178,7 +171,6 @@ export function outputKey(id: string): string {
 export class ImportProtection {
   readonly planner: Planner
   private readonly envs = new Map<string, ImportProtectionEnv>()
-  private readonly listeners = new Set<EdgeModuleListener>()
   private readonly scopeCache = new Map<string, boolean>()
   private warnedOnViolationFalse = false
   /** The type of each compile environment (`addEnvironment`): a released one starts over with it. */
@@ -392,12 +384,6 @@ export class ImportProtection {
     )
   }
 
-  /** Called with the code of every edge module (and runtime) when it is defined or changes state (Rspack: write the virtual file). */
-  onEdgeModule(listener: EdgeModuleListener): () => void {
-    this.listeners.add(listener)
-    return () => this.listeners.delete(listener)
-  }
-
   /** The code of one of our modules by any id form; null when it is not ours. */
   load(id: string): EdgeModuleLoad | null {
     const ref = this.ids.parse(id)
@@ -409,7 +395,7 @@ export class ImportProtection {
     }
     const env = this.envs.get(ref.env)
     return env
-      ? env.edgeLoad(ref.key)
+      ? env.edgeLoad(id, ref.key)
       : unknownEdgeLoad(
           ref.env,
           ref.key,
@@ -417,30 +403,6 @@ export class ImportProtection {
           this.productionMock,
           this.publicNameOf(ref.env),
         )
-  }
-
-  /**
-   * Rspack: defines the module a request names before it resolves, when its
-   * environment does not know it (an importer restored from the persistent
-   * cache in a new process: nothing compiled it). The runtime, or an edge
-   * module from the content its request carries (`EdgeModuleIds.content`),
-   * in its current state; its violations come with the importer's replayed
-   * record. Emits what it defines (`onEdgeModule`).
-   */
-  define(request: string): void {
-    const ref = this.ids.parse(request)
-    const env = ref && this.envs.get(ref.env)
-    if (!env) {
-      return
-    }
-    if (ref.kind === 'runtime') {
-      env.defineRuntime()
-      return
-    }
-    const content = this.ids.content?.(request)
-    if (content) {
-      env.defineModule(ref.key, content)
-    }
   }
 
   /**
@@ -467,18 +429,6 @@ export class ImportProtection {
         env,
       ),
       moduleSideEffects: false,
-    }
-  }
-
-  /** Hands a module's code to the listeners; computed only when one listens (Vite loads it on request). @internal */
-  emit(ref: EdgeModuleRef, load: () => EdgeModuleLoad): void {
-    if (this.listeners.size === 0) {
-      return
-    }
-    const specifier = this.ids.specifier(ref)
-    const code = load()
-    for (const l of this.listeners) {
-      l(specifier, code, ref)
     }
   }
 }
@@ -529,8 +479,6 @@ interface RegisteredModule {
   verdict?: 'mock' | 'real'
   /** Violations importing it, by `${importerId}\0${edgeKey}`. */
   violations: Map<string, EdgeViolation>
-  /** Whether its code was handed to the listeners (`defineModule`). */
-  emitted: boolean
   /**
    * Dev `behavior: 'error'`: the violations of answers that defer it to the
    * bundler's request (`EdgeViolation.pending`), every answer's, by
@@ -641,7 +589,6 @@ export class ImportProtectionEnv {
   private readonly shared = new Map<string, EdgeViolation>()
   /** Dev: pending violations confirmed by the bundler's request (`${importerId}\0${edgeKey}`). */
   private readonly confirmed = new Set<string>()
-  private runtimeEmitted = false
 
   constructor(
     private readonly ip: ImportProtection,
@@ -904,9 +851,7 @@ export class ImportProtectionEnv {
   /**
    * Defines a judgement's edge modules (`judge`), for every answer, current
    * or not: the answer's code names them, and the bundler loads what its
-   * caller's code names. Content-addressed and idempotent (Rspack: their
-   * virtual files are written through `onEdgeModule` before the importer's
-   * dependencies resolve); `allowImport`'s decision on an edge is the
+   * caller's code names. Content-addressed and idempotent; `allowImport`'s decision on an edge is the
    * memo's answer, the same for every answer that asks it.
    */
   defineEdges(edgeModules: ReadonlyArray<EdgeDefinition>): void {
@@ -1027,7 +972,7 @@ export class ImportProtectionEnv {
     if (!v.self && this.ip.config.allowImport) {
       const m =
         this.modules.get(v.module.key) ??
-        this.defineModule(v.module.key, v.module.content, false)
+        this.defineModule(v.module.key, v.module.content)
       m.verdict = allowed ? 'real' : 'mock'
     }
     return allowed
@@ -1106,31 +1051,6 @@ export class ImportProtectionEnv {
       record.violations.length > 0 &&
       !this.byImporter.has(importerId)
     )
-  }
-
-  /**
-   * Development: whether an edge module of the compilation must be built
-   * again by this session: pending violations it never confirmed were another
-   * session's to report.
-   */
-  unconfirmed(resource: string): boolean {
-    if (this.ip.config.mode !== 'dev') {
-      return false
-    }
-    const ref = this.ip.ids.parse(resource)
-    const m =
-      ref?.kind === 'edge' && ref.env === this.name
-        ? this.modules.get(ref.key)
-        : undefined
-    if (!m) {
-      return false
-    }
-    for (const [key, v] of m.violations) {
-      if (v.pending && !this.confirmed.has(key)) {
-        return true
-      }
-    }
-    return false
   }
 
   /**
@@ -1261,7 +1181,7 @@ export class ImportProtectionEnv {
     if (ref?.kind !== 'edge') {
       return null
     }
-    const m = this.modules.get(ref.key)
+    const m = this.edgeOf(id, ref.key)
     if (!m) {
       return null
     }
@@ -1325,9 +1245,9 @@ export class ImportProtectionEnv {
    * Rspack: the violations a request of an import-protection module in a
    * child compiler of this environment (a worker or service-worker
    * plugin's) stands for: an edge module's, of its importer; the
-   * runtime's, of the module that is its own violation. The modules are
-   * virtual files of the environment's compiler, which a child compiler
-   * cannot load, so each fails the build (`childCompilerReports`). Null for
+   * runtime's, of the module that is its own violation. A child compiler
+   * is served no mock (R124), so each fails the build
+   * (`childCompilerReports`). Null for
    * any other request, or when no violation is known.
    */
   childCompilerViolations(
@@ -1342,7 +1262,7 @@ export class ImportProtectionEnv {
     const ofImporter = (v: EdgeViolation) => traceFile(v.importerId) === file
     let violations: Array<EdgeViolation>
     if (ref.kind === 'edge') {
-      const m = this.modules.get(ref.key)
+      const m = this.edgeOf(request, ref.key)
       violations = m
         ? [...m.violations.values()].filter((v) => !v.self && ofImporter(v))
         : []
@@ -1403,40 +1323,28 @@ export class ImportProtectionEnv {
     }
   }
 
-  /**
-   * An edge module of this environment: registered unless it is known, and
-   * emitted (the runtime first) unless `emit` is false (a decision on an
-   * edge module the bundler requested or a restored importer names). @internal
-   */
-  defineModule(
-    key: string,
-    content: EdgeModuleContent,
-    emit = true,
-  ): RegisteredModule {
+  /** An edge module of this environment, registered unless it is known. @internal */
+  defineModule(key: string, content: EdgeModuleContent): RegisteredModule {
     let m = this.modules.get(key)
     if (!m) {
-      m = { content, violations: new Map(), emitted: false }
+      m = { content, violations: new Map() }
       this.modules.set(key, m)
-    }
-    if (emit && !m.emitted) {
-      m.emitted = true
-      this.defineRuntime()
-      this.ip.emit(
-        { env: this.name, kind: 'edge', key },
-        () => this.edgeLoad(key)!,
-      )
     }
     return m
   }
 
-  /** The environment's mock runtime, emitted once. @internal */
-  defineRuntime(): void {
-    if (!this.runtimeEmitted) {
-      this.runtimeEmitted = true
-      this.ip.emit({ env: this.name, kind: 'runtime' }, () =>
-        this.ip.runtimeLoad(this.name),
-      )
+  /**
+   * The edge module an id names (`key`), defined from the content its
+   * request carries (Rspack) when nothing registered it: a module an
+   * importer restored from the persistent cache in a new process names.
+   */
+  private edgeOf(id: string, key: string): RegisteredModule | undefined {
+    const known = this.modules.get(key)
+    if (known) {
+      return known
     }
+    const content = this.ip.ids.content?.(id)
+    return content ? this.defineModule(key, content) : undefined
   }
 
   /**
@@ -1533,8 +1441,8 @@ export class ImportProtectionEnv {
   }
 
   /** The code of an edge module of this environment in its current state (the mock unless `allowImport` allowed its edge). */
-  edgeLoad(key: string): EdgeModuleLoad | null {
-    const m = this.modules.get(key)
+  edgeLoad(id: string, key: string): EdgeModuleLoad | null {
+    const m = this.edgeOf(id, key)
     if (!m) {
       return unknownEdgeLoad(
         this.name,

@@ -114,8 +114,6 @@ export function tanStackStartRsbuild(
         corePluginOpts,
         startPluginOpts,
         environments: startCompilerEnvironments,
-        writeVirtualModule: (envName, file, content) =>
-          virtualModuleState.writeModule(envName, file, content),
         onServerFnsChange: () => {
           updateServerFnResolver?.()
         },

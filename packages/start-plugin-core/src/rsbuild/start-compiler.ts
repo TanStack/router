@@ -14,7 +14,10 @@ import {
   identify,
   normalizePath,
 } from '@tanstack/router-utils/compiler'
-import { EVALUATED_EDGE_QUERY } from '../import-protection/edge-modules'
+import {
+  EVALUATED_EDGE_QUERY,
+  RUNTIME_EDGE_QUERY,
+} from '../import-protection/edge-modules'
 import { ASSET_FILE_RE, ownFileRule } from '../import-protection/rules'
 import { StartRsbuildCompilerSession } from './compiler-session'
 import { createStartHostPlugin } from './host-plugin'
@@ -33,9 +36,8 @@ import type { RsbuildConfig, RsbuildPluginAPI, Rspack } from '@rsbuild/core'
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url))
 
-/** An import-protection edge module's virtual file (`rspackEdgeModuleIds`). */
-const EDGE_MODULE_FILE_RE =
-  /[\\/]import-protection[\\/][^\\/]+[\\/]edge\.[^\\/]+\.mjs$/
+/** The file import-protection edge modules are a query of (`EDGE_STUB`). */
+const EDGE_STUB_RE = /[\\/]import-protection[\\/]rspack-edge[\\/]edge\.mjs$/
 const assetLoaderPath = path.resolve(currentDir, 'asset-query-loader.js')
 
 /** Dev: appended to the client's route tree module (see its transform). */
@@ -53,8 +55,6 @@ interface RegisterStartCompilerOptions {
   corePluginOpts: TanStackStartRsbuildPluginCoreOptions
   startPluginOpts: TanStackStartRsbuildInputConfig
   environments: Array<StartCompilerEnvironment>
-  /** Writes a virtual module file of an environment (import-protection edge modules). */
-  writeVirtualModule: (envName: string, file: string, content: string) => void
   /** The resolver virtual module content changed (after a `finishMake` replay). */
   onServerFnsChange: () => void
   /** The server environment's server-fn resolver module, rebuilt in its compiler's `finishMake` closure. */
@@ -173,6 +173,8 @@ export function registerStartCompiler(
     const loaderRules: Array<Rspack.RuleSetRule> = [
       {
         test: JS_FILE_RE,
+        // (an edge module's code is the edge pass's, whatever its file is)
+        exclude: EDGE_STUB_RE,
         enforce: 'pre',
         use: [
           {
@@ -196,25 +198,24 @@ export function registerStartCompiler(
       loaderRules.push(
         // the import-protection runtime only; edge modules are analysed by the bundler
         {
-          test: /[\\/]import-protection[\\/][^\\/]+[\\/]runtime\.mjs$/,
+          test: EDGE_STUB_RE,
+          resourceQuery: RUNTIME_EDGE_QUERY,
           sideEffects: false,
         },
         // an edge module is JavaScript whatever the importer's import attributes say of the
-        // module it stands in for (`with { type: 'json' }` would make Rspack parse it as JSON)
+        // module it stands in for (`with { type: 'json' }` would make Rspack parse it as JSON).
+        // The edge pass builds its code from its query (Rspack builds an edge module only
+        // for an import its importer kept after SWC: `allowImport` decides, and a pending
+        // violation is confirmed), and the runtime's
         {
-          test: EDGE_MODULE_FILE_RE,
+          test: EDGE_STUB_RE,
           type: 'javascript/esm',
-          // Rspack builds an edge module only for an import its importer kept
-          // after SWC: `allowImport` decides, and a pending violation is confirmed
-          use:
-            dev || s.start.ip.config.allowImport
-              ? [
-                  {
-                    loader: COMPILER_LOADER_PATH,
-                    options: { environment: environment.name, pass: 'edge' },
-                  },
-                ]
-              : [],
+          use: [
+            {
+              loader: COMPILER_LOADER_PATH,
+              options: { environment: environment.name, pass: 'edge' },
+            },
+          ],
         },
       )
     }
@@ -253,7 +254,7 @@ export function registerStartCompiler(
       // an evaluated mock keeps its importers evaluated under the app's
       // `sideEffects: false` (D-c). Last too: no other rule's index moves
       rules.push({
-        test: EDGE_MODULE_FILE_RE,
+        test: EDGE_STUB_RE,
         resourceQuery: EVALUATED_EDGE_QUERY,
         sideEffects: true,
       })
@@ -263,8 +264,6 @@ export function registerStartCompiler(
         session: s,
         environment,
         rspack: utils.rspack,
-        writeVirtualModule: (file, content) =>
-          opts.writeVirtualModule(environment.name, file, content),
         generator,
         clientRouteTree:
           environment.type === 'client'

@@ -46,7 +46,7 @@ export type EdgeModuleRef =
 
 /**
  * How a host names our modules: the module's id (the runtime specifier
- * edge modules import; Rspack: the virtual file), the request an importer
+ * edge modules import; Rspack: the stub file), the request an importer
  * imports an edge module by, and the module a bundler id or resource names
  * (any query, `\0` or `/@id/__x00__` prefix; null when it is not ours).
  */
@@ -54,8 +54,8 @@ export interface EdgeModuleIds {
   specifier: (ref: EdgeModuleRef) => string
   request: (key: string, content: EdgeModuleContent) => string
   parse: (idOrResource: string) => EdgeModuleRef | null
-  /** The content a request carries (Rspack), checked against its key; null otherwise. */
-  content?: (request: string) => EdgeModuleContent | null
+  /** The content a request or resource carries (Rspack); null otherwise. */
+  content?: (id: string) => EdgeModuleContent | null
 }
 
 /** `<env>/edge.<key>` or `<env>/runtime`. */
@@ -137,11 +137,17 @@ const EVALUATED_GLOBAL = '__tss_ip'
 /** The query of an Rspack edge module request that carries its content. */
 const CONTENT_QUERY = 'tss-ip='
 
+/** The query of an Rspack mock runtime request that names its environment. */
+const RUNTIME_QUERY = 'tss-ip-runtime='
+
+/** Rspack's resource query condition of a mock runtime (`rspackEdgeModuleIds`). */
+export const RUNTIME_EDGE_QUERY = new RegExp(`^\\?${RUNTIME_QUERY}`)
+
 /**
  * The query flag of an Rspack edge module whose mock is evaluated
  * (`EdgeModuleContent.evaluated`): it has effects whatever the `sideEffects`
- * of the package its virtual file is under (the app's) declares. The host's
- * rule for it is `EVALUATED_EDGE_QUERY`.
+ * of the package its file is under declares. The host's rule for it is
+ * `EVALUATED_EDGE_QUERY`.
  */
 const EVALUATED_FLAG = 'tss-ip-evaluated'
 
@@ -149,60 +155,76 @@ const EVALUATED_FLAG = 'tss-ip-evaluated'
 export const EVALUATED_EDGE_QUERY = new RegExp(`^\\?${EVALUATED_FLAG}&`)
 
 /**
- * Rspack ids: virtual files under `dir` (e.g.
- * `<root>/node_modules/.virtual/tanstack-start/import-protection`), one
- * directory per environment; the host writes their content
- * (`ImportProtection.onEdgeModule`) before the importer's dependencies
- * resolve. The resource is the module's identity (persistent cache).
- * An importer's request carries the module's content
- * (`<file>?tss-ip=<base64url>`): an importer Rspack restores from its
- * persistent cache in a new process requests a module nothing registered,
- * which the host defines from the request before it resolves
- * (`ImportProtection.define`).
+ * Rspack ids: one real file (`stub`, under a `package.json` of its own)
+ * with a query: an edge module's carries its content
+ * (`?tss-ip=<base64url>`, its key the content's digest), the runtime's its
+ * environment (`?tss-ip-runtime=<env>`). The resource is the module's
+ * identity (persistent cache), and the loader builds the code from the
+ * query, whatever environment a user's rule puts the file in: an importer
+ * Rspack restores from its persistent cache in a new process requests a
+ * module nothing registered, which its content defines.
  */
-export function rspackEdgeModuleIds(dir: string): EdgeModuleIds {
-  const base = normalizePath(dir).replace(/\/$/, '')
-  const prefix = `${base}/`
-  const ids: EdgeModuleIds = {
-    specifier: (ref) => `${prefix}${edgeModuleName(ref)}.mjs`,
-    // (a `#` of the path escaped as `\0#`, as `realSpecifier` prints it: a
-    // `#` starts a fragment in a webpack-family request)
-    request: (key, content) =>
-      `${ids.specifier({ env: content.env, kind: 'edge', key }).replace(/#/g, '\0#')}?${content.evaluated ? `${EVALUATED_FLAG}&` : ''}${CONTENT_QUERY}${Buffer.from(canonicalJson(content)).toString('base64url')}`,
-    content(request) {
-      const ref = ids.parse(request)
-      const q = Math.max(
-        request.indexOf(`?${CONTENT_QUERY}`),
-        request.indexOf(`&${CONTENT_QUERY}`),
-      )
-      if (ref?.kind !== 'edge' || q === -1) {
-        return null
-      }
-      let content: EdgeModuleContent
-      try {
-        content = JSON.parse(
-          Buffer.from(
-            request.slice(q + 1 + CONTENT_QUERY.length),
-            'base64url',
-          ).toString('utf8'),
-        ) as EdgeModuleContent
-      } catch {
-        return null
-      }
-      // the key digests the content: a request whose content is not its key's is not ours
-      return content.env === ref.env && edgeModuleKey(content) === ref.key
-        ? content
-        : null
+export function rspackEdgeModuleIds(stub: string): EdgeModuleIds {
+  const file = normalizePath(stub)
+  // (a `#` of the path escaped as `\0#`, as `realSpecifier` prints it: a
+  // `#` starts a fragment in a webpack-family request)
+  const request = file.replace(/#/g, '\0#')
+  const contentOf = (query: string): EdgeModuleContent | null => {
+    const at = query.indexOf(CONTENT_QUERY)
+    if (at === -1 || (query[at - 1] !== '?' && query[at - 1] !== '&')) {
+      return null
+    }
+    try {
+      return JSON.parse(
+        Buffer.from(
+          query.slice(at + CONTENT_QUERY.length),
+          'base64url',
+        ).toString('utf8'),
+      ) as EdgeModuleContent
+    } catch {
+      return null
+    }
+  }
+  /** The query of a request or resource of the stub; null for any other. */
+  const queryOf = (idOrResource: string): string | null => {
+    const q = idOrResource.indexOf('?')
+    return q !== -1 &&
+      normalizePath(idOrResource.slice(0, q)).replace(/\0#/g, '#') === file
+      ? idOrResource.slice(q)
+      : null
+  }
+  return {
+    specifier: (ref) =>
+      ref.kind === 'edge'
+        ? request
+        : `${request}?${RUNTIME_QUERY}${encodeURIComponent(ref.env)}`,
+    request: (_key, content) =>
+      `${request}?${content.evaluated ? `${EVALUATED_FLAG}&` : ''}${CONTENT_QUERY}${Buffer.from(canonicalJson(content)).toString('base64url')}`,
+    content: (id) => {
+      const query = queryOf(id)
+      return query === null ? null : contentOf(query)
     },
     parse(resource) {
-      const s = normalizePath(stripQuery(resource)).replace(/\0#/g, '#')
-      if (!s.startsWith(prefix) || !s.endsWith('.mjs')) {
+      const query = queryOf(resource)
+      if (query === null) {
         return null
       }
-      return parseEdgeModuleName(s.slice(prefix.length, -'.mjs'.length))
+      if (query.startsWith(`?${RUNTIME_QUERY}`)) {
+        try {
+          return {
+            env: decodeURIComponent(query.slice(RUNTIME_QUERY.length + 1)),
+            kind: 'runtime',
+          }
+        } catch {
+          return null
+        }
+      }
+      const content = contentOf(query)
+      return content
+        ? { env: content.env, kind: 'edge', key: edgeModuleKey(content) }
+        : null
     },
   }
-  return ids
 }
 
 /** What an edge module needs, in either state. Plain data (part of plan facts and Rspack buildInfo). */

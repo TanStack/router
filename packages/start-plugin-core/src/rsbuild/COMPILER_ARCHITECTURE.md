@@ -210,12 +210,14 @@ rspack#16786).
 Edges are judged in the plan (per output, with the raw specifier the user wrote; file and marker rules on the
 resolved target), and as what Rspack loads: the rewritten specifier and its target, for Rsbuild's
 `source.transformImport` and for a request with inline loaders (`!!raw-loader!./x.ts` loads `./x.ts`). A violation substitutes the
-specifier with a per-edge mock module written as a virtual file of the environment. In development a violation is
+specifier with a per-edge module: one real file Start ships (`EDGE_STUB`, under a `package.json` that declares no
+`sideEffects`) with the edge's content as its query, which the loader's `edge` pass builds (the mock runtime is the same
+file with its environment as the query). In development a violation is
 pending until Rspack builds its edge module, which it does only for an import the importer kept after SWC: the
 loader's `edge` pass asks `allowImport` (also in builds, when one is configured) and confirms it. Reports are printed at `finishModules`, when the module graph
 knows the importer's trace. At `finishMake` the records of modules restored from the persistent cache are replayed; a
 module whose record is of another version (an earlier build wrote the cache) is built again instead, and so is a
-module or an edge module another session judged, so `allowImport` answers in this session. A denied file's module
+module another session judged, and every edge module and runtime it restored, so `allowImport` answers in this session. A denied file's module
 that no import vouched for is a shared module (SPEC J6.6): a loader names no importer, so it is built as its mock,
 and it is the file's own violation, with its trace (an import the compiler does not read: a pattern import, another
 plugin's, an uncompiled importer's, the RSC client-reference handoff). A child compiler cannot

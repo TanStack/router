@@ -82,8 +82,6 @@ interface StartHostPluginOptions {
   session: StartRsbuildCompilerSession
   environment: StartCompilerEnvironment
   rspack: RspackNamespace
-  /** Writes a virtual module file of this environment (import-protection edge modules). */
-  writeVirtualModule: (file: string, content: string) => void
   generator: RsbuildRouteGenerator
   /** The client route tree module (client environment only): rebuilt when it is stale. */
   clientRouteTree?: {
@@ -506,34 +504,10 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
       own.keepsLinks = compiler.options.resolve.symlinks === false
       session.registerCompiler(environment.name, compiler)
 
-      // import-protection edge modules are virtual files of the compiler of their
-      // environment, written when they are defined (the importer's compile). With a
-      // persistent cache, an importer restored in a new process requests a module nothing
-      // defined: the request carries its content, which defines it before it resolves, in
-      // the environment its id names (a user layer's is found here, before any module of
-      // the layer is: `envOfKey`). Each run's import protection tells the session's
-      // listener (`onEdgeModule`: a run may begin a new one, `beginRun`)
       if (session.start.ip) {
-        session.onEdgeModule((file, load, ref) => {
-          if (session.compilerOf(ref.env) === environment.name) {
-            opts.writeVirtualModule(file, load.code)
-          }
-        })
-        if (own.persistsModules) {
-          compiler.hooks.normalModuleFactory.tap(PLUGIN_NAME, (factory) => {
-            factory.hooks.beforeResolve.tap(PLUGIN_NAME, (data) => {
-              const ip = session.start.ip!
-              const ref = ip.ids.parse(data.request)
-              if (ref) {
-                session.envOfKey(ref.env)
-                ip.define(data.request)
-              }
-            })
-          })
-        }
         // a child compiler of this one (a worker or service-worker plugin's) takes
-        // these taps but not the virtual files: its requests of them fail the build
-        // with the violations they stand for (in this compiler's compilation,
+        // these taps, and is served no import-protection module (R124): its requests
+        // of them fail the build with the violations they stand for (in this compiler's compilation,
         // which Rsbuild prints: `childRequests`), and resolve to nothing. The
         // request is of the environment of the issuer's layer
         compiler.hooks.compilation.tap(PLUGIN_NAME, (compilation, params) => {
@@ -1593,7 +1567,10 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
               // a compiler's first compilation on a persistent cache judges what it
               // restored: its modules' import-protection records are replayed first (each in
               // its environment), the modules to judge again are rebuilt before the server-fn
-              // snapshot. A module compiled in this process wrote its own records
+              // snapshot, and so are the import-protection modules it restored (their code
+              // follows this session's `allowImport` and configuration, and their pending
+              // violations are this session's to confirm). A module compiled in this process
+              // wrote its own records
               const judgesRestored =
                 envs.length > 0 &&
                 own.persistsModules &&
@@ -1601,7 +1578,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
               if (judgesRestored) {
                 /** The modules to build again, by `keyOf` (one environment's module of a file, not every one). */
                 const unjudged = new Set<string>()
-                const unconfirmed = new Set<string>()
+                const edges = new Set<string>()
                 const modules = [...compilation.modules].flatMap((m) => {
                   const module = m as unknown as ModuleLike
                   return module.resource
@@ -1637,11 +1614,14 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                   }
                 }
                 for (const module of modules) {
-                  if (ipEnvOf(envOf(module))!.unconfirmed(module.resource)) {
-                    unconfirmed.add(keyOf(module))
+                  if (
+                    !compiledHere(module) &&
+                    session.start.ip!.ids.parse(module.resource)
+                  ) {
+                    edges.add(keyOf(module))
                   }
                 }
-                for (const set of [unconfirmed, unjudged]) {
+                for (const set of [edges, unjudged]) {
                   if (set.size > 0) {
                     await rebuildModulesWhere(compilation, (m) => {
                       const module = m as unknown as ModuleLike

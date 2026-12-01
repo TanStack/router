@@ -614,6 +614,32 @@ test('Rsbuild dev restarted on its persistent cache without the allowImport that
   expect(await clientCode(server)).not.toContain('MARK_SECRET')
 })
 
+// host-merged-confirm-gemini.md: a restored edge module is judged by the restarted session's allowImport.
+test('Rsbuild dev restarted on its persistent cache with an allowImport that allows an import: the client gets the real module', async () => {
+  const importProtection: ImportProtectionOptions = {}
+  const first = await startRsbuildDevServer({
+    compileTimeout,
+    config: { performance: { buildCache: true } },
+    importProtection,
+    files: {
+      'src/secret.server.ts': secretServerModule,
+      'src/page.ts': readSecret,
+      'src/entry.ts': `import { read } from './page'\nconsole.log(read())\n`,
+    },
+  })
+  expect(first.errors).toEqual([])
+  expect(await clientCode(first)).not.toContain('MARK_SECRET')
+  const asked: Array<string> = []
+  importProtection.allowImport = (info) => {
+    asked.push(info.specifier)
+    return true
+  }
+  const server = await first.restart()
+  expect(server.errors).toEqual([])
+  expect(await clientCode(server)).toContain('MARK_SECRET')
+  expect(asked).toEqual(['./secret.server'])
+})
+
 test('Rsbuild dev restarted on its persistent cache, then edited: the exempt import stays real, the denied one the mock', async () => {
   const recorder = violationRecorder({ exclude: ['src/generated/**'] })
   const first = await startRsbuildDevServer({
@@ -1126,6 +1152,39 @@ export const registry = () => secret()
     }
     expect(told).toEqual([])
   })
+})
+
+// host-merged-v1.md §1: an allowed edge's real module keeps its package's effects, as without import protection.
+test('Rsbuild build, an app that declares sideEffects: false: an import allowImport allows keeps the effects of its package', async () => {
+  const built = await buildStart({
+    bundler: 'rsbuild',
+    sideEffects: false,
+    files: {
+      'node_modules/effect-lib/package.json': JSON.stringify({
+        name: 'effect-lib',
+        type: 'module',
+        main: 'index.js',
+      }),
+      'node_modules/effect-lib/index.js': `;globalThis.effect = 'MARK_LIB_EFFECT'
+export const value = () => 'MARK_LIB_VALUE'
+`,
+      'src/page.ts': `import { value } from 'effect-lib'
+export const used = () => 'MARK_USED'
+export const unused = () => value()
+`,
+      'src/entry.ts': `export { used } from './page'\n`,
+    },
+    entry: 'src/entry.ts',
+    start: {
+      importProtection: {
+        client: { specifiers: ['effect-lib'] },
+        allowImport: () => true,
+      },
+    },
+  })
+  expect(built.violations).toEqual([])
+  expect(built.client.where(/MARK_USED/)).not.toBe('nowhere')
+  expect(built.client.where(/MARK_LIB_EFFECT/)).not.toBe('nowhere')
 })
 
 test('Rsbuild dev: the client mock of each denied import reports its own use in the browser console', async () => {

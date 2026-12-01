@@ -42,12 +42,6 @@ export interface VirtualModuleState {
   updateServerFnResolver: () => string
   /** Get the virtual path for a given module ID */
   getVirtualPath: (moduleId: string) => string
-  /** Writes a virtual module file of an environment (queued until its compiler is ready). */
-  writeModule: (
-    environmentName: string,
-    filePath: string,
-    content: string,
-  ) => void
   /** The absolute virtual path of the server fn resolver module */
   serverFnResolverPath: string
   /** The absolute virtual path of the manifest module */
@@ -565,10 +559,6 @@ export function createFromReadableStream() { throw new Error('RSC SSR decode is 
       return pathsOf().manifest
     },
     vmPlugins,
-
-    writeModule(environmentName, filePath, content) {
-      tryWriteModule(environmentName, filePath, content)
-    },
 
     updateManifest(newClientBuild: NormalizedClientBuild) {
       clientBuild = newClientBuild
