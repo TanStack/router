@@ -234,17 +234,28 @@ The transform uses an exact search and a carry of at most 13 bytes for that patt
 | `HeldClose`      | Keep the canonical close while later output drains.            |
 | `PassThrough`    | Forward all later application output without scanning.         |
 
-A stream starts in `PassThrough` when initial pass-through is reserved; otherwise only `Merge` can enter it.
+A stream starts in `PassThrough` when initial pass-through is reserved; otherwise `BeforeBoundary` (once initial scripts are taken) or `Merge` can enter it as soon as hydration output is `Done`.
 `HeldClose` must preserve final document order, so it cannot enter that phase.
 
 A ready late record starts only after the boundary and at a safe point.
 An active late record drains completely before application output resumes.
 
+### Waiting fast path
+
+While hydration output is `Waiting` (nothing is queued yet):
+
+- `BeforeBoundary` forwards chunks unchanged without scanning until `<Scripts>` takes initial hydration tags.
+- `Merge` scans only for the canonical `</body></html>` close and skips interior `</script>` scanning and mid-chunk splitting.
+- `HeldClose` forwards chunks unchanged without scanning their interior.
+- For `script-close` adapters, `Merge` and `HeldClose` maintain the trailing 9-byte `</script>` boundary in O(1) time so a chunk ending in `</script>` (or a split prefix of `</script>`) transitions cleanly into safe-point insertion as soon as a late record actually enters `Ready`.
+
 ### Dynamic pass-through
 
-Merge mode can stop scanning after the boundary.
-It does this only when all these conditions are true:
+Merge mode can stop scanning as soon as hydration completes with no remaining output.
+It does this when all these conditions are true:
 
+- The transform is not in `HeldClose`.
+- Initial hydration tags have been taken.
 - The hydration output is `Done`.
 - No hydration source or active record remains.
 - The transform holds no partial canonical close.

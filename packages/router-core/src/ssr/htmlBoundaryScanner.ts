@@ -1,12 +1,31 @@
 const textEncoder = new TextEncoder()
 
+const NodeBuffer = typeof Buffer === 'function' ? Buffer : undefined
+const MIN_BUFFER_SCAN_BYTES = 128
+
 const DOCUMENT_CLOSE = '</body></html>'
 export const SCRIPT_CLOSE = '</script>'
-export const DOCUMENT_CLOSE_ANCHOR_INDEX = DOCUMENT_CLOSE.indexOf('y')
+// Anchoring on 'm' (`ml>`) rejects non-matches inside native SIMD memchr far
+// faster than '<' or 'y' across both HTML markup and prose.
+export const DOCUMENT_CLOSE_ANCHOR_INDEX = DOCUMENT_CLOSE.indexOf('m')
 export const SCRIPT_CLOSE_ANCHOR_INDEX = SCRIPT_CLOSE.indexOf('p')
 
 export const DOCUMENT_CLOSE_BYTES = textEncoder.encode(DOCUMENT_CLOSE)
+export const DOCUMENT_CLOSE_ANCHOR_SUFFIX = DOCUMENT_CLOSE_BYTES.subarray(
+  DOCUMENT_CLOSE_ANCHOR_INDEX,
+)
 export const SCRIPT_CLOSE_BYTES = textEncoder.encode(SCRIPT_CLOSE)
+export const SCRIPT_CLOSE_ANCHOR_SUFFIX = SCRIPT_CLOSE_BYTES.subarray(
+  SCRIPT_CLOSE_ANCHOR_INDEX,
+)
+
+// Every byte of `</script>` is pairwise distinct, so the last byte of any
+// chunk of length >= 9 uniquely identifies the only possible prefix or complete
+// match length ending at that byte (1..9).
+const SCRIPT_CLOSE_TAIL_POS = new Uint8Array(128)
+for (let index = 0; index < SCRIPT_CLOSE_BYTES.length; index++) {
+  SCRIPT_CLOSE_TAIL_POS[SCRIPT_CLOSE_BYTES[index]!] = index + 1
+}
 
 export function encodeIntoBoundedChunk(
   source: string,
@@ -14,10 +33,28 @@ export function encodeIntoBoundedChunk(
   output: Uint8Array,
   outputOffset = 0,
 ) {
-  // encodeInto() stops before a code point that does not fit, so it never
-  // splits a surrogate pair across chunks.
+  // Bound the slice to the remaining output capacity so large or rope strings
+  // do not copy or flatten their full remaining tail on every chunk, while
+  // keeping surrogate pairs intact across chunk boundaries.
+  const available = output.length - outputOffset
+  let sliceEnd = Math.min(source.length, sourceOffset + available)
+  if (
+    sliceEnd < source.length &&
+    sliceEnd > sourceOffset &&
+    (source.charCodeAt(sliceEnd - 1) & 0xfc00) === 0xd800 &&
+    (source.charCodeAt(sliceEnd) & 0xfc00) === 0xdc00
+  ) {
+    sliceEnd--
+  }
+  if (sliceEnd === sourceOffset) {
+    return { read: 0, written: 0 }
+  }
+  const slice =
+    sourceOffset === 0 && sliceEnd === source.length
+      ? source
+      : source.slice(sourceOffset, sliceEnd)
   return textEncoder.encodeInto(
-    sourceOffset === 0 ? source : source.slice(sourceOffset),
+    slice,
     outputOffset === 0 ? output : output.subarray(outputOffset),
   )
 }
@@ -31,57 +68,117 @@ export function encodeIntoBoundedChunk(
 export type ByteMatcherState = {
   readonly pattern: Uint8Array
   readonly anchorIndex: number
+  readonly anchorSuffix?: Uint8Array
   matched: number
 }
 
-/** Advance matcher state and return the local offset after a complete match. */
+/** Advance matcher state and return the local offset after the first complete match. */
 export function advanceByteMatcher(
   matcher: ByteMatcherState,
   value: Uint8Array,
   startIndex = 0,
-  findLast = false,
+  endIndex = value.length,
 ) {
-  const { pattern, anchorIndex } = matcher
+  const { pattern, anchorIndex, anchorSuffix } = matcher
+  const patternLength = pattern.length
+  const firstByte = pattern[0]!
   let matched = matcher.matched
-  let lastMatchEnd: number | undefined
   let index = startIndex
-  while (index < value.length) {
-    if (matched === 0) {
-      if (anchorIndex > 0 && index < value.length - anchorIndex) {
-        const anchor = value.indexOf(pattern[anchorIndex]!, index + anchorIndex)
-        if (anchor < 0) {
-          index = value.length - anchorIndex
-          continue
-        }
-        index = anchor - anchorIndex
-      } else {
-        index = value.indexOf(pattern[0]!, index)
-        if (index < 0) {
-          matcher.matched = matched
-          return lastMatchEnd
-        }
-      }
-    }
 
+  while (matched > 0 && index < endIndex) {
     const byte = value[index]!
+    index++
     if (byte === pattern[matched]) {
       matched++
-    } else {
-      matched = byte === pattern[0] ? 1 : 0
-    }
-    index++
-
-    if (matched === pattern.length) {
-      matched = 0
-      if (!findLast) {
-        matcher.matched = matched
+      if (matched === patternLength) {
+        matcher.matched = 0
         return index
       }
-      lastMatchEnd = index
+    } else {
+      matched = byte === firstByte ? 1 : 0
+    }
+  }
+
+  if (matched > 0) {
+    matcher.matched = matched
+    return undefined
+  }
+
+  const matchStart = findExactBytes(
+    value,
+    pattern,
+    index,
+    anchorIndex,
+    endIndex,
+    anchorSuffix,
+  )
+  if (matchStart >= 0) {
+    matcher.matched = 0
+    return matchStart + patternLength
+  }
+
+  const partial = getExactBytesPrefixAtEnd(value, pattern, index, endIndex)
+  matcher.matched = partial === undefined ? 0 : endIndex - partial
+  return undefined
+}
+
+/**
+ * O(1) tail update for `</script>` while hydration is waiting with nothing
+ * queued. Updates `matcher.matched` for any trailing prefix and returns `true`
+ * when `value[startIndex..endIndex)` ends with a complete `</script>`.
+ */
+export function advanceScriptCloseTail(
+  matcher: ByteMatcherState,
+  value: Uint8Array,
+  startIndex = 0,
+  endIndex = value.length,
+) {
+  const length = endIndex - startIndex
+  if (length <= 0) {
+    return false
+  }
+
+  const patternLength = SCRIPT_CLOSE_BYTES.length
+  if (length >= patternLength) {
+    const lastByte = value[endIndex - 1]!
+    const pos = lastByte < 128 ? SCRIPT_CLOSE_TAIL_POS[lastByte]! : 0
+    if (pos === 0) {
+      matcher.matched = 0
+      return false
+    }
+    const candidateStart = endIndex - pos
+    for (let index = 0; index < pos - 1; index++) {
+      if (value[candidateStart + index] !== SCRIPT_CLOSE_BYTES[index]) {
+        matcher.matched = 0
+        return false
+      }
+    }
+    if (pos === patternLength) {
+      matcher.matched = 0
+      return true
+    }
+    matcher.matched = pos
+    return false
+  }
+
+  let matched = matcher.matched
+  let ended = false
+  const firstByte = SCRIPT_CLOSE_BYTES[0]!
+  for (let index = startIndex; index < endIndex; index++) {
+    const byte = value[index]!
+    if (byte === SCRIPT_CLOSE_BYTES[matched]) {
+      matched++
+      if (matched === patternLength) {
+        matched = 0
+        ended = index === endIndex - 1
+      }
+    } else {
+      matched = byte === firstByte ? 1 : 0
+      ended = false
     }
   }
   matcher.matched = matched
-  return lastMatchEnd
+  return ended
 }
 
 /** Find a complete fixed sequence that is contained in one byte chunk. */
@@ -90,24 +187,58 @@ export function findExactBytes(
   pattern: Uint8Array,
   startIndex = 0,
   anchorIndex = 0,
+  endIndex = value.length,
+  anchorSuffix?: Uint8Array,
 ) {
-  let anchor = value.indexOf(pattern[anchorIndex]!, startIndex + anchorIndex)
-  while (anchor >= 0) {
-    const candidate = anchor - anchorIndex
-    if (candidate + pattern.length > value.length) {
-      return -1
+  const patternLength = pattern.length
+  const scanLength = endIndex - startIndex
+  if (scanLength < patternLength) {
+    return -1
+  }
+
+  if (NodeBuffer && scanLength >= MIN_BUFFER_SCAN_BYTES) {
+    const buf =
+      NodeBuffer.isBuffer(value) && endIndex === value.length
+        ? value
+        : NodeBuffer.from(value.buffer, value.byteOffset, endIndex)
+    const suffix =
+      anchorSuffix ??
+      (anchorIndex === 0 ? pattern : pattern.subarray(anchorIndex))
+    let anchor = buf.indexOf(suffix, startIndex + anchorIndex)
+    while (anchor >= 0) {
+      const candidate = anchor - anchorIndex
+      let patternIndex = 0
+      while (
+        patternIndex < anchorIndex &&
+        value[candidate + patternIndex] === pattern[patternIndex]
+      ) {
+        patternIndex++
+      }
+      if (patternIndex === anchorIndex) {
+        return candidate
+      }
+      anchor = buf.indexOf(suffix, anchor + 1)
     }
+    return -1
+  }
+
+  const anchorByte = pattern[anchorIndex]!
+  const maxAnchor = endIndex - (patternLength - anchorIndex)
+  for (let anchor = startIndex + anchorIndex; anchor <= maxAnchor; anchor++) {
+    if (value[anchor] !== anchorByte) {
+      continue
+    }
+    const candidate = anchor - anchorIndex
     let patternIndex = 0
     while (
-      patternIndex < pattern.length &&
+      patternIndex < patternLength &&
       value[candidate + patternIndex] === pattern[patternIndex]
     ) {
       patternIndex++
     }
-    if (patternIndex === pattern.length) {
+    if (patternIndex === patternLength) {
       return candidate
     }
-    anchor = value.indexOf(pattern[anchorIndex]!, anchor + 1)
   }
   return -1
 }
@@ -120,19 +251,26 @@ export function getExactBytesPrefixAtEnd(
   value: Uint8Array,
   pattern: Uint8Array,
   startIndex = 0,
+  endIndex = value.length,
 ) {
-  candidate: for (
-    let length = Math.min(pattern.length - 1, value.length - startIndex);
-    length > 0;
-    length--
+  const maxLength = Math.min(pattern.length - 1, endIndex - startIndex)
+  const firstByte = pattern[0]!
+  for (
+    let candidateStart = endIndex - maxLength;
+    candidateStart < endIndex;
+    candidateStart++
   ) {
-    const candidateStart = value.length - length
-    for (let index = 0; index < length; index++) {
-      if (value[candidateStart + index] !== pattern[index]) {
-        continue candidate
-      }
+    if (value[candidateStart] !== firstByte) {
+      continue
     }
-    return candidateStart
+    const length = endIndex - candidateStart
+    let index = 1
+    while (index < length && value[candidateStart + index] === pattern[index]) {
+      index++
+    }
+    if (index === length) {
+      return candidateStart
+    }
   }
   return undefined
 }

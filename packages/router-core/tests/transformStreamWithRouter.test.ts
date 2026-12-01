@@ -943,11 +943,13 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
     expect(cleanupCalls.count).toBe(1)
   })
 
-  test('dynamic pass-through preserves renderer bytes after document closes', async () => {
+  test('dynamic pass-through waits for initial take, then preserves renderer bytes without scanning boundary', async () => {
     let allowFastPath = false
+    let initialTaken = false
     let reserveCalls = 0
     const { router, cleanupCalls, claimCalls, finishSerialization } =
       makeRouter({
+        isInitialTaken: () => initialTaken,
         reserveFastPath: () => {
           reserveCalls++
           return allowFastPath
@@ -969,15 +971,65 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
     upstream.controller.enqueue(encoder.encode(prefix))
     expect(Buffer.from((await reader.read()).value!).toString()).toBe(prefix)
 
-    // Finishing serialization alone cannot bypass the rendered boundary.
+    // Before <Scripts> takes initial hydration tags, serialization completion
+    // alone cannot bypass into pass-through.
     expect(reserveCalls).toBe(1)
+
+    // Once initial scripts are taken and serialization is done, the transform
+    // enters pass-through immediately without scanning or splitting at the
+    // boundary, preserving renderer bytes after </body></html>.
+    initialTaken = true
     upstream.controller.enqueue(encoder.encode(SCRIPT_BARRIER_HTML + suffix))
+    expect(Buffer.from((await reader.read()).value!).toString()).toBe(
+      SCRIPT_BARRIER_HTML + suffix,
+    )
+    expect(reserveCalls).toBe(2)
+    expect(claimCalls.count).toBe(1)
+    upstream.controller.close()
+
+    expect((await reader.read()).done).toBe(true)
+    expect(cleanupCalls.count).toBe(1)
+  })
+
+  test('dynamic pass-through after late hydration drains in Merge preserves renderer bytes after document closes', async () => {
+    let reserveCalls = 0
+    const {
+      router,
+      emitScriptBatch,
+      cleanupCalls,
+      claimCalls,
+      finishSerialization,
+    } = makeRouter({
+      reserveFastPath: (claimed) => {
+        reserveCalls++
+        return (
+          claimed !== undefined &&
+          claimed.state === HydrationScriptOutputState.Done
+        )
+      },
+    })
+    const upstream = createControlledStream<Uint8Array>()
+    const encoder = new TextEncoder()
+    const suffix = '</body></html><script>rendererPatch()</script>'
+    const output = transformReadableStreamWithRouter(
+      router as any,
+      upstream.stream as any,
+    )
+    const reader = output.getReader()
+
+    expect(reserveCalls).toBe(1)
+    upstream.controller.enqueue(encoder.encode(SCRIPT_BARRIER_HTML))
     expect(Buffer.from((await reader.read()).value!).toString()).toBe(
       SCRIPT_BARRIER_HTML,
     )
-    expect(reserveCalls).toBe(1)
 
-    // The next pull enters the scanner-free post-boundary pass-through phase.
+    emitScriptBatch(['late()'])
+    expect(Buffer.from((await reader.read()).value!).toString()).toBe(
+      renderScriptBatch(['late()']),
+    )
+
+    finishSerialization()
+    upstream.controller.enqueue(encoder.encode(suffix))
     expect(Buffer.from((await reader.read()).value!).toString()).toBe(suffix)
     expect(reserveCalls).toBe(2)
     expect(claimCalls.count).toBe(1)
@@ -1885,7 +1937,7 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
   })
 
   test.each(['one byte chunk', 'byte chunks', 'one string record'] as const)(
-    'relocates the document close after script safe points in %s',
+    'relocates the document close without mid-chunk script-close splitting while waiting in %s',
     async (input) => {
       const { router, finishSerialization, cleanupCalls } = makeRouter()
       const upstream = createControlledStream<Uint8Array | string>()
@@ -1918,9 +1970,73 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
       expect(Buffer.from((await reader.read()).value!).toString()).toBe(
         SCRIPT_BARRIER_HTML,
       )
-      // Keep hydration waiting until a script safe point has interrupted the
-      // document-close search. The byte/string variants then advance chunks.
+      // While hydration is waiting with nothing queued, interior </script> tags
+      // stay on the fast path without mid-chunk splitting while still locating
+      // and holding the canonical document close.
+      expect(Buffer.from((await reader.read()).value!).toString()).toBe(
+        patch + filler,
+      )
+      finishSerialization()
+      reader.releaseLock()
+
+      await expect(readAll(output)).resolves.toBe(afterClose + DOCUMENT_CLOSE)
+      expect(cleanupCalls.count).toBe(1)
+    },
+  )
+
+  test.each(['one byte chunk', 'byte chunks', 'one string record'] as const)(
+    'interrupts at script safe points and relocates document close when scripts are queued in %s',
+    async (input) => {
+      const { router, emitScriptBatch, finishSerialization, cleanupCalls } =
+        makeRouter()
+      const upstream = createControlledStream<Uint8Array | string>()
+      const output = transformReadableStreamWithRouter(
+        router as any,
+        upstream.stream,
+        { rendererSafePoint: 'script-close' },
+      )
+      const reader = output.getReader()
+      const intro = '<main>intro</main>'
+      const patch = '<script>firstPatch()</script>'
+      const filler = 'x'.repeat(
+        MAX_HYDRATION_OUTPUT_CHUNK_BYTES -
+          SCRIPT_BARRIER_HTML.length -
+          intro.length -
+          patch.length,
+      )
+      const afterClose = '<script>lastPatch("😀")</script>'
+      const tail = patch + filler
+      const last = DOCUMENT_CLOSE + afterClose
+      const encoder = new TextEncoder()
+
+      upstream.controller.enqueue(
+        input === 'one string record'
+          ? SCRIPT_BARRIER_HTML + intro
+          : encoder.encode(SCRIPT_BARRIER_HTML + intro),
+      )
+
+      expect(Buffer.from((await reader.read()).value!).toString()).toBe(
+        SCRIPT_BARRIER_HTML,
+      )
+      expect(Buffer.from((await reader.read()).value!).toString()).toBe(intro)
+
+      // Queue a late script while not at a safe point, then push a chunk
+      // containing an interior </script> followed by the canonical close.
+      emitScriptBatch(['late()'])
+      if (input === 'one string record') {
+        upstream.controller.enqueue(tail + last)
+      } else if (input === 'byte chunks') {
+        upstream.controller.enqueue(encoder.encode(tail))
+        upstream.controller.enqueue(encoder.encode(last))
+      } else {
+        upstream.controller.enqueue(encoder.encode(tail + last))
+      }
+      upstream.controller.close()
+
       expect(Buffer.from((await reader.read()).value!).toString()).toBe(patch)
+      expect(Buffer.from((await reader.read()).value!).toString()).toBe(
+        renderScriptBatch(['late()']),
+      )
       finishSerialization()
       reader.releaseLock()
 
@@ -1959,15 +2075,66 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
       upstream.close()
       const reader = output.getReader()
       expect(Buffer.from((await reader.read()).value!).toString()).toBe(shell)
-      expect(Buffer.from((await reader.read()).value!).toString()).toBe(patch)
       finishSerialization()
       reader.releaseLock()
 
       await expect(readAll(output)).resolves.toBe(
-        '<main>app</main>' + prefix + afterClose + DOCUMENT_CLOSE,
+        patch + '<main>app</main>' + prefix + afterClose + DOCUMENT_CLOSE,
       )
     },
   )
+
+  test('waiting fast path transitions cleanly to Ready on trailing script close and split script close', async () => {
+    const { router, emitScriptBatch, finishSerialization, cleanupCalls } =
+      makeRouter()
+    const upstream = makeManualUpstream()
+    const output = transformReadableStreamWithRouter(
+      router as any,
+      upstream.stream as any,
+      { rendererSafePoint: 'script-close' },
+    )
+    const reader = output.getReader()
+
+    // Chunk 1: boundary
+    upstream.push(SCRIPT_BARRIER_HTML)
+    expect(Buffer.from((await reader.read()).value!).toString()).toBe(
+      SCRIPT_BARRIER_HTML,
+    )
+
+    // Chunk 2 (Waiting): interior </script> + trailing </script> emitted as one chunk,
+    // and trailing </script> still opens an insertion boundary.
+    const chunk2 = '<script>a()</script><div>mid</div><script>b()</script>'
+    upstream.push(chunk2)
+    expect(Buffer.from((await reader.read()).value!).toString()).toBe(chunk2)
+
+    // Transition Waiting -> Ready immediately flushes at the trailing </script> safe point.
+    emitScriptBatch(['firstLate()'])
+    expect(Buffer.from((await reader.read()).value!).toString()).toBe(
+      renderScriptBatch(['firstLate()']),
+    )
+
+    // Chunk 3 (Waiting again): ends mid-</script> after an interior </script>.
+    const chunk3 = '<script>c()</script><div>more</div></scr'
+    upstream.push(chunk3)
+    expect(Buffer.from((await reader.read()).value!).toString()).toBe(chunk3)
+
+    // Transition Waiting -> Ready, then complete </script> in Chunk 4.
+    emitScriptBatch(['secondLate()'])
+    upstream.push('ipt><main>tail</main>' + DOCUMENT_CLOSE)
+    upstream.close()
+
+    expect(Buffer.from((await reader.read()).value!).toString()).toBe('ipt>')
+    expect(Buffer.from((await reader.read()).value!).toString()).toBe(
+      renderScriptBatch(['secondLate()']),
+    )
+    finishSerialization()
+    reader.releaseLock()
+
+    await expect(readAll(output)).resolves.toBe(
+      '<main>tail</main>' + DOCUMENT_CLOSE,
+    )
+    expect(cleanupCalls.count).toBe(1)
+  })
 
   test('reconstructs one emoji split across upstream UTF-8 byte chunks', async () => {
     const { router, finishSerialization } = makeRouter()
