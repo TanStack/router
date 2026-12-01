@@ -6,14 +6,20 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
-import { findDiagnostics } from '@tanstack/compiler-test-utils/diagnostics'
+import {
+  diagnosticPosition,
+  expectNoDiagnostic,
+  findDiagnostics,
+} from '@tanstack/compiler-test-utils/diagnostics'
 import { StartBuildError } from '../../build-harness'
 import { buildStart } from '../../build-start'
 import { startRsbuildStartDevServer } from '../../rsbuild-dev-server'
+import { printedErrors } from './printed-warnings'
 import { workerPluginOf } from './worker-plugin'
 import type { WorkerPluginOptions } from './worker-plugin'
 import type { ImportProtectionOptions } from '../../importProtection/public-types'
 import type { StartBuild } from '../../build-harness'
+import type { RsbuildPlugin } from '@rsbuild/core'
 
 const secret = `export const secret = () => 'MARK_DB_SECRET'\n`
 const usingWorker = `import { secret } from './db.server'
@@ -29,13 +35,24 @@ const files = (worker = usingWorker) => ({
 
 const build = (
   importProtection: ImportProtectionOptions,
-  options: { worker?: string; plugin?: WorkerPluginOptions } = {},
+  options: {
+    worker?: string
+    files?: Record<string, string>
+    plugin?: WorkerPluginOptions
+    /** Rsbuild's persistent cache (`performance.buildCache`). */
+    cache?: boolean
+    builds?: number
+    rsbuildPlugins?: Array<RsbuildPlugin>
+  } = {},
 ) =>
   buildStart({
     bundler: 'rsbuild',
-    files: files(options.worker),
+    files: { ...files(options.worker), ...options.files },
     entry: 'src/entry.ts',
+    builds: options.builds,
     rsbuildConfig: {
+      ...(options.cache && { performance: { buildCache: true } }),
+      plugins: options.rsbuildPlugins,
       environments: {
         client: {
           tools: { rspack: { plugins: [workerPluginOf(options.plugin)] } },
@@ -55,6 +72,29 @@ const importers = (root: string, violations: StartBuild['violations']) =>
   }))
 
 const atWorker = [{ specifier: './db.server', importer: 'src/worker.ts' }]
+
+/** A worker with a Start compile error (a server function without its handler). */
+const failingWorker = `import { createServerFn } from '@tanstack/react-start'
+export const fn = createServerFn().handler()
+self.onmessage = () => self.postMessage('ok')
+`
+
+/** What a build reports: its errors and warnings, failed or not. */
+const outcomeOf = (built: Promise<StartBuild>) =>
+  built.then(
+    (one) => ({ failed: false, built: one as StartBuild | null, ...one }),
+    (error: unknown) => {
+      expect(error).toBeInstanceOf(StartBuildError)
+      const failed = error as StartBuildError
+      return {
+        failed: true,
+        built: null,
+        root: failed.root,
+        diagnostics: failed.diagnostics,
+        violations: failed.violations,
+      }
+    },
+  )
 
 describe('Rsbuild build: a worker built by a plugin', () => {
   test('error, the worker uses a denied import: the build fails, the output names the import', async () => {
@@ -161,7 +201,136 @@ self.onmessage = () => {
       false,
     )
     expect(built.violations).toEqual([])
+    expectNoDiagnostic(built.diagnostics, {
+      file: 'src/worker.ts',
+      root: built.root,
+    })
   })
+
+  test.each(['error', 'mock'] as const)(
+    'persistent cache, allowImport answering true then false (%s): the second build ships no real export and reports the import',
+    async (behavior) => {
+      let answer = true
+      const asked: Array<string> = []
+      const cold = await build(
+        {
+          behavior,
+          allowImport: (info) => {
+            asked.push(info.specifier)
+            return answer
+          },
+        },
+        { cache: true },
+      )
+      expect(workerCode(cold)).toContain('MARK_DB_SECRET')
+      answer = false
+      asked.length = 0
+      const warm = await outcomeOf(cold.rebuild())
+      expect(asked).toEqual(['./db.server'])
+      expect(warm.failed, 'the build fails').toBe(behavior === 'error')
+      if (warm.built) {
+        expect(workerCode(warm.built)).not.toContain('MARK_DB_SECRET')
+      }
+      expect(
+        findDiagnostics(warm.diagnostics, {
+          severity: behavior === 'error' ? 'error' : 'warning',
+          file: 'src/worker.ts',
+          root: warm.root,
+        }),
+      ).toHaveLength(1)
+      expect(importers(warm.root, warm.violations)).toEqual(atWorker)
+    },
+  )
+
+  test.each(['error', 'mock'] as const)(
+    'persistent cache, a second build (%s): it reports the import as the first',
+    async (behavior) => {
+      const warm = await outcomeOf(
+        build({ behavior }, { cache: true, builds: 2 }),
+      )
+      expect(warm.failed, 'the build fails').toBe(behavior === 'error')
+      if (warm.built) {
+        expect(workerCode(warm.built)).not.toContain('MARK_DB_SECRET')
+      }
+      expect(
+        findDiagnostics(warm.diagnostics, {
+          severity: behavior === 'error' ? 'error' : 'warning',
+          file: 'src/worker.ts',
+          root: warm.root,
+        }),
+      ).toHaveLength(1)
+      expect(importers(warm.root, warm.violations)).toEqual(atWorker)
+    },
+  )
+
+  test('a module the client and a worker built once the client is done both import, allowImport answering true: asked once', async () => {
+    const asked: Array<string> = []
+    const shared = `import { secret } from './db.server'
+export const read = () => secret()
+`
+    const built = await build(
+      {
+        behavior: 'error',
+        allowImport: (info) => {
+          asked.push(info.specifier)
+          return true
+        },
+      },
+      {
+        files: {
+          'src/shared.ts': shared,
+          'src/entry.ts': `import { read } from './shared'
+export const ready = read()
+`,
+        },
+        worker: `import { read } from './shared'
+self.onmessage = () => self.postMessage(read())
+`,
+        plugin: { at: 'done', doneStage: 1000 },
+      },
+    )
+    expect(asked).toEqual(['./db.server'])
+    expect(built.violations).toEqual([])
+  })
+
+  // (a plugin that rewords the error prints its own text instead)
+  test.each([
+    ['hands nothing over', { handOver: false }, true],
+    ['hands its errors over', { handOver: 'as they are' }, true],
+    [
+      'hands its errors over reworded, in a tap of the child',
+      { handOver: 'reworded', handOverAt: 'afterSeal' },
+      false,
+    ],
+  ] as const)(
+    'a compile error in the worker, the plugin %s: the plugin sees the worker fail, the output prints the error once',
+    async (_, handOver, located) => {
+      const failed: Array<boolean> = []
+      const printed = printedErrors()
+      const outcome = await outcomeOf(
+        build(
+          {},
+          {
+            worker: failingWorker,
+            plugin: { ...handOver, onChildDone: (one) => failed.push(one) },
+            rsbuildPlugins: [printed.plugin],
+          },
+        ),
+      )
+      expect(outcome.failed, 'the build fails').toBe(true)
+      expect(failed).toEqual([true])
+      const errors = printed.reports.flat()
+      expect(errors).toHaveLength(1)
+      expect(
+        findDiagnostics(errors, {
+          severity: 'error',
+          file: 'src/worker.ts',
+          root: outcome.root,
+          position: diagnosticPosition(failingWorker, 'createServerFn()'),
+        }),
+      ).toHaveLength(located ? 1 : 0)
+    },
+  )
 
   // (a child run in `done` emits nothing: the compilation emitted already)
   test.each(['mock', 'error'] as const)(
@@ -204,16 +373,24 @@ self.onmessage = () => {
 })
 
 describe('Rsbuild dev: a worker built by a plugin', () => {
-  const dev = (importProtection: ImportProtectionOptions) =>
+  const dev = (
+    importProtection: ImportProtectionOptions,
+    options: {
+      files?: Record<string, string>
+      plugin?: WorkerPluginOptions
+    } = {},
+  ) =>
     startRsbuildStartDevServer({
       config: {
         tools: { htmlPlugin: false },
         environments: {
-          client: { tools: { rspack: { plugins: [workerPluginOf()] } } },
+          client: {
+            tools: { rspack: { plugins: [workerPluginOf(options.plugin)] } },
+          },
         },
       },
       start: { importProtection },
-      files: files(),
+      files: options.files ?? files(),
     })
 
   test('mock (the default): the worker is served the mock, the warning is printed', async () => {
@@ -241,4 +418,31 @@ describe('Rsbuild dev: a worker built by a plugin', () => {
       }),
     ).toHaveLength(1)
   })
+  test.each(['mock', 'error'] as const)(
+    'a worker built once the client compiler is done, a pattern import reaching a denied file (%s): the violation is printed',
+    async (behavior) => {
+      const server = await dev(
+        { behavior },
+        {
+          files: {
+            'src/server/db.server.ts': secret,
+            'src/worker.ts': `const modules = import.meta.webpackContext('./server', { regExp: /\\.ts$/ })
+self.onmessage = () => {
+  self.postMessage(modules.keys().map((key) => modules(key).secret()))
+}
+`,
+            'src/entry.ts': `export const ready = true\n`,
+          },
+          plugin: { at: 'done' },
+        },
+      )
+      expect(
+        findDiagnostics(server.diagnostics, {
+          severity: behavior === 'error' ? 'error' : 'warning',
+          file: 'src/server/db.server.ts',
+          root: server.root,
+        }),
+      ).toHaveLength(1)
+    },
+  )
 })

@@ -77,8 +77,8 @@ what a watch-written cache restored.
    does not admit has a record to clear) says which modules' `buildInfo` holds a record, with a bit per part its
    readers read (server functions, warnings, a package's Start use) and a count per bit (a fold of none reads
    nothing), pruned to the modules the compilation holds (`retain`) and restored from `buildInfo` on a cache restart
-   (`noteRestored`). The modules the loader built in a compilation are kept by `identifier()` too
-   (`CompilerState.compiled`).
+   (`noteRestored`). The modules the loader built in a compilation and its child compilations are kept by their key
+   too (`CompilerState.compiled`).
 2. **The registry is derived at settlement from the modules the compilation holds, by one writer**
    (`deriveServerFns`: on this host a compile registers nothing; Vite's host registers each kept answer). It runs at `finishMake` stage −20, after the record check, and in a closure round that follows builds (the last
    run derives again when a loader ran since: `loaderRuns`). A function needs a real caller: a defining module declares
@@ -224,9 +224,14 @@ module another session judged, and every edge module and runtime it restored, so
 that no import vouched for is a shared module (SPEC J6.6): a loader names no importer, so it is built as its mock,
 and it is the file's own violation, with its trace (an import the compiler does not read: a pattern import, another
 plugin's, an uncompiled importer's, the RSC client-reference handoff). A child compiler (a worker
-plugin's) is served edge modules and mocks as its compiler is: in a build, each compilation's `processAssets` judges its
-own chunks, and a child's reports, warnings and the loader's failures of its modules (a dev `error` violation's) go to
-the compilation of the compiler that runs it, which Rsbuild prints. A child that ends before it emits reports nothing.
+plugin's) is served edge modules and mocks as its compiler is, and runs one compilation, its compiler's first: on a
+persistent cache it judges what it restored as a first compilation does. In a build, each compilation's `processAssets`
+judges its own chunks; in development a child's reports are printed at the `finishModules` of the compilation that
+runs it, or at its own, from its graph, when it runs after that one (a `done` tap's). A child's reports and warnings go
+to the compilation of the compiler that runs it, which Rsbuild prints. The loader's failures of a child's modules (a
+dev `error` violation's) stay the child's, located (its plugin sees it fail), and that compilation prints them once as
+it seals, unless the plugin handed them over (as they are or reworded). A child that ends before it emits reports
+nothing.
 A module's records (edges, violations,
 shared state) are written by its compile, a cached plan's as a fresh one's (the edges are in the plan's facts), and
 forgotten once the compilation and its children no longer hold it. In development a shared module is reported at

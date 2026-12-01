@@ -7,20 +7,30 @@ import type { RsbuildPlugin, Rspack } from '@rsbuild/core'
 
 /** The warnings of each report Rsbuild prints (per build, watch rebuild and dev compile). */
 export function printedWarnings() {
+  return printedReports('warning')
+}
+
+/** The errors of each report Rsbuild prints (`printedWarnings`). */
+export function printedErrors() {
+  return printedReports('error')
+}
+
+function printedReports(severity: 'warning' | 'error') {
   const reports: Array<Array<Diagnostic>> = []
+  const kind = severity === 'warning' ? 'warnings' : 'errors'
   const record = (stats: Rspack.Stats | Rspack.MultiStats) => {
     const all = 'stats' in stats ? stats.stats : [stats]
     reports.push(
       all.flatMap((one) =>
         diagnosticsOf(
-          one.toJson({ all: false, warnings: true }).warnings ?? [],
-          'warning',
+          one.toJson({ all: false, [kind]: true })[kind] ?? [],
+          severity,
         ),
       ),
     )
   }
   const plugin: RsbuildPlugin = {
-    name: 'test:printed-warnings',
+    name: `test:printed-${kind}`,
     setup(api) {
       api.onAfterBuild(({ stats }) => stats && record(stats))
       api.onDevCompileDone(({ stats }) => record(stats))
@@ -28,8 +38,7 @@ export function printedWarnings() {
   }
   const counts = (root: string, file: string): Array<number> =>
     reports.map(
-      (report) =>
-        findDiagnostics(report, { severity: 'warning', file, root }).length,
+      (report) => findDiagnostics(report, { severity, file, root }).length,
     )
   return { plugin, reports, counts }
 }

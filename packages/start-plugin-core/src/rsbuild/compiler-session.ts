@@ -302,9 +302,9 @@ interface CompilerState {
   /** Per bit of `index`, the modules that hold it: a fold of none reads nothing. */
   counts: Array<number>
   /**
-   * The compiler's own modules the loader built in the current
-   * compilation, by `identifier()` (host: cleared at `thisCompilation`); a
-   * module restored from the persistent cache is not.
+   * The modules the loader built in the current compilation and its child
+   * compilations, by their key in `index` (host: cleared at
+   * `thisCompilation`); a module restored from the persistent cache is not.
    */
   compiled: Set<string>
 }
@@ -1163,9 +1163,7 @@ export class StartRsbuildCompilerSession {
       // (Rspack escapes a `#` of the path: the id as the request printed it)
       const resource = canonicalResource(ctx.resource)
       const key = this.recordKey(env, ctx, resource)
-      if (!key.child) {
-        env.compiler.compiled.add(key.key)
-      }
+      env.compiler.compiled.add(key.key)
       const error = await ipEnv?.confirm(resource)
       if (error) {
         // (it fails the edge module: Rspack reports it there, not at the importer)
@@ -1319,7 +1317,7 @@ export class StartRsbuildCompilerSession {
         : undefined
     const { outcome: o, record, reports } = answered
     const had = key.compiler.index.has(key.key)
-    if (!key.child && (o.kind !== 'passthrough' || had)) {
+    if (o.kind !== 'passthrough' || had) {
       key.compiler.compiled.add(key.key)
     }
     const reads = this.reads(ctx, env, key, record.reads)
