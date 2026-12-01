@@ -57,11 +57,27 @@ test('only listens for beforeunload while an import is pending', () => {
 })
 
 test('waitForPageToStay resolves on the first stay event', async () => {
+  const stop = watchPageUnload()
+  window.dispatchEvent(new Event('beforeunload'))
+  stop()
+
   const stayed = vi.fn()
   waitForPageToStay().then(stayed)
   await Promise.resolve()
   expect(stayed).not.toHaveBeenCalled()
 
   window.dispatchEvent(new Event('keydown'))
+  await vi.waitFor(() => expect(stayed).toHaveBeenCalled())
+})
+
+test('waitForPageToStay resolves at once if the page already stayed', async () => {
+  const stop = watchPageUnload()
+  window.dispatchEvent(new Event('beforeunload'))
+  // The page stays before the cancelled import settles.
+  window.dispatchEvent(new Event('pointerdown'))
+  expect(stop()).toBe(true)
+
+  const stayed = vi.fn()
+  waitForPageToStay().then(stayed)
   await vi.waitFor(() => expect(stayed).toHaveBeenCalled())
 })

@@ -186,3 +186,25 @@ test('a newer failed preload keeps its error when the page stays', async () => {
   expect(screen.getByText('Error')).toBeInTheDocument()
   expect(importer).toHaveBeenCalledTimes(2)
 })
+
+test('retries without another event when the page stayed before the import failed', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const first = createControlledPromise<never>()
+  const importer = vi
+    .fn()
+    .mockReturnValueOnce(first)
+    .mockResolvedValueOnce({ default: () => <div>Loaded</div> })
+  const Page = lazyRouteComponent(importer)
+
+  const preload = Page.preload!()
+  window.dispatchEvent(new Event('beforeunload'))
+  // The page stays (a mailto: link, say) before the cancelled import rejects.
+  window.dispatchEvent(new Event('pointerdown'))
+  first.reject(new TypeError(message))
+  await preload
+
+  renderLazy(Page)
+  expect(await screen.findByText('Loaded')).toBeInTheDocument()
+  expect(importer).toHaveBeenCalledTimes(2)
+  expect(sessionStorage.getItem(reloadKey)).toBeNull()
+})

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/vue'
 import { afterEach, expect, test, vi } from 'vitest'
 import { createControlledPromise } from '@tanstack/router-core'
+import * as Vue from 'vue'
 import { lazyRouteComponent } from '../src'
 
 // https://github.com/TanStack/router/issues/8827
@@ -144,4 +145,62 @@ test('retries an import that the unload cancels after the route mounted', async 
   expect(await screen.findByText('Loaded')).toBeInTheDocument()
   expect(importer).toHaveBeenCalledTimes(2)
   expect(sessionStorage.getItem(reloadKey)).toBeNull()
+})
+
+test('retries without another event when the page stayed before the import failed', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const first = createControlledPromise<never>()
+  const importer = vi
+    .fn()
+    .mockReturnValueOnce(first)
+    .mockResolvedValueOnce({ default: () => <div>Loaded</div> })
+  const Page = lazyRouteComponent(importer)
+
+  const preload = Page.preload!()
+  window.dispatchEvent(new Event('beforeunload'))
+  // The page stays (a mailto: link, say) before the cancelled import rejects.
+  window.dispatchEvent(new Event('pointerdown'))
+  first.reject(new TypeError(message))
+  await preload
+
+  render(Page)
+  expect(await screen.findByText('Loaded')).toBeInTheDocument()
+  expect(importer).toHaveBeenCalledTimes(2)
+  expect(sessionStorage.getItem(reloadKey)).toBeNull()
+})
+
+test('shows the error when the retried import fails for another reason', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const first = createControlledPromise<never>()
+  const importer = vi
+    .fn()
+    .mockReturnValueOnce(first)
+    .mockRejectedValueOnce(new Error('Broken module'))
+  const Page = lazyRouteComponent(importer)
+
+  const preload = Page.preload!()
+  window.dispatchEvent(new Event('beforeunload'))
+  first.reject(new TypeError(message))
+  await preload
+
+  // Stands in for the route's error boundary.
+  const Boundary = Vue.defineComponent({
+    setup() {
+      const error = Vue.ref<unknown>()
+      Vue.onErrorCaptured((err) => {
+        error.value = err
+        return false
+      })
+      return () =>
+        error.value
+          ? Vue.h('div', null, (error.value as Error).message)
+          : Vue.h(Page)
+    },
+  })
+
+  render(Boundary)
+  await fireEvent.pointerDown(document.body)
+  expect(await screen.findByText('Broken module')).toBeInTheDocument()
+  expect(importer).toHaveBeenCalledTimes(2)
 })

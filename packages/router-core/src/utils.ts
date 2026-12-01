@@ -573,10 +573,15 @@ export function watchPageUnload(): () => boolean {
 
 /**
  * Resolves on the first sign that the page is still in use after
- * `beforeunload`. Some browsers fire it for `mailto:` or download links without
+ * `beforeunload`, or at once if one was already seen. Some browsers fire it for `mailto:` or download links without
  * leaving, and a page restored from the back/forward cache comes back too.
  */
 export function waitForPageToStay(): Promise<void> {
+  // A stay event can arrive before the cancelled import rejects. It has
+  // already cleared the leaving state, so there is nothing left to wait for.
+  if (!pageIsLeaving) {
+    return Promise.resolve()
+  }
   return new Promise((resolve) => {
     const stay = () => {
       for (const event of stayEvents) {

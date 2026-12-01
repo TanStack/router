@@ -161,6 +161,12 @@ export function lazyRouteComponent<
 
       // Return a render function
       return () => {
+        // A retry or a mount-time import failed, and no reload is under way.
+        // Let the route's error boundary show it instead of an empty route.
+        if (errorState.value) {
+          throw errorState.value
+        }
+
         // If we're still loading or don't have a component yet, use a suspense pattern
         if (loading.value || !component.value) {
           return Vue.h('div', null) // Empty div while loading
