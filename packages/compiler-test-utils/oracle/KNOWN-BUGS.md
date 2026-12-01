@@ -248,12 +248,13 @@ import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without aski
   change and builds the reader again, but Rspack holds the target module under the linked path and reuses its cached
   code; main behaves the same. With links resolved (the default) a restore equals a cold build. Workaround: clear
   the persistent cache (`node_modules/.cache`), or save the new target. No row.
-- **Rsbuild: a worker a plugin builds in a `done` tap, whose plugin hands the child's errors over in `runAsChild`'s
-  callback, prints each of its errors twice** (R124 3b re-checks, Fable, Astra, Gemini). Start hands a child's located
-  failures to the compilation that runs it, unless that compilation already carries them; a `done` child runs after the
-  compilation sealed, so Start hands them over at once, and no hook of Start's runs between the plugin's callback and
-  Rsbuild's print. The build fails as it must; the cost is a repeated message. A `make` worker, or one whose plugin
-  hands its errors over in a tap of the child, prints each once. No row (the outcome is the limit).
+- **Rsbuild: a worker plugin that reads its child compilation's errors before the child seals gets Rspack's raw
+  errors** (R124 3b design §4). Start moves a child's own failures, located, to the compilation that runs it at the
+  child's `seal` (stage −1000) and leaves the child one summary error: Rspack 2.3.3 lists a module's failure only
+  after `finishModules`, so `seal` is the earliest point. A plugin reading earlier (a `finishModules` tap of the
+  child) and printing what it read prints Rspack's unlocated `Module build failed` beside the located errors. A
+  child whose build also leaves a surviving mock keeps a second summary for it (moved at `processAssets`). No row
+  (the outcome is the limit).
 - **What a serial test's resources print is not told apart when two are open at once** (`capturePrinted` of
   `src/diagnostic-channel.ts`): the process has one console, so every capture open at once (two dev servers, a dev
   server and a build) receives everything printed meanwhile; a silent server's diagnostics can hold the other's
