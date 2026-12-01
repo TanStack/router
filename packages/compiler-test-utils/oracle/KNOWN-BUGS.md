@@ -1432,6 +1432,10 @@ removal:
 - **An event that arrives while a run checks no-op events is dropped.** SPEC J1.10.
   `router-generator/tests/generator-dev.test.ts`: "a route created while an update event that changed nothing is
   checked joins the route tree". Fix: no delivered event is lost.
+- **Vite dev: after a `tsr.config.json` edit, the next non-route file event publishes no routes** (the new generator,
+  not run yet, hands over its empty map): route modules compile as plain modules until a route file event. SPEC J1.10.
+  `router-plugin/tests/known-bugs-dev-server.test.ts`: "a non-route file edit after a tsr.config.json edit leaves route
+  modules compiled as routes". Fix: the new generator's first registry is a generation's.
 - **An empty `.ts` route file is scaffolded with JSX, then parsed as TypeScript** and the run fails. SPEC J1.3.
   `router-generator/tests/generator-options.test.ts`: "an empty %s route file is scaffolded, and the other routes still generate". Fix: a valid scaffold, and the other routes generate.
 - **`importRoutesUsingAbsolutePaths` is not applied to lazy route imports.** SPEC J1.4.

@@ -231,9 +231,13 @@ export function createRouterGeneratorPlugin(
       }
       if (isConfigFile(id)) {
         initConfigAndGenerator()
+        // (the new generator generates now: before its first generation,
+        // its registry lists no route)
         if (watching) {
           await session.close()
           await session.watch()
+        } else if (generator) {
+          await session.run()
         }
         watchOutsideRoot?.()
         return
