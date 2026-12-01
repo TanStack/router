@@ -6,6 +6,8 @@ export interface WorkerPluginOptions {
   /** What the plugin does with its child compilation's warnings. */
   handOver?: 'as they are' | 'reworded' | false
   at?: 'make' | 'done'
+  /** A tap of the child's `finishMake` throws, and the plugin goes on without the worker. */
+  aborted?: boolean
 }
 
 /** An app's Rspack plugin building a worker in a child compiler, as worker plugins do. */
@@ -15,6 +17,7 @@ export function workerPluginOf(options: WorkerPluginOptions = {}) {
     entry = './src/worker.ts',
     handOver = false,
     at = 'make',
+    aborted = false,
   } = options
   const run = (compiler: Rspack.Compiler, compilation: Rspack.Compilation) => {
     const child = compilation.createChildCompiler(
@@ -25,8 +28,17 @@ export function workerPluginOf(options: WorkerPluginOptions = {}) {
         new compiler.rspack.webworker.WebWorkerTemplatePlugin(),
       ],
     )
+    if (aborted) {
+      child.hooks.finishMake.tap({ name: `app:${name}`, stage: -100 }, () => {
+        throw new Error('WORKER_ABORTED')
+      })
+    }
     return new Promise<void>((resolve, reject) => {
       child.runAsChild((error, _entries, built) => {
+        if (error && aborted) {
+          resolve()
+          return
+        }
         if (error) {
           reject(error)
           return

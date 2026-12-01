@@ -392,7 +392,7 @@ To get the real module, write the import statically (a plain `import`), in a mod
 
 An exempt importer gets the real file only where its own compile sees what denies the file: a file rule, or the marker import of a script. A marker only the compiled module holds (an SFC's `<script>`, an MDX file, one another plugin's transform adds) gives the exempt importer the mock too, and so does a marked member of an Rsbuild `source.transformImport` rewrite and a marked virtual module: the import is not read, so `allowImport` is not asked either. Remove the marker to take such a file as it is.
 
-On Rsbuild, a module that a worker or service-worker plugin builds (a child compiler of the client build, such as `worker-rspack-loader` or workbox's `InjectManifest`) is checked like the client's own, but a child compiler cannot load a mock: a denied import there fails the build whatever `behavior` is, and `allowImport` is not asked. Call a server function from the worker instead.
+On Rsbuild, a module that a worker or service-worker plugin builds (a child compiler of the client build, such as `worker-rspack-loader` or workbox's `InjectManifest`) is checked like the client's own: its imports follow `behavior` and `allowImport`, its chunks are checked for surviving mocks, and its reports are printed with the client build's.
 
 Not covered, as in earlier versions: a `?worker`'s own imports on Vite, and a plain pattern of a non-code file on Rsbuild. Vite inlines `new URL('./file?inline', import.meta.url)` and a stylesheet's `url(./file?inline)` without asking any plugin (its `assetsInlineLimit` is not read for them), a denied file included: don't force `?inline` on a file import protection denies.
 

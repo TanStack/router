@@ -2,8 +2,8 @@
  * Rsbuild (RSC off): every compilation settles the modules it builds, a child
  * compilation's included, with modules that enter it late (SPEC J6.7). A
  * child compiler's exempt `r.ts` reaches denied `w.client.ts` only through a
- * checked context, so the build fails with the context's violation, reported
- * into the run that ran it.
+ * checked context, so the build (`error`) fails with the context's violation,
+ * reported into the run that ran it.
  */
 import { describe, expect, test } from 'vitest'
 import { StartBuildError } from '../../build-harness'
@@ -41,7 +41,7 @@ const traces = (recorded: Recorded) =>
   ].map((trace) => JSON.parse(trace) as Array<string>)
 
 const importProtection = {
-  behavior: 'mock' as const,
+  behavior: 'error' as const,
   mockAccess: 'off' as const,
   exclude: ['**/r.ts'],
 }
@@ -73,10 +73,10 @@ export const read = () => files('./w.client.ts').value()
     'src/w.client.ts': `export const value = () => 'CHILD_BODY'\n`,
   })
 
-  type When = 'make' | 'finishMake' | 'processAssets'
+  type When = 'make' | 'finishMake'
 
-  /** A plugin running a child compiler of `r.ts` at `when`; `aborted`: a child `finishMake` tap throws before the settlement's. */
-  const environments = (when: When, aborted?: 'recover' | 'propagate') => ({
+  /** A plugin running a child compiler of `r.ts` at `when`. */
+  const environments = (when: When) => ({
     ssr: {
       tools: {
         rspack: (config: any) => {
@@ -97,32 +97,14 @@ export const read = () => files('./w.client.ts').value()
                     ),
                   ],
                 )
-                if (aborted) {
-                  child.hooks.finishMake.tap(
-                    { name: 'test:sidecar', stage: -100 },
-                    () => {
-                      throw new Error('SIDECAR_FAILED')
-                    },
-                  )
-                }
                 return new Promise<void>((resolve, reject) => {
                   child.runAsChild((error: unknown) =>
-                    error && aborted !== 'recover' ? reject(error) : resolve(),
+                    error ? reject(error) : resolve(),
                   )
                 })
               }
               if (when === 'make') {
                 compiler.hooks.make.tapPromise('test:child', run)
-              } else if (when === 'processAssets') {
-                compiler.hooks.thisCompilation.tap(
-                  'test:child',
-                  (compilation: any) => {
-                    compilation.hooks.processAssets.tapPromise(
-                      'test:child',
-                      () => run(compilation),
-                    )
-                  },
-                )
               } else {
                 compiler.hooks.finishMake.tapPromise(
                   { name: 'test:child', stage: -60 },
@@ -179,39 +161,6 @@ export const read = () => files('./w.client.ts').value()
     },
   )
 
-  test.each<{ when: When }>([{ when: 'make' }, { when: 'processAssets' }])(
-    'Rsbuild build, the child run in $when failing before its settlement, the plugin going on: the build fails with the context',
-    async ({ when }) => {
-      expect(
-        await failure(
-          buildStart({
-            bundler: 'rsbuild',
-            files: childFiles(false),
-            entry: 'src/entry.ts',
-            rsbuildConfig: {
-              environments: environments(when, 'recover'),
-            } as never,
-            start: { importProtection } as never,
-          }),
-        ),
-      ).toEqual(expected)
-    },
-  )
-
-  test('Rsbuild build, the child failing before its settlement, the plugin failing with it: the violation is reported', async () => {
-    const error = await buildStart({
-      bundler: 'rsbuild',
-      files: childFiles(false),
-      entry: 'src/entry.ts',
-      rsbuildConfig: {
-        environments: environments('make', 'propagate'),
-      } as never,
-      start: { importProtection } as never,
-    }).catch((e: unknown) => e)
-    expect(error, 'the build fails').toBeInstanceOf(StartBuildError)
-    expect(mocked(error as StartBuildError)).toEqual(['src/w.client.ts'])
-  })
-
   test('rsbuild build --watch, an edit of the route: the rebuild fails with the context', async () => {
     expect(
       await failure(
@@ -254,264 +203,31 @@ export const read = () => files('./w.client.ts').value()
     expect(await state(since)).toEqual(expected)
   })
 
-  describe('what a child requested is reported into the run that ran it', () => {
-    const delay = (ms: number) =>
-      new Promise<void>((resolve) => setTimeout(resolve, ms))
-
-    // How long `onViolation` waits for what must not happen first (the next run, the build returning).
-    const answerBound = 250
-
-    /** Whether a run's errors name the denied file, or `failed`. */
-    type Outcome = boolean | 'failed'
-
-    /** `environments`, the child in the compiler's first run only (`make` or a late `done` tap), recording each run's outcome. */
-    const firstRunChild = (options: {
-      when: 'make' | 'done'
-      aborted?: 'recover' | 'propagate'
-      outcomes: Array<Outcome>
-      onCompilation?: () => void
-    }) => ({
-      ssr: {
-        tools: {
-          rspack: (config: any) => {
-            config.plugins.push({
-              apply(compiler: any) {
-                let ran = false
-                const run = (compilation: any) => {
-                  if (compilation.compiler !== compiler || ran) {
-                    return Promise.resolve()
-                  }
-                  ran = true
-                  const child = compilation.createChildCompiler(
-                    'held-child',
-                    { filename: 'held-child.js' },
-                    [
-                      new compiler.rspack.EntryPlugin(
-                        compiler.context,
-                        './src/r.ts',
-                        { name: 'child' },
-                      ),
-                    ],
-                  )
-                  if (options.aborted) {
-                    child.hooks.finishMake.tap(
-                      { name: 'test:sidecar', stage: -100 },
-                      () => {
-                        throw new Error('SIDECAR_FAILED')
-                      },
-                    )
-                  }
-                  return new Promise<void>((resolve, reject) => {
-                    child.runAsChild((error: unknown) =>
-                      error && options.aborted === 'propagate'
-                        ? reject(error)
-                        : resolve(),
-                    )
-                  })
-                }
-                if (options.when === 'make') {
-                  compiler.hooks.make.tapPromise('test:child', run)
-                } else {
-                  compiler.hooks.done.tapPromise(
-                    { name: 'test:child', stage: 1000 },
-                    (stats: any) => run(stats.compilation),
-                  )
-                }
-                compiler.hooks.thisCompilation.tap('test:runs', () =>
-                  options.onCompilation?.(),
-                )
-                compiler.hooks.done.tap(
-                  { name: 'test:runs', stage: 2000 },
-                  (stats: any) => {
-                    const { errors = [] } = stats.toJson({
-                      all: false,
-                      errors: true,
-                    })
-                    options.outcomes.push(
-                      errors.some((error: { message: string }) =>
-                        error.message.includes('src/w.client.ts'),
-                      ),
-                    )
-                  },
-                )
-                compiler.hooks.failed.tap('test:runs', () => {
-                  options.outcomes.push('failed')
-                })
-              },
-            })
-          },
-        },
-      },
-    })
-
-    const twoRuns = (
-      environments: ReturnType<typeof firstRunChild>,
-      onViolation?: (info: { specifier: string }) => Promise<void>,
-      files: Record<string, string> = {},
-    ) =>
-      buildStart({
-        bundler: 'rsbuild',
-        files: { ...childFiles(false), ...files },
-        entry: 'src/entry.ts',
-        rsbuildConfig: { environments } as never,
-        start: { importProtection: { ...importProtection, onViolation } },
-        builds: 2,
-        samePlugins: true,
-        rsbuildCompiler: true,
-      }).then(
-        () => 'built',
-        (error: unknown) =>
-          error instanceof StartBuildError ? error.errors : error,
-      )
-
-    test('a child run in a done tap after Start’s, failing before its settlement, the plugin going on: the run fails with the context, the next one builds', async () => {
-      const outcomes: Array<Outcome> = []
-      const last = await twoRuns(
-        firstRunChild({ when: 'done', aborted: 'recover', outcomes }),
-      )
-      expect({ outcomes, last }).toEqual({
-        outcomes: [true, false],
-        last: 'built',
-      })
-    })
-
-    test('a child failing before its settlement, the plugin failing with it, onViolation answering after the next run began or 250 ms: the next run begins once it answered, and builds', async () => {
-      const outcomes: Array<Outcome> = []
-      const events: Array<string> = []
-      let nextCompilation = () => {}
-      const last = await twoRuns(
-        firstRunChild({
-          when: 'make',
-          aborted: 'propagate',
-          outcomes,
-          onCompilation: () => {
-            events.push('compilation')
-            nextCompilation()
-          },
-        }),
-        async () => {
-          await Promise.race([
-            new Promise<void>((resolve) => {
-              nextCompilation = resolve
-            }),
-            delay(answerBound),
-          ])
-          events.push('answered')
-        },
-      )
-      expect({ outcomes, events, last }).toEqual({
-        outcomes: ['failed', false],
-        events: ['compilation', 'answered', 'compilation'],
-        last: 'built',
-      })
-    })
-
-    test('a child failing before its settlement with two violations, the plugin failing with it, onViolation rejecting: both are told, the next run builds, and nothing is left unhandled', async () => {
-      const unhandled: Array<unknown> = []
-      const listener = (reason: unknown) => {
-        unhandled.push(String(reason))
-      }
-      process.on('unhandledRejection', listener)
-      try {
-        const outcomes: Array<Outcome> = []
-        const told: Array<string> = []
-        const last = await twoRuns(
-          firstRunChild({ when: 'make', aborted: 'propagate', outcomes }),
-          (info) => {
-            told.push(info.specifier)
-            return Promise.reject(new Error('CALLBACK_REJECTED'))
-          },
-          {
-            'src/r.ts': `import { read } from './two'
+  test('Rsbuild build, side-effect-free, the child reading a barrel that imports the denied file and re-exports its binding: the build fails with one error of the violation', async () => {
+    const error = await buildStart({
+      bundler: 'rsbuild',
+      files: {
+        ...childFiles(false),
+        'src/r.ts': `import { read } from './relay'
 ;(globalThis as any).readHeld = () => String(read())
 export {}
 `,
-            'src/two.ts': `import { value as w } from './w.client'
-import { value as v } from './v.client'
-export const read = () => w() + v()
-`,
-            'src/v.client.ts': `export const value = () => 'OTHER_BODY'\n`,
-          },
-        )
-        await delay(0)
-        expect({ outcomes, told: told.sort(), last, unhandled }).toEqual({
-          outcomes: ['failed', false],
-          told: ['./v.client', './w.client'],
-          last: 'built',
-          unhandled: [],
-        })
-      } finally {
-        process.off('unhandledRejection', listener)
-      }
-    })
-
-    test('Rsbuild build, a child failing before its settlement, the plugin failing with it, onViolation answering after the build returned or 250 ms: the build returns once it answered', async () => {
-      const events: Array<string> = []
-      let returned = () => {}
-      const build = buildStart({
-        bundler: 'rsbuild',
-        files: childFiles(false),
-        entry: 'src/entry.ts',
-        rsbuildConfig: {
-          environments: firstRunChild({
-            when: 'make',
-            aborted: 'propagate',
-            outcomes: [],
-          }),
-        } as never,
-        start: {
-          importProtection: {
-            ...importProtection,
-            onViolation: async () => {
-              await Promise.race([
-                new Promise<void>((resolve) => {
-                  returned = resolve
-                }),
-                delay(answerBound),
-              ])
-              events.push('answered')
-            },
-          },
-        },
-      })
-      const error = await build.then(
-        () => null,
-        (e: unknown) => {
-          events.push('returned')
-          returned()
-          return e
-        },
-      )
-      expect(error, 'the build fails').toBeInstanceOf(StartBuildError)
-      expect(events).toEqual(['answered', 'returned'])
-    })
-
-    test('Rsbuild build, side-effect-free, the child reading a barrel that imports the denied file and re-exports its binding: the build fails with one error of the violation', async () => {
-      const error = await buildStart({
-        bundler: 'rsbuild',
-        files: {
-          ...childFiles(false),
-          'src/r.ts': `import { read } from './relay'
-;(globalThis as any).readHeld = () => String(read())
-export {}
-`,
-          'src/relay.ts': `import { read } from './w.client'
+        'src/relay.ts': `import { read } from './w.client'
 export { read }
 `,
-          'src/w.client.ts': `export const read = () => 'CHILD_BODY'\n`,
-        },
-        sideEffects: false,
-        entry: 'src/entry.ts',
-        rsbuildConfig: { environments: environments('make') } as never,
-        start: { importProtection } as never,
-      }).catch((e: unknown) => e)
-      expect(error, 'the build fails').toBeInstanceOf(StartBuildError)
-      const failed = error as StartBuildError
-      expect({
-        errors: failed.errors.filter((text) => text.includes('src/w.client.ts'))
-          .length,
-        told: failed.violations.length,
-      }).toEqual({ errors: 1, told: 1 })
-    })
+        'src/w.client.ts': `export const read = () => 'CHILD_BODY'\n`,
+      },
+      sideEffects: false,
+      entry: 'src/entry.ts',
+      rsbuildConfig: { environments: environments('make') } as never,
+      start: { importProtection } as never,
+    }).catch((e: unknown) => e)
+    expect(error, 'the build fails').toBeInstanceOf(StartBuildError)
+    const failed = error as StartBuildError
+    expect({
+      errors: failed.errors.filter((text) => text.includes('src/w.client.ts'))
+        .length,
+      told: failed.violations.length,
+    }).toEqual({ errors: 1, told: 1 })
   })
 })

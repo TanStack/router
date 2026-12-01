@@ -1,18 +1,14 @@
 // Modules of an Rspack child compiler of the client (a worker plugin) compile
-// as client modules: server fns become client calls (SPEC J4.1), and a denied
-// import fails the build, as a child compiler cannot load mocks (J6).
+// as client modules: server fns become client calls (SPEC J4.1).
 import fs from 'node:fs'
 import path from 'node:path'
 import { beforeAll, describe, expect, test } from 'vitest'
-import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { closeAfterAll } from '../../file-end'
 import {
-  StartBuildError,
   buildStartShared,
   callByIdExports,
   callByIdPrelude,
 } from '../../build-harness'
-import { buildStart } from '../../build-start'
 import { workerPlugin } from './worker-plugin'
 import type { StartBuild } from '../../build-harness'
 
@@ -73,90 +69,5 @@ return await new Promise((resolve, reject) => {
       `${callByIdPrelude}return await callById(serverFnId(${JSON.stringify(url)}))`,
     )
     expect(result).toBe('MARK_HANDLER:MARK_DB_SECRET')
-  })
-})
-
-describe('Rsbuild build: import protection in a child compiler of the client', () => {
-  const protectedFiles = {
-    'src/db.server.ts': `export const secret = () => 'MARK_DB_SECRET'
-`,
-    'src/worker.ts': `import { secret } from './db.server'
-self.onmessage = () => {
-  self.postMessage(secret())
-}
-`,
-    'src/entry.ts': `export const ready = true
-`,
-  }
-  const config = {
-    bundler: 'rsbuild' as const,
-    files: protectedFiles,
-    entry: 'src/entry.ts',
-    rsbuildConfig: {
-      environments: {
-        client: { tools: { rspack: { plugins: [workerPlugin] } } },
-      },
-    },
-  }
-
-  test.each(['mock', 'error'] as const)(
-    'a worker importing a .server file fails the build at the import, reported as its violation (%s)',
-    async (behavior) => {
-      const built = await buildStart({
-        ...config,
-        start: { importProtection: { behavior } },
-      }).catch((error: unknown) => error)
-      expect(built, 'the build fails').toBeInstanceOf(StartBuildError)
-      const error = built as StartBuildError
-      expectDiagnostic(error.diagnostics, {
-        severity: 'error',
-        file: 'src/worker.ts',
-        root: error.root,
-        position: { line: 1 },
-      })
-      expect(
-        error.violations.map((v) => ({
-          env: v.env,
-          type: v.type,
-          specifier: v.specifier,
-          importer: path.relative(error.root, v.importer),
-        })),
-      ).toEqual([
-        {
-          env: 'client',
-          type: 'file',
-          specifier: './db.server',
-          importer: path.join('src', 'worker.ts'),
-        },
-      ])
-    },
-  )
-
-  test('a worker reaching a .server file through a pattern import fails the build, naming the file', async () => {
-    const built = await buildStart({
-      ...config,
-      files: {
-        'src/server/db.server.ts': `export const secret = () => 'MARK_DB_SECRET'
-`,
-        'src/worker.ts': `const modules = import.meta.webpackContext('./server', { regExp: /\\.ts$/ })
-self.onmessage = () => {
-  self.postMessage(modules.keys().map((key) => modules(key).secret()))
-}
-`,
-        'src/entry.ts': `export const ready = true
-`,
-      },
-      start: { importProtection: { behavior: 'mock' } },
-    }).catch((error: unknown) => error)
-    expect(built, 'the build fails').toBeInstanceOf(StartBuildError)
-    const error = built as StartBuildError
-    expectDiagnostic(error.diagnostics, {
-      severity: 'error',
-      file: 'src/server/db.server.ts',
-      root: error.root,
-    })
-    expect(
-      error.violations.map((v) => path.relative(error.root, v.importer)),
-    ).toEqual([path.join('src', 'server', 'db.server.ts')])
   })
 })

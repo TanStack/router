@@ -1241,66 +1241,6 @@ export class ImportProtectionEnv {
     })()
   }
 
-  /**
-   * Rspack: the violations a request of an import-protection module in a
-   * child compiler of this environment (a worker or service-worker
-   * plugin's) stands for: an edge module's, of its importer; the
-   * runtime's, of the module that is its own violation. A child compiler
-   * is served no mock (R124), so each fails the build
-   * (`childCompilerReports`). Null for
-   * any other request, or when no violation is known.
-   */
-  childCompilerViolations(
-    request: string,
-    issuer: string | undefined,
-  ): Array<EdgeViolation> | null {
-    const ref = this.ip.ids.parse(request)
-    if (ref?.env !== this.name || !issuer) {
-      return null
-    }
-    const file = normalizePath(issuer)
-    const ofImporter = (v: EdgeViolation) => traceFile(v.importerId) === file
-    let violations: Array<EdgeViolation>
-    if (ref.kind === 'edge') {
-      const m = this.edgeOf(request, ref.key)
-      violations = m
-        ? [...m.violations.values()].filter((v) => !v.self && ofImporter(v))
-        : []
-      if (m && violations.length === 0) {
-        violations.push(this.violationOfContent(ref.key, m.content))
-      }
-    } else {
-      violations = [...this.modules.values()].flatMap((one) =>
-        [...one.violations.values()].filter((v) => v.self && ofImporter(v)),
-      )
-    }
-    return violations.length > 0 ? violations : null
-  }
-
-  /**
-   * The reports of a child compiler's violations (`childCompilerViolations`),
-   * each told to `onViolation` with its trace in the child compilation's
-   * `graph` (null: the records' trace): errors, whatever the behavior.
-   */
-  async childCompilerReports(
-    violations: ReadonlyArray<EdgeViolation>,
-    graph: NodeGraph | null,
-  ): Promise<Array<string>> {
-    const reports: Array<string> = []
-    for (const v of violations) {
-      const denied = { ...v, behavior: 'error' as const }
-      const trace = this.trace(v.importerId, graph)
-      await this.notify(denied, trace)
-      const info = violationInfo(denied, this.ip.config, trace, this.publicName)
-      reports.push(
-        formatViolation(denied, info, this.ip.report, {
-          childCompiler: true,
-        }),
-      )
-    }
-    return reports
-  }
-
   /** The violation an edge module stands for when no record of it was read: an importer restored from a persistent cache. */
   private violationOfContent(
     key: string,

@@ -223,14 +223,10 @@ module whose record is of another version (an earlier build wrote the cache) is 
 module another session judged, and every edge module and runtime it restored, so `allowImport` answers in this session. A denied file's module
 that no import vouched for is a shared module (SPEC J6.6): a loader names no importer, so it is built as its mock,
 and it is the file's own violation, with its trace (an import the compiler does not read: a pattern import, another
-plugin's, an uncompiled importer's, the RSC client-reference handoff). A child compiler cannot
-load a mock, so a child's denied import fails the build with its violation, which the child's closure reports with
-its trace in the child's graph (the request comes while modules build, when Rspack's graph cannot be read, and the
-records may hold an import the bundler dropped). A child's requests are reported into the compilation of the
-compiler that runs the child, and nowhere else: a child that ends without its closure (another plugin's
-`finishMake` tap failed) has them reported by that compilation's next closure or, after it, at its end (`done`;
-`failed`, which cannot wait: the compiler's next run and its close wait for them); a child it runs after its end (a
-later `done` tap) reports them as it makes them, with the records' trace.
+plugin's, an uncompiled importer's, the RSC client-reference handoff). A child compiler (a worker
+plugin's) is served edge modules and mocks as its compiler is: in a build, each compilation's `processAssets` judges its
+own chunks, and a child's reports, warnings and the loader's failures of its modules (a dev `error` violation's) go to
+the compilation of the compiler that runs it, which Rsbuild prints. A child that ends before it emits reports nothing.
 A module's records (edges, violations,
 shared state) are written by its compile, a cached plan's as a fresh one's (the edges are in the plan's facts), and
 forgotten once the compilation and its children no longer hold it. In development a shared module is reported at
