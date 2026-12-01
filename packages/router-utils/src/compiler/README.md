@@ -435,7 +435,7 @@ diagnostics at their positions) live in
 
 **The webpack family's freshness** (`hosts/records.ts`) is one rule: a module's record is its plan's read list
 (`CompileOutput.reads`); the bundler says which paths changed; the entries about those paths are asked again
-(`ReadCheck`), and a module whose list holds another answer is rebuilt (`rebuildModules`, at `finishMake`), its plan
+(`ReadCheck`), and a module whose list holds another answer is rebuilt (`rebuildModulesWhere`, at `finishMake`), its plan
 dropped.
 Each compiler holds its modules' lists by reference (`ModuleRecords`), when it can check them (it watches, or its
 cache outlives the process); each compilation watches the files they name, a file that is no module included. A

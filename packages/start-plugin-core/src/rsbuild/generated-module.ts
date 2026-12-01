@@ -10,8 +10,10 @@
  * published now; otherwise it is built again in place. No counter and no
  * memory of what this process built decides it.
  */
+import path from 'node:path'
 import { contentDigest } from '@tanstack/router-generator'
 import { rebuildModulesWhere } from '@tanstack/router-utils/compiler'
+import { resourceAtFiles } from './resource'
 import type { Rspack } from '@rsbuild/core'
 
 /** The `buildInfo` field of a generated module: the digest of the content it was built from. */
@@ -78,6 +80,20 @@ export interface GeneratedTarget {
   files: ReadonlyArray<string>
   /** Whether a module of the compilation (by resource) is one of them. */
   is: (resource: string) => boolean
+}
+
+/** `compiler`'s generated module(s) at `files` (the paths Start builds), for a check of what they were built from. */
+export function generatedTarget(
+  index: GeneratedIndex,
+  compiler: string,
+  files: ReadonlyArray<string>,
+): GeneratedTarget {
+  return {
+    index,
+    compiler,
+    files: [...new Set(files.flatMap((f) => [f, path.normalize(f)]))],
+    is: resourceAtFiles(files),
+  }
 }
 
 /** Whether every module of `compilation` that `target` names was built from `content`. */

@@ -3,6 +3,7 @@ import { join } from 'pathe'
 import { mergeRsbuildConfig } from '@rsbuild/core'
 import { VIRTUAL_MODULES } from '@tanstack/start-server-core/virtual-modules'
 import { ENTRY_POINTS } from '../constants'
+import { resourceAtFiles } from './resource'
 import type { EnvironmentConfig, Rspack } from '@rsbuild/core'
 import type { ResolvedStartEntryPlan } from '../planning'
 import type { RsbuildEnvironmentOverrides } from './types'
@@ -97,9 +98,14 @@ export function virtualPath(root: string, moduleId: string): string {
  * ships.
  */
 function serverSplitChunks(root: string, dev: boolean) {
-  const resolver = virtualPath(root, VIRTUAL_MODULES.serverFnResolver)
-  const importedBy = (group: Rspack.ChunkGroup, path: string) =>
-    group.origins.some((origin) => origin.module?.nameForCondition() === path)
+  const isResolver = resourceAtFiles([
+    virtualPath(root, VIRTUAL_MODULES.serverFnResolver),
+  ])
+  const importedByResolver = (group: Rspack.ChunkGroup) =>
+    group.origins.some((origin) => {
+      const name = origin.module?.nameForCondition()
+      return name != null && isResolver(name)
+    })
   const ofRouter = (group: Rspack.ChunkGroup) =>
     group.origins.some((origin) => origin.request === ENTRY_POINTS.router)
   // The router's chunk and the chunks the resolver imports, when it imports
@@ -107,7 +113,7 @@ function serverSplitChunks(root: string, dev: boolean) {
   // the runtime an id → file-name entry).
   const routerOrResolved = (chunk: Rspack.Chunk) => {
     for (const group of chunk.groupsIterable) {
-      if (importedBy(group, resolver)) {
+      if (importedByResolver(group)) {
         return true
       }
       if (
@@ -116,7 +122,7 @@ function serverSplitChunks(root: string, dev: boolean) {
           .getParents()
           .some((parent) =>
             parent.childrenIterable.some((sibling) =>
-              importedBy(sibling, resolver),
+              importedByResolver(sibling),
             ),
           )
       ) {

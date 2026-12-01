@@ -2,7 +2,7 @@
  * Webpack-family (Rspack, webpack) compilations, shared by Start's Rsbuild
  * host and the router's host: a hook's failure reported without ending the
  * watcher (`reportingFailure`), and modules built again in place
- * (`rebuildModules`, same loaders: the hosts' loader rules read no mutable
+ * (`rebuildModulesWhere`, same loaders: the hosts' loader rules read no mutable
  * state), which the record check (`records.ts`) asks for.
  */
 
@@ -98,24 +98,6 @@ export function rspackCallsEveryRebuildCallback(version: string): boolean {
     }
   }
   return true
-}
-
-/**
- * Rebuilds the modules of `compilation` whose resource `paths` holds
- * (`pathOf`: a resource as `paths` spells it), in place.
- */
-export async function rebuildModules<
-  TModule extends { identifier: () => string; resource?: string },
-  TDependency,
->(
-  compilation: RebuildCompilationLike<TModule, TDependency>,
-  paths: ReadonlySet<string>,
-  pathOf: (resource: string) => string,
-): Promise<void> {
-  return rebuildModulesWhere(
-    compilation,
-    (m) => m.resource !== undefined && paths.has(pathOf(m.resource)),
-  )
 }
 
 /**

@@ -46,7 +46,7 @@ export function registerRsc(
     getClientBuild: ReturnType<
       typeof registerClientBuildCapture
     >['getClientBuild']
-    /** The server compiler's generated module at a file (`StartRsbuildCompilerSession.generatedTarget`). */
+    /** The server compiler's generated module at a file (`generatedTarget`). */
     serverGenerated: (file: string) => GeneratedTarget
   },
 ): void {

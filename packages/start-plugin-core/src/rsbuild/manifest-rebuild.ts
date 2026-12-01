@@ -12,7 +12,7 @@ export interface ManifestRebuildOptions {
     VirtualModuleState,
     'manifestPath' | 'getManifestContent' | 'updateManifest'
   >
-  /** The server compiler's generated module at a file (`StartRsbuildCompilerSession.generatedTarget`). */
+  /** The server compiler's generated module at a file (`generatedTarget`). */
   target: (file: string) => GeneratedTarget
   /**
    * The client build to write the manifest module from first (RSC: the

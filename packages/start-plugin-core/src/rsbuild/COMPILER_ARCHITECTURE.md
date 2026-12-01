@@ -267,7 +267,7 @@ those paths are asked again, and a module whose list holds another answer is bui
 marks what the caches read of its listed paths stale (another compiler's list of the same change repeats it
 harmlessly); at `finishMake` (stage −20, after the client route tree's rebuild) one pass over its lists asks the
 entries of the listed paths and the failed resolutions, and builds again in place each module it holds whose list
-holds another answer (`rebuildModules`), in the compilation of the event. A resolution that found a file is asked
+holds another answer (`rebuildModulesWhere`), in the compilation of the event. A resolution that found a file is asked
 without the resolver: its file is still that file. Each compilation watches every file the lists name, a file no
 module imports included (its edit then builds nothing). A file created where a resolution would now find it is
 Rspack's own: the resolver's answer gives the paths it missed, by reference on the resolution's entry, and every

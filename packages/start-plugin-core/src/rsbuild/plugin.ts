@@ -11,6 +11,7 @@ import {
   RSBUILD_ENVIRONMENT_NAMES,
 } from './planning'
 import { registerStartCompiler } from './start-compiler'
+import { generatedTarget } from './generated-module'
 import { registerVirtualModules } from './virtual-modules'
 import { registerClientBuildCapture } from './normalized-client-build'
 import { tapManifestRebuild } from './manifest-rebuild'
@@ -128,13 +129,11 @@ export function tanStackStartRsbuild(
 
       /** The server compiler's generated module at a file (the manifest's rebuild). */
       const serverGenerated = (file: string) =>
-        compiler
-          .session()!
-          .generatedTarget(
-            RSBUILD_ENVIRONMENT_NAMES.server,
-            [file],
-            (resource) => resource === file,
-          )
+        generatedTarget(
+          compiler.session()!.generatedIndex,
+          RSBUILD_ENVIRONMENT_NAMES.server,
+          [file],
+        )
 
       // ---------------------------------------------------------------
       // 3. Virtual modules — manifest, server fn resolver, adapters,

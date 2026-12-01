@@ -35,11 +35,10 @@ import { manifestFunctionsDiffering } from '../server-fns/resolver'
 import {
   LOCATED_DIAGNOSTICS,
   assetType,
-  canonicalResource,
   checksRecords,
   holdsRecord,
-  resourcePath,
 } from './compiler-session'
+import { canonicalResource, resourceAtFiles, resourcePath } from './resource'
 import { LOADER_REGISTRY } from './loader-registry'
 import { lateFileTypeCheck } from './late-pass'
 import {
@@ -51,7 +50,7 @@ import {
 } from './module-record'
 import { RSBUILD_ENVIRONMENT_NAMES } from './planning'
 import { serverFnResolverRebuild } from './server-fn-resolver-rebuild'
-import { buildGenerated } from './generated-module'
+import { buildGenerated, generatedTarget } from './generated-module'
 import type { ServerFnResolverModule } from './server-fn-resolver-rebuild'
 import type { LoaderImpl } from './compiler-loader'
 import type {
@@ -1222,7 +1221,9 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
           }
           const definers: Array<Candidate> = []
           const providers: Array<Candidate> = []
-          const resolverPath = opts.serverFnResolver?.path()
+          const isResolver = opts.serverFnResolver
+            ? resourceAtFiles([opts.serverFnResolver.path()])
+            : null
           const resolvers = new Set<string>()
           // (by resource first: a module's environment is asked of the few
           // that can hold a record, not of every module of the compilation)
@@ -1232,7 +1233,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
             if (!module.resource) {
               continue
             }
-            if (module.resource === resolverPath) {
+            if (isResolver?.(module.resource)) {
               resolvers.add(module.identifier())
               continue
             }
@@ -1631,14 +1632,13 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                 if (compilation.compiler !== compiler) {
                   return
                 }
-                const ids = new Set(tree.paths())
                 const current = await tree.module()
                 const built = await buildGenerated(
                   compilation,
-                  session.generatedTarget(
+                  generatedTarget(
+                    session.generatedIndex,
                     environment.name,
-                    [...ids],
-                    (resource) => ids.has(canonicalResource(resource)),
+                    tree.paths(),
                   ),
                   current.module,
                 )
@@ -1833,11 +1833,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
       // brings has no client references in that build: the nested-reach limit)
       const fnResolver = opts.serverFnResolver
         ? serverFnResolverRebuild(opts.serverFnResolver, (file) =>
-            session.generatedTarget(
-              environment.name,
-              [file],
-              (resource) => resource === file,
-            ),
+            generatedTarget(session.generatedIndex, environment.name, [file]),
           )
         : null
       compiler.hooks.finishMake.tapPromise(

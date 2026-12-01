@@ -161,7 +161,6 @@ export { ReaderMap } from './readers'
 export { composeLoaderMap, loaderText, webpackResourceId } from './hosts/loader'
 export {
   RSPACK_REBUILD_CALLBACKS_FIXED_IN,
-  rebuildModules,
   rebuildModulesWhere,
   reportingFailure,
 } from './hosts/rebuild'

@@ -1,6 +1,6 @@
 /**
  * Assumption test of Rsbuild's Rspack: `compilation.rebuildModule` calls of
- * one tick are one native pass, which router-utils `rebuildModules` relies on
+ * one tick are one native pass, which router-utils `rebuildModulesWhere` relies on
  * (HACK(rspack#16567), https://github.com/web-infra-dev/rspack/issues/16567).
  */
 import fs from 'node:fs'
@@ -8,7 +8,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, test } from 'vitest'
 import { rspack } from '@rsbuild/core'
 import { runDirectory } from '@tanstack/compiler-test-utils/run-directory'
-import { rebuildModules } from '@tanstack/router-utils/compiler'
+import { rebuildModulesWhere } from '@tanstack/router-utils/compiler'
 import type { Rspack } from '@rsbuild/core'
 
 interface LoaderState {
@@ -163,7 +163,7 @@ describe(`Rspack ${rspack.rspackVersion}: rebuildModule calls of one tick`, () =
     expect(atEntry?.sort()).toEqual(['a.js', 'entry.js', 'k.js'])
   })
 
-  test('rebuildModules settles when rebuilds remove modules or change their rule, and the graph holds the new builds', async () => {
+  test('rebuildModulesWhere settles when rebuilds remove modules or change their rule, and the graph holds the new builds', async () => {
     const result = await secondFinishMake(
       {
         ...graph,
@@ -180,11 +180,11 @@ describe(`Rspack ${rspack.rspackVersion}: rebuildModule calls of one tick`, () =
       },
       async (compilation, moduleOf) => {
         const stale = ['h.js', 'a.js', 'x.js', 'k.js']
-        const modules = new Set(stale.map(moduleOf))
-        await rebuildModules(
-          compilation,
-          new Set([...modules].map((m) => resourceOf(m)!)),
-          (r) => r,
+        const resources = new Set(
+          stale.map((name) => resourceOf(moduleOf(name))),
+        )
+        await rebuildModulesWhere(compilation, (m) =>
+          resources.has(resourceOf(m)),
         )
         const built = new Map<string, Array<string>>()
         for (const m of compilation.modules) {

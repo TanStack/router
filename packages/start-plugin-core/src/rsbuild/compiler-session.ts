@@ -24,12 +24,10 @@ import {
   fileChanged,
   identify,
   isAnalyzableSpecifier,
-  langFromId,
   loaderText,
   locatedDiagnostic,
   normalizePath,
   pathOfId,
-  webpackResourceId,
 } from '@tanstack/router-utils/compiler'
 import { StartCompilerSession } from '../compiler/session'
 import { isVueSfc } from '../compiler/vue'
@@ -42,6 +40,7 @@ import {
 } from './planning'
 import { runsAgainLater } from './vue'
 import { GeneratedIndex } from './generated-module'
+import { canonicalResource, resourcePath } from './resource'
 import {
   FOUND_WARNINGS_PART,
   IMPORT_PROTECTION_PART,
@@ -832,20 +831,6 @@ export class StartRsbuildCompilerSession {
   readonly generated = new Set<string>()
   /** What each compiler's generated modules were last built from (`generated-module.ts`). */
   readonly generatedIndex = new GeneratedIndex()
-
-  /** A compiler's generated module(s) at `files` (normalized paths), for a check of what they were built from. */
-  generatedTarget(
-    compiler: string,
-    files: ReadonlyArray<string>,
-    is: (resource: string) => boolean,
-  ) {
-    return {
-      index: this.generatedIndex,
-      compiler,
-      files: [...new Set(files.flatMap((f) => [f, path.normalize(f)]))],
-      is,
-    }
-  }
 
   /** Paths a read found missing (their raw facts say so until an event or `forgetMisses`). */
   private readonly missing = new Set<string>()
@@ -1679,56 +1664,6 @@ function moduleTypeOf(type: string | undefined): 'js' | 'asset' | 'other' {
 }
 
 /** A file event of a compilation: an edit, a creation, a removal. */
-
-/**
- * A module resource as a compiler id. Rspack's RSC plugin requests a
- * `'use server-entry'` module's original content under its own query,
- * appended with a second `?` (`file?tss-serverfn-split?rsc-server-entry-proxy=true`):
- * the identity parser reads one query, so later `?` become `&`, and that
- * query names no other source (the same text, the same plan: the server fn
- * registry must point the resolver at `file?tss-serverfn-split`), so it is
- * dropped. So are the asset queries Rsbuild's script rules ignore on a
- * script (`x.ts?url`, `?sharedworker`: the file's code, which Vite's would
- * not be; it honours `?raw` and `?worker`).
- */
-export function canonicalResource(resource: string): string {
-  const normalized = webpackResourceId(resource)
-  const q = normalized.indexOf('?')
-  if (q === -1) {
-    return normalized
-  }
-  const script = langFromId(normalized.slice(0, q)) !== null
-  const query = normalized
-    .slice(q + 1)
-    .replace(/\?/g, '&')
-    .split('&')
-    .filter(
-      (part) =>
-        part !== '' &&
-        !part.startsWith(RSC_PROXY_QUERY) &&
-        !(script && IGNORED_SCRIPT_QUERIES.has(part)),
-    )
-    .join('&')
-  return query.length > 0
-    ? `${normalized.slice(0, q)}?${query}`
-    : normalized.slice(0, q)
-}
-
-/**
- * The file of a module resource, as the plans and records spell it
- * (`identify(canonicalResource(resource)).path`: the id before its query),
- * without parsing the query: the check asks it of every module of a
- * compilation.
- */
-export function resourcePath(resource: string): string {
-  return pathOfId(webpackResourceId(resource))
-}
-
-/** Rspack's RSC plugin's query on a server entry's original module. */
-const RSC_PROXY_QUERY = 'rsc-server-entry-proxy'
-
-/** The asset queries (`SCRIPT_ASSET_QUERY_RE`) under which Rsbuild runs a script's code. */
-const IGNORED_SCRIPT_QUERIES = new Set(['url', 'sharedworker'])
 
 const camelToDash = (name: string): string =>
   name

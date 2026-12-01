@@ -1,4 +1,4 @@
-import { rebuildModules } from '@tanstack/router-utils/compiler'
+import { rebuildModulesWhere } from '@tanstack/router-utils/compiler'
 import { builtFrom } from './generated-module'
 import type { GeneratedTarget } from './generated-module'
 import type { Rspack } from '@rsbuild/core'
@@ -26,7 +26,7 @@ export interface ServerFnResolverModule {
  */
 export function serverFnResolverRebuild(
   resolver: ServerFnResolverModule,
-  /** The compiler's generated module at a file (`StartRsbuildCompilerSession.generatedTarget`). */
+  /** The compiler's generated module at a file (`generatedTarget`). */
   target: (file: string) => GeneratedTarget,
 ): {
   /** The resolver's content now (written), when `compilation`'s module was built from another; null when it has it. */
@@ -51,10 +51,11 @@ export function serverFnResolverRebuild(
         : content
     },
     async rebuild(compilation, content) {
-      await rebuildModules(
-        compilation,
-        new Set([resolver.path()]),
-        (r: string) => r,
+      const { is } = target(resolver.path())
+      await rebuildModulesWhere(
+        compilation as never,
+        (m: { resource?: string }) =>
+          m.resource !== undefined && is(m.resource),
       )
       built.set(compilation, content)
     },
