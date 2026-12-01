@@ -556,9 +556,9 @@ export function importEdgesPlanner(
                 ),
               )
             : null
-        // (an exempt importer's neither: a client reference's second id
-        // would be a second client instance)
-        if (exempt && lift !== null && (await clientReference(resolved!))) {
+        // (a client reference's neither, whoever vouches: its second id
+        // would be a second client instance, and SSR judges the file)
+        if (!family && lift !== null && (await clientReference(resolved!))) {
           lift = null
         }
         const offset = e.locations[0]?.range.start

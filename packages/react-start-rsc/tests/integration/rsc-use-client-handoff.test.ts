@@ -96,6 +96,29 @@ describe.each(hosts)('$host build with RSC', ({ bundler }) => {
     expect(reporters(reported)).toEqual(['ssr ClientBox.client.tsx'])
   })
 
+  test("a server rule names the server component's import and allowImport allows it: the import is asked about, SSR still judges the file itself and the build fails at it", async () => {
+    const asked: Array<Asked> = []
+    const reported: Array<Asked> = []
+    const failed = await labels(bundler, clientBoxApp(false), {
+      server: { specifiers: [/ClientBox\.client$/] },
+      allowImport: (info: Asked) => {
+        asked.push(info)
+        return true
+      },
+      onViolation: (info: Asked) => {
+        reported.push(info)
+      },
+    }).then(
+      () => null,
+      (error: unknown) => error,
+    )
+    expect(failed).toBeInstanceOf(Error)
+    expect(imports(asked)).toEqual([
+      'rsc src/utils/ucServer.tsx ./ClientBox.client 3:27',
+    ])
+    expect(reporters(reported)).toEqual(['ssr ClientBox.client.tsx'])
+  })
+
   test('an exempt server component alone imports it: SSR renders its mock, the build fails at the file', async () => {
     const reported: Array<Asked> = []
     const failed = await labels(bundler, clientBoxApp(false), {
