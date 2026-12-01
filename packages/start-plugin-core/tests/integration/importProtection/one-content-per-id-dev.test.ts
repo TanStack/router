@@ -10,14 +10,14 @@ import {
   expectNoDiagnostic,
 } from '@tanstack/compiler-test-utils/diagnostics'
 import { describe, expect, test } from 'vitest'
+import { startProtectedDevServer } from '../../importProtection/start-apps'
+import { openTestPage } from '../../test-page'
 import {
   runInClient,
   runViteClient,
   startBrowserStartDevServer as startDevServer,
   startBrowserRsbuildStartDevServer as startRsbuildStartDevServer,
 } from './client-pages'
-import { startProtectedDevServer } from '../../importProtection/start-apps'
-import { openTestPage } from '../../test-page'
 import { pageApp, settledAcrossTurn } from './hosts'
 import type { ImportProtectionOptions } from '../../importProtection/public-types'
 import type { StartBundler } from '../../build-harness'

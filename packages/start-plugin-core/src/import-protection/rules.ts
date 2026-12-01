@@ -6,7 +6,6 @@
  * functions of the config and their inputs (J6.11).
  */
 import {
-  ASSET_QUERY_RE,
   identify,
   isAssetId,
 } from '@tanstack/router-utils/compiler'

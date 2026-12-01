@@ -18,7 +18,6 @@ import { keptByVite } from './invalidation'
 import type { InputSourceMap } from '@tanstack/router-utils/compiler'
 import type { Plugin } from 'vite'
 import type {
-  Session,
   ViteCompilerState,
   ViteStartEnvironment,
 } from './compiler-state'
