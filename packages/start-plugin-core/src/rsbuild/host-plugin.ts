@@ -33,9 +33,13 @@ import {
 } from '../import-protection/chunk-lists'
 import { providerModuleId } from '../server-fns/registry'
 import {
+  FNS_BIT,
   LOCATED_DIAGNOSTICS,
+  PACKAGE_USE_BIT,
+  WARNINGS_BIT,
   assetType,
   checksRecords,
+  holding,
   holdsRecord,
 } from './compiler-session'
 import { canonicalResource, resourceAtFiles, resourcePath } from './resource'
@@ -141,17 +145,6 @@ export function isPackageManifest(file: string): boolean {
 const unsettledCause =
   'The imports of a module changed between two builds of the same source in one compilation: a loader whose output is not a function of its input, or a defect of TanStack Start (please report it at https://github.com/TanStack/router/issues with this message).'
 
-/** The resources of the modules in indexes of records (their keys: `<env>\0<resource>`). */
-function resourcesOf(...indexes: Array<ReadonlySet<string>>): Set<string> {
-  const resources = new Set<string>()
-  for (const index of indexes) {
-    for (const key of index) {
-      resources.add(key.slice(key.indexOf('\0') + 1))
-    }
-  }
-  return resources
-}
-
 export function createStartHostPlugin(opts: StartHostPluginOptions): {
   apply: (compiler: Rspack.Compiler) => void
 } {
@@ -189,12 +182,9 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
   /** The key of the compile environment of a module of a compilation (`envOf`), for the chunk and graph readers. */
   const envKeyOfModule = (module: object, holder: object): string =>
     envOf(module as ModuleLike, holder as ModuleLike).name
-  /** The key of a module of this compiler: its environment and resource. */
-  const keyOf = (module: ModuleLike & { resource: string }) =>
-    `${envOf(module).name}\0${module.resource}`
-  /** Whether the loader compiled a module in this compilation. */
-  const compiledHere = (module: ModuleLike & { resource: string }) =>
-    envOf(module).compiled.has(module.resource)
+  /** Whether the loader compiled a module of this compiler in this compilation. */
+  const compiledHere = (module: ModuleLike) =>
+    own.compiled.has(module.identifier())
   /**
    * A compile environment's import protection, looked up when a hook runs
    * (not held by the hooks): the session releases it once the compiler's
@@ -708,7 +698,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         )
         if (session.start.opts.mode === 'dev') {
           if (changed) {
-            session.retain(environment.name)
+            session.retain(environment.name, stats.compilation as never)
           }
         } else if (!compiler.watchMode) {
           // a production build's end: nothing compiles in this environment any more
@@ -740,10 +730,10 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
               for (const m of modules) {
                 const module = m as unknown as ModuleLike
                 const buildInfo = module.buildInfo
-                if (module.resource && buildInfo && holdsRecord(buildInfo)) {
+                if (buildInfo && holdsRecord(buildInfo)) {
                   session.noteRestored(
-                    envOf(module).name,
-                    module.resource,
+                    own,
+                    `\0${module.identifier()}`,
                     buildInfo,
                     true,
                   )
@@ -780,9 +770,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         currentCompilation = compilation
         // (until its end: `childRequests`)
         childRequests.set(compilation, new Map())
-        for (const env of session.envsOf(environment.name)) {
-          env.compiled.clear()
-        }
+        own.compiled.clear()
         reports = []
         session.beginWarnings(environment.name, compilation)
         compilation.hooks.afterSeal.tap(PLUGIN_NAME, () => {
@@ -835,12 +823,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                     // importer its violations, an edge module the pending ones it stands for
                     for (const m of modules) {
                       const module = m as unknown as ModuleLike
-                      if (
-                        !module.resource ||
-                        compiledHere(
-                          module as ModuleLike & { resource: string },
-                        )
-                      ) {
+                      if (!module.resource || compiledHere(module)) {
                         continue
                       }
                       const ip = ipEnvOf(envOf(module))!
@@ -975,7 +958,10 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         modules: Iterable<ModuleLike>,
         child: boolean,
       ): void {
-        if (session.warned.size === 0 && session.packageUses.size === 0) {
+        if (
+          holding(own, WARNINGS_BIT) === 0 &&
+          holding(own, PACKAGE_USE_BIT) === 0
+        ) {
           return
         }
         // (Rsbuild prints no child compilation: a child's warnings are its owner's)
@@ -1005,14 +991,13 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         // (a child compiler's module has a record key of its own: `recordKey`)
         const mark = child ? '\0' : ''
         const uses: Array<ModuleLike & { resource: string }> = []
-        const resources = resourcesOf(session.warned, session.packageUses)
         for (const module of modules) {
-          if (!module.resource || !resources.has(mark + module.resource)) {
+          const bits = own.index.get(mark + module.identifier())
+          if (!bits || !module.resource) {
             continue
           }
           const one = module as ModuleLike & { resource: string }
-          const key = `${envOf(one).name}\0${mark}${one.resource}`
-          if (session.warned.has(key)) {
+          if (bits & WARNINGS_BIT) {
             const found = partOf(module.buildInfo, FOUND_WARNINGS_PART) as
               | Array<FoundWarning>
               | undefined
@@ -1034,10 +1019,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
               }
             }
           }
-          if (
-            session.packageUses.has(key) &&
-            NODE_MODULES_RE.test(one.resource)
-          ) {
+          if (bits & PACKAGE_USE_BIT && NODE_MODULES_RE.test(one.resource)) {
             uses.push(one)
           }
         }
@@ -1146,7 +1128,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
             }
           }
         }
-        if (session.fnModules.size > 0) {
+        if (holding(own, FNS_BIT) > 0) {
           interface Candidate {
             module: ModuleLike
             env: EnvState
@@ -1158,9 +1140,8 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
             ? resourceAtFiles([opts.serverFnResolver.path()])
             : null
           const resolvers = new Set<string>()
-          // (by resource first: a module's environment is asked of the few
-          // that can hold a record, not of every module of the compilation)
-          const resources = resourcesOf(session.fnModules)
+          // (by the index first: a module's environment is asked of the few
+          // that hold a record, not of every module of the compilation)
           for (const m of compilation.modules) {
             const module = m as unknown as ModuleLike
             if (!module.resource) {
@@ -1171,10 +1152,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
               continue
             }
             const one = module as ModuleLike & { resource: string }
-            if (
-              !resources.has(one.resource) ||
-              !session.fnModules.has(keyOf(one))
-            ) {
+            if (!((own.index.get(module.identifier()) ?? 0) & FNS_BIT)) {
               continue
             }
             const record = recordOf(module)
@@ -1547,16 +1525,11 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                   const buildInfo = module.buildInfo
                   if (
                     buildInfo &&
-                    module.resource &&
                     holdsRecord(buildInfo) &&
-                    !compiledHere(module as ModuleLike & { resource: string })
+                    !compiledHere(module)
                   ) {
                     // (a compile in this process replaces them)
-                    session.noteRestored(
-                      envOf(module).name,
-                      module.resource,
-                      buildInfo,
-                    )
+                    session.noteRestored(own, module.identifier(), buildInfo)
                   }
                 }
               }
@@ -1576,7 +1549,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                 own.persistsModules &&
                 !session.files.compiled(environment.name)
               if (judgesRestored) {
-                /** The modules to build again, by `keyOf` (one environment's module of a file, not every one). */
+                /** The modules to build again, by `identifier()` (one environment's module of a file, not every one). */
                 const unjudged = new Set<string>()
                 const edges = new Set<string>()
                 const modules = [...compilation.modules].flatMap((m) => {
@@ -1598,7 +1571,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                       record,
                     )
                   ) {
-                    unjudged.add(keyOf(module))
+                    unjudged.add(module.identifier())
                   }
                 }
                 for (const module of modules) {
@@ -1618,20 +1591,14 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                     !compiledHere(module) &&
                     session.start.ip!.ids.parse(module.resource)
                   ) {
-                    edges.add(keyOf(module))
+                    edges.add(module.identifier())
                   }
                 }
                 for (const set of [edges, unjudged]) {
                   if (set.size > 0) {
-                    await rebuildModulesWhere(compilation, (m) => {
-                      const module = m as unknown as ModuleLike
-                      return (
-                        module.resource !== undefined &&
-                        set.has(
-                          keyOf(module as ModuleLike & { resource: string }),
-                        )
-                      )
-                    })
+                    await rebuildModulesWhere(compilation, (m) =>
+                      set.has((m as unknown as ModuleLike).identifier()),
+                    )
                   }
                 }
               }
@@ -1669,12 +1636,9 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                 }
               }
             })(),
-            keyOf: (m) =>
-              m.resource ? keyOf(m as ModuleLike & { resource: string }) : null,
+            keyOf: (m) => (m.resource ? m.identifier() : null),
             pathOf: (m) => (m.resource ? resourcePath(m.resource) : null),
-            built: (m) =>
-              m.resource !== undefined &&
-              compiledHere(m as ModuleLike & { resource: string }),
+            built: compiledHere,
             restored: (m) => {
               const text = partOf(m.buildInfo, READS_PART)
               if (typeof text !== 'string') {

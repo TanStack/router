@@ -71,11 +71,14 @@ what a watch-written cache restored.
    earlier compile left is removed, import protection's record included); failed (its located errors, and what its
    compile read). The asset
    and edge passes write through it too. A provider module (`?tss-serverfn-handler`, `?tss-serverfn-split`) always
-   records what it provides, also nothing: an empty provider and one not built yet are different facts. One index
-   (`recorded`, by resource and instance: the host's, as long-lived as the compilers' modules; the session asks it
-   whether a module it does not admit has a record to clear) says which modules' `buildInfo` holds a record, with three
-   sub-indexes for its readers (`fnModules`, `warned`, `packageUses`), pruned with the plans (`retain`) and restored
-   from `buildInfo` on a cache restart (`noteRestored`).
+   records what it provides, also nothing: an empty provider and one not built yet are different facts. One index per
+   compiler (`CompilerState.index`, by the module's `identifier()`, a child compiler's apart: two loader chains of one
+   file are two modules; the host's, as long-lived as the compiler's modules; the session asks it whether a module it
+   does not admit has a record to clear) says which modules' `buildInfo` holds a record, with a bit per part its
+   readers read (server functions, warnings, a package's Start use) and a count per bit (a fold of none reads
+   nothing), pruned to the modules the compilation holds (`retain`) and restored from `buildInfo` on a cache restart
+   (`noteRestored`). The modules the loader built in a compilation are kept by `identifier()` too
+   (`CompilerState.compiled`).
 2. **The registry is derived at settlement from the modules the compilation holds, by one writer**
    (`deriveServerFns`: on this host a compile registers nothing; Vite's host registers each kept answer). It runs at `finishMake` stage −20, after the record check, and in a closure round that follows builds (the last
    run derives again when a loader ran since: `loaderRuns`). A function needs a real caller: a defining module declares
