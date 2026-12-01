@@ -64,7 +64,7 @@ export function resolutionRow(resolved: string | null): string {
       : FOUND_ROW + pathOfId(resolved)
 }
 
-/** The key of `part` of `id` in a read list (undefined: not read yet). */
+/** The key of `part` of file `id` in a read list (undefined: not read yet). */
 function keyIn(
   list: ReadonlyArray<Read>,
   id: string,
@@ -72,11 +72,7 @@ function keyIn(
 ): string | undefined {
   const name = part.startsWith('entry:') ? part.slice(6) : null
   for (const fp of list) {
-    if (fp.kind === 'route-registry') {
-      if (id === ROUTE_REGISTRY && fp.path === name) {
-        return entryKey(fp.digest)
-      }
-    } else if (fp.kind === 'parts' && fp.canonicalId === id) {
+    if (fp.kind === 'parts' && fp.canonicalId === id) {
       if (name === null) {
         const key = fp[part as Exclude<Part, 'resolution' | `entry:${string}`>]
         return key === undefined ? undefined : String(key)
@@ -410,13 +406,24 @@ export class ReaderMap {
     routes: RouteRegistry,
   ): Array<PlanKey> {
     const stale = new Set<string>()
+    // (each reader's entries in one pass over its read list: one reader
+    // may have read every route's)
+    const digests = new Map<string, Map<string, string | null>>()
     for (const [part, readers] of this.byId.get(ROUTE_REGISTRY) ?? []) {
-      const [first] = readers
-      if (
-        first !== undefined &&
-        keyIn(this.listOf(caches, first), ROUTE_REGISTRY, part) !==
-          entryKey(routes.digestFor(part.slice(6)))
-      ) {
+      // (a row's readers are never empty: its last reader's drop deletes it)
+      const first = readers.values().next().value!
+      let read = digests.get(first)
+      if (!read) {
+        read = new Map()
+        for (const fp of this.listOf(caches, first)) {
+          if (fp.kind === 'route-registry') {
+            read.set(fp.path, fp.digest)
+          }
+        }
+        digests.set(first, read)
+      }
+      // (undefined: not read)
+      if (read.get(part.slice(6)) !== routes.digestFor(part.slice(6))) {
         for (const ks of readers) {
           stale.add(ks)
         }
