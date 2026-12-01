@@ -1136,23 +1136,27 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
           }
           const definers: Array<Candidate> = []
           const providers: Array<Candidate> = []
-          const isResolver = opts.serverFnResolver
-            ? resourceAtFiles([opts.serverFnResolver.path()])
-            : null
+          const resolver = opts.serverFnResolver?.path()
+          const isResolver = resolver ? resourceAtFiles([resolver]) : null
+          // (an identifier names its resource: one read of each module)
+          const resolverName = resolver && path.basename(resolver)
           const resolvers = new Set<string>()
           // (by the index first: a module's environment is asked of the few
           // that hold a record, not of every module of the compilation)
           for (const m of compilation.modules) {
             const module = m as unknown as ModuleLike
-            if (!module.resource) {
-              continue
-            }
-            if (isResolver?.(module.resource)) {
-              resolvers.add(module.identifier())
+            const id = module.identifier()
+            if (
+              resolverName &&
+              id.includes(resolverName) &&
+              module.resource &&
+              isResolver!(module.resource)
+            ) {
+              resolvers.add(id)
               continue
             }
             const one = module as ModuleLike & { resource: string }
-            if (!((own.index.get(module.identifier()) ?? 0) & FNS_BIT)) {
+            if (!((own.index.get(id) ?? 0) & FNS_BIT) || !one.resource) {
               continue
             }
             const record = recordOf(module)
