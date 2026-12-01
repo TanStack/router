@@ -384,10 +384,11 @@ export function transformReadableStreamWithRouter(
 }
 
 // The merge path searches only router- and renderer-owned ASCII delimiters.
-// Whole and final application chunks leave zero-copy (input Uint8Array chunks
-// must each own an exclusive backing ArrayBuffer rather than sharing a
-// module-level buffer across requests), while mid-chunk splits copy the smaller
-// side so emitted and retained slices never share a backing buffer.
+// Whole and final application chunks leave zero-copy (each enqueued Uint8Array
+// chunk must own an exclusive backing ArrayBuffer — never sharing a backing
+// buffer across chunks or requests, including disjoint subarrays of a shared
+// buffer or a reused module-level buffer), while mid-chunk splits copy the
+// smaller side so emitted and retained slices never share a backing buffer.
 // Without a hydration output the stream starts in pass-through.
 function makeMergeStream(
   serverSsr: NonNullable<AnyRouter['serverSsr']>,

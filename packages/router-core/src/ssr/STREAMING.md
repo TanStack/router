@@ -226,7 +226,7 @@ The canonical close repeats its first byte.
 The transform uses an exact search and a carry of at most 13 bytes for that pattern.
 
 Whole and final application `Uint8Array` chunks are forwarded zero-copy, while mid-chunk splits copy the smaller side so emitted and retained slices never share a backing `ArrayBuffer`.
-Adapters must enqueue independent `Uint8Array` buffers per request (never a shared module-level buffer such as a reused `<!DOCTYPE html>` chunk) so downstream transfer or detachment cannot corrupt other requests.
+Adapters must enqueue independent `Uint8Array` buffers per enqueued chunk — never sharing a backing `ArrayBuffer` across chunks or requests, including disjoint subarrays of a shared buffer or a reused module-level chunk such as `<!DOCTYPE html>` — so downstream transfer or detachment cannot corrupt other chunks or requests.
 
 ### Merge phases
 
