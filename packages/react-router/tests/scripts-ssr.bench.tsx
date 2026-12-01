@@ -70,6 +70,7 @@ async function createSsrScriptsFixture(options: {
   await router.load()
   await router.serverSsr!.dehydrate()
 
+  const ssr = router.ssr
   const initialTags = options.includeHydrationScripts
     ? router.serverSsr!.takeInitialHydrationScriptTags()
     : undefined
@@ -77,6 +78,9 @@ async function createSsrScriptsFixture(options: {
   router.serverSsr!.cleanup()
 
   const benchRouter = Object.create(router, {
+    ssr: {
+      value: ssr,
+    },
     serverSsr: {
       value: options.includeHydrationScripts
         ? { takeInitialHydrationScriptTags: () => initialTags }
@@ -131,7 +135,7 @@ describe('Scripts SSR rendering', () => {
       </RouterContextProvider>,
     )
     expect(sample).toContain('route-inline-0')
-    expect(sample).toContain('/assets/entry-0.js')
+    expect(sample).toContain('src="/assets/entry-0.js"')
     expect(sample).toContain('$tsr-stream-boundary')
 
     await bench(
@@ -165,7 +169,7 @@ describe('Scripts SSR rendering', () => {
       </RouterContextProvider>,
     )
     expect(sample).toContain('route-inline-14')
-    expect(sample).toContain('/assets/entry-7.js')
+    expect(sample).toContain('src="/assets/entry-7.js"')
 
     await bench(
       'Scripts SSR: many scripts (hydration + 16 route + 8 manifest)',

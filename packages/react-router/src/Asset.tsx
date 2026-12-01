@@ -20,12 +20,7 @@ function warnScriptSrcAndChildren(
   attrs: ScriptAttrs | undefined,
   children: string | undefined,
 ) {
-  if (
-    process.env.NODE_ENV !== 'production' &&
-    attrs?.src &&
-    typeof children === 'string' &&
-    children.trim().length
-  ) {
+  if (attrs?.src && typeof children === 'string' && children.trim().length) {
     console.warn(
       '[TanStack Router] <Script> received both `src` and `children`. The `children` content will be ignored. Remove `children` or remove `src`.',
     )
@@ -38,7 +33,9 @@ export function renderServerScript(
   preventScriptHoist?: boolean,
   key?: React.Key,
 ): React.ReactElement | null {
-  warnScriptSrcAndChildren(attrs, children)
+  if (process.env.NODE_ENV !== 'production') {
+    warnScriptSrcAndChildren(attrs, children)
+  }
 
   if (attrs?.src) {
     if (!preventScriptHoist) {
@@ -213,7 +210,9 @@ export function Script({
     attrs.type !== 'text/javascript' &&
     attrs.type !== 'module'
 
-  warnScriptSrcAndChildren(attrs, children)
+  if (process.env.NODE_ENV !== 'production') {
+    warnScriptSrcAndChildren(attrs, children)
+  }
 
   // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
   React.useEffect(() => {
