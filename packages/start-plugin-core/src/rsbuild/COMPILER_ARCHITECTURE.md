@@ -77,8 +77,8 @@ what a watch-written cache restored.
    does not admit has a record to clear) says which modules' `buildInfo` holds a record, with a bit per part its
    readers read (server functions, warnings, a package's Start use) and a count per bit (a fold of none reads
    nothing), pruned to the modules the compilation holds (`retain`) and restored from `buildInfo` on a cache restart
-   (`noteRestored`). The modules the loader built in a compilation and its child compilations are kept by their key
-   too (`CompilerState.compiled`).
+   (`noteRestored`). The modules the loader built in a compilation are kept by their key too, per Rspack compiler
+   (`CompilerState.compiled`): two workers that share a module each judge the copy their cache restored.
 2. **The registry is derived at settlement from the modules the compilation holds, by one writer**
    (`deriveServerFns`: on this host a compile registers nothing; Vite's host registers each kept answer). It runs at `finishMake` stage −20, after the record check, and in a closure round that follows builds (the last
    run derives again when a loader ran since: `loaderRuns`). A function needs a real caller: a defining module declares

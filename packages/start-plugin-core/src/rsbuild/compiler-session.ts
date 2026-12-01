@@ -230,7 +230,7 @@ interface LoaderContextLike extends LoaderChainLike {
     type?: string
     identifier: () => string
   }
-  _compiler?: { isChild: () => boolean }
+  _compiler: { isChild: () => boolean }
 }
 
 /** The modules of a compilation and of its child compilations (`retain`). */
@@ -244,6 +244,8 @@ interface RecordKey {
   key: string
   child: boolean
   compiler: CompilerState
+  /** The modules the loader built in the current compilation of the module's Rspack compiler (`CompilerState.compiled`). */
+  compiled: Set<string>
   env: string
   /** The module's id (`canonicalResource`). */
   id: string
@@ -302,11 +304,13 @@ interface CompilerState {
   /** Per bit of `index`, the modules that hold it: a fold of none reads nothing. */
   counts: Array<number>
   /**
-   * The modules the loader built in the current compilation and its child
-   * compilations, by their key in `index` (host: cleared at
-   * `thisCompilation`); a module restored from the persistent cache is not.
+   * The modules the loader built in the current compilation of each Rspack
+   * compiler of the environment (its own, or a child's: each worker's
+   * apart, which shares the keys of `index`), by their key in `index`
+   * (host: cleared at `thisCompilation`); a module restored from the
+   * persistent cache is not.
    */
-  compiled: Set<string>
+  compiled: WeakMap<object, Set<string>>
 }
 
 /** The bits of a module's parts in its compiler's index (`CompilerState.index`): server functions (the compiler's own modules only). */
@@ -421,7 +425,7 @@ export class StartRsbuildCompilerSession {
         envs: new Map(),
         index: new Map(),
         counts: [0, 0, 0],
-        compiled: new Set(),
+        compiled: new WeakMap(),
       }
       this.compilers.set(name, compiler)
       this.addEnv({ name, type }, compiler, undefined)
@@ -473,7 +477,7 @@ export class StartRsbuildCompilerSession {
     this.reportedWarnings.clear()
     this.sealed.clear()
     for (const compiler of this.compilers.values()) {
-      compiler.compiled = new Set()
+      compiler.compiled = new WeakMap()
     }
   }
 
@@ -1055,7 +1059,7 @@ export class StartRsbuildCompilerSession {
     for (const env of this.envsOf(compiler)) {
       this.start.release(env.name)
     }
-    this.compiler(compiler).compiled = new Set()
+    this.compiler(compiler).compiled = new WeakMap()
     this.files.forget(compiler)
   }
 
@@ -1152,7 +1156,7 @@ export class StartRsbuildCompilerSession {
         ctx.resourcePath,
         ctx._module?.buildInfo,
         loaderText(bytes),
-        ctx._compiler?.isChild() === true,
+        ctx._compiler.isChild(),
       )
     }
     const { ip } = this.start
@@ -1163,7 +1167,7 @@ export class StartRsbuildCompilerSession {
       // (Rspack escapes a `#` of the path: the id as the request printed it)
       const resource = canonicalResource(ctx.resource)
       const key = this.recordKey(env, ctx, resource)
-      env.compiler.compiled.add(key.key)
+      key.compiled.add(key.key)
       const error = await ipEnv?.confirm(resource)
       if (error) {
         // (it fails the edge module: Rspack reports it there, not at the importer)
@@ -1318,7 +1322,7 @@ export class StartRsbuildCompilerSession {
     const { outcome: o, record, reports } = answered
     const had = key.compiler.index.has(key.key)
     if (o.kind !== 'passthrough' || had) {
-      key.compiler.compiled.add(key.key)
+      key.compiled.add(key.key)
     }
     const reads = this.reads(ctx, env, key, record.reads)
     if (o.kind === 'passthrough') {
@@ -1554,11 +1558,17 @@ export class StartRsbuildCompilerSession {
     ctx: LoaderContextLike,
     id: string,
   ): RecordKey {
-    const child = ctx._compiler?.isChild() === true
+    const child = ctx._compiler.isChild()
+    let compiled = env.compiler.compiled.get(ctx._compiler)
+    if (!compiled) {
+      compiled = new Set()
+      env.compiler.compiled.set(ctx._compiler, compiled)
+    }
     return {
       key: `${child ? '\0' : ''}${ctx._module?.identifier() ?? ctx.resource}`,
       child,
       compiler: env.compiler,
+      compiled,
       env: env.name,
       id,
     }

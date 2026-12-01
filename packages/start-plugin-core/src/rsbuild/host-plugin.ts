@@ -179,9 +179,13 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
   /** The key of the compile environment of a module of a compilation (`envOf`), for the chunk and graph readers. */
   const envKeyOfModule = (module: object, holder: object): string =>
     envOf(module as ModuleLike, holder as ModuleLike).name
-  /** Whether the loader compiled a module of this compiler in this compilation (`child`: of a child compilation, a worker's). */
-  const compiledHere = (module: ModuleLike, child = false) =>
-    own.compiled.has(`${child ? '\0' : ''}${module.identifier()}`)
+  /** Whether the loader compiled a module of `compilation` (this compiler's current one, or a child's: a worker's) in it. */
+  const compiledHere = (module: ModuleLike, compilation: Rspack.Compilation) =>
+    own.compiled
+      .get(compilation.compiler)
+      ?.has(
+        `${compilation.compiler.isChild() ? '\0' : ''}${module.identifier()}`,
+      ) === true
   /**
    * A compile environment's import protection, looked up when a hook runs
    * (not held by the hooks): the session releases it once the compiler's
@@ -608,11 +612,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
               PLUGIN_NAME,
               (modules) =>
                 ipEnvs().some(({ ip }) => ip.graph !== null)
-                  ? reportDev(
-                      compilation,
-                      modules as Iterable<ModuleLike>,
-                      true,
-                    )
+                  ? reportDev(compilation, modules as Iterable<ModuleLike>)
                   : Promise.resolve(),
             )
           }
@@ -665,7 +665,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         }
         compilation.errors.push(...failedBeforeCompilation.splice(0))
         currentCompilation = compilation
-        own.compiled.clear()
+        own.compiled = new WeakMap()
         reports = []
         session.beginWarnings(environment.name, compilation)
         compilation.hooks.afterSeal.tap(PLUGIN_NAME, () => {
@@ -700,7 +700,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
               installReporter(env)
             }
             compilation.hooks.finishModules.tapPromise(PLUGIN_NAME, (modules) =>
-              reportDev(compilation, modules as Iterable<ModuleLike>, false),
+              reportDev(compilation, modules as Iterable<ModuleLike>),
             )
           } else {
             checkSurvivors(compilation)
@@ -765,19 +765,23 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
        * Adds a child compilation's located failures to `owner`, but for one
        * it already carries: by then a worker plugin handed its child's
        * errors over or not, as they are or reworded (its message holds the
-       * located one's text).
+       * located one's text). An error `owner` carries stands for one
+       * failure: one compile error in two files keeps both locations.
        */
       function handOver(
         owner: Rspack.Compilation,
         failures: ReadonlyArray<Error>,
       ): void {
+        const carried = [...owner.errors].map((error) => error.message)
         for (const failure of failures) {
           const text = failure.message.startsWith(LOCATED_DIAGNOSTICS.tag)
             ? failure.message.slice(LOCATED_DIAGNOSTICS.tag.length + 1)
             : failure.message
-          // (`find`: Rspack's diagnostics array has no `some`)
-          if (!owner.errors.find((error) => error.message.includes(text))) {
+          const at = carried.findIndex((message) => message.includes(text))
+          if (at === -1) {
             owner.errors.push(failure as never)
+          } else {
+            carried.splice(at, 1)
           }
         }
       }
@@ -792,7 +796,6 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
       function reportDev(
         compilation: Rspack.Compilation,
         modules: Iterable<ModuleLike>,
-        child: boolean,
       ): Promise<void> {
         const owner = ownerOf(compilation)
         return reporting(
@@ -814,7 +817,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
               // modules this compilation kept without compiling them report again: an
               // importer its violations, an edge module the pending ones it stands for
               for (const module of modules) {
-                if (!module.resource || compiledHere(module, child)) {
+                if (!module.resource || compiledHere(module, compilation)) {
                   continue
                 }
                 const ip = ipEnvOf(envOf(module))!
@@ -1408,7 +1411,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                 // own (`finishModules`), checked by nothing of this
                 // compiler's, and it declares no server function
                 if (own.persistsModules) {
-                  await judgeRestored(compilation, true)
+                  await judgeRestored(compilation)
                 }
                 return
               }
@@ -1422,7 +1425,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                   if (
                     buildInfo &&
                     holdsRecord(buildInfo) &&
-                    !compiledHere(module)
+                    !compiledHere(module, compilation)
                   ) {
                     // (a compile in this process replaces them)
                     session.noteRestored(own, module.identifier(), buildInfo)
@@ -1436,7 +1439,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                 own.persistsModules &&
                 !session.files.compiled(environment.name)
               ) {
-                await judgeRestored(compilation, false)
+                await judgeRestored(compilation)
               }
               deriveServerFns(compilation)
               opts.onServerFnsReplayed()
@@ -1445,8 +1448,8 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
       )
 
       /**
-       * A compiler's first compilation on a persistent cache (`child`: a
-       * child compiler's, whose one compilation is its first) judges what
+       * A compiler's first compilation on a persistent cache (or a child
+       * compiler's, whose one compilation is its first) judges what
        * it restored: its modules' import-protection records are replayed
        * (each in its environment), and the modules to judge again are
        * rebuilt (before the server-fn snapshot), and so are the
@@ -1457,12 +1460,12 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
        */
       async function judgeRestored(
         compilation: Rspack.Compilation,
-        child: boolean,
       ): Promise<void> {
         if (ipEnvs().length === 0) {
           return
         }
-        const restored = (module: ModuleLike) => !compiledHere(module, child)
+        const restored = (module: ModuleLike) =>
+          !compiledHere(module, compilation)
         /** The modules to build again, by `identifier()` (one environment's module of a file, not every one). */
         const unjudged = new Set<string>()
         const edges = new Set<string>()
@@ -1541,7 +1544,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
             })(),
             keyOf: (m) => (m.resource ? m.identifier() : null),
             pathOf: (m) => (m.resource ? resourcePath(m.resource) : null),
-            built: (m) => compiledHere(m),
+            built: (m) => compiledHere(m, compilation),
             restored: (m) => {
               const text = partOf(m.buildInfo, READS_PART)
               if (typeof text !== 'string') {

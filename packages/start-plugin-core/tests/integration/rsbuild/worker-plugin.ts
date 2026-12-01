@@ -14,6 +14,8 @@ export interface WorkerPluginOptions {
   aborted?: boolean
   /** Told whether the child compilation failed, as the plugin sees it in `runAsChild`'s callback. */
   onChildDone?: (failed: boolean) => void
+  /** Workers the plugin builds after this one, one at a time in the same hook (by name, from `./src/<name>.ts`). */
+  then?: Array<string>
 }
 
 /** An app's Rspack plugin building a worker in a child compiler, as worker plugins do. */
@@ -27,8 +29,14 @@ export function workerPluginOf(options: WorkerPluginOptions = {}) {
     doneStage = 0,
     aborted = false,
     onChildDone,
+    then = [],
   } = options
-  const run = (compiler: Rspack.Compiler, compilation: Rspack.Compilation) => {
+  const runOne = (
+    compiler: Rspack.Compiler,
+    compilation: Rspack.Compilation,
+    name: string,
+    entry: string,
+  ) => {
     const child = compilation.createChildCompiler(
       `app-${name}`,
       { filename: `${name}.js`, chunkFilename: `${name}-[name].js` },
@@ -78,6 +86,15 @@ export function workerPluginOf(options: WorkerPluginOptions = {}) {
         resolve()
       })
     })
+  }
+  const run = async (
+    compiler: Rspack.Compiler,
+    compilation: Rspack.Compilation,
+  ) => {
+    await runOne(compiler, compilation, name, entry)
+    for (const next of then) {
+      await runOne(compiler, compilation, next, `./src/${next}.ts`)
+    }
   }
   return {
     apply(compiler: Rspack.Compiler) {

@@ -263,6 +263,67 @@ self.onmessage = () => {
     },
   )
 
+  test('persistent cache, two workers built one after the other import a module importing the denied file, allowImport answering true then false (mock): neither ships the real export', async () => {
+    const shared = `import { secret } from './db.server'
+export const read = () => secret()
+`
+    const worker = (name: string) => `import { read } from './shared'
+self.onmessage = () => self.postMessage('${name}' + read())
+`
+    const workers = ['worker-a', 'worker-b']
+    const code = (built: StartBuild) =>
+      workers.map((name) =>
+        fs.readFileSync(path.join(built.client.outDir, `${name}.js`), 'utf8'),
+      )
+    let answer = true
+    const asked: Array<string> = []
+    const cold = await build(
+      {
+        behavior: 'mock',
+        allowImport: (info) => {
+          asked.push(info.specifier)
+          return answer
+        },
+      },
+      {
+        files: {
+          'src/shared.ts': shared,
+          'src/worker-a.ts': worker('a'),
+          'src/worker-b.ts': worker('b'),
+        },
+        plugin: {
+          name: 'worker-a',
+          entry: './src/worker-a.ts',
+          then: ['worker-b'],
+        },
+        cache: true,
+      },
+    )
+    expect(code(cold).map((one) => one.includes('MARK_DB_SECRET'))).toEqual([
+      true,
+      true,
+    ])
+    answer = false
+    asked.length = 0
+    const warm = await cold.rebuild()
+    expect(code(warm).map((one) => one.includes('MARK_DB_SECRET'))).toEqual([
+      false,
+      false,
+    ])
+    expect(asked).toEqual(['./db.server'])
+    // (one per worker, each with its trace, as without the cache)
+    expect(
+      findDiagnostics(warm.diagnostics, {
+        severity: 'warning',
+        file: 'src/shared.ts',
+        root: warm.root,
+      }).map(({ text }) => /\d\. src\/(worker-\w)\.ts/.exec(text)?.[1]),
+    ).toEqual(workers)
+    expect(importers(warm.root, warm.violations)).toEqual([
+      { specifier: './db.server', importer: 'src/shared.ts' },
+    ])
+  })
+
   test('a module the client and a worker built once the client is done both import, allowImport answering true: asked once', async () => {
     const asked: Array<string> = []
     const shared = `import { secret } from './db.server'
@@ -331,6 +392,40 @@ self.onmessage = () => self.postMessage(read())
       ).toHaveLength(located ? 1 : 0)
     },
   )
+
+  test('one compile error in two files of the worker, the plugin handing nothing over: the output prints it at each file', async () => {
+    const failing = `import { createServerFn } from '@tanstack/react-start'
+export const fn = createServerFn().handler()
+`
+    const printed = printedErrors()
+    const outcome = await outcomeOf(
+      build(
+        {},
+        {
+          files: { 'src/a.ts': failing, 'src/b.ts': failing },
+          worker: `import { fn as a } from './a'
+import { fn as b } from './b'
+self.onmessage = () => self.postMessage([a, b])
+`,
+          rsbuildPlugins: [printed.plugin],
+        },
+      ),
+    )
+    expect(outcome.failed, 'the build fails').toBe(true)
+    const errors = printed.reports.flat()
+    for (const file of ['src/a.ts', 'src/b.ts']) {
+      expect(
+        findDiagnostics(errors, {
+          severity: 'error',
+          file,
+          root: outcome.root,
+          position: diagnosticPosition(failing, 'createServerFn()'),
+        }),
+        file,
+      ).toHaveLength(1)
+    }
+    expect(errors).toHaveLength(2)
+  })
 
   // (a child run in `done` emits nothing: the compilation emitted already)
   test.each(['mock', 'error'] as const)(
