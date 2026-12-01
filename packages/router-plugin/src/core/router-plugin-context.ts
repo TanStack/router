@@ -69,13 +69,17 @@ export function publishRoutes(
   routesByFile: GetRoutesByFileMapResult,
   failure: unknown,
 ): void {
+  const previousFailure = context.generationFailure
   context.generationFailure = failure
   if (context.routesByFile !== routesByFile) {
     context.routesByFile = routesByFile
     return
   }
-  // (each publication is an event of the registry: its failure may have
-  // changed every entry's digest)
+  // (the same registry with no failure before or after moves no digest; a
+  // failure, even the same Error again, may have changed every entry's)
+  if (previousFailure === undefined && failure === undefined) {
+    return
+  }
   for (const listener of contextInternals(context).listeners) {
     listener(routesByFile, routesByFile)
   }

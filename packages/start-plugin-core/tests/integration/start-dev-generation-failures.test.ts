@@ -1,7 +1,7 @@
 /**
  * Start on Vite dev with routes never generated: a route module fails with the
- * generator's error of the moment (SPEC R86), and compiles once the routes are
- * generated.
+ * generator's error of the moment (SPEC R86), also when it is the same error
+ * again with another message, and compiles once the routes are generated.
  */
 import { expect, test } from 'vitest'
 import { mentionsFile } from '@tanstack/compiler-test-utils/diagnostics'
@@ -69,4 +69,33 @@ test('a second cold generation failure is the next error of a route module, and 
   await expect
     .poll(() => requestError(server, url), { timeout: 10_000 })
     .toBeUndefined()
+})
+
+test('the same error thrown again with another message is the next error of a route module', async () => {
+  // (a function-form footer that throws one Error, reworded at each print)
+  const error = new Error('MARK_FOOTER_1')
+  let prints = 0
+  const server = await startDevServer({
+    start: {
+      router: {
+        routeTreeFileFooter: () => {
+          error.message = `MARK_FOOTER_${++prints}`
+          throw error
+        },
+      },
+    },
+    files: {
+      'src/routes/__root.tsx': rootRouteFile('@tanstack/react-router'),
+      'src/routes/about.tsx': route('/about'),
+    },
+  })
+  const url = '/src/routes/about.tsx'
+  expect(await requestError(server, url)).toContain(`MARK_FOOTER_${prints}`)
+
+  const before = prints
+  await server.write({ 'src/routes/b.tsx': route('/b') })
+  await expect.poll(() => prints, { timeout: 10_000 }).toBeGreaterThan(before)
+  await expect
+    .poll(() => requestError(server, url), { timeout: 10_000 })
+    .toContain(`MARK_FOOTER_${prints}`)
 })

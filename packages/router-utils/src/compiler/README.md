@@ -371,7 +371,7 @@ output from the result.
     modules (the one-argument form: a transform in flight is dropped). A removal drops the file's own rows and plans
     (`PlanCache.removed`: only a compile of a key's latest text publishes) and evicts its readers. The route registry is
     a file of the map (its parts: its entries by path, keyed by `digestFor`), and each publication is its event,
-    compared in its own turn. A compile across an event that evicted a reader, or across a creation or a removal, runs
+    compared in its own turn (none when it brings the same registry with no failure before or after). A compile across an event that evicted a reader, or across a creation or a removal, runs
     again before it returns (`epoch`) while its text is its key's latest.
   - **Resolutions (R47)** are rows of their answer (`resolutionRow`: failed, external, or the file found), written and
     dropped with the reader's other rows. Every file event asks again, in one pass (`ReadCheck`, each failed
