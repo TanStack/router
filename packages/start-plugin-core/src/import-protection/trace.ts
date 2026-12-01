@@ -399,9 +399,10 @@ function patternSuggestions(
 }
 
 /**
- * Whether an RSC app's server environment reaches a denied `'use client'`
- * module that is its own violation (SSR renders what a server component
- * renders as a client component) by the importer the report names.
+ * Whether a denied `'use client'` module that is its own violation in an
+ * RSC app's server environment is a component SSR renders (a server
+ * component renders it as a client component: the bundler's import, or
+ * another of the file), not a pattern import's match.
  */
 function clientComponentOf(
   v: EdgeViolation,
@@ -409,9 +410,7 @@ function clientComponentOf(
 ): boolean {
   // (`useClient`: the planner's read of the parsed prologue, on an RSC
   // app's server environment only)
-  return (
-    v.useClient === true && site?.found === null && site.cause === 'imported'
-  )
+  return v.useClient === true && !site?.found
 }
 
 /** The fixes of a `'use client'` component an RSC app's server environment denies (`clientComponentOf`). */

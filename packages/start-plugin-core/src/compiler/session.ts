@@ -145,6 +145,8 @@ export interface StartCompilerSessionOptions {
   /** The bundler's hot API, for route HMR; null when there is none (a Vitest run). */
   hmrStyle: 'vite' | 'webpack' | null
   importProtection: ImportProtectionOptions | undefined
+  /** Development: whether the host reports import protection's shared modules from its final graph (`CreateImportProtectionOptions.reportsSharedLate`). */
+  reportsSharedLate?: boolean
   /** How the host names import-protection edge modules (default: Vite ids). */
   edgeModuleIds?: EdgeModuleIds
   /** Whether a path is an app entry (import protection: a marked entry is its own violation). */
@@ -409,6 +411,7 @@ export class StartCompilerSession {
       mode: opts.mode,
       ids: opts.edgeModuleIds,
       isEntry: opts.isEntry,
+      reportsSharedLate: opts.reportsSharedLate,
       framework: opts.framework,
       rsc: opts.rsc !== undefined,
     })

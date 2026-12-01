@@ -1,7 +1,7 @@
 /**
  * Import protection and `'use client'` components a server component
- * renders, in a Vite build with RSC (SPEC J6.1, J6.3): a denied one is
- * reported at the server component's import, in `rsc`.
+ * renders, in a Vite build with RSC (SPEC J6.1, J6.3): SSR judges a denied
+ * one by itself (J6.7), reported as its own violation in `ssr`.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -16,10 +16,14 @@ import { openRscPage, startRscPreviewServer } from './rsc-serial'
 
 describe('Vite build with RSC', () => {
   test.for([
-    ['client-only-marked', markedApp, 'rsc marker page.tsx -> ./Comp'],
-    ['.client', clientFileApp, 'rsc file page.tsx -> ./Comp.client'],
+    ['client-only-marked', markedApp, 'ssr marker Comp.tsx -> src/c/Comp.tsx'],
+    [
+      '.client',
+      clientFileApp,
+      'ssr file Comp.client.tsx -> src/c/Comp.client.tsx',
+    ],
   ] as const)(
-    'a %s component a server component renders works (mock), its import reported',
+    'a %s component a server component renders works (mock), the component reported',
     async ([_, files, reported]) => {
       const { violations, start } = recorder('mock')
       const server = await startRscPreviewServer({ start, files })
@@ -48,6 +52,8 @@ describe('Vite build with RSC', () => {
       (error: unknown) => error,
     )
     expect(built).toBeInstanceOf(Error)
-    expect(summary(violations)).toEqual(['rsc marker page.tsx -> ./Comp'])
+    expect(summary(violations)).toEqual([
+      'ssr marker Comp.tsx -> src/c/Comp.tsx',
+    ])
   })
 })

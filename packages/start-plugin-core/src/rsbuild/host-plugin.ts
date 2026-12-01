@@ -850,6 +850,12 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                   for (const { ip } of envs) {
                     ip.graph = graph
                   }
+                  // the shared modules the compilation's graph reaches
+                  for (const { ip } of envs) {
+                    for (const message of await ip.reportShared()) {
+                      compilation.errors.push(new WebpackError(message))
+                    }
+                  }
                   if (session.start.ip!.config.log === 'always') {
                     // modules this compilation kept without compiling them report again: an
                     // importer its violations, an edge module the pending ones it stands for

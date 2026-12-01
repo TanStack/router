@@ -100,6 +100,13 @@ export interface CreateImportProtectionOptions {
   framework?: CompileStartFrameworkOptions
   /** Whether the app renders React Server Components (`ReportContext.rsc`). */
   rsc?: boolean
+  /**
+   * Development: whether the host reports a shared module once the
+   * compilation's graph is final (Rsbuild's `finishModules`,
+   * `ImportProtectionEnv.reportShared`), not at its compile (an importer an
+   * edit plans again may drop it). Default: at its compile.
+   */
+  reportsSharedLate?: boolean
 }
 
 /** The code of one of our modules, for a host's `load` (or virtual file). */
@@ -132,6 +139,7 @@ export function createImportProtection(
         opts.readSource,
         opts.framework,
         opts.rsc ?? false,
+        opts.reportsSharedLate ?? false,
       )
     : null
 }
@@ -197,6 +205,8 @@ export class ImportProtection {
     readonly readSource: SourceReader = readSourceFile,
     readonly framework: CompileStartFrameworkOptions = 'react',
     rsc = false,
+    /** Whether the host reports shared modules from its final graph (`CreateImportProtectionOptions.reportsSharedLate`). */
+    readonly reportsSharedLate = false,
   ) {
     this.planner = importEdgesPlanner(this)
     this.report = { config, readSource, framework, rsc }
@@ -690,8 +700,9 @@ export class ImportProtectionEnv {
         v.env !== this.name ||
         v.behavior !== 'mock' ||
         v.pending ||
-        // (a shared module is its mock: no import of it is asked about)
-        (!v.self && (await this.decide(v)))
+        // (a shared module is reported by `reportShared`)
+        v.self ||
+        (await this.decide(v))
       ) {
         continue
       }
@@ -839,7 +850,7 @@ export class ImportProtectionEnv {
   private judgeSelf(judgement: Judgement, self: EdgeViolation): Judgement {
     judgement.record.self = self
     judgement.replacement = this.mockOf(self)
-    if (this.ip.config.mode === 'dev') {
+    if (this.ip.config.mode === 'dev' && !this.ip.reportsSharedLate) {
       judgement.error =
         self.behavior === 'error' ? this.errorOf([this.devReport(self)]) : null
       judgement.reports.push(async (current) => {
@@ -1259,6 +1270,30 @@ export class ImportProtectionEnv {
         this.publicName,
       ),
     }
+  }
+
+  /**
+   * Development, on a host that reports shared modules from its final graph
+   * (`ImportProtection.reportsSharedLate`: Rsbuild's `finishModules`): the
+   * shared modules the compilation's graph reaches, reported now as their
+   * own violations. `log` says how often: `'once'` drops what was reported
+   * (`notify`, the reporter), `'always'` reports them in every compilation
+   * bundling them. The errors of `behavior: 'error'` are returned: the
+   * compilation fails with them.
+   */
+  async reportShared(): Promise<Array<string>> {
+    if (this.ip.config.mode !== 'dev' || !this.graph) {
+      return []
+    }
+    const errors: Array<DevReport> = []
+    for (const self of this.shared.values()) {
+      if (this.reachable(self.importerId)) {
+        await this.notify(self)
+        errors.push(...this.report(self))
+      }
+    }
+    const error = this.errorOf(errors)
+    return error ? [error.message] : []
   }
 
   private errorOf(errors: Array<DevReport>): Error | null {

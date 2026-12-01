@@ -1,8 +1,9 @@
 /**
  * A package's `'use client'` widget only a server component renders, using
  * a server-only-marked module of its package, on Rsbuild with RSC: the
- * widget's import is judged like any import the app reaches, in builds and
- * in dev, though Rspack's RSC client references are its only importer.
+ * compiler does not read the widget's import, so the marked module is its
+ * own violation (SPEC J6.7), in builds and in dev, though Rspack's RSC client
+ * references are the widget's only importer.
  */
 import { describe, expect, test } from 'vitest'
 import { diagnosticPosition } from '@tanstack/compiler-test-utils/diagnostics'
@@ -36,13 +37,6 @@ function protection(options: Record<string, unknown>) {
 describe('Rsbuild build with RSC', () => {
   test.for<[string, Record<string, unknown>]>([
     [
-      'allowImport on the marked file',
-      {
-        allowImport: ({ resolved }: { resolved?: string }) =>
-          resolved?.endsWith('/audit-lib/secret.js') === true,
-      },
-    ],
-    [
       'ignoreImporters on the widget',
       { ignoreImporters: ['**/audit-lib/widget.jsx'] },
     ],
@@ -65,7 +59,7 @@ describe('Rsbuild build with RSC', () => {
     },
   )
 
-  test('mock: the widget and a route component reading the mock through a package barrel are both reported', async () => {
+  test('mock: the widget and a route component reading the mock through a package barrel: the marked module is reported', async () => {
     const { violations, start } = protection({
       behavior: 'mock',
       mockAccess: 'off',
@@ -75,14 +69,13 @@ describe('Rsbuild build with RSC', () => {
       files: packageWidgetMixedApp,
     })
     expect(summary(violations)).toEqual([
-      'client marker title.js -> ./secret.js',
-      'client marker widget.jsx -> ./secret.js',
+      'client marker secret.js -> node_modules/audit-lib/secret.js',
     ])
   })
 })
 
-describe('Rsbuild build with RSC, importers that disagree', () => {
-  test('the conflict names the widget at its import of the marked file', async () => {
+describe('Rsbuild build with RSC, an exempt importer of the marked module beside the widget', () => {
+  test("the build fails at the marked module, its report locating the widget's import", async () => {
     const { start } = protection({
       behavior: 'error',
       exclude: ['src/admin.ts'],
@@ -139,7 +132,6 @@ describe('Rsbuild dev with RSC', () => {
     await page
       .locator('[data-testid=root]', { hasText: /SERVER_ROOT/ })
       .waitFor()
-    // dev names the denied file before it knows who imports it
     expect(summary(violations)).toEqual([
       'client marker secret.js -> node_modules/audit-lib/secret.js',
     ])
