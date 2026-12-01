@@ -216,14 +216,10 @@ test.describe(`dev.ssrStyles (mode=${ssrStylesMode})`, () => {
     )
 
     for (const pass of ['first', 'reload']) {
-      // Enter through the home route. Its client effect preloads the target so
-      // the client environment compiles the module (and its validator import)
-      // before the browser navigates.
-      await page.goto('/')
-      await expect(page.getByTestId('home-heading')).toBeVisible()
+      // Opening the route directly makes the server render it (and compile the
+      // validator's import) before the client has fetched the module.
+      await page.goto('/server-fn-zod')
       if (pass === 'reload') await page.reload()
-      await expect(page.getByTestId('home-heading')).toBeVisible()
-      await page.getByRole('link', { name: 'Server Fn Zod' }).click()
       await expect(page.getByTestId('server-fn-heading')).toBeVisible()
       await expect(page.getByTestId('server-fn-result')).toHaveText('21:42', {
         timeout: 15000,

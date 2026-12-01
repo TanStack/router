@@ -7,8 +7,8 @@ export const Route = createFileRoute('/')({
 })
 
 function Home() {
-  // Compile the sibling route from the client before it is ever requested from
-  // the server.
+  // Compile the sibling route from the client so it is already known when the
+  // browser navigates there.
   useEffect(() => {
     void import('./server-fn-zod')
   }, [])
