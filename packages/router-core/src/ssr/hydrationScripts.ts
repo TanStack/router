@@ -17,8 +17,10 @@ const MAX_INITIAL_SOURCE_CODE_UNITS = 16 * 1024
 const MAX_BACKLOG_CODE_UNITS = 16 * 1024 * 1024
 const MAX_BACKLOG_SOURCES = 4_096
 const MIN_OUTPUT_BYTES = 256
-const MAX_DIRECT_CODE_UNITS = 16 * 1024
 export const MAX_HYDRATION_OUTPUT_CHUNK_BYTES = 64 * 1024
+// Every UTF-16 code unit encodes to at most 3 UTF-8 bytes, so up to 21,845
+// code units is guaranteed to fit inside a single 64 KiB output chunk.
+const MAX_DIRECT_CODE_UNITS = Math.floor(MAX_HYDRATION_OUTPUT_CHUNK_BYTES / 3)
 const MAX_DYNAMIC_RECORD_CODE_UNITS = MAX_HYDRATION_OUTPUT_CHUNK_BYTES
 
 const STREAM_PART_ATTRIBUTE = 'data-tsr-stream-part'

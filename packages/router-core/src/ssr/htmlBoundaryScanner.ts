@@ -1,7 +1,61 @@
 const textEncoder = new TextEncoder()
 
-const NodeBuffer = typeof Buffer === 'function' ? Buffer : undefined
-const MIN_BUFFER_SCAN_BYTES = 128
+// Probe native Buffer.prototype.indexOf once via globalThis so bundlers do not
+// inject a Buffer polyfill and polyfills like unenv/feross/buffer that reject
+// plain Uint8Array needles or ignore subarray bounds fall back cleanly.
+const bufferIndexOf:
+  | ((this: Uint8Array, value: Uint8Array, byteOffset?: number) => number)
+  | undefined = (() => {
+  try {
+    const indexOf = (
+      globalThis as {
+        Buffer?: {
+          prototype?: {
+            indexOf?: (
+              this: Uint8Array,
+              value: Uint8Array,
+              byteOffset?: number,
+            ) => number
+          }
+        }
+      }
+    ).Buffer?.prototype?.indexOf
+    const probeHaystack = new Uint8Array([0, 1, 2, 3, 2, 3, 2, 3]).subarray(
+      1,
+      6,
+    )
+    const probeNeedle = new Uint8Array([2, 3])
+    return indexOf?.call(probeHaystack, probeNeedle, 2) === 3 &&
+      indexOf.call(probeHaystack, probeNeedle, 4) === -1
+      ? indexOf
+      : undefined
+  } catch {
+    return undefined
+  }
+})()
+
+const MIN_FAST_SCAN_BYTES = 128
+
+const horspoolSkipTables = new WeakMap<Uint8Array, Uint8Array>()
+
+function getHorspoolSkipTable(pattern: Uint8Array) {
+  let table = horspoolSkipTables.get(pattern)
+  if (!table) {
+    table = new Uint8Array(256)
+    const patternLength = pattern.length
+    table.fill(patternLength)
+    const last = patternLength - 1
+    for (let index = 0; index < last; index++) {
+      table[pattern[index]!] = last - index
+    }
+    horspoolSkipTables.set(pattern, table)
+  }
+  return table
+}
+
+export function encodeUtf8(value: string) {
+  return textEncoder.encode(value)
+}
 
 const DOCUMENT_CLOSE = '</body></html>'
 export const SCRIPT_CLOSE = '</script>'
@@ -196,30 +250,60 @@ export function findExactBytes(
     return -1
   }
 
-  if (NodeBuffer && scanLength >= MIN_BUFFER_SCAN_BYTES) {
-    const buf =
-      NodeBuffer.isBuffer(value) && endIndex === value.length
-        ? value
-        : NodeBuffer.from(value.buffer, value.byteOffset, endIndex)
-    const suffix =
-      anchorSuffix ??
-      (anchorIndex === 0 ? pattern : pattern.subarray(anchorIndex))
-    let anchor = buf.indexOf(suffix, startIndex + anchorIndex)
-    while (anchor >= 0) {
-      const candidate = anchor - anchorIndex
-      let patternIndex = 0
-      while (
-        patternIndex < anchorIndex &&
-        value[candidate + patternIndex] === pattern[patternIndex]
-      ) {
-        patternIndex++
+  if (scanLength >= MIN_FAST_SCAN_BYTES) {
+    if (bufferIndexOf) {
+      const haystack =
+        endIndex === value.length ? value : value.subarray(0, endIndex)
+      const suffix =
+        anchorSuffix ??
+        (anchorIndex === 0 ? pattern : pattern.subarray(anchorIndex))
+      const maxAnchor = endIndex - suffix.length
+      let anchor = bufferIndexOf.call(
+        haystack,
+        suffix,
+        startIndex + anchorIndex,
+      )
+      while (anchor >= 0 && anchor <= maxAnchor) {
+        const candidate = anchor - anchorIndex
+        let patternIndex = 0
+        while (
+          patternIndex < anchorIndex &&
+          value[candidate + patternIndex] === pattern[patternIndex]
+        ) {
+          patternIndex++
+        }
+        if (patternIndex === anchorIndex) {
+          return candidate
+        }
+        anchor = bufferIndexOf.call(haystack, suffix, anchor + 1)
       }
-      if (patternIndex === anchorIndex) {
-        return candidate
-      }
-      anchor = buf.indexOf(suffix, anchor + 1)
+      return -1
     }
-    return -1
+
+    if (patternLength >= 2) {
+      const last = patternLength - 1
+      const lastByte = pattern[last]!
+      const skip = getHorspoolSkipTable(pattern)
+      let index = startIndex + last
+      while (index < endIndex) {
+        const byte = value[index]!
+        if (byte === lastByte) {
+          const candidate = index - last
+          let matchIndex = last - 1
+          while (
+            matchIndex >= 0 &&
+            value[candidate + matchIndex] === pattern[matchIndex]
+          ) {
+            matchIndex--
+          }
+          if (matchIndex < 0) {
+            return candidate
+          }
+        }
+        index += skip[byte]!
+      }
+      return -1
+    }
   }
 
   const anchorByte = pattern[anchorIndex]!

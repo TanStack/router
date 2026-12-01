@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import {
   HYDRATION_SCRIPT_BOUNDARY_ANCHOR_INDEX,
   HYDRATION_SCRIPT_BOUNDARY_BYTES,
@@ -344,5 +344,62 @@ describe('SSR exact byte helpers', () => {
         SCRIPT_CLOSE_BYTES,
       ),
     ).toBeUndefined()
+  })
+
+  test('falls back cleanly to Horspool scanning when Buffer is absent or polyfilled', async () => {
+    const padding = '<article><p>ml> false anchor hit</p></article>'.repeat(16)
+    const full = encoder.encode('PRE' + padding + DOCUMENT_CLOSE + 'POST')
+    const view = full.subarray(3)
+    const expectedClose = view.length - DOCUMENT_CLOSE_BYTES.length - 4
+
+    // 1. Polyfilled Buffer whose prototype.indexOf rejects plain Uint8Array
+    //    needles (like unenv / feross/buffer on Edge runtimes).
+    class PolyfillBuffer extends Uint8Array {
+      override indexOf(val: unknown): number {
+        if (val instanceof Uint8Array && !(val instanceof PolyfillBuffer)) {
+          throw new TypeError('val must be string, number or Buffer')
+        }
+        return -1
+      }
+    }
+
+    for (const stub of [PolyfillBuffer, undefined]) {
+      vi.resetModules()
+      vi.stubGlobal('Buffer', stub)
+      try {
+        const scanner = await import('../src/ssr/htmlBoundaryScanner')
+        expect(
+          scanner.findExactBytes(
+            view,
+            scanner.DOCUMENT_CLOSE_BYTES,
+            0,
+            scanner.DOCUMENT_CLOSE_ANCHOR_INDEX,
+            view.length,
+            scanner.DOCUMENT_CLOSE_ANCHOR_SUFFIX,
+          ),
+        ).toBe(expectedClose)
+        expect(
+          scanner.findExactBytes(
+            view,
+            scanner.DOCUMENT_CLOSE_BYTES,
+            0,
+            scanner.DOCUMENT_CLOSE_ANCHOR_INDEX,
+            expectedClose + scanner.DOCUMENT_CLOSE_BYTES.length - 1,
+            scanner.DOCUMENT_CLOSE_ANCHOR_SUFFIX,
+          ),
+        ).toBe(-1)
+        expect(
+          scanner.findExactBytes(
+            encoder.encode('<div>' + 'x'.repeat(256) + '</div>'),
+            scanner.DOCUMENT_CLOSE_BYTES,
+            0,
+            scanner.DOCUMENT_CLOSE_ANCHOR_INDEX,
+          ),
+        ).toBe(-1)
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    }
+    vi.resetModules()
   })
 })

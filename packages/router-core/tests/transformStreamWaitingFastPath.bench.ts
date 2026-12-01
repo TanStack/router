@@ -17,10 +17,15 @@ const HTML_CHUNK_BYTES = encoder.encode(
     32,
   ),
 )
-const CLOSE_BYTES = encoder.encode('</body></html>')
-const LATE_SCRIPT_BYTES = encoder.encode(
-  '<script>$_TSR.p(()=>"late");document.currentScript.remove()</script>',
+const SCRIPT_TERMINATED_CHUNK_BYTES = encoder.encode(
+  '<article class="post-item" data-id="12345"><h2>Streaming SSR</h2><p>Ordinary body text rendered during SSR while TanStack Router waits on an open deferred or query stream.</p></article>'.repeat(
+    32,
+  ) + '<script>$RC("B:0","S:0")</script>',
 )
+const CLOSE_BYTES = encoder.encode('</body></html>')
+const LATE_SCRIPT_TEXT =
+  '<script>$_TSR.p(()=>"late");document.currentScript.remove()</script>'
+const LATE_SCRIPT_BYTES = encoder.encode(LATE_SCRIPT_TEXT)
 
 function createWaitingRouter(emitLateScriptAtChunk?: number) {
   let state: HydrationScriptOutputState = HydrationScriptOutputState.Waiting
@@ -93,6 +98,8 @@ function createWaitingRouter(emitLateScriptAtChunk?: number) {
 async function runWaitingStream(
   chunkCount: number,
   emitLateScriptAtChunk?: number,
+  chunkBytes: Uint8Array = HTML_CHUNK_BYTES,
+  collectChunks = false,
 ) {
   const { router, onChunk } = createWaitingRouter(emitLateScriptAtChunk)
   let index = 0
@@ -102,7 +109,7 @@ async function runWaitingStream(
         controller.enqueue(SHELL_BYTES)
       } else if (index <= chunkCount) {
         onChunk(index)
-        controller.enqueue(HTML_CHUNK_BYTES)
+        controller.enqueue(chunkBytes)
       } else if (index === chunkCount + 1) {
         controller.enqueue(CLOSE_BYTES)
       } else {
@@ -118,12 +125,14 @@ async function runWaitingStream(
   })
   const reader = output.getReader()
   let totalBytes = 0
+  const chunks: Array<Uint8Array> | undefined = collectChunks ? [] : undefined
   for (;;) {
     const result = await reader.read()
     if (result.done) {
-      return totalBytes
+      return { totalBytes, chunks }
     }
     totalBytes += result.value.byteLength
+    chunks?.push(result.value)
   }
 }
 
@@ -131,14 +140,42 @@ const expected64k =
   SHELL_BYTES.byteLength +
   10 * HTML_CHUNK_BYTES.byteLength +
   CLOSE_BYTES.byteLength
-if ((await runWaitingStream(10)) !== expected64k) {
+if ((await runWaitingStream(10)).totalBytes !== expected64k) {
   throw new Error('Waiting fast-path benchmark produced unexpected byte count')
 }
-if (
-  (await runWaitingStream(10, 5)) !==
-  expected64k + LATE_SCRIPT_BYTES.byteLength
-) {
-  throw new Error('Waiting-to-ready benchmark produced unexpected byte count')
+{
+  const transition = await runWaitingStream(10, 5, HTML_CHUNK_BYTES, true)
+  if (transition.totalBytes !== expected64k + LATE_SCRIPT_BYTES.byteLength) {
+    throw new Error('Waiting-to-ready benchmark produced unexpected byte count')
+  }
+  const html = transition.chunks!.map((chunk) => decoder.decode(chunk)).join('')
+  const lateIndex = html.indexOf(LATE_SCRIPT_TEXT)
+  const closeIndex = html.lastIndexOf('</body></html>')
+  const trailingStart = lateIndex + LATE_SCRIPT_TEXT.length
+  if (
+    lateIndex <= 0 ||
+    !html.slice(0, lateIndex).endsWith('</script>') ||
+    trailingStart >= closeIndex ||
+    !html.slice(trailingStart, closeIndex).includes('</article>')
+  ) {
+    throw new Error(
+      'Waiting-to-ready benchmark did not insert the late script after an interior </script> before trailing content',
+    )
+  }
+}
+{
+  const expectedScriptTerminated =
+    SHELL_BYTES.byteLength +
+    10 * SCRIPT_TERMINATED_CHUNK_BYTES.byteLength +
+    CLOSE_BYTES.byteLength
+  if (
+    (await runWaitingStream(10, undefined, SCRIPT_TERMINATED_CHUNK_BYTES))
+      .totalBytes !== expectedScriptTerminated
+  ) {
+    throw new Error(
+      'Script-terminated waiting benchmark produced unexpected byte count',
+    )
+  }
 }
 
 let benchmarkSink = 0
@@ -148,7 +185,7 @@ describe('transformReadableStreamWithRouter waiting fast path (Uint8Array Web St
     bench,
   }) => {
     await bench('64 KiB waiting (0 late scripts)', async () => {
-      benchmarkSink = await runWaitingStream(10)
+      benchmarkSink = (await runWaitingStream(10)).totalBytes
     }).run()
   })
 
@@ -156,7 +193,17 @@ describe('transformReadableStreamWithRouter waiting fast path (Uint8Array Web St
     bench,
   }) => {
     await bench('256 KiB waiting (0 late scripts)', async () => {
-      benchmarkSink = await runWaitingStream(38)
+      benchmarkSink = (await runWaitingStream(38)).totalBytes
+    }).run()
+  })
+
+  test('64 KiB </script>-terminated chunks while waiting with zero late scripts', async ({
+    bench,
+  }) => {
+    await bench('64 KiB </script>-terminated waiting', async () => {
+      benchmarkSink = (
+        await runWaitingStream(10, undefined, SCRIPT_TERMINATED_CHUNK_BYTES)
+      ).totalBytes
     }).run()
   })
 
@@ -164,7 +211,7 @@ describe('transformReadableStreamWithRouter waiting fast path (Uint8Array Web St
     bench,
   }) => {
     await bench('64 KiB waiting -> ready mid-stream', async () => {
-      benchmarkSink = await runWaitingStream(10, 5)
+      benchmarkSink = (await runWaitingStream(10, 5)).totalBytes
     }).run()
   })
 })
