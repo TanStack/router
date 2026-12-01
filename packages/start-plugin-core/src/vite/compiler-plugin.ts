@@ -50,7 +50,6 @@ import { heldIn } from '../import-protection/session'
 import {
   rolldownMocksInChunks,
   rolldownNodeGraph,
-  rolldownScanGraph,
 } from '../import-protection/chunk-lists'
 import { ASSET_FILE_RE } from '../import-protection/rules'
 import { scriptTransform } from './script-transform'
@@ -197,17 +196,6 @@ function envCompilerPlugins(
           env.name,
           async (id) => (await this.load({ id })).code,
         )
-      }
-      const ipEnv = s.start.ip?.config.allowImport && s.start.ip.env(env.name)
-      if (ipEnv && (this.environment.mode === 'build' || s.bundledDev)) {
-        // a shared module's importers while the build loads (Rolldown's
-        // `importers` fill at its end); a bundled dev server's graph names
-        // the rest
-        const scan = rolldownScanGraph(env.name, this)
-        ipEnv.graph =
-          this.environment.mode === 'build' || !ipEnv.graph
-            ? scan
-            : { ...ipEnv.graph, importers: scan.importers }
       }
       if (this.environment.mode === 'build' && this.meta.watchMode) {
         s.start.ip?.env(env.name).beginBuild()
@@ -500,37 +488,14 @@ function envCompilerPlugins(
      * warnings.
      */
     async generateBundle(_options, bundle) {
+      if (this.environment.mode !== 'build') {
+        return
+      }
       const s = state.sessionOf(this.environment)
-      const build = this.environment.mode === 'build'
-      if (!s.start.ip || (!build && !s.bundledDev)) {
+      if (!s.start.ip) {
         return
       }
       const ipEnv = s.start.ip.env(env.name)
-      const graph = rolldownNodeGraph(
-        env.name,
-        (id) => this.getModuleInfo(id),
-        bundle as never,
-      )
-      // the shared modules the output keeps against the finished graph
-      // (SPEC J6.11): an import that gets what its answer is not fails the
-      // build (a bundled dev server's full build too). A real one is a
-      // re-export Rolldown elides: the module it names is what is kept
-      const errors: Array<string> = []
-      for (const check of await ipEnv.checkShared(graph, (node) =>
-        [node.id, realId(node.id, 'all'), realId(node.id, 'file')].some((id) =>
-          renderedIn(bundle, id),
-        ),
-      )) {
-        if (check.error) {
-          errors.push(check.error)
-        }
-      }
-      if (!build) {
-        if (errors.length > 0) {
-          this.error(errors.join('\n'))
-        }
-        return
-      }
       const live = ipEnv.hasMocks()
         ? rolldownMocksInChunks(bundle as never, ipEnv.mocks())
         : []
@@ -558,7 +523,11 @@ function envCompilerPlugins(
       }
       const reports = await ipEnv.surviving(
         live,
-        graph,
+        rolldownNodeGraph(
+          env.name,
+          (id) => this.getModuleInfo(id),
+          bundle as never,
+        ),
         (specifier, importer) =>
           this.resolve(specifier, importer).then(
             (r) => (r && !r.external ? r.id : null),
@@ -567,6 +536,7 @@ function envCompilerPlugins(
         assets,
       )
       // every report first: the build fails once, with all of its errors
+      const errors: Array<string> = []
       for (const report of reports) {
         if (report.severity === 'error') {
           errors.push(report.message)
@@ -612,13 +582,6 @@ function envCompilerPlugins(
       },
     },
   ]
-}
-
-/** Whether a module's code is in a chunk of the bundle (tree-shaking kept some of it). */
-function renderedIn(bundle: Rollup.OutputBundle, id: string): boolean {
-  return Object.values(bundle).some(
-    (c) => c.type === 'chunk' && (c.modules[id]?.renderedLength ?? 0) > 0,
-  )
 }
 
 /** The modules of the bundle's chunks whose rendered code names `name` (an asset's file name). */

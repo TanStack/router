@@ -114,8 +114,8 @@ export class IdsByFile {
  * Per environment: the resolved edges of every module our compiles judged
  * (importer id → its edges, with the revision of the input they were judged
  * in), replaced when the importer is judged again. Bounded by the live
- * modules. It feeds traces (diagnostics), and the imports of a shared module
- * before a graph is known (`ImportProtectionEnv.importersOf`).
+ * modules. It feeds traces (diagnostics), and the handoffs of a shared module
+ * before a graph is known (`ImportProtectionEnv.handoffsTo`).
  */
 export class EdgeIndex {
   private readonly forward = new Map<

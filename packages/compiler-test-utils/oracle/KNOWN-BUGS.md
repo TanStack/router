@@ -153,8 +153,8 @@ import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without aski
   apart: "vite build: %s of a denied file emits none of its bytes").
 - **A file's bytes are judged by a mention, not by its imports** (SPEC J6.7): a text, URL or data of code (a script,
   an SFC, MDX, Markdown) is denied when its text mentions a denying marker's specifier, string escapes decoded. Over:
-  a mention that is no import (a comment, a doc) mocks the text and reports it; `allowImport` on its importer opens a
-  text (corpus: 0 of 1,298 byte-read code files mention one). Under: a marker a transform adds, which the file does not
+  a mention that is no import (a comment, a doc) mocks the text and reports it; `excludeFiles` opens a file a name
+  rule denies, nothing opens a marked one's text (corpus: 0 of 1,298 byte-read code files mention one). Under: a marker a transform adds, which the file does not
   spell, is not seen by any reader of bytes. No test of the over-denial (the outcome is the limit).
 - **A top-level `using` that a split chunk or a `<Hydrate>` chunk reads is acquired twice** (`using v = acquire()`):
   the declaration table calls it a statement (it disposes what it declares), but its unit is a declaration, so the
@@ -809,24 +809,21 @@ code.test.ts`: "a root route's components load with the route module" (Vite and 
   or keep the option in the route module (`codeSplitGroupings`). No test (the outcome is the limit).
 - **Pattern imports are not covered by import protection** (R142, SPEC J6.7): `import.meta.glob`, a template-literal
   `import()`, Rsbuild's `import.meta.webpackContext` / `require.context`. A pattern importer, exempt or outside the
-  scope, gets the denied file's shared module: the mock unless `allowImport` allows each module importing it (SPEC
-  J6.6), and a build warns once about the file, naming it, its importers and the fix (import the file statically from a
-  module that `exclude` or `ignoreImporters` exempts inside the scope, or allow the importers). `unchecked-importers.test.ts`: "a build warns once about each denied
+  scope, gets the denied file's shared module, its mock (`allowImport` is not asked: SPEC J6.6), and a build warns
+  once about the file, naming it, its importers and the fix (import the file statically from a module that `exclude`
+  or `ignoreImporters` exempts inside the scope). `unchecked-importers.test.ts`: "a build warns once about each denied
   file whose every importer is exempt or outside srcDirectory, …", "a build with the error behaviour does not fail on
   them, and warns the same", "a dev server reports each denied file only an unchecked importer reaches".
-- **Vite dev and bundled-dev patches check a shared module at the environment's next compile** (ip-design-v6 (b);
-  SPEC J6.6, J6.11). Vite links an importer into its module graph after the importer's compile, and a bundled-dev
-  patch runs the edited module's transform only, so neither has a point where the graph is complete: an import a save
-  adds gets what the shared module already is, its real file included, until the next compile of the environment (a
-  bundled dev server: its next full build), which reloads the module by id and warns about two answers. A module
-  nothing imports any more stays an importer of the file until a restart: one whose answer denies keeps the file
-  mocked, with the warning. Dev only: builds, `build --watch` and the Rsbuild dev server check the finished graph. No
-  test of either limit (the outcome is the limit).
+- **Dev reports a denied file a pattern import reaches as its own violation, not at the pattern import** (Astra
+  round-2 re-check 8; as before this redesign; SPEC J6.5, J6.7). The dev servers (Vite, bundled dev, Rsbuild)
+  compile the denied file before the bundler links the pattern importer to it, so `onViolation` gets the denied file
+  as `importer`, with no `importerLoc`; the printed report locates the pattern import when the trace already knows
+  it. Builds report each checked importer at its pattern import. Reporting only: the client gets the mock.
+  `glob-edges.test.ts`: "each denied import is reported" (the dev hosts' rows).
 - **An exempt importer gets the mock where its own compile cannot see what denies the file** (ip-design-v2 §2,
   v3 §4; SPEC J6.7): a marker only the compiled module holds (an SFC's `<script>`, an MDX file, one a transform adds),
   a marked member of an Rsbuild `source.transformImport` rewrite or inline-loader request, a marked virtual module,
-  and a file's text or data (`?raw`, JSON). Each import shares the file's module (the mock unless `allowImport` allows
-  it). The safe direction; corpus 0 (no app sets `ignoreImporters`, `exclude` or `allowImport`). On Rsbuild, a vouched
+  and a file's text or data (`?raw`, JSON). Each import shares the file's module, its mock. The safe direction; corpus 0 (no app sets `ignoreImporters`, `exclude` or `allowImport`). On Rsbuild, a vouched
   import of another file whose path holds a `!` does not resolve (Rspack reads `!` as a loader separator; head's
   allowed import failed wherever the `!` was). No test.
 - **A `?tss-real` an unread import writes names the real file** (ip-design-v4 §2): a flag in an edge no plan reads (a
@@ -1040,10 +1037,6 @@ module "…" in the React Client Manifest`. Dev is not affected (the next compil
   server fn a route's loader calls). Upstream: https://github.com/web-infra-dev/rspack/issues/16786.
   `react-start-rsc/tests/integration/rsc-start-rsbuild-nested-chain.test.ts`: "a component a server fn the build
   reaches first renders: both clicks answer" (the workaround; the outcome of the limit has no test).
-- **Rsbuild: import protection's check of shared modules does not judge what another plugin's `finishMake` tap at the
-  last stage adds or builds** (RSC phase 1, design-rsc-phase1-settlement.md amendment 4; stated limit, no plugin known
-  to tap there). Every compilation checks its modules at stage −10 and again at the last stage (`0x7fffffff`); a tap
-  registered there after Start's runs after the check. No test.
 - **Rsbuild dev: an edit of a file only a failed child compilation read starts no compilation** (seen on
   0a261a0259 and db260cf3a3 while writing the amendment 4 rows; cause not isolated: Start or Rspack). A worker
   plugin's child whose build failed (a denied import) is built again by the next edit of a file of the parent. No test.

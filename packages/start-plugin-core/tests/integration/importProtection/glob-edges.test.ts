@@ -221,21 +221,4 @@ describe.each(startBundlers)('%s build verdicts', (bundler) => {
     )
     expect(importersIn(error, 'client')).toEqual(uses.map(importerOf))
   })
-
-  test('allowImport gives the client the real module', async () => {
-    const build = await buildStart({
-      bundler,
-      files,
-      entry: 'src/entry.ts',
-      start: {
-        importProtection: { ...importProtection, allowImport: () => true },
-      },
-    })
-    const { result: read } = await build.client.run(readScript)
-    expect((read as Read).values).toEqual(
-      Object.fromEntries(
-        uses.map((name) => [name, `MARK_${name.toUpperCase()}`]),
-      ),
-    )
-  })
 })

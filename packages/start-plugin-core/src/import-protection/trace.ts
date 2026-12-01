@@ -268,38 +268,6 @@ export function formatUncheckedImporters(
 }
 
 /**
- * The error of a shared module whose imports get different answers (SPEC
- * J6.11): each import shares the denied file's one module, which is real
- * only when `allowImport` allows every one of them.
- */
-export function formatSharedAnswers(
-  info: ViolationInfo,
-  served: 'mock' | 'real',
-  imports: ReadonlyArray<{ importer: string; allowed: boolean; entry?: true }>,
-  ctx: ReportContext,
-): string {
-  const root = ctx.config.root
-  const denied = identify(info.resolved ?? info.importer).path
-  return [
-    ``,
-    `[import-protection] Two answers for one module in ${info.envType} environment`,
-    ``,
-    deniedBy(info, ctx),
-    `  Denied file: ${relativizePath(denied, root)} (served as ${served === 'real' ? 'it is' : 'its mock'})`,
-    `  These imports share its one module:`,
-    ...imports.map(
-      (i) =>
-        `    ${i.allowed ? 'real' : 'mock'}  ${i.entry ? `${relativizePath(denied, root)}, an entry` : reachLine(reachOf(ctx, i.importer, denied, info.type === 'marker'), ctx)}  (${i.entry ? 'nothing can allow an entry' : i.allowed ? 'allowImport allowed it' : 'allowImport did not allow it'})`,
-    ),
-    ``,
-    `  The module is the real file only when allowImport allows every import of it.`,
-    `    - Give these imports the same answer in allowImport`,
-    `    - Or leave the file out of the pattern import that should not load it`,
-    ``,
-  ].join('\n')
-}
-
-/**
  * How an importer that does not import a denied file plainly reaches it:
  * its pattern import, located; else an import another plugin's transform
  * added (its source has no pattern import) or a pattern import it could

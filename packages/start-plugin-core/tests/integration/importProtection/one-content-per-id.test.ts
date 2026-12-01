@@ -1,8 +1,7 @@
 /**
- * One content per module id (SPEC J6.6, J6.7, J6.11): an import the compiler reads in an exempt
- * importer gets the real module, and no other import changes what it gets; every other import of a
- * denied file shares its one module, the mock unless `allowImport` allows each import reaching it,
- * and imports of it that get different answers fail the build.
+ * One content per module id (SPEC J6.6, J6.7): an import the compiler reads in an exempt importer
+ * gets the real module, and no other import changes what it gets; every other import of a denied
+ * file shares its one module, its mock.
  */
 import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
@@ -269,28 +268,6 @@ export const secret = () => 'MARK_SECRET'
         reported: [expect.stringContaining('audit-lib/index.js')],
       })
     })
-
-    test('allowImport allows the barrel: the real module, once, nothing reported', async () => {
-      const asked: Array<string> = []
-      expect(
-        await outcome(
-          options({
-            allowImport: (info) => {
-              asked.push(info.importer)
-              return true
-            },
-          }),
-        ),
-      ).toMatchObject({
-        failed: false,
-        values: { lib: 'MARK_SECRET' },
-        loads: 1,
-        reported: [],
-      })
-      expect(asked.some((importer) => importer.endsWith('secret.js'))).toBe(
-        false,
-      )
-    })
   })
 
   // Row P.
@@ -394,15 +371,13 @@ export const secret = () => 'MARK_MARKED'
         b: './b/glob',
       }),
     }
-    const shared = (allowImport: ImportProtectionOptions['allowImport']) =>
-      options({ ignoreImporters: ['src/exempt/**'], allowImport })
 
-    test('every importer denied: the mock, each reported', async () => {
+    test('the mock, each importer reported', async () => {
       expect(
         await build(
           bundler,
           files,
-          shared(() => false),
+          options({ ignoreImporters: ['src/exempt/**'] }),
         ),
       ).toEqual({
         failed: false,
@@ -411,185 +386,6 @@ export const secret = () => 'MARK_MARKED'
         reported: ['src/a/glob.ts', 'src/b/glob.ts'],
         problems: ['warning', 'warning'],
       })
-    })
-
-    test('every importer allowed: the real module, one instance with the exempt importer, asked with each importing module', async () => {
-      const asked: Array<string> = []
-      expect(
-        await build(
-          bundler,
-          files,
-          shared((info) => {
-            asked.push(info.importer)
-            return true
-          }),
-        ),
-      ).toEqual({
-        failed: false,
-        values: {
-          exempt: 'MARK_SECRET',
-          a: ['MARK_SECRET'],
-          b: ['MARK_SECRET'],
-        },
-        loads: 1,
-        reported: [],
-        problems: [],
-      })
-      expect(
-        [...new Set(asked)].map((i) => i.slice(i.indexOf('/src/'))).sort(),
-      ).toEqual(['/src/a/glob.ts', '/src/b/glob.ts'])
-    })
-
-    test.for(['mock', 'error'] as const)(
-      'one allowed, one denied: the %s build fails, naming the file',
-      async (behavior) => {
-        const outcome = await build(bundler, files, {
-          ...shared((info) => info.importer.endsWith('/src/a/glob.ts')),
-          behavior,
-        })
-        expect(outcome).toMatchObject({
-          failed: true,
-          errors: expect.arrayContaining([expect.stringContaining(denied)]),
-        })
-      },
-    )
-  })
-})
-
-// Row R, both compile orders on Vite.
-test.for(['first', 'last'] as const)(
-  'vite build: one allowed and one denied importer of a shared module, the allowed one compiled %s: the build fails, naming the file',
-  async (order) => {
-    const files = {
-      [denied]: deniedModule,
-      'src/a/glob.ts': patternImporter('vite', '../'),
-      'src/b/glob.ts': patternImporter('vite', '../'),
-      'src/entry.ts': entryOf({ a: './a/glob', b: './b/glob' }),
-    }
-    const outcome = await build(
-      'vite',
-      files,
-      options({
-        allowImport: (info) => info.importer.endsWith('/src/a/glob.ts'),
-      }),
-      {
-        plugins:
-          order === 'first'
-            ? holdUntilCompiled('/src/b/glob.ts', '/src/a/glob.ts')
-            : holdUntilCompiled('/src/a/glob.ts', '/src/b/glob.ts'),
-      },
-    )
-    expect(outcome).toMatchObject({
-      failed: true,
-      errors: expect.arrayContaining([expect.stringContaining(denied)]),
-    })
-  },
-)
-
-// Row F.
-describe('rsbuild build, persistent cache', () => {
-  const files = {
-    [denied]: deniedModule,
-    'src/glob.ts': patternImporter('rsbuild', './'),
-    'src/entry.ts': entryOf({ glob: './glob' }),
-    'src/router.ts': router,
-  }
-  test.for([
-    [false, true],
-    [true, false],
-  ] as const)(
-    'allowImport answering %s, then %s: the warm build equals the cold one',
-    async ([before, after]) => {
-      let allow = before
-      const start = {
-        importProtection: options({ allowImport: () => allow }),
-      }
-      const cold = await buildStart({
-        bundler: 'rsbuild',
-        rsbuildConfig: { performance: { buildCache: true } },
-        files,
-        entry: 'src/entry.ts',
-        start,
-      })
-      const read = async (b: StartBuild) =>
-        ((await b.client.run(readScript)).result as { values: unknown }).values
-      expect(await read(cold)).toEqual({
-        glob: [before ? 'MARK_SECRET' : 'mock'],
-      })
-      allow = after
-      const warm = await cold.rebuild({})
-      expect({
-        values: await read(warm),
-        errors: problems(warm.diagnostics).filter(
-          (p) => p.severity === 'error',
-        ),
-      }).toEqual({
-        values: { glob: [after ? 'MARK_SECRET' : 'mock'] },
-        errors: [],
-      })
-    },
-  )
-
-  // Row R2 (ip-design-confirm6-astra.md): the warm and the cold build of the same sources and callback agree.
-  test('four shared modules reached through each other: warm and cold builds both succeed, A and C mocked, B and D real', async () => {
-    const shared = (name: string, reaches?: string) =>
-      `export const value = () => 'MARK_${name}'
-${
-  reaches
-    ? `const context = (import.meta as any).webpackContext('./', { recursive: false, regExp: /^\\.\\/${reaches}\\.server\\.ts$/ })
-export const reached = () => context.keys().map((key: string) => context(key).value())
-`
-    : ''
-}`
-    const holder = (name: string) =>
-      `const context = (import.meta as any).webpackContext('../lib', { recursive: false, regExp: /^\\.\\/${name}\\.server\\.ts$/ })
-export const read = () => context.keys().map((key: string) => String(context(key).value()))
-`
-    const appFiles = {
-      'src/lib/a.server.ts': shared('A', 'c'),
-      'src/lib/b.server.ts': shared('B', 'c'),
-      'src/lib/c.server.ts': shared('C', 'd'),
-      'src/lib/d.server.ts': shared('D'),
-      'src/h/a.ts': holder('a'),
-      'src/h/b.ts': holder('b'),
-      'src/h/d.ts': holder('d'),
-      'src/entry.ts': entryOf({ a: './h/a', b: './h/b', d: './h/d' }),
-      'src/router.ts': router,
-    }
-    let grant: (importer: string) => boolean = (importer) =>
-      importer.endsWith('/src/h/a.ts')
-    const start = {
-      importProtection: options({
-        allowImport: (info) => grant(info.importer),
-      }),
-    }
-    const second = (importer: string) =>
-      importer.endsWith('/src/h/b.ts') ||
-      importer.endsWith('/src/h/d.ts') ||
-      importer.endsWith('/src/lib/a.server.ts')
-    const real = (b: StartBuild) =>
-      ['A', 'B', 'C', 'D'].filter(
-        (name) => b.client.where(`MARK_${name}`) !== 'nowhere',
-      )
-    const seeded = await buildStart({
-      bundler: 'rsbuild',
-      rsbuildConfig: { performance: { buildCache: true } },
-      files: appFiles,
-      entry: 'src/entry.ts',
-      start,
-    })
-    expect(real(seeded)).toEqual(['A'])
-    grant = second
-    const warm = await seeded.rebuild({})
-    const cold = await buildStart({
-      bundler: 'rsbuild',
-      files: appFiles,
-      entry: 'src/entry.ts',
-      start,
-    })
-    expect({ warm: real(warm), cold: real(cold) }).toEqual({
-      warm: ['B', 'D'],
-      cold: ['B', 'D'],
     })
   })
 })
@@ -643,22 +439,6 @@ export const s = '${CANARY}'
       'src/entry.ts': `import t from './plain.ts?raw'\nexport const m = t\n`,
     })
     expect(await emitsCanary(built.client.outDir, CANARY)).toBe(true)
-  })
-
-  test('allowImport allows the importing module of a ?raw: its text, not reported', async () => {
-    const built = await textBuild(
-      {
-        'src/esc.ts': escaped,
-        'src/entry.ts': `import t from './esc.ts?raw'\nexport const m = t\n`,
-      },
-      options({
-        allowImport: (info) => info.importer.endsWith('/src/entry.ts'),
-      }),
-    )
-    expect({
-      emits: await emitsCanary(built.client.outDir, CANARY),
-      reported: importersIn(built, 'client'),
-    }).toEqual({ emits: true, reported: [] })
   })
 })
 
@@ -924,36 +704,6 @@ describe.each(startBundlers)('%s build, ?inline of a script', (bundler) => {
       true,
     )
   })
-})
-
-// Astra 7: the check reads what the output keeps: two answers no output module holds fail nothing.
-test('vite build: an allowed and a denied pattern importer behind an unused export of a side-effect-free app: the build succeeds', async () => {
-  const outcome = await outcomeOf(() =>
-    buildStart({
-      bundler: 'vite',
-      files: {
-        [denied]: deniedModule,
-        'src/a/glob.ts': patternImporter('vite', '../'),
-        'src/b/glob.ts': patternImporter('vite', '../'),
-        'src/barrel.ts': `export { read as a } from './a/glob'
-export { read as b } from './b/glob'
-export const other = () => 'other'
-`,
-        'src/entry.ts': `import { other } from './barrel'
-;(globalThis as any).uses = { other }
-`,
-        'src/router.ts': router,
-      },
-      entry: 'src/entry.ts',
-      sideEffects: false,
-      start: {
-        importProtection: options({
-          allowImport: (info) => info.importer.endsWith('/src/a/glob.ts'),
-        }),
-      },
-    }),
-  )
-  expect(outcome).toMatchObject({ failed: false, values: { other: 'other' } })
 })
 
 // Neon (host seams): a vouched module's map names its file, not the id that vouched for it.

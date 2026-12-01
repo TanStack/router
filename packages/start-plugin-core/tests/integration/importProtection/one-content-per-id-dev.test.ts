@@ -1,14 +1,9 @@
 /**
  * One content per module id on the dev servers (SPEC J6.6, J6.7, J6.13): an exempt importer's plain
  * import gets the real module and a pattern import the shared module's mock, through edits of the
- * denied file's marker; a shared module whose imports get different answers fails an Rsbuild dev
- * compilation and is a warning on Vite dev, checked at the environment's next compile.
+ * denied file's marker (`allowImport` is not asked about a pattern import).
  */
 import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
-import {
-  expectDiagnostic,
-  expectNoDiagnostic,
-} from '@tanstack/compiler-test-utils/diagnostics'
 import { describe, expect, test } from 'vitest'
 import { startProtectedDevServer } from '../../importProtection/start-apps'
 import { openTestPage } from '../../test-page'
@@ -200,139 +195,6 @@ describe.each(['vite', 'rsbuild'] as const)('%s dev', (bundler) => {
       'src/exempt/plain.ts': `export const read = () => 'none'\n`,
     })
     expect(await app.read()).toEqual({ plain: 'none', glob: ['mock'] })
-  })
-})
-
-// Row R on Rsbuild dev.
-test("rsbuild dev, behavior 'error': one allowed and one denied importer of a shared module fail the compilation, naming the file", async () => {
-  const server = await startRsbuildStartDevServer({
-    compileTimeout,
-    browser: true,
-    hmr: false,
-    files: {
-      [denied]: deniedModule,
-      'src/a/glob.ts': patternImporter('rsbuild', '../'),
-      'src/b/glob.ts': patternImporter('rsbuild', '../'),
-      'src/entry.ts': entryOf({ a: './a/glob', b: './b/glob' }),
-      'src/router.ts': router,
-    },
-    start: {
-      importProtection: options({
-        behavior: 'error',
-        allowImport: (info) => info.importer.endsWith('/src/a/glob.ts'),
-      }),
-    },
-  })
-  await settledAcrossTurn(server)
-  expectDiagnostic(server.diagnostics, { severity: 'error', file: denied })
-})
-
-// Row R on Rsbuild dev: every importer allowed.
-test('rsbuild dev: every importer of a shared module allowed: the real module, once', async () => {
-  const app = await devApp(
-    'rsbuild',
-    {
-      [denied]: deniedModule,
-      'src/a/glob.ts': patternImporter('rsbuild', '../'),
-      'src/b/glob.ts': patternImporter('rsbuild', '../'),
-      'src/entry.ts': entryOf({ a: './a/glob', b: './b/glob' }),
-    },
-    options({ allowImport: () => true }),
-  )
-  expect(await app.read()).toEqual({
-    a: ['MARK_SECRET'],
-    b: ['MARK_SECRET'],
-  })
-})
-
-// Row E, Vite dev (ip-design-v6 (b)): checked at the environment's next compile.
-test('vite dev: an allowed and a denied pattern importer: the mock and a warning; the denied one edited out: the real module', async () => {
-  const app = await devApp(
-    'vite',
-    {
-      [denied]: deniedModule,
-      'src/a/glob.ts': patternImporter('vite', '../'),
-      'src/b/glob.ts': patternImporter('vite', '../'),
-      'src/entry.ts': entryOf({ a: './a/glob', b: './b/glob' }),
-    },
-    options({
-      allowImport: (info) => info.importer.endsWith('/src/a/glob.ts'),
-    }),
-  )
-  // (a dev server links an import after its importer's compile: the check
-  // reads the graph at the environment's next compile)
-  await expect
-    .poll(async () => app.read(), { timeout: 20_000 })
-    .toEqual({ a: ['mock'], b: ['mock'] })
-  expectDiagnostic(app.server.diagnostics, {
-    severity: 'warning',
-    file: denied,
-  })
-  await app.edit({ 'src/b/glob.ts': `export const read = () => ['none']\n` })
-  // (the next compile of the environment checks the graph the edit left)
-  await app.edit({
-    'src/entry.ts': `${entryOf({ a: './a/glob', b: './b/glob' })}\n`,
-  })
-  await expect
-    .poll(async () => app.read(), { timeout: 20_000 })
-    .toEqual({ a: ['MARK_SECRET'], b: ['none'] })
-})
-
-// Round-2 review rows (ip-impl-review-astra.md, ip-impl-review-gemini.md).
-
-// Astra 6, Neon: a bundled dev server's full build reads the graph its loads scanned, as a build does.
-test('vite bundled dev: every importer of a shared module allowed: the real module, no error', async () => {
-  const server = await startProtectedDevServer(
-    {
-      [denied]: deniedModule,
-      'src/glob.ts': patternImporter('vite', './'),
-      'src/entry.ts': entryOf({ glob: './glob' }),
-      'src/router.ts': router,
-    },
-    options({ allowImport: () => true }),
-    { router: 'src/router.ts', bundledDev: { entry: 'src/router.ts' } },
-  )
-  const bundle = Object.values(await server.clientBundle()).join('\n')
-  expect(bundle.includes('MARK_SECRET')).toBe(true)
-  expectNoDiagnostic(server.diagnostics, { severity: 'error' })
-})
-
-// Neon: a unanimous answer warns of nothing, and a check's decision lasts until the graph changes it.
-describe('vite dev, every importer allowed', () => {
-  const files = {
-    [denied]: deniedModule,
-    'src/a/glob.ts': patternImporter('vite', '../'),
-    'src/b/glob.ts': patternImporter('vite', '../'),
-    'src/entry.ts': entryOf({ a: './a/glob', b: './b/glob' }),
-  }
-  const grant = options({
-    allowImport: (info) => !info.importer.endsWith('/src/c/glob.ts'),
-  })
-
-  test('the real module, and no warning', async () => {
-    const app = await devApp('vite', files, grant)
-    await expect
-      .poll(async () => app.read(), { timeout: 20_000 })
-      .toEqual({ a: ['MARK_SECRET'], b: ['MARK_SECRET'] })
-    await app.idle()
-    expectNoDiagnostic(app.server.diagnostics, {
-      severity: 'warning',
-      file: denied,
-    })
-  })
-
-  test('a denied importer added: the mock', async () => {
-    const app = await devApp('vite', files, grant)
-    await expect
-      .poll(async () => app.read(), { timeout: 20_000 })
-      .toEqual({ a: ['MARK_SECRET'], b: ['MARK_SECRET'] })
-    await app.edit({
-      'src/c/glob.ts': patternImporter('vite', '../'),
-      'src/entry.ts': entryOf({ a: './a/glob', b: './b/glob', c: './c/glob' }),
-    })
-    await expect
-      .poll(async () => app.read(), { timeout: 20_000 })
-      .toEqual({ a: ['mock'], b: ['mock'], c: ['mock'] })
   })
 })
 

@@ -456,14 +456,6 @@ describe.each(patternImports)(
       expect(importersIn(error, 'client')).toEqual(['src/entry.ts'])
     })
 
-    test('allowImport gives the real text', async () => {
-      const result = await buildApp(bundler, entry, denied, {
-        ...importProtection,
-        allowImport: () => true,
-      })
-      expect(await emittedCanaries(result.client.outDir)).not.toEqual([])
-    })
-
     // `excludeFiles` never hides a marker (SPEC J6.1).
     if (rule === 'a file rule') {
       test('`excludeFiles` gives the real text, unreported', async () => {

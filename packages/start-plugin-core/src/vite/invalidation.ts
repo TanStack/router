@@ -2,7 +2,7 @@
  * File events in a Vite dev server (the core's reader map:
  * `readersHotUpdate`): the resolvers that ask a failed resolution again,
  * whether Vite keeps a hook's result, and the reloads outside a hot update
- * (a registry publication, import protection's shared modules).
+ * (a registry publication).
  */
 import { normalizePath, reloadFiles } from '@tanstack/router-utils/compiler'
 import type { FileChange, HostServices } from '@tanstack/router-utils/compiler'
@@ -128,52 +128,6 @@ export function invalidateRegistry(
       )
     }
   }
-}
-
-/** Per environment of a dev server, the messages of shared modules whose imports disagree, printed once until they change (`reloadShared`). */
-const shownAnswers = new WeakMap<object, Set<string>>()
-
-/**
- * Dev, after a compile (SPEC J6.6): the shared modules the dev server
- * served otherwise than their imports' answers in its graph now make them,
- * built again by module id, before the compiled module is
- * served; and those whose imports get different answers warned about,
- * once (a build fails with them: a dev server links an import after its
- * importer's compile, so it reads the graph it has).
- */
-export async function reloadShared(
-  s: Session,
-  env: { name: string; type: 'client' | 'server' },
-): Promise<void> {
-  const ipEnv = s.start.ip?.env(env.name)
-  const environment = s.server?.environments[env.name]
-  if (!ipEnv?.sharing || !ipEnv.graph || !environment) {
-    return
-  }
-  const checks = await ipEnv.checkShared(ipEnv.graph)
-  for (const c of checks) {
-    if (c.want === c.state) {
-      continue
-    }
-    // (its compile reads the same graph: `judgeSelf`)
-    const node = environment.moduleGraph.getModuleById(c.id)
-    if (node) {
-      environment.moduleGraph.invalidateModule(node)
-      environment.reloadModule(node).catch((error: unknown) => {
-        environment.logger.error(
-          `[tanstack-start] sending the update of ${c.id} failed: ${String(error)}`,
-        )
-      })
-    }
-  }
-  const messages = checks.flatMap((c) => (c.error ? [c.error] : []))
-  const shown = shownAnswers.get(environment) ?? new Set<string>()
-  for (const m of messages) {
-    if (!shown.has(m)) {
-      environment.logger.warn(m)
-    }
-  }
-  shownAnswers.set(environment, new Set(messages))
 }
 
 /** The compiler's change kind of a Vite file event. */

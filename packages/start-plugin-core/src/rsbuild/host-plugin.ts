@@ -63,10 +63,6 @@ import type { StartCompilerEnvironment } from '../compiler/session'
 import type { RsbuildRouteGenerator } from './router-generator'
 import type { ServerFnFact } from '../server-fns/registry'
 import type { RspackNodeGraph } from '../import-protection/chunk-lists'
-import type {
-  ImportProtectionEnv,
-  SharedCheck,
-} from '../import-protection/session'
 import type { NodeGraph } from '../import-protection/graph-trace'
 import type { EdgeViolation } from '../import-protection/violations'
 import type {
@@ -854,7 +850,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                   for (const { ip } of envs) {
                     ip.graph = graph
                   }
-                  // the shared modules, as the check at `finishMake` served them
+                  // the shared modules the compilation's graph reaches
                   for (const { ip } of envs) {
                     for (const message of await ip.reportShared()) {
                       compilation.errors.push(new WebpackError(message))
@@ -1315,17 +1311,12 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
 
       /**
        * The history of each compilation's closure (`close`), shared by its
-       * two runs: the states each shared module was built as, by
-       * environment and id (`built`), the resolver contents it built, and
-       * its rounds. A child compilation has its own.
+       * two runs: the resolver contents it built, and its rounds. A child
+       * compilation has its own.
        */
       const histories = new WeakMap<
         Rspack.Compilation,
-        {
-          built: Map<string, Set<'mock' | 'real'>>
-          contents: Array<string>
-          round: number
-        }
+        { contents: Array<string>; round: number }
       >()
 
       /**
@@ -1341,18 +1332,10 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
        * content changed since this compiler built it (a rebuild brings
        * providers and what they import); the records of what the
        * compilation (and its child compilations) no longer holds forgotten
-       * (`hold`: a module that left asks for nothing); a restored edge
-       * module whose `allowImport` answer differs built again; and each
-       * shared module of the compilation built otherwise than its imports'
-       * answers in the graph make it (`ImportProtectionEnv.checkShared`,
-       * SPEC J6.6) built again as that (a loader names no importer: a cold
-       * build's are the mock). A module is never built twice as one state
-       * in a compilation (a state it was restored or kept as is no build of
-       * it): what
-       * would be is the error of its imports' answers (`SharedCheck.error`,
-       * SPEC J6.11), reported once the compilation's modules are final. No
-       * count bounds it otherwise: each resolver content once, each
-       * restored edge module once, each shared module twice.
+       * (`hold`: a module that left asks for nothing); and a restored edge
+       * module whose `allowImport` answer differs built again. No count
+       * bounds it otherwise: each resolver content once, each restored edge
+       * module once.
        */
       async function close(
         compilation: Rspack.Compilation,
@@ -1361,12 +1344,10 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         const child = compilation.compiler !== compiler
         let history = histories.get(compilation)
         if (!history) {
-          history = { built: new Map(), contents: [], round: 0 }
+          history = { contents: [], round: 0 }
           histories.set(compilation, history)
         }
-        const { built: builtAs, contents } = history
-        /** The errors of the shared modules the last round checked. */
-        let answers: Array<string> = []
+        const { contents } = history
         let graph: RspackNodeGraph | null = null
         // a later compilation's first run: what it no longer holds asks for
         // nothing (the first one holds every module it restored or built;
@@ -1441,51 +1422,21 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
               unheld = false
             }
             if (!child) {
-              // (a restored edge module is a module of the compilation: `replay`)
+              // (a restored edge module is a module of the compilation:
+              // `replay`; a module the server components hand over, built
+              // before their records were known)
               for (const { env, ip } of envs) {
-                for (const id of await ip.restoredMismatches()) {
+                for (const id of [
+                  ...(await ip.restoredMismatches()),
+                  ...(await ip.handoffMismatches()),
+                ]) {
                   stale.push({ env, id })
                 }
-              }
-            }
-            answers = []
-            const differing: Array<{
-              env: EnvState
-              ip: ImportProtectionEnv
-              check: SharedCheck
-            }> = []
-            for (const { env, ip } of envs) {
-              for (const check of await ip.checkShared(g, (node) =>
-                g.builds(node),
-              )) {
-                if (check.error) {
-                  answers.push(check.error)
-                }
-                if (check.want !== check.state) {
-                  differing.push({ env, ip, check })
-                }
-              }
-            }
-            for (const { env, ip, check } of differing) {
-              const key = `${env.name}\0${check.id}`
-              const built = builtAs.get(key) ?? new Set()
-              // (never twice as one state: what would be is the error)
-              if (!built.has(check.want)) {
-                built.add(check.want)
-                builtAs.set(key, built)
-                ip.want(check.id, check.want)
-                stale.push({ env, id: check.id })
               }
             }
           }
           if (stale.length === 0) {
             if (content === null) {
-              // (once the compilation's modules are final)
-              if (last) {
-                for (const message of answers) {
-                  compilation.errors.push(new WebpackError(message))
-                }
-              }
               return
             }
             continue

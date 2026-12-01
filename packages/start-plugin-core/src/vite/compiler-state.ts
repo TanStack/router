@@ -46,7 +46,7 @@ import { resolveImportProtectionConfig } from '../import-protection/config'
 import { ASSET_FILE_RE, bytesRule } from '../import-protection/rules'
 import { escapeRegExp, resolveViteId } from '../utils'
 import { providerModuleId } from '../server-fns/registry'
-import { invalidateRegistry, reloadShared } from './invalidation'
+import { invalidateRegistry } from './invalidation'
 import { createVirtualWaits } from './virtual-waits'
 import type {
   StartCompilerEnvironment,
@@ -999,14 +999,11 @@ export class ViteCompilerState implements ClientBuilds {
    * What follows a commit of a module in an environment (`transform`'s, and
    * the projections' of the late pass and the asset load): the import
    * protection reports whose importers the graph (or the judged edges) can
-   * reach now are printed, and (dev) a shared module its imports now
-   * answer otherwise for is built again (`reloadShared`), before the module
-   * is served (a host completion event, no microtask polling).
+   * reach now are printed, before the module is served (a host completion
+   * event, no microtask polling).
    */
-  afterCommit(s: Session, env: ViteStartEnvironment): void | Promise<void> {
-    const ipEnv = s.start.ip?.env(env.name)
-    ipEnv?.reporter?.flush()
-    return s.server && ipEnv?.sharing ? reloadShared(s, env) : undefined
+  afterCommit(s: Session, env: ViteStartEnvironment): void {
+    s.start.ip?.env(env.name).reporter?.flush()
   }
 }
 

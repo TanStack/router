@@ -393,8 +393,8 @@ export class StartRsbuildCompilerSession {
       edgeModuleIds: rspackEdgeModuleIds(
         `${normalizePath(this.startOptions.root)}/node_modules/.virtual/tanstack-start/import-protection`,
       ),
-      // (the host plugin's `finishMake` closure; dev reports at `finishModules`)
-      checksSharedModules: true,
+      // (the host plugin's `finishModules`)
+      reportsSharedLate: true,
       // (from each compilation's modules, restored ones included: `host-plugin.ts`)
       packageUseAtSeal: true,
       // (the host plugin's fold at `finishMake`, the one writer of the registry)

@@ -356,7 +356,7 @@ export interface RspackImportProtectionBuildInfo {
   edges?: Array<IndexedEdge>
   /** The revision of the input the edges were judged in (their positions are located in the raw file at that revision). */
   revision?: string
-  /** What was served: a shared module (`ImportProtectionEnv.checkShared`), or an edge module (`ImportProtectionEnv.restoredMismatches`). */
+  /** What was served: a shared module (`ImportProtectionEnv.judgeSelf`), or an edge module (`ImportProtectionEnv.restoredMismatches`). */
   served?: 'mock' | 'real'
   /** The module is client references in its environment (`ImportEdgesFacts.clientReferences`). */
   clientReferences?: true

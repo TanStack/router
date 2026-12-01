@@ -17,10 +17,7 @@ import { inputMapOf } from './compiler-state'
 import { keptByVite } from './invalidation'
 import type { InputSourceMap } from '@tanstack/router-utils/compiler'
 import type { Plugin } from 'vite'
-import type {
-  ViteCompilerState,
-  ViteStartEnvironment,
-} from './compiler-state'
+import type { ViteCompilerState, ViteStartEnvironment } from './compiler-state'
 
 /** A transform hook's handler. */
 export type TransformHandler = Extract<

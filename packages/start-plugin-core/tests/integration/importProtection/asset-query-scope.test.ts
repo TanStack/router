@@ -186,21 +186,14 @@ describe.each<[StartBundler, string, Files, boolean]>([
   })
 
   // (a URL is never opened: no bundler tells which module it came from, SPEC J6.7)
-  test(
-    url
-      ? 'allowImport is not asked about a URL: the file stays empty'
-      : 'allowImport gives the real file',
+  test.runIf(url)(
+    'allowImport is not asked about a URL: the file stays empty',
     async () => {
       const result = await buildApp(bundler, entry, files, {
         ...importProtection,
         allowImport: () => true,
       })
-      const emitted = await emittedCanaries(result.client.outDir)
-      if (url) {
-        expect(emitted).toEqual([])
-      } else {
-        expect(emitted).not.toEqual([])
-      }
+      expect(await emittedCanaries(result.client.outDir)).toEqual([])
     },
   )
 })

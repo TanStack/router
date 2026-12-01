@@ -152,10 +152,10 @@ export interface StartCompilerSessionOptions {
   /** The bundler's hot API, for route HMR; null when there is none (a Vitest run). */
   hmrStyle: 'vite' | 'webpack' | null
   importProtection: ImportProtectionOptions | undefined
+  /** Development: whether the host reports import protection's shared modules from its final graph (`CreateImportProtectionOptions.reportsSharedLate`). */
+  reportsSharedLate?: boolean
   /** How the host names import-protection edge modules (default: Vite ids). */
   edgeModuleIds?: EdgeModuleIds
-  /** Whether the host checks import protection's shared modules against the compilation's graph (`CreateImportProtectionOptions.checksShared`). */
-  checksSharedModules?: boolean
   /** Whether a path is an app entry (import protection: a marked entry is its own violation). */
   isEntry: (path: string) => boolean
   /** The route registry (the generator's `routesByFile`). */
@@ -312,7 +312,7 @@ export interface Diagnosis {
 export interface TransformHooks {
   /** Where a committed answer's warnings go, each claimed in the run's ledger; absent: a host that decides them itself (Rsbuild: at seal, from the records the sink writes). */
   warn?: NonNullable<StartDiagnosticSink['warn']>
-  /** After a commit, before the caller gets its answer (Vite: the dev reporter's flush, `reloadShared`). */
+  /** After a commit, before the caller gets its answer (Vite: the dev reporter's flush). */
   committed?: () => void | Promise<void>
   /**
    * Whether the bundler keeps what this hook returns, read before each
@@ -417,8 +417,8 @@ export class StartCompilerSession {
       srcDirectory: opts.srcDirectory,
       mode: opts.mode,
       ids: opts.edgeModuleIds,
-      checksShared: opts.checksSharedModules,
       isEntry: opts.isEntry,
+      reportsSharedLate: opts.reportsSharedLate,
       framework: opts.framework,
       rsc: opts.rsc !== undefined,
     })

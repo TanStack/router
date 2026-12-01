@@ -5,10 +5,7 @@
  * `excludeFiles` matches it) and the target's marker (always). Pure
  * functions of the config and their inputs (J6.11).
  */
-import {
-  identify,
-  isAssetId,
-} from '@tanstack/router-utils/compiler'
+import { identify, isAssetId } from '@tanstack/router-utils/compiler'
 import { NODE_MODULES_RE } from '../compiler/scope'
 import { shouldCheckImportProtectionImporter } from './adapterUtils'
 import { matchesAny } from './matchers'

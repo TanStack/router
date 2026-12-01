@@ -593,6 +593,27 @@ test.for([
   },
 )
 
+// ip-impl-recheck-gemini.md: an edge module restored as allowed, once nothing allows it.
+test('Rsbuild dev restarted on its persistent cache without the allowImport that allowed an import: the client gets the mock', async () => {
+  const importProtection: ImportProtectionOptions = { allowImport: () => true }
+  const first = await startRsbuildDevServer({
+    compileTimeout,
+    config: { performance: { buildCache: true } },
+    importProtection,
+    files: {
+      'src/secret.server.ts': secretServerModule,
+      'src/page.ts': readSecret,
+      'src/entry.ts': `import { read } from './page'\nconsole.log(read())\n`,
+    },
+  })
+  expect(first.errors).toEqual([])
+  expect(await clientCode(first)).toContain('MARK_SECRET')
+  delete importProtection.allowImport
+  const server = await first.restart()
+  expect(server.errors).toEqual([])
+  expect(await clientCode(server)).not.toContain('MARK_SECRET')
+})
+
 test('Rsbuild dev restarted on its persistent cache, then edited: the exempt import stays real, the denied one the mock', async () => {
   const recorder = violationRecorder({ exclude: ['src/generated/**'] })
   const first = await startRsbuildDevServer({

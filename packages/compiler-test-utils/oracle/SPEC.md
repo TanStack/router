@@ -159,7 +159,7 @@ srcDirectory, … })`. Which clauses a switch turns on or off: J2.21, J3.7, J6.3
 | A CommonJS dependency using sloppy-mode forms that break the app without Start too (a legacy octal escape, a `with` statement)                                        | no requirement                                                                                                                          |
 | A route made by an app's own helper (`createAppRoute = createFileRoute` in another module), a `Route` re-exported into a route file, `Route.update({ server })`       | out of scope (R130, R92): not split, `server` not removed, no diagnostic; no test                                                       |
 | A file the generator does not list that exports a router-made `Route`                                                                                                 | served as written (R145): not split, `server` not removed, nothing reported                                                             |
-| A pattern import of a denied file (`import.meta.glob`, a template-literal `import()`, `require.context` / `import.meta.webpackContext`)                               | not covered by import protection (R142, J6.7); importers that disagree fail the build (J6.11)                                           |
+| A pattern import of a denied file (`import.meta.glob`, a template-literal `import()`, `require.context` / `import.meta.webpackContext`)                               | not covered by import protection (R142, J6.7): the file it reaches is its mock; `allowImport` is not asked (J6.6)                       |
 | `require()`, `import()` or `import.meta.glob` of a Start builder or factory; imports or code another plugin's transform adds                                          | neither followed nor refused (R92, R118, J4.5); no test                                                                                 |
 | A second `.handler()` or `.validator()` on a finished server function, a second `.server()` on a finished middleware, a second argument to `.handler()` (type errors) | out of scope (R105, R131): no refusal, its code can ship to the client; no test                                                         |
 | A Start API call or an import-protection marker in a virtual module                                                                                                   | unsupported (R36); self-marked or mutually importing virtual modules fail a Vite build naming them (R117)                               |
@@ -924,7 +924,7 @@ createServerFn().validator(s); export const f = base.handler(h)`), user factorie
   table (`client.specifiers` adds; `files`, `excludeFiles`, `server.specifiers` replace). Importers checked: those
   under `srcDirectory` (or `include`) minus `exclude`/`ignoreImporters`. A marker denies its file to every importer
   that is not exempt or allowed, wherever the importer is (outside the scope, a package's module the compiler does
-  not compile: reported at its import of the file; `allowImport` is asked with that module as the importer: J6.6),
+  not compile: reported at its import of the file, which shares the file's mock: J6.7),
   and a bare import of a marked file is a violation where it survives whatever
   `sideEffects` declares. Vite and Rsbuild; every Start env
   (client-type and server-type). A specifier rule matches the specifier **the user wrote**: a bundler rewrite of the
@@ -986,17 +986,17 @@ createServerFn().validator(s); export const f = base.handler(h)`), user factorie
   imports included; returning `true` allows the import: real module, no mock, no report, no `onViolation` call. An
   import is a file's request of a specifier in an environment, resolved to one file (environment, importer, raw
   specifier, target): two declarations of one specifier in a file, or a static and a dynamic import of it, are one
-  import, asked at the first (`importerLoc`). An import that shares its module (J6.7's list) is asked with the
-  importing module as `importer` and the file as `specifier` and `resolved`, never about a file by itself; one
-  module importing it by a literal and a pattern is asked once. The module is real when it has such imports and
-  every one is allowed. A URL of a denied file is never asked about (J6.7).
+  import, asked at the first (`importerLoc`). Only an import the compiler reads is asked: an import that shares
+  its module (J6.7's list) never is, nor a URL of a denied file. One exception reads its answer: with RSC, a
+  server component's import of a denied `'use client'` file (asked in `rsc`) makes the file's module in SSR real
+  when every such import is allowed.
 - **J6.7 Exemptions give the real module.** What an import gets never depends on another import. An import the
   compiler reads, in an importer exempted by `ignoreImporters` or `exclude`, gets the real module and nothing is
   reported for it. An importer merely outside `include` gets the real module of a file outside it too when only its
   name denies it; a marker in it, wherever its compile finds one, gives the mock and the report, and so does an
   in-scope file (R89's warning). 'Real' is for code (a script, an SFC, an MDX module) whose denial the importer's
   compile can see: its file rule, or a marker in a script file. Every other import of a denied file shares its
-  module, which is as J6.6 makes it: the mock, or the real file when `allowImport` allows each such import. That is:
+  module, its mock (J6.6: `allowImport` is not asked; `excludeFiles` or the rules open the file). That is:
   a pattern import (`import.meta.glob`, a template-literal `import()`, `require.context` /
   `import.meta.webpackContext`; R142); an import a plugin or the bundler adds or rewrites
   (`source.transformImport`); an importer the compiler does not compile; a file's text or data (`?raw`, JSON, CSS);
@@ -1026,9 +1026,7 @@ createServerFn().validator(s); export const f = base.handler(h)`), user factorie
   Start. A file name is a convention of the app's scope: an unmarked `.server` file imported inside a package or a
   workspace package is no violation.
 - **J6.11 Determinism.** The set of reported violations for a source tree and config does not depend on request
-  order, caching, or which env transformed a module first (G4). A shared module whose imports get different answers
-  (J6.6) fails every build and Rsbuild dev compilation, under both behaviours, whatever the order the bundler
-  compiled them in, and a warm Rsbuild build ends as a cold one. Vite dev warns, at the environment's next compile.
+  order, caching, or which env transformed a module first (G4).
 - **J6.12 Wording is free.** The docs' report displays are examples: sections, header text, numbering, quotes,
   spacing, code frames and suggestions are free. What a violation is (environment, importer and location, specifier,
   resolved file, chain) is read from `onViolation` (J6.6); the printed report is checked only for naming the
