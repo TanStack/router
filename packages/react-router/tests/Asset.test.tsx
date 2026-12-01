@@ -370,52 +370,58 @@ test('preserves nonce precedence and preventScriptHoist parity on SSR Asset', ()
 
   const html = ReactDOMServer.renderToString(
     <RouterContextProvider router={router}>
-      <Asset
-        tag="link"
-        attrs={{ rel: 'stylesheet', href: '/a.css', nonce: 'attrs-nonce' }}
-        nonce="prop-nonce"
-      />
-      <Asset
-        tag="style"
-        attrs={{ id: 's-override', nonce: 'attrs-nonce' }}
-        nonce="prop-nonce"
-      >
-        {'.a{color:red}'}
-      </Asset>
-      <Asset
-        tag="link"
-        attrs={{ rel: 'stylesheet', href: '/b.css', nonce: 'attrs-only' }}
-      />
-      <Asset
-        tag="script"
-        attrs={{ src: '/hoisted.js', async: true }}
-        preventScriptHoist={false}
-      />
-      <Asset
-        tag="script"
-        attrs={{ src: '/not-hoisted.js', async: true }}
-        preventScriptHoist
-      />
+      <html>
+        <head>
+          <Asset
+            tag="link"
+            attrs={{ rel: 'stylesheet', href: '/a.css', nonce: 'attrs-nonce' }}
+            nonce="prop-nonce"
+          />
+          <Asset
+            tag="style"
+            attrs={{ id: 's-override', nonce: 'attrs-nonce' }}
+            nonce="prop-nonce"
+          >
+            {'.a{color:red}'}
+          </Asset>
+          <Asset
+            tag="link"
+            attrs={{ rel: 'stylesheet', href: '/b.css', nonce: 'attrs-only' }}
+          />
+        </head>
+        <body>
+          <Asset
+            tag="script"
+            attrs={{ src: '/hoisted.js', async: true }}
+            preventScriptHoist={false}
+          />
+          <Asset
+            tag="script"
+            attrs={{ src: '/not-hoisted.js', async: true }}
+            preventScriptHoist
+          />
+        </body>
+      </html>
     </RouterContextProvider>,
   )
 
-  const doc = new DOMParser().parseFromString(
-    `<html><head></head><body>${html}</body></html>`,
-    'text/html',
-  )
+  const doc = new DOMParser().parseFromString(html, 'text/html')
 
-  const linkOverride = doc.querySelector('link[href="/a.css"]')
+  const linkOverride = doc.head.querySelector('link[href="/a.css"]')
   expect(linkOverride?.getAttribute('nonce')).toBe('prop-nonce')
 
-  const styleOverride = doc.querySelector('style#s-override')
+  const styleOverride = doc.head.querySelector('style#s-override')
   expect(styleOverride?.getAttribute('nonce')).toBe('prop-nonce')
 
   // Matches client <Asset> behavior where undefined top-level nonce clears attrs.nonce
-  const linkAttrsOnly = doc.querySelector('link[href="/b.css"]')
+  const linkAttrsOnly = doc.head.querySelector('link[href="/b.css"]')
   expect(linkAttrsOnly?.hasAttribute('nonce')).toBe(false)
 
-  expect(doc.querySelector('script[src="/hoisted.js"]')).not.toBeNull()
-  expect(doc.querySelector('script[src="/not-hoisted.js"]')).not.toBeNull()
+  // React hoists async src scripts into <head> unless preventScriptHoist attaches onLoad
+  expect(doc.head.querySelector('script[src="/hoisted.js"]')).not.toBeNull()
+  expect(doc.body.querySelector('script[src="/hoisted.js"]')).toBeNull()
+  expect(doc.head.querySelector('script[src="/not-hoisted.js"]')).toBeNull()
+  expect(doc.body.querySelector('script[src="/not-hoisted.js"]')).not.toBeNull()
 })
 
 test.each([
@@ -464,3 +470,40 @@ test.each([
     }
   },
 )
+
+test('direct Asset SSR does not mutate or freeze caller-owned attrs and clears style dangerouslySetInnerHTML when children is undefined', async () => {
+  const rootRoute = createRootRoute({ component: () => null })
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+    routeTree: rootRoute,
+    isServer: true,
+  })
+  await router.load()
+
+  const linkAttrs: Record<string, any> = { rel: 'stylesheet', href: '/c.css' }
+  const styleAttrs: Record<string, any> = {
+    id: 'empty-style',
+    dangerouslySetInnerHTML: { __html: '.stale{color:red}' },
+  }
+  const scriptAttrs: Record<string, any> = { src: '/direct.js', async: true }
+  const metaAttrs: Record<string, any> = { name: 'robots', content: 'index' }
+
+  const html = ReactDOMServer.renderToString(
+    <RouterContextProvider router={router}>
+      <Asset tag="link" attrs={linkAttrs} nonce="n1" />
+      <Asset tag="style" attrs={styleAttrs} nonce="n1" />
+      <Asset tag="script" attrs={scriptAttrs} preventScriptHoist />
+      <Asset tag="meta" attrs={metaAttrs} />
+    </RouterContextProvider>,
+  )
+
+  expect(Object.isFrozen(linkAttrs)).toBe(false)
+  expect(Object.isFrozen(styleAttrs)).toBe(false)
+  expect(Object.isFrozen(scriptAttrs)).toBe(false)
+  expect(Object.isFrozen(metaAttrs)).toBe(false)
+  expect(linkAttrs).toEqual({ rel: 'stylesheet', href: '/c.css' })
+  expect(scriptAttrs).toEqual({ src: '/direct.js', async: true })
+
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  expect(doc.querySelector('style#empty-style')?.textContent).toBe('')
+})
