@@ -485,50 +485,55 @@ describe('HeadContent SSR fast path', () => {
     )
 
     const parsed = new DOMParser().parseFromString(ssrHtml, 'text/html')
-    // Populate document.head and document.body with exact SSR output so React hydrates the document in-place.
-    document.head.innerHTML = parsed.head.innerHTML
-    document.body.innerHTML = parsed.body.innerHTML
-
-    const ssrInlineStyle = document.head.querySelector(
-      'style[data-tsr-inline-css]',
-    )
-    expect(ssrInlineStyle?.textContent).toBe('.hydrated-inline{color:red}')
-
-    const clientTree = createRouteTree()
-    const clientRouter = createRouter({
-      history: createMemoryHistory({ initialEntries: ['/'] }),
-      routeTree: clientTree.routeTree,
-      ssr: { nonce: 'hydrate-nonce' },
-    })
-    clientRouter.ssr = {
-      manifest: {
-        inlineStyle: { attrs: { suppressHydrationWarning: true } },
-        routes: { [clientTree.rootRoute.id]: {} },
-      },
-    }
-    await clientRouter.load()
-
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const recoverableErrors: Array<unknown> = []
     let root: ReturnType<typeof hydrateRoot> | undefined
 
     try {
-      await act(async () => {
-        root = hydrateRoot(document, <RouterProvider router={clientRouter} />, {
-          onRecoverableError: (err) => {
-            recoverableErrors.push(err)
-          },
-        })
-        await Promise.resolve()
+      // Populate document.head and document.body with exact SSR output so React hydrates the document in-place.
+      document.head.innerHTML = parsed.head.innerHTML
+      document.body.innerHTML = parsed.body.innerHTML
+
+      const ssrInlineStyle = document.head.querySelector(
+        'style[data-tsr-inline-css]',
+      )
+      expect(ssrInlineStyle?.textContent).toBe('.hydrated-inline{color:red}')
+
+      const clientTree = createRouteTree()
+      const clientRouter = createRouter({
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+        routeTree: clientTree.routeTree,
+        ssr: { nonce: 'hydrate-nonce' },
       })
+      clientRouter.ssr = {
+        manifest: {
+          inlineStyle: { attrs: { suppressHydrationWarning: true } },
+          routes: { [clientTree.rootRoute.id]: {} },
+        },
+      }
+      await clientRouter.load()
 
-      expect(recoverableErrors).toEqual([])
-      expect(errorSpy).not.toHaveBeenCalled()
-    } finally {
-      errorSpy.mockRestore()
-    }
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const recoverableErrors: Array<unknown> = []
 
-    try {
+      try {
+        await act(async () => {
+          root = hydrateRoot(
+            document,
+            <RouterProvider router={clientRouter} />,
+            {
+              onRecoverableError: (err) => {
+                recoverableErrors.push(err)
+              },
+            },
+          )
+          await Promise.resolve()
+        })
+
+        expect(recoverableErrors).toEqual([])
+        expect(errorSpy).not.toHaveBeenCalled()
+      } finally {
+        errorSpy.mockRestore()
+      }
+
       // Inline CSS placeholder preserved SSR text content after hydration
       const inlineStyles = document.head.querySelectorAll(
         'style[data-tsr-inline-css]',
@@ -642,54 +647,59 @@ describe('HeadContent SSR fast path', () => {
       '.dev{color:blue}',
     )
 
-    // Hydrate SSR document (plus an extra orphaned dev styles link)
-    document.head.innerHTML = parsed.head.innerHTML
-    document.body.innerHTML = parsed.body.innerHTML
-
-    const orphanedDevLink = document.createElement('link')
-    orphanedDevLink.setAttribute('rel', 'stylesheet')
-    orphanedDevLink.setAttribute('href', '/orphaned-dev-styles.css')
-    orphanedDevLink.setAttribute(DEV_STYLES_ATTR, '')
-    document.head.appendChild(orphanedDevLink)
-
-    const clientTree = createTree()
-    const clientRouter = createRouter({
-      history: createMemoryHistory({ initialEntries: ['/'] }),
-      routeTree: clientTree.routeTree,
-      ssr: { nonce: 'dev-nonce' },
-    })
-    clientRouter.ssr = {
-      manifest: {
-        routes: {
-          [clientTree.rootRoute.id]: {
-            css: [{ href: '/dev-styles.css', [DEV_STYLES_ATTR]: true }],
-          },
-        },
-      },
-    }
-    await clientRouter.load()
-
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const recoverableErrors: Array<unknown> = []
     let root: ReturnType<typeof hydrateRoot> | undefined
 
     try {
-      await act(async () => {
-        root = hydrateRoot(document, <RouterProvider router={clientRouter} />, {
-          onRecoverableError: (err) => {
-            recoverableErrors.push(err)
-          },
-        })
-        await Promise.resolve()
+      // Hydrate SSR document (plus an extra orphaned dev styles link)
+      document.head.innerHTML = parsed.head.innerHTML
+      document.body.innerHTML = parsed.body.innerHTML
+
+      const orphanedDevLink = document.createElement('link')
+      orphanedDevLink.setAttribute('rel', 'stylesheet')
+      orphanedDevLink.setAttribute('href', '/orphaned-dev-styles.css')
+      orphanedDevLink.setAttribute(DEV_STYLES_ATTR, '')
+      document.head.appendChild(orphanedDevLink)
+
+      const clientTree = createTree()
+      const clientRouter = createRouter({
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+        routeTree: clientTree.routeTree,
+        ssr: { nonce: 'dev-nonce' },
       })
+      clientRouter.ssr = {
+        manifest: {
+          routes: {
+            [clientTree.rootRoute.id]: {
+              css: [{ href: '/dev-styles.css', [DEV_STYLES_ATTR]: true }],
+            },
+          },
+        },
+      }
+      await clientRouter.load()
 
-      expect(recoverableErrors).toEqual([])
-      expect(errorSpy).not.toHaveBeenCalled()
-    } finally {
-      errorSpy.mockRestore()
-    }
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const recoverableErrors: Array<unknown> = []
 
-    try {
+      try {
+        await act(async () => {
+          root = hydrateRoot(
+            document,
+            <RouterProvider router={clientRouter} />,
+            {
+              onRecoverableError: (err) => {
+                recoverableErrors.push(err)
+              },
+            },
+          )
+          await Promise.resolve()
+        })
+
+        expect(recoverableErrors).toEqual([])
+        expect(errorSpy).not.toHaveBeenCalled()
+      } finally {
+        errorSpy.mockRestore()
+      }
+
       await waitFor(() => {
         expect(
           document.head.querySelectorAll(`link[${DEV_STYLES_ATTR}]`),
@@ -717,6 +727,91 @@ describe('HeadContent SSR fast path', () => {
         await act(() => root!.unmount())
       }
       document.body.innerHTML = ''
+    }
+  })
+
+  test('SSR emits no React key warnings and does not mutate or freeze route head or manifest objects', async () => {
+    const sharedMeta = { name: 'description', content: 'Reusable meta' }
+    const sharedLink = { rel: 'stylesheet', href: '/reusable.css' }
+    const sharedStyle = { id: 'reusable-style', children: '.a{color:red}' }
+    const sharedScript = { id: 'reusable-script', children: 'window.__x=1' }
+    const emptyScript = { id: 'empty-script' }
+    const sharedManifestCss = { href: '/manifest.css' }
+    const sharedInlineAttrs = { id: 'manifest-inline' }
+
+    const rootRoute = createRootRoute({
+      head: () => ({
+        meta: [{ title: 'Zero Warning SSR' }, sharedMeta],
+        links: [sharedLink],
+        styles: [sharedStyle],
+        headScripts: [sharedScript, emptyScript],
+      }),
+      component: () => (
+        <html>
+          <head>
+            <HeadContent />
+          </head>
+          <body>
+            <Outlet />
+          </body>
+        </html>
+      ),
+    })
+
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: () => <div>Index</div>,
+    })
+
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      routeTree: rootRoute.addChildren([indexRoute]),
+      isServer: true,
+      ssr: { nonce: 'repeat-nonce' },
+    })
+    router.ssr = {
+      manifest: {
+        routes: {
+          [rootRoute.id]: {
+            css: [sharedManifestCss],
+          },
+        },
+        inlineStyle: {
+          attrs: sharedInlineAttrs,
+          children: '.inline{color:blue}',
+        },
+      },
+    }
+    await router.load()
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    try {
+      const html1 = ReactDOMServer.renderToString(
+        <RouterProvider router={router} />,
+      )
+      const html2 = ReactDOMServer.renderToString(
+        <RouterProvider router={router} />,
+      )
+
+      expect(html1).toBe(html2)
+      expect(errorSpy).not.toHaveBeenCalled()
+      expect(warnSpy).not.toHaveBeenCalled()
+
+      // Caller-owned route head objects and manifest attrs remain mutable and clean
+      expect(Object.isFrozen(sharedMeta)).toBe(false)
+      expect(Object.isFrozen(sharedLink)).toBe(false)
+      expect(Object.isFrozen(sharedStyle)).toBe(false)
+      expect(Object.isFrozen(sharedScript)).toBe(false)
+      expect(Object.isFrozen(sharedManifestCss)).toBe(false)
+      expect(Object.isFrozen(sharedInlineAttrs)).toBe(false)
+      expect(sharedLink).toEqual({ rel: 'stylesheet', href: '/reusable.css' })
+      expect(sharedInlineAttrs).toEqual({ id: 'manifest-inline' })
+    } finally {
+      errorSpy.mockRestore()
+      warnSpy.mockRestore()
     }
   })
 })

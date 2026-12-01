@@ -3,10 +3,10 @@
 import * as React from 'react'
 import { DEV_STYLES_ATTR } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
-import { Asset, renderServerAssets } from './Asset'
+import { Asset } from './Asset'
 import { useRouter } from './useRouter'
 import { useHydrated } from './ClientOnly'
-import { buildTagsFromMatches, useTags } from './headContentUtils'
+import { renderServerHeadContent, useTags } from './headContentUtils'
 import type { HeadContentProps } from './HeadContent'
 
 /**
@@ -20,24 +20,16 @@ import type { HeadContentProps } from './HeadContent'
  */
 export function HeadContent(props: HeadContentProps) {
   const router = useRouter()
-  const nonce = router.options.ssr?.nonce
 
   if (isServer ?? router.isServer) {
-    return renderServerAssets(
-      buildTagsFromMatches(
-        router,
-        nonce,
-        router.stores.matches.get(),
-        props.assetCrossOrigin,
-      ),
-      nonce,
-    )
+    return renderServerHeadContent(router, props.assetCrossOrigin)
   }
 
   // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
   const tags = useTags(props.assetCrossOrigin)
   // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
   const hydrated = useHydrated()
+  const nonce = router.options.ssr?.nonce
 
   // Fallback cleanup for hydration mismatch cases
   // Runs when hydration completes to remove any orphaned dev styles links from DOM
