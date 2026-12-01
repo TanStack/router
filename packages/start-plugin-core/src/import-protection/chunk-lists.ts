@@ -125,7 +125,8 @@ export function rolldownNodeGraph(
  * A Rolldown build's graph as it is while modules load (`getModuleInfo`'s
  * `importers` is empty until `buildEnd`): a node's importers are the loaded
  * modules whose imports name it, by a scan of the build's modules, for a
- * shared module's load (`SharedHost`). Read on a node's first ask.
+ * shared module's load (`ImportProtectionEnv.graph` while a Vite build loads). Read
+ * on a node's first ask.
  */
 export function rolldownScanGraph(
   env: string,

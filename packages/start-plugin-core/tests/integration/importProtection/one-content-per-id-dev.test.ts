@@ -5,7 +5,10 @@
  * compilation and is a warning on Vite dev, checked at the environment's next compile.
  */
 import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
-import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
+import {
+  expectDiagnostic,
+  expectNoDiagnostic,
+} from '@tanstack/compiler-test-utils/diagnostics'
 import { describe, expect, test } from 'vitest'
 import {
   runInClient,
@@ -13,7 +16,9 @@ import {
   startBrowserStartDevServer as startDevServer,
   startBrowserRsbuildStartDevServer as startRsbuildStartDevServer,
 } from './client-pages'
-import { settledAcrossTurn } from './hosts'
+import { startProtectedDevServer } from '../../importProtection/start-apps'
+import { openTestPage } from '../../test-page'
+import { pageApp, settledAcrossTurn } from './hosts'
 import type { ImportProtectionOptions } from '../../importProtection/public-types'
 import type { StartBundler } from '../../build-harness'
 
@@ -93,6 +98,7 @@ async function devApp(
     })
     return {
       server,
+      idle: () => server.idle(),
       read: async () =>
         (await runViteClient(server, '/src/router.ts', readScript)).result,
       edit: async (edits: Record<string, string>) => {
@@ -110,6 +116,7 @@ async function devApp(
   })
   return {
     server,
+    idle: () => settledAcrossTurn(server),
     read: async () => {
       await settledAcrossTurn(server)
       return (
@@ -269,4 +276,150 @@ test('vite dev: an allowed and a denied pattern importer: the mock and a warning
   await expect
     .poll(async () => app.read(), { timeout: 20_000 })
     .toEqual({ a: ['MARK_SECRET'], b: ['none'] })
+})
+
+// Round-2 review rows (ip-impl-review-astra.md, ip-impl-review-gemini.md).
+
+// Astra 6, Neon: a bundled dev server's full build reads the graph its loads scanned, as a build does.
+test('vite bundled dev: every importer of a shared module allowed: the real module, no error', async () => {
+  const server = await startProtectedDevServer(
+    {
+      [denied]: deniedModule,
+      'src/glob.ts': patternImporter('vite', './'),
+      'src/entry.ts': entryOf({ glob: './glob' }),
+      'src/router.ts': router,
+    },
+    options({ allowImport: () => true }),
+    { router: 'src/router.ts', bundledDev: { entry: 'src/router.ts' } },
+  )
+  const bundle = Object.values(await server.clientBundle()).join('\n')
+  expect(bundle.includes('MARK_SECRET')).toBe(true)
+  expectNoDiagnostic(server.diagnostics, { severity: 'error' })
+})
+
+// Neon: a unanimous answer warns of nothing, and a check's decision lasts until the graph changes it.
+describe('vite dev, every importer allowed', () => {
+  const files = {
+    [denied]: deniedModule,
+    'src/a/glob.ts': patternImporter('vite', '../'),
+    'src/b/glob.ts': patternImporter('vite', '../'),
+    'src/entry.ts': entryOf({ a: './a/glob', b: './b/glob' }),
+  }
+  const grant = options({
+    allowImport: (info) => !info.importer.endsWith('/src/c/glob.ts'),
+  })
+
+  test('the real module, and no warning', async () => {
+    const app = await devApp('vite', files, grant)
+    await expect
+      .poll(async () => app.read(), { timeout: 20_000 })
+      .toEqual({ a: ['MARK_SECRET'], b: ['MARK_SECRET'] })
+    await app.idle()
+    expectNoDiagnostic(app.server.diagnostics, {
+      severity: 'warning',
+      file: denied,
+    })
+  })
+
+  test('a denied importer added: the mock', async () => {
+    const app = await devApp('vite', files, grant)
+    await expect
+      .poll(async () => app.read(), { timeout: 20_000 })
+      .toEqual({ a: ['MARK_SECRET'], b: ['MARK_SECRET'] })
+    await app.edit({
+      'src/c/glob.ts': patternImporter('vite', '../'),
+      'src/entry.ts': entryOf({ a: './a/glob', b: './b/glob', c: './c/glob' }),
+    })
+    await expect
+      .poll(async () => app.read(), { timeout: 20_000 })
+      .toEqual({ a: ['mock'], b: ['mock'], c: ['mock'] })
+  })
+})
+
+// Row J (ip-design v1): React Refresh on a vouched component, Vite bundled dev.
+test('vite bundled dev: React Refresh of a component an exempt importer vouches for keeps its state, with no reload', async () => {
+  const counter = (label: string) => `import { useState } from 'react'
+export function Counter() {
+  const [count, setCount] = useState(0)
+  return (
+    <button data-testid="counter" onClick={() => setCount((n) => n + 1)}>
+      <span data-testid="label">${label}</span> <span data-testid="count">{count}</span>
+    </button>
+  )
+}
+`
+  const server = await startProtectedDevServer(
+    {
+      ...pageApp,
+      'src/lib/Counter.server.tsx': counter('LABEL_V1'),
+      'src/exempt/use.tsx': `export { Counter } from '../lib/Counter.server'\n`,
+      'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
+import { Counter } from '../exempt/use'
+export const Route = createFileRoute('/')({ ssr: false, component: Counter })
+`,
+    },
+    options(),
+    {
+      browser: true,
+      router: 'src/router.ts',
+      bundledDev: { entry: 'harness/client-entry.ts' },
+    },
+  )
+  const page = await openTestPage(server.url!)
+  await page.waitForText('LABEL_V1', { selector: '[data-testid=label]' })
+  await page.page.click('[data-testid=counter]')
+  await page.waitForText('1', { selector: '[data-testid=count]' })
+
+  await server.edit({ 'src/lib/Counter.server.tsx': counter('LABEL_V2') })
+
+  await page.waitForText('LABEL_V2', { selector: '[data-testid=label]' })
+  expect({
+    count: await page.text('[data-testid=count]'),
+    loads: page.loads(),
+    errors: page.errors,
+  }).toEqual({ count: '1', loads: 1, errors: [] })
+})
+
+// Row L (ip-design v2, v3 §105): a dependency marked by its own import of the marker, which Vite pre-bundles
+// with the marker left outside: an exempt import gets the real module, an import the compiler does not read
+// its mock, one instance.
+test('vite dev: a marked pre-bundled dependency: the exempt import real, another dependency’s import of it the mock, one instance', async () => {
+  const app = await devApp(
+    'vite',
+    {
+      'node_modules/marked-dep/package.json': JSON.stringify({
+        name: 'marked-dep',
+        type: 'module',
+        exports: './index.js',
+      }),
+      'node_modules/marked-dep/index.js': `import '@tanstack/react-start/server-only'
+globalThis.loads = (globalThis.loads ?? 0) + 1
+export const secret = () => 'MARK_DEP'
+`,
+      'node_modules/other-dep/package.json': JSON.stringify({
+        name: 'other-dep',
+        type: 'module',
+        exports: './index.js',
+      }),
+      'node_modules/other-dep/index.js': `import { secret } from 'marked-dep'
+export const viaOther = () => secret()
+`,
+      'src/exempt/use.ts': `${text}import { secret } from 'marked-dep'
+export const read = () => text(secret())
+`,
+      'src/app/other.ts': `${text}import { viaOther } from 'other-dep'
+export const read = () => text(viaOther())
+`,
+      'src/entry.ts': `import { read as exempt } from './exempt/use'
+import { read as other } from './app/other'
+;(globalThis as any).uses = { exempt, other, loads: () => (globalThis as any).loads }
+`,
+    },
+    options(),
+  )
+  expect(await app.read()).toEqual({
+    exempt: 'MARK_DEP',
+    other: 'mock',
+    loads: 1,
+  })
 })

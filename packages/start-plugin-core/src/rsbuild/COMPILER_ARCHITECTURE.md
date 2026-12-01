@@ -183,8 +183,8 @@ when it was built from another content (`server-fn-resolver-rebuild.ts`), the re
 longer holds are forgotten, and
 import protection's check (below) builds again the shared modules served otherwise than their imports' answers make
 them. Each step can add modules the other must see (a provider's imports; a module built real defines server
-functions). No count bounds the loop: the check builds a shared module at most once as each of its two states (its
-first build, or the reset to the cold state, counted), and the resolver's content only grows; a resolver content
+functions). No count bounds the loop: the check builds a shared module at most once as each of its two states (a
+state it was restored or kept as is no build), and the resolver's content only grows; a resolver content
 seen before in the closure (its differing functions named by id and provider) ends it naming the history, shared by
 the compilation's
 two runs (a module whose imports differ between two builds of one source): a build fails, a dev server warns (the next edit starts a new closure), our test runs throw. The resolver is a manifest importing each provider module; production builds
@@ -226,10 +226,8 @@ and the check at `finishMake` (stage −10, in the closure with the server-fn re
 provider modules and what they import, and before the RSC plugin's client handoff at stage 0) reads the imports
 of it in the compilation's graph (`ImportProtectionEnv.checkShared`: each importing module asked once, an allowed
 edge module and a client-reference handoff with their own answer, an entry as denied) and builds again, as real or
-as the mock, each one served otherwise than the answers make it. A compilation starts from a cold build's state:
-the first round that finds a module to build again puts every real shared module back to its mock first (one
-built real in a previous compilation, or restored), so a warm build ends as a cold one. A module is never built
-twice as one state in a compilation; an import that gets what its answer is not is the compilation's error, once
+as the mock, each one served otherwise than the answers make it (a loader names no importer: a cold build's are the
+mock). A module is never built twice as one state in a compilation; an import that gets what its answer is not is the compilation's error, once
 the last run of its closure found nothing to build (SPEC J6.11). Only the compilation's own modules are checked
 (a child's module is in the graph, reached from its entry): a child compiler runs these `finishMake` taps on its
 own compilation, whose closure reads the child's graph and builds its own modules again; a child compiler cannot
