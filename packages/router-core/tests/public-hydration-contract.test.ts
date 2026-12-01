@@ -1604,4 +1604,251 @@ describe('public hydration contracts', () => {
     expect(rootContext).not.toHaveBeenCalled()
     expect(router.state.resolvedLocation).toBeUndefined()
   })
+
+  test('runs root beforeLoad and loader on client for an unmatched URL when defaultSsr is false', async () => {
+    const serverBeforeLoad = vi.fn(() => ({ fromServer: true }))
+    const serverLoader = vi.fn(() => ({ name: 'server' }))
+    const serverRootRoute = new BaseRootRoute({
+      beforeLoad: serverBeforeLoad,
+      loader: serverLoader,
+      notFoundComponent: () => 'Not found',
+    })
+    const serverKnownRoute = new BaseRoute({
+      getParentRoute: () => serverRootRoute,
+      path: '/known',
+    })
+    const serverRouter = createTestRouter({
+      routeTree: serverRootRoute.addChildren([serverKnownRoute]),
+      history: createMemoryHistory({ initialEntries: ['/nope'] }),
+      isServer: true,
+    })
+    serverRouter.options.defaultSsr = false
+    const bootstrap = await dehydrateToBootstrap(serverRouter, testManifest)
+
+    expect(bootstrap.router?.matches).toHaveLength(1)
+    expect(bootstrap.router?.matches[0]).toMatchObject({
+      s: 'pending',
+      ssr: false,
+      g: true,
+    })
+    expect(serverBeforeLoad).not.toHaveBeenCalled()
+    expect(serverLoader).not.toHaveBeenCalled()
+
+    const clientBeforeLoad = vi.fn(() => ({ role: 'guest' }))
+    const clientLoader = vi.fn(({ context }) => ({
+      name: `client:${context.role}`,
+    }))
+    const rootRoute = new BaseRootRoute({
+      beforeLoad: clientBeforeLoad,
+      loader: clientLoader,
+      notFoundComponent: () => 'Not found',
+    })
+    const knownRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/known',
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([knownRoute]),
+      history: createMemoryHistory({ initialEntries: ['/nope'] }),
+      isServer: false,
+    })
+    router.options.defaultSsr = false
+    mockWindow.$_TSR = bootstrap
+
+    await hydrate(router)
+
+    expect(router.state.matches).toHaveLength(1)
+    expect(router.state.matches[0]).toMatchObject({
+      routeId: rootRoute.id,
+      status: 'pending',
+      ssr: false,
+      _notFound: true,
+    })
+    expect(router.state.resolvedLocation).toBeUndefined()
+    expect(clientBeforeLoad).not.toHaveBeenCalled()
+    expect(clientLoader).not.toHaveBeenCalled()
+
+    await router.load()
+
+    expect(clientBeforeLoad).toHaveBeenCalledTimes(1)
+    expect(clientLoader).toHaveBeenCalledTimes(1)
+    expect(router.state.matches).toHaveLength(1)
+    expect(router.state.matches[0]).toMatchObject({
+      routeId: rootRoute.id,
+      status: 'success',
+      loaderData: { name: 'client:guest' },
+      _notFound: true,
+    })
+    expect(router.state.resolvedLocation?.href).toBe('/nope')
+  })
+
+  test('runs a nested ssr-false boundary beforeLoad and loader on client while preserving the SSR root', async () => {
+    const serverRootBeforeLoad = vi.fn(() => ({ rootCtx: 'from-server' }))
+    const serverRootLoader = vi.fn(() => ({ root: 'server' }))
+    const serverAppBeforeLoad = vi.fn(() => ({ appCtx: 'from-server' }))
+    const serverAppLoader = vi.fn(() => ({ app: 'server' }))
+    const serverRootRoute = new BaseRootRoute({
+      beforeLoad: serverRootBeforeLoad,
+      loader: serverRootLoader,
+    })
+    const serverAppRoute = new BaseRoute({
+      getParentRoute: () => serverRootRoute,
+      path: '/app',
+      ssr: false,
+      beforeLoad: serverAppBeforeLoad,
+      loader: serverAppLoader,
+      notFoundComponent: () => 'App not found',
+    })
+    const serverAppKnownRoute = new BaseRoute({
+      getParentRoute: () => serverAppRoute,
+      path: '/known',
+    })
+    const serverRouter = createTestRouter({
+      routeTree: serverRootRoute.addChildren([
+        serverAppRoute.addChildren([serverAppKnownRoute]),
+      ]),
+      history: createMemoryHistory({ initialEntries: ['/app/nope'] }),
+      isServer: true,
+    })
+    const bootstrap = await dehydrateToBootstrap(serverRouter, testManifest)
+
+    expect(bootstrap.router?.matches).toHaveLength(2)
+    expect(bootstrap.router?.matches[0]).toMatchObject({
+      s: 'success',
+      l: { root: 'server' },
+      ssr: true,
+    })
+    expect(bootstrap.router?.matches[1]).toMatchObject({
+      s: 'pending',
+      ssr: false,
+      g: true,
+    })
+    expect(serverAppBeforeLoad).not.toHaveBeenCalled()
+    expect(serverAppLoader).not.toHaveBeenCalled()
+
+    const clientRootBeforeLoad = vi.fn(() => ({ rootCtx: 'from-client' }))
+    const clientRootLoader = vi.fn(() => ({ root: 'client' }))
+    const clientAppBeforeLoad = vi.fn(({ context }) => ({
+      appCtx: `${context.rootCtx}:client`,
+    }))
+    const clientAppLoader = vi.fn(({ context }) => ({
+      app: context.appCtx,
+    }))
+    const rootRoute = new BaseRootRoute({
+      beforeLoad: clientRootBeforeLoad,
+      loader: clientRootLoader,
+    })
+    const appRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/app',
+      ssr: false,
+      beforeLoad: clientAppBeforeLoad,
+      loader: clientAppLoader,
+      notFoundComponent: () => 'App not found',
+    })
+    const appKnownRoute = new BaseRoute({
+      getParentRoute: () => appRoute,
+      path: '/known',
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([appRoute.addChildren([appKnownRoute])]),
+      history: createMemoryHistory({ initialEntries: ['/app/nope'] }),
+      isServer: false,
+    })
+    mockWindow.$_TSR = bootstrap
+
+    await hydrate(router)
+
+    expect(router.state.matches).toHaveLength(2)
+    expect(router.state.matches[0]).toMatchObject({
+      routeId: rootRoute.id,
+      status: 'success',
+      loaderData: { root: 'server' },
+    })
+    expect(router.state.matches[1]).toMatchObject({
+      routeId: appRoute.id,
+      status: 'pending',
+      ssr: false,
+      _notFound: true,
+    })
+    expect(router.state.resolvedLocation).toBeUndefined()
+
+    await router.load()
+
+    expect(clientRootBeforeLoad).not.toHaveBeenCalled()
+    expect(clientRootLoader).not.toHaveBeenCalled()
+    expect(clientAppBeforeLoad).toHaveBeenCalledTimes(1)
+    expect(clientAppLoader).toHaveBeenCalledTimes(1)
+    expect(router.state.matches).toHaveLength(2)
+    expect(router.state.matches[0]).toMatchObject({
+      routeId: rootRoute.id,
+      status: 'success',
+      loaderData: { root: 'server' },
+    })
+    expect(router.state.matches[1]).toMatchObject({
+      routeId: appRoute.id,
+      status: 'success',
+      loaderData: { app: 'from-server:client' },
+      _notFound: true,
+    })
+    expect(router.state.resolvedLocation?.href).toBe('/app/nope')
+  })
+
+  test('does not rerun root loader for an unmatched URL when ssr is data-only', async () => {
+    const serverLoader = vi.fn(() => ({ name: 'server-data-only' }))
+    const serverRootRoute = new BaseRootRoute({
+      ssr: 'data-only',
+      loader: serverLoader,
+      notFoundComponent: () => 'Not found',
+    })
+    const serverRouter = createTestRouter({
+      routeTree: serverRootRoute,
+      history: createMemoryHistory({ initialEntries: ['/nope'] }),
+      isServer: true,
+    })
+    const bootstrap = await dehydrateToBootstrap(serverRouter, testManifest)
+
+    expect(bootstrap.router?.matches).toHaveLength(1)
+    expect(bootstrap.router?.matches[0]).toMatchObject({
+      s: 'success',
+      l: { name: 'server-data-only' },
+      ssr: 'data-only',
+      g: true,
+    })
+    expect(serverLoader).toHaveBeenCalledTimes(1)
+
+    const clientLoader = vi.fn(() => ({ name: 'client' }))
+    const rootRoute = new BaseRootRoute({
+      ssr: 'data-only',
+      loader: clientLoader,
+      notFoundComponent: () => 'Not found',
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute,
+      history: createMemoryHistory({ initialEntries: ['/nope'] }),
+      isServer: false,
+    })
+    mockWindow.$_TSR = bootstrap
+
+    await hydrate(router)
+
+    expect(router.state.matches[0]).toMatchObject({
+      routeId: rootRoute.id,
+      status: 'pending',
+      ssr: 'data-only',
+      _notFound: true,
+    })
+    expect(router.state.resolvedLocation).toBeUndefined()
+
+    await router.load()
+
+    expect(clientLoader).not.toHaveBeenCalled()
+    expect(router.state.matches[0]).toMatchObject({
+      routeId: rootRoute.id,
+      status: 'success',
+      loaderData: { name: 'server-data-only' },
+      _notFound: true,
+    })
+    expect(router.state.resolvedLocation?.href).toBe('/nope')
+  })
 })
