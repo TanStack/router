@@ -139,7 +139,7 @@ when their text names nothing the planners recognise (`compiler/scope.ts`, the r
 ## Compile environments and layers
 
 A Start plan belongs to a compile environment: its key names the state (plans,
-import protection's edges, ledger and records, registry snapshots, edge keys, the configuration digest), its type is
+import protection's edges, shared modules and records, registry snapshots, edge keys, the configuration digest), its type is
 the Rsbuild environment's, and one host compiler builds its modules (its resolver, input file system, virtual files,
 watcher and record check stay the compiler's: `CompilerState`). Each Rsbuild environment is one: `client` and `ssr`;
 without RSC the `ssr` environment is the server-function provider. With RSC the server compiler builds a second one,
@@ -157,15 +157,14 @@ persisted edge-module request of a restored importer finds it before any module 
 puts the file in (`envOfModule`: an `.mjs` rule's), for the loader, the chunk-list reader and the graph. A file both layers
 compile is a module of each environment, with its own plan, record, import-protection records and
 registry snapshot: every operation of the host groups modules by environment before it deduplicates by resource
-(the restore, the chunk-list reader, the graph, `hold`, the served ledger's rebuilds, the snapshots, the
+(the restore, the chunk-list reader, the graph, `hold`, the shared modules' rebuilds, the snapshots, the
 warnings). Import protection reads one graph per compilation (`rspackNodeGraph`, built on its first read):
 a node is a module of one environment, and its importers are nodes of their own environments (an issuer-layer
 rule: an SSR-layer module importing the RSC layer's server-fn module; a user's rule moving an imported file to its
 layer), so a walk goes on through the module it reached, and an entry is an entry of its environment only. An entry
 is a module the compilation holds by itself: a connection with no origin module arrives at it (config and named
 entries, an unnamed `EntryPlugin`, `addInclude` with or without an entry, a child compilation's entry); a module with
-no importer and no such connection is not in the app, so it supports nothing (design-rsc-phase1-settlement.md
-amendment 3). The
+no importer and no such connection is not in the app. The
 `rsc` environment declares where its client references render (`clientReferencesInto: 'ssr'`): Rspack's RSC plugin
 adds the SSR-layer module of a `'use client'` file a server component imports, with no importer of its own, and the
 server component's import of it (recorded in `rsc`, never substituted) is how SSR gets it.
@@ -182,12 +181,12 @@ once the last `finishMake` tap returns the compilation's modules are final), in 
 builds nothing: the registry is derived again after a round that built, the resolver module itself is built again
 when it was built from another content (`server-fn-resolver-rebuild.ts`), the records of what the compilation no
 longer holds are forgotten, and
-import protection's settlement (below) builds again the modules served otherwise than a fresh build of the source
-serves them. Each step can add modules the other must see (a provider's imports; a module built real defines server
-functions). No count bounds the loop: the settlement builds a denied module as its real module at most once (builds
-as its mock are not counted: a module that left and came back is a new module, with a new guess), and the resolver's
-content only grows; a module asked for as its real module a second time, or a resolver content seen before in the
-closure (its differing functions named by id and provider), ends it naming the history, shared by the compilation's
+import protection's check (below) builds again the shared modules served otherwise than their imports' answers make
+them. Each step can add modules the other must see (a provider's imports; a module built real defines server
+functions). No count bounds the loop: the check builds a shared module at most once as each of its two states (its
+first build, or the reset to the cold state, counted), and the resolver's content only grows; a resolver content
+seen before in the closure (its differing functions named by id and provider) ends it naming the history, shared by
+the compilation's
 two runs (a module whose imports differ between two builds of one source): a build fails, a dev server warns (the next edit starts a new closure), our test runs throw. The resolver is a manifest importing each provider module; production builds
 whose SSR environment is the provider list only client-referenced functions (the client compiles first:
 `MultiCompiler.setDependencies`). When the SSR environment is the provider, every module defining server functions
@@ -221,39 +220,31 @@ pending until Rspack builds its edge module, which it does only for an import th
 loader's `edge` pass asks `allowImport` (also in builds, when one is configured) and confirms it. Reports are printed at `finishModules`, when the module graph
 knows the importer's trace. At `finishMake` the records of modules restored from the persistent cache are replayed; a
 module whose record is of another version (an earlier build wrote the cache) is built again instead, and so is a
-module or an edge module another session judged, so `allowImport` answers in this session, and so is a
-module compiled as its own violation that a restored exempt importer imports (its edges were replayed after the module
-compiled: the importer gets the real module). The verdict on a module compiled as its own violation is settled at
-`finishMake` (stage −10, in the closure with the server-fn resolver's rebuilds, which bring the provider modules and
-what they import, and before the RSC plugin's client handoff at stage 0) from the edges that arrive at it in the
-compilation's graph, each read with its own environment's records (a client-reference import replayed from a
-restored importer is asked there), over every compile environment the graph has in that round. It is the least
-solution (`ImportProtection.ground`): a denied module is real exactly when an exempt or allowed import arrives at it
-from a module an entry reaches without passing a denied module that is not real, so dev and watch rebuilds serve
-what a fresh build of the same source serves (a cycle with an exempt barrel does not keep itself real). The
-type-wide grant (R96: an allowed import of the file in an environment of its type) counts a live environment's
-importer only when it is reached so too (a cycle whose barrel's import `allowImport` allows does not keep itself
-real either); a released environment's grant and `allowImport` on the file itself are constants. The graph is
-the compilation's and its child compilations' (a worker plugin's): a child's module is in it, reached from its
-entry, but only the compilation's own modules are decided. Every compilation settles the modules it builds: a child
-compiler runs these `finishMake` taps on its own compilation, whose closure reads the child's graph (its entry, its
-imports: what a build of the child alone gives) and builds its own modules again (the resolver, `hold` and the
-restored edge modules are the compiler's state). A module's verdict is compared with what that module was built as
-(its `buildInfo` record), not with the environment's ledger, which another compilation's module of the file writes
-too. A module the settlement serves otherwise is built again and serves the settled verdict until the next
-settlement (a compile before it guesses from its own environment's edges); a child compiler cannot load a mock, so
-lowering a child's module fails the build with its violation, which the child's closure reports with its trace in
-the child's graph (the request comes while modules build, when Rspack's graph cannot be read, and the records may
-hold an import the bundler dropped). A child's requests are reported into the compilation of the compiler that runs
-the child, and nowhere else: a child that ends without its closure (another plugin's `finishMake` tap failed) has
-them reported by that compilation's next closure or, after it, at its end (`done`; `failed`, which cannot wait: the
-compiler's next run and its close wait for them); a child it runs after its end (a later `done` tap) reports them as
-it makes them, with the records' trace.
+module or an edge module another session judged, so `allowImport` answers in this session. A denied file's module
+that no import vouched for is a shared module (SPEC J6.6): a loader names no importer, so it is built as its mock,
+and the check at `finishMake` (stage −10, in the closure with the server-fn resolver's rebuilds, which bring the
+provider modules and what they import, and before the RSC plugin's client handoff at stage 0) reads the imports
+of it in the compilation's graph (`ImportProtectionEnv.checkShared`: each importing module asked once, an allowed
+edge module and a client-reference handoff with their own answer, an entry as denied) and builds again, as real or
+as the mock, each one served otherwise than the answers make it. A compilation starts from a cold build's state:
+the first round that finds a module to build again puts every real shared module back to its mock first (one
+built real in a previous compilation, or restored), so a warm build ends as a cold one. A module is never built
+twice as one state in a compilation; an import that gets what its answer is not is the compilation's error, once
+the last run of its closure found nothing to build (SPEC J6.11). Only the compilation's own modules are checked
+(a child's module is in the graph, reached from its entry): a child compiler runs these `finishMake` taps on its
+own compilation, whose closure reads the child's graph and builds its own modules again; a child compiler cannot
+load a mock, so a child's denied import fails the build with its violation, which the child's closure reports with
+its trace in the child's graph (the request comes while modules build, when Rspack's graph cannot be read, and the
+records may hold an import the bundler dropped). A child's requests are reported into the compilation of the
+compiler that runs the child, and nowhere else: a child that ends without its closure (another plugin's
+`finishMake` tap failed) has them reported by that compilation's next closure or, after it, at its end (`done`;
+`failed`, which cannot wait: the compiler's next run and its close wait for them); a child it runs after its end (a
+later `done` tap) reports them as it makes them, with the records' trace.
 A module's records (edges, violations,
-verdict) are written by its compile, a cached plan's as a fresh one's (the edges are in the plan's facts), and
-forgotten once the compilation and its children no longer hold it. In development the
-module's own violation is reported once its verdict is final, at `finishModules`; its compile reports nothing but,
-under `behavior: 'error'`, fails the module.
+shared state) are written by its compile, a cached plan's as a fresh one's (the edges are in the plan's facts), and
+forgotten once the compilation and its children no longer hold it. In development a shared module is reported at
+`finishModules`, from the graph the check left (`reportShared`; under `behavior: 'error'` the compilation fails);
+its compile reports nothing.
 In builds
 the mock is what the build reads: at `processAssets` the host reads which edge modules the chunk graph holds, tells
 `onViolation` once per surviving import and publishes the reports. An edge `allowImport` allows is a transparent

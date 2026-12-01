@@ -1,9 +1,8 @@
 /**
  * An Rsbuild dev server (RSC on) serves, after each edit, what a fresh
- * server serves on the same source: a denied `*.client.ts` file is real
- * exactly when an exempt or allowed import reaches it from a module the app
- * reaches without a mock in between (SPEC J6.7). Checked files reach denied
- * files through `import.meta.webpackContext` pattern imports.
+ * server serves on the same source: an exempt importer's import of a denied
+ * `*.client.ts` file gets the real module, and a checked file's
+ * `import.meta.webpackContext` pattern import of it its mock (SPEC J6.7).
  */
 import { describe, expect, test } from 'vitest'
 import { recorder, summary } from './rsc-environments-app'
@@ -84,12 +83,6 @@ async function page(server: RsbuildDevServer, tag: string) {
   }
 }
 
-/** Whether the server reported a conflict since `since`. */
-const conflict = (server: RsbuildDevServer, since: number) =>
-  server.diagnostics
-    .slice(since)
-    .some(({ text }) => text.includes('Reached by checked importers'))
-
 const unsettled = (server: RsbuildDevServer, since: number) =>
   server.diagnostics
     .slice(since)
@@ -130,51 +123,41 @@ describe('Rsbuild dev with RSC, a denied file whose exempt importer only a real 
         ['**/feature.ts', '**/bridge.ts'],
         rules,
       )
-      const real = mixed ? 'UP(LOW_REAL) / LOW_REAL' : 'UP(LOW_REAL)'
+      // (the pattern import of the lower file gets its mock, whatever the
+      // exempt import of it gets; reported once the server starts)
+      const real = mixed ? `UP(LOW_REAL) / ${mock}` : 'UP(LOW_REAL)'
       const steps: Array<{
         tag: string
         from: string
         label: string
-        conflict: boolean
         reported: Array<string>
       }> = [
-        // the lower file's exempt importer and pattern import disagree
         {
           tag: 'LIVE',
           from: 'feature',
           label: real,
-          conflict: mixed,
           reported: [],
         },
         {
           tag: 'DROP',
           from: 'topPattern',
           label: mixed ? `${mock} / ${mock}` : mock,
-          conflict: false,
-          reported: [
-            ...(mixed
-              ? ['ssr server file lower.client.ts -> src/lower.client.ts']
-              : []),
-            'ssr server file upper.client.ts -> src/upper.client.ts',
-          ],
+          reported: ['ssr server file upper.client.ts -> src/upper.client.ts'],
         },
         {
           tag: 'BACK',
           from: 'feature',
           label: real,
-          conflict: mixed,
           reported: [],
         },
         {
           tag: 'TOUCH',
           from: 'feature',
           label: real,
-          conflict: mixed,
           reported: [],
         },
       ]
       for (const step of steps) {
-        const since = server.diagnostics.length
         const reported = violations.length
         if (step.tag !== 'LIVE') {
           await server.edit({
@@ -184,13 +167,11 @@ describe('Rsbuild dev with RSC, a denied file whose exempt importer only a real 
         expect({
           step: step.tag,
           page: await page(server, step.tag),
-          conflict: conflict(server, step.tag === 'LIVE' ? 0 : since),
           unsettled: unsettled(server, 0),
           reported: summary(violations.slice(reported)),
         }).toEqual({
           step: step.tag,
           page: { tag: true, label: step.label },
-          conflict: step.conflict,
           unsettled: false,
           reported: step.reported,
         })
@@ -204,7 +185,7 @@ describe('Rsbuild dev with RSC, one edit that flips two denied files', () => {
     { layout: 'a layer each', rules: layers },
     { layout: 'no layer', rules: [] },
   ])(
-    '$layout: both are served as their mock, no conflict, no internal error',
+    '$layout: both are served as their mock, no internal error',
     async ({ rules }) => {
       const { server, violations } = await start(
         {
@@ -226,7 +207,6 @@ describe('Rsbuild dev with RSC, one edit that flips two denied files', () => {
       })
       const since = server.diagnostics.length
       for (const tag of ['flip', 'touch']) {
-        const before = server.diagnostics.length
         await server.edit({
           ...(tag === 'flip' && {
             'src/upper.client.ts': nested['src/upper.client.ts'],
@@ -236,15 +216,11 @@ describe('Rsbuild dev with RSC, one edit that flips two denied files', () => {
             '../lowerPattern',
           ),
         })
-        // the watcher may split the flip into two compilations: the touch's
-        // compilation reports the final state's conflict again
         expect({
           page: await page(server, tag),
-          ...(tag === 'touch' && { conflict: conflict(server, before) }),
           unsettled: unsettled(server, since),
         }).toEqual({
           page: { tag: true, label: `${mock} / ${mock}` },
-          ...(tag === 'touch' && { conflict: false }),
           unsettled: false,
         })
       }
@@ -271,7 +247,7 @@ describe('Rsbuild dev with RSC, a denied file in a cycle with its barrel', () =>
         info.specifier === './a.client',
     },
   ])(
-    '$grant: once only a pattern import reaches it, it is served as its mock and reported once, no conflict',
+    '$grant: once only a pattern import reaches it, it is served as its mock and reported once',
     async ({ exclude, allow }) => {
       const { server, violations } = await start(
         {
@@ -296,16 +272,13 @@ export const read = () => value()
         label: 'A_REAL H',
       })
       expect(summary(violations)).toEqual([])
-      const since = server.diagnostics.length
       for (const tag of ['DROP', 'TOUCH']) {
         await server.edit({ 'src/routes/index.tsx': route('topPattern', tag) })
         expect({
           page: await page(server, tag),
-          conflict: conflict(server, since),
           reported: summary(violations),
         }).toEqual({
           page: { tag: true, label: mock },
-          conflict: false,
           reported: ['ssr server file a.client.ts -> src/kit/a.client.ts'],
         })
       }
@@ -315,7 +288,7 @@ export const read = () => value()
 })
 
 describe('Rsbuild dev with RSC, a denied file a round of the settlement brings, which only a pattern import reaches', () => {
-  test('it is served as its mock, no internal error, no conflict', async () => {
+  test('it is served as its mock, no internal error', async () => {
     const { server, violations } = await start(
       {
         'src/feature.ts': nested['src/feature.ts'],
@@ -334,18 +307,15 @@ export const read = () => String(viaPattern())
       [layers[0]!],
     )
     for (const tag of ['INITIAL', 'TOUCH']) {
-      const since = server.diagnostics.length
       if (tag !== 'INITIAL') {
         await server.edit({ 'src/routes/index.tsx': route('feature', tag) })
       }
       expect({
         page: await page(server, tag),
-        conflict: conflict(server, tag === 'INITIAL' ? 0 : since),
         unsettled: unsettled(server, 0),
         reported: summary(violations),
       }).toEqual({
         page: { tag: true, label: `UP(${mock})` },
-        conflict: false,
         unsettled: false,
         reported: ['ssr server file lower.client.ts -> src/lower.client.ts'],
       })
