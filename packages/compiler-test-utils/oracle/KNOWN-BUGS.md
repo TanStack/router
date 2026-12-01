@@ -145,9 +145,17 @@ function info not found` when one of them calls it, and the build says nothing, 
 - **Forms that reach a denied file's text past import protection, on a Vite client build, unreported, as on main**
   (asset queries themselves are covered: `importProtection/asset-query.test.ts`). A worker's imports, `?worker` or
   `new Worker(new URL('./w.ts', import.meta.url))` (Vite's worker build has no Start plugin: a denied or marked file
-  ships as it is; Rsbuild reports all four shapes); a marked `.mdx`/`.vue` with an asset query (no language, no marker
-  read); a marked file that does not parse with an asset query. SPEC J6.1.
-  `start-plugin-core/tests/integration/importProtection/known-bugs-asset-forms.test.ts`.
+  ships as it is; Rsbuild reports all four shapes). A forced `?inline` inside `new URL('./F?inline',
+import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without asking a plugin (`shouldInline` tests
+  the query before `assetsInlineLimit`), a path-denied file included, and no hook lies between Vite's read and the
+  chunk (user ruling 2026-12-01: a known limit, no recogniser of Vite's two forms). SPEC J6.1, J6.7.
+  `start-plugin-core/tests/integration/importProtection/known-bugs-asset-forms.test.ts` (each `?inline` form pinned
+  apart: "vite build: %s of a denied file emits none of its bytes").
+- **A file's bytes are judged by a mention, not by its imports** (SPEC J6.7): a text, URL or data of code (a script,
+  an SFC, MDX, Markdown) is denied when its text mentions a denying marker's specifier, string escapes decoded. Over:
+  a mention that is no import (a comment, a doc) mocks the text and reports it; `allowImport` on its importer opens a
+  text (corpus: 0 of 1,298 byte-read code files mention one). Under: a marker a transform adds, which the file does not
+  spell, is not seen by any reader of bytes. No test of the over-denial (the outcome is the limit).
 - **A top-level `using` that a split chunk or a `<Hydrate>` chunk reads is acquired twice** (`using v = acquire()`):
   the declaration table calls it a statement (it disposes what it declares), but its unit is a declaration, so the
   chunk copies it and acquires again (and disposes again); the env module keeps it too, and Hydrate children render
@@ -816,34 +824,29 @@ code.test.ts`: "a root route's components load with the route module" (Vite and 
   or keep the option in the route module (`codeSplitGroupings`). No test (the outcome is the limit).
 - **Pattern imports are not covered by import protection** (R142, SPEC J6.7): `import.meta.glob`, a template-literal
   `import()`, Rsbuild's `import.meta.webpackContext` / `require.context`. A pattern importer, exempt or outside the
-  scope, gets the denied file as its plain importers make it served; with none, the mock, and a build warns once about
-  the file, naming it, its importers and the fix (import the file statically from a module that `exclude` or
-  `ignoreImporters` exempts inside the scope). `unchecked-importers.test.ts`: "a build warns once about each denied
+  scope, gets the denied file's shared module: the mock unless `allowImport` allows each module importing it (SPEC
+  J6.6), and a build warns once about the file, naming it, its importers and the fix (import the file statically from a
+  module that `exclude` or `ignoreImporters` exempts inside the scope, or allow the importers). `unchecked-importers.test.ts`: "a build warns once about each denied
   file whose every importer is exempt or outside srcDirectory, …", "a build with the error behaviour does not fail on
   them, and warns the same", "a dev server reports each denied file only an unchecked importer reaches".
-- **A Vite build serves a denied file reached by an exempt plain importer and an exempt pattern importer as it
-  compiled it first** (a build compiles a module once; Rsbuild and the dev servers compile the file again): both get
-  the mock when the pattern import came first, the real module otherwise. The build reports the shape under
-  `behavior` either way (R142 (2), design 4 closing follow-up): it fails with `error`, warns with `mock`, naming the
-  file, the importer that needs it, the pattern import and the fixes; only when what it served is in the output: the
-  mock wherever an import of it runs, the file as it is wherever code of it is kept. So the outcome follows the order
-  when nothing uses the file's code: an unused import of it in the plain importer keeps the mock (an import of a file
-  under its own id runs it), not the file's code, so the build fails when the pattern import came first and builds in
-  the other order (a rule for both orders would predict what the file's own code does, which import protection does
-  not). No test (the outcome is the limit).
-  `start-plugin-core/tests/integration/importProtection/served-verdict.test.ts`: "two exempt importers, the plain one
-  compiled after the denied file: the %s build …" and "… the plain one compiled first: the error build fails …" (a
-  user plugin holds one importer's `load`). With a checked pattern importer (or a checked module another plugin adds an
-  import of the file to), the importers disagree and every build fails on both hosts, whatever the order (R147;
-  "… R147 > …" in the same file).
-- **Vite dev: a denied file stays the real module after an edit removes the last import of the exempt importer that
-  needed it, or removes an import `allowImport` allowed**, until a restart: a pattern importer gets the real module.
-  Unlike the rejections above, this is the unsafe direction, in dev only. The dev server keeps every module it served,
-  records a dropped import only after the importer's whole transform, and a module requested by URL has no importer,
-  so no signal tells that the importer is gone (design 4 final review, architect ruling: a documented limit, dev only
-  as R142 (3); the guide's Limitations). Builds, `build --watch` and the Rsbuild dev server forget an importer their
-  compilation no longer holds (`served-demand.test.ts`). No test of the Vite dev outcome: it is the limit itself, and
-  a test would pin it.
+- **Vite dev and bundled-dev patches check a shared module at the environment's next compile** (ip-design-v6 (b);
+  SPEC J6.6, J6.11). Vite links an importer into its module graph after the importer's compile, and a bundled-dev
+  patch runs the edited module's transform only, so neither has a point where the graph is complete: an import a save
+  adds gets what the shared module already is, its real file included, until the next compile of the environment (a
+  bundled dev server: its next full build), which reloads the module by id and warns about two answers. A module
+  nothing imports any more stays an importer of the file until a restart: one whose answer denies keeps the file
+  mocked, with the warning. Dev only: builds, `build --watch` and the Rsbuild dev server check the finished graph. No
+  test of either limit (the outcome is the limit).
+- **An exempt importer gets the mock where its own compile cannot see what denies the file** (ip-design-v2 §2,
+  v3 §4; SPEC J6.7): a marker only the compiled module holds (an SFC's `<script>`, an MDX file, one a transform adds),
+  a marked member of an Rsbuild `source.transformImport` rewrite or inline-loader request, a marked virtual module,
+  and a file's text or data (`?raw`, JSON). Each import shares the file's module (the mock unless `allowImport` allows
+  it). The safe direction; corpus 0 (no app sets `ignoreImporters`, `exclude` or `allowImport`). On Rsbuild, a vouched
+  import of a file under a directory with a `!` below the importer's and the file's common ancestor does not resolve
+  (Rspack reads `!` as a loader separator; head's allowed import failed wherever the `!` was). No test.
+- **A `?tss-real` an unread import writes names the real file** (ip-design-v4 §2): a flag in an edge no plan reads (a
+  pattern's query, a module the compiler does not compile) bypasses the file's own denial, as `excludeFiles` would;
+  a read edge's flag is removed and printed again by its plan. No test.
 
 - **A split chunk's caller copy of a server fn differs from the source as `main`'s chunk does** (R159; SSR as the
   provider). A server fn only a split component names lives in the module's lazy server module (its one executing
@@ -1040,17 +1043,6 @@ properties of undefined (reading 'id')`, page 500 (build and dev). `main` resolv
   or the client's emitted code calls, and succeeds (`react-start-rsc/tests/integration/rsc-start-build-unused-fn.test.ts`).
   Narrowing the SSR provider needs "a server module declares it", which Vite's resolver cannot know when it loads. No
   test (the outcome is the limit; design-rsc-phase2.md §7 B, `/var/tmp/rsc-p2-design/logs/min-*-rsc0.build`).
-- **Rsbuild: a module under a Module Federation container, a shared provide or a DLL counts as outside the app**
-  (RSC phase 1, design-rsc-phase1-settlement.md amendment 3; stated limit, no fixture). The compilation holds such a
-  module through a module with no file (container entry, provide-shared module, `DllModule`), not by itself, so
-  import protection's settlement does not count its imports: an exempt import of a denied file made only from it is
-  served the mock, cold, from the persistent cache, in watch rebuilds and in dev (a provide-shared module is added
-  after the settlement's first run, which its last run judges), and `allowImport` on the file itself is not asked for
-  it. Nothing denied ships. No report names the mock (build or dev; as `main`): it shows at run time through the mock.
-  A fix would admit the file-less holder by the dependency type of its connection with no origin (`container entry`,
-  `provide shared module`), never by its shape (a client reference's SSR module has the same one).
-  `start-plugin-core/tests/integration/importProtection/settlement-each-compilation-rsbuild.test.ts`: "a module a
-  file-less holder adds after the settlement first ran" (the outcome of the limit, as `main`).
 - **Rsbuild with RSC: what the settlement's last run builds after the client handoff has no client references in the
   build** (RSC phase 1, design-rsc-phase1-settlement.md amendment 4; the nested-reach limit). The server compiler's
   closure runs again at the last `finishMake` stage, after the RSC plugin's client handoff at stage 0: a module a plugin
@@ -1063,15 +1055,10 @@ module "…" in the React Client Manifest`. Dev is not affected (the next compil
   server fn a route's loader calls). Upstream: https://github.com/web-infra-dev/rspack/issues/16786.
   `react-start-rsc/tests/integration/rsc-start-rsbuild-nested-chain.test.ts`: "a component a server fn the build
   reaches first renders: both clicks answer" (the workaround; the outcome of the limit has no test).
-- **Rsbuild: import protection's settlement does not judge what another plugin's `finishMake` tap at the last stage
-  adds or builds** (RSC phase 1, design-rsc-phase1-settlement.md amendment 4; stated limit, no plugin known to tap
-  there). Every compilation settles its modules at stage −10 and again at the last stage (`0x7fffffff`); a tap
-  registered there after Start's runs after the settlement. No test.
-- **Rsbuild: two child compilations holding one denied file with different verdicts** (sibling children, or a child
-  a loader starts while its parent builds modules again; RSC phase 1, design-rsc-phase1-settlement.md amendment 4;
-  stated limit, no fixture). Each compilation settles its own module of the file, but they write one prediction in
-  the environment's ledger: one can be served the other's and asked for as its real module a second time, which ends
-  that compilation's settlement with its "could not settle" error, not with a guess. No test.
+- **Rsbuild: import protection's check of shared modules does not judge what another plugin's `finishMake` tap at the
+  last stage adds or builds** (RSC phase 1, design-rsc-phase1-settlement.md amendment 4; stated limit, no plugin known
+  to tap there). Every compilation checks its modules at stage −10 and again at the last stage (`0x7fffffff`); a tap
+  registered there after Start's runs after the check. No test.
 - **Rsbuild dev: an edit of a file only a failed child compilation read starts no compilation** (seen on
   0a261a0259 and db260cf3a3 while writing the amendment 4 rows; cause not isolated: Start or Rspack). A worker
   plugin's child whose build failed (a denied import) is built again by the next edit of a file of the parent. No test.

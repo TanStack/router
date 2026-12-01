@@ -63,6 +63,10 @@ import type { StartCompilerEnvironment } from '../compiler/session'
 import type { RsbuildRouteGenerator } from './router-generator'
 import type { ServerFnFact } from '../server-fns/registry'
 import type { RspackNodeGraph } from '../import-protection/chunk-lists'
+import type {
+  ImportProtectionEnv,
+  SharedCheck,
+} from '../import-protection/session'
 import type { NodeGraph } from '../import-protection/graph-trace'
 import type { EdgeViolation } from '../import-protection/violations'
 import type {
@@ -137,28 +141,6 @@ interface ModuleLike {
  */
 export function isPackageManifest(file: string): boolean {
   return normalizePath(file).endsWith('/package.json')
-}
-
-/** A denied module's verdict a round of a compilation's closure builds (`close`), and what makes it so. */
-interface Flip {
-  round: number
-  real: boolean
-  why: string
-}
-
-/**
- * The flip rule of a compilation's closure (design-rsc-phase1-settlement.md
- * §2.4, amendment 2): whether a denied module may be built again with
- * `flip`'s verdict, after `before`, its own builds in the same closure. A
- * closure builds a module as its real module at most once; builds as its
- * mock are not counted (a module that left the compilation and came back
- * is a new module, with a new guess). Under deterministic builds the
- * settlement's real verdicts only grow (they rest on imports of modules
- * served as they are), so a module asked for as its real module a second
- * time has imports that differ between two builds of one source.
- */
-function flipped(before: ReadonlyArray<Flip>, flip: Flip): boolean {
-  return !flip.real || !before.some((f) => f.real)
 }
 
 /** What a closure that cannot settle says of its cause (`reportUnsettled`). */
@@ -868,20 +850,15 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                 'Checking import protection',
                 async () => {
                   const envs = ipEnvs()
-                  // (as the ledgers' verdicts make it: the settlement's)
-                  const graph = session.start.ip!.servedGraph(
-                    nodeGraph(compilation),
-                  )
+                  const graph = nodeGraph(compilation)
                   for (const { ip } of envs) {
                     ip.graph = graph
-                    // importers that disagree (R147): an error of each compilation holding them
-                    for (const message of ip.conflictReports(true)) {
+                  }
+                  // the shared modules, as the check at `finishMake` served them
+                  for (const { ip } of envs) {
+                    for (const message of await ip.reportShared()) {
                       compilation.errors.push(new WebpackError(message))
                     }
-                  }
-                  // a module's own verdict, final once the settlement ran (`finishMake`)
-                  for (const { ip } of envs) {
-                    await ip.reportSettled()
                   }
                   if (session.start.ip!.config.log === 'always') {
                     // modules this compilation kept without compiling them report again: an
@@ -935,16 +912,12 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                       envKeyOfModule,
                       canonicalResource,
                     )
-                    const graph = session.start.ip!.servedGraph(
-                      nodeGraph(compilation),
-                    )
+                    const graph = nodeGraph(compilation)
                     for (const { env, ip } of envs) {
                       const resolve = session.resolvers.get(env.compiler.name)
                       const reports = await ip.surviving(
                         live.get(env.name) ?? [],
                         graph,
-                        undefined,
-                        undefined,
                         resolve &&
                           (async (specifier, importer) =>
                             (
@@ -1342,14 +1315,16 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
 
       /**
        * The history of each compilation's closure (`close`), shared by its
-       * two runs: the verdicts each denied module was built with
-       * (`flipped`), by environment and id, the resolver contents it built,
+       * two runs: the states each shared module was built as, by
+       * environment and id (`built`), whether its shared modules were put
+       * back to their cold state (`reset`), the resolver contents it built,
        * and its rounds. A child compilation has its own.
        */
       const histories = new WeakMap<
         Rspack.Compilation,
         {
-          flips: Map<string, Array<Flip>>
+          built: Map<string, Set<'mock' | 'real'>>
+          reset: boolean
           contents: Array<string>
           round: number
         }
@@ -1366,26 +1341,22 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
        * modules are final, Rspack refuses a rebuild later). Rounds until one
        * builds nothing. Each: the server-fn resolver built again when its
        * content changed since this compiler built it (a rebuild brings
-       * providers and what they import: new denied modules, new edges
-       * arriving at them); the records of what the compilation (and its
-       * child compilations) no longer holds forgotten (`hold`: a module
-       * that left asks for nothing); and the denied modules of the
-       * compilation built otherwise than a fresh build of the source
-       * serves them (`ImportProtection.ground`, over the environments the
-       * graph has now; `settle`, by each module's own record) built again,
-       * with a restored edge module whose `allowImport` answer differs. A
-       * module built real brings its imports, so possibly server fns the
-       * resolver must have (a build has no next compilation). A child's
-       * closure reads its own graph (its entry, its imports: what a build
-       * of the child alone gives) and builds its own modules: the resolver,
-       * `hold` and the restored edge modules are the compiler's state. No
-       * count bounds it: a denied module is built as its real module at most
-       * once per compilation (`flipped`), each resolver content once, each restored
-       * edge module once; a round that builds only mocks brings no module
-       * (a mock imports the mock runtime only), so the round after it
-       * builds no mock. So rounds are at most 2 · (modules built real +
-       * resolver contents + restored edge modules) + 4. What breaks that
-       * ends the closure with an error (`reportUnsettled`).
+       * providers and what they import); the records of what the
+       * compilation (and its child compilations) no longer holds forgotten
+       * (`hold`: a module that left asks for nothing); a restored edge
+       * module whose `allowImport` answer differs built again; and each
+       * shared module of the compilation built otherwise than its imports'
+       * answers in the graph make it (`ImportProtectionEnv.checkShared`,
+       * SPEC J6.6) built again as that. A compilation's shared modules start
+       * as a cold build's (the mock: a loader names no importer): the first
+       * round that finds one to build again puts every real one back to the
+       * mock first (one built real in a previous compilation or restored
+       * from the persistent cache), so a warm build ends as a cold one. A
+       * module is never built twice as one state in a compilation: what
+       * would be is the error of its imports' answers (`SharedCheck.error`,
+       * SPEC J6.11), reported once the compilation's modules are final. No
+       * count bounds it otherwise: each resolver content once, each
+       * restored edge module once, each shared module twice.
        */
       async function close(
         compilation: Rspack.Compilation,
@@ -1394,10 +1365,12 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         const child = compilation.compiler !== compiler
         let history = histories.get(compilation)
         if (!history) {
-          history = { flips: new Map(), contents: [], round: 0 }
+          history = { built: new Map(), reset: false, contents: [], round: 0 }
           histories.set(compilation, history)
         }
-        const { flips, contents } = history
+        const { built: builtAs, contents } = history
+        /** The errors of the shared modules the last round checked. */
+        let answers: Array<string> = []
         let graph: RspackNodeGraph | null = null
         // a later compilation's first run: what it no longer holds asks for
         // nothing (the first one holds every module it restored or built;
@@ -1479,43 +1452,61 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                 }
               }
             }
-            const grounding = await session.start.ip!.ground(
-              envs.map(({ ip }) => ip),
-              g,
-              g.builds,
-            )
+            answers = []
+            const differing: Array<{
+              env: EnvState
+              ip: ImportProtectionEnv
+              check: SharedCheck
+            }> = []
             for (const { env, ip } of envs) {
-              for (const { id, verdict } of ip.settle(grounding, g.served)) {
-                const key = `${env.name}\0${id}`
-                const before = flips.get(key) ?? []
-                const flip = { round, ...verdict }
-                if (!flipped(before, flip)) {
-                  const file = path.relative(session.start.opts.root, id)
-                  const first = before[0]!
-                  reportUnsettled(
-                    compilation,
-                    { file: id, cause: `import protection: ${env.name}` },
-                    `import protection's served state of ${id} (${env.name}) did not settle in one compilation`,
-                    [
-                      `[tanstack-start] Import protection could not settle ${file} (${ipEnvOf(env)!.publicName}) in this compilation.`,
-                      `  served as ${first.real ? 'its mock' : 'it is'}`,
-                      ...before.map(
-                        (f) =>
-                          `  round ${f.round}  built as ${f.real ? 'it is' : 'its mock'}  (${f.why})`,
-                      ),
-                      `  round ${flip.round}  would be built as ${flip.real ? 'it is' : 'its mock'}  (${flip.why})`,
-                      unsettledCause,
-                    ].join('\n'),
-                  )
-                  return
+              for (const check of await ip.checkShared(g, (node) =>
+                g.builds(node),
+              )) {
+                if (check.error) {
+                  answers.push(check.error)
                 }
-                flips.set(key, [...before, flip])
-                stale.push({ env, id })
+                if (check.want !== check.state) {
+                  differing.push({ env, ip, check })
+                }
+              }
+            }
+            // (a cold build's state first: every real shared module the mock)
+            let reset = false
+            if (differing.length > 0 && !history.reset) {
+              history.reset = true
+              for (const { env, ip } of envs) {
+                for (const check of await ip.checkShared(g, (node) =>
+                  g.builds(node),
+                )) {
+                  builtAs.set(`${env.name}\0${check.id}`, new Set(['mock']))
+                  if (check.state === 'real') {
+                    ip.want(check.id, 'mock')
+                    stale.push({ env, id: check.id })
+                    reset = true
+                  }
+                }
+              }
+            }
+            for (const { env, ip, check } of reset ? [] : differing) {
+              const key = `${env.name}\0${check.id}`
+              const built = builtAs.get(key) ?? new Set([check.state])
+              // (never twice as one state: what would be is the error)
+              if (!built.has(check.want)) {
+                built.add(check.want)
+                builtAs.set(key, built)
+                ip.want(check.id, check.want)
+                stale.push({ env, id: check.id })
               }
             }
           }
           if (stale.length === 0) {
             if (content === null) {
+              // (once the compilation's modules are final)
+              if (last) {
+                for (const message of answers) {
+                  compilation.errors.push(new WebpackError(message))
+                }
+              }
               return
             }
             continue

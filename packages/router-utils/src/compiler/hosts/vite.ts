@@ -439,7 +439,8 @@ export function watchLoadedFile(ctx: LoadContext, file: string): void {
 
 /**
  * The `load` of a derived id of a file of the project (`route.tsx?tsr-split=…`,
- * Start's `?tss-hydrate=…`, `?tss-serverfn-split`): the file's own text,
+ * Start's `?tss-hydrate=…`, `?tss-serverfn-split`), or of an id import
+ * protection flagged (`?tss-real`): the file's own text,
  * read here (and watched: `watchLoadedFile`). Vite's load fallback cleans
  * the id of its query and fragment, and a `#` of a project path (`C#`,
  * `project #2`) would end the path there. A derived id with a foreign query
@@ -451,7 +452,7 @@ export async function loadDerivedSource(
 ): Promise<string | null> {
   const identity = identify(id)
   if (
-    identity.derived === null ||
+    (identity.derived === null && identity.real === null) ||
     identity.foreignQuery !== '' ||
     identity.path.startsWith('\0')
   ) {

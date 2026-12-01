@@ -5,7 +5,7 @@
  * and one entry per id over them. `clientReferenced`: a client-env snapshot
  * reports the id; `serverDeclared`: a server-env snapshot does.
  */
-import { deriveId } from '@tanstack/router-utils/compiler'
+import { deriveId, plainId } from '@tanstack/router-utils/compiler'
 import type { ServerFnKey } from './ids'
 
 export interface ServerFnEntry extends ServerFnKey {
@@ -19,7 +19,11 @@ export interface ServerFnEntry extends ServerFnKey {
   exportName: string
   /** The name the runtime shows (`serverFnMeta.name`). */
   name: string
-  /** The defining module's canonical id (no owned query). */
+  /**
+   * The defining module's canonical id (no owned query), without import
+   * protection's flag (`plainId`): a module served as `F?tss-real` defines
+   * the functions of `F`.
+   */
   definingCanonicalId: string
   /** The module the registry imports the `createServerRpc` wrapper from (`ProviderModule`). */
   provider: ProviderModule
@@ -163,7 +167,7 @@ export class ServerFnRegistry {
             id: f.id,
             exportName: f.exportName,
             name: f.name,
-            definingCanonicalId,
+            definingCanonicalId: plainId(definingCanonicalId),
             provider: f.provider,
             clientReferenced:
               (byId.get(f.id)?.clientReferenced ?? false) ||

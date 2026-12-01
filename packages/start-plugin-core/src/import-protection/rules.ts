@@ -5,7 +5,8 @@
  * `excludeFiles` matches it) and the target's marker (always). Pure
  * functions of the config and their inputs (J6.11).
  */
-import { identify } from '@tanstack/router-utils/compiler'
+import { ASSET_QUERY_RE, identify } from '@tanstack/router-utils/compiler'
+import { NODE_MODULES_RE } from '../compiler/scope'
 import { shouldCheckImportProtectionImporter } from './adapterUtils'
 import { matchesAny } from './matchers'
 import { normalizeFilePath, relativizePath } from './utils'
@@ -188,4 +189,133 @@ export function patternOf(
     return rules.files[rule.index]?.pattern
   }
   return undefined
+}
+
+/** Files that are no code: a pattern can reach them, and nothing compiles them (their name is all a rule reads). */
+export const ASSET_FILE_RE =
+  /\.(?:css|scss|sass|less|styl|stylus|pcss|postcss|json|json5|yaml|yml|toml|html|svg|png|jpe?g|gif|webp|avif|ico|bmp|woff2?|ttf|otf|eot|mp[34]|webm|ogg|wav|flac|aac|pdf|txt|wasm|zip)(?:\?|$)/i
+
+/** Files of no compile whose module holds their data or styles, not a URL (a plain import). */
+const DATA_FILE_RE =
+  /\.(?:css|scss|sass|less|styl|stylus|pcss|postcss|json|json5|yaml|yml|toml)$/i
+
+/**
+ * Whether an id of a file's bytes (an asset query, a file of no compile) is
+ * a URL of an emitted file (`?url`, `?worker`, `?inline`, an image import),
+ * not text or data a module holds (`?raw`, JSON, styles): no bundler tells
+ * which module a URL came from, so a denied file's URL is never opened
+ * (SPEC J6.7).
+ */
+export function isUrlForm(id: string): boolean {
+  if (/[?&]raw(?:&|$)/.test(id)) {
+    return false
+  }
+  if (/[?&](?:url|worker|sharedworker)(?:&|$)/.test(id)) {
+    return true
+  }
+  const { path } = identify(id)
+  if (/[?&]inline(?:&|$)/.test(id)) {
+    return !DATA_FILE_RE.test(path)
+  }
+  return (
+    (ASSET_QUERY_RE.test(id) || ASSET_FILE_RE.test(path)) &&
+    !DATA_FILE_RE.test(path)
+  )
+}
+
+/** `text` with JavaScript's string escapes decoded and its line continuations removed. */
+function decodeEscapes(text: string): string {
+  if (!text.includes('\\')) {
+    return text
+  }
+  return text.replace(
+    /\\(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r\n|[\n\r\u2028\u2029])|([^]))/g,
+    (
+      _,
+      point?: string,
+      u4?: string,
+      x2?: string,
+      eol?: string,
+      other?: string,
+    ) => {
+      if (point !== undefined) {
+        const n = parseInt(point, 16)
+        return n <= 0x10ffff ? String.fromCodePoint(n) : ''
+      }
+      if (u4 !== undefined) {
+        return String.fromCharCode(parseInt(u4, 16))
+      }
+      if (x2 !== undefined) {
+        return String.fromCharCode(parseInt(x2, 16))
+      }
+      return eol !== undefined ? '' : other!
+    },
+  )
+}
+
+/**
+ * The marker a file's text mentions that denies it in an environment of
+ * `envType`: its specifier anywhere in the text, string escapes decoded (a
+ * file of a language no reader parses, an import a parse would miss). Only
+ * a compile knows what a module imports: a mention that is no import denies
+ * too, reported (SPEC J6.7).
+ */
+export function markerMentioned(
+  text: string,
+  markerSpecifiers: Record<string, MarkerKind>,
+  envType: EnvType,
+): MarkerKind | null {
+  const decoded = decodeEscapes(text)
+  for (const [specifier, kind] of Object.entries(markerSpecifiers)) {
+    if (markerViolates(envType, kind) && decoded.includes(specifier)) {
+      return kind
+    }
+  }
+  return null
+}
+
+/**
+ * Whether a file rule judges a file's own name in an environment of
+ * `envType` (`ImportProtection.deniedItself`): in the scope, and on a client
+ * an app file outside it too (file names are a convention of the app).
+ */
+export function judgesName(
+  config: ImportProtectionConfig,
+  envType: EnvType,
+  path: string,
+  cache?: Map<string, boolean>,
+): boolean {
+  return (
+    importerInScope(config, path, cache) ||
+    (envType === 'client' &&
+      !NODE_MODULES_RE.test(path) &&
+      !path.startsWith('\0'))
+  )
+}
+
+/**
+ * The rule by which an environment of `envType` denies a file's bytes (its
+ * text, URL or data, where no compile reads its imports; SPEC J6.7): a
+ * denying marker its text mentions (`markerMentioned`; `text` null or a
+ * file of no compile: its name only), else its file rule as the file's own
+ * module is judged (`judgesName`). The one reader of the hosts' byte sites:
+ * an asset's load, Vite's inlining gate and its output pass.
+ */
+export function bytesRule(
+  config: ImportProtectionConfig,
+  envType: EnvType,
+  path: string,
+  text: string | null,
+  cache?: Map<string, boolean>,
+): RuleRef | null {
+  if (
+    text !== null &&
+    !ASSET_FILE_RE.test(path) &&
+    markerMentioned(text, config.markerSpecifiers, envType) !== null
+  ) {
+    return { type: 'marker' }
+  }
+  return judgesName(config, envType, path, cache)
+    ? ownFileRule(config, envType, path)
+    : null
 }

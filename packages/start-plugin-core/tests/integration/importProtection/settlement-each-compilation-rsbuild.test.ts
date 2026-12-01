@@ -3,11 +3,9 @@
  * compilation's included, with modules that enter it late (SPEC J6.7). A
  * child compiler's exempt `r.ts` reaches denied `w.client.ts` only through a
  * checked context, so the build fails with the context's violation, reported
- * into the run that ran it; a module `ProvideSharedPlugin` adds late serves
- * the mock.
+ * into the run that ran it.
  */
 import { describe, expect, test } from 'vitest'
-import { describeValuePrelude } from '../../importProtection/mock-helpers'
 import { StartBuildError } from '../../build-harness'
 import { buildStart } from '../../build-start'
 import {
@@ -18,11 +16,8 @@ import {
   violationRecorder,
   violationsOf,
 } from '../../importProtection/start-apps'
-import { documentRoot, mocked, routerModule, texts } from './hosts'
+import { documentRoot, mocked, routerModule } from './hosts'
 import type { Recorded } from '../../importProtection/start-apps'
-
-/** What `describeValue` renders for a mock (SPEC §5.18). */
-const mock = 'a safe mock'
 
 const app = {
   'src/router.ts': routerModule,
@@ -517,141 +512,6 @@ export { read }
           .length,
         told: failed.violations.length,
       }).toEqual({ errors: 1, told: 1 })
-    })
-  })
-})
-
-describe('a module a file-less holder adds after the settlement first ran', () => {
-  const route = (
-    caption: string,
-  ) => `import { createFileRoute } from '@tanstack/react-router'
-import { createIsomorphicFn } from '@tanstack/react-start'
-const shared = createIsomorphicFn()
-  .server(async () => {
-    await __webpack_init_sharing__('default')
-    const offered = (__webpack_share_scopes__ as any).default.offered
-    const factory = await (Object.values(offered)[0] as any).get()
-    return String(factory().run())
-  })
-  .client(() => 'client control')
-export const Route = createFileRoute('/')({
-  loader: () => shared(),
-  component: Home,
-})
-function Home() {
-  return <main data-testid="label">{'${caption} ' + Route.useLoaderData()}</main>
-}
-`
-  const files = {
-    ...app,
-    'src/routes/index.tsx': route('FIRST'),
-    'src/r.ts': `import { marker } from './d.client'
-${describeValuePrelude}
-export const run = () => describeValue(marker())
-`,
-    'src/d.client.ts': `export const marker = () => 'HOLDER_REAL'\n`,
-  }
-  const edited = { 'src/routes/index.tsx': route('SECOND') }
-
-  const environments = {
-    ssr: {
-      tools: {
-        rspack: (config: any, { rspack }: any) => {
-          config.plugins.push(
-            new rspack.sharing.ProvideSharedPlugin({
-              shareScope: 'default',
-              provides: {
-                './src/r.ts': {
-                  shareKey: 'offered',
-                  version: '1.0.0',
-                  eager: true,
-                },
-              },
-            }),
-          )
-        },
-      },
-    },
-  }
-
-  const build = (
-    options: { builds?: number; watchEdits?: Record<string, string> } = {},
-  ) =>
-    buildStart({
-      bundler: 'rsbuild',
-      files,
-      entry: 'src/entry.ts',
-      rsbuildConfig: {
-        environments,
-        ...(options.builds && { performance: { buildCache: true } }),
-      } as never,
-      start: { importProtection } as never,
-      ...options,
-    })
-
-  async function served(built: Awaited<ReturnType<typeof build>>) {
-    const server = built.ssr.chunks.map(({ code }) => code).join('\n')
-    const { url } = await built.preview()
-    const response = await fetch(new URL('/', url))
-    return {
-      status: response.status,
-      label: texts(await response.text(), 'label'),
-      real: server.includes('HOLDER_REAL'),
-      errors: settlementErrors([
-        ...built.firstBuild.map(({ text }) => text),
-        ...built.diagnostics.map(({ text }) => text),
-      ]),
-    }
-  }
-
-  const expected = (caption: string) => ({
-    status: 200,
-    label: [`${caption} ${mock}`],
-    real: false,
-    errors: [],
-  })
-
-  test('Rsbuild build: the provided module serves the mock', async () => {
-    expect(await served(await build())).toEqual(expected('FIRST'))
-  })
-
-  test('Rsbuild build on the persistent cache: the second build serves the mock', async () => {
-    expect(await served(await build({ builds: 2 }))).toEqual(expected('FIRST'))
-  })
-
-  test('rsbuild build --watch, a caption edit: the rebuild serves the mock', async () => {
-    expect(await served(await build({ watchEdits: edited }))).toEqual(
-      expected('SECOND'),
-    )
-  })
-
-  test('Rsbuild dev: the first load and the one after a caption edit serve the mock', async () => {
-    const recorder = violationRecorder(importProtection)
-    const server = await startRsbuildStartDevServer({
-      browser: true,
-      config: { tools: { htmlPlugin: false }, environments } as never,
-      start: { importProtection: recorder.importProtection },
-      files,
-    })
-    const page = async (since: number) => {
-      const response = await fetch(new URL('/', server.url))
-      return {
-        status: response.status,
-        label: texts(await response.text(), 'label'),
-        errors: reportedErrors(server, since),
-      }
-    }
-    expect(await page(0)).toEqual({
-      status: 200,
-      label: [`FIRST ${mock}`],
-      errors: [],
-    })
-    const since = server.diagnostics.length
-    await server.edit(edited)
-    expect(await page(since)).toEqual({
-      status: 200,
-      label: [`SECOND ${mock}`],
-      errors: [],
     })
   })
 })

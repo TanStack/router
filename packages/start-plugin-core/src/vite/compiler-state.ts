@@ -43,10 +43,10 @@ import {
 } from '../compiler/scope'
 import { Locator } from '../import-protection/locate'
 import { resolveImportProtectionConfig } from '../import-protection/config'
-import { ownFileRule } from '../import-protection/rules'
+import { ASSET_FILE_RE, bytesRule } from '../import-protection/rules'
 import { escapeRegExp, resolveViteId } from '../utils'
 import { providerModuleId } from '../server-fns/registry'
-import { invalidateRegistry, reloadMismatched } from './invalidation'
+import { invalidateRegistry, reloadShared } from './invalidation'
 import { createVirtualWaits } from './virtual-waits'
 import type {
   StartCompilerEnvironment,
@@ -629,22 +629,23 @@ export class ViteCompilerState implements ClientBuilds {
 
   /**
    * Whether the client may not inline a file as a `data:` URL: import
-   * protection may deny it (its file rule, or a server-only marker its text
-   * names), so it stays an emitted asset, which the build judges
-   * (`generateBundle`).
+   * protection denies its bytes (`ImportProtection.bytesRule`: its file
+   * rule, or a server-only marker its text mentions), so it stays an
+   * emitted asset, which the build judges (`generateBundle`).
    */
   keepsAssetFile(file: string, content: Uint8Array): boolean {
     const ip = this.ip
     if (!ip) {
       return false
     }
-    const text = Buffer.from(content).toString('latin1')
+    const path = normalizePath(file)
     return (
-      ownFileRule(ip, 'client', normalizePath(file)) !== null ||
-      Object.entries(ip.markerSpecifiers).some(
-        ([specifier, kind]) =>
-          kind === 'server-only' && text.includes(specifier),
-      )
+      bytesRule(
+        ip,
+        'client',
+        path,
+        ASSET_FILE_RE.test(path) ? null : Buffer.from(content).toString('utf8'),
+      ) !== null
     )
   }
 
@@ -998,14 +999,14 @@ export class ViteCompilerState implements ClientBuilds {
    * What follows a commit of a module in an environment (`transform`'s, and
    * the projections' of the late pass and the asset load): the import
    * protection reports whose importers the graph (or the judged edges) can
-   * reach now are printed, and (dev) a denied file its importers now ask
-   * for otherwise is built again (`reloadMismatched`), before the module is
-   * served (a host completion event, no microtask polling).
+   * reach now are printed, and (dev) a shared module its imports now
+   * answer otherwise for is built again (`reloadShared`), before the module
+   * is served (a host completion event, no microtask polling).
    */
   afterCommit(s: Session, env: ViteStartEnvironment): void | Promise<void> {
     const ipEnv = s.start.ip?.env(env.name)
     ipEnv?.reporter?.flush()
-    return s.server && ipEnv?.serving ? reloadMismatched(s, env) : undefined
+    return s.server && ipEnv?.sharing ? reloadShared(s, env) : undefined
   }
 }
 

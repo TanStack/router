@@ -48,8 +48,6 @@ export interface NodeGraph {
    * `importers` has one.
    */
   imported?: (node: GraphNode) => boolean
-  /** A view's (`groundedGraph`): the bundler's graph it reads, with every importer. */
-  built?: NodeGraph
   /** Build, after tree-shaking: whether the output has `node` (a module of one of its chunks: Rolldown `chunk.modules`, Rspack's chunk graph). */
   kept?: (node: GraphNode) => boolean
 }
@@ -116,8 +114,8 @@ export class IdsByFile {
  * Per environment: the resolved edges of every module our compiles judged
  * (importer id → its edges, with the revision of the input they were judged
  * in), replaced when the importer is judged again. Bounded by the live
- * modules. It feeds traces (diagnostics) and the decisions on a module that
- * is its own violation: an unchecked importer makes it real (`incoming`).
+ * modules. It feeds traces (diagnostics), and the imports of a shared module
+ * before a graph is known (`ImportProtectionEnv.importersOf`).
  */
 export class EdgeIndex {
   private readonly forward = new Map<
@@ -372,101 +370,5 @@ export function viteDevNodeGraph(
       return known
     },
     isEntry: (node) => isEntry(node.id),
-  }
-}
-
-/** A compilation's graph as a fresh build of the same source has it (`groundedGraph`). */
-export interface GroundedGraph extends NodeGraph {
-  /** Whether a node is supported: an entry, or imported by an importer that `counts`. */
-  supported: (node: GraphNode) => boolean
-  /** Whether a node's imports are in a fresh build: it is supported and not blocked. */
-  counts: (node: GraphNode) => boolean
-}
-
-/**
- * A compilation's graph as a fresh build of the same source has it
- * (design-rsc-phase1-settlement.md §2.2 and amendment 3, SPEC J6.7): an
- * importer counts when it is supported and not `blocked`; a node is
- * supported when it is an entry (the compilation holds it by itself) or has
- * a supported importer that is not `blocked` (a denied module served as
- * its mock: what it imported is in the graph only because an earlier state
- * served it as it is). A node with no importer and not an entry is not
- * supported: a module held for a reason the graph does not show grants
- * nothing. A cycle supports nothing by itself. `extra`: the importers the
- * graph does not show (client-reference handoffs), read through the same
- * graph.
- *
- * Read backward from the nodes asked about (a forward walk from the
- * entries would touch every module): a node's ancestors, through the
- * nodes that are not blocked, until an entry. Each answer is
- * remembered for the view's life: `blocked` must not change during it.
- */
-export function groundedGraph(
-  graph: NodeGraph,
-  blocked: (node: GraphNode) => boolean,
-  extra: (node: GraphNode, graph: NodeGraph) => Iterable<GraphNode>,
-): GroundedGraph {
-  const yes = new Set<string>()
-  const no = new Set<string>()
-  const supported = (start: GraphNode): boolean => {
-    const startKey = nodeKey(start)
-    if (yes.has(startKey)) {
-      return true
-    }
-    if (no.has(startKey)) {
-      return false
-    }
-    /** Each node seen, by key: the node it was found from (the start: null). */
-    const from = new Map<string, string | null>([[startKey, null]])
-    let queue = [start]
-    let found: string | null = null
-    search: while (queue.length > 0) {
-      const level: Array<GraphNode> = []
-      for (const node of queue) {
-        const key = nodeKey(node)
-        if (yes.has(key) || graph.isEntry(node)) {
-          found = key
-          break search
-        }
-        for (const importers of [graph.importers(node), extra(node, graph)]) {
-          for (const i of importers ?? []) {
-            const k = nodeKey(i)
-            if (from.has(k) || no.has(k) || blocked(i)) {
-              continue
-            }
-            from.set(k, key)
-            level.push(i)
-          }
-        }
-      }
-      queue = level
-    }
-    if (found === null) {
-      // (every node seen reaches no entry either: its ancestors were seen)
-      for (const k of from.keys()) {
-        no.add(k)
-      }
-      return false
-    }
-    // (each node on the path found: the start, and the importers up to it)
-    let k: string | undefined = found
-    while (k !== undefined) {
-      yes.add(k)
-      k = from.get(k) ?? undefined
-    }
-    return true
-  }
-  // (an importer's imports are in a fresh build when it is there and its
-  // imports are: not a denied module served as its mock)
-  const counts = (node: GraphNode) => !blocked(node) && supported(node)
-  return {
-    importers(node) {
-      const known = graph.importers(node)
-      return known && [...known].filter(counts)
-    },
-    isEntry: graph.isEntry,
-    built: graph.built ?? graph,
-    supported,
-    counts,
   }
 }

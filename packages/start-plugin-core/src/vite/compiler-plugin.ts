@@ -30,8 +30,10 @@ import {
   isFinalBuild,
   loadDerivedSource,
   normalizePath,
+  plainId,
   readersHotUpdate,
   readersWatchChange,
+  realId,
   rebuildStarts,
   resolveSameFileSpecifier,
   watchLoadedFile,
@@ -49,6 +51,8 @@ import {
   rolldownMocksInChunks,
   rolldownNodeGraph,
 } from '../import-protection/chunk-lists'
+import { ASSET_FILE_RE } from '../import-protection/rules'
+import { scriptTransform, sharedHostOf } from './script-transform'
 import { optimizedDependency, watchesSentinel } from './compiler-state'
 import { compileHandlerReach } from './handler-reach'
 import {
@@ -57,15 +61,20 @@ import {
   invalidateRemoved,
   keptByVite,
 } from './invalidation'
-import { ASSET_FILE_RE, latePassPlugin } from './late-pass-plugin'
-import { scriptTransform } from './script-transform'
+import { latePassPlugin } from './late-pass-plugin'
 import {
   devLookupPlugin,
   forwardPlugin,
   providerListPlugin,
   resolverPlugin,
 } from './server-fn-plugins'
-import type { DevEnvironment, Plugin, PluginOption, Rollup } from 'vite'
+import type {
+  DevEnvironment,
+  Environment,
+  Plugin,
+  PluginOption,
+  Rollup,
+} from 'vite'
 import type { ViteCompilerState, ViteStartEnvironment } from './compiler-state'
 
 /** Specifiers of import protection's edge modules. */
@@ -265,7 +274,7 @@ function envCompilerPlugins(
       }
     },
     resolveId: {
-      filter: { id: [SAME_FILE_SPECIFIER_RE, IP_SPECIFIER_RE] },
+      filter: { id: [SAME_FILE_SPECIFIER_RE, IP_SPECIFIER_RE, /\?/] },
       handler(source, importer) {
         const edge = resolveViteEdgeModuleId(source)
         if (edge !== null) {
@@ -291,19 +300,38 @@ function envCompilerPlugins(
             // as its other importers do (a re-export of its source entry
             // would load a second copy, without Vite's CommonJS interop)
             const target = ipEnv!.allowedTarget(edge)
-            const served =
-              target === null
-                ? target
-                : optimizedDependency(this.environment, target)
-            return served !== null && served !== target ? served : edge
+            return (target && bundleOf(this.environment, target)) ?? edge
           })
         }
-        return (
+        const named =
           resolveSameFileSpecifier(source, importer) ??
           // the resolver module imports the registry's modules (R158 rule 3)
           (importer === SERVER_FN_RESOLVER_ID
             ? resolveRegistrySpecifier(source)
             : null)
+        if (named !== null) {
+          // a vouched import of a pre-bundled dependency: its bundle, as its
+          // other importers get it, lifting what the import lifts
+          return (
+            (importer !== undefined &&
+              identify(named).real !== null &&
+              bundleOf(this.environment, named)) ||
+            named
+          )
+        }
+        // a request of a module of a vouched file's own family (another
+        // plugin's sub-request: an SFC's blocks) is of that module too
+        const real = importer === undefined ? null : identify(importer).real
+        if (real === null || !source.includes('?')) {
+          return null
+        }
+        return this.resolve(source, importer, { skipSelf: true }).then((r) =>
+          r &&
+          !r.external &&
+          identify(r.id).real === null &&
+          identify(r.id).path === identify(importer!).path
+            ? { ...r, id: realId(r.id, real) }
+            : r,
         )
       },
     },
@@ -324,7 +352,12 @@ function envCompilerPlugins(
           // import the compiler does not read may have brought it here:
           // a denied file's text is served as its mock
           const { outcome } = await s.start.transform(
-            { moduleType: 'asset', id, env },
+            {
+              moduleType: 'asset',
+              id,
+              env,
+              shared: sharedHostOf(this, s, env.name),
+            },
             () =>
               state.hostFor(s, this.environment, (source, imp, options) =>
                 this.resolve(source, imp, options),
@@ -469,50 +502,60 @@ function envCompilerPlugins(
      * warnings.
      */
     async generateBundle(_options, bundle) {
-      if (this.environment.mode !== 'build') {
-        return
-      }
       const s = state.sessionOf(this.environment)
-      if (!s.start.ip) {
+      const build = this.environment.mode === 'build'
+      if (!s.start.ip || (!build && !s.bundledDev)) {
         return
       }
       const ipEnv = s.start.ip.env(env.name)
+      const graph = rolldownNodeGraph(
+        env.name,
+        (id) => this.getModuleInfo(id),
+        bundle as never,
+      )
+      // the shared modules against the finished graph (SPEC J6.11): an
+      // import that gets what its answer is not fails the build (a bundled
+      // dev server's full build too)
+      const errors: Array<string> = []
+      for (const check of await ipEnv.checkShared(
+        graph,
+        (node) => this.getModuleInfo(node.id) !== null,
+      )) {
+        if (check.error) {
+          errors.push(check.error)
+        }
+      }
+      if (!build) {
+        if (errors.length > 0) {
+          this.error(errors.join('\n'))
+        }
+        return
+      }
       const live = ipEnv.hasMocks()
         ? rolldownMocksInChunks(bundle as never, ipEnv.mocks())
         : []
-      // no file import protection denies is in the output, however it got
-      // there (an asset another plugin read from disk: `new URL(…,
-      // import.meta.url)`); a mock's is empty
+      // no file import protection denies is in the output with its bytes,
+      // however it got there (an asset another plugin read from disk: `new
+      // URL(…, import.meta.url)`): a URL is never opened (SPEC J6.7)
       const assets = []
       for (const asset of env.type === 'client' ? Object.values(bundle) : []) {
         if (asset.type !== 'asset') {
           continue
         }
         for (const file of asset.originalFileNames) {
-          const self = await ipEnv.ownViolation(
+          const self = ipEnv.bytesViolation(
             normalizePath(path.resolve(this.environment.config.root, file)),
-            (p) => s.start.rawFacts.marker(p, env.name),
           )
           if (self) {
             const name = path.posix.basename(asset.fileName)
             assets.push({ self, importers: modulesNaming(bundle, name) })
-            if (self.behavior === 'mock') {
-              asset.source = ''
-            }
+            asset.source = ''
           }
         }
       }
       const reports = await ipEnv.surviving(
         live,
-        rolldownNodeGraph(
-          env.name,
-          (id) => this.getModuleInfo(id),
-          bundle as never,
-        ),
-        // (a denied file served as it was compiled first is reported: a
-        // build compiles it once)
-        (id) => this.getModuleInfo(id) !== null,
-        (id) => renderedIn(bundle, id),
+        graph,
         (specifier, importer) =>
           this.resolve(specifier, importer).then(
             (r) => (r && !r.external ? r.id : null),
@@ -521,7 +564,6 @@ function envCompilerPlugins(
         assets,
       )
       // every report first: the build fails once, with all of its errors
-      const errors: Array<string> = []
       for (const report of reports) {
         if (report.severity === 'error') {
           errors.push(report.message)
@@ -580,15 +622,14 @@ function modulesNaming(bundle: Rollup.OutputBundle, name: string) {
   )
 }
 
-/** Whether a module's code is in a chunk of the bundle (tree-shaking kept some of it). */
-function renderedIn(bundle: Record<string, unknown>, id: string): boolean {
-  for (const output of Object.values(bundle)) {
-    const modules = (
-      output as { modules?: Record<string, { renderedLength: number }> }
-    ).modules
-    if ((modules?.[id]?.renderedLength ?? 0) > 0) {
-      return true
-    }
-  }
-  return false
+/**
+ * The pre-bundled dependency a vouched id (`realId`) names, when its plain
+ * id is a dependency's source entry: the optimizer's bundle, flagged as
+ * `id` is (other importers get the bundle; its source entry would be a
+ * second copy, without Vite's CommonJS interop). Null otherwise.
+ */
+function bundleOf(environment: Environment, id: string): string | null {
+  const plain = plainId(id)
+  const bundle = optimizedDependency(environment, plain)
+  return bundle !== plain ? realId(bundle, identify(id).real) : null
 }

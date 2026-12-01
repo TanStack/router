@@ -31,8 +31,16 @@ export interface SourceIdentity {
   /** The foreign query of the canonical id, without the leading `?` ('' when none). */
   foreignQuery: string
   derived: DerivedQuery | null
+  /**
+   * What an import of a denied file lifted (`REAL_QUERY_KEY`): `all`, the
+   * file as written; `file`, its file rule only (its marker still judged).
+   * Kept in `canonicalId` (a module of its own), absent from `foreignQuery`.
+   */
+  real: RealLift | null
   lang: Lang | null
 }
+
+export type RealLift = 'all' | 'file'
 
 export type { Lang }
 
@@ -50,6 +58,14 @@ export const OWNED_QUERY_KEYS = {
 } as const
 
 const OWNED_KEY_SET = new Set<string>(Object.values(OWNED_QUERY_KEYS))
+
+/**
+ * The query key of a denied file's module that an import vouched for
+ * (import protection): `F?tss-real`, the file as written; `F?tss-real=file`,
+ * the file with only its file rule lifted. Printed by a plan (`realId`,
+ * `realSpecifier`), never by hand.
+ */
+export const REAL_QUERY_KEY = 'tss-real'
 
 /**
  * Splits a host id into path, query and fragment. A project path may carry
@@ -174,7 +190,9 @@ export function pathOfId(id: string): string {
 export function identify(hostId: string): SourceIdentity {
   const { base, query, hash } = splitQuery(hostId)
   let derived: DerivedQuery | null = null
+  let real: RealLift | null = null
   const foreign: Array<string> = []
+  const kept: Array<string> = []
   if (query.length > 0) {
     for (const part of query.split('&')) {
       if (part.length === 0) {
@@ -186,21 +204,63 @@ export function identify(hostId: string): SourceIdentity {
       if (OWNED_KEY_SET.has(key)) {
         // Several owned keys on one id: the last one wins; earlier ones are dropped.
         derived = parseDerived(key, decodeOwnedValue(value))
+      } else if (key === REAL_QUERY_KEY) {
+        real = value === 'file' ? 'file' : 'all'
+        kept.push(part)
       } else {
         foreign.push(part)
+        kept.push(part)
       }
     }
   }
-  const foreignQuery = foreign.join('&')
   const canonicalId =
-    base + (foreignQuery.length > 0 ? `?${foreignQuery}` : '') + hash
+    base + (kept.length > 0 ? `?${kept.join('&')}` : '') + hash
   return {
     canonicalId,
     path: base,
-    foreignQuery,
+    foreignQuery: foreign.join('&'),
     derived,
+    real,
     lang: langFromId(hostId),
   }
+}
+
+/** `query` with `pair` added as an owned key is: before a trailing language key (`lang.ts`), else last. */
+function withPair(query: string, pair: string): string {
+  if (query.length === 0) {
+    return pair
+  }
+  const last = query.lastIndexOf('&') + 1
+  if (/^lang\.\w+$/.test(query.slice(last))) {
+    return `${query.slice(0, last)}${pair}&${query.slice(last)}`
+  }
+  return `${query}&${pair}`
+}
+
+/** An id without `REAL_QUERY_KEY`: the module of the file that no import vouched for. */
+export function plainId(id: string): string {
+  if (!id.includes(REAL_QUERY_KEY)) {
+    return id
+  }
+  const { base, query, hash } = splitQuery(id)
+  const parts = query
+    .split('&')
+    .filter(
+      (part) =>
+        part !== REAL_QUERY_KEY && !part.startsWith(`${REAL_QUERY_KEY}=`),
+    )
+  return `${base}${parts.length > 0 && parts.join('') !== '' ? `?${parts.join('&')}` : ''}${hash}`
+}
+
+/** The id of a denied file's module an import vouched for, lifting `lift` (`REAL_QUERY_KEY`); the plain id for none. */
+export function realId(id: string, lift: RealLift | null): string {
+  const plain = plainId(id)
+  if (lift === null) {
+    return plain
+  }
+  const { base, query, hash } = splitQuery(plain)
+  const pair = lift === 'all' ? REAL_QUERY_KEY : `${REAL_QUERY_KEY}=file`
+  return `${base}?${withPair(query, pair)}${hash}`
 }
 
 /**
@@ -211,15 +271,7 @@ export function identify(hostId: string): SourceIdentity {
  */
 export function deriveId(canonicalId: string, q: DerivedQuery): string {
   const { base, query, hash } = splitQuery(canonicalId)
-  const pair = ownedQueryPair(q)
-  if (query.length === 0) {
-    return `${base}?${pair}${hash}`
-  }
-  const last = query.lastIndexOf('&') + 1
-  if (/^lang\.\w+$/.test(query.slice(last))) {
-    return `${base}?${query.slice(0, last)}${pair}&${query.slice(last)}${hash}`
-  }
-  return `${base}?${query}&${pair}${hash}`
+  return `${base}?${withPair(query, ownedQueryPair(q))}${hash}`
 }
 
 /**
@@ -234,16 +286,49 @@ export function deriveId(canonicalId: string, q: DerivedQuery): string {
  * only through the string printer (`specifierLiteral`).
  */
 export function sameFileSpecifier(targetId: string): string {
+  return realSpecifier(targetId, targetId)
+}
+
+/**
+ * The specifier `importerId` imports `targetId` by, another file's module
+ * included (`realId`: an import vouched for), printed as
+ * `sameFileSpecifier` prints its own: absolute, `#` as `\0#`; a path with a
+ * `!` relative to the importer's directory (`./`, `../`). An importer with
+ * no directory (a virtual module) gets the absolute path.
+ */
+export function realSpecifier(targetId: string, importerId: string): string {
   const { base, query, hash } = splitQuery(targetId)
-  const slash = base.lastIndexOf('/')
+  const from = pathOfId(importerId)
+  const dir = from.slice(0, from.lastIndexOf('/') + 1)
   const path =
-    slash !== -1 && base.includes('!') ? `./${base.slice(slash + 1)}` : base
+    base.includes('!') && ABSOLUTE_PATH_RE.test(dir)
+      ? relativeTo(dir, base)
+      : base
   return `${path.replace(/#/g, '\0#')}${query.length > 0 ? `?${query}` : ''}${hash}`
 }
 
-/** A specifier `sameFileSpecifier` may have printed that only `resolveSameFileSpecifier` resolves right: an owned key, or an escaped `#`. */
+/** An absolute path, POSIX or Windows (normalized: forward slashes). */
+const ABSOLUTE_PATH_RE = /^(?:\/|[A-Za-z]:\/)/
+
+/** `file` relative to directory `dir` (both absolute, `dir` ending in `/`), starting `./` or `../`. */
+function relativeTo(dir: string, file: string): string {
+  const from = dir.split('/').slice(0, -1)
+  const to = file.split('/')
+  let common = 0
+  while (
+    common < from.length &&
+    common < to.length - 1 &&
+    from[common] === to[common]
+  ) {
+    common++
+  }
+  const up = from.length - common
+  return `${up === 0 ? './' : '../'.repeat(up)}${to.slice(common).join('/')}`
+}
+
+/** A specifier `realSpecifier` may have printed that only `resolveSameFileSpecifier` resolves right: an owned key, the real key, or an escaped `#`. */
 export const SAME_FILE_SPECIFIER_RE = new RegExp(
-  `\0#|[?&](?:${Object.values(OWNED_QUERY_KEYS).join('|')})(?:=|&|$)`,
+  `\0#|[?&](?:${[...Object.values(OWNED_QUERY_KEYS), REAL_QUERY_KEY].join('|')})(?:=|&|$)`,
 )
 
 /**
@@ -262,10 +347,21 @@ export function resolveSameFileSpecifier(
   }
   const own = normalizePath(identify(importer).path)
   let id = specifier.replace(/\0#/g, '#')
-  if (id.startsWith('./')) {
-    id = own.slice(0, own.lastIndexOf('/') + 1) + id.slice(2)
+  if (id.startsWith('./') || id.startsWith('../')) {
+    const dir = own.slice(0, own.lastIndexOf('/')).split('/')
+    let rest = id
+    while (rest.startsWith('../')) {
+      dir.pop()
+      rest = rest.slice(3)
+    }
+    id = `${dir.join('/')}/${rest.startsWith('./') ? rest.slice(2) : rest}`
   }
-  return normalizePath(identify(id).path) === own ? id : null
+  // (a vouched import names another file: `realSpecifier`)
+  const target = identify(id)
+  return normalizePath(target.path) === own ||
+    (target.real !== null && ABSOLUTE_PATH_RE.test(target.path))
+    ? id
+    : null
 }
 
 /**

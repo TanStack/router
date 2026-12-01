@@ -12,8 +12,10 @@ import {
   invariantDiagnostic,
   invariantViolated,
   normalizePath,
+  plainId,
+  realId,
+  realSpecifier,
 } from '@tanstack/router-utils/compiler'
-import { NODE_MODULES_RE } from '../compiler/scope'
 import { importEdgesPlanner } from '../planners/edges'
 import { resolveImportProtectionConfig } from './config'
 import {
@@ -25,8 +27,6 @@ import {
 import {
   EdgeIndex,
   IdsByFile,
-  groundedGraph,
-  nodeKey,
   readSourceFile,
   traceFile,
   traceOf,
@@ -39,7 +39,14 @@ import {
 } from './pattern-imports'
 import { matchesAny } from './matchers'
 import { DevReporter, devViolationError } from './report'
-import { fileOrMarkerRule, importerInScope } from './rules'
+import {
+  ASSET_FILE_RE,
+  bytesRule,
+  fileOrMarkerRule,
+  importerInScope,
+  isUrlForm,
+  judgesName,
+} from './rules'
 import { normalizeFilePath, relativizePath } from './utils'
 import {
   IMPORT_EDGES_PLANNER,
@@ -55,8 +62,7 @@ import {
 } from './violations'
 import { mockLookup } from './chunk-lists'
 import {
-  formatServedConflict,
-  formatServedMismatch,
+  formatSharedAnswers,
   formatUncheckedImporters,
   formatViolation,
 } from './trace'
@@ -72,15 +78,9 @@ import type {
   EdgeModuleRef,
   ProductionMock,
 } from './edge-modules'
-import type {
-  GraphNode,
-  GroundedGraph,
-  NodeGraph,
-  SourceReader,
-  Trace,
-} from './graph-trace'
+import type { GraphNode, NodeGraph, SourceReader, Trace } from './graph-trace'
 import type { DevReport, DevReporterOptions, ReportSink } from './report'
-import type { EnvType } from './rules'
+import type { EnvType, RuleRef } from './rules'
 import type {
   EdgeViolation,
   RspackImportProtectionBuildInfo,
@@ -112,13 +112,13 @@ export interface CreateImportProtectionOptions {
   /** Whether the app renders React Server Components (`ReportContext.rsc`). */
   rsc?: boolean
   /**
-   * Whether the host settles a denied file's verdict from the compilation's
+   * Whether the host checks a shared module against the compilation's
    * finished graph before it serves the compilation (Rsbuild's
-   * `finishMake`): in development a module's own verdict is reported once
-   * it is final (`ImportProtectionEnv.reportSettled`), not at its compile,
-   * whose verdict is a guess. Default: the compile's verdict is final.
+   * `finishMake`, `ImportProtectionEnv.checkShared`): in development a shared
+   * module is reported from that graph (`ImportProtectionEnv.reportShared`),
+   * not at its compile, which names no importer. Default: at its compile.
    */
-  settles?: boolean
+  checksShared?: boolean
 }
 
 /** The code of one of our modules, for a host's `load` (or virtual file). */
@@ -151,7 +151,7 @@ export function createImportProtection(
         opts.readSource,
         opts.framework,
         opts.rsc ?? false,
-        opts.settles ?? false,
+        opts.checksShared ?? false,
       )
     : null
 }
@@ -192,19 +192,6 @@ export class ImportProtection {
   private readonly envs = new Map<string, ImportProtectionEnv>()
   private readonly listeners = new Set<EdgeModuleListener>()
   private readonly scopeCache = new Map<string, boolean>()
-  /**
-   * Per environment type, the modules the allowed imports of a released
-   * environment brought into it. A live environment's are read from its
-   * ledger (`ImportProtectionEnv.allowedImporters`: they live as long as an
-   * import allowed for them); a released one's stay for the session: the
-   * module also comes to environments of that type where nothing checked
-   * imports it (from plugin code), and a build releases the first
-   * environment before the next one builds.
-   */
-  private readonly releasedTargets: Record<EnvType, Set<string>> = {
-    client: new Set(),
-    server: new Set(),
-  }
   private warnedOnViolationFalse = false
   /** The type of each compile environment (`addEnvironment`): a released one starts over with it. */
   private readonly types = new Map<string, EnvType>()
@@ -238,8 +225,8 @@ export class ImportProtection {
     readonly readSource: SourceReader = readSourceFile,
     readonly framework: CompileStartFrameworkOptions = 'react',
     rsc = false,
-    /** Whether the host settles verdicts (`CreateImportProtectionOptions.settles`). */
-    readonly settles = false,
+    /** Whether the host checks shared modules at a point of its own (`CreateImportProtectionOptions.checksShared`). */
+    readonly checksShared = false,
   ) {
     this.planner = importEdgesPlanner(this)
     this.report = { config, readSource, framework, rsc }
@@ -308,12 +295,6 @@ export class ImportProtection {
   }
 
   private releaseNow(name: string): void {
-    const env = this.envs.get(name)
-    if (env) {
-      for (const target of env.allowedTargets()) {
-        this.releasedTargets[env.type].add(target)
-      }
-    }
     this.envs.delete(name)
     const publicName = this.publicNameOf(name)
     if (
@@ -370,123 +351,6 @@ export class ImportProtection {
     }
   }
 
-  /**
-   * The verdicts of the denied modules (compiled under their own id) of the
-   * compile environments `envs` in a compilation's `graph`, as a fresh
-   * build of the same source gives them (design-rsc-phase1-settlement.md
-   * §2.2, SPEC J6.7): a denied module is real exactly when an exempt or
-   * allowed import arrives at it from a module the app reaches without a
-   * denied module that is not real (`groundedGraph`), or, reached so
-   * itself, when an allowed import of an environment of its type brought
-   * it (R96) or `allowImport` allows the file (asked only of the modules
-   * still mock once no import makes another real). The least solution:
-   * every module starts mock, and the ones the rule makes real are added
-   * until none is, so a module is never real only because of itself (a
-   * cycle with its exempt barrel). Only the modules `decides` holds (the
-   * compilation's own) are decided; any other (another compilation's: a
-   * finished child's) keeps what its compile served.
-   */
-  async ground(
-    envs: Iterable<ImportProtectionEnv>,
-    graph: NodeGraph,
-    decides: (node: GraphNode) => boolean,
-  ): Promise<Grounding> {
-    interface Denied {
-      env: ImportProtectionEnv
-      self: EdgeViolation
-      node: GraphNode
-      key: string
-    }
-    const denied = new Set<string>()
-    /** The real ones, by key: what makes each real. */
-    const real = new Map<string, string>()
-    const open: Array<Denied> = []
-    for (const env of envs) {
-      for (const { self, verdict } of env.deniedModules()) {
-        const node = { env: env.name, id: self.importerId }
-        const key = nodeKey(node)
-        denied.add(key)
-        if (decides(node)) {
-          open.push({ env, self, node, key })
-        } else if (verdict === 'real') {
-          real.set(key, 'its compile served it as it is')
-        }
-      }
-    }
-    // (the client-reference imports of restored importers, before a verdict reads them)
-    for (const d of open) {
-      await d.env.answerHandoffs(d.self, graph)
-    }
-    const view = () => {
-      const realNow = new Set(real.keys())
-      return groundedGraph(
-        graph,
-        (n) => {
-          const key = nodeKey(n)
-          return denied.has(key) && !realNow.has(key)
-        },
-        (n, g) => this.handoffImporters(n, g),
-      )
-    }
-    for (;;) {
-      const grounded = view()
-      let added = false
-      for (const d of open) {
-        const why = real.has(d.key) ? null : d.env.grantOf(d.self, grounded)
-        if (why) {
-          real.set(d.key, why)
-          added = true
-        }
-      }
-      if (added) {
-        continue
-      }
-      for (const d of open) {
-        const why =
-          real.has(d.key) || !grounded.supported(d.node)
-            ? null
-            : await d.env.ownGrant(d.self, grounded)
-        if (why) {
-          real.set(d.key, why)
-          added = true
-        }
-      }
-      if (!added) {
-        break
-      }
-    }
-    const decided = new Set(open.map((d) => d.key))
-    return {
-      verdictOf(node) {
-        const key = nodeKey(node)
-        if (!decided.has(key)) {
-          return null
-        }
-        const why = real.get(key)
-        return why
-          ? { real: true, why }
-          : { real: false, why: 'no allowed import arrives at it' }
-      },
-    }
-  }
-
-  /**
-   * `graph` as the ledgers' verdicts make it (`groundedGraph`: what a denied
-   * module served as its mock imported is in no fresh build), for what reads
-   * the edges arriving at a module once the settlement ran (R147, reports,
-   * traces); `graph` itself when no module is served as its mock.
-   */
-  servedGraph(graph: NodeGraph): NodeGraph {
-    if (![...this.envs.values()].some((env) => env.servesAnyMock())) {
-      return graph
-    }
-    return groundedGraph(
-      graph,
-      (n) => this.envs.get(n.env)?.servesMock(n.id) === true,
-      (n, g) => this.handoffImporters(n, g),
-    )
-  }
-
   /** The name reports and callbacks give a compile environment. @internal */
   publicNameOf(name: string): string {
     return this.publicNames.get(name) ?? name
@@ -510,34 +374,6 @@ export class ImportProtection {
       this.notified.set(publicName, notified)
     }
     return notified
-  }
-
-  /**
-   * Whether an allowed import brought `resolved` into environments of this
-   * type (R96): a released environment's, or a live one's whose importer
-   * `counts` (default: every one; the settlement's verdicts count an
-   * importer in its compilation's graph only when the importer is in a
-   * fresh build, `groundedGraph`, so a denied module a cycle allows does
-   * not stay real by itself). @internal
-   */
-  targetAllowed(
-    type: EnvType,
-    resolved: string,
-    counts: (importer: GraphNode) => boolean = () => true,
-  ): boolean {
-    if (this.releasedTargets[type].has(resolved)) {
-      return true
-    }
-    for (const env of this.envs.values()) {
-      if (env.type === type) {
-        for (const importer of env.allowedImporters(resolved)) {
-          if (counts(importer)) {
-            return true
-          }
-        }
-      }
-    }
-    return false
   }
 
   /** `onViolation` returned `false`, which meant "allow" once. @internal */
@@ -580,9 +416,50 @@ export class ImportProtection {
   }
 
   /**
+   * The rule by which an environment of `envType` denies a file by itself,
+   * whoever imports it (SPEC J6.7): its marker (`marker` reads the module's),
+   * else its file rule where file names are judged (the scope; on a client,
+   * an app file outside it too; `excludeFiles` skips it). The id lifts what
+   * an import vouched for (`realId`): `?tss-real` everything,
+   * `?tss-real=file` the file rule. One function: the file's own compile
+   * and every importer's plan ask it, so they name one module of it.
+   */
+  deniedItself(
+    envType: EnvType,
+    id: string,
+    marker: (
+      id: string,
+    ) =>
+      | MarkerKind
+      | 'conflict'
+      | null
+      | Promise<MarkerKind | 'conflict' | null>,
+  ): Promise<RuleRef | null> {
+    const { path, real } = identify(id)
+    if (real === 'all') {
+      return Promise.resolve(null)
+    }
+    return fileOrMarkerRule(this.config, envType, plainId(id), marker, {
+      markerFirst: true,
+      files:
+        real === null &&
+        judgesName(this.config, envType, path, this.scopeCache),
+    })
+  }
+
+  /** `bytesRule` of this session's configuration (the scope cached). */
+  bytesRule(
+    envType: EnvType,
+    path: string,
+    text: string | null,
+  ): RuleRef | null {
+    return bytesRule(this.config, envType, path, text, this.scopeCache)
+  }
+
+  /**
    * Whether an importer is exempt by `exclude` or `ignoreImporters` (SPEC
-   * J6.7): its imports are not checked, but the planner indexes them, so a
-   * denied module it imports is allowed (`ImportProtectionEnv.allowsSelf`).
+   * J6.7): its imports are not checked, and one the planner reads names a
+   * denied file's real module (`deniedItself`, `realId`).
    */
   exempt(importerPath: string): boolean {
     const { exclude, ignoreImporters, root } = this.config
@@ -719,101 +596,51 @@ function unknownEdgeLoad(
 }
 
 /**
- * The verdict on a denied file compiled under its own id, as the
- * environment handed it to the bundler (the served ledger, written by the
- * commit of the file's answer): `self`, its own violation; `real`, an
- * unchecked importer imports it, or an allowed import brought it. An edge
- * module's state is its definition's (`EdgeState`). Every reader (the chunk-list
- * reader, the build report) reads it; none decides again.
+ * A shared module (SPEC J6.6): a denied file's module that no import
+ * vouched for (its plain id, `?tss-real=file` its marker denies, its text),
+ * which the imports nobody vouched for share (a pattern import, another
+ * plugin's, an uncompiled importer): the mock, or the real file when
+ * `allowImport` allows each of them. By its module id (`ImportProtectionEnv.shared`).
  */
-interface Served {
-  verdict: 'mock' | 'real'
+interface Shared {
+  /** What the module was served as: by its compile, a restored record, or the host's check. */
+  state: 'mock' | 'real'
   self: EdgeViolation
-  /**
-   * A denied file's verdict as the settlement gives it from the
-   * compilation's graph (`ImportProtection.ground`, `settle`: Rsbuild's
-   * `finishMake`), which its next compiles serve until the next settlement
-   * (a prediction: each settlement decides again): the edges a compile
-   * reads in its own environment can disagree with the graph (an exempt
-   * importer whose import a user's rule moved to another layer's module).
-   */
-  settled?: boolean
+  /** The state its next build serves, decided by the host's check of the finished graph (Rsbuild: `finishMake`). */
+  want?: 'mock' | 'real'
 }
 
 /**
- * A checked importer whose import reaches a denied file compiled under its
- * own id (`Incoming.checked`): an import the compiler does not read (a
- * pattern import, an import another plugin added), or a denied
- * client-reference import (`handoff`: its violation).
+ * One import of a shared module, as a graph holds it (`importersOf`): its
+ * module (the nearest of another file), and its answer when it carries one
+ * already (an allowed edge module, a client-reference handoff, an entry).
  */
-/**
- * An edge's state (`ImportProtectionEnv.edgeStates`, by its key): owned by
- * the edge's definition, not by an importer (`defineEdges`, `decide`).
- * `real`: `allowImport` allowed its import, the edge module re-exports the
- * target.
- */
-interface EdgeState {
-  verdict: 'mock' | 'real'
-  /**
-   * Read from a restored module's record (Rspack's persistent cache:
-   * another session's answer), until this session's `allowImport` answer
-   * replaces it (`restoredMismatches`). Any other state was written from
-   * this session's answer on the edge's one import (`dedupeKey`), asked once
-   * and remembered: it never differs.
-   */
-  restored?: true
-}
-
-interface CheckedEdge {
+interface Importer {
   /** The importer's file. */
   importer: string
   importerId: string
   /** The importer's compile environment. */
   env: string
+  /** Whether a report of the import is a violation at the importer (else R89's warning). */
+  checked: boolean
+  /** Its answer when the import carries one: no `allowImport` question. */
+  allowed?: boolean
+  /** A denied client-reference import: its violation (reported as recorded). */
   handoff?: EdgeViolation
+  /** The module is an entry: nothing can vouch for it. */
+  entry?: true
 }
 
-/**
- * The edges that arrive at a denied file compiled under its own id, each
- * classified by the records of its own environment (`incoming`).
- */
-interface Incoming {
-  /** The unchecked importers (files) whose import of it the compiler read: each makes it real (SPEC J6.7, R89). */
-  exempt: Set<string>
-  /** The importers (files) whose import of it `allowImport` allowed. */
-  allowed: Set<string>
-  /** The checked importers that reach the file itself. */
-  checked: Array<CheckedEdge>
-  /** The unchecked importers (files) that reach it through an import the compiler does not read. */
-  unread: Set<string>
-}
-
-/** The settlement's verdicts of a compilation (`ImportProtection.ground`). */
-export interface Grounding {
-  /** A denied module's verdict and what makes it so, when the settlement decides it (a module of the compilation itself); null otherwise. */
-  verdictOf: (node: GraphNode) => { real: boolean; why: string } | null
-}
-
-/**
- * R147: a denied file compiled under its own id whose importers disagree:
- * one needs it as it is, a checked one reaches the file itself.
- */
-interface Conflict {
-  self: EdgeViolation
-  verdict: 'mock' | 'real'
-  needers: Array<string>
-  allowed: Array<string>
-  /** An allowed import of another environment of this type brought it. */
-  elsewhere: boolean
-  /** The checked importers that reach the file itself. */
-  checked: Array<CheckedEdge>
-  /**
-   * The unchecked importers that reach the file itself, through an import
-   * the compiler does not read (an exempt pattern import, an import another
-   * plugin added): no conflict, but a Vite build serves the file as it
-   * compiled it first (files).
-   */
-  unread: Array<string>
+/** A shared module checked against a graph (`ImportProtectionEnv.checkShared`). */
+export interface SharedCheck {
+  /** Its module id. */
+  id: string
+  /** What it was served as. */
+  state: 'mock' | 'real'
+  /** What its importers' answers make it: real when it has importers and every one is allowed. */
+  want: 'mock' | 'real'
+  /** Formatted: an import gets what its answer is not (SPEC J6.11); null when none. */
+  error: string | null
 }
 
 /**
@@ -843,6 +670,23 @@ interface RegisteredModule {
   deferred?: Map<string, EdgeViolation>
 }
 
+/**
+ * An edge's state (`ImportProtectionEnv.states`, by its key), owned by the
+ * edge's definition, not by an importer (`defineEdges`, `decide`): `real`,
+ * `allowImport` allowed its import, the edge module re-exports the target.
+ */
+interface EdgeState {
+  verdict: 'mock' | 'real'
+  /**
+   * Read from a restored module's record (Rspack's persistent cache:
+   * another session's answer), until this session's `allowImport` answer
+   * replaces it (`restoredMismatches`). Any other state was written from
+   * this session's answer on the edge's one import (`dedupeKey`), asked once
+   * and remembered: it never differs.
+   */
+  restored?: true
+}
+
 /** A compile output, as `compileModule` returns it (structural). */
 export interface CompiledOutputLike {
   output: string
@@ -861,8 +705,8 @@ export interface IpRecord {
   envOutput: boolean
   /** The edges its plan judged; null: none (the planner did not run). */
   edges: ReturnType<typeof judgedEdgesOf>
-  /** The verdict on a module that is its own violation; null: it is none. */
-  self: Served | null
+  /** A shared module (its own violation): what it was served as; null: it is none. */
+  self: { state: 'mock' | 'real'; self: EdgeViolation } | null
 }
 
 /** An edge module a judgement's code names (`defineEdges`), with `allowImport`'s decision on it (null: undecided, the mock). */
@@ -880,8 +724,8 @@ export interface EdgeDefinition {
 export interface Judgement {
   record: IpRecord
   edgeModules: Array<EdgeDefinition>
-  /** The mock to serve instead of the output (its own violation). */
-  mock?: { code: string; id: string }
+  /** A shared module's code to serve instead of the output (`judgeSelf`): its mock, or a re-export of the real file. */
+  replacement?: { code: string; id: string }
   /** Fails the module, current or not (dev `behavior: 'error'`). */
   error: Error | null
   /**
@@ -890,6 +734,17 @@ export interface Judgement {
    * answer: a newer one overtook it).
    */
   reports: Array<Report>
+}
+
+/**
+ * What a host knows of a shared module's importers when it compiles it
+ * (`ImportProtectionEnv.judge`): a graph naming at least those that
+ * requested it (a Vite build's scan of the modules it loaded). Absent: the
+ * environment's graph (a Vite dev server's), else none (Rsbuild: its check
+ * decides, `ImportProtectionEnv.checkShared`).
+ */
+export interface SharedHost {
+  graph: NodeGraph
 }
 
 /** One report of a commit (`Judgement.reports`). */
@@ -913,10 +768,10 @@ const NO_TRACE: Trace = { steps: [], fromEntry: false }
 
 /**
  * One compile environment's import protection: its edges, edge modules,
- * served ledger and importer records (an Rsbuild layer's module of a file
+ * shared modules and importer records (an Rsbuild layer's module of a file
  * is the layer environment's).
  */
-class ImportProtectionEnv {
+export class ImportProtectionEnv {
   /** Resolved edges of every judged importer (trace steps). */
   readonly edges: EdgeIndex
   /** The bundler's graph (dev: the dev server's module graphs; build: the compilation's, set per pass by `surviving`). */
@@ -925,7 +780,7 @@ class ImportProtectionEnv {
   readonly clientReferences = new Set<string>()
   /** Dev report queue (`useDevReporter`). */
   reporter: DevReporter | null = null
-  private readonly modules = new Map<string, RegisteredModule>()
+  readonly modules = new Map<string, RegisteredModule>()
   /** The edge modules of each importer's last compile, by importer id. */
   private readonly byImporter = new Map<
     string,
@@ -934,13 +789,13 @@ class ImportProtectionEnv {
   private readonly importersByFile = new IdsByFile()
   /** The edge keys holding a deferred violation (`RegisteredModule.deferred`), by its importer's file: what `forget` and `hold` release. */
   private readonly deferredByFile = new Map<string, Set<string>>()
-  /** The served ledger (`Served`): a denied file compiled under its own id, by that id (`normalizePath`). */
-  private readonly served = new Map<string, Served>()
+  /** The shared modules (`Shared`), by module id (`normalizePath`). */
+  private readonly shared = new Map<string, Shared>()
   /**
    * The edges' states (`EdgeState`), by edge key: what their definitions
    * hold (a restored edge's state may come before its definition).
    */
-  private readonly edgeStates = new Map<string, EdgeState>()
+  readonly states = new Map<string, EdgeState>()
   /** Dev: pending violations confirmed by the bundler's request (`${importerId}\0${edgeKey}`). */
   private readonly confirmed = new Set<string>()
   private runtimeEmitted = false
@@ -995,7 +850,7 @@ class ImportProtectionEnv {
         v.behavior !== 'mock' ||
         v.pending ||
         // (a denied handoff is reported with the module it brings, and a
-        // module's own violation by `reportSettled`)
+        // shared module by `reportShared`)
         v.handoff ||
         v.self ||
         (await this.decide(v))
@@ -1005,6 +860,11 @@ class ImportProtectionEnv {
       await this.notify(v)
       this.report(v)
     }
+  }
+
+  /** Whether a shared module may be served otherwise than its imports now ask (`checkShared` has something to compare: `allowImport` and a shared module). */
+  get sharing(): boolean {
+    return this.ip.config.allowImport !== undefined && this.shared.size > 0
   }
 
   /** Whether the graph knows how `importerId` is reached. */
@@ -1041,22 +901,18 @@ class ImportProtectionEnv {
 
   /**
    * An asset id (`isAssetId`: `x.ts?raw`, `x.svg?url`, `?inline`, `?worker`)
-   * is the file's text and never compiled, so the planner cannot make it its
-   * own violation: the same verdict, as the output of a compile, for the host
-   * to judge (`judge`, through `StartCompilerSession.transform`). Null when nothing can deny it here. On a
-   * server only the static edge is judged: the text or URL of a client-only
-   * file runs nothing of it there. The marker is read only for a file of a
-   * language (`marker`); a conflict is reported in a compile, which never
-   * comes, so it denies the text here.
+   * is the file's bytes and never compiled, so the planner cannot make it its
+   * own violation: the same verdict, by its bytes (`bytesViolation`), as the
+   * output of a compile, for the host to judge (`judge`, through
+   * `StartCompilerSession.transform`). Null when nothing can deny it here.
+   * On a server only the static edge is judged: the text or URL of a
+   * client-only file runs nothing of it there.
    */
-  async assetOutput(
-    id: string,
-    marker: (path: string) => Promise<MarkerKind | 'conflict' | null>,
-  ): Promise<CompiledOutputLike | null> {
+  assetOutput(id: string): CompiledOutputLike | null {
     if (this.type !== 'client' || id.startsWith('\0')) {
       return null
     }
-    const own = await this.ownViolation(id, marker)
+    const own = this.bytesViolation(id)
     return {
       output: id,
       facts: {
@@ -1068,40 +924,24 @@ class ImportProtectionEnv {
   }
 
   /**
-   * The violation a file is of its own in this environment, as its text or
-   * URL reaches it (an asset query, an asset of the output): its file rule
-   * or its marker. Null when nothing denies it.
+   * The violation a file is of its own in this environment as its bytes
+   * reach it (an asset query, an asset of the output): its file rule, or a
+   * denying marker its text mentions (`ImportProtection.bytesRule`). Null
+   * when nothing denies it.
    */
-  async ownViolation(
-    id: string,
-    marker: (path: string) => Promise<MarkerKind | 'conflict' | null>,
-  ): Promise<EdgeViolation | null> {
+  bytesViolation(id: string): EdgeViolation | null {
     const { path } = identify(id)
-    const { config } = this.ip
-    // (a dependency's file name is judged when the scope reaches it; its
-    // marker, wherever it is)
-    const rule = await fileOrMarkerRule(
-      config,
+    const rule = this.ip.bytesRule(
       this.type,
       path,
-      async (id) => {
-        if (identify(id).lang === null) {
-          return null
-        }
-        const m = await marker(id)
-        return m === 'conflict' ? 'server-only' : m
-      },
-      {
-        markerFirst: true,
-        files:
-          !NODE_MODULES_RE.test(path) ||
-          this.ip.inScope(path) ||
-          this.ip.exempt(path),
-      },
+      ASSET_FILE_RE.test(path) ? null : this.ip.readSource(path),
     )
     return (
       rule &&
-      selfViolationOf(config, this, id, rule, { names: [], hasDefault: true })
+      selfViolationOf(this.ip.config, this, id, rule, {
+        names: [],
+        hasDefault: true,
+      })
     )
   }
 
@@ -1109,11 +949,10 @@ class ImportProtectionEnv {
    * Judges a compile of an id of this environment (fresh or cached) and
    * writes nothing an importer owns (`commit` does, for a current answer
    * only): the importer's record (its violations, judged edges, client
-   * references, the verdict on a module that is its own violation), its
-   * edge modules with `allowImport`'s decision on each (`defineEdges`
-   * defines them for every answer: its code names them), the mock a module
-   * that is its own violation is served as unless it has real demand
-   * (`allowsSelf`), in dev the error of `behavior: 'error'` violations
+   * references, what a shared module was served as), its edge modules with
+   * `allowImport`'s decision on each (`defineEdges` defines them for every
+   * answer: its code names them), a shared module's code (`judgeSelf`:
+   * `host`, its importers now), in dev the error of `behavior: 'error'` violations
    * `allowImport` does not allow (the module must not be served, current or
    * not), and the reports a commit runs (`onViolation`, the dev reporter).
    * A build reports a served mock on survival (`surviving`), a dev compile
@@ -1123,16 +962,21 @@ class ImportProtectionEnv {
   judge(
     importerId: string,
     out: CompiledOutputLike,
+    host?: SharedHost,
   ): Judgement | Promise<Judgement> {
-    const violations = violationsOf(out)
-    const judged = judgedEdgesOf(out)
+    const all = violationsOf(out)
+    // a shared module's code is its mock or a re-export of the real file:
+    // the file's own imports are its real module's (`?tss-real`)
+    const own = all.find((v) => v.self && v.env === this.name)
+    const violations = own ? [own] : all
+    const judged = own ? null : judgedEdgesOf(out)
     const record: IpRecord = {
       violations,
       clientReferences: clientReferencesOf(out),
       envOutput: out.output === 'env',
       // the edges its plan judged, a cached plan's as a fresh one's; none
       // (the planner did not run: the module imports nothing now): what it
-      // imported before is no edge any more, nor a real demand it made
+      // imported before is no edge any more
       edges: judged,
       self: null,
     }
@@ -1156,48 +1000,61 @@ class ImportProtectionEnv {
       error: null,
       reports: [],
     }
-    const self = violations.find((v) => v.self && v.env === this.name)
-    if (!self) {
+    if (!own) {
       return violations.length > 0
         ? this.judgeImports(judgement, violations)
         : judgement
     }
-    return this.judgeSelf(judgement, self)
+    return this.judgeSelf(judgement, own, host)
   }
 
-  /** `judge` of a module that is its own violation: served real or as its mock. */
+  /**
+   * `judge` of a shared module (its own violation): its mock, or, when
+   * `allowImport` allows each import the host's graph names now (`host`) or
+   * the host's check decided it (`Shared.want`), a re-export of the real
+   * file (an asset: its bytes). A URL is never opened (SPEC J6.7). Without
+   * `allowImport`, always the mock.
+   */
   private async judgeSelf(
     judgement: Judgement,
     self: EdgeViolation,
+    host: SharedHost | undefined,
   ): Promise<Judgement> {
     const id = normalizePath(self.importerId)
-    // (the graph's verdict of the last settlement, else the guess)
-    const settled = this.served.get(id)?.settled
-    const real = settled ?? (await this.allowsSelf(self))
-    judgement.record.self = {
-      verdict: real ? 'real' : 'mock',
-      self,
-      ...(settled !== undefined && { settled }),
+    const { allowImport } = this.ip.config
+    const opens = allowImport !== undefined && !isUrlForm(self.resolved!)
+    let state: 'mock' | 'real' = 'mock'
+    if (opens) {
+      // (a host that checks the finished graph names no importer at a
+      // compile: the mock until its check decides)
+      state =
+        this.shared.get(id)?.want ??
+        (this.ip.checksShared
+          ? 'mock'
+          : this.wantOf(
+              await this.answersOf(
+                self,
+                this.importersOf(self, host?.graph ?? this.graph),
+              ),
+            ))
     }
-    if (real) {
-      return this.judgeImports(
-        judgement,
-        judgement.record.violations.filter((v) => v !== self),
-      )
+    judgement.record.self = { state, self }
+    if (state === 'real') {
+      judgement.replacement = this.realOf(self)
+      return judgement
     }
-    judgement.mock = this.mockOf(self)
+    judgement.replacement = this.mockOf(self)
     if (this.ip.config.mode !== 'dev') {
       return judgement
     }
     const errors: Array<DevReport> = []
-    for (const { v, owner } of this.devReportsOf(self, null)) {
-      if (v.behavior === 'error') {
-        errors.push(owner.devReport(v))
-      }
-      // (a host that settles: the verdict is a guess, reported once final,
-      // `reportSettled`; the module's failure is its compile's, and a
-      // settlement that serves it otherwise builds it again)
-      if (!this.ip.settles) {
+    // (a host that checks the module against its finished graph reports it
+    // from that graph, `reportShared`: the compile names no importer)
+    if (!this.ip.checksShared) {
+      for (const { v, owner } of this.devReportsOf(self, host?.graph ?? null)) {
+        if (v.behavior === 'error') {
+          errors.push(owner.devReport(v))
+        }
         judgement.reports.push(async (current) => {
           await owner.notify(v)
           if (current()) {
@@ -1270,7 +1127,7 @@ class ImportProtectionEnv {
     for (const e of edgeModules) {
       const m = this.defineModule(e.key, e.content, e.emit)
       if (e.verdict) {
-        this.edgeStates.set(e.key, { verdict: e.verdict })
+        this.states.set(e.key, { verdict: e.verdict })
       }
       if (e.deferred) {
         ;(m.deferred ??= new Map()).set(
@@ -1307,9 +1164,14 @@ class ImportProtectionEnv {
       this.edges.delete(importerId)
     }
     if (record.self) {
-      this.served.set(normalizePath(importerId), record.self)
-    } else if (this.served.size > 0) {
-      this.served.delete(normalizePath(importerId))
+      // (a check's decision stays for the module's next builds)
+      const want = this.shared.get(normalizePath(importerId))?.want
+      this.shared.set(normalizePath(importerId), {
+        ...record.self,
+        ...(want && { want }),
+      })
+    } else if (this.shared.size > 0) {
+      this.shared.delete(normalizePath(importerId))
     }
   }
 
@@ -1328,24 +1190,23 @@ class ImportProtectionEnv {
     if (this.clientReferences.size > 0) {
       this.clientReferences.delete(normalizePath(importerId))
     }
-    if (this.served.size > 0) {
-      this.served.delete(normalizePath(importerId))
+    if (this.shared.size > 0) {
+      this.shared.delete(normalizePath(importerId))
     }
   }
 
   /**
-   * Dev: what a module that is its own violation, served its mock, is
-   * reported as: the denied client-reference imports that bring it (each
-   * of its own environment, at its position; in `graph`, else those its
-   * environments read), else itself.
+   * Dev: what a shared module served as its mock is reported as: the denied
+   * client-reference imports that bring it (each of its own environment, at
+   * its position; in `graph`, else those its environments read), else itself.
    */
   private devReportsOf(
     self: EdgeViolation,
     graph: NodeGraph | null,
   ): Array<{ v: EdgeViolation; owner: ImportProtectionEnv }> {
     const out: Array<{ v: EdgeViolation; owner: ImportProtectionEnv }> = []
-    for (const c of this.incoming(self, graph).checked) {
-      const owner = c.handoff && this.ip.liveEnv(c.env)
+    for (const c of this.importersOf(self, graph)) {
+      const owner = c.handoff && c.allowed !== true && this.ip.liveEnv(c.env)
       if (owner) {
         out.push({ v: c.handoff!, owner })
       }
@@ -1353,7 +1214,29 @@ class ImportProtectionEnv {
     return out.length > 0 ? out : [{ v: self, owner: this }]
   }
 
-  /** The mock a module that is its own violation is served as, rendered from the judged violation (no registered edge read). */
+  /** A shared module's real state: a re-export of the file's module lifting what denied it (`realId`); an asset's bytes (no replacement). */
+  private realOf(
+    self: EdgeViolation,
+  ): { code: string; id: string } | undefined {
+    const id = self.importerId
+    if (identify(id).lang === null || ASSET_FILE_RE.test(identify(id).path)) {
+      return undefined
+    }
+    const c = self.module.content
+    return {
+      code: allowedModuleCode(
+        c,
+        realSpecifier(realId(id, c.lift ?? 'all'), id),
+      ),
+      id: this.ip.ids.specifier({
+        env: this.name,
+        kind: 'edge',
+        key: self.module.key,
+      }),
+    }
+  }
+
+  /** The mock a shared module is served as, rendered from the judged violation (no registered edge read). */
   private mockOf(self: EdgeViolation): { code: string; id: string } {
     const key = self.module.key
     return {
@@ -1378,7 +1261,8 @@ class ImportProtectionEnv {
    */
   private async allows(v: EdgeViolation): Promise<boolean> {
     const { allowImport } = this.ip.config
-    if (!allowImport) {
+    // (a URL is never opened: no bundler tells which module it came from)
+    if (!allowImport || (v.resolved !== null && isUrlForm(v.resolved))) {
       return false
     }
     const { publicName } = this
@@ -1397,14 +1281,14 @@ class ImportProtectionEnv {
   /**
    * `allows`, its answer written as the state of the import's edge module
    * or handoff (outside a judgement: an edge module about to load,
-   * `confirm`; a restored record, `restoredMismatches`, `reportAgain`; the
-   * handoffs a settlement answers, `answerHandoffs`).
+   * `confirm`; a restored record, `restoredMismatches`, `reportAgain`; a
+   * restored importer's handoff, `answersOf`).
    */
   private async decide(v: EdgeViolation): Promise<boolean> {
     const allowed = await this.allows(v)
     // (no `allowImport`: no decision, the edge stays undecided)
     if (!v.self && this.ip.config.allowImport) {
-      this.edgeStates.set(v.module.key, { verdict: allowed ? 'real' : 'mock' })
+      this.states.set(v.module.key, { verdict: allowed ? 'real' : 'mock' })
     }
     return allowed
   }
@@ -1431,94 +1315,95 @@ class ImportProtectionEnv {
   }
 
   /**
-   * The edges that arrive at a module that is its own violation, each
-   * classified with the records of its own environment: the connections
-   * of `graph` into this environment's module of the file (null: the
-   * edges this environment read, the guess of a compile before the graph
-   * is complete), and, when the file is client references in an
-   * environment whose client references this one renders, the connections
-   * into that environment's module of it (its imports there are handoffs:
-   * `EdgeViolation.handoff`). Nothing asks which modules import the path
-   * in this environment: an exempt importer's import is demand where the
-   * bundler resolved it to (SPEC J6.7).
+   * The imports of a shared module (`self`) a graph holds (SPEC J6.6): the
+   * connections of `graph` into this environment's module (null: the edges
+   * this environment's plans read, before a graph is known), each by the
+   * nearest importing module of another file (an SFC block stands for its
+   * SFC, a context module for the modules importing it: the graph's), and,
+   * when the file is client references in an environment whose client
+   * references this one renders, the imports there (handoffs, each with
+   * its answer, asked there: `EdgeViolation.handoff`). Two kinds carry an
+   * answer already: an edge module of ours (an allowed one: a mocked one
+   * imports nothing) when it asked about the rule denying the module (else
+   * it stands for its importer, asked again), and an entry (nothing vouches
+   * for it). An importer is checked when it is in the scope, or the file's
+   * marker denies it and nothing exempts it (else: R89's warning).
    */
-  private incoming(self: EdgeViolation, graph: NodeGraph | null): Incoming {
+  private *importersOf(
+    self: EdgeViolation,
+    graph: NodeGraph | null,
+  ): Generator<Importer> {
     const target = self.resolved!
-    const out: Incoming = {
-      exempt: new Set(),
-      allowed: new Set(),
-      checked: [],
-      unread: new Set(),
-    }
-    // (an importer merely outside the scope: only of a file outside it too, R89)
-    const inside = this.ip.inScope(traceFile(target))
-    // a marker denies the file to every importer the user does not exempt,
-    // whether the compiler reads it or not (a package's barrel)
+    const node = { env: this.name, id: self.importerId }
     const byMarker = self.rule.type === 'marker'
     const sources = this.ip.handoffSources(this.name, target)
-    const classify = (from: GraphNode, read: boolean) => {
+    const of = (from: GraphNode): Importer => {
+      const importer = traceFile(from.id)
+      return {
+        importer,
+        importerId: from.id,
+        env: from.env,
+        checked:
+          this.ip.inScope(importer) || (byMarker && !this.ip.exempt(importer)),
+      }
+    }
+    const known = graph?.importers(node) ?? null
+    if (known === null) {
+      for (const importerId of this.edges.importers(target)) {
+        yield of({ env: this.name, id: importerId })
+      }
+    }
+    const seen = new Set<string>()
+    const walk = function* (
+      this: ImportProtectionEnv,
+      from: GraphNode,
+    ): Generator<Importer> {
+      if (seen.has(`${from.env}\0${from.id}`)) {
+        return
+      }
+      seen.add(`${from.env}\0${from.id}`)
+      // (the bundler's module loading a server chunk's client references:
+      // plugin-rsc's in `ssr`; the handoff below is the import)
+      if (sources.length > 0 && from.id.startsWith('\0')) {
+        return
+      }
       const ref = this.ip.ids.parse(from.id)
-      if (ref) {
-        // an edge module importing it re-exports it: allowed
-        if (ref.kind === 'edge') {
-          for (const importer of this.ip.liveEnv(ref.env)?.allowedBy(ref.key) ??
-            []) {
-            out.allowed.add(importer)
+      if (ref?.kind === 'edge') {
+        const env = this.ip.liveEnv(ref.env)
+        for (const v of env?.modules.get(ref.key)?.violations.values() ?? []) {
+          yield {
+            importer: v.importer,
+            importerId: v.importerId,
+            env: ref.env,
+            checked: true,
+            ...(v.rule.type === self.rule.type && { allowed: true }),
           }
         }
         return
       }
-      const importer = traceFile(from.id)
-      if (byMarker) {
-        if (this.ip.exempt(importer)) {
-          out.exempt.add(importer)
-        } else {
-          out.checked.push({ importer, importerId: from.id, env: from.env })
-        }
-      } else if (
-        read &&
-        !this.ip.inScope(importer) &&
-        (!inside || this.ip.exempt(importer))
-      ) {
-        out.exempt.add(importer)
-      } else if (!this.ip.inScope(importer)) {
-        out.unread.add(importer)
-      } else {
-        // (an import read but not substituted: of a file whose marker only its
-        // own compile reads, an SFC)
-        out.checked.push({ importer, importerId: from.id, env: from.env })
+      if (ref) {
+        return
       }
+      if (traceFile(from.id) === self.importer && from.id !== node.id) {
+        // (an SFC's module imports its own blocks: its importers import it)
+        for (const up of graph?.importers(from) ?? []) {
+          yield* walk.call(this, up)
+        }
+        return
+      }
+      yield of(from)
     }
-    const node = { env: this.name, id: self.importerId }
-    const known = graph?.importers(node) ?? null
-    if (known === null) {
-      // (the guess: what this environment read is demand or nothing: a
-      // checked import of it is substituted)
-      for (const importerId of this.edges.importers(target)) {
-        const importer = traceFile(importerId)
-        if (!this.ip.inScope(importer)) {
-          classify({ env: this.name, id: importerId }, true)
-        }
-      }
-    } else {
-      for (const from of known) {
-        // (the bundler's module loading a server chunk's client references:
-        // plugin-rsc's in `ssr`; the handoff below is the import)
-        if (sources.length > 0 && from.id.startsWith('\0')) {
-          continue
-        }
-        if (traceFile(from.id) === self.importer && from.id !== node.id) {
-          // (Rsbuild: an SFC's own module imports its compiled script block,
-          // the module denied here; the SFC's importers import it)
-          for (const sfcImporter of graph!.importers(from) ?? []) {
-            classify(sfcImporter, false)
-          }
-          continue
-        }
-        classify(
-          from,
-          this.ip.edgesOf(from.env)?.edge(from.id, target) !== undefined,
-        )
+    for (const from of known ?? []) {
+      yield* walk.call(this, from)
+    }
+    if (sources.length === 0 && graph?.isEntry(node)) {
+      yield {
+        importer: self.importer,
+        importerId: self.importerId,
+        env: this.name,
+        checked: true,
+        allowed: false,
+        entry: true,
       }
     }
     for (const source of sources) {
@@ -1531,39 +1416,117 @@ class ImportProtectionEnv {
       for (const from of into) {
         const handoffs = source.handoffsOf(from.id, target)
         if (handoffs.length === 0) {
-          classify(from, source.edges.edge(from.id, target) !== undefined)
+          yield of(from)
         }
         // (each import of the file, its own edge with its own answer:
         // `dedupeKey`, one per specifier)
         for (const handoff of handoffs) {
-          if (source.allowedBy(handoff.module.key).next().done) {
-            out.checked.push({
-              importer: handoff.importer,
-              importerId: from.id,
-              env: source.name,
-              handoff,
-            })
-          } else {
-            out.allowed.add(handoff.importer)
+          yield {
+            importer: handoff.importer,
+            importerId: from.id,
+            env: source.name,
+            checked: true,
+            handoff,
+            ...(source.states.has(handoff.module.key) && {
+              allowed:
+                source.states.get(handoff.module.key)!.verdict === 'real',
+            }),
           }
         }
       }
     }
+  }
+
+  /** What `allowImport` is asked about an import of a shared module: the importing module, and the file (SPEC J6.6). */
+  private askOf(self: EdgeViolation, c: Importer): EdgeViolation {
+    const { self: _self, ...violation } = self
+    return {
+      ...violation,
+      env: this.name,
+      envType: this.type,
+      edgeKey: `${self.edgeKey}\u0000${c.importerId}`,
+      importer: c.importer,
+      importerId: c.importerId,
+    }
+  }
+
+  /** Each import of a shared module (`importersOf`) with its answer (asked once per importing module and file). */
+  private async answersOf(
+    self: EdgeViolation,
+    importers: Iterable<Importer>,
+  ): Promise<Array<Importer & { allowed: boolean }>> {
+    const out: Array<Importer & { allowed: boolean }> = []
+    for (const c of importers) {
+      // (a handoff is asked in its own environment, where its import is:
+      // a restored importer's is asked here first)
+      const source = c.handoff && this.ip.liveEnv(c.env)
+      out.push({
+        ...c,
+        allowed:
+          c.allowed ??
+          (source
+            ? await source.decide(c.handoff!)
+            : await this.allows(this.askOf(self, c))),
+      })
+    }
     return out
   }
 
-  /** Whether the edges arriving at a module that is its own violation make it real (`incoming`), or an allowed import of this type brought it (R96). */
-  private demanded(self: EdgeViolation, incoming: Incoming): boolean {
-    return (
-      incoming.exempt.size > 0 ||
-      incoming.allowed.size > 0 ||
-      this.ip.targetAllowed(this.type, self.resolved!)
-    )
+  /** What a shared module is by its imports' answers: real when it has imports and every one is allowed. */
+  private wantOf(
+    answers: ReadonlyArray<{ allowed: boolean }>,
+  ): 'mock' | 'real' {
+    return answers.length > 0 && answers.every((a) => a.allowed)
+      ? 'real'
+      : 'mock'
   }
 
-  /** Whether a module that is its own violation has real demand, known without asking, from the edges its compile can read (`incoming` without a graph). */
-  private selfAllowed(self: EdgeViolation): boolean {
-    return this.demanded(self, this.incoming(self, null))
+  /**
+   * The check of the shared modules of this environment `graph` holds
+   * (SPEC J6.6, J6.11), at the host's point: what each was served as,
+   * what its imports' answers make it, and the error when an import gets
+   * what its answer is not. Nothing without `allowImport` (every shared
+   * module is the mock) and for a URL (never opened).
+   */
+  async checkShared(
+    graph: NodeGraph,
+    holds: (node: GraphNode) => boolean = () => true,
+  ): Promise<Array<SharedCheck>> {
+    const out: Array<SharedCheck> = []
+    if (!this.ip.config.allowImport) {
+      return out
+    }
+    for (const [id, entry] of this.shared) {
+      const { self } = entry
+      const node = { env: this.name, id: self.importerId }
+      if (isUrlForm(self.resolved!) || !holds(node)) {
+        continue
+      }
+      const answers = await this.answersOf(self, this.importersOf(self, graph))
+      const want = this.wantOf(answers)
+      const differ = answers.filter(
+        (a) => a.allowed !== (entry.state === 'real'),
+      )
+      let error: string | null = null
+      if (differ.length > 0 || (entry.state === 'real' && want === 'mock')) {
+        error = formatSharedAnswers(
+          violationInfo(self, this.ip.config, NO_TRACE, this.publicName),
+          entry.state,
+          answers,
+          this.ip.report,
+        )
+      }
+      out.push({ id, state: entry.state, want, error })
+    }
+    return out
+  }
+
+  /** Records what the host's check decided a shared module's next build serves (`checkShared`; Rsbuild). */
+  want(id: string, state: 'mock' | 'real'): void {
+    const entry = this.shared.get(normalizePath(id))
+    if (entry) {
+      entry.want = state
+    }
   }
 
   /** The denied client-reference imports of `target` by `importerId` recorded here, one per import (a specifier: `EdgeViolation.handoff`). @internal */
@@ -1580,54 +1543,6 @@ class ImportProtectionEnv {
       }
     }
     return out
-  }
-
-  /** The importers (files) of an edge module or handoff `allowImport` allowed (by key), while their import is there. @internal */
-  *allowedBy(key: string): Generator<string> {
-    if (this.edgeStates.get(key)?.verdict === 'real') {
-      for (const v of this.modules.get(key)?.violations.values() ?? []) {
-        yield v.importer
-      }
-    }
-  }
-
-  /**
-   * `selfAllowed`, or `allowImport`'s answer on the module, which nothing the
-   * compiler read imports; read again after the answer (an importer
-   * compiled while `allowImport` answered may need the module).
-   */
-  private async allowsSelf(self: EdgeViolation): Promise<boolean> {
-    return (
-      this.selfAllowed(self) ||
-      (await this.allows(self)) ||
-      this.selfAllowed(self)
-    )
-  }
-
-  /**
-   * The importers (their modules) of this environment whose import of
-   * `resolved` `allowImport` allowed and is still there (its edge module
-   * served real, with a violation of the importer registered).
-   */
-  *allowedImporters(resolved: string): Generator<GraphNode> {
-    for (const [key, entry] of this.edgeStates) {
-      const m = entry.verdict === 'real' ? this.modules.get(key) : undefined
-      if (m?.content.resolved === resolved) {
-        for (const v of m.violations.values()) {
-          yield { env: this.name, id: v.importerId }
-        }
-      }
-    }
-  }
-
-  /** The modules the allowed imports still there bring (`allowedImporters`), for `ImportProtection.release`. */
-  *allowedTargets(): Generator<string> {
-    for (const [key, entry] of this.edgeStates) {
-      const m = entry.verdict === 'real' ? this.modules.get(key) : undefined
-      if (m?.content.resolved && m.violations.size > 0) {
-        yield m.content.resolved
-      }
-    }
   }
 
   /**
@@ -1665,8 +1580,8 @@ class ImportProtectionEnv {
   /**
    * Replays an Rspack module's `buildInfo` record (a module restored from the
    * persistent cache): an importer's violations and edges, and what was
-   * served (`mismatches` compares it with this compilation's importers). A
-   * module compiled in this process wrote its own.
+   * served (`checkShared` compares a shared module's with this
+   * compilation's importers). A module compiled in this process wrote its own.
    */
   replay(importerId: string, info: unknown): void {
     const record = info as RspackImportProtectionBuildInfo | undefined
@@ -1676,8 +1591,8 @@ class ImportProtectionEnv {
     ) {
       const ref = this.ip.ids.parse(importerId)
       if (ref?.kind === 'edge') {
-        if (record.served && !this.edgeStates.has(ref.key)) {
-          this.edgeStates.set(ref.key, {
+        if (record.served && !this.states.has(ref.key)) {
+          this.states.set(ref.key, {
             verdict: record.served,
             restored: true,
           })
@@ -1689,9 +1604,9 @@ class ImportProtectionEnv {
         this.clientReferences.add(normalizePath(importerId))
       }
       const self = record.violations.find((v) => v.self)
-      if (self && !this.served.has(normalizePath(importerId))) {
-        this.served.set(normalizePath(importerId), {
-          verdict: record.served ?? 'mock',
+      if (self && !this.shared.has(normalizePath(importerId))) {
+        this.shared.set(normalizePath(importerId), {
+          state: record.served ?? 'mock',
           self,
         })
       }
@@ -1702,22 +1617,17 @@ class ImportProtectionEnv {
     }
   }
 
-  /** Whether anything was served under the ledger (`mismatches` finds nothing otherwise; most sessions). */
-  get serving(): boolean {
-    return this.served.size > 0 || this.edgeStates.size > 0
-  }
-
   /**
-   * The restored edge modules (`Served.restored`: Rspack's persistent cache)
-   * whose `allowImport` answer (asked once per import, now if not yet)
-   * differs from the state their record says was served: the ids to build
-   * again (by their id among our modules), the state their rebuild loads
-   * written. An edge module's state brings the module it allows
-   * (`allowedImporters`): read before any denied module's verdict.
+   * The restored edge modules (`EdgeState.restored`: Rspack's persistent
+   * cache) whose `allowImport` answer (asked once per import, now if not
+   * yet) differs from the state their record says was served: the ids to
+   * build again (by their id among our modules), the state their rebuild
+   * loads written. An allowed edge module imports the module it allows:
+   * read before the shared modules are checked.
    */
   async restoredMismatches(): Promise<Array<string>> {
     const out: Array<string> = []
-    for (const [key, entry] of this.edgeStates) {
+    for (const [key, entry] of this.states) {
       const m = entry.restored ? this.modules.get(key) : undefined
       if (!m) {
         continue
@@ -1728,137 +1638,11 @@ class ImportProtectionEnv {
       )
       if (real !== (entry.verdict === 'real')) {
         // (the state its rebuild loads)
-        this.edgeStates.set(key, { verdict: real ? 'real' : 'mock' })
+        this.states.set(key, { verdict: real ? 'real' : 'mock' })
         out.push(this.ip.ids.specifier({ env: this.name, kind: 'edge', key }))
       }
     }
     return out
-  }
-
-  /**
-   * What the ledger says was served and what the importers this
-   * environment read now ask for disagree (design 4, I3), on a host with no
-   * graph settlement (Vite): a restored edge module (`restoredMismatches`),
-   * a denied file served the mock whose exempt importer was compiled after
-   * it, one served real whose exempt import is gone, or whose `allowImport`
-   * answer differs. The ids of the modules to build again.
-   */
-  async mismatches(): Promise<Array<string>> {
-    const out = await this.restoredMismatches()
-    for (const [id, entry] of this.served) {
-      if ((await this.allowsSelf(entry.self)) !== (entry.verdict === 'real')) {
-        out.push(id)
-      }
-    }
-    return out
-  }
-
-  /**
-   * The settlement's verdicts (`ImportProtection.ground`) of the denied
-   * modules a compilation decides, written to the ledger as settled
-   * (`Served.settled`: their next compiles serve them); the ids of those its
-   * own module was built otherwise (`served`: the module's record, else the
-   * ledger's; another compilation's module of the file, a child's or the
-   * parent's, writes the ledger too), to build again. A module it does not
-   * decide (another compilation's) keeps what its compile served.
-   */
-  settle(
-    grounding: Grounding,
-    served: (node: GraphNode) => 'mock' | 'real' | null,
-  ): Array<{
-    id: string
-    verdict: { real: boolean; why: string }
-  }> {
-    const out: Array<{ id: string; verdict: { real: boolean; why: string } }> =
-      []
-    for (const [id, entry] of this.served) {
-      const node = { env: this.name, id: entry.self.importerId }
-      const verdict = grounding.verdictOf(node)
-      if (!verdict) {
-        continue
-      }
-      entry.settled = verdict.real
-      if (verdict.real !== ((served(node) ?? entry.verdict) === 'real')) {
-        out.push({ id, verdict })
-      }
-    }
-    return out
-  }
-
-  /** The ledger's denied modules compiled under their own id, as served. @internal */
-  *deniedModules(): Generator<{
-    self: EdgeViolation
-    verdict: 'mock' | 'real'
-  }> {
-    for (const { self, verdict } of this.served.values()) {
-      yield { self, verdict }
-    }
-  }
-
-  /** Whether the ledger serves any module as the mock of its own violation. @internal */
-  servesAnyMock(): boolean {
-    for (const { verdict } of this.served.values()) {
-      if (verdict === 'mock') {
-        return true
-      }
-    }
-    return false
-  }
-
-  /** Whether the ledger serves module `id` as the mock of its own violation. @internal */
-  servesMock(id: string): boolean {
-    const entry = this.served.get(normalizePath(id))
-    return entry?.verdict === 'mock'
-  }
-
-  /** What makes a denied module real in `graph` (an exempt or allowed import arriving at it: `incoming`), as the settlement's history names it; null: nothing. @internal */
-  grantOf(self: EdgeViolation, graph: NodeGraph): string | null {
-    const incoming = this.incoming(self, graph)
-    const { root } = this.ip.config
-    for (const exempt of incoming.exempt) {
-      return `${relativizePath(exempt, root)} imports it, and is not checked`
-    }
-    for (const allowed of incoming.allowed) {
-      return `allowImport allows the import of it in ${relativizePath(allowed, root)}`
-    }
-    return null
-  }
-
-  /**
-   * What makes a denied module itself real, as the settlement's history
-   * names it: an allowed import of an environment of its type (R96) whose
-   * importer is in `graph` as a fresh build has it (a released
-   * environment's: any), or `allowImport` on the file; null: nothing.
-   * @internal
-   */
-  async ownGrant(
-    self: EdgeViolation,
-    graph: GroundedGraph,
-  ): Promise<string | null> {
-    if (this.ip.targetAllowed(this.type, self.resolved!, graph.counts)) {
-      return `an allowed import of another ${this.type} environment brings it`
-    }
-    return (await this.allows(self)) ? 'allowImport allows the file' : null
-  }
-
-  /**
-   * `allowImport`'s answers on the client-reference imports that arrive at
-   * a module that is its own violation in `graph` (`incoming`), asked once
-   * per import: an importer compiled in this process asked at its compile,
-   * a restored one's imports were replayed from its record (`replay`) and
-   * are asked here, as a restored edge module's state is
-   * (`restoredMismatches`). @internal
-   */
-  async answerHandoffs(self: EdgeViolation, graph: NodeGraph): Promise<void> {
-    const target = self.resolved!
-    for (const source of this.ip.handoffSources(this.name, target)) {
-      for (const from of graph.importers({ env: source.name, id: target }) ??
-        []) {
-        for (const handoff of source.handoffsOf(from.id, target)) {
-          await source.decide(handoff)
-        }
-      }
-    }
   }
 
   /**
@@ -1918,7 +1702,7 @@ class ImportProtectionEnv {
   } | null {
     const edges = record.edges?.edges ?? []
     const revision = record.edges?.revision ?? null
-    const served = record.self?.verdict
+    const served = record.self?.state
     return record.violations.length > 0 ||
       edges.length > 0 ||
       record.clientReferences
@@ -1942,7 +1726,7 @@ class ImportProtectionEnv {
     id: string,
   ): { key: string; value: RspackImportProtectionBuildInfo } | null {
     const ref = this.ip.ids.parse(id)
-    const served = ref?.kind === 'edge' && this.edgeStates.get(ref.key)?.verdict
+    const served = ref?.kind === 'edge' && this.states.get(ref.key)?.verdict
     return served
       ? {
           key: RSPACK_BUILD_INFO_KEY,
@@ -2008,36 +1792,51 @@ class ImportProtectionEnv {
   }
 
   /**
-   * Development, on a host that settles (`ImportProtection.settles`:
-   * Rsbuild's `finishModules`, after the settlement at `finishMake`): the
-   * modules that are their own violation the compilation's graph (`graph`)
-   * reaches, served as their mock, reported now that their verdict is final
-   * for the module the host serves (`devReportsOf`), as a compile reports
-   * them on a host whose compile is final. `log` says how often: `'once'`
+   * Development, on a host that checks shared modules against its finished
+   * graph (`ImportProtection.checksShared`: Rsbuild's `finishModules`, after
+   * the check at `finishMake`): the shared modules the compilation's graph
+   * reaches, served as their mock, reported now (`devReportsOf`), as a
+   * compile reports them on another host. `log` says how often: `'once'`
    * drops what was reported (`notify`, the reporter), `'always'` reports
-   * them in every compilation bundling them.
+   * them in every compilation bundling them. The errors of `behavior:
+   * 'error'` are returned: the compilation fails with them.
    */
-  async reportSettled(): Promise<void> {
+  async reportShared(): Promise<Array<string>> {
     const { graph } = this
+    const errors: Array<DevReport> = []
     if (this.ip.config.mode !== 'dev' || !graph) {
-      return
+      return []
     }
-    for (const entry of this.served.values()) {
+    for (const entry of this.shared.values()) {
       const self = entry.self
-      if (entry.verdict !== 'mock' || !this.reachable(self.importerId)) {
+      if (entry.state !== 'mock' || !this.reachable(self.importerId)) {
         continue
       }
       for (const { v, owner } of this.devReportsOf(self, graph)) {
         await owner.notify(v)
-        owner.report(v)
+        errors.push(...owner.report(v))
       }
     }
+    const error = this.errorOf(errors)
+    return error ? [error.message] : []
   }
 
   private errorOf(errors: Array<DevReport>): Error | null {
     return errors.length === 0
       ? null
       : devViolationError(errors, this.ip.report)
+  }
+
+  /** The module an edge module `allowImport` allowed re-exports (`realId`: what its import lifts); null for any other id. */
+  allowedTarget(id: string): string | null {
+    const ref = this.ip.ids.parse(id)
+    const content =
+      ref?.kind === 'edge' && this.states.get(ref.key)?.verdict === 'real'
+        ? this.modules.get(ref.key)?.content
+        : undefined
+    return content?.resolved
+      ? realId(content.resolved, content.lift ?? null)
+      : null
   }
 
   /**
@@ -2048,15 +1847,6 @@ class ImportProtectionEnv {
    * or returned as the error the importer fails with (`behavior: 'error'`).
    * Null, synchronously, when there is nothing to do (the common case).
    */
-  /** The module an edge module `allowImport` allowed re-exports (by its facts id); null for any other id. */
-  allowedTarget(id: string): string | null {
-    const ref = this.ip.ids.parse(id)
-    return ref?.kind === 'edge' &&
-      this.edgeStates.get(ref.key)?.verdict === 'real'
-      ? (this.modules.get(ref.key)?.content.resolved ?? null)
-      : null
-  }
-
   confirm(id: string): Promise<Error | null> | null {
     const ref = this.ip.ids.parse(id)
     if (ref?.kind !== 'edge') {
@@ -2097,7 +1887,7 @@ class ImportProtectionEnv {
     }
     return (async () => {
       const [first] = m.violations.values()
-      // (a module's own mock is not asked here: `allowsSelf` chose it)
+      // (a shared module is not asked here: `judgeSelf` chose its code)
       if (
         !first?.self &&
         (await this.decide(
@@ -2241,11 +2031,11 @@ class ImportProtectionEnv {
   }
 
   /**
-   * Forgets the importer records (edges, violations, served verdict) of the
+   * Forgets the importer records (edges, violations, shared state) of the
    * module ids a compilation that just finished building does not hold
    * (`holds`, by module id: one file has an id per output): an importer the
    * app no longer imports, or a split-out part of a file that no longer
-   * exists, asks for nothing (real demand, an allowed import). A module
+   * exists, asks for nothing (an allowed import, a shared module's answer). A module
    * that comes back is compiled or restored again, with its records.
    */
   hold(holds: (id: string) => boolean): void {
@@ -2321,7 +2111,7 @@ class ImportProtectionEnv {
   private forgetImporter(id: string): void {
     const { importerId, keys } = this.byImporter.get(id)!
     this.byImporter.delete(id)
-    this.served.delete(normalizePath(importerId))
+    this.shared.delete(normalizePath(importerId))
     for (const key of keys) {
       this.release(importerId, key)
     }
@@ -2357,9 +2147,17 @@ class ImportProtectionEnv {
     }
     const runtime = this.ip.ids.specifier({ env: this.name, kind: 'runtime' })
     const c = m.content
-    if (this.edgeStates.get(key)?.verdict === 'real') {
+    if (this.states.get(key)?.verdict === 'real') {
       return {
-        code: allowedModuleCode(c, c.resolved ?? c.specifier),
+        code: allowedModuleCode(
+          c,
+          c.resolved === null
+            ? c.specifier
+            : realSpecifier(
+                realId(c.resolved, c.lift ?? null),
+                this.ip.ids.specifier({ env: this.name, kind: 'edge', key }),
+              ),
+        ),
         moduleSideEffects: null,
       }
     }
@@ -2376,134 +2174,26 @@ class ImportProtectionEnv {
 
   /**
    * The chunk readers' view of this environment's mocks: its edge modules
-   * and the modules that are their own violation, as the ledger says they
-   * were served (one served real, an allowed edge, a file with real demand,
-   * is no mock).
+   * and its shared modules, as they were served (an allowed edge, a shared
+   * module every import allows, is no mock).
    */
   mocks(): MockLookup {
     const edges = mockLookup(
       this.ip.ids,
       this.name,
       (key) =>
-        this.modules.has(key) && this.edgeStates.get(key)?.verdict !== 'real',
+        this.modules.has(key) && this.states.get(key)?.verdict !== 'real',
     )
     return (id) => {
-      const served = this.served.get(normalizePath(id))
-      if (served && served.verdict === 'mock') {
-        const key = served.self.module.key
+      const shared = this.shared.get(normalizePath(id))
+      if (shared && shared.state === 'mock') {
+        const key = shared.self.module.key
         if (this.modules.has(key)) {
           return key
         }
       }
       return edges(id)
     }
-  }
-
-  /**
-   * R147: the denied files compiled under their own id whose importers
-   * disagree in `graph`: one needs the file as it is (an exempt or
-   * unchecked importer, an import `allowImport` allowed), and a checked
-   * importer reaches the file itself (a pattern import, an import another
-   * plugin added: it cannot get a mock of its own; a denied
-   * client-reference import). Read once the graph is complete, so the
-   * result does not depend on the order the bundler compiled them in.
-   */
-  conflicts(graph: NodeGraph): Map<string, Conflict> {
-    const out = this.demandedFiles(graph)
-    for (const [id, c] of out) {
-      if (c.checked.length === 0) {
-        out.delete(id)
-      }
-    }
-    return out
-  }
-
-  /**
-   * The denied files compiled under their own id (`holds`: those the build
-   * holds) with real demand and another importer in `graph` that reaches the
-   * file itself: checked (R147) or not (`Conflict.unread`).
-   */
-  private demandedFiles(
-    graph: NodeGraph,
-    holds?: (id: string) => boolean,
-  ): Map<string, Conflict> {
-    const out = new Map<string, Conflict>()
-    for (const [id, entry] of this.served) {
-      const self = entry.self
-      if (holds && !holds(id)) {
-        continue
-      }
-      const incoming = this.incoming(self, graph)
-      if (!this.demanded(self, incoming)) {
-        continue
-      }
-      const needers = [...incoming.exempt]
-      const allowed = [...incoming.allowed]
-      const unread = [...incoming.unread].filter((f) => !incoming.exempt.has(f))
-      if (incoming.checked.length > 0 || unread.length > 0) {
-        out.set(id, {
-          self,
-          verdict: entry.verdict,
-          needers,
-          allowed,
-          elsewhere: needers.length === 0 && allowed.length === 0,
-          checked: incoming.checked,
-          unread,
-        })
-      }
-    }
-    return out
-  }
-
-  private formatConflict(c: Conflict): {
-    severity: 'error'
-    message: string
-    info: ViolationInfo
-  } {
-    const info = violationInfo(
-      c.self,
-      this.ip.config,
-      NO_TRACE,
-      this.publicName,
-    )
-    return {
-      severity: 'error',
-      message: formatServedConflict(
-        info,
-        c,
-        c.checked,
-        c.verdict,
-        this.ip.report,
-      ),
-      info: info as ViolationInfo,
-    }
-  }
-
-  /** The R147 messages printed by `newConflictReports` (dev), until the conflict changes or goes. */
-  private readonly shownConflicts = new Set<string>()
-
-  /**
-   * Dev: the R147 errors of the ledger's files in the dev server's graph as
-   * it is now (none until it has one): every one (`all`: a host whose
-   * compilations each hold their errors, Rspack), or those not printed yet
-   * (a host printing to its log, Vite). The ledger keeps serving as it says.
-   */
-  conflictReports(all: boolean): Array<string> {
-    if (!this.graph || this.served.size === 0) {
-      return []
-    }
-    const messages = [...this.conflicts(this.graph).values()].map(
-      (c) => this.formatConflict(c).message,
-    )
-    if (all) {
-      return messages
-    }
-    const fresh = messages.filter((m) => !this.shownConflicts.has(m))
-    this.shownConflicts.clear()
-    for (const m of messages) {
-      this.shownConflicts.add(m)
-    }
-    return fresh
   }
 
   /** A rebuild of `build --watch`: `onViolation` hears about what survives it again. */
@@ -2517,24 +2207,16 @@ class ImportProtectionEnv {
    * A build output's verdict: the edge modules in its chunks (`liveKeys`,
    * from `rolldownMocksInChunks`/`rspackMocksInChunks`: what the final
    * client bundle holds) tell which violations stayed; a mock in no chunk is
-   * no report;
-   * `onViolation` hears about each with its trace in `graph`, and the reports
-   * are returned, formatted (`error` behaviour: the build fails with them;
-   * `mock`: warnings). `holds`: the module ids of the build, from a host that
-   * cannot build a module again (a Vite build): a denied file it holds with
-   * real demand and an importer the compiler does not read is reported
-   * under `behavior` whatever it was served as, when something of it was
-   * kept (`rendered`, or its surviving mock), and one a watch rebuild served
-   * as it is that no importer needs any more; instead of its other reports
-   * (design 4's I3; the Rspack host builds it again before this runs and
-   * serves it as it is).
+   * no report; `onViolation` hears about each with its trace in `graph`,
+   * and the reports are returned, formatted (`error` behaviour: the build
+   * fails with them; `mock`: warnings). A shared module's mock is reported
+   * at each checked import of it the graph holds whose answer is not real
+   * (an allowed one is the check's, `checkShared`), with R89's warning for
+   * the unchecked ones.
    */
   async surviving(
     liveKeys: ReadonlyArray<string>,
     graph: NodeGraph,
-    holds?: (id: string) => boolean,
-    /** Vite: whether the output kept any code of a module (a denied file served as it is). */
-    rendered?: (id: string) => boolean,
     /**
      * The environment's resolver (a specifier from an importer to the id it
      * resolves to, or null): where an importer the compiler does not compile
@@ -2543,7 +2225,7 @@ class ImportProtectionEnv {
      */
     resolve?: (specifier: string, importer: string) => Promise<string | null>,
     /**
-     * Vite: the denied files the output holds as assets (`ownViolation`),
+     * Vite: the denied files the output holds as assets (`bytesViolation`),
      * with the modules whose code references each: a file another plugin
      * read from disk past every import (`new URL(…, import.meta.url)`).
      */
@@ -2559,49 +2241,14 @@ class ImportProtectionEnv {
     }>
   > {
     this.graph = graph
-    // R147 first: it replaces the file's other reports
-    const demanded =
-      this.served.size > 0 ? this.demandedFiles(graph, holds) : new Map()
-    const conflicts = new Map(
-      [...demanded].filter(([, c]) => c.checked.length > 0),
-    )
-    // a build that cannot build a module again (Vite) serves a denied file
-    // with real demand and an unread importer as it compiled it first: the
-    // shape is reported whatever was served, so the outcome does not depend
-    // on the order; and a watch rebuild that compiled it real while the
-    // import that needed it still existed (`stale`)
-    const unsettled = new Map<
-      string,
-      { verdict: 'mock' | 'real'; self: EdgeViolation; order: Conflict | null }
-    >()
-    if (holds) {
-      const survived = new Set(liveKeys)
-      for (const [id, c] of demanded) {
-        if (
-          c.checked.length === 0 &&
-          // (nothing of the file the build kept harms no importer)
-          (c.verdict === 'mock'
-            ? survived.has(c.self.module.key)
-            : (rendered?.(id) ?? true))
-        ) {
-          unsettled.set(id, { verdict: c.verdict, self: c.self, order: c })
-        }
-      }
-      for (const id of await this.mismatches()) {
-        const entry = this.served.get(id)
-        if (entry?.verdict === 'real' && holds(id) && !demanded.has(id)) {
-          unsettled.set(id, { verdict: 'real', self: entry.self, order: null })
-        }
-      }
-    }
-    // the mocked modules that are their own violation whose every importer is not checked (R89), with those importers
+    // the shared modules whose every import is unchecked (R89), with those importers
     const unchecked = new Map<string, [EdgeViolation, Array<string>]>()
     // those nothing imports in the build's graph (`imported`): no supported
     // configuration has one (one entry per environment; a dev server reports
     // the file when it compiles it), so no report accounts for it (design 4,
     // I5)
     const unaccounted: Array<EdgeViolation> = []
-    const host = graph.built ?? graph
+    const host = graph
     /** The violations to report, each with the environment it is of. */
     const live = new Map<
       string,
@@ -2619,37 +2266,36 @@ class ImportProtectionEnv {
           add(v)
           continue
         }
-        const id = normalizePath(v.importerId)
         // (the chunk reader finds a served mock; the key may stand for other ids too)
-        if (
-          this.served.get(id)?.verdict !== 'mock' ||
-          unsettled.has(id) ||
-          conflicts.has(id)
-        ) {
+        if (this.shared.get(normalizePath(v.importerId))?.state !== 'mock') {
           continue
         }
         // one report per checked import that reaches it: a denied handoff
         // as recorded, an import the compiler does not read by its importer;
         // those of the importers the output has, else every one (a barrel
         // that only re-exports it leaves no module of its own in a chunk)
-        const incoming = this.incoming(v, graph)
-        const inChunks = incoming.checked.filter(
+        const importers = await this.answersOf(v, this.importersOf(v, graph))
+        // (an entry: no import accounts for it, `unaccounted`)
+        const checked = importers.filter(
+          (c) => c.checked && !c.allowed && !c.entry,
+        )
+        const inChunks = checked.filter(
           (c) =>
             c.handoff ||
             !host.kept ||
             host.kept({ env: c.env, id: c.importerId }),
         )
-        for (const c of inChunks.length > 0 ? inChunks : incoming.checked) {
+        for (const c of inChunks.length > 0 ? inChunks : checked) {
           const owner = this.ip.liveEnv(c.env) ?? this
           add(c.handoff ?? (await owner.importOf(v, c, resolve)), owner)
         }
-        const others = new Set([...incoming.exempt, ...incoming.unread])
-        if (incoming.checked.length === 0 && others.size > 0) {
-          unchecked.set(v.edgeKey, [v, [...others]])
-        } else if (
-          incoming.checked.length === 0 &&
-          !this.imported(v, graph.built ?? graph)
-        ) {
+        const others = importers.filter((c) => !c.checked && !c.entry)
+        if (checked.length === 0 && others.length > 0) {
+          unchecked.set(v.edgeKey, [
+            v,
+            [...new Set(others.map((c) => c.importer))],
+          ])
+        } else if (checked.length === 0 && !this.imported(v, host)) {
           unaccounted.push(v)
         }
       }
@@ -2675,7 +2321,7 @@ class ImportProtectionEnv {
     // `export {} from`: its mock is never imported)
     const survived = new Set(liveKeys)
     for (const [key, m] of host.kept ? this.modules : []) {
-      if (survived.has(key) || this.edgeStates.get(key)?.verdict === 'real') {
+      if (survived.has(key) || this.states.get(key)?.verdict === 'real') {
         continue
       }
       for (const v of m.violations.values()) {
@@ -2685,10 +2331,6 @@ class ImportProtectionEnv {
       }
     }
     const reports = []
-    // not violations (no `onViolation`), and errors under both behaviors
-    for (const c of conflicts.values()) {
-      reports.push(this.formatConflict(c))
-    }
     for (const key of [...live.keys()].sort()) {
       const { v, owner } = live.get(key)!
       // (read once: an event kept after the build holds no reader of it)
@@ -2732,36 +2374,19 @@ class ImportProtectionEnv {
         ) as ViolationInfo,
       })
     }
-    // not violations either, but the build shipped what no importer asked for
-    for (const { verdict, self: v, order } of unsettled.values()) {
-      const info = violationInfo(v, this.ip.config, NO_TRACE, this.publicName)
-      const others = order ? order.unread : [...this.incoming(v, graph).unread]
-      reports.push({
-        severity:
-          v.behavior === 'error' ? ('error' as const) : ('warning' as const),
-        message: formatServedMismatch(
-          info,
-          verdict,
-          order ? order.needers : 'stale',
-          others,
-          this.ip.report,
-        ),
-        info: info as ViolationInfo,
-      })
-    }
     return reports
   }
 
   /**
-   * Build: the violation a module's own violation stands for at a checked
-   * importer of this environment whose import the compiler does not read
-   * (`incoming`), found by the pattern import in its text, or, for a marked
+   * Build: the violation a shared module stands for at a checked importer
+   * of this environment whose import the compiler does not read
+   * (`importersOf`), found by the pattern import in its text, or, for a marked
    * file, by the literal that names the file (a package module the compiler
    * does not compile).
    */
   private async importOf(
     self: EdgeViolation,
-    c: CheckedEdge,
+    c: Pick<Importer, 'importer' | 'importerId' | 'env'>,
     resolve?: (specifier: string, importer: string) => Promise<string | null>,
   ): Promise<EdgeViolation> {
     const { self: _self, ...violation } = self

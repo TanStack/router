@@ -56,7 +56,11 @@ import {
 } from './package-class'
 import { isVueSfc, vueReport } from './vue'
 import { originalPositions } from './reprinted'
-import type { ImportProtection, Judgement } from '../import-protection/session'
+import type {
+  ImportProtection,
+  Judgement,
+  SharedHost,
+} from '../import-protection/session'
 import type { SfcLocate } from './vue'
 import type { EdgeModuleIds } from '../import-protection/edge-modules'
 import type { HydratePlannerConfig } from '../planners/hydrate'
@@ -154,8 +158,8 @@ export interface StartCompilerSessionOptions {
   importProtection: ImportProtectionOptions | undefined
   /** How the host names import-protection edge modules (default: Vite ids). */
   edgeModuleIds?: EdgeModuleIds
-  /** Whether the host settles import protection's verdicts from the compilation's graph (`CreateImportProtectionOptions.settles`). */
-  settlesImportVerdicts?: boolean
+  /** Whether the host checks import protection's shared modules against the compilation's graph (`CreateImportProtectionOptions.checksShared`). */
+  checksSharedModules?: boolean
   /** Whether a path is an app entry (import protection: a marked entry is its own violation). */
   isEntry: (path: string) => boolean
   /** The route registry (the generator's `routesByFile`). */
@@ -223,6 +227,8 @@ export interface ScriptRequest {
   reach?: () => StartPackageReach | undefined
   /** The late pass: the language the bundler parses the code as (default `jsx`). */
   lang?: CompileInput['lang']
+  /** Import protection: the bundler's graph as it is now, when the environment's own is not set yet (`SharedHost`: a Vite build's scan). */
+  shared?: SharedHost
   /**
    * The module's type as the bundler types it, asked only of a module the
    * session admits (a host's read can cost): `asset` (Rspack's
@@ -252,6 +258,8 @@ export interface AssetRequest {
   id: string
   env: StartCompilerEnvironment
   instance?: 'child'
+  /** As `ScriptRequest.shared`. */
+  shared?: SharedHost
 }
 
 /** What the host serves for a module (`StartCompilerSession.transform`). */
@@ -260,7 +268,10 @@ export type ModuleOutcome =
   | { kind: 'passthrough' }
   /** The compile's output; `unchanged`: its code is the input's (the upstream map stands). */
   | { kind: 'served'; output: CompileOutput; unchanged: boolean }
-  /** The mock of a module that is its own violation, instead of the output (an asset's: no output). */
+  /**
+   * A shared module's code instead of the output (an asset's: no output):
+   * its mock, or a re-export of the real file (`Judgement.replacement`).
+   */
   | {
       kind: 'mock'
       output: CompileOutput | null
@@ -309,7 +320,7 @@ export interface Diagnosis {
 export interface TransformHooks {
   /** Where a committed answer's warnings go, each claimed in the run's ledger; absent: a host that decides them itself (Rsbuild: at seal, from the records the sink writes). */
   warn?: NonNullable<StartDiagnosticSink['warn']>
-  /** After a commit, before the caller gets its answer (Vite: the dev reporter's flush, `reloadMismatched`). */
+  /** After a commit, before the caller gets its answer (Vite: the dev reporter's flush, `reloadShared`). */
   committed?: () => void | Promise<void>
   /**
    * Whether the bundler keeps what this hook returns, read before each
@@ -414,7 +425,7 @@ export class StartCompilerSession {
       srcDirectory: opts.srcDirectory,
       mode: opts.mode,
       ids: opts.edgeModuleIds,
-      settles: opts.settlesImportVerdicts,
+      checksShared: opts.checksSharedModules,
       isEntry: opts.isEntry,
       framework: opts.framework,
       rsc: opts.rsc !== undefined,
@@ -816,10 +827,8 @@ export class StartCompilerSession {
     const judge = async (
       current: () => boolean,
     ): Promise<{ outcome: ModuleOutcome; committed: boolean }> => {
-      const out = await ipEnv.assetOutput(req.id, (path) =>
-        this.rawFacts.marker(path, req.env.name),
-      )
-      let judgement = out && ipEnv.judge(req.id, out)
+      const out = ipEnv.assetOutput(req.id)
+      let judgement = out && ipEnv.judge(req.id, out, req.shared)
       if (judgement instanceof Promise) {
         judgement = await judgement
       }
@@ -828,12 +837,12 @@ export class StartCompilerSession {
       }
       const outcome: ModuleOutcome = judgement?.error
         ? { kind: 'failed', output: null, errors: [], error: judgement.error }
-        : judgement?.mock
+        : judgement?.replacement
           ? {
               kind: 'mock',
               output: null,
-              code: judgement.mock.code,
-              mockId: judgement.mock.id,
+              code: judgement.replacement.code,
+              mockId: judgement.replacement.id,
             }
           : PASSTHROUGH
       const isCurrent = current()
@@ -920,7 +929,7 @@ export class StartCompilerSession {
     if (!ipEnv) {
       return this.judged(identity, req.code, output, null, diagnosis)
     }
-    const judged = ipEnv.judge(req.id, output)
+    const judged = ipEnv.judge(req.id, output, req.shared)
     const define = (judgement: Judgement) => {
       ipEnv.defineEdges(judgement.edgeModules)
       return this.judged(identity, req.code, output, judgement, diagnosis)
@@ -939,12 +948,12 @@ export class StartCompilerSession {
     let outcome: ModuleOutcome
     if (judgement?.error) {
       outcome = { kind: 'failed', output, errors: [], error: judgement.error }
-    } else if (judgement?.mock) {
+    } else if (judgement?.replacement) {
       outcome = {
         kind: 'mock',
         output,
-        code: judgement.mock.code,
-        mockId: judgement.mock.id,
+        code: judgement.replacement.code,
+        mockId: judgement.replacement.id,
       }
     } else {
       outcome = {

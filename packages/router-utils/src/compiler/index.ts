@@ -21,13 +21,17 @@ export {
   OWNED_QUERY_KEYS,
   pathOfId,
   planKeyString,
+  plainId,
+  REAL_QUERY_KEY,
+  realId,
+  realSpecifier,
   resolveSameFileSpecifier,
   revision,
   SAME_FILE_SPECIFIER_RE,
   SCRIPT_ASSET_QUERY_RE,
   sameFileSpecifier,
 } from './identity'
-export type { PlanKey } from './identity'
+export type { PlanKey, RealLift } from './identity'
 export {
   forEachChild,
   isExpressionWrapper,

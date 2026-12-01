@@ -172,12 +172,12 @@ describe('rsbuild', () => {
   )
 })
 
-describe.each<[StartBundler, string, Files]>([
-  ['vite', viteRows[3]![1], viteRows[3]![2]],
-  ['vite', viteRows[1]![1], viteRows[1]![2]],
-  ['rsbuild', rsbuildRows[3]![1], rsbuildRows[3]![2]],
-  ['rsbuild', rsbuildRows[1]![1], rsbuildRows[1]![2]],
-])('%s build verdicts', (bundler, entry, files) => {
+describe.each<[StartBundler, string, Files, boolean]>([
+  ['vite', viteRows[3]![1], viteRows[3]![2], false],
+  ['vite', viteRows[1]![1], viteRows[1]![2], false],
+  ['rsbuild', rsbuildRows[3]![1], rsbuildRows[3]![2], true],
+  ['rsbuild', rsbuildRows[1]![1], rsbuildRows[1]![2], false],
+])('%s build verdicts', (bundler, entry, files, url) => {
   test('the error behaviour fails the build naming the importer', async () => {
     const error = await rejection(
       buildApp(bundler, entry, files, { behavior: 'error' }),
@@ -185,13 +185,24 @@ describe.each<[StartBundler, string, Files]>([
     expect(importersIn(error, 'client')).toEqual(['src/entry.ts'])
   })
 
-  test('allowImport gives the real file', async () => {
-    const result = await buildApp(bundler, entry, files, {
-      ...importProtection,
-      allowImport: () => true,
-    })
-    expect(await emittedCanaries(result.client.outDir)).not.toEqual([])
-  })
+  // (a URL is never opened: no bundler tells which module it came from, SPEC J6.7)
+  test(
+    url
+      ? 'allowImport is not asked about a URL: the file stays empty'
+      : 'allowImport gives the real file',
+    async () => {
+      const result = await buildApp(bundler, entry, files, {
+        ...importProtection,
+        allowImport: () => true,
+      })
+      const emitted = await emittedCanaries(result.client.outDir)
+      if (url) {
+        expect(emitted).toEqual([])
+      } else {
+        expect(emitted).not.toEqual([])
+      }
+    },
+  )
 })
 
 describe.each<StartBundler>(['vite', 'rsbuild'])('%s build', (bundler) => {

@@ -2,13 +2,9 @@
  * File events in a Vite dev server (the core's reader map:
  * `readersHotUpdate`): the resolvers that ask a failed resolution again,
  * whether Vite keeps a hook's result, and the reloads outside a hot update
- * (a registry publication, import protection's mismatches).
+ * (a registry publication, import protection's shared modules).
  */
-import {
-  identify,
-  normalizePath,
-  reloadFiles,
-} from '@tanstack/router-utils/compiler'
+import { normalizePath, reloadFiles } from '@tanstack/router-utils/compiler'
 import type { FileChange, HostServices } from '@tanstack/router-utils/compiler'
 import type { DevEnvironment, Environment } from 'vite'
 import type { Session, ViteCompilerState } from './compiler-state'
@@ -134,36 +130,50 @@ export function invalidateRegistry(
   }
 }
 
+/** Per environment of a dev server, the messages of shared modules whose imports disagree, printed once until they change (`reloadShared`). */
+const shownAnswers = new WeakMap<object, Set<string>>()
+
 /**
- * Dev, after a compile: the denied files the dev server served otherwise
- * than their importers now ask for (import protection's ledger: an exempt
- * import the compile added or removed, an import `allowImport` allowed),
- * invalidated and their updates sent, before the compiled module is served
- * (design 4); and the files whose importers disagree (R147) reported as
- * errors, once.
+ * Dev, after a compile (SPEC J6.6): the shared modules the dev server
+ * served otherwise than their imports' answers in its graph now make them,
+ * built again by module id with that state, before the compiled module is
+ * served; and those whose imports get different answers warned about,
+ * once (a build fails with them: a dev server links an import after its
+ * importer's compile, so it reads the graph it has).
  */
-export async function reloadMismatched(
+export async function reloadShared(
   s: Session,
   env: { name: string; type: 'client' | 'server' },
 ): Promise<void> {
   const ipEnv = s.start.ip?.env(env.name)
   const environment = s.server?.environments[env.name]
-  if (!ipEnv?.serving || !environment) {
+  if (!ipEnv?.sharing || !ipEnv.graph || !environment) {
     return
   }
-  const ids = await ipEnv.mismatches()
-  if (ids.length > 0) {
-    reloadFiles(
-      environment,
-      ids.map((id) => identify(id).path),
-      [],
-      '[tanstack-start]',
-    )
+  const checks = await ipEnv.checkShared(ipEnv.graph)
+  for (const c of checks) {
+    if (c.want === c.state) {
+      continue
+    }
+    ipEnv.want(c.id, c.want)
+    const node = environment.moduleGraph.getModuleById(c.id)
+    if (node) {
+      environment.moduleGraph.invalidateModule(node)
+      environment.reloadModule(node).catch((error: unknown) => {
+        environment.logger.error(
+          `[tanstack-start] sending the update of ${c.id} failed: ${String(error)}`,
+        )
+      })
+    }
   }
-  // importers that disagree (R147): said once, served as the ledger says
-  for (const message of ipEnv.conflictReports(false)) {
-    environment.logger.error(message)
+  const messages = checks.flatMap((c) => (c.error ? [c.error] : []))
+  const shown = shownAnswers.get(environment) ?? new Set<string>()
+  for (const m of messages) {
+    if (!shown.has(m)) {
+      environment.logger.warn(m)
+    }
   }
+  shownAnswers.set(environment, new Set(messages))
 }
 
 /** The compiler's change kind of a Vite file event. */

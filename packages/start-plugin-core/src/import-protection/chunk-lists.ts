@@ -11,10 +11,8 @@
  * Structural types only: the readers take what Vite's `generateBundle` and
  * Rspack's `processAssets` hand the host.
  */
-import { IMPORT_PROTECTION_PART, partOf } from '../rsbuild/module-record'
 import type { EdgeModuleIds } from './edge-modules'
 import type { GraphNode, NodeGraph } from './graph-trace'
-import type { RspackImportProtectionBuildInfo } from './violations'
 
 /** A host id or resource to the key of an environment's mock it is, or null. */
 export type MockLookup = (idOrResource: string) => string | null
@@ -120,6 +118,44 @@ export function rolldownNodeGraph(
     },
     isEntry: (node) =>
       node.env === env && getModuleInfo(node.id)?.isEntry === true,
+  }
+}
+
+/**
+ * A Rolldown build's graph as it is while modules load (`getModuleInfo`'s
+ * `importers` is empty until `buildEnd`): a node's importers are the loaded
+ * modules whose imports name it, by a scan of the build's modules, for a
+ * shared module's load (`SharedHost`). Read on a node's first ask.
+ */
+export function rolldownScanGraph(
+  env: string,
+  ctx: {
+    getModuleIds: () => IterableIterator<string>
+    getModuleInfo: (id: string) => {
+      importedIds: ReadonlyArray<string>
+      dynamicallyImportedIds: ReadonlyArray<string>
+    } | null
+  },
+): NodeGraph {
+  return {
+    importers(node) {
+      if (node.env !== env) {
+        return null
+      }
+      const out: Array<GraphNode> = []
+      for (const id of ctx.getModuleIds()) {
+        const info = ctx.getModuleInfo(id)
+        if (
+          info &&
+          (info.importedIds.includes(node.id) ||
+            info.dynamicallyImportedIds.includes(node.id))
+        ) {
+          out.push({ env, id })
+        }
+      }
+      return out
+    },
+    isEntry: () => false,
   }
 }
 
@@ -327,16 +363,8 @@ export function rspackHolds(
 export interface RspackNodeGraph extends NodeGraph {
   /** Whether `node` is a module of the compilation or of one of its child compilations (what `hold` keeps). */
   holds: (node: GraphNode) => boolean
-  /** Whether `node` is a module of the compilation itself: one it can build again (the settlement decides it). */
+  /** Whether `node` is a module of the compilation itself: one it can build again (`close` checks it). */
   builds: (node: GraphNode) => boolean
-  /**
-   * What the compilation's own module of `node` was built as, by its
-   * import-protection record (`RspackImportProtectionBuildInfo.served`):
-   * another compilation's module of the file (a child's, the parent's) may
-   * have been built otherwise. Null: no record says it (a module whose
-   * compile failed).
-   */
-  served: (node: GraphNode) => 'mock' | 'real' | null
 }
 
 /**
@@ -380,7 +408,7 @@ export function rspackNodeGraph(
    */
   interface Entry {
     held: Array<Held>
-    /** The node's modules of the compilation itself (`builds`, `served`). */
+    /** The node's modules of the compilation itself (`builds`). */
     own: Array<RspackModuleLike>
     byItself?: boolean
   }
@@ -544,16 +572,5 @@ export function rspackNodeGraph(
     holds: (node) => entryOf(node) !== undefined,
     kept: (node) => keptIndex().has(key(node.env, node.id)),
     builds: (node) => (entryOf(node)?.own.length ?? 0) > 0,
-    served(node) {
-      for (const module of entryOf(node)?.own ?? []) {
-        const record = partOf(module.buildInfo, IMPORT_PROTECTION_PART) as
-          | RspackImportProtectionBuildInfo
-          | undefined
-        if (record?.served) {
-          return record.served
-        }
-      }
-      return null
-    },
   }
 }

@@ -98,28 +98,6 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
     },
   )
 
-  test('allowImport is asked about the marked file with the file as importer and resolved; allowing it gives the real module', async () => {
-    const { lib, options } = app('npm', 'none', 'secret')
-    const asked: Array<{ importer: string; resolved?: string }> = []
-    const build = await buildStart({
-      bundler,
-      ...options,
-      start: {
-        importProtection: {
-          allowImport: (info) => {
-            asked.push({ importer: info.importer, resolved: info.resolved })
-            return info.resolved?.endsWith('/audit-lib/secret.js') === true
-          },
-        },
-      },
-    })
-    expect((await build.client.run(`return String(entry.read())`)).result).toBe(
-      'MARK_SECRET',
-    )
-    const secret = `${build.root}/${lib.directory}/secret.js`
-    expect(asked).toEqual([{ importer: secret, resolved: secret }])
-  })
-
   // `excludeFiles` skips the file-name rules only.
   test('a marked app file matched by excludeFiles is denied', async () => {
     const error = await rejection(

@@ -268,182 +268,35 @@ export function formatUncheckedImporters(
 }
 
 /**
- * A Vite build's report of a denied file whose order of compiles decides
- * what every importer gets (design 4 closing follow-up): an importer needs
- * it as it is (`needers`, exempt or outside the scope; none: an import
- * `allowImport` allowed) and others reach it through an import the compiler
- * does not read (`others`: an exempt pattern import, an import another
- * plugin added). The build compiles it once, for whichever import came
- * first, and reports the shape whatever it `served`, so the outcome does not
- * depend on the order. `stale` (`served: 'real'`, no needer): a watch rebuild
- * compiled it while an import that needed it still existed.
+ * The error of a shared module whose imports get different answers (SPEC
+ * J6.11): each import shares the denied file's one module, which is real
+ * only when `allowImport` allows every one of them.
  */
-export function formatServedMismatch(
+export function formatSharedAnswers(
   info: ViolationInfo,
   served: 'mock' | 'real',
-  needers: Array<string> | 'stale',
-  others: Array<string>,
+  imports: ReadonlyArray<{ importer: string; allowed: boolean; entry?: true }>,
   ctx: ReportContext,
 ): string {
   const root = ctx.config.root
-  const rel = (p: string) => relativizePath(p, root)
   const denied = identify(info.resolved ?? info.importer).path
-  const list = (files: Array<string>) => files.map((f) => `    - ${rel(f)}`)
-  const lines = [``]
-  if (needers === 'stale') {
-    lines.push(
-      `[import-protection] Denied file kept as it is in ${info.envType} environment, though no importer needs it any more`,
-      ``,
-      deniedBy(info, ctx),
-      `  Denied file: ${rel(denied)}`,
-      ...(others.length > 0 ? [`  Reached by:`, ...list(others)] : []),
-      ``,
-      `  The watch rebuild compiled this file while an import that needed it as it is still existed: it ships to the ${info.envType} as it is.`,
-      ``,
-      `  Suggestions:`,
-      `    - Save any file this build bundles: the next rebuild compiles the file again, as its mock`,
-      ``,
-    )
-    return lines.join('\n')
-  }
-  // how each importer that is not a needer reaches the file
-  const sites = others.map((o) =>
-    reachOf(ctx, o, denied, info.type === 'marker'),
-  )
-  const unread =
-    sites[0]?.cause === 'added'
-      ? 'one another plugin added'
-      : sites[0]?.found?.kind === 'require()'
-        ? 'a require()'
-        : 'a pattern import'
-  lines.push(
-    served === 'mock'
-      ? `[import-protection] Denied file mocked in ${info.envType} environment, for an importer that needs it as it is`
-      : `[import-protection] Denied file kept as it is in ${info.envType} environment, for an import that does not ask for it`,
+  return [
+    ``,
+    `[import-protection] Two answers for one module in ${info.envType} environment`,
     ``,
     deniedBy(info, ctx),
-    `  Denied file: ${rel(denied)}`,
-    ...(needers.length > 0
-      ? [
-          `  Needed as it is by (exempt by exclude/ignoreImporters, or outside include/srcDirectory):`,
-          ...list(needers),
-        ]
-      : [`  Needed as it is by: an import that allowImport allowed`]),
-    ...(sites.length > 0
-      ? [
-          `  Also reached by:`,
-          ...sites.map((x) => `    - ${reachLine(x, ctx)}`),
-        ]
-      : []),
-    ``,
-    `  The build compiles each module once and serves it to every importer as it compiled it first: for an import it does not read (${unread}), every importer gets the mock; for the import that needs it, every importer gets it as it is.${served === 'mock' ? ' Here every importer got the mock.' : ` Here every importer got it as it is: it ships to the ${info.envType}.`} The build reports this when what it served is in the output: the mock wherever an import of it runs, the file as it is wherever code of it is kept. Which one it served follows the order it compiled the importers in, so a file nothing uses code of can fail in one order and build in the other.`,
-    ``,
-    `  Suggestions:`,
-  )
-  // the fix of the first importer that brought it
-  const site = sites.find((x) => x.found) ?? sites[0] ?? null
-  for (const s of patternSuggestions(
-    denied,
-    site,
-    'build',
-    info.envType,
-    root,
-  )) {
-    lines.push(`    - ${s}`)
-  }
-  lines.push(
-    `    - Or, if the file should not ship to the ${info.envType}, narrow ${needers.length > 0 ? `the exemption (exclude/ignoreImporters) so that it no longer covers ${needers.map(rel).join(', ')}` : 'allowImport'}: every importer then gets the mock`,
-    ``,
-  )
-  return lines.join('\n')
-}
-
-/**
- * R147: a denied file one importer needs as it is (`needers`: exempt or
- * outside the scope; `allowed`: an import `allowImport` allowed, or
- * `elsewhere`, one of another environment of this type) and checked
- * importers reach itself (`checked`: a pattern import, an import another
- * plugin added). One of the imports is a mistake: a build fails whichever
- * was served; a dev server says so and serves it as the ledger says
- * (`served`).
- */
-export function formatServedConflict(
-  info: ViolationInfo,
-  demand: {
-    needers: Array<string>
-    allowed: Array<string>
-    elsewhere: boolean
-  },
-  /** The checked importers, each with its denied client-reference import (`handoff`) or by an import the compiler does not read. */
-  checked: Array<{ importer: string; handoff?: EdgeViolation }>,
-  served: 'mock' | 'real',
-  ctx: ReportContext,
-): string {
-  const root = ctx.config.root
-  const rel = (p: string) => relativizePath(p, root)
-  const denied = identify(info.resolved ?? info.importer).path
-  const handoffs = checked.flatMap((c) => (c.handoff ? [c.handoff] : []))
-  const sites = checked.flatMap((c) =>
-    c.handoff ? [] : [reachOf(ctx, c.importer, denied, info.type === 'marker')],
-  )
-  const exempt = demand.needers.filter((f) => !demand.allowed.includes(f))
-  const lines = [
-    ``,
-    `[import-protection] Denied file needed as it is by one importer and reached by a checked importer in ${info.envType} environment`,
-    ``,
-    deniedBy(info, ctx),
-    `  Denied file: ${rel(denied)}`,
-    `  Needed as it is by:`,
-    ...exempt.map(
-      (f) =>
-        `    - ${rel(f)} (exempt by exclude/ignoreImporters, or outside include/srcDirectory)`,
+    `  Denied file: ${relativizePath(denied, root)} (served as ${served === 'real' ? 'it is' : 'its mock'})`,
+    `  These imports share its one module:`,
+    ...imports.map(
+      (i) =>
+        `    ${i.allowed ? 'real' : 'mock'}  ${i.entry ? `${relativizePath(denied, root)}, an entry` : reachLine(reachOf(ctx, i.importer, denied, info.type === 'marker'), ctx)}  (${i.entry ? 'nothing can allow an entry' : i.allowed ? 'allowImport allowed it' : 'allowImport did not allow it'})`,
     ),
-    ...demand.allowed.map(
-      (f) => `    - ${rel(f)} (an import allowImport allowed)`,
-    ),
-    ...(demand.elsewhere
-      ? [
-          `    - an import allowImport allowed in another ${info.envType} environment`,
-        ]
-      : []),
-    `  Reached by checked importers, which would get it as it is:`,
-    ...handoffs.map(
-      (v) =>
-        `    - ${rel(v.loc?.file ?? v.importer)}${v.loc ? `:${v.loc.line}:${v.loc.column}` : ''}, through its import "${v.specifier}" (a server component's import of a 'use client' file, which SSR renders): allowImport did not allow it`,
-    ),
-    ...sites.map((x) => `    - ${reachLine(x, ctx)}`),
     ``,
-    `  A file is served once, as its mock or as it is, to every importer that reaches it: one of these imports is a mistake. ${
-      ctx.config.mode === 'build'
-        ? 'The build fails whichever was served.'
-        : `The dev server serves it ${served === 'real' ? 'as it is' : 'as its mock'} meanwhile; a build fails.`
-    }`,
+    `  The module is the real file only when allowImport allows every import of it.`,
+    `    - Give these imports the same answer in allowImport`,
+    `    - Or leave the file out of the pattern import that should not load it`,
     ``,
-    `  Suggestions:`,
-  ]
-  for (const v of handoffs) {
-    lines.push(
-      `    - If ${rel(v.importer)} should render it: allow its import with allowImport (asked with env "${v.env}", importer ${rel(v.importer)}, specifier "${v.specifier}")`,
-    )
-  }
-  const first = sites.find((x) => x.found) ?? sites[0]
-  if (first) {
-    for (const s of patternSuggestions(
-      denied,
-      first,
-      'build',
-      info.envType,
-      root,
-    )) {
-      lines.push(`    - If ${rel(first.importer)} should not load it: ${s}`)
-    }
-  }
-  const needing = [...exempt, ...demand.allowed].map(rel)
-  lines.push(
-    `    - If it should not ship to the ${info.envType}: narrow ${exempt.length > 0 ? 'the exemption (exclude/ignoreImporters)' : ''}${exempt.length > 0 && demand.allowed.length > 0 ? ' and ' : ''}${demand.allowed.length > 0 || demand.elsewhere ? 'allowImport' : ''} so that it no longer covers ${needing.length > 0 ? needing.join(', ') : 'that import'}: the checked importers then get the mock, reported`,
-    ``,
-  )
-  return lines.join('\n')
+  ].join('\n')
 }
 
 /**

@@ -32,6 +32,7 @@ import {
   SPECIFIER_SLOT,
   serverEnvSuggestions,
 } from './trace'
+import type { RealLift } from '@tanstack/router-utils/compiler'
 import type { ImportProtectionConfig, MockAccess } from './config'
 import type { RuleRef } from './rules'
 import type { CompileStartFrameworkOptions } from '../types'
@@ -216,6 +217,12 @@ export interface EdgeModuleContent {
   names: Array<string>
   /** The real module (canonical id) the allowed state re-exports; null when it did not resolve. */
   resolved: string | null
+  /**
+   * What the allowed state's import of `resolved` lifts (`realId`): the
+   * denial the importer's plan saw of the file itself (its marker: `all`;
+   * its file rule only: `file`). Absent: the file is not denied by itself.
+   */
+  lift?: RealLift
   /** The allowed state re-exports `default` too. */
   hasDefault: boolean
   /** The edge only evaluates the module (bare import): the allowed state imports it for its evaluation. */

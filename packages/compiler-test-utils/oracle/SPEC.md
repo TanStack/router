@@ -924,8 +924,8 @@ createServerFn().validator(s); export const f = base.handler(h)`), user factorie
   table (`client.specifiers` adds; `files`, `excludeFiles`, `server.specifiers` replace). Importers checked: those
   under `srcDirectory` (or `include`) minus `exclude`/`ignoreImporters`. A marker denies its file to every importer
   that is not exempt or allowed, wherever the importer is (outside the scope, a package's module the compiler does
-  not compile: reported at its import of the file; `allowImport` is asked about the file itself for an importer the
-  compiler does not compile), and a bare import of a marked file is a violation where it survives whatever
+  not compile: reported at its import of the file; `allowImport` is asked with that module as the importer: J6.6),
+  and a bare import of a marked file is a violation where it survives whatever
   `sideEffects` declares. Vite and Rsbuild; every Start env
   (client-type and server-type). A specifier rule matches the specifier **the user wrote**: a bundler rewrite of the
   import (e.g. Rsbuild `source.transformImport` turning `ui-lib` into `ui-lib/button`) does not bypass a denial of the
@@ -986,17 +986,26 @@ createServerFn().validator(s); export const f = base.handler(h)`), user factorie
   imports included; returning `true` allows the import: real module, no mock, no report, no `onViolation` call. An
   import is a file's request of a specifier in an environment, resolved to one file (environment, importer, raw
   specifier, target): two declarations of one specifier in a file, or a static and a dynamic import of it, are one
-  import, asked at the first (`importerLoc`).
-- **J6.7 Exemptions give the real module.** An importer exempted by `ignoreImporters`, `exclude` or outside
-  `include` gets the real module through a plain import, and nothing is reported for it, when the importer itself is
-  in the app without the help of a denied module that is not real (a denied module served as its mock brings none of
-  its imports: dev and watch rebuilds serve what a fresh build of the same source serves). "In the app" is reached
-  from what the compilation holds by itself (its entries and includes, however a plugin adds them). Pattern imports
-  (`import.meta.glob`, a template-literal `import()`, `require.context` / `import.meta.webpackContext`) are not
-  covered (R142): a pattern importer, exempt or checked, gets the file as its plain importers make it served (the real
-  module when an exempt importer imports it plainly or `allowImport` allows it, the mock otherwise), with no report of
-  its own; importers that disagree: J6.11. Further, a denied target matched by `excludeFiles` is not
-  checked at all; non-exempt importers of the same file are still mocked and reported.
+  import, asked at the first (`importerLoc`). An import that shares its module (J6.7's list) is asked with the
+  importing module as `importer` and the file as `specifier` and `resolved`, never about a file by itself; one
+  module importing it by a literal and a pattern is asked once. The module is real when it has such imports and
+  every one is allowed. A URL of a denied file is never asked about (J6.7).
+- **J6.7 Exemptions give the real module.** What an import gets never depends on another import. An import the
+  compiler reads, in an importer exempted by `ignoreImporters` or `exclude`, gets the real module and nothing is
+  reported for it. An importer merely outside `include` gets the real module of a file outside it too when only its
+  name denies it; a marker in it, wherever its compile finds one, gives the mock and the report, and so does an
+  in-scope file (R89's warning). 'Real' is for code (a script, an SFC, an MDX module) whose denial the importer's
+  compile can see: its file rule, or a marker in a script file. Every other import of a denied file shares its
+  module, which is as J6.6 makes it: the mock, or the real file when `allowImport` allows each such import. That is:
+  a pattern import (`import.meta.glob`, a template-literal `import()`, `require.context` /
+  `import.meta.webpackContext`; R142); an import a plugin or the bundler adds or rewrites
+  (`source.transformImport`); an importer the compiler does not compile; a file's text or data (`?raw`, JSON, CSS);
+  a virtual module; a marker only the compiled module holds. It is reported at a checked importer and warned about
+  at an unchecked one. A file's text, URL or data is denied by its name, or by a server-only marker its text
+  mentions (string escapes decoded). A URL of a denied file (`?url`, `?worker`, an image import, `new URL`, CSS
+  `url()`) names an empty file, reported, and `allowImport` is not asked (Vite's forced `?inline` inside `new URL`
+  and CSS `url()`: KNOWN-BUGS). Further, a denied target matched by `excludeFiles` is not checked at all; non-exempt
+  importers of the same file are still mocked and reported.
 - **J6.8 Mocking is complete.** In mock mode every reported edge is mocked for the non-exempt importer (including a
   denied file outside `include` imported from an included file; pattern imports: J6.7); the mock exposes the bindings the importer names;
   no real value of the denied module (including inlined enum members) reaches the bundle. A mock is judged by safe
@@ -1017,11 +1026,9 @@ createServerFn().validator(s); export const f = base.handler(h)`), user factorie
   Start. A file name is a convention of the app's scope: an unmarked `.server` file imported inside a package or a
   workspace package is no violation.
 - **J6.11 Determinism.** The set of reported violations for a source tree and config does not depend on request
-  order, caching, or which env transformed a module first (G4). A denied file whose importers disagree (one needs it
-  as it is: an exempt plain importer or an import `allowImport` allows; a checked one reaches the file itself: a
-  pattern import or an import another plugin added) fails every build, under both behaviours, whatever the order the
-  bundler compiled them in (R147). With an exempt pattern importer instead, a Vite build reports the shape under
-  `behavior` whatever it served; Rsbuild serves it as it is to both and reports nothing.
+  order, caching, or which env transformed a module first (G4). A shared module whose imports get different answers
+  (J6.6) fails every build and Rsbuild dev compilation, under both behaviours, whatever the order the bundler
+  compiled them in, and a warm Rsbuild build ends as a cold one. Vite dev warns, at the environment's next compile.
 - **J6.12 Wording is free.** The docs' report displays are examples: sections, header text, numbering, quotes,
   spacing, code frames and suggestions are free. What a violation is (environment, importer and location, specifier,
   resolved file, chain) is read from `onViolation` (J6.6); the printed report is checked only for naming the
@@ -1210,11 +1217,6 @@ A compiler may do any of these and still be correct; tests must not fail on them
   splitter's chunk and shared compiles read state the route-module compile fills; a divergence on a cached rebuild is
   plausible but not shown. A regression test covers it, not a pin.
 - G12 for printer edge cases not yet listed.
-- J6.11 in full generality (pins cover warm-up, pre-transform and entry order). A Vite build whose importers of a
-  denied file are an exempt plain one and an exempt pattern one serves the file as it compiled it first, and reports
-  the shape under `behavior` whichever it served, so the reports do not depend on the order (R142 (2), design 4
-  closing follow-up); what a pattern importer reads does. A `vite build --watch` rebuild reports a file it compiled
-  real before the edited importer, and the next rebuild mocks it.
 - J3.4 webpack stale hot-data id: no reachable scenario shown yet.
 - J1.10 equal-mtime double save: plausible with format-on-save, not reproduced with a real editor.
 - J1.6/J1.10 within one run: a save that lands between the generator's read of a route file and its rename over it

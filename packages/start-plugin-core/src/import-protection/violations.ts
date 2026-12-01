@@ -3,7 +3,11 @@
  * facts, Rspack `buildInfo`), as `onViolation` receives it (`ViolationInfo`,
  * J6.5) and as `allowImport` is asked about it (`AllowImportInfo`).
  */
-import { ASSET_QUERY_RE, identify } from '@tanstack/router-utils/compiler'
+import {
+  ASSET_QUERY_RE,
+  identify,
+  plainId,
+} from '@tanstack/router-utils/compiler'
 import { edgeModuleKey } from './edge-modules'
 import { cutTrace } from './graph-trace'
 import { patternOf, relativeTargetPath, rulesFor } from './rules'
@@ -78,7 +82,7 @@ export interface EdgeViolation {
    * module comes to the environment that renders client references on the
    * server (`clientReferencesInto`): this import is how it does, and
    * `allowImport`'s answer on it is what that module gets. Never
-   * substituted (`module` is its ledger key, no edge module of ours).
+   * substituted (`module` is its key, no edge module of ours).
    */
   handoff?: true
   /** The edge is a re-export (`export … from`): a barrel passes the module on. */
@@ -138,6 +142,9 @@ export function selfViolationOf(
     file,
     names: target.names.sort(),
     resolved: id,
+    // (its shared module's allowed state names the module lifting what
+    // denied it: `ImportProtectionEnv.judgeSelf`)
+    lift: rule.type === 'marker' ? 'all' : 'file',
     hasDefault: target.hasDefault,
     bare: false,
     // (its importers are imports the compiler does not read: a package
@@ -218,7 +225,9 @@ export function violationsOf(output: {
  * of it, are one question, asked at the first (its `loc`).
  */
 export function dedupeKey(v: EdgeViolation, env = v.env): string {
-  return [env, v.importer, v.specifier, v.resolved ?? ''].join('\u0000')
+  return [env, v.importer, v.specifier, plainId(v.resolved ?? '')].join(
+    '\u0000',
+  )
 }
 
 /**
@@ -324,9 +333,10 @@ export const RSPACK_BUILD_INFO_KEY = 'tanstack.start.ip'
  * 5: no effect reading. 6: one `EdgeModuleContent.evaluated` (no `runs`).
  * 7: `evaluated` per declaration (`export {} from`, a type-only import next
  * to a value one). 8: `typeSpecifiers` for any all-type declaration. 9: an
- * import of type names only evaluates nothing.
+ * import of type names only evaluates nothing. 10: one content per module
+ * id (`EdgeModuleContent.lift`; a shared module's `served`).
  */
-export const RSPACK_BUILD_INFO_VERSION = 9
+export const RSPACK_BUILD_INFO_VERSION = 10
 
 /**
  * What the Rspack loader stores in an importer's `buildInfo[RSPACK_BUILD_INFO_KEY]`
@@ -342,7 +352,7 @@ export interface RspackImportProtectionBuildInfo {
   edges?: Array<IndexedEdge>
   /** The revision of the input the edges were judged in (their positions are located in the raw file at that revision). */
   revision?: string
-  /** What was served: a module that is its own violation, or an edge module (`ImportProtectionEnv.mismatches`). */
+  /** What was served: a shared module (`ImportProtectionEnv.checkShared`), or an edge module (`ImportProtectionEnv.restoredMismatches`). */
   served?: 'mock' | 'real'
   /** The module is client references in its environment (`ImportEdgesFacts.clientReferences`). */
   clientReferences?: true

@@ -23,14 +23,18 @@
  * (the mock or a transparent re-export), so no cache keeps one.
  *
  * A module that a file rule or its own marker denies in the environment it
- * is compiled in is its own violation (`EdgeViolation.self`): each import of
- * it the plan reads is substituted, so an import the compiler does not read
- * brought it there (an `import.meta.glob`, a template literal `import()`).
- * The host serves its mock, unless an exempt importer imports it (its
- * imports are indexed, not judged) or `allowImport` allows it; a dev compile
- * reports it then, a build names its importers from the bundler's graph.
- * An asset query of a denied file is never compiled, and the same verdict
- * reaches it through its host (`ImportProtectionEnv.assetOutput`).
+ * is compiled in (`ImportProtection.deniedItself`) is its own violation
+ * (`EdgeViolation.self`): its module is shared by the imports nobody vouched
+ * for (a pattern import, another plugin's import, an uncompiled importer),
+ * and the host serves it as the mock, or as a re-export of the real file
+ * when `allowImport` allows each of those imports (SPEC J6.6). An import an
+ * exempt importer's plan reads names the file's real module instead
+ * (`realId`: `F?tss-real`, the file as written; `F?tss-real=file`, its file
+ * rule lifted, its marker judged by its own compile), and so does an edge
+ * module `allowImport` allows: one content per module id. A flag a source
+ * wrote is no exemption: the plan prints the edge again. An asset query of
+ * a denied file is never compiled, and the same verdict reaches it through
+ * its host (`ImportProtectionEnv.assetOutput`).
  *
  * Where server components render (`ImportEdgesConfig.clientReferences`), a
  * `'use client'` module is client references: its `env` output's edges are
@@ -44,9 +48,13 @@
  * cached plan reports and registers them again without re-judging.
  */
 import {
+  REAL_QUERY_KEY,
   identify,
   isAssetId,
   ownEntry,
+  plainId,
+  realId,
+  realSpecifier,
   wrappedParent,
 } from '@tanstack/router-utils/compiler'
 import { ROUTE_COMPONENT_KEYS } from '@tanstack/router-plugin/planners'
@@ -55,6 +63,7 @@ import { clientOnlyElementsOf } from '../compiler/start-analysis'
 import { NODE_MODULES_RE } from '../compiler/scope'
 import { edgeModuleKey } from '../import-protection/edge-modules'
 import {
+  ASSET_FILE_RE,
   fileOrMarkerRule,
   markerViolates,
   matchSpecifier,
@@ -74,6 +83,7 @@ import type {
   PlanEdges,
   Planner,
   PolicyContext,
+  RealLift,
 } from '@tanstack/router-utils/compiler'
 import type { EdgeModuleContent } from '../import-protection/edge-modules'
 import type { IndexedEdge } from '../import-protection/graph-trace'
@@ -112,7 +122,10 @@ export interface ImportEdgesConfig {
 
 interface Judged {
   edge: EdgeRecord
+  /** The specifier as written. */
   raw: string
+  /** `raw` without a flag the source wrote (`REAL_QUERY_KEY`): what the edge is judged and printed as. */
+  plain: string
   importerPath: string
   resolved: string | null
   rule: RuleRef | null
@@ -120,6 +133,12 @@ interface Judged {
   offset: number | undefined
   /** A denied client reference (`EdgeViolation.handoff`). */
   handoff: boolean
+  /**
+   * What the importer's vouch lifts of the target's own denial, as its plan
+   * sees it (`ImportProtection.deniedItself`): the id its import, or its
+   * allowed edge module's, names (`realId`). Null: nothing to lift.
+   */
+  lift: RealLift | null
 }
 
 interface TargetDescription {
@@ -312,6 +331,24 @@ export function importEdgesPlanner(
   /** A module of no package and not virtual. */
   const isSourceModule = (path: string) =>
     !NODE_MODULES_RE.test(path) && !path.startsWith('\0')
+  /** A resolved target a compile reads as code: a file of a language, not its bytes (an asset) nor a virtual module. */
+  const isCode = (resolved: string) => {
+    const { path } = identify(resolved)
+    return (
+      /^(?:\/|[A-Za-z]:\/)/.test(path) &&
+      !isAssetId(resolved) &&
+      !ASSET_FILE_RE.test(path)
+    )
+  }
+  /** A flag written in the module's source (`REAL_QUERY_KEY`): read edges have it removed. */
+  const writesFlag = (specifiers: Iterable<{ specifier: string }>) => {
+    for (const { specifier } of specifiers) {
+      if (specifier.includes(REAL_QUERY_KEY)) {
+        return true
+      }
+    }
+    return false
+  }
   /** A `'use client'` directive in the module's parsed prologue (`TargetFacts.useClient` of its importers). */
   const isUseClient = (ctx: PolicyContext) =>
     ctx.analysis.header.directives.some((d) => d.value === 'use client')
@@ -321,23 +358,10 @@ export function importEdgesPlanner(
     plan: EmitPlan,
   ): Promise<EdgeViolation | null> => {
     const id = ctx.identity.canonicalId
-    const path = ctx.identity.path
     // an entry's own marker is judged at its marker import (located there)
-    const entry = ip.isEntry(path)
-    // (a file name denies only in the scope, and an app file on a client;
-    // a marker is a statement of the file wherever it is, and the reason
-    // when both deny)
-    const rule = await fileOrMarkerRule(
-      config,
-      ctx.env.type,
-      path,
-      () => (entry ? null : plan.facts.marker),
-      {
-        markerFirst: true,
-        files:
-          ip.inScope(path) ||
-          (ctx.env.type === 'client' && isSourceModule(path)),
-      },
+    const entry = ip.isEntry(ctx.identity.path)
+    const rule = await ip.deniedItself(ctx.env.type, id, () =>
+      entry ? null : plan.facts.marker,
     )
     if (!rule) {
       return null
@@ -378,7 +402,9 @@ export function importEdgesPlanner(
         (envType === 'client' && isSourceModule(path)) ||
         // a marked module is its own violation where its marker denies it,
         // in whatever package
-        t0.markers !== null
+        t0.markers !== null ||
+        writesFlag(t0.imports) ||
+        writesFlag(t0.reexports)
       )
     },
     async policy(plan, output, edges, ctx) {
@@ -402,17 +428,26 @@ export function importEdgesPlanner(
       if (output === 'env' && plan.facts.marker === 'conflict') {
         ctx.diagnostic(markerConflict(ctx))
       }
-      // an exempt importer's imports are only indexed: a denied module it
-      // imports is allowed (`ImportProtectionEnv.allowsSelf`)
+      // an importer outside the scope vouches for its imports: one of a file
+      // denied by itself names the file's real module (`lift`), its own
+      // compile judging what the vouch does not lift
       const exempt = !ip.inScope(ctx.identity.path)
+      // `exclude` and `ignoreImporters` lift a marker too; an importer merely
+      // outside `include`, a file rule only
+      const liftsMarkers = exempt && ip.exempt(ctx.identity.path)
       // the scope is about importers: on a client an app file outside it is
-      // indexed like an exempt importer, and judged itself as a denied file;
-      // a marked module is judged itself wherever it is
+      // judged itself as a denied file; a marked module is judged itself
+      // wherever it is
       const judgedOwn =
         exempt &&
         ((ctx.env.type === 'client' && isSourceModule(ctx.identity.path)) ||
           plan.facts.marker !== null)
-      if (exempt && !judgedOwn && !ip.exempt(ctx.identity.path)) {
+      if (
+        exempt &&
+        !judgedOwn &&
+        !liftsMarkers &&
+        !writesFlag(edges[output] ?? [])
+      ) {
         return
       }
       const envType = ctx.env.type
@@ -428,14 +463,16 @@ export function importEdgesPlanner(
           return null
         }
         const raw = e.specifier
+        // (a flag the source wrote is no exemption: the plan prints the edge)
+        const plain = plainId(raw)
         const from = e.importerId
         const importerPath = identify(from).path
-        let rule = matchSpecifier(rules, raw)
+        let rule = matchSpecifier(rules, plain)
         // an entry's own marker denies it here (a server-only-marked client
         // entry): its marker import is the violating edge, located at the
         // marker. A marked non-entry module is judged through its importers
         // (an exempt importer gets it, J6.7).
-        const ownMarker = ownEntry(ip.markerSpecifiers, raw)
+        const ownMarker = ownEntry(ip.markerSpecifiers, plain)
         if (
           rule === null &&
           ownMarker !== undefined &&
@@ -444,16 +481,16 @@ export function importEdgesPlanner(
         ) {
           rule = { type: 'marker' }
         }
-        let resolved = await ctx.resolve(raw, from)
+        let resolved = await ctx.resolve(plain, from)
         let handoff = false
         if (rule === null && !exempt) {
           // a bundler rewrite of the import (Rsbuild `source.transformImport`,
           // inline loaders) makes the rules judge what the bundler loads
-          const rewritten = rewriter?.(raw, e) ?? null
-          for (const spec of rewritten ?? [raw]) {
+          const rewritten = rewriter?.(plain, e) ?? null
+          for (const spec of rewritten ?? [plain]) {
             const target =
-              spec === raw ? resolved : await ctx.resolve(spec, from)
-            const specRule = spec === raw ? null : matchSpecifier(rules, spec)
+              spec === plain ? resolved : await ctx.resolve(spec, from)
+            const specRule = spec === plain ? null : matchSpecifier(rules, spec)
             if (specRule !== null) {
               rule = specRule
               resolved = target
@@ -462,12 +499,16 @@ export function importEdgesPlanner(
             if (target === null) {
               continue
             }
-            // the marker only: an edit of the target's imports or exports does not re-plan its importers
+            // the marker only: an edit of the target's imports or exports
+            // does not re-plan its importers. The marker first, as the
+            // target's own compile judges it: `allowImport` answering for
+            // a file rule never lifts a marker the plan saw
             const targetRule = await fileOrMarkerRule(
               config,
               envType,
               target,
               (id) => ctx.parts.marker(markerIdOf(envType, id)),
+              { markerFirst: true, files: true },
             )
             if (targetRule !== null) {
               rule = targetRule
@@ -481,8 +522,40 @@ export function importEdgesPlanner(
             }
           }
         }
+        // what the importer's vouch lifts of the target's own denial: an
+        // exempt importer's (everything it sees), an importer's merely
+        // outside `include` (the file rule of a file outside it too, R89:
+        // the target's compile judges its marker), an allowed edge
+        // module's (everything)
+        const vouches =
+          resolved !== null &&
+          !handoff &&
+          isCode(resolved) &&
+          (exempt
+            ? liftsMarkers || !ip.inScope(identify(resolved).path)
+            : rule !== null)
+        const lift =
+          vouches && resolved !== null
+            ? liftOf(
+                await ip.deniedItself(envType, resolved, (id) =>
+                  exempt && !liftsMarkers
+                    ? null
+                    : ctx.parts.marker(markerIdOf(envType, id)),
+                ),
+              )
+            : null
         const offset = e.locations[0]?.range.start
-        return { edge: e, raw, importerPath, resolved, rule, offset, handoff }
+        return {
+          edge: e,
+          raw,
+          plain,
+          importerPath,
+          resolved,
+          rule,
+          offset,
+          handoff,
+          lift,
+        }
       }
 
       const judged = (
@@ -493,7 +566,7 @@ export function importEdgesPlanner(
         .filter((j) => j.resolved !== null)
         .map(
           (j): IndexedEdge => ({
-            resolved: j.resolved!,
+            resolved: exempt ? realId(j.resolved!, j.lift) : j.resolved!,
             specifier: j.raw,
             ...(j.offset !== undefined && { offset: j.offset }),
           }),
@@ -506,6 +579,18 @@ export function importEdgesPlanner(
         }
       }
       if (exempt) {
+        // each vouched import names the module it lifts; a flag the source
+        // wrote goes
+        for (const j of judged) {
+          if (j.resolved !== null && j.lift !== null) {
+            ctx.substitute(
+              j.edge.edgeKey,
+              realSpecifier(realId(j.resolved, j.lift), importerId),
+            )
+          } else if (j.plain !== j.raw) {
+            ctx.substitute(j.edge.edgeKey, j.plain)
+          }
+        }
         return
       }
 
@@ -518,6 +603,9 @@ export function importEdgesPlanner(
       const violations: Array<EdgeViolation> = []
       for (const j of judged) {
         if (j.rule === null) {
+          if (j.plain !== j.raw) {
+            ctx.substitute(j.edge.edgeKey, j.plain)
+          }
           continue
         }
         // located now, through the input map (only a violation is located:
@@ -739,6 +827,7 @@ export function importEdgesPlanner(
           : null,
       names: [...names].sort(),
       resolved: j.resolved,
+      ...(j.lift !== null && { lift: j.lift }),
       hasDefault: importsDefault || (target?.hasDefault ?? true),
       bare: j.edge.form === 'bare',
       ...(evaluated && { evaluated: true }),
@@ -791,4 +880,9 @@ export function importEdgesPlanner(
       hasDefault: top.names.includes('default') || !top.shape.esm,
     }
   }
+}
+
+/** What a vouch lifts of a file's own denial (`ImportProtection.deniedItself`): its marker, everything; its file rule, that. */
+function liftOf(rule: RuleRef | null): RealLift | null {
+  return rule === null ? null : rule.type === 'marker' ? 'all' : 'file'
 }

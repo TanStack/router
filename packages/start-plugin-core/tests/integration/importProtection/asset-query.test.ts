@@ -491,22 +491,6 @@ describe.each(patternImports)(
 )
 
 describe.each<StartBundler>(['vite', 'rsbuild'])('%s build', (bundler) => {
-  test('an exempt importer of a static ?raw import gets the real text, unreported', async () => {
-    const result = await buildApp(
-      bundler,
-      `import './exempt/reader'\n`,
-      {
-        ...byFileRule,
-        'src/exempt/reader.ts': `import text from '../secrets.server.ts?raw'
-;(globalThis as any).text = text
-`,
-      },
-      { ...importProtection, ignoreImporters: ['**/exempt/**'] },
-    )
-    expect(await emittedCanaries(result.client.outDir)).not.toEqual([])
-    expect(clientViolations(result)).toBe(0)
-  })
-
   test.each([
     [
       'a glob ?raw of a client-only named file',

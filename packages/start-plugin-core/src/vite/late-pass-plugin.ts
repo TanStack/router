@@ -1,13 +1,10 @@
 import { ASSET_QUERY_RE } from '@tanstack/router-utils/compiler'
 import { TRANSFORM_ID_REGEX } from '../constants'
+import { ASSET_FILE_RE } from '../import-protection/rules'
 import { scriptTransform } from './script-transform'
 import type { Plugin } from 'vite'
 import type { ViteCompilerState } from './compiler-state'
 import type { TransformHandler } from './script-transform'
-
-/** Files that are no code: a pattern can reach them, and nothing compiles them. */
-export const ASSET_FILE_RE =
-  /\.(?:css|scss|sass|less|styl|stylus|pcss|postcss|json|json5|yaml|yml|toml|html|svg|png|jpe?g|gif|webp|avif|ico|bmp|woff2?|ttf|otf|eot|mp[34]|webm|ogg|wav|flac|aac|pdf|txt|wasm|zip)(?:\?|$)/i
 
 /** Ids the late import-protection pass never compiles (not code, or served by the pre plugin). */
 const LATE_PASS_EXCLUDE: Array<RegExp> = [
