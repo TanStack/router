@@ -10,7 +10,7 @@ import {
 } from '@tanstack/router-utils/compiler'
 import { edgeModuleKey } from './edge-modules'
 import { cutTrace } from './graph-trace'
-import { patternOf, relativeTargetPath, rulesFor } from './rules'
+import { liftOf, patternOf, relativeTargetPath, rulesFor } from './rules'
 import type { EdgeModuleContent } from './edge-modules'
 import type { ImportProtectionConfig } from './config'
 import type { EnvType, RuleRef } from './rules'
@@ -144,7 +144,7 @@ export function selfViolationOf(
     resolved: id,
     // (its shared module's allowed state names the module lifting what
     // denied it: `ImportProtectionEnv.judgeSelf`)
-    lift: rule.type === 'marker' ? 'all' : 'file',
+    lift: liftOf(rule)!,
     hasDefault: target.hasDefault,
     bare: false,
     // (its importers are imports the compiler does not read: a package
@@ -220,14 +220,18 @@ export function violationsOf(output: {
 /**
  * `log: 'once'` and `allowImport`'s memo dedupe by this key: the logical
  * edge's provenance (the environment name reports give, `env`; importer,
- * raw specifier, target). It is the contract's unit, one import: two
+ * raw specifier, target) and the kind of rule it is asked about. It is the contract's unit, one import: two
  * declarations of one specifier in a file, or a static and a dynamic import
  * of it, are one question, asked at the first (its `loc`).
  */
 export function dedupeKey(v: EdgeViolation, env = v.env): string {
-  return [env, v.importer, v.specifier, plainId(v.resolved ?? '')].join(
-    '\u0000',
-  )
+  return [
+    env,
+    v.importer,
+    v.specifier,
+    plainId(v.resolved ?? ''),
+    v.rule.type,
+  ].join('\u0000')
 }
 
 /**

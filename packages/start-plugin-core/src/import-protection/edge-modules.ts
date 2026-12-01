@@ -225,6 +225,8 @@ export interface EdgeModuleContent {
    * its file rule only: `file`). Absent: the file is not denied by itself.
    */
   lift?: RealLift
+  /** A loader request's loaders (Rspack), absolute: the allowed state's import keeps them. */
+  loaders?: string
   /** The allowed state re-exports `default` too. */
   hasDefault: boolean
   /** The edge only evaluates the module (bare import): the allowed state imports it for its evaluation. */

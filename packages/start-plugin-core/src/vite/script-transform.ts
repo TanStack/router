@@ -13,10 +13,8 @@ import {
   watchDependencies,
 } from '@tanstack/router-utils/compiler'
 import { isVueSfc } from '../compiler/vue'
-import { rolldownScanGraph } from '../import-protection/chunk-lists'
 import { inputMapOf } from './compiler-state'
 import { keptByVite } from './invalidation'
-import type { SharedHost } from '../import-protection/session'
 import type { InputSourceMap } from '@tanstack/router-utils/compiler'
 import type { Plugin } from 'vite'
 import type {
@@ -79,7 +77,6 @@ export function scriptTransform(
           lang: lateLang(moduleType),
           bundlerParses: () => bundlerParses(this, code, moduleType),
         }),
-        shared: sharedHostOf(this, s, env.name),
       },
       () =>
         state.hostFor(
@@ -158,27 +155,4 @@ function bundlerParses(
   } catch {
     return false
   }
-}
-
-/**
- * A Vite build's view of a shared module's importers while it loads
- * (`SharedHost`: the modules loaded so far that import it); none in dev
- * (the dev server's graph is the environment's) or without `allowImport`
- * (every shared module is the mock).
- */
-export function sharedHostOf(
-  ctx: {
-    environment: { mode: string }
-    getModuleIds: () => IterableIterator<string>
-    getModuleInfo: (id: string) => {
-      importedIds: ReadonlyArray<string>
-      dynamicallyImportedIds: ReadonlyArray<string>
-    } | null
-  },
-  s: Session,
-  env: string,
-): SharedHost | undefined {
-  return ctx.environment.mode === 'build' && s.start.ip?.config.allowImport
-    ? { graph: rolldownScanGraph(env, ctx) }
-    : undefined
 }

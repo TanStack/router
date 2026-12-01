@@ -2,7 +2,7 @@
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
-import { deriveId, identify } from '../identity'
+import { deriveId, identify, plainId } from '../identity'
 import { isVirtualId } from '../facts'
 import { positionSuffix } from '../diagnostics'
 import { readerPath } from '../readers'
@@ -81,7 +81,7 @@ type SourcemapPathTransform = (source: string, sourcemapPath: string) => string
  * (DECISIONS D3): those bundlers name a map's sources by module id
  * (`route.tsx?tsr-split=component`), so every output of one file would be
  * another file to devtools and error trackers. Only the compiler's own query
- * keys go (`identify`); a foreign query stays, and the transform the options
+ * keys go (`identify`, `plainId`); a foreign query stays, and the transform the options
  * already have runs after, once (each plugin's hook composes onto the last).
  * The webpack family names sources by resource path already.
  */
@@ -93,7 +93,9 @@ export function withOwnSourcesNamedByFile<
     ...options,
     sourcemapPathTransform: (source: string, sourcemapPath: string) => {
       // (an id without a query is its own canonical id)
-      const file = source.includes('?') ? identify(source).canonicalId : source
+      const file = source.includes('?')
+        ? plainId(identify(source).canonicalId)
+        : source
       return next ? next(file, sourcemapPath) : file
     },
   }

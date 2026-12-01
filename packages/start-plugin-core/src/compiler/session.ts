@@ -56,11 +56,7 @@ import {
 } from './package-class'
 import { isVueSfc, vueReport } from './vue'
 import { originalPositions } from './reprinted'
-import type {
-  ImportProtection,
-  Judgement,
-  SharedHost,
-} from '../import-protection/session'
+import type { ImportProtection, Judgement } from '../import-protection/session'
 import type { SfcLocate } from './vue'
 import type { EdgeModuleIds } from '../import-protection/edge-modules'
 import type { HydratePlannerConfig } from '../planners/hydrate'
@@ -227,8 +223,6 @@ export interface ScriptRequest {
   reach?: () => StartPackageReach | undefined
   /** The late pass: the language the bundler parses the code as (default `jsx`). */
   lang?: CompileInput['lang']
-  /** Import protection: the bundler's graph as it is now, when the environment's own is not set yet (`SharedHost`: a Vite build's scan). */
-  shared?: SharedHost
   /**
    * The module's type as the bundler types it, asked only of a module the
    * session admits (a host's read can cost): `asset` (Rspack's
@@ -258,8 +252,6 @@ export interface AssetRequest {
   id: string
   env: StartCompilerEnvironment
   instance?: 'child'
-  /** As `ScriptRequest.shared`. */
-  shared?: SharedHost
 }
 
 /** What the host serves for a module (`StartCompilerSession.transform`). */
@@ -828,7 +820,7 @@ export class StartCompilerSession {
       current: () => boolean,
     ): Promise<{ outcome: ModuleOutcome; committed: boolean }> => {
       const out = ipEnv.assetOutput(req.id)
-      let judgement = out && ipEnv.judge(req.id, out, req.shared)
+      let judgement = out && ipEnv.judge(req.id, out)
       if (judgement instanceof Promise) {
         judgement = await judgement
       }
@@ -929,7 +921,7 @@ export class StartCompilerSession {
     if (!ipEnv) {
       return this.judged(identity, req.code, output, null, diagnosis)
     }
-    const judged = ipEnv.judge(req.id, output, req.shared)
+    const judged = ipEnv.judge(req.id, output)
     const define = (judgement: Judgement) => {
       ipEnv.defineEdges(judgement.edgeModules)
       return this.judged(identity, req.code, output, judgement, diagnosis)

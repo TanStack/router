@@ -124,6 +124,29 @@ describe.each(hosts)('$host build with RSC', ({ bundler }) => {
     },
   )
 
+  // Row G (ip-design v3 §107): a grant of the file itself opens no import of it.
+  test("allowImport allows only the file itself: the build fails at the server component's import, the one asked about", async () => {
+    const asked: Array<Asked> = []
+    const failed = await labels(bundler, clientBoxApp(false), {
+      allowImport: (info: Asked) => {
+        asked.push(info)
+        return info.importer.endsWith('/ClientBox.client.tsx')
+      },
+    }).then(
+      () => null,
+      (error: unknown) => error,
+    )
+    expect(failed).toBeInstanceOf(Error)
+    expectDiagnostic(failed, {
+      severity: 'error',
+      file: 'src/utils/ucServer.tsx',
+      position: { line: 3, column: 27 },
+    })
+    expect(imports(asked)).toEqual([
+      'rsc src/utils/ucServer.tsx ./ClientBox.client 3:27',
+    ])
+  })
+
   test('an exempt server component alone imports it: the page renders, nothing is reported', async () => {
     const reported: Array<unknown> = []
     expect(

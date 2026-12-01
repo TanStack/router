@@ -1151,18 +1151,20 @@ export class StartRsbuildCompilerSession {
       // the bundler requested this edge module from the importer's post-SWC
       // code: `allowImport` decides between the real module and the mock
       const ipEnv = ip?.env(env.name)
-      const key = this.recordKey(env, ctx, canonicalResource(ctx.resource))
+      // (Rspack escapes a `#` of the path: the id as the request printed it)
+      const resource = canonicalResource(ctx.resource)
+      const key = this.recordKey(env, ctx, resource)
       if (!key.child) {
         env.compiled.add(ctx.resource)
       }
-      const error = await ipEnv?.confirm(ctx.resource)
+      const error = await ipEnv?.confirm(resource)
       if (error) {
         // (it fails the edge module: Rspack reports it there, not at the importer)
         throw this.fail(ctx, key, error as DevViolationError)
       }
-      const code = ip?.load(ctx.resource)?.code ?? bytes
+      const code = ip?.load(resource)?.code ?? bytes
       // (after the load: the state it served, for a restore to compare)
-      this.record(ctx, key, { ip: ipEnv?.edgeBuildInfo(ctx.resource) ?? null })
+      this.record(ctx, key, { ip: ipEnv?.edgeBuildInfo(resource) ?? null })
       return { code, map: null }
     }
     const id = canonicalResource(ctx.resource)
@@ -1170,7 +1172,7 @@ export class StartRsbuildCompilerSession {
     if (options.pass === 'asset') {
       if (identity.lang !== null) {
         // the file's code (`x.ts?inline`): compiled by the loader
-        return { code: '', map: null }
+        return passthrough
       }
       // never compiled, and an import the compiler does not read may have
       // brought it here: a denied file's text is served as its mock
@@ -1186,10 +1188,16 @@ export class StartRsbuildCompilerSession {
         { sink: this.sinkOf(ctx, env, key, identity) },
       )
       const mock = this.served(ctx, outcome)
-      // (Rspack parses what a `json` module loads as, as Vite's JSON plugin)
-      return mock && ctx._module?.type === 'json'
-        ? { code: '{}', map: null }
-        : (mock ?? { code: '', map: null })
+      const type = ctx._module?.type ?? ''
+      // (Rspack parses what a `json` module loads as, as Vite's JSON plugin;
+      // a file it emits or inlines as a URL is empty)
+      return !mock
+        ? passthrough
+        : type === 'json'
+          ? { code: '{}', map: null }
+          : /^asset(?:\/resource|\/inline)?$/.test(type)
+            ? { code: '', map: null }
+            : mock
     }
     const late = options.pass === 'late'
     if (

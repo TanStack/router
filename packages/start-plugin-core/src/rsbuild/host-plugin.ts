@@ -1316,15 +1316,13 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
       /**
        * The history of each compilation's closure (`close`), shared by its
        * two runs: the states each shared module was built as, by
-       * environment and id (`built`), whether its shared modules were put
-       * back to their cold state (`reset`), the resolver contents it built,
-       * and its rounds. A child compilation has its own.
+       * environment and id (`built`), the resolver contents it built, and
+       * its rounds. A child compilation has its own.
        */
       const histories = new WeakMap<
         Rspack.Compilation,
         {
           built: Map<string, Set<'mock' | 'real'>>
-          reset: boolean
           contents: Array<string>
           round: number
         }
@@ -1347,12 +1345,10 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
        * module whose `allowImport` answer differs built again; and each
        * shared module of the compilation built otherwise than its imports'
        * answers in the graph make it (`ImportProtectionEnv.checkShared`,
-       * SPEC J6.6) built again as that. A compilation's shared modules start
-       * as a cold build's (the mock: a loader names no importer): the first
-       * round that finds one to build again puts every real one back to the
-       * mock first (one built real in a previous compilation or restored
-       * from the persistent cache), so a warm build ends as a cold one. A
-       * module is never built twice as one state in a compilation: what
+       * SPEC J6.6) built again as that (a loader names no importer: a cold
+       * build's are the mock). A module is never built twice as one state
+       * in a compilation (a state it was restored or kept as is no build of
+       * it): what
        * would be is the error of its imports' answers (`SharedCheck.error`,
        * SPEC J6.11), reported once the compilation's modules are final. No
        * count bounds it otherwise: each resolver content once, each
@@ -1365,7 +1361,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         const child = compilation.compiler !== compiler
         let history = histories.get(compilation)
         if (!history) {
-          history = { built: new Map(), reset: false, contents: [], round: 0 }
+          history = { built: new Map(), contents: [], round: 0 }
           histories.set(compilation, history)
         }
         const { built: builtAs, contents } = history
@@ -1470,26 +1466,9 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                 }
               }
             }
-            // (a cold build's state first: every real shared module the mock)
-            let reset = false
-            if (differing.length > 0 && !history.reset) {
-              history.reset = true
-              for (const { env, ip } of envs) {
-                for (const check of await ip.checkShared(g, (node) =>
-                  g.builds(node),
-                )) {
-                  builtAs.set(`${env.name}\0${check.id}`, new Set(['mock']))
-                  if (check.state === 'real') {
-                    ip.want(check.id, 'mock')
-                    stale.push({ env, id: check.id })
-                    reset = true
-                  }
-                }
-              }
-            }
-            for (const { env, ip, check } of reset ? [] : differing) {
+            for (const { env, ip, check } of differing) {
               const key = `${env.name}\0${check.id}`
-              const built = builtAs.get(key) ?? new Set([check.state])
+              const built = builtAs.get(key) ?? new Set()
               // (never twice as one state: what would be is the error)
               if (!built.has(check.want)) {
                 built.add(check.want)

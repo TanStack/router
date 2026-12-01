@@ -14,6 +14,7 @@ import { NODE_MODULES_RE } from '../compiler/scope'
 import { shouldCheckImportProtectionImporter } from './adapterUtils'
 import { matchesAny } from './matchers'
 import { normalizeFilePath, relativizePath } from './utils'
+import type { RealLift } from '@tanstack/router-utils/compiler'
 import type { ImportProtectionConfig, MarkerKind } from './config'
 import type { ImportProtectionEnvRules } from './adapterUtils'
 
@@ -195,6 +196,11 @@ export function patternOf(
   return undefined
 }
 
+/** What a vouch lifts of a file's own denial (`ImportProtection.deniedItself`): its marker, everything; its file rule, that. */
+export function liftOf(rule: RuleRef | null): RealLift | null {
+  return rule === null ? null : rule.type === 'marker' ? 'all' : 'file'
+}
+
 /** Files that are no code: a pattern can reach them, and nothing compiles them (their name is all a rule reads). */
 export const ASSET_FILE_RE =
   /\.(?:css|scss|sass|less|styl|stylus|pcss|postcss|json|json5|yaml|yml|toml|html|svg|png|jpe?g|gif|webp|avif|ico|bmp|woff2?|ttf|otf|eot|mp[34]|webm|ogg|wav|flac|aac|pdf|txt|wasm|zip)(?:\?|$)/i
@@ -219,11 +225,11 @@ const DATA_FILE_RE =
   /\.(?:css|scss|sass|less|styl|stylus|pcss|postcss|json|json5|yaml|yml|toml)$/i
 
 /**
- * Whether an id of a file's bytes (an asset query, a file of no compile) is
- * a URL of an emitted file (`?url`, `?worker`, `?inline`, an image import),
- * not text or data a module holds (`?raw`, JSON, styles): no bundler tells
- * which module a URL came from, so a denied file's URL is never opened
- * (SPEC J6.7).
+ * Whether an id of a file's bytes is a URL of an emitted file (`?url`,
+ * `?worker`, an image's import or `?inline`), not text or data a module
+ * holds (`?raw`, JSON, styles) nor code (a script's `?inline`): no bundler
+ * tells which module a URL came from, so a denied file's URL is never
+ * opened (SPEC J6.7).
  */
 export function isUrlForm(id: string): boolean {
   if (/[?&]raw(?:&|$)/.test(id)) {
@@ -233,13 +239,7 @@ export function isUrlForm(id: string): boolean {
     return true
   }
   const { path } = identify(id)
-  if (/[?&]inline(?:&|$)/.test(id)) {
-    return !DATA_FILE_RE.test(path)
-  }
-  return (
-    (ASSET_QUERY_RE.test(id) || ASSET_FILE_RE.test(path)) &&
-    !DATA_FILE_RE.test(path)
-  )
+  return ASSET_FILE_RE.test(path) && !DATA_FILE_RE.test(path)
 }
 
 /** `text` with JavaScript's string escapes decoded and its line continuations removed. */
@@ -257,15 +257,10 @@ function decodeEscapes(text: string): string {
       eol?: string,
       other?: string,
     ) => {
-      if (point !== undefined) {
-        const n = parseInt(point, 16)
+      const hex = point ?? u4 ?? x2
+      if (hex !== undefined) {
+        const n = parseInt(hex, 16)
         return n <= 0x10ffff ? String.fromCodePoint(n) : ''
-      }
-      if (u4 !== undefined) {
-        return String.fromCharCode(parseInt(u4, 16))
-      }
-      if (x2 !== undefined) {
-        return String.fromCharCode(parseInt(x2, 16))
       }
       return eol !== undefined ? '' : other!
     },

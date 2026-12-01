@@ -136,7 +136,7 @@ const shownAnswers = new WeakMap<object, Set<string>>()
 /**
  * Dev, after a compile (SPEC J6.6): the shared modules the dev server
  * served otherwise than their imports' answers in its graph now make them,
- * built again by module id with that state, before the compiled module is
+ * built again by module id, before the compiled module is
  * served; and those whose imports get different answers warned about,
  * once (a build fails with them: a dev server links an import after its
  * importer's compile, so it reads the graph it has).
@@ -155,7 +155,7 @@ export async function reloadShared(
     if (c.want === c.state) {
       continue
     }
-    ipEnv.want(c.id, c.want)
+    // (its compile reads the same graph: `judgeSelf`)
     const node = environment.moduleGraph.getModuleById(c.id)
     if (node) {
       environment.moduleGraph.invalidateModule(node)

@@ -292,39 +292,18 @@ export function sameFileSpecifier(targetId: string): string {
 /**
  * The specifier `importerId` imports `targetId` by, another file's module
  * included (`realId`: an import vouched for), printed as
- * `sameFileSpecifier` prints its own: absolute, `#` as `\0#`; a path with a
- * `!` relative to the importer's directory (`./`, `../`). An importer with
- * no directory (a virtual module) gets the absolute path.
+ * `sameFileSpecifier` prints its own (another file's path is absolute,
+ * whatever it holds).
  */
 export function realSpecifier(targetId: string, importerId: string): string {
   const { base, query, hash } = splitQuery(targetId)
-  const from = pathOfId(importerId)
-  const dir = from.slice(0, from.lastIndexOf('/') + 1)
-  const path =
-    base.includes('!') && ABSOLUTE_PATH_RE.test(dir)
-      ? relativeTo(dir, base)
-      : base
+  const own = base.includes('!') && base === pathOfId(importerId)
+  const path = own ? `./${base.slice(base.lastIndexOf('/') + 1)}` : base
   return `${path.replace(/#/g, '\0#')}${query.length > 0 ? `?${query}` : ''}${hash}`
 }
 
 /** An absolute path, POSIX or Windows (normalized: forward slashes). */
 const ABSOLUTE_PATH_RE = /^(?:\/|[A-Za-z]:\/)/
-
-/** `file` relative to directory `dir` (both absolute, `dir` ending in `/`), starting `./` or `../`. */
-function relativeTo(dir: string, file: string): string {
-  const from = dir.split('/').slice(0, -1)
-  const to = file.split('/')
-  let common = 0
-  while (
-    common < from.length &&
-    common < to.length - 1 &&
-    from[common] === to[common]
-  ) {
-    common++
-  }
-  const up = from.length - common
-  return `${up === 0 ? './' : '../'.repeat(up)}${to.slice(common).join('/')}`
-}
 
 /** A specifier `realSpecifier` may have printed that only `resolveSameFileSpecifier` resolves right: an owned key, the real key, or an escaped `#`. */
 export const SAME_FILE_SPECIFIER_RE = new RegExp(
@@ -347,14 +326,8 @@ export function resolveSameFileSpecifier(
   }
   const own = normalizePath(identify(importer).path)
   let id = specifier.replace(/\0#/g, '#')
-  if (id.startsWith('./') || id.startsWith('../')) {
-    const dir = own.slice(0, own.lastIndexOf('/')).split('/')
-    let rest = id
-    while (rest.startsWith('../')) {
-      dir.pop()
-      rest = rest.slice(3)
-    }
-    id = `${dir.join('/')}/${rest.startsWith('./') ? rest.slice(2) : rest}`
+  if (id.startsWith('./')) {
+    id = own.slice(0, own.lastIndexOf('/') + 1) + id.slice(2)
   }
   // (a vouched import names another file: `realSpecifier`)
   const target = identify(id)

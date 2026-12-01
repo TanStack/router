@@ -827,14 +827,8 @@ code.test.ts`: "a root route's components load with the route module" (Vite and 
   a marked member of an Rsbuild `source.transformImport` rewrite or inline-loader request, a marked virtual module,
   and a file's text or data (`?raw`, JSON). Each import shares the file's module (the mock unless `allowImport` allows
   it). The safe direction; corpus 0 (no app sets `ignoreImporters`, `exclude` or `allowImport`). On Rsbuild, a vouched
-  import of a file under a directory with a `!` below the importer's and the file's common ancestor does not resolve
-  (Rspack reads `!` as a loader separator; head's allowed import failed wherever the `!` was). No test.
-- **Rsbuild under a project path with a `#`: an import `allowImport` allows gets the mock** (ip-design-v2 row N; not
-  resolved in the implementation lane, timeboxed). The edge module's request escapes its path's `#` as `\0#` (before,
-  the build failed at the request), and an exempt importer gets the real module, but the allowed edge module serves its
-  mock. Safe direction. `start-plugin-core/tests/integration/importProtection/one-content-per-id.test.ts`: "rsbuild
-  build, a project path with C# project #2: …" (`test.fails`). Fix: the allowed edge module's re-export resolves under
-  a `#` path.
+  import of another file whose path holds a `!` does not resolve (Rspack reads `!` as a loader separator; head's
+  allowed import failed wherever the `!` was). No test.
 - **A `?tss-real` an unread import writes names the real file** (ip-design-v4 §2): a flag in an edge no plan reads (a
   pattern's query, a module the compiler does not compile) bypasses the file's own denial, as `excludeFiles` would;
   a read edge's flag is removed and printed again by its plan. No test.

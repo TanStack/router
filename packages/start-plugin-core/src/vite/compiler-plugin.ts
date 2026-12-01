@@ -50,9 +50,10 @@ import { heldIn } from '../import-protection/session'
 import {
   rolldownMocksInChunks,
   rolldownNodeGraph,
+  rolldownScanGraph,
 } from '../import-protection/chunk-lists'
 import { ASSET_FILE_RE } from '../import-protection/rules'
-import { scriptTransform, sharedHostOf } from './script-transform'
+import { scriptTransform } from './script-transform'
 import { optimizedDependency, watchesSentinel } from './compiler-state'
 import { compileHandlerReach } from './handler-reach'
 import {
@@ -197,6 +198,17 @@ function envCompilerPlugins(
           async (id) => (await this.load({ id })).code,
         )
       }
+      const ipEnv = s.start.ip?.config.allowImport && s.start.ip.env(env.name)
+      if (ipEnv && (this.environment.mode === 'build' || s.bundledDev)) {
+        // a shared module's importers while the build loads (Rolldown's
+        // `importers` fill at its end); a bundled dev server's graph names
+        // the rest
+        const scan = rolldownScanGraph(env.name, this)
+        ipEnv.graph =
+          this.environment.mode === 'build' || !ipEnv.graph
+            ? scan
+            : { ...ipEnv.graph, importers: scan.importers }
+      }
       if (this.environment.mode === 'build' && this.meta.watchMode) {
         s.start.ip?.env(env.name).beginBuild()
         // the build embeds the client build afresh, and compiles every
@@ -274,7 +286,7 @@ function envCompilerPlugins(
       }
     },
     resolveId: {
-      filter: { id: [SAME_FILE_SPECIFIER_RE, IP_SPECIFIER_RE, /\?/] },
+      filter: { id: [SAME_FILE_SPECIFIER_RE, IP_SPECIFIER_RE] },
       handler(source, importer) {
         const edge = resolveViteEdgeModuleId(source)
         if (edge !== null) {
@@ -303,15 +315,6 @@ function envCompilerPlugins(
             return (target && bundleOf(this.environment, target)) ?? edge
           })
         }
-        // a request of a module of a vouched file's own family (another
-        // plugin's sub-request: an SFC's blocks) is of that module too
-        const real = importer === undefined ? null : identify(importer).real
-        const family = (id: string) =>
-          real !== null &&
-          identify(id).real === null &&
-          identify(id).path === identify(importer!).path
-            ? realId(id, real)
-            : id
         const named =
           resolveSameFileSpecifier(source, importer) ??
           // the resolver module imports the registry's modules (R158 rule 3)
@@ -321,20 +324,14 @@ function envCompilerPlugins(
         if (named !== null) {
           // a vouched import of a pre-bundled dependency: its bundle, as its
           // other importers get it, lifting what the import lifts
-          const id = family(named)
           return (
             (importer !== undefined &&
-              identify(id).real !== null &&
-              bundleOf(this.environment, id)) ||
-            id
+              identify(named).real !== null &&
+              bundleOf(this.environment, named)) ||
+            named
           )
         }
-        if (real === null || !source.includes('?')) {
-          return null
-        }
-        return this.resolve(source, importer, { skipSelf: true }).then((r) =>
-          r && !r.external ? { ...r, id: family(r.id) } : r,
-        )
+        return null
       },
     },
     load: {
@@ -358,7 +355,6 @@ function envCompilerPlugins(
               moduleType: 'asset',
               id,
               env,
-              shared: sharedHostOf(this, s, env.name),
             },
             () =>
               state.hostFor(s, this.environment, (source, imp, options) =>
@@ -515,13 +511,15 @@ function envCompilerPlugins(
         (id) => this.getModuleInfo(id),
         bundle as never,
       )
-      // the shared modules against the finished graph (SPEC J6.11): an
-      // import that gets what its answer is not fails the build (a bundled
-      // dev server's full build too)
+      // the shared modules the output keeps against the finished graph
+      // (SPEC J6.11): an import that gets what its answer is not fails the
+      // build (a bundled dev server's full build too). A real one is a
+      // re-export Rolldown elides: the module it names is what is kept
       const errors: Array<string> = []
-      for (const check of await ipEnv.checkShared(
-        graph,
-        (node) => this.getModuleInfo(node.id) !== null,
+      for (const check of await ipEnv.checkShared(graph, (node) =>
+        [node.id, realId(node.id, 'all'), realId(node.id, 'file')].some((id) =>
+          renderedIn(bundle, id),
+        ),
       )) {
         if (check.error) {
           errors.push(check.error)
@@ -544,9 +542,12 @@ function envCompilerPlugins(
         if (asset.type !== 'asset') {
           continue
         }
+        // (its name is the original file's, its text what it emits)
+        const text = Buffer.from(asset.source).toString('utf8')
         for (const file of asset.originalFileNames) {
           const self = ipEnv.bytesViolation(
             normalizePath(path.resolve(this.environment.config.root, file)),
+            text,
           )
           if (self) {
             const name = path.posix.basename(asset.fileName)
@@ -611,6 +612,13 @@ function envCompilerPlugins(
       },
     },
   ]
+}
+
+/** Whether a module's code is in a chunk of the bundle (tree-shaking kept some of it). */
+function renderedIn(bundle: Rollup.OutputBundle, id: string): boolean {
+  return Object.values(bundle).some(
+    (c) => c.type === 'chunk' && (c.modules[id]?.renderedLength ?? 0) > 0,
+  )
 }
 
 /** The modules of the bundle's chunks whose rendered code names `name` (an asset's file name). */

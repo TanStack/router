@@ -4,10 +4,24 @@ import { expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
 import { rejection } from '../../importProtection/start-apps'
 import { emitsCanary, importersIn } from './hosts'
+import type { RsbuildConfig } from '@rsbuild/core'
 
 const CANARY = 'CANARY_DENIED_TEXT'
 
 const secrets = `export const s = '${CANARY}'\n`
+
+/** Rsbuild reads an `.mdx` file's `?raw` as an app's rule says. */
+const mdxAssetRules: RsbuildConfig = {
+  tools: {
+    rspack: {
+      module: {
+        rules: [
+          { test: /\.mdx$/, resourceQuery: /^\?raw$/, type: 'asset/source' },
+        ],
+      },
+    },
+  },
+}
 
 const router = `import './entry'
 export const getRouter = () => undefined
@@ -18,11 +32,13 @@ async function mockedAndReported(
   _name: string,
   entry: string,
   files: Record<string, string>,
+  rsbuildConfig?: RsbuildConfig,
 ) {
   const result = await buildStart({
     bundler,
     files: { ...files, 'src/entry.ts': entry, 'src/router.ts': router },
     entry: 'src/entry.ts',
+    rsbuildConfig,
     start: { importProtection: { behavior: 'mock', mockAccess: 'off' } },
   })
   expect(await emitsCanary(result.client.outDir)).toBe(false)
@@ -74,7 +90,9 @@ test.fails.each<[string, Record<string, string>]>([
   },
 )
 
-test.each<['vite' | 'rsbuild', string, string, Record<string, string>]>([
+test.each<
+  ['vite' | 'rsbuild', string, string, Record<string, string>, RsbuildConfig?]
+>([
   [
     'vite',
     'a marked file of no language, ?raw,',
@@ -82,6 +100,23 @@ test.each<['vite' | 'rsbuild', string, string, Record<string, string>]>([
     {
       'src/S.mdx': `import '@tanstack/react-start/server-only'\n\n${CANARY}\n`,
     },
+  ],
+  [
+    'vite',
+    'a marked file of no language, ?url,',
+    `import t from './S.mdx?url'\nexport const m = t\n`,
+    {
+      'src/S.mdx': `import '@tanstack/react-start/server-only'\n\n${CANARY}\n`,
+    },
+  ],
+  [
+    'rsbuild',
+    'a marked file of no language, ?raw,',
+    `import t from './S.mdx?raw'\nexport const m = t\n`,
+    {
+      'src/S.mdx': `import '@tanstack/react-start/server-only'\n\n${CANARY}\n`,
+    },
+    mdxAssetRules,
   ],
   [
     'vite',

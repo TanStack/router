@@ -47,6 +47,7 @@
  * Violations are recorded in the plan's facts (`ImportEdgesFacts`), so a
  * cached plan reports and registers them again without re-judging.
  */
+import path from 'node:path'
 import {
   REAL_QUERY_KEY,
   identify,
@@ -65,6 +66,7 @@ import { edgeModuleKey } from '../import-protection/edge-modules'
 import {
   fileOrMarkerRule,
   isCode,
+  liftOf,
   markerViolates,
   matchSpecifier,
   ownFileRule,
@@ -126,6 +128,8 @@ interface Judged {
   raw: string
   /** `raw` without a flag the source wrote (`REAL_QUERY_KEY`): what the edge is judged and printed as. */
   plain: string
+  /** Where `raw` names its module: after a loader request's loaders (Rspack, `loader!`), else 0. */
+  bang: number
   importerPath: string
   resolved: string | null
   rule: RuleRef | null
@@ -454,34 +458,29 @@ export function importEdgesPlanner(
           return null
         }
         const raw = e.specifier
-        // (a flag the source wrote is no exemption: the plan prints the edge;
-        // a loader request, `!`, is the bundler's syntax, kept as written)
-        const plain = raw.includes('!') ? raw : plainId(raw)
+        // (a flag the source wrote is no exemption: the plan prints the edge.
+        // A loader request names its module last, after the loaders: Rspack's
+        // `!`, a character of a path elsewhere)
+        const bang = rewriter ? raw.lastIndexOf('!') + 1 : 0
+        const plain = raw.slice(0, bang) + plainId(raw.slice(bang))
         const from = e.importerId
         const importerPath = identify(from).path
-        let resolved = await ctx.resolve(plain, from)
-        // the module's own file (an SFC's blocks, its derived modules): its
-        // family, which lifts what the module itself lifts (`realId`)
-        if (resolved !== null && identify(resolved).path === importerPath) {
-          return {
-            edge: e,
-            raw,
-            plain,
-            importerPath,
-            resolved,
-            rule: null,
-            offset: e.locations[0]?.range.start,
-            handoff: false,
-            lift: identify(from).real,
-          }
-        }
-        let rule = matchSpecifier(rules, plain)
+        let resolved = await ctx.resolve(plain.slice(bang), from)
+        // the module's own file as code (an SFC's blocks, its derived
+        // modules): its family, which lifts what the module itself lifts
+        // (`realId`); its text or URL is the file as it is by itself
+        const family =
+          resolved !== null &&
+          identify(resolved).path === importerPath &&
+          isCode(resolved)
+        let rule = family ? null : matchSpecifier(rules, plain)
         // an entry's own marker denies it here (a server-only-marked client
         // entry): its marker import is the violating edge, located at the
         // marker. A marked non-entry module is judged through its importers
         // (an exempt importer gets it, J6.7).
         const ownMarker = ownEntry(ip.markerSpecifiers, plain)
         if (
+          !family &&
           rule === null &&
           ownMarker !== undefined &&
           markerViolates(envType, ownMarker) &&
@@ -490,7 +489,7 @@ export function importEdgesPlanner(
           rule = { type: 'marker' }
         }
         let handoff = false
-        if (rule === null && !exempt) {
+        if (rule === null && !exempt && !family) {
           // a bundler rewrite of the import (Rsbuild `source.transformImport`,
           // inline loaders) makes the rules judge what the bundler loads
           const rewritten = rewriter?.(plain, e) ?? null
@@ -498,7 +497,11 @@ export function importEdgesPlanner(
             const target =
               spec === plain ? resolved : await ctx.resolve(spec, from)
             // (a loader's request of the module's own file: its family)
-            if (target !== null && identify(target).path === importerPath) {
+            if (
+              target !== null &&
+              identify(target).path === importerPath &&
+              isCode(target)
+            ) {
               continue
             }
             const specRule = spec === plain ? null : matchSpecifier(rules, spec)
@@ -545,8 +548,9 @@ export function importEdgesPlanner(
           (exempt
             ? liftsMarkers || !ip.inScope(identify(resolved).path)
             : rule !== null)
-        const lift =
-          vouches && resolved !== null
+        const lift = family
+          ? identify(from).real
+          : vouches && resolved !== null
             ? liftOf(
                 await ip.deniedItself(envType, resolved, (id) =>
                   exempt && !liftsMarkers
@@ -560,6 +564,7 @@ export function importEdgesPlanner(
           edge: e,
           raw,
           plain,
+          bang,
           importerPath,
           resolved,
           rule,
@@ -589,19 +594,22 @@ export function importEdgesPlanner(
           facts.violations[output] = [own]
         }
       }
-      if (exempt) {
-        // each vouched import names the module it lifts; a flag the source
-        // wrote goes
-        for (const j of judged) {
-          if (j.resolved !== null && j.lift !== null) {
-            ctx.substitute(
-              j.edge.edgeKey,
-              realSpecifier(realId(j.resolved, j.lift), importerId),
-            )
-          } else if (j.plain !== j.raw) {
-            ctx.substitute(j.edge.edgeKey, j.plain)
-          }
+      // each vouched import names the module it lifts (a loader's request of
+      // a family that names it already stays); a flag the source wrote goes
+      const print = (j: Judged) => {
+        const printed =
+          j.resolved === null || j.lift === null
+            ? j.plain
+            : identify(j.raw.slice(j.bang)).real === j.lift
+              ? j.raw
+              : loadersOf(j) +
+                realSpecifier(realId(j.resolved, j.lift), importerId)
+        if (printed !== j.raw) {
+          ctx.substitute(j.edge.edgeKey, printed)
         }
+      }
+      if (exempt) {
+        judged.forEach(print)
         return
       }
 
@@ -614,13 +622,7 @@ export function importEdgesPlanner(
       const violations: Array<EdgeViolation> = []
       for (const j of judged) {
         if (j.rule === null) {
-          const printed =
-            j.resolved !== null && j.lift !== null
-              ? realSpecifier(realId(j.resolved, j.lift), importerId)
-              : j.plain
-          if (printed !== j.raw) {
-            ctx.substitute(j.edge.edgeKey, printed)
-          }
+          print(j)
           continue
         }
         // located now, through the input map (only a violation is located:
@@ -843,6 +845,7 @@ export function importEdgesPlanner(
       names: [...names].sort(),
       resolved: j.resolved,
       ...(j.lift !== null && { lift: j.lift }),
+      ...(j.bang > 0 && { loaders: loadersOf(j) }),
       hasDefault: importsDefault || (target?.hasDefault ?? true),
       bare: j.edge.form === 'bare',
       ...(evaluated && { evaluated: true }),
@@ -897,7 +900,16 @@ export function importEdgesPlanner(
   }
 }
 
-/** What a vouch lifts of a file's own denial (`ImportProtection.deniedItself`): its marker, everything; its file rule, that. */
-function liftOf(rule: RuleRef | null): RealLift | null {
-  return rule === null ? null : rule.type === 'marker' ? 'all' : 'file'
+/**
+ * A loader request's loaders (`!!./upper.cjs!`), each relative one absolute
+ * (an edge module requests them from its own directory).
+ */
+function loadersOf(j: Judged): string {
+  const dir = j.importerPath.slice(0, j.importerPath.lastIndexOf('/'))
+  return j.raw
+    .slice(0, j.bang)
+    .replace(
+      /(^|!)(\.\.?\/[^!?]*)/g,
+      (_, sep: string, rel: string) => `${sep}${path.posix.join(dir, rel)}`,
+    )
 }

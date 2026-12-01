@@ -10,7 +10,13 @@ import vue from '@vitejs/plugin-vue'
 import { pluginVue } from '@rsbuild/plugin-vue'
 import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { describe, expect, test } from 'vitest'
-import { StartBuildError, startBundlers } from '../../build-harness'
+import {
+  StartBuildError,
+  callByIdExports,
+  callByIdPrelude,
+  requestsOfPrelude,
+  startBundlers,
+} from '../../build-harness'
 import { buildStart } from '../../build-start'
 import { appManifest, installPackage } from '../../package-layouts'
 import { holdUntilCompiled } from './served-verdict-app'
@@ -789,8 +795,433 @@ test(
   projectPathRow('vite', 'a!b'),
 )
 
-// Known bug: the allowed import gets the mock under a `#` path (KNOWN-BUGS.md).
-test.fails(
+test(
   'rsbuild build, a project path with C# project #2: the exempt and the allowed importer get the real module, once',
   projectPathRow('rsbuild', 'C# project #2'),
 )
+
+// Round-2 review rows (ip-impl-review-astra.md, ip-impl-review-gemini.md).
+
+/** Every file of an output directory, by its path relative to it. */
+async function outputFiles(dir: string): Promise<Record<string, Buffer>> {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true })
+  const out: Record<string, Buffer> = {}
+  for (const e of entries.filter((entry) => entry.isFile())) {
+    const file = path.join(e.parentPath, e.name)
+    out[path.relative(dir, file)] = await readFile(file)
+  }
+  return out
+}
+
+// Astra 1: the output pass judges an emitted asset's name by its original file and its bytes by what it emits.
+describe('vite build, an asset another plugin emits', () => {
+  const emitting = (originalFileName: string, source: string): Plugin => ({
+    name: 'emit-summary',
+    applyToEnvironment: (environment) => environment.name === 'client',
+    buildStart() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'summary.txt',
+        originalFileName,
+        source,
+      })
+    },
+  })
+  const emitted = async (plugin: Plugin, files: Record<string, string>) => {
+    const built = await buildStart({
+      bundler: 'vite',
+      files: {
+        ...files,
+        'src/entry.ts': `export const m = 1\n`,
+        'src/router.ts': router,
+      },
+      entry: 'src/entry.ts',
+      viteConfig: { plugins: [plugin] },
+      start: { importProtection: options() },
+    })
+    return (await outputFiles(built.client.outDir))['summary.txt']?.toString()
+  }
+
+  test('text that names no marker, emitted for a marked document: the text', async () => {
+    expect(
+      await emitted(emitting('src/notes.mdx', 'public summary'), {
+        'src/notes.mdx': `import '@tanstack/react-start/server-only'\n\nCANARY_A1\n`,
+      }),
+    ).toBe('public summary')
+  })
+
+  test('text that names the marker, emitted for an unmarked document: none of it', async () => {
+    expect(
+      await emitted(
+        emitting(
+          'src/notes.mdx',
+          `import '@tanstack/react-start/server-only'\nCANARY_A1\n`,
+        ),
+        { 'src/notes.mdx': `public notes\n` },
+      ),
+    ).toBe('')
+  })
+})
+
+// Astra 2, Neon: a denied image's URL is an empty file, never the mock's code.
+describe.each(startBundlers)('%s build, a URL of a denied image', (bundler) => {
+  // (a PNG signature and a canary: the file's own bytes)
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.from('CANARY_A2_IMAGE'),
+  ])
+  test.for([
+    ['an import', `import u from './secret.server.png'\nexport const m = u\n`],
+    [
+      'new URL',
+      `export const m = new URL('./secret.server.png', import.meta.url).href\n`,
+    ],
+  ] as const)('%s: the emitted image is empty', async ([, entry]) => {
+    const built = await buildStart({
+      bundler,
+      files: {
+        'src/secret.server.png': png as unknown as string,
+        'src/entry.ts': entry,
+        'src/router.ts': router,
+      },
+      entry: 'src/entry.ts',
+      ...(bundler === 'vite'
+        ? { viteConfig: { build: { assetsInlineLimit: 0 } } }
+        : { rsbuildConfig: { output: { dataUriLimit: 0 } } }),
+      start: { importProtection: options() },
+    })
+    const files = await outputFiles(built.client.outDir)
+    expect({
+      nonEmptyImages: Object.entries(files)
+        .filter(([name, bytes]) => name.endsWith('.png') && bytes.length > 0)
+        .map(([name]) => name),
+      canary: await emitsCanary(built.client.outDir, 'CANARY_A2_IMAGE'),
+    }).toEqual({ nonEmptyImages: [], canary: false })
+  })
+})
+
+// Astra 5: a script's `?inline` is its code, which allowImport may allow.
+describe.each(startBundlers)('%s build, ?inline of a script', (bundler) => {
+  test('allowImport allows the checked importer: the real module, asked', async () => {
+    const asked: Array<string> = []
+    expect(
+      await build(
+        bundler,
+        {
+          [denied]: deniedModule,
+          'src/app/a.ts': plainImporter('../lib/db.server.ts?inline'),
+          'src/entry.ts': entryOf({ a: './app/a' }),
+        },
+        options({
+          allowImport: (info) => {
+            asked.push(info.importer)
+            return true
+          },
+        }),
+      ),
+    ).toMatchObject({ failed: false, values: { a: 'MARK_SECRET' } })
+    expect(asked.some((importer) => importer.endsWith('/src/app/a.ts'))).toBe(
+      true,
+    )
+  })
+})
+
+// Astra 7: the check reads what the output keeps: two answers no output module holds fail nothing.
+test('vite build: an allowed and a denied pattern importer behind an unused export of a side-effect-free app: the build succeeds', async () => {
+  const outcome = await outcomeOf(() =>
+    buildStart({
+      bundler: 'vite',
+      files: {
+        [denied]: deniedModule,
+        'src/a/glob.ts': patternImporter('vite', '../'),
+        'src/b/glob.ts': patternImporter('vite', '../'),
+        'src/barrel.ts': `export { read as a } from './a/glob'
+export { read as b } from './b/glob'
+export const other = () => 'other'
+`,
+        'src/entry.ts': `import { other } from './barrel'
+;(globalThis as any).uses = { other }
+`,
+        'src/router.ts': router,
+      },
+      entry: 'src/entry.ts',
+      sideEffects: false,
+      start: {
+        importProtection: options({
+          allowImport: (info) => info.importer.endsWith('/src/a/glob.ts'),
+        }),
+      },
+    }),
+  )
+  expect(outcome).toMatchObject({ failed: false, values: { other: 'other' } })
+})
+
+// Neon (host seams): a vouched module's map names its file, not the id that vouched for it.
+test('vite build: the source map of an exempt importer’s real module names the file', async () => {
+  const built = await buildStart({
+    bundler: 'vite',
+    sourcemap: true,
+    files: {
+      [denied]: deniedModule,
+      'src/exempt/plain.ts': plainImporter('../lib/db.server'),
+      'src/entry.ts': entryOf({ plain: './exempt/plain' }),
+      'src/router.ts': router,
+    },
+    entry: 'src/entry.ts',
+    start: {
+      importProtection: options({ ignoreImporters: ['src/exempt/**'] }),
+    },
+  })
+  const files = await outputFiles(built.client.outDir)
+  const sources = Object.entries(files)
+    .filter(([name]) => name.endsWith('.map'))
+    .flatMap(
+      ([, bytes]) =>
+        (JSON.parse(bytes.toString()) as { sources: Array<string> }).sources,
+    )
+  expect(sources.some((s) => s.endsWith('lib/db.server.ts'))).toBe(true)
+  expect(sources.filter((s) => s.includes('tss-real'))).toEqual([])
+})
+
+// Neon (URLs): a vouched module's text or URL of its own file is the file as it is by itself.
+describe.each(startBundlers)(
+  '%s build, a vouched module’s own text and URL',
+  (bundler) => {
+    // (Rsbuild serves a script's `?url` as its code)
+    test.for(
+      bundler === 'vite' ? (['raw', 'url'] as const) : (['raw'] as const),
+    )('?%s of its own file: none of its bytes', async (query) => {
+      const built = await buildStart({
+        bundler,
+        files: {
+          'src/lib/self.server.ts': `// CANARY_SELF_BYTES
+import own from './self.server.ts?${query}'
+export const secret = () => 'MARK_SECRET'
+export const ownBytes = own
+`,
+          'src/exempt/plain.ts': `import { secret, ownBytes } from '../lib/self.server'
+export const read = () => [secret(), typeof ownBytes]
+`,
+          'src/entry.ts': entryOf({ plain: './exempt/plain' }),
+          'src/router.ts': router,
+        },
+        entry: 'src/entry.ts',
+        start: {
+          importProtection: options({ ignoreImporters: ['src/exempt/**'] }),
+        },
+      })
+      expect(await emitsCanary(built.client.outDir, 'CANARY_SELF_BYTES')).toBe(
+        false,
+      )
+    })
+  },
+)
+
+// Neon (flags): a flag written by hand is no exemption in an importer outside `include`, a `!` in its path too.
+test('vite build: an importer outside include writing the flag on a path with a!b: the mock, reported', async () => {
+  expect(
+    await build(
+      'vite',
+      {
+        'src/a!b/marked.ts': `import '@tanstack/react-start/server-only'\n${deniedModule}`,
+        'src/outside/q.ts': plainImporter('../a!b/marked.ts?tss-real'),
+        'src/app/part.ts': `export {}\n`,
+        'src/entry.ts': entryOf({ q: './outside/q' }),
+      },
+      options({ include: ['src/app/**', 'src/entry.ts', 'src/router.ts'] }),
+    ),
+  ).toMatchObject({
+    failed: false,
+    values: { q: 'mock' },
+    loads: 0,
+    reported: ['src/outside/q.ts'],
+  })
+})
+
+// Row O (v2, v3 §107; Astra 3): imports Rsbuild rewrites.
+describe('rsbuild build, imports the bundler rewrites', () => {
+  // (the rewrite is the bundler's: the marked member is the file as it is by itself, KNOWN-BUGS)
+  test('source.transformImport with one marked member of two, from an exempt importer: the other member real, the marked one its mock, a warning', async () => {
+    const outcome = await outcomeOf(() =>
+      buildStart({
+        bundler: 'rsbuild',
+        files: {
+          'node_modules/ui-lib/package.json': JSON.stringify({
+            name: 'ui-lib',
+            type: 'module',
+            exports: { '.': './index.js', './*': './*.js' },
+          }),
+          'node_modules/ui-lib/index.js': `export { plain } from './plain.js'
+export { secret } from './secret.js'
+`,
+          'node_modules/ui-lib/plain.js': `export const plain = () => 'MARK_PLAIN'\n`,
+          'node_modules/ui-lib/secret.js': `import '@tanstack/react-start/server-only'
+export const secret = () => 'MARK_SECRET'
+`,
+          'src/exempt/use.ts': `${text}import { plain, secret } from 'ui-lib'
+export const read = () => [text(plain()), text(secret())]
+`,
+          'src/entry.ts': entryOf({ use: './exempt/use' }),
+          'src/router.ts': router,
+        },
+        entry: 'src/entry.ts',
+        rsbuildConfig: {
+          source: {
+            transformImport: [
+              {
+                libraryName: 'ui-lib',
+                customName: 'ui-lib/{{ member }}',
+                transformToDefaultImport: false,
+              },
+            ],
+          },
+        },
+        start: {
+          importProtection: options({ ignoreImporters: ['src/exempt/**'] }),
+        },
+      }),
+    )
+    expect(outcome).toEqual({
+      failed: false,
+      values: { use: ['MARK_PLAIN', 'mock'] },
+      loads: 0,
+      reported: [],
+      problems: ['warning'],
+    })
+  })
+
+  test('an inline loader of a marked module: the exempt and the allowed importer get its output', async () => {
+    const via = `../loaders/upper.cjs!../lib/marked`
+    expect(
+      await build(
+        'rsbuild',
+        {
+          'src/loaders/upper.cjs': `module.exports = function (source) {
+  return source.replace(/MARK_plain/g, 'MARK_UPPER')
+}
+`,
+          'src/lib/marked.ts': `import '@tanstack/react-start/server-only'
+export const secret = () => 'MARK_plain'
+`,
+          'src/exempt/use.ts': plainImporter(via),
+          'src/app/use.ts': plainImporter(via),
+          'src/entry.ts': entryOf({
+            exempt: './exempt/use',
+            allowed: './app/use',
+          }),
+        },
+        options({
+          ignoreImporters: ['src/exempt/**'],
+          allowImport: () => true,
+        }),
+      ),
+    ).toMatchObject({
+      failed: false,
+      values: { exempt: 'MARK_UPPER', allowed: 'MARK_UPPER' },
+    })
+  })
+})
+
+// Row I (v1, v2, v3 §107; Neon probe 3): a server fn in a file an exempt importer vouches for.
+describe.each(startBundlers)(
+  '%s build, a server fn in a denied file',
+  (bundler) => {
+    test('the client calls it through an exempt importer beside an unread pattern import; the server answers by its id', async () => {
+      const built = await buildStart({
+        bundler,
+        files: {
+          'src/lib/fns.server.ts': `import { createServerFn } from '@tanstack/react-start'
+export const fn = createServerFn().handler(async () => 'MARK_FN')
+`,
+          'src/exempt/use.ts': `export { fn } from '../lib/fns.server'\n`,
+          'src/client-entry.ts': `${
+            bundler === 'vite'
+              ? `const modules = import.meta.glob('./lib/*.server.ts', { eager: true })`
+              : `const context = (import.meta as any).webpackContext('./lib', { recursive: false, regExp: /\\.server\\.ts$/ })
+const modules = context.keys().map((key: string) => context(key))`
+          }
+export const globbed = () => Object.keys(modules).length
+export { fn } from './exempt/use'
+`,
+          'src/ssr-entry.ts': `export { fn } from './lib/fns.server'
+${callByIdExports}`,
+        },
+        entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
+        start: {
+          importProtection: options({ ignoreImporters: ['src/exempt/**'] }),
+        },
+      })
+      const url = (
+        await built.client.run(`${requestsOfPrelude}
+return (await requestsOf(entry.fn))[0]?.url`)
+      ).result as string
+      const { result } = await built.ssr.run(`${callByIdPrelude}
+try {
+  return await callById(serverFnId(${JSON.stringify(url)}))
+} catch (error) {
+  return 'rejected: ' + String(error?.message ?? error)
+}`)
+      expect(result).toBe('MARK_FN')
+    })
+  },
+)
+
+// Neon (host seams): Vite loads a vouched module's own file, and a watch build rebuilds it on an edit.
+test('vite build --watch: an edit of a denied file reaches its exempt importer’s real module', async () => {
+  const built = await buildStart({
+    bundler: 'vite',
+    files: {
+      [denied]: deniedModule,
+      'src/exempt/plain.ts': plainImporter('../lib/db.server'),
+      'src/entry.ts': entryOf({ plain: './exempt/plain' }),
+      'src/router.ts': router,
+    },
+    entry: 'src/entry.ts',
+    watchEdits: {
+      [denied]: deniedModule.replace('MARK_SECRET', 'MARK_EDITED'),
+    },
+    start: {
+      importProtection: options({ ignoreImporters: ['src/exempt/**'] }),
+    },
+  })
+  const { result } = await built.client.run(readScript)
+  expect((result as { values: unknown }).values).toEqual({
+    plain: 'MARK_EDITED',
+  })
+})
+
+// Neon (dedupeKey): one importer's literal and pattern import of a file are two questions when their rules differ.
+test('vite build: allowImport allowing a specifier rule only: the literal import real, the same importer’s pattern import of the file its mock', async () => {
+  expect(
+    await outcomeOf(() =>
+      buildStart({
+        bundler: 'vite',
+        files: {
+          [denied]: deniedModule,
+          'src/app/a.ts': `${text}import { secret } from 'src/lib/db.server.ts'
+const modules = import.meta.glob('../lib/*.server.ts', { eager: true }) as Record<string, any>
+export const literal = () => text(secret())
+export const glob = () => Object.values(modules).map((m: any) => text(m.secret()))
+`,
+          'src/entry.ts': `import { literal, glob } from './app/a'
+;(globalThis as any).uses = { literal, glob }
+`,
+          'src/router.ts': router,
+        },
+        entry: 'src/entry.ts',
+        viteConfig: {
+          resolve: { alias: [{ find: /^src\//, replacement: '/src/' }] },
+        },
+        start: {
+          importProtection: options({
+            client: { specifiers: ['src/lib/db.server.ts'] },
+            allowImport: (info) => info.type === 'specifier',
+          }),
+        },
+      }),
+    ),
+  ).toMatchObject({
+    failed: false,
+    values: { literal: 'MARK_SECRET', glob: ['mock'] },
+  })
+})
