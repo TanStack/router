@@ -5,7 +5,11 @@
  * `excludeFiles` matches it) and the target's marker (always). Pure
  * functions of the config and their inputs (J6.11).
  */
-import { ASSET_QUERY_RE, identify } from '@tanstack/router-utils/compiler'
+import {
+  ASSET_QUERY_RE,
+  identify,
+  isAssetId,
+} from '@tanstack/router-utils/compiler'
 import { NODE_MODULES_RE } from '../compiler/scope'
 import { shouldCheckImportProtectionImporter } from './adapterUtils'
 import { matchesAny } from './matchers'
@@ -194,6 +198,21 @@ export function patternOf(
 /** Files that are no code: a pattern can reach them, and nothing compiles them (their name is all a rule reads). */
 export const ASSET_FILE_RE =
   /\.(?:css|scss|sass|less|styl|stylus|pcss|postcss|json|json5|yaml|yml|toml|html|svg|png|jpe?g|gif|webp|avif|ico|bmp|woff2?|ttf|otf|eot|mp[34]|webm|ogg|wav|flac|aac|pdf|txt|wasm|zip)(?:\?|$)/i
+
+/**
+ * Whether an id is a file's code, which a compile reads (a script, an SFC,
+ * MDX): an absolute path, not its bytes (an asset) nor a virtual module.
+ * Only code has a module of its own for an import that vouches for it
+ * (`realId`).
+ */
+export function isCode(id: string): boolean {
+  const { path } = identify(id)
+  return (
+    /^(?:\/|[A-Za-z]:\/)/.test(path) &&
+    !isAssetId(id) &&
+    !ASSET_FILE_RE.test(path)
+  )
+}
 
 /** Files of no compile whose module holds their data or styles, not a URL (a plain import). */
 const DATA_FILE_RE =

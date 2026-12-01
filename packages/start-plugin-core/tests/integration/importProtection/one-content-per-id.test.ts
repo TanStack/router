@@ -753,3 +753,44 @@ async function cssOf(dir: string): Promise<string> {
   )
   return texts.join('\n')
 }
+
+// Row N: exempt and allowed imports in project paths with `!` and `#` (Vite builds no app under a
+// `#` path, Rsbuild none under a `!` one).
+const projectPathRow = (bundler: StartBundler, dir: string) => async () => {
+  const outcome = await outcomeOf(() =>
+    buildStart({
+      bundler,
+      prefix: `.start-build-harness-${bundler}-${dir}-`,
+      files: {
+        [denied]: deniedModule,
+        'src/exempt/plain.ts': plainImporter('../lib/db.server'),
+        'src/app/a.ts': plainImporter('../lib/db.server'),
+        'src/entry.ts': entryOf({ exempt: './exempt/plain', a: './app/a' }),
+        'src/router.ts': router,
+      },
+      entry: 'src/entry.ts',
+      start: {
+        importProtection: options({
+          ignoreImporters: ['src/exempt/**'],
+          allowImport: (info) => info.importer.endsWith('/src/app/a.ts'),
+        }),
+      },
+    }),
+  )
+  expect(outcome).toMatchObject({
+    failed: false,
+    values: { exempt: 'MARK_SECRET', a: 'MARK_SECRET' },
+    loads: 1,
+  })
+}
+
+test(
+  'vite build, a project path with a!b: the exempt and the allowed importer get the real module, once',
+  projectPathRow('vite', 'a!b'),
+)
+
+// Known bug: the allowed import gets the mock under a `#` path (KNOWN-BUGS.md).
+test.fails(
+  'rsbuild build, a project path with C# project #2: the exempt and the allowed importer get the real module, once',
+  projectPathRow('rsbuild', 'C# project #2'),
+)

@@ -44,6 +44,7 @@ import {
   bytesRule,
   fileOrMarkerRule,
   importerInScope,
+  isCode,
   isUrlForm,
   judgesName,
 } from './rules'
@@ -1210,12 +1211,13 @@ export class ImportProtectionEnv {
     return out.length > 0 ? out : [{ v: self, owner: this }]
   }
 
-  /** A shared module's real state: a re-export of the file's module lifting what denied it (`realId`); an asset's bytes (no replacement). */
+  /** A shared module's real state: a re-export of the file's module lifting what denied it (`realId`); what is not code passes through (no replacement). */
   private realOf(
     self: EdgeViolation,
   ): { code: string; id: string } | undefined {
     const id = self.importerId
-    if (identify(id).lang === null || ASSET_FILE_RE.test(identify(id).path)) {
+    // (no second id: an asset's bytes, a virtual module, passed through)
+    if (!isCode(id)) {
       return undefined
     }
     const c = self.module.content

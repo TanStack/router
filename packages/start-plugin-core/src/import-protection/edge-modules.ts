@@ -165,8 +165,10 @@ export function rspackEdgeModuleIds(dir: string): EdgeModuleIds {
   const prefix = `${base}/`
   const ids: EdgeModuleIds = {
     specifier: (ref) => `${prefix}${edgeModuleName(ref)}.mjs`,
+    // (a `#` of the path escaped as `\0#`, as `realSpecifier` prints it: a
+    // `#` starts a fragment in a webpack-family request)
     request: (key, content) =>
-      `${ids.specifier({ env: content.env, kind: 'edge', key })}?${content.evaluated ? `${EVALUATED_FLAG}&` : ''}${CONTENT_QUERY}${Buffer.from(canonicalJson(content)).toString('base64url')}`,
+      `${ids.specifier({ env: content.env, kind: 'edge', key }).replace(/#/g, '\0#')}?${content.evaluated ? `${EVALUATED_FLAG}&` : ''}${CONTENT_QUERY}${Buffer.from(canonicalJson(content)).toString('base64url')}`,
     content(request) {
       const ref = ids.parse(request)
       const q = Math.max(
@@ -193,7 +195,7 @@ export function rspackEdgeModuleIds(dir: string): EdgeModuleIds {
         : null
     },
     parse(resource) {
-      const s = normalizePath(stripQuery(resource))
+      const s = normalizePath(stripQuery(resource)).replace(/\0#/g, '#')
       if (!s.startsWith(prefix) || !s.endsWith('.mjs')) {
         return null
       }

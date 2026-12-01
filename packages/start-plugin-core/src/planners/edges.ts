@@ -63,8 +63,8 @@ import { clientOnlyElementsOf } from '../compiler/start-analysis'
 import { NODE_MODULES_RE } from '../compiler/scope'
 import { edgeModuleKey } from '../import-protection/edge-modules'
 import {
-  ASSET_FILE_RE,
   fileOrMarkerRule,
+  isCode,
   markerViolates,
   matchSpecifier,
   ownFileRule,
@@ -331,15 +331,6 @@ export function importEdgesPlanner(
   /** A module of no package and not virtual. */
   const isSourceModule = (path: string) =>
     !NODE_MODULES_RE.test(path) && !path.startsWith('\0')
-  /** A resolved target a compile reads as code: a file of a language, not its bytes (an asset) nor a virtual module. */
-  const isCode = (resolved: string) => {
-    const { path } = identify(resolved)
-    return (
-      /^(?:\/|[A-Za-z]:\/)/.test(path) &&
-      !isAssetId(resolved) &&
-      !ASSET_FILE_RE.test(path)
-    )
-  }
   /** A flag written in the module's source (`REAL_QUERY_KEY`): read edges have it removed. */
   const writesFlag = (specifiers: Iterable<{ specifier: string }>) => {
     for (const { specifier } of specifiers) {
