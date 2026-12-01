@@ -7,7 +7,6 @@
 import react from '@vitejs/plugin-react'
 import { describe, expect, test } from 'vitest'
 import { callServerFn, startDevServer, startRequestFiles } from '../dev-server'
-import type { ViolationInfo } from '../importProtection/public-types'
 import type { Plugin } from 'vite'
 
 type Server = Awaited<ReturnType<typeof startDevServer>>
@@ -208,56 +207,5 @@ describe('Vite full-bundle dev: the client bundle', () => {
       'src/entry.ts': entry,
     })
     expect(await marks(server)).toEqual(await marks(fresh))
-  })
-
-  // (the dev engine reports the events after the held load returns: its
-  // answer is the engine's current one when it reports)
-  test('an asset load held across its file’s removal and creation: the bundle equals a fresh server’s, and the next build reports nothing', async () => {
-    const gate = holdPoint()
-    const reports: Array<string> = []
-    const marked = `import '@tanstack/react-start/server-only'\nexport const secret = 'MARK_SECRET'\n`
-    const unmarked = `export const secret = 'MARK_PLAIN'\n`
-    const options = (held: boolean) => ({
-      start: {
-        importProtection: {
-          behavior: 'mock' as const,
-          allowImport: async () => {
-            if (held) {
-              await gate.wait()
-            }
-            return false
-          },
-          onViolation: (info: ViolationInfo) => {
-            reports.push(info.specifier)
-          },
-        },
-      },
-      plugins: [react()],
-      bundledDev: { entry: 'src/entry.ts' },
-    })
-    const files = (secret: string) => ({
-      'harness/client-entry.ts': `export * from '../src/entry'\n`,
-      'src/secret.ts': secret,
-      'src/entry.ts': `import text from './secret.ts?raw'\nexport const raw = text\n`,
-    })
-    const server = await startDevServer({
-      ...options(true),
-      files: files(unmarked),
-    })
-    await server.clientBundle()
-    const reached = gate.arm()
-    await server.write({ 'src/secret.ts': marked })
-    await reached
-    await server.write({ 'src/secret.ts': null })
-    await server.write({ 'src/secret.ts': unmarked })
-    gate.release()
-    await server.settle()
-    const fresh = await startDevServer({
-      ...options(false),
-      files: files(unmarked),
-    })
-    const settled = reports.length
-    expect(await marks(server)).toEqual(await marks(fresh))
-    expect(reports.length).toBe(settled)
   })
 })

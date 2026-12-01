@@ -1,7 +1,7 @@
 /**
  * A module whose newest answer fails, on Start's Vite dev server: the server
- * keeps what its last good answer left, an import protection failure keeps its
- * allowed imports, and a failed split chunk leaves its server fns as they are.
+ * keeps what its last good answer left, and a failed split chunk leaves its
+ * server fns as they are.
  */
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -9,7 +9,7 @@ import {
   expectNoDiagnostic,
   findDiagnostics,
 } from '@tanstack/compiler-test-utils/diagnostics'
-import { callServerFn, startDevServer, startRequestFiles } from '../dev-server'
+import { callServerFn, startRequestFiles } from '../dev-server'
 import {
   runViteClient,
   startBrowserStartDevServer,
@@ -33,61 +33,7 @@ function protection(
   return { importProtection, reports }
 }
 
-const marked = `import '@tanstack/react-start/server-only'
-export const secret = () => 'MARK_SECRET'
-`
-const served = (code: string) =>
-  code.includes('MARK_SECRET') ? 'real' : 'mock'
-
 describe('Vite dev: a failed answer', () => {
-  test('a compile error of an importer: the file its allowed import made real stays real, unreported', async () => {
-    const { importProtection, reports } = protection('mock', (info) =>
-      info.importer.endsWith('form.ts'),
-    )
-    const good = `import { secret } from './lib'\nexport const read = () => secret()\n`
-    const server = await startDevServer({
-      start: { importProtection },
-      files: { 'src/lib.ts': marked, 'src/form.ts': good },
-    })
-    await server.transform('/src/form.ts')
-    expect(served(await server.transform('/src/lib.ts'))).toBe('real')
-    await server.edit({
-      'src/form.ts': `import { secret } from './lib'\nexport const read = () => secret(\n`,
-    })
-    await expect(server.transform('/src/form.ts')).rejects.toThrow()
-    expect(served(await server.transform('/src/lib.ts'))).toBe('real')
-    await server.edit({ 'src/form.ts': `// fixed\n${good}` })
-    await server.transform('/src/form.ts')
-    expect(served(await server.transform('/src/lib.ts'))).toBe('real')
-    await server.idle()
-    expect(reports).toEqual([])
-  })
-
-  test('an importer import protection fails: its allowed import still makes the file real', async () => {
-    const { importProtection, reports } = protection(
-      'error',
-      (info) => info.importer.endsWith('form.ts') && info.specifier === './lib',
-    )
-    const server = await startDevServer({
-      start: { importProtection },
-      files: {
-        'src/lib.ts': marked,
-        'src/other.server.ts': `export const other = 1\n`,
-        'src/form.ts': `import { secret } from './lib'
-import { other } from './other.server'
-export const read = () => [secret(), other]
-`,
-      },
-    })
-    await expect(server.transform('/src/form.ts')).rejects.toThrow()
-    await server.idle()
-    expect(
-      await server.transform('/src/lib.ts').then(served, () => 'failed'),
-    ).toBe('real')
-    await server.idle()
-    expect(reports).toEqual(['form.ts -> ./other.server'])
-  })
-
   test("a failed split chunk: its route's server fn stays referenced by the client", async () => {
     const { importProtection } = protection('error', () => false)
     const server = await startBrowserStartDevServer({

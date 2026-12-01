@@ -448,12 +448,8 @@ export class ImportProtection {
   }
 
   /** `bytesRule` of this session's configuration (the scope cached). */
-  bytesRule(
-    envType: EnvType,
-    path: string,
-    text: string | null,
-  ): RuleRef | null {
-    return bytesRule(this.config, envType, path, text, this.scopeCache)
+  bytesRule(envType: EnvType, id: string, text: string | null): RuleRef | null {
+    return bytesRule(this.config, envType, id, text, this.scopeCache)
   }
 
   /**
@@ -933,7 +929,7 @@ export class ImportProtectionEnv {
     const { path } = identify(id)
     const rule = this.ip.bytesRule(
       this.type,
-      path,
+      id,
       ASSET_FILE_RE.test(path) ? null : this.ip.readSource(path),
     )
     return (

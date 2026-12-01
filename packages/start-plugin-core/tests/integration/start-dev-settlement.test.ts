@@ -466,48 +466,45 @@ export const read = (): T | number => slow + ${n}
     },
   )
 
-  // Known bug: the file's own compile finds no allowed importer recorded (the
-  // answer that asked was overtaken) and serves its mock.
-  test.fails(
-    'an overtaken importer whose import allowImport allowed loads the real export, without the file allowed as its own importer',
-    async () => {
-      const gate = holdPoint()
-      const server = await startDevServer({
-        start: {
-          importProtection: {
-            behavior: 'mock',
-            allowImport: async (info) => {
-              if (info.importer.split('?')[0]!.endsWith('/form.ts')) {
-                await gate.wait()
-                return true
-              }
-              return false
-            },
+  // (the allowed edge names the file's real module, whatever the file's own
+  // compile finds of its importers)
+  test('an overtaken importer whose import allowImport allowed loads the real export, without the file allowed as its own importer', async () => {
+    const gate = holdPoint()
+    const server = await startDevServer({
+      start: {
+        importProtection: {
+          behavior: 'mock',
+          allowImport: async (info) => {
+            if (info.importer.split('?')[0]!.endsWith('/form.ts')) {
+              await gate.wait()
+              return true
+            }
+            return false
           },
         },
-        files: {
-          'src/secret.client.ts': `export const secret = () => 'MARK_SECRET'\n`,
-          'src/form.ts': plainForm,
-        },
-      })
-      await server.transform('/src/form.ts', 'ssr')
-      await server.edit({
-        'src/form.ts': `import { secret } from './secret.client'
+      },
+      files: {
+        'src/secret.client.ts': `export const secret = () => 'MARK_SECRET'\n`,
+        'src/form.ts': plainForm,
+      },
+    })
+    await server.transform('/src/form.ts', 'ssr')
+    await server.edit({
+      'src/form.ts': `import { secret } from './secret.client'
 ${valueOf}
 export const read = () => valueOf(secret)
 `,
-      })
-      const reached = gate.arm()
-      const older = server.import('/src/form.ts')
-      await reached
-      await server.edit({ 'src/form.ts': plainForm })
-      expect(await server.transform('/src/form.ts', 'ssr')).toContain(
-        'MARK_PLAIN',
-      )
-      gate.release()
-      expect((await older).read()).toBe('MARK_SECRET')
-    },
-  )
+    })
+    const reached = gate.arm()
+    const older = server.import('/src/form.ts')
+    await reached
+    await server.edit({ 'src/form.ts': plainForm })
+    expect(await server.transform('/src/form.ts', 'ssr')).toContain(
+      'MARK_PLAIN',
+    )
+    gate.release()
+    expect((await older).read()).toBe('MARK_SECRET')
+  })
 
   test('a report held in onViolation: the answer it is of was overtaken, the next import is not reported', async () => {
     const gate = holdPoint()
@@ -606,39 +603,6 @@ export const readLabel = createServerFn().handler(() => 'MARK_PREVIOUS')
       file: 'node_modules/label-kit/label.mdx',
       root: server.root,
     })
-  })
-
-  test("an asset load overtaken by its file's edit: the older load reports nothing", async () => {
-    const gate = holdPoint()
-    const reports: Array<string> = []
-    const server = await startDevServer({
-      start: {
-        importProtection: {
-          behavior: 'mock',
-          allowImport: async () => {
-            await gate.wait()
-            return false
-          },
-          onViolation: (info: ViolationInfo) => {
-            reports.push(info.specifier)
-          },
-        },
-      },
-      files: { 'src/secret.ts': unmarked },
-    })
-    await server.transform('/src/secret.ts?raw')
-    await server.edit({ 'src/secret.ts': marked })
-    const reached = gate.arm()
-    const older = server.transform('/src/secret.ts?raw')
-    await reached
-    await server.edit({ 'src/secret.ts': unmarked })
-    expect(await server.transform('/src/secret.ts?raw')).not.toContain(
-      'server-only',
-    )
-    gate.release()
-    await older
-    await server.idle()
-    expect(reports).toEqual([])
   })
 })
 

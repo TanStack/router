@@ -15,7 +15,7 @@ import {
   normalizePath,
 } from '@tanstack/router-utils/compiler'
 import { EVALUATED_EDGE_QUERY } from '../import-protection/edge-modules'
-import { ownFileRule } from '../import-protection/rules'
+import { ASSET_FILE_RE, ownFileRule } from '../import-protection/rules'
 import { StartRsbuildCompilerSession } from './compiler-session'
 import { createStartHostPlugin } from './host-plugin'
 import { createRsbuildRouteGenerator } from './router-generator'
@@ -237,10 +237,12 @@ export function registerStartCompiler(
       rules.push(
         { resourceQuery: ASSET_QUERY_RE, resource, enforce: 'pre', use },
         // a file of no compile, whatever reaches it (`new URL('./x.txt',
-        // import.meta.url)`, a pattern import), as Vite's `load` sees it
+        // import.meta.url)`, a pattern import), as Vite's `load` sees it;
+        // not code another loader compiles (an SFC, MDX: the late pass
+        // judges its module, a vouched one under its own id)
         {
           resourceQuery: { not: ASSET_QUERY_RE },
-          exclude: JS_FILE_RE,
+          test: ASSET_FILE_RE,
           resource,
           enforce: 'pre',
           use,

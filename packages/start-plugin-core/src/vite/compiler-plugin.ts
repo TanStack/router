@@ -303,6 +303,15 @@ function envCompilerPlugins(
             return (target && bundleOf(this.environment, target)) ?? edge
           })
         }
+        // a request of a module of a vouched file's own family (another
+        // plugin's sub-request: an SFC's blocks) is of that module too
+        const real = importer === undefined ? null : identify(importer).real
+        const family = (id: string) =>
+          real !== null &&
+          identify(id).real === null &&
+          identify(id).path === identify(importer!).path
+            ? realId(id, real)
+            : id
         const named =
           resolveSameFileSpecifier(source, importer) ??
           // the resolver module imports the registry's modules (R158 rule 3)
@@ -312,26 +321,19 @@ function envCompilerPlugins(
         if (named !== null) {
           // a vouched import of a pre-bundled dependency: its bundle, as its
           // other importers get it, lifting what the import lifts
+          const id = family(named)
           return (
             (importer !== undefined &&
-              identify(named).real !== null &&
-              bundleOf(this.environment, named)) ||
-            named
+              identify(id).real !== null &&
+              bundleOf(this.environment, id)) ||
+            id
           )
         }
-        // a request of a module of a vouched file's own family (another
-        // plugin's sub-request: an SFC's blocks) is of that module too
-        const real = importer === undefined ? null : identify(importer).real
         if (real === null || !source.includes('?')) {
           return null
         }
         return this.resolve(source, importer, { skipSelf: true }).then((r) =>
-          r &&
-          !r.external &&
-          identify(r.id).real === null &&
-          identify(r.id).path === identify(importer!).path
-            ? { ...r, id: realId(r.id, real) }
-            : r,
+          r && !r.external ? { ...r, id: family(r.id) } : r,
         )
       },
     },

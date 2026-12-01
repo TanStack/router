@@ -463,10 +463,27 @@ export function importEdgesPlanner(
           return null
         }
         const raw = e.specifier
-        // (a flag the source wrote is no exemption: the plan prints the edge)
-        const plain = plainId(raw)
+        // (a flag the source wrote is no exemption: the plan prints the edge;
+        // a loader request, `!`, is the bundler's syntax, kept as written)
+        const plain = raw.includes('!') ? raw : plainId(raw)
         const from = e.importerId
         const importerPath = identify(from).path
+        let resolved = await ctx.resolve(plain, from)
+        // the module's own file (an SFC's blocks, its derived modules): its
+        // family, which lifts what the module itself lifts (`realId`)
+        if (resolved !== null && identify(resolved).path === importerPath) {
+          return {
+            edge: e,
+            raw,
+            plain,
+            importerPath,
+            resolved,
+            rule: null,
+            offset: e.locations[0]?.range.start,
+            handoff: false,
+            lift: identify(from).real,
+          }
+        }
         let rule = matchSpecifier(rules, plain)
         // an entry's own marker denies it here (a server-only-marked client
         // entry): its marker import is the violating edge, located at the
@@ -481,7 +498,6 @@ export function importEdgesPlanner(
         ) {
           rule = { type: 'marker' }
         }
-        let resolved = await ctx.resolve(plain, from)
         let handoff = false
         if (rule === null && !exempt) {
           // a bundler rewrite of the import (Rsbuild `source.transformImport`,
@@ -490,6 +506,10 @@ export function importEdgesPlanner(
           for (const spec of rewritten ?? [plain]) {
             const target =
               spec === plain ? resolved : await ctx.resolve(spec, from)
+            // (a loader's request of the module's own file: its family)
+            if (target !== null && identify(target).path === importerPath) {
+              continue
+            }
             const specRule = spec === plain ? null : matchSpecifier(rules, spec)
             if (specRule !== null) {
               rule = specRule
@@ -603,8 +623,12 @@ export function importEdgesPlanner(
       const violations: Array<EdgeViolation> = []
       for (const j of judged) {
         if (j.rule === null) {
-          if (j.plain !== j.raw) {
-            ctx.substitute(j.edge.edgeKey, j.plain)
+          const printed =
+            j.resolved !== null && j.lift !== null
+              ? realSpecifier(realId(j.resolved, j.lift), importerId)
+              : j.plain
+          if (printed !== j.raw) {
+            ctx.substitute(j.edge.edgeKey, printed)
           }
           continue
         }

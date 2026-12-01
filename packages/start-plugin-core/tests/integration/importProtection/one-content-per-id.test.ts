@@ -4,6 +4,10 @@
  * denied file shares its one module, the mock unless `allowImport` allows each import reaching it,
  * and imports of it that get different answers fail the build.
  */
+import { readFile, readdir } from 'node:fs/promises'
+import path from 'node:path'
+import vue from '@vitejs/plugin-vue'
+import { pluginVue } from '@rsbuild/plugin-vue'
 import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { describe, expect, test } from 'vitest'
 import { StartBuildError, startBundlers } from '../../build-harness'
@@ -678,3 +682,74 @@ test('vite build: a URL of a denied file is empty and reported, and allowImport 
     asked: asked.filter((a) => a.includes('esc.ts')),
   }).toEqual({ emits: false, reported: ['src/entry.ts'], asked: [] })
 })
+
+// Row H: a denied SFC an exempt importer imports.
+describe.each(startBundlers)('%s build, a denied Vue SFC', (bundler) => {
+  const sfc = `<script lang="ts">
+export const secret = () => 'MARK_SFC'
+export default { name: 'Secret' }
+</script>
+<template><b>secret</b></template>
+<style>
+.mark-style-one { color: rgb(1, 2, 3); }
+</style>
+<style>
+.mark-style-two { color: rgb(4, 5, 6); }
+</style>
+`
+  test('an exempt importer gets its real script block, a checked importer its mock, and its styles ship once', async () => {
+    const built = await buildStart({
+      bundler,
+      framework: 'vue',
+      files: {
+        'src/Secret.server.vue': sfc,
+        'src/exempt/use.ts': `${text}import { secret } from '../Secret.server.vue'
+export const read = () => text(secret())
+`,
+        'src/app/use.ts': `${text}import { secret } from '../Secret.server.vue'
+export const read = () => text(secret())
+`,
+        'src/entry.ts': entryOf({
+          exempt: './exempt/use',
+          checked: './app/use',
+        }),
+        'src/router.ts': router,
+        ...(bundler === 'rsbuild' && {
+          'src/server.ts': `export { default } from '@tanstack/vue-start/server-entry'\n`,
+        }),
+      },
+      entry: 'src/entry.ts',
+      ...(bundler === 'vite'
+        ? { viteConfig: { plugins: [vue()] } }
+        : { rsbuildConfig: { plugins: [pluginVue()] } }),
+      start: {
+        importProtection: options({ ignoreImporters: ['src/exempt/**'] }),
+      },
+    })
+    const { result } = await built.client.run(readScript)
+    const css = await cssOf(built.client.outDir)
+    expect({
+      values: (result as { values: unknown }).values,
+      reported: importersIn(built, 'client'),
+      styles: [
+        css.split('mark-style-one').length - 1,
+        css.split('mark-style-two').length - 1,
+      ],
+    }).toEqual({
+      values: { exempt: 'MARK_SFC', checked: 'mock' },
+      reported: ['src/app/use.ts'],
+      styles: [1, 1],
+    })
+  })
+})
+
+/** Every stylesheet of an output directory, joined. */
+async function cssOf(dir: string): Promise<string> {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true })
+  const texts = await Promise.all(
+    entries
+      .filter((e) => e.isFile() && e.name.endsWith('.css'))
+      .map((e) => readFile(path.join(e.parentPath, e.name), 'utf8')),
+  )
+  return texts.join('\n')
+}

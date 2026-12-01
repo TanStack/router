@@ -304,10 +304,15 @@ export function judgesName(
 export function bytesRule(
   config: ImportProtectionConfig,
   envType: EnvType,
-  path: string,
+  id: string,
   text: string | null,
   cache?: Map<string, boolean>,
 ): RuleRef | null {
+  // (what a vouched module's family lifts: an SFC's style block of `F?tss-real`)
+  const { path, real } = identify(id)
+  if (real === 'all') {
+    return null
+  }
   if (
     text !== null &&
     !ASSET_FILE_RE.test(path) &&
@@ -315,7 +320,7 @@ export function bytesRule(
   ) {
     return { type: 'marker' }
   }
-  return judgesName(config, envType, path, cache)
+  return real === null && judgesName(config, envType, path, cache)
     ? ownFileRule(config, envType, path)
     : null
 }
