@@ -527,14 +527,6 @@ interface RegisteredModule {
    * edge module re-exports the target). Absent: undecided, the mock.
    */
   verdict?: 'mock' | 'real'
-  /**
-   * The verdict was read from a restored module's record (Rspack's
-   * persistent cache: another session's answer), until this session's
-   * `allowImport` answer replaces it (`restoredMismatches`). Any other was
-   * written from this session's answer on the edge's one import
-   * (`dedupeKey`), asked once and remembered: it never differs.
-   */
-  restored?: true
   /** Violations importing it, by `${importerId}\0${edgeKey}`. */
   violations: Map<string, EdgeViolation>
   /** Whether its code was handed to the listeners (`defineModule`). */
@@ -922,7 +914,6 @@ export class ImportProtectionEnv {
       const m = this.defineModule(e.key, e.content)
       if (e.verdict) {
         m.verdict = e.verdict
-        delete m.restored
       }
       if (e.deferred) {
         ;(m.deferred ??= new Map()).set(
@@ -995,7 +986,7 @@ export class ImportProtectionEnv {
    * `allowImport`'s answer on an import: the one owner of the decision, asked
    * once per import (`dedupeKey`) before anything depends on it; it writes
    * nothing (a judgement's answer can be overtaken). The answer is the
-   * state of its edge module (`served`, written by its definition:
+   * state of its edge module (`verdict`, written by its definition:
    * `defineEdges`, `decide`), which brings the module into environments of
    * this type while the import is there (`allowedImporters`); `false` or
    * nothing is the normal outcome under `behavior`.
@@ -1023,7 +1014,7 @@ export class ImportProtectionEnv {
   /**
    * `allows`, its answer written as the state of the import's edge module
    * (outside a judgement: an edge module about to load, `confirm`; a
-   * restored record, `restoredMismatches`, `reportAgain`).
+   * restored record, `reportAgain`).
    */
   private async decide(v: EdgeViolation): Promise<boolean> {
     const allowed = await this.allows(v)
@@ -1033,7 +1024,6 @@ export class ImportProtectionEnv {
         this.modules.get(v.module.key) ??
         this.defineModule(v.module.key, v.module.content, false)
       m.verdict = allowed ? 'real' : 'mock'
-      delete m.restored
     }
     return allowed
   }
@@ -1072,9 +1062,8 @@ export class ImportProtectionEnv {
 
   /**
    * Replays an Rspack module's `buildInfo` record (a module restored from the
-   * persistent cache): an importer's violations and edges, whether it is a
-   * shared module, and what an edge module was served as. A module
-   * compiled in this process wrote its own.
+   * persistent cache): an importer's violations and edges, and whether it is
+   * a shared module. A module compiled in this process wrote its own.
    */
   replay(importerId: string, info: unknown): void {
     const record = info as RspackImportProtectionBuildInfo | undefined
@@ -1082,19 +1071,6 @@ export class ImportProtectionEnv {
       record?.version === RSPACK_BUILD_INFO_VERSION &&
       record.env === this.name
     ) {
-      const ref = this.ip.ids.parse(importerId)
-      if (ref?.kind === 'edge') {
-        // (its resource carries its content: defined before its importer's record)
-        const content = this.ip.ids.content?.(importerId)
-        const m =
-          this.modules.get(ref.key) ??
-          (content && this.defineModule(ref.key, content, false))
-        if (record.served && m && !m.verdict) {
-          m.verdict = record.served
-          m.restored = true
-        }
-        return
-      }
       this.register(importerId, record.violations)
       const self = record.violations.find((v) => v.self)
       if (self && !this.shared.has(normalizePath(importerId))) {
@@ -1105,32 +1081,6 @@ export class ImportProtectionEnv {
         this.edges.set(importerId, record.edges, record.revision ?? null)
       }
     }
-  }
-
-  /**
-   * The restored edge modules (`RegisteredModule.restored`: Rspack's persistent
-   * cache) whose `allowImport` answer (asked once per import, now if not
-   * yet) differs from the state their record says was served: the ids to
-   * build again (by their id among our modules), the state their rebuild
-   * loads written.
-   */
-  async restoredMismatches(): Promise<Array<string>> {
-    const out: Array<string> = []
-    for (const [key, m] of this.modules) {
-      if (!m.restored) {
-        continue
-      }
-      const served = m.verdict
-      const [first] = m.violations.values()
-      // (`decide` writes the state its rebuild loads)
-      const real = await this.decide(
-        first ?? this.violationOfContent(key, m.content),
-      )
-      if (real !== (served === 'real')) {
-        out.push(this.ip.ids.specifier({ env: this.name, kind: 'edge', key }))
-      }
-    }
-    return out
   }
 
   /**
@@ -1198,25 +1148,6 @@ export class ImportProtectionEnv {
             violations: record.violations,
             ...(edges.length > 0 && { edges }),
             ...(revision !== null && { revision }),
-          },
-        }
-      : null
-  }
-
-  /** What the Rspack loader stores in an edge module's `buildInfo`: the state it was served in (null: never decided, the mock). */
-  edgeBuildInfo(
-    id: string,
-  ): { key: string; value: RspackImportProtectionBuildInfo } | null {
-    const ref = this.ip.ids.parse(id)
-    const served = ref?.kind === 'edge' && this.modules.get(ref.key)?.verdict
-    return served
-      ? {
-          key: RSPACK_BUILD_INFO_KEY,
-          value: {
-            version: RSPACK_BUILD_INFO_VERSION,
-            env: this.name,
-            violations: [],
-            served,
           },
         }
       : null
@@ -1469,8 +1400,8 @@ export class ImportProtectionEnv {
 
   /**
    * An edge module of this environment: registered unless it is known, and
-   * emitted (the runtime first) unless `emit` is false (a module defined
-   * from a restored record: Rspack's virtual file is the cache's). @internal
+   * emitted (the runtime first) unless `emit` is false (a decision on an
+   * edge module the bundler requested or a restored importer names). @internal
    */
   defineModule(
     key: string,

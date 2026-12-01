@@ -312,8 +312,8 @@ export const RSPACK_BUILD_INFO_KEY = 'tanstack.start.ip'
  * 7: `evaluated` per declaration (`export {} from`, a type-only import next
  * to a value one). 8: `typeSpecifiers` for any all-type declaration. 9: an
  * import of type names only evaluates nothing. 10: one content per module
- * id (`EdgeModuleContent.lift`; a shared module's `served`). 11: no
- * client-reference handoff (no shared module is real).
+ * id (`EdgeModuleContent.lift`). 11: no client-reference handoff (no
+ * shared module is real), no edge module's record.
  */
 export const RSPACK_BUILD_INFO_VERSION = 11
 
@@ -331,6 +331,4 @@ export interface RspackImportProtectionBuildInfo {
   edges?: Array<IndexedEdge>
   /** The revision of the input the edges were judged in (their positions are located in the raw file at that revision). */
   revision?: string
-  /** What an edge module was served as (`ImportProtectionEnv.edgeBuildInfo`, `restoredMismatches`). */
-  served?: 'mock' | 'real'
 }

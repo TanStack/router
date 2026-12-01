@@ -1322,10 +1322,8 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
        * content changed since this compiler built it (a rebuild brings
        * providers and what they import); the records of what the
        * compilation (and its child compilations) no longer holds forgotten
-       * (`hold`: a module that left asks for nothing); and a restored edge
-       * module whose `allowImport` answer differs built again. No count
-       * bounds it otherwise: each resolver content once, each restored edge
-       * module once.
+       * (`hold`: a module that left asks for nothing). No count bounds it
+       * otherwise: each resolver content once.
        */
       async function close(
         compilation: Rspack.Compilation,
@@ -1402,43 +1400,16 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
           }
           // (a user layer's environment may be found while modules build)
           const envs = ipEnvs()
-          const stale: Array<{ env: EnvState; id: string }> = []
-          if (envs.length > 0) {
+          if (envs.length > 0 && unheld) {
             const g = (graph ??= nodeGraph(compilation))
-            if (unheld) {
-              for (const { env, ip } of envs) {
-                ip.hold((id) => g.holds({ env: env.name, id }))
-              }
-              unheld = false
+            for (const { env, ip } of envs) {
+              ip.hold((id) => g.holds({ env: env.name, id }))
             }
-            if (!child) {
-              // (a restored edge module is a module of the compilation: `replay`)
-              for (const { env, ip } of envs) {
-                for (const id of await ip.restoredMismatches()) {
-                  stale.push({ env, id })
-                }
-              }
-            }
+            unheld = false
           }
-          if (stale.length === 0) {
-            if (content === null) {
-              return
-            }
-            continue
+          if (content === null) {
+            return
           }
-          const keys = new Set(stale.map((s) => `${s.env.name}\0${s.id}`))
-          await rebuildModulesWhere(compilation, (m) => {
-            const module = m as unknown as ModuleLike
-            return (
-              module.resource !== undefined &&
-              keys.has(
-                `${envOf(module).name}\0${canonicalResource(module.resource)}`,
-              )
-            )
-          })
-          graph = null
-          unheld = !child
-          built = true
         }
       }
 

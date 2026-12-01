@@ -1152,8 +1152,8 @@ export class StartRsbuildCompilerSession {
         throw this.fail(ctx, key, error as DevViolationError)
       }
       const code = ip?.load(resource)?.code ?? bytes
-      // (after the load: the state it served, for a restore to compare)
-      this.record(ctx, key, { ip: ipEnv?.edgeBuildInfo(resource) ?? null })
+      // (a failed load's errors go)
+      this.record(ctx, key, {})
       return { code, map: null }
     }
     const id = canonicalResource(ctx.resource)
