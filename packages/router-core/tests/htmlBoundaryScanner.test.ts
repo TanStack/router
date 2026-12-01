@@ -1,16 +1,17 @@
-import { describe, expect, test, vi } from 'vitest'
+import { describe, expect, test } from 'vitest'
 import {
   HYDRATION_SCRIPT_BOUNDARY_ANCHOR_INDEX,
+  HYDRATION_SCRIPT_BOUNDARY_ANCHOR_NEEDLE,
   HYDRATION_SCRIPT_BOUNDARY_BYTES,
   createHydrationScripts,
 } from '../src/ssr/hydrationScripts'
 import {
   DOCUMENT_CLOSE_ANCHOR_INDEX,
-  DOCUMENT_CLOSE_ANCHOR_SUFFIX,
+  DOCUMENT_CLOSE_ANCHOR_NEEDLE,
   DOCUMENT_CLOSE_BYTES,
   SCRIPT_CLOSE,
   SCRIPT_CLOSE_ANCHOR_INDEX,
-  SCRIPT_CLOSE_ANCHOR_SUFFIX,
+  SCRIPT_CLOSE_ANCHOR_NEEDLE,
   SCRIPT_CLOSE_BYTES,
   advanceByteMatcher,
   advanceScriptCloseTail,
@@ -251,8 +252,12 @@ describe('SSR exact byte helpers', () => {
     )
   })
 
-  test('anchors document-close scans on the uncommon m byte', () => {
+  test('anchors document-close and script-close scans on short uncommon needles', () => {
     expect(DOCUMENT_CLOSE_ANCHOR_INDEX).toBe(DOCUMENT_CLOSE.indexOf('m'))
+    expect(decoder.decode(DOCUMENT_CLOSE_ANCHOR_NEEDLE)).toBe('ml>')
+    expect(SCRIPT_CLOSE_ANCHOR_INDEX).toBe(SCRIPT_CLOSE.indexOf('c'))
+    expect(decoder.decode(SCRIPT_CLOSE_ANCHOR_NEEDLE)).toBe('cript>')
+    expect(decoder.decode(HYDRATION_SCRIPT_BOUNDARY_ANCHOR_NEEDLE)).toBe('*/<')
   })
 
   test('finds a complete sequence without decoding or copying', () => {
@@ -270,9 +275,9 @@ describe('SSR exact byte helpers', () => {
     )
 
     // Exercise the native Buffer-accelerated path (>= 128 bytes) including
-    // non-zero byteOffset subarrays and explicit endIndex bounds.
+    // false anchor matches (<xml>), non-zero byteOffset subarrays, and explicit endIndex bounds.
     const large = encoder.encode(
-      'HEADER' +
+      'HEADER<xml>' +
         '<div class="body">ordinary</div>'.repeat(8) +
         DOCUMENT_CLOSE +
         'TAIL',
@@ -286,7 +291,7 @@ describe('SSR exact byte helpers', () => {
         0,
         DOCUMENT_CLOSE_ANCHOR_INDEX,
         view.length,
-        DOCUMENT_CLOSE_ANCHOR_SUFFIX,
+        DOCUMENT_CLOSE_ANCHOR_NEEDLE,
       ),
     ).toBe(expectedIndex)
     expect(
@@ -296,12 +301,9 @@ describe('SSR exact byte helpers', () => {
         0,
         DOCUMENT_CLOSE_ANCHOR_INDEX,
         expectedIndex + DOCUMENT_CLOSE_BYTES.length - 1,
-        DOCUMENT_CLOSE_ANCHOR_SUFFIX,
+        DOCUMENT_CLOSE_ANCHOR_NEEDLE,
       ),
     ).toBe(-1)
-    expect(SCRIPT_CLOSE_ANCHOR_SUFFIX).toEqual(
-      SCRIPT_CLOSE_BYTES.subarray(SCRIPT_CLOSE_ANCHOR_INDEX),
-    )
   })
 
   test('encodeIntoBoundedChunk keeps surrogate pairs intact across chunk boundaries', () => {
@@ -344,62 +346,5 @@ describe('SSR exact byte helpers', () => {
         SCRIPT_CLOSE_BYTES,
       ),
     ).toBeUndefined()
-  })
-
-  test('falls back cleanly to Horspool scanning when Buffer is absent or polyfilled', async () => {
-    const padding = '<article><p>ml> false anchor hit</p></article>'.repeat(16)
-    const full = encoder.encode('PRE' + padding + DOCUMENT_CLOSE + 'POST')
-    const view = full.subarray(3)
-    const expectedClose = view.length - DOCUMENT_CLOSE_BYTES.length - 4
-
-    // 1. Polyfilled Buffer whose prototype.indexOf rejects plain Uint8Array
-    //    needles (like unenv / feross/buffer on Edge runtimes).
-    class PolyfillBuffer extends Uint8Array {
-      override indexOf(val: unknown): number {
-        if (val instanceof Uint8Array && !(val instanceof PolyfillBuffer)) {
-          throw new TypeError('val must be string, number or Buffer')
-        }
-        return -1
-      }
-    }
-
-    for (const stub of [PolyfillBuffer, undefined]) {
-      vi.resetModules()
-      vi.stubGlobal('Buffer', stub)
-      try {
-        const scanner = await import('../src/ssr/htmlBoundaryScanner')
-        expect(
-          scanner.findExactBytes(
-            view,
-            scanner.DOCUMENT_CLOSE_BYTES,
-            0,
-            scanner.DOCUMENT_CLOSE_ANCHOR_INDEX,
-            view.length,
-            scanner.DOCUMENT_CLOSE_ANCHOR_SUFFIX,
-          ),
-        ).toBe(expectedClose)
-        expect(
-          scanner.findExactBytes(
-            view,
-            scanner.DOCUMENT_CLOSE_BYTES,
-            0,
-            scanner.DOCUMENT_CLOSE_ANCHOR_INDEX,
-            expectedClose + scanner.DOCUMENT_CLOSE_BYTES.length - 1,
-            scanner.DOCUMENT_CLOSE_ANCHOR_SUFFIX,
-          ),
-        ).toBe(-1)
-        expect(
-          scanner.findExactBytes(
-            encoder.encode('<div>' + 'x'.repeat(256) + '</div>'),
-            scanner.DOCUMENT_CLOSE_BYTES,
-            0,
-            scanner.DOCUMENT_CLOSE_ANCHOR_INDEX,
-          ),
-        ).toBe(-1)
-      } finally {
-        vi.unstubAllGlobals()
-      }
-    }
-    vi.resetModules()
   })
 })

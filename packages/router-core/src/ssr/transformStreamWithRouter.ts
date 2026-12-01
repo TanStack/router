@@ -1,10 +1,10 @@
 import { Readable } from 'node:stream'
 import {
   DOCUMENT_CLOSE_ANCHOR_INDEX,
-  DOCUMENT_CLOSE_ANCHOR_SUFFIX,
+  DOCUMENT_CLOSE_ANCHOR_NEEDLE,
   DOCUMENT_CLOSE_BYTES,
   SCRIPT_CLOSE_ANCHOR_INDEX,
-  SCRIPT_CLOSE_ANCHOR_SUFFIX,
+  SCRIPT_CLOSE_ANCHOR_NEEDLE,
   SCRIPT_CLOSE_BYTES,
   advanceByteMatcher,
   advanceScriptCloseTail,
@@ -15,7 +15,7 @@ import {
 } from './htmlBoundaryScanner'
 import {
   HYDRATION_SCRIPT_BOUNDARY_ANCHOR_INDEX,
-  HYDRATION_SCRIPT_BOUNDARY_ANCHOR_SUFFIX,
+  HYDRATION_SCRIPT_BOUNDARY_ANCHOR_NEEDLE,
   HYDRATION_SCRIPT_BOUNDARY_BYTES,
   HydrationScriptOutputState,
 } from './hydrationScripts'
@@ -542,7 +542,7 @@ function makeMergeStream(
     return (safePointMatcher ??= {
       pattern: SCRIPT_CLOSE_BYTES,
       anchorIndex: SCRIPT_CLOSE_ANCHOR_INDEX,
-      anchorSuffix: SCRIPT_CLOSE_ANCHOR_SUFFIX,
+      anchorNeedle: SCRIPT_CLOSE_ANCHOR_NEEDLE,
       matched: 0,
     })
   }
@@ -567,7 +567,7 @@ function makeMergeStream(
       (barrierMatcher ??= {
         pattern: HYDRATION_SCRIPT_BOUNDARY_BYTES,
         anchorIndex: HYDRATION_SCRIPT_BOUNDARY_ANCHOR_INDEX,
-        anchorSuffix: HYDRATION_SCRIPT_BOUNDARY_ANCHOR_SUFFIX,
+        anchorNeedle: HYDRATION_SCRIPT_BOUNDARY_ANCHOR_NEEDLE,
         matched: 0,
       }),
       value,
@@ -653,7 +653,7 @@ function makeMergeStream(
       0,
       DOCUMENT_CLOSE_ANCHOR_INDEX,
       combined.length,
-      DOCUMENT_CLOSE_ANCHOR_SUFFIX,
+      DOCUMENT_CLOSE_ANCHOR_NEEDLE,
     )
     if (matchStart >= 0) {
       closeCarry = undefined
@@ -713,7 +713,7 @@ function makeMergeStream(
       appOffset,
       DOCUMENT_CLOSE_ANCHOR_INDEX,
       value.length,
-      DOCUMENT_CLOSE_ANCHOR_SUFFIX,
+      DOCUMENT_CLOSE_ANCHOR_NEEDLE,
     ))
     const hydrationState = hydrationOutput!.state
     const readyForScriptClose =

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/triple-slash-reference */
 /// <reference path="../vite-env.d.ts" />
 
+import { Buffer } from 'node:buffer'
 import { getCrossReferenceHeader } from 'seroval'
 import { invariant } from '../invariant'
 import minifiedTsrBootStrapScript from './tsrScript?script-string'
@@ -36,10 +37,12 @@ export const HYDRATION_SCRIPT_BOUNDARY_ANCHOR_INDEX =
 export const HYDRATION_SCRIPT_BOUNDARY_BYTES = encoder.encode(
   HYDRATION_SCRIPT_BOUNDARY_SUFFIX,
 )
-export const HYDRATION_SCRIPT_BOUNDARY_ANCHOR_SUFFIX =
-  HYDRATION_SCRIPT_BOUNDARY_BYTES.subarray(
+export const HYDRATION_SCRIPT_BOUNDARY_ANCHOR_NEEDLE: Uint8Array = Buffer.from(
+  HYDRATION_SCRIPT_BOUNDARY_SUFFIX.slice(
     HYDRATION_SCRIPT_BOUNDARY_ANCHOR_INDEX,
-  )
+    HYDRATION_SCRIPT_BOUNDARY_ANCHOR_INDEX + 3,
+  ),
+)
 
 const ROUTER_PREFIX = GLOBAL_TSR + '.router='
 const PROMISE_PREFIX = GLOBAL_TSR + '.p(()=>'

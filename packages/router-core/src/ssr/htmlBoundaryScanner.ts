@@ -1,57 +1,7 @@
+import { Buffer } from 'node:buffer'
+
 const textEncoder = new TextEncoder()
-
-// Probe native Buffer.prototype.indexOf once via globalThis so bundlers do not
-// inject a Buffer polyfill and polyfills like unenv/feross/buffer that reject
-// plain Uint8Array needles or ignore subarray bounds fall back cleanly.
-const bufferIndexOf:
-  | ((this: Uint8Array, value: Uint8Array, byteOffset?: number) => number)
-  | undefined = (() => {
-  try {
-    const indexOf = (
-      globalThis as {
-        Buffer?: {
-          prototype?: {
-            indexOf?: (
-              this: Uint8Array,
-              value: Uint8Array,
-              byteOffset?: number,
-            ) => number
-          }
-        }
-      }
-    ).Buffer?.prototype?.indexOf
-    const probeHaystack = new Uint8Array([0, 1, 2, 3, 2, 3, 2, 3]).subarray(
-      1,
-      6,
-    )
-    const probeNeedle = new Uint8Array([2, 3])
-    return indexOf?.call(probeHaystack, probeNeedle, 2) === 3 &&
-      indexOf.call(probeHaystack, probeNeedle, 4) === -1
-      ? indexOf
-      : undefined
-  } catch {
-    return undefined
-  }
-})()
-
-const MIN_FAST_SCAN_BYTES = 128
-
-const horspoolSkipTables = new WeakMap<Uint8Array, Uint8Array>()
-
-function getHorspoolSkipTable(pattern: Uint8Array) {
-  let table = horspoolSkipTables.get(pattern)
-  if (!table) {
-    table = new Uint8Array(256)
-    const patternLength = pattern.length
-    table.fill(patternLength)
-    const last = patternLength - 1
-    for (let index = 0; index < last; index++) {
-      table[pattern[index]!] = last - index
-    }
-    horspoolSkipTables.set(pattern, table)
-  }
-  return table
-}
+const MIN_BUFFER_SCAN_BYTES = 128
 
 export function encodeUtf8(value: string) {
   return textEncoder.encode(value)
@@ -59,18 +9,19 @@ export function encodeUtf8(value: string) {
 
 const DOCUMENT_CLOSE = '</body></html>'
 export const SCRIPT_CLOSE = '</script>'
-// Anchoring on 'm' (`ml>`) rejects non-matches inside native SIMD memchr far
-// faster than '<' or 'y' across both HTML markup and prose.
+// Short (< 7 byte) needles keep Buffer.prototype.indexOf on Node's SIMD memchr
+// path, and 'm' ('ml>') / 'c' ('cript>') occur far less often in HTML markup
+// than '<', 'y', or 'p'.
 export const DOCUMENT_CLOSE_ANCHOR_INDEX = DOCUMENT_CLOSE.indexOf('m')
-export const SCRIPT_CLOSE_ANCHOR_INDEX = SCRIPT_CLOSE.indexOf('p')
+export const SCRIPT_CLOSE_ANCHOR_INDEX = SCRIPT_CLOSE.indexOf('c')
 
 export const DOCUMENT_CLOSE_BYTES = textEncoder.encode(DOCUMENT_CLOSE)
-export const DOCUMENT_CLOSE_ANCHOR_SUFFIX = DOCUMENT_CLOSE_BYTES.subarray(
-  DOCUMENT_CLOSE_ANCHOR_INDEX,
+export const DOCUMENT_CLOSE_ANCHOR_NEEDLE: Uint8Array = Buffer.from(
+  DOCUMENT_CLOSE.slice(DOCUMENT_CLOSE_ANCHOR_INDEX),
 )
 export const SCRIPT_CLOSE_BYTES = textEncoder.encode(SCRIPT_CLOSE)
-export const SCRIPT_CLOSE_ANCHOR_SUFFIX = SCRIPT_CLOSE_BYTES.subarray(
-  SCRIPT_CLOSE_ANCHOR_INDEX,
+export const SCRIPT_CLOSE_ANCHOR_NEEDLE: Uint8Array = Buffer.from(
+  SCRIPT_CLOSE.slice(SCRIPT_CLOSE_ANCHOR_INDEX),
 )
 
 // Every byte of `</script>` is pairwise distinct, so the last byte of any
@@ -122,7 +73,7 @@ export function encodeIntoBoundedChunk(
 export type ByteMatcherState = {
   readonly pattern: Uint8Array
   readonly anchorIndex: number
-  readonly anchorSuffix?: Uint8Array
+  readonly anchorNeedle?: Uint8Array
   matched: number
 }
 
@@ -133,7 +84,7 @@ export function advanceByteMatcher(
   startIndex = 0,
   endIndex = value.length,
 ) {
-  const { pattern, anchorIndex, anchorSuffix } = matcher
+  const { pattern, anchorIndex, anchorNeedle } = matcher
   const patternLength = pattern.length
   const firstByte = pattern[0]!
   let matched = matcher.matched
@@ -164,7 +115,7 @@ export function advanceByteMatcher(
     index,
     anchorIndex,
     endIndex,
-    anchorSuffix,
+    anchorNeedle,
   )
   if (matchStart >= 0) {
     matcher.matched = 0
@@ -242,7 +193,7 @@ export function findExactBytes(
   startIndex = 0,
   anchorIndex = 0,
   endIndex = value.length,
-  anchorSuffix?: Uint8Array,
+  anchorNeedle?: Uint8Array,
 ) {
   const patternLength = pattern.length
   const scanLength = endIndex - startIndex
@@ -250,64 +201,40 @@ export function findExactBytes(
     return -1
   }
 
-  if (scanLength >= MIN_FAST_SCAN_BYTES) {
-    if (bufferIndexOf) {
-      const haystack =
-        endIndex === value.length ? value : value.subarray(0, endIndex)
-      const suffix =
-        anchorSuffix ??
-        (anchorIndex === 0 ? pattern : pattern.subarray(anchorIndex))
-      const maxAnchor = endIndex - suffix.length
-      let anchor = bufferIndexOf.call(
-        haystack,
-        suffix,
-        startIndex + anchorIndex,
+  const maxAnchor = endIndex - (patternLength - anchorIndex)
+  if (scanLength >= MIN_BUFFER_SCAN_BYTES) {
+    const haystack =
+      endIndex === value.length ? value : value.subarray(0, endIndex)
+    const needle =
+      anchorNeedle ??
+      (anchorIndex === 0 ? pattern : pattern.subarray(anchorIndex))
+    let anchor = Buffer.prototype.indexOf.call(
+      haystack as Buffer,
+      needle,
+      startIndex + anchorIndex,
+    )
+    while (anchor >= 0 && anchor <= maxAnchor) {
+      const candidate = anchor - anchorIndex
+      let patternIndex = 0
+      while (
+        patternIndex < patternLength &&
+        value[candidate + patternIndex] === pattern[patternIndex]
+      ) {
+        patternIndex++
+      }
+      if (patternIndex === patternLength) {
+        return candidate
+      }
+      anchor = Buffer.prototype.indexOf.call(
+        haystack as Buffer,
+        needle,
+        anchor + 1,
       )
-      while (anchor >= 0 && anchor <= maxAnchor) {
-        const candidate = anchor - anchorIndex
-        let patternIndex = 0
-        while (
-          patternIndex < anchorIndex &&
-          value[candidate + patternIndex] === pattern[patternIndex]
-        ) {
-          patternIndex++
-        }
-        if (patternIndex === anchorIndex) {
-          return candidate
-        }
-        anchor = bufferIndexOf.call(haystack, suffix, anchor + 1)
-      }
-      return -1
     }
-
-    if (patternLength >= 2) {
-      const last = patternLength - 1
-      const lastByte = pattern[last]!
-      const skip = getHorspoolSkipTable(pattern)
-      let index = startIndex + last
-      while (index < endIndex) {
-        const byte = value[index]!
-        if (byte === lastByte) {
-          const candidate = index - last
-          let matchIndex = last - 1
-          while (
-            matchIndex >= 0 &&
-            value[candidate + matchIndex] === pattern[matchIndex]
-          ) {
-            matchIndex--
-          }
-          if (matchIndex < 0) {
-            return candidate
-          }
-        }
-        index += skip[byte]!
-      }
-      return -1
-    }
+    return -1
   }
 
   const anchorByte = pattern[anchorIndex]!
-  const maxAnchor = endIndex - (patternLength - anchorIndex)
   for (let anchor = startIndex + anchorIndex; anchor <= maxAnchor; anchor++) {
     if (value[anchor] !== anchorByte) {
       continue
