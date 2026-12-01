@@ -15,9 +15,24 @@ import {
   rejection,
 } from '../../importProtection/start-apps'
 import { solidAppConfig } from '../hydrate-pages'
+import type { StartBuildError } from '../../build-harness'
 
 const db = `export const db = () => 'MARK_DB'\n`
 const util = { 'src/lib/util.ts': `export const util = () => 'util'\n` }
+
+/**
+ * A denied file no import of which is read (a pattern import, a require())
+ * is its own violation (SPEC J6.6): the report names the file, and its
+ * trace locates the importer's call at `at`.
+ */
+function expectFileReported(
+  error: StartBuildError,
+  denied: string,
+  at: string,
+) {
+  expectViolationsAt(error, [{ environment: 'client', use: denied }])
+  expect(error.diagnostics.map(({ text }) => text).join('\n')).toContain(at)
+}
 
 const widget = `export function Widget() {
   return <span data-mark="MARK_WIDGET">{window.location.host}</span>
@@ -74,7 +89,7 @@ export const read = () => Object.keys(modules)
       call: `import.meta.glob('./lib/*.ts', { eager: true })`,
     },
   ])(
-    "a pattern import of a denied file fails the build at the importer's pattern import ($name)",
+    "a pattern import of a denied file fails the build at the file, located at the importer's pattern import ($name)",
     async ({ call, head = '' }) => {
       const entry = `${head}const modules = ${call}
 export const read = () => Object.keys(modules)
@@ -90,9 +105,11 @@ export const read = () => Object.keys(modules)
         entry,
         entry.lastIndexOf('import.meta.glob'),
       )
-      expectViolationsAt(error, [
-        { environment: 'client', use: `src/entry.ts:${line}:${column}` },
-      ])
+      expectFileReported(
+        error,
+        'src/lib/db.server.ts',
+        `src/entry.ts:${line}:${column}`,
+      )
     },
   )
 
@@ -135,9 +152,7 @@ export const read = () => Object.keys(modules).sort()
           start,
         }),
       )
-      expectViolationsAt(error, [
-        { environment: 'client', use: 'src/entry.ts:1:17' },
-      ])
+      expectFileReported(error, `src/cards/${denied}`, 'src/entry.ts:1:17')
       const printed = error.diagnostics
         .map(({ text }) =>
           /import\.meta\.glob\((\[[^\n]*\]), \.\.\.\)/.exec(text),
@@ -165,7 +180,7 @@ export const load = ${load}
 `,
   })
 
-  test('a require() of a denied file fails the build at the call, as the import it is', async () => {
+  test('a require() of a denied file fails the build at the file, located at the call', async () => {
     const error = await rejection(
       buildStart({
         bundler,
@@ -173,9 +188,7 @@ export const load = ${load}
         entry: 'src/entry.ts',
       }),
     )
-    expectViolationsAt(error, [
-      { environment: 'client', use: 'src/entry.ts:3:27' },
-    ])
+    expectFileReported(error, 'src/lib/db.server.ts', 'src/entry.ts:3:27')
   })
 
   test.each([
@@ -210,7 +223,7 @@ export const read = () => ctx.keys()
   })
 
   test.runIf(bundler === 'rsbuild')(
-    'a webpack context through a cast of import.meta fails the build at the context, and a narrower regExp leaves the file out',
+    'a webpack context through a cast of import.meta fails the build at the file, located at the context, and a narrower regExp leaves the file out',
     async () => {
       const error = await rejection(
         buildStart({
@@ -219,9 +232,7 @@ export const read = () => ctx.keys()
           entry: 'src/entry.ts',
         }),
       )
-      expectViolationsAt(error, [
-        { environment: 'client', use: 'src/entry.ts:1:14' },
-      ])
+      expectFileReported(error, 'src/lib/db.server.ts', 'src/entry.ts:1:14')
       const build = await buildStart({
         bundler,
         files: context('/util\\.ts$/'),
@@ -261,9 +272,11 @@ export const read = () => [...locales.keys(), ...lib.keys()]
         text,
         text.lastIndexOf('import.meta'),
       )
-      expectViolationsAt(error, [
-        { environment: 'client', use: `src/entry.ts:${line}:${column}` },
-      ])
+      expectFileReported(
+        error,
+        'src/lib/db.server.ts',
+        `src/entry.ts:${line}:${column}`,
+      )
       const build = await buildStart({
         bundler,
         files: files('/util\\.ts$/'),
@@ -275,7 +288,7 @@ export const read = () => [...locales.keys(), ...lib.keys()]
   )
 
   test.runIf(bundler === 'rsbuild')(
-    'a require.context of a denied file fails the build at the context',
+    'a require.context of a denied file fails the build at the file, located at the context',
     async () => {
       const entry = `declare const require: any
 const ctx = require.context('./lib', false, /\\.ts$/)
@@ -293,9 +306,11 @@ export const read = () => ctx.keys()
         }),
       )
       const { line, column } = diagnosticPosition(entry, 'require.context')
-      expectViolationsAt(error, [
-        { environment: 'client', use: `src/entry.ts:${line}:${column}` },
-      ])
+      expectFileReported(
+        error,
+        'src/lib/db.server.ts',
+        `src/entry.ts:${line}:${column}`,
+      )
     },
   )
 

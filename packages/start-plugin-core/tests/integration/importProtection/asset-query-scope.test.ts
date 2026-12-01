@@ -50,7 +50,8 @@ const expectMockedAndReported = async (
     ...options,
   })
   expect(await emittedCanaries(result.client.outDir)).toEqual([])
-  expect(importersIn(result, 'client')).toEqual(['src/entry.ts'])
+  // (no import of it is read: the file's own violation, SPEC J6.6)
+  expect(importersIn(result, 'client')).toEqual(Object.keys(files))
 }
 
 const viteRows: Array<[string, string, Files, Record<string, unknown>?]> = [
@@ -178,11 +179,11 @@ describe.each<[StartBundler, string, Files, boolean]>([
   ['rsbuild', rsbuildRows[3]![1], rsbuildRows[3]![2], true],
   ['rsbuild', rsbuildRows[1]![1], rsbuildRows[1]![2], false],
 ])('%s build verdicts', (bundler, entry, files, url) => {
-  test('the error behaviour fails the build naming the importer', async () => {
+  test('the error behaviour fails the build naming the denied file', async () => {
     const error = await rejection(
       buildApp(bundler, entry, files, { behavior: 'error' }),
     )
-    expect(importersIn(error, 'client')).toEqual(['src/entry.ts'])
+    expect(importersIn(error, 'client')).toEqual(Object.keys(files))
   })
 
   // (a URL is never opened: no bundler tells which module it came from, SPEC J6.7)

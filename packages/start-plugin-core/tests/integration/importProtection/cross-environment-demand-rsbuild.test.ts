@@ -273,7 +273,7 @@ export const read = () => files('./lower.client.ts').value()
 
 describe('Rsbuild build, a denied file a round of the settlement brings, which only a checked context reaches', () => {
   test.each([false, true])(
-    'RSC %s: the build serves its mock and reports the context import',
+    'RSC %s: the build serves its mock and reports the file',
     async (rsc) => {
       const built = await build(
         lateGuess,
@@ -292,7 +292,7 @@ describe('Rsbuild build, a denied file a round of the settlement brings, which o
       }).toEqual({
         label: ['UP(a safe mock)'],
         violations: [
-          { importer: 'src/pattern.ts', specifier: 'src/lower.client.ts' },
+          { importer: 'src/lower.client.ts', specifier: 'src/lower.client.ts' },
         ],
       })
     },

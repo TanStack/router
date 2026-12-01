@@ -236,110 +236,6 @@ function deniedBy(info: ViolationInfo, ctx: ReportContext): string {
     : `  Denied by marker: ${relativizePath(marked, ctx.config.root)} is restricted to ${restricted}`
 }
 
-/**
- * A build's warning (not a violation): a denied file served as its mock to
- * importers import protection does not check (KNOWN-BUGS.md, R89).
- */
-export function formatUncheckedImporters(
-  info: ViolationInfo,
-  importers: Array<string>,
-  ctx: ReportContext,
-): string {
-  const root = ctx.config.root
-  const denied = identify(info.resolved ?? info.importer).path
-  return [
-    ``,
-    `[import-protection] Denied file mocked in ${info.envType} environment, for importers that are not checked`,
-    ``,
-    deniedBy(info, ctx),
-    `  Denied file: ${relativizePath(info.importer, root)}`,
-    `  Importers (exempt by exclude/ignoreImporters, or outside include/srcDirectory):`,
-    ...importers.map((file) => {
-      const site = reachOf(ctx, file, denied)
-      // (an exempt importer's plain import gets the real module: say why this one does not)
-      return `    - ${site.found ? reachLine(site, ctx) : relativizePath(file, root)}`
-    }),
-    ``,
-    `  Not a violation: these importers get the mock, so nothing of the file ships to the ${info.envType}.`,
-    `    - If they should be checked, move them inside srcDirectory/include (or out of exclude/ignoreImporters)`,
-    `    - If they need the real module, import the file statically from a module that exclude/ignoreImporters exempts inside the scope: the file then ships to the ${info.envType}`,
-    ``,
-  ].join('\n')
-}
-
-/**
- * How an importer that does not import a denied file plainly reaches it:
- * its pattern import, located; else an import another plugin's transform
- * added (its source has no pattern import) or a pattern import it could
- * not locate.
- */
-function reachOf(
-  ctx: ReportContext,
-  importer: string,
-  denied: string,
-  /** The file is denied by its marker: a plain import of it is checked, from a module the compiler does not compile too. */
-  byMarker = false,
-): PatternSite {
-  const plain = byMarker
-    ? locateIn(ctx.readSource, importer, (text) => {
-        const literal = literalNaming(text, importer, denied)
-        return literal && { offset: literal.offset, value: literal }
-      })
-    : null
-  if (plain) {
-    return {
-      importer,
-      found: null,
-      cause: 'imported',
-      loc: plain.loc,
-      frame: plain.frame,
-    }
-  }
-  const hit = locateIn(ctx.readSource, importer, (text) => {
-    const found = findPatternImport(text, importer, denied, ctx.config.root)
-    return found && { offset: found.offset, value: found }
-  })
-  if (hit) {
-    return {
-      importer,
-      found: hit.value,
-      cause: 'pattern',
-      loc: hit.loc,
-      frame: hit.frame,
-    }
-  }
-  const text = ctx.readSource(importer)
-  return {
-    importer,
-    found: null,
-    cause:
-      text !== null && !mayHavePatternImport(text, importer)
-        ? 'added'
-        : 'pattern',
-    loc: null,
-    frame: null,
-  }
-}
-
-/** An importer's line in a report: where and how it reaches the file (`reachOf`). */
-function reachLine(site: PatternSite, ctx: ReportContext): string {
-  const rel = relativizePath(site.importer, ctx.config.root)
-  if (site.found) {
-    const at = site.loc ? `${rel}:${site.loc.line}:${site.loc.column}` : rel
-    if (site.found.kind === 'require()') {
-      return `${at}, through ${requireText(site.found)}, which import protection does not read`
-    }
-    return `${at}, through ${site.found.kind}: a pattern import, which import protection does not read`
-  }
-  if (site.cause === 'imported') {
-    const at = site.loc ? `${rel}:${site.loc.line}:${site.loc.column}` : rel
-    return `${at}, through its import of the file (a module the compiler does not compile: its import of a marked file is checked)`
-  }
-  return site.cause === 'added'
-    ? `${rel}, through an import its source does not have (another plugin's transform added it)`
-    : `${rel}, through a pattern import, which import protection does not read`
-}
-
 /** A `require()` as written (`require("./db.server")`). */
 const requireText = (found: PatternImport) =>
   `require(${JSON.stringify(found.specifier)})`
@@ -390,9 +286,8 @@ function causeOf(
 }
 
 /**
- * The pattern import of a module that is its own violation: a build's
- * importer (`EdgeViolation.pattern`, located when it was recorded), or, in
- * dev, the importer the graph knows, the trace's step before the module.
+ * The pattern import of a module that is its own violation: the importer
+ * the graph knows, the trace's step before the module.
  */
 function patternSiteOf(
   v: EdgeViolation,
@@ -400,22 +295,6 @@ function patternSiteOf(
   trace: Trace,
   ctx: ReportContext,
 ): PatternSite | null {
-  if (v.pattern !== undefined) {
-    return {
-      importer: info.importer,
-      found: v.pattern,
-      cause: causeOf(
-        ctx,
-        info.importer,
-        identify(info.resolved ?? info.importer).path,
-        v.pattern,
-        true,
-        v.rule.type === 'marker',
-      ),
-      loc: v.loc,
-      frame: v.snippet,
-    }
-  }
   const denied = info.resolved ?? info.importer
   // (a marked file's importer is the module that imports it, a package's
   // too; a file name's, the last app file before it)
@@ -520,30 +399,19 @@ function patternSuggestions(
 }
 
 /**
- * How an RSC app's server environment reaches a denied `'use client'`
+ * Whether an RSC app's server environment reaches a denied `'use client'`
  * module that is its own violation (SSR renders what a server component
- * renders as a client component): `imported`, by the importer the report
- * names; `chunk`, by a server component of the chunk whose entry it names
- * (Vite: plugin-rsc's client references of a server chunk stand for its
- * entry, and that entry's source does not import it). Null for any other
- * violation.
+ * renders as a client component) by the importer the report names.
  */
 function clientComponentOf(
   v: EdgeViolation,
   site: PatternSite | null,
-): 'imported' | 'chunk' | null {
+): boolean {
   // (`useClient`: the planner's read of the parsed prologue, on an RSC
   // app's server environment only)
-  if (!v.useClient || !site || site.found) {
-    return null
-  }
-  return site.cause === 'imported'
-    ? 'imported'
-    : site.cause === 'added' &&
-        v.pattern !== undefined &&
-        identify(v.importerId).path !== site.importer
-      ? 'chunk'
-      : null
+  return (
+    v.useClient === true && site?.found === null && site.cause === 'imported'
+  )
 }
 
 /** The fixes of a `'use client'` component an RSC app's server environment denies (`clientComponentOf`). */
@@ -604,7 +472,7 @@ function suggestionsOf(
   info: ViolationInfo,
   ctx: ReportContext,
   site: PatternSite | null,
-  clientComponent: 'imported' | 'chunk' | null,
+  clientComponent: boolean,
 ): Array<string> {
   if (clientComponent) {
     return clientComponentSuggestions(info, ctx)
@@ -626,7 +494,7 @@ function suggestionsOf(
     const where = relativizePath(site.importer, ctx.config.root)
     return [
       `${where} is a module of a package: import an entry of the package the ${info.envType} may load, or keep your use of it inside ${info.envType === 'client' ? 'createServerFn().handler() or createServerOnlyFn()' : 'createClientOnlyFn() or <ClientOnly>'}`,
-      `To take the file as it is: list ${where} in ignoreImporters, or allow the file in allowImport (asked with the marked file as importer and resolved, as the compiler does not read the package module)`,
+      `To take the file as it is: list ${where} in ignoreImporters (the compiler then reads its import of the file)`,
     ]
   }
   // (the import of a file the compiler reads the marker of only when it
@@ -648,7 +516,7 @@ function suggestionsOf(
             s.replace(quoted(SPECIFIER_SLOT), quoted(specifier)),
           )
   }
-  if (v.self || v.pattern !== undefined) {
+  if (v.self) {
     return patternSuggestions(
       identify(info.resolved ?? info.importer).path,
       site,
@@ -733,8 +601,7 @@ export function formatViolation(
     loc ? `${rel(file)}:${loc.line}:${loc.column}` : rel(file)
   const trace = info.freezeTrace()
   const site = patternSiteOf(v, info, trace, ctx)
-  // (a handoff: a server component's import of a denied 'use client' file)
-  const clientComponent = v.handoff ? 'imported' : clientComponentOf(v, site)
+  const clientComponent = clientComponentOf(v, site)
 
   const lines: Array<string> = []
   lines.push(``)
@@ -744,24 +611,22 @@ export function formatViolation(
   lines.push(``)
   lines.push(deniedBy(info, ctx))
 
-  if (v.self || v.pattern !== undefined) {
+  if (v.self) {
     lines.push(`  Denied file: ${rel(info.resolved ?? info.importer)}`)
     lines.push(
       site?.found?.kind === 'require()'
         ? `  Imported by: ${at(site.importer, site.loc)}, through ${requireText(site.found)}`
         : site?.found
           ? `  Matched by: ${site.found.kind} in ${at(site.importer, site.loc)}`
-          : clientComponent === 'chunk'
-            ? `  Imported by: a server component of the chunk whose entry is ${rel(site!.importer)}`
-            : site?.cause === 'unchecked'
-              ? `  Imported by: ${rel(site.importer)}, which import protection does not check (outside srcDirectory/include, or exempt by exclude/ignoreImporters)`
-              : site?.cause === 'added'
-                ? `  Imported by: ${rel(site.importer)}, through an import its source does not have (another plugin's transform added it)`
-                : site?.cause === 'imported'
-                  ? `  Imported by: ${at(site.importer, site.loc)}`
-                  : site
-                    ? `  Matched by: a pattern import in ${rel(site.importer)} (import.meta.glob, an import() with a variable path, import.meta.webpackContext)`
-                    : `  Loaded by an import the compiler does not read: a pattern import (import.meta.glob, an import() with a variable path, import.meta.webpackContext), an import another plugin added, or a request of the file itself (a server.warmup glob)`,
+          : site?.cause === 'unchecked'
+            ? `  Imported by: ${rel(site.importer)}, which import protection does not check (outside srcDirectory/include, or exempt by exclude/ignoreImporters)`
+            : site?.cause === 'added'
+              ? `  Imported by: ${rel(site.importer)}, through an import its source does not have (another plugin's transform added it)`
+              : site?.cause === 'imported'
+                ? `  Imported by: ${at(site.importer, site.loc)}`
+                : site
+                  ? `  Matched by: a pattern import in ${rel(site.importer)} (import.meta.glob, an import() with a variable path, import.meta.webpackContext)`
+                  : `  Loaded by an import the compiler does not read: a pattern import (import.meta.glob, an import() with a variable path, import.meta.webpackContext), an import another plugin added, or a request of the file itself (a server.warmup glob)`,
     )
   } else {
     const loc = info.importerLoc
@@ -795,11 +660,7 @@ export function formatViolation(
         step.line != null ? { line: step.line, column: step.column ?? 1 } : null
       let spec = step.specifier ? ` (import "${step.specifier}")` : ''
       const file = identify(step.file).path
-      if (
-        site &&
-        file === site.importer &&
-        (v.pattern !== undefined || !last)
-      ) {
+      if (site && file === site.importer && !last) {
         // the step of the pattern import's importer: the call, not a specifier
         loc = site.loc
         spec = !site.found

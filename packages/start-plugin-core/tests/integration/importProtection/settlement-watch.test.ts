@@ -192,7 +192,7 @@ export const read = () => files('./a.client.ts').value()
     expect(watched).toEqual({
       label: ['a safe mock'],
       violations: [
-        { importer: 'src/topPattern.ts', specifier: 'src/kit/a.client.ts' },
+        { importer: 'src/kit/a.client.ts', specifier: 'src/kit/a.client.ts' },
       ],
     })
     expect(await served(await built.rebuild())).toEqual(watched)

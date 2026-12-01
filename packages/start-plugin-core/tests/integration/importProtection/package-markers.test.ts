@@ -1,7 +1,8 @@
 /**
  * A server-only marker in a package's module denies it to every importer not
  * exempt or allowed, including a package barrel the compiler does not compile,
- * reported at its import (SPEC J6.10).
+ * whose import is not read: the marked module is its own violation (SPEC
+ * J6.6, J6.10).
  */
 import { describe, expect, test } from 'vitest'
 import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
@@ -61,7 +62,7 @@ const barrelCases: Array<[PackageLayout, StartDeclaration]> = [
 describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
   // Main bug: Rsbuild ships the marked module (KNOWN-BUGS.md).
   test.each(barrelCases)(
-    'a marked module behind a package barrel (%s layout, %s declaration) fails the build at the barrel',
+    'a marked module behind a package barrel (%s layout, %s declaration) fails the build at the marked module',
     async (layout, declaration) => {
       const { lib, options } = app(layout, declaration, 'secret')
       const error = await rejection(buildStart({ bundler, ...options }))
@@ -69,11 +70,7 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
       expect(reported).not.toEqual([])
       for (const { environment, importer } of reported) {
         expect(environment).toBe('client')
-        expect(importer).toMatch(
-          new RegExp(
-            `^${lib.directory.replace(/[.+]/g, '\\$&')}/index\\.js:1:`,
-          ),
-        )
+        expect(importer).toBe(`${lib.directory}/secret.js`)
       }
     },
   )
@@ -272,7 +269,7 @@ describe.each(startBundlers)(
   '%s build, a package importing a marked package',
   (bundler) => {
     test.each(['secret-lib', '@acme/secret-lib'])(
-      'by %s: the report is at the import, with its specifier',
+      'by %s: the report names the marked module',
       async (name) => {
         const marked = {
           [`node_modules/${name}/package.json`]: JSON.stringify({
@@ -302,8 +299,7 @@ describe.each(startBundlers)(
         const reported = violationsOf(error)
         expect(reported).not.toEqual([])
         for (const v of reported) {
-          expect(v.importer).toMatch(/^node_modules\/wrapper-lib\/index\.js:3:/)
-          expect(v.specifier).toBe(name)
+          expect(v.importer).toBe(`node_modules/${name}/entry.js`)
         }
       },
     )
@@ -331,12 +327,12 @@ describe.each(startBundlers)('%s build, exemption patterns', (bundler) => {
     },
   )
 
-  test('an empty pattern exempts nothing: the build fails at the barrel', async () => {
+  test('an empty pattern exempts nothing: the build fails at the marked module', async () => {
     const error = await rejection(app(['']))
     const reported = reportedViolations(error)
     expect(reported).not.toEqual([])
     for (const { importer } of reported) {
-      expect(importer).toMatch(/^node_modules\/ui-kit\/index\.js:1:/)
+      expect(importer).toBe('node_modules/ui-kit/secret.js')
     }
   })
 })

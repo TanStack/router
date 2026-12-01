@@ -351,8 +351,9 @@ test('vite build: an import another plugin generated where its source map maps n
 })
 
 describe.each(startBundlers)('%s build', (bundler) => {
+  // (the file is its own violation, SPEC J6.6: its report locates the call)
   test('of two import() calls with a variable path, the report never names the one that cannot reach the denied file', async () => {
-    const { importer } = await buildReport(bundler, {
+    const error = await buildFailure(bundler, {
       'src/docs/intro.ts': `export const text = 'intro'\n`,
       'src/lib/secret.server.ts': `export const secret = () => 'secret'\n`,
       'src/entry.ts': `export const docs = (name: string) => import(\`./docs/\${name}.ts\`)
@@ -360,10 +361,9 @@ export const lib = (name: string) => import(\`./lib/\${name}.ts\`)
 ;(globalThis as any).app = { docs, lib }
 `,
     })
-    expect(
-      ['src/entry.ts', 'src/entry.ts:2'].some((place) => isAt(importer, place)),
-      importer,
-    ).toBe(true)
+    expect(reportOf(error).importer).toBe('src/lib/secret.server.ts')
+    const text = error.diagnostics.map((d) => d.text).join('\n')
+    expect(text).not.toContain('src/entry.ts:1:')
   })
 })
 
@@ -373,13 +373,16 @@ describe.each(startBundlers)('%s build', (bundler) => {
       vite: `import.meta.glob('./lib/*.ts', { eager: true })`,
       rsbuild: `import.meta.webpackContext('./lib', { recursive: false, regExp: /\\.ts$/ })`,
     }[bundler]
-    const { importer } = await buildReport(bundler, {
+    const error = await buildFailure(bundler, {
       'src/lib/secret.server.ts': `export const secret = () => 'secret'\n`,
       'src/entry.ts': `const quote = /'/
 export const modules = ${call}
 ;(globalThis as any).app = { quote, modules }
 `,
     })
-    expect(isAt(importer, 'src/entry.ts:2:24'), importer).toBe(true)
+    expect(reportOf(error).importer).toBe('src/lib/secret.server.ts')
+    expect(error.diagnostics.map((d) => d.text).join('\n')).toContain(
+      'src/entry.ts:2:24',
+    )
   })
 })

@@ -339,7 +339,7 @@ export function literalNaming(
 }
 
 /** The string literals of `importer`'s text, by offset: the specifiers it may have written (a resolver tells which one names a file). */
-export function stringLiterals(
+function stringLiterals(
   text: string,
   importer: string,
 ): Array<{ offset: number; specifier: string }> {

@@ -156,4 +156,33 @@ return describeValue(entry.read(), 'MARK_SECRET')`)
       }).toEqual({ warned: true, hasRealCode: false, read: 'a safe mock' })
     },
   )
+
+  // (a non-code target has no module of its own an import could vouch for: SPEC J6.7)
+  test('allowImport is not asked about an import of a denied .server.json file: it stays mocked', async () => {
+    const asked: Array<unknown> = []
+    const { client } = await buildStart({
+      bundler,
+      files: {
+        'src/secret.server.json': `{ "secret": "MARK_SECRET" }\n`,
+        'src/entry.ts': `import data from './secret.server.json'
+export const read = () => data.secret
+`,
+      },
+      entry: 'src/entry.ts',
+      start: {
+        importProtection: {
+          behavior: 'mock',
+          mockAccess: 'off',
+          allowImport: (info) => {
+            asked.push(info)
+            return true
+          },
+        },
+      },
+    })
+    expect({
+      asked: asked.length,
+      hasRealCode: client.where('MARK_SECRET') !== 'nowhere',
+    }).toEqual({ asked: 0, hasRealCode: false })
+  })
 })

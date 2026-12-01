@@ -1,10 +1,11 @@
 /**
  * A server component's import of a denied `'use client'` file
- * (`ClientBox.client.tsx`) in Vite and Rsbuild builds with RSC is an `rsc`
- * import like any other (SPEC J6.1, J6.3): `allowImport` is asked once with
- * its position, its answer is what SSR gets, and a denial is reported there.
+ * (`ClientBox.client.tsx`) in Vite and Rsbuild builds with RSC: the bundler
+ * brings the file to SSR by an import the compiler does not read, so SSR
+ * judges the file by itself (SPEC J6.1, J6.6): its mock, reported as the
+ * file's own violation; `allowImport` and exemptions do not open it,
+ * `excludeFiles` does.
  */
-import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { describe, expect, test } from 'vitest'
 import { serveRscBuild } from './rsc-serial'
 import { clientBoxApp } from './rsc-use-client-app'
@@ -24,6 +25,12 @@ const imports = (asked: Array<Asked>) =>
         `${a.env} ${a.importer.replace(/.*\/\.rsc-[^/]*\//, '')} ${a.specifier}${a.importerLoc ? ` ${a.importerLoc.line}:${a.importerLoc.column}` : ''}`,
     )
     .sort()
+
+/** Each reported environment and importer file, sorted. */
+const reporters = (reported: Array<Asked>) =>
+  [
+    ...new Set(reported.map((r) => `${r.env} ${r.importer.split('/').pop()}`)),
+  ].sort()
 
 const hosts = [
   { host: 'Vite', bundler: 'vite' },
@@ -47,111 +54,70 @@ async function labels(
 }
 
 describe.each(hosts)('$host build with RSC', ({ bundler }) => {
-  test("the route and the server component import a denied 'use client' file, allowImport allows both: each is asked once, the page renders", async () => {
+  test("the route and the server component import a denied 'use client' file, allowImport allows every import: only the route's import is asked about, and the build fails at the file SSR renders as its mock", async () => {
     const asked: Array<Asked> = []
-    expect(
-      await labels(bundler, clientBoxApp(true), {
-        allowImport: (info: Asked) => {
-          asked.push(info)
-          return true
-        },
-      }),
-    ).toEqual(['client-only label', 'client-only label'])
-    expect(imports(asked)).toEqual([
-      'rsc src/utils/ucServer.tsx ./ClientBox.client 3:27',
-      'ssr src/routes/uc.tsx ../utils/ClientBox.client 2:27',
-    ])
-  })
-
-  test("allowImport allows the route's import only: the build fails at the server component's import", async () => {
+    const reported: Array<Asked> = []
     const failed = await labels(bundler, clientBoxApp(true), {
-      allowImport: (info: Asked) => info.importer.endsWith('/uc.tsx'),
-    }).then(
-      () => null,
-      (error: unknown) => error,
-    )
-    expect(failed).toBeInstanceOf(Error)
-    expectDiagnostic(failed, {
-      severity: 'error',
-      file: 'src/utils/ucServer.tsx',
-      position: { line: 3, column: 27 },
-    })
-  })
-
-  test('the server component alone imports it, allowImport allows it: its import is asked about, the page renders', async () => {
-    const asked: Array<Asked> = []
-    expect(
-      await labels(bundler, clientBoxApp(false), {
-        allowImport: (info: Asked) => {
-          asked.push(info)
-          return true
-        },
-      }),
-    ).toEqual(['client-only label'])
-    expect(imports(asked)).toEqual([
-      'rsc src/utils/ucServer.tsx ./ClientBox.client 3:27',
-    ])
-  })
-
-  // each import statement has its own answer: the denied one fails the build
-  test.for([
-    { order: 'allowed first', deniedFirst: false, line: 4 },
-    { order: 'denied first', deniedFirst: true, line: 3 },
-  ])(
-    'the server component imports it twice, allowImport allows one spelling ($order): the build fails at the denied import',
-    async ({ deniedFirst, line }) => {
-      const allowed = `import { ClientBox } from './ClientBox.client'`
-      const denied = `import { ClientBox as Another } from './ClientBox.client.tsx'`
-      const files = clientBoxApp(false)
-      files['src/utils/ucServer.tsx'] = files[
-        'src/utils/ucServer.tsx'
-      ]!.replace(
-        `${allowed}\n`,
-        `${deniedFirst ? `${denied}\n${allowed}` : `${allowed}\n${denied}`}\n`,
-      ).replace('<ClientBox />', '<ClientBox />\n      <Another />')
-      const failed = await labels(bundler, files, {
-        allowImport: (info: Asked) => !info.specifier.endsWith('.tsx'),
-      }).then(
-        () => null,
-        (error: unknown) => error,
-      )
-      expect(failed).toBeInstanceOf(Error)
-      expectDiagnostic(failed, {
-        severity: 'error',
-        file: 'src/utils/ucServer.tsx',
-        position: { line, column: 38 },
-      })
-    },
-  )
-
-  // Row G (ip-design v3 §107): a grant of the file itself opens no import of it.
-  test("allowImport allows only the file itself: the build fails at the server component's import, the one asked about", async () => {
-    const asked: Array<Asked> = []
-    const failed = await labels(bundler, clientBoxApp(false), {
       allowImport: (info: Asked) => {
         asked.push(info)
-        return info.importer.endsWith('/ClientBox.client.tsx')
+        return true
+      },
+      onViolation: (info: Asked) => {
+        reported.push(info)
       },
     }).then(
       () => null,
       (error: unknown) => error,
     )
     expect(failed).toBeInstanceOf(Error)
-    expectDiagnostic(failed, {
-      severity: 'error',
-      file: 'src/utils/ucServer.tsx',
-      position: { line: 3, column: 27 },
-    })
     expect(imports(asked)).toEqual([
-      'rsc src/utils/ucServer.tsx ./ClientBox.client 3:27',
+      'ssr src/routes/uc.tsx ../utils/ClientBox.client 2:27',
     ])
+    expect(reporters(reported)).toEqual(['ssr ClientBox.client.tsx'])
   })
 
-  test('an exempt server component alone imports it: the page renders, nothing is reported', async () => {
+  test('the server component alone imports it, allowImport allows every import: nothing is asked, the build fails at the file', async () => {
+    const asked: Array<Asked> = []
+    const reported: Array<Asked> = []
+    const failed = await labels(bundler, clientBoxApp(false), {
+      allowImport: (info: Asked) => {
+        asked.push(info)
+        return true
+      },
+      onViolation: (info: Asked) => {
+        reported.push(info)
+      },
+    }).then(
+      () => null,
+      (error: unknown) => error,
+    )
+    expect(failed).toBeInstanceOf(Error)
+    expect(asked).toEqual([])
+    expect(reporters(reported)).toEqual(['ssr ClientBox.client.tsx'])
+  })
+
+  test('an exempt server component alone imports it: SSR renders its mock, the build fails at the file', async () => {
+    const reported: Array<Asked> = []
+    const failed = await labels(bundler, clientBoxApp(false), {
+      exclude: ['**/ucServer.tsx'],
+      onViolation: (info: Asked) => {
+        reported.push(info)
+      },
+    }).then(
+      () => null,
+      (error: unknown) => error,
+    )
+    expect(failed).toBeInstanceOf(Error)
+    expect(reporters(reported)).toEqual(['ssr ClientBox.client.tsx'])
+  })
+
+  test('excludeFiles opens the file: the page renders, nothing is reported', async () => {
     const reported: Array<unknown> = []
     expect(
       await labels(bundler, clientBoxApp(false), {
-        exclude: ['**/ucServer.tsx'],
+        server: {
+          excludeFiles: ['**/node_modules/**', '**/ClientBox.client.tsx'],
+        },
         onViolation: (info: unknown) => {
           reported.push(info)
         },
@@ -194,7 +160,7 @@ describe.each(hosts)(
       { layout: "not its chunk's entry", routes: ['n'] },
       { layout: 'in a chunk two server fns share', routes: ['n', 'm'] },
     ])(
-      '$layout: the build fails, reporting the import of the server component that renders it',
+      '$layout: the build fails, reporting the file SSR renders as its mock',
       async ({ routes }) => {
         const reported: Array<Asked> = []
         const failed = await serveRscBuild({
@@ -221,15 +187,7 @@ export function ServerChart() {
           (error: unknown) => error,
         )
         expect(failed).toBeInstanceOf(Error)
-        expect(
-          [
-            ...new Set(
-              reported.map(
-                (r) => `${r.env} ${r.importer.split('/').pop()} ${r.specifier}`,
-              ),
-            ),
-          ].sort(),
-        ).toEqual(['rsc ServerChart.tsx ./Comp.client'])
+        expect(reporters(reported)).toEqual(['ssr Comp.client.tsx'])
       },
     )
   },

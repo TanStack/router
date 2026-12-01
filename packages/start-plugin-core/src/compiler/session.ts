@@ -101,13 +101,6 @@ export interface StartCompilerEnvironment {
    * compiler's).
    */
   publicName?: string
-  /**
-   * Where the environment renders server components (RSC on): the
-   * environment that renders their client references on the server, to
-   * which the bundler brings the `'use client'` files they import (import
-   * protection: `EdgeViolation.handoff`).
-   */
-  clientReferencesInto?: string
 }
 
 export interface StartCompilerSessionOptions {
@@ -152,8 +145,6 @@ export interface StartCompilerSessionOptions {
   /** The bundler's hot API, for route HMR; null when there is none (a Vitest run). */
   hmrStyle: 'vite' | 'webpack' | null
   importProtection: ImportProtectionOptions | undefined
-  /** Development: whether the host reports import protection's shared modules from its final graph (`CreateImportProtectionOptions.reportsSharedLate`). */
-  reportsSharedLate?: boolean
   /** How the host names import-protection edge modules (default: Vite ids). */
   edgeModuleIds?: EdgeModuleIds
   /** Whether a path is an app entry (import protection: a marked entry is its own violation). */
@@ -262,7 +253,7 @@ export type ModuleOutcome =
   | { kind: 'served'; output: CompileOutput; unchanged: boolean }
   /**
    * A shared module's code instead of the output (an asset's: no output):
-   * its mock, or a re-export of the real file (`Judgement.replacement`).
+   * its mock (`Judgement.replacement`).
    */
   | {
       kind: 'mock'
@@ -418,7 +409,6 @@ export class StartCompilerSession {
       mode: opts.mode,
       ids: opts.edgeModuleIds,
       isEntry: opts.isEntry,
-      reportsSharedLate: opts.reportsSharedLate,
       framework: opts.framework,
       rsc: opts.rsc !== undefined,
     })
@@ -451,12 +441,7 @@ export class StartCompilerSession {
 
   /** A compile environment the host found (an Rsbuild layer's): its import protection's state. */
   addEnvironment(env: StartCompilerEnvironment): void {
-    this.ip?.addEnvironment(
-      env.name,
-      env.type,
-      env.publicName,
-      env.clientReferencesInto,
-    )
+    this.ip?.addEnvironment(env.name, env.type, env.publicName)
     this.ip?.env(env.name)
   }
 

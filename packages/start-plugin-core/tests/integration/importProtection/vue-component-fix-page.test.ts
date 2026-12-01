@@ -188,20 +188,22 @@ describe.each(startBundlers)('%s build', (bundler) => {
     expect(await browser.text('main')).not.toContain('MARKED CHART')
   })
 
-  test('a client-only SFC imported by hand is reported at its importer, and the fix hydrates it', async () => {
+  // (its marker is read by its own compile only: the import is not read, the
+  // SFC is its own violation, SPEC J6.6, located at the importer's import)
+  test('a client-only SFC imported by hand is reported, located at its importer, and the fix hydrates it', async () => {
     const { error, url } = await both()
-    expectViolationsAt(reportsOf(error, 'src/Marked.vue'), [
-      {
-        environment: 'server',
-        use: importAt('src/Marked.vue', marked, "'./Chart.vue'"),
-      },
+    expectViolationsAt(reportsOf(error, 'src/Chart.vue'), [
+      { environment: 'server', use: 'src/Chart.vue' },
     ])
+    expect(error.diagnostics.map(({ text }) => text).join('\n')).toContain(
+      importAt('src/Marked.vue', marked, "'./Chart.vue'"),
+    )
     const browser = await open(url, '/marked')
     await browser.waitForText('MARKED CHART', { selector: '#marked-chart' })
     expect(await browser.text('main')).not.toContain('VISIBLE CHART')
   })
 
-  test('the failed build reports both importers, and nothing else', async () => {
+  test('the failed build reports the named import and the SFC, and nothing else', async () => {
     const { error } = await both()
     expect(
       reportedViolations(error)
@@ -210,16 +212,13 @@ describe.each(startBundlers)('%s build', (bundler) => {
             `${environment} ${locationParts(importer).file}`,
         )
         .sort(),
-    ).toEqual(['server src/Marked.vue', 'server src/Named.vue'])
+    ).toEqual(['server src/Chart.vue', 'server src/Named.vue'])
     expectViolationsAt(error, [
       {
         environment: 'server',
         use: importAt('src/Named.vue', named, "'./ui.client'"),
       },
-      {
-        environment: 'server',
-        use: importAt('src/Marked.vue', marked, "'./Chart.vue'"),
-      },
+      { environment: 'server', use: 'src/Chart.vue' },
     ])
   })
 })

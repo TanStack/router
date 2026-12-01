@@ -216,28 +216,6 @@ export function isCode(id: string): boolean {
   )
 }
 
-/** Files of no compile whose module holds their data or styles, not a URL (a plain import). */
-const DATA_FILE_RE =
-  /\.(?:css|scss|sass|less|styl|stylus|pcss|postcss|json|json5|yaml|yml|toml)$/i
-
-/**
- * Whether an id of a file's bytes is a URL of an emitted file (`?url`,
- * `?worker`, an image's import or `?inline`), not text or data a module
- * holds (`?raw`, JSON, styles) nor code (a script's `?inline`): no bundler
- * tells which module a URL came from, so a denied file's URL is never
- * opened (SPEC J6.7).
- */
-export function isUrlForm(id: string): boolean {
-  if (/[?&]raw(?:&|$)/.test(id)) {
-    return false
-  }
-  if (/[?&](?:url|worker|sharedworker)(?:&|$)/.test(id)) {
-    return true
-  }
-  const { path } = identify(id)
-  return ASSET_FILE_RE.test(path) && !DATA_FILE_RE.test(path)
-}
-
 /** `text` with JavaScript's string escapes decoded and its line continuations removed. */
 function decodeEscapes(text: string): string {
   if (!text.includes('\\')) {

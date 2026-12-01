@@ -27,7 +27,8 @@ const cases: Array<
   }
 > = [
   {
-    // Oxc drops it whatever verbatimModuleSyntax says; SWC keeps `export {} from`.
+    // Oxc drops it whatever verbatimModuleSyntax says; SWC keeps `export {} from`,
+    // an import the compiler does not read: the file's own violation.
     name: 'a re-export of type names only kept by verbatimModuleSyntax in a module whose export is inlined',
     files: {
       ...db,
@@ -35,7 +36,7 @@ const cases: Array<
       'src/entry.ts': `import { label } from './types'\nexport const read = () => label\n`,
     },
     verbatim: true,
-    on: { vite: null, rsbuild: ['src/types.ts'] },
+    on: { vite: null, rsbuild: ['src/db.server.ts'] },
     off: { vite: false, rsbuild: true },
   },
   {
@@ -167,7 +168,8 @@ test('vite build: an empty re-export with a comment inside its braces suggests n
   expect(text).not.toContain('export type')
 })
 
-test('rsbuild build: a re-export of type names only kept by verbatimModuleSyntax is reported at its statement', async () => {
+// (SWC keeps the statement bare, an import the compiler does not read: SPEC J6.6)
+test('rsbuild build: a re-export of type names only kept by verbatimModuleSyntax reports the denied file', async () => {
   const { importers } = await failure(
     'rsbuild',
     {
@@ -175,5 +177,5 @@ test('rsbuild build: a re-export of type names only kept by verbatimModuleSyntax
     },
     true,
   )
-  expect(importers).toEqual([expect.stringMatching(/^src\/adapter\.ts:2:\d+$/)])
+  expect(importers).toEqual(['src/db.server.ts'])
 })

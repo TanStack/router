@@ -114,8 +114,7 @@ export class IdsByFile {
  * Per environment: the resolved edges of every module our compiles judged
  * (importer id → its edges, with the revision of the input they were judged
  * in), replaced when the importer is judged again. Bounded by the live
- * modules. It feeds traces (diagnostics), and the handoffs of a shared module
- * before a graph is known (`ImportProtectionEnv.handoffsTo`).
+ * modules. It feeds traces (diagnostics).
  */
 export class EdgeIndex {
   private readonly forward = new Map<
@@ -240,15 +239,14 @@ export function cutTrace<T>(steps: Array<T>, maxDepth: number): Array<T> {
  * The whole trace of `start`: entry first, importer last. Each step is a
  * node, whose importers are those the graph has (it knows the node each
  * import landed on), else, when the graph cannot read its environment,
- * those import protection recorded there (`edgesOf`), and those `extra`
- * adds (the client-reference handoff); each step names its import of the
- * next module (and where it is) from its own environment's records.
+ * those import protection recorded there (`edgesOf`); each step names its
+ * import of the next module (and where it is) from its own environment's
+ * records.
  */
 export function traceOf(
   start: GraphNode,
   graph: NodeGraph | null,
   edgesOf: (env: string) => EdgeIndex | null,
-  extra?: (node: GraphNode) => Iterable<GraphNode>,
 ): Trace {
   const next = new Map<string, GraphNode>()
   const seen = new Set<string>([nodeKey(start)])
@@ -263,23 +261,21 @@ export function traceOf(
         break search
       }
       let rootless = true
-      const known =
+      const importers =
         (graph?.walkImporters ?? graph?.importers)?.(node) ??
         [...(edgesOf(node.env)?.importers(node.id) ?? [])].map((id) => ({
           env: node.env,
           id,
         }))
-      for (const importers of [known, extra?.(node)]) {
-        for (const i of importers ?? []) {
-          rootless = false
-          const key = nodeKey(i)
-          if (seen.has(key)) {
-            continue
-          }
-          seen.add(key)
-          next.set(key, node)
-          level.push(i)
+      for (const i of importers) {
+        rootless = false
+        const key = nodeKey(i)
+        if (seen.has(key)) {
+          continue
         }
+        seen.add(key)
+        next.set(key, node)
+        level.push(i)
       }
       if (rootless && firstRootless === null) {
         firstRootless = node

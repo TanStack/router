@@ -850,12 +850,6 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                   for (const { ip } of envs) {
                     ip.graph = graph
                   }
-                  // the shared modules the compilation's graph reaches
-                  for (const { ip } of envs) {
-                    for (const message of await ip.reportShared()) {
-                      compilation.errors.push(new WebpackError(message))
-                    }
-                  }
                   if (session.start.ip!.config.log === 'always') {
                     // modules this compilation kept without compiling them report again: an
                     // importer its violations, an edge module the pending ones it stands for
@@ -910,19 +904,9 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                     )
                     const graph = nodeGraph(compilation)
                     for (const { env, ip } of envs) {
-                      const resolve = session.resolvers.get(env.compiler.name)
                       const reports = await ip.surviving(
                         live.get(env.name) ?? [],
                         graph,
-                        resolve &&
-                          (async (specifier, importer) =>
-                            (
-                              await resolve(
-                                path.dirname(identify(importer).path),
-                                specifier,
-                                undefined,
-                              )
-                            )?.id ?? null),
                       )
                       for (const report of reports) {
                         ;(report.severity === 'error'
@@ -1422,14 +1406,9 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
               unheld = false
             }
             if (!child) {
-              // (a restored edge module is a module of the compilation:
-              // `replay`; a module the server components hand over, built
-              // before their records were known)
+              // (a restored edge module is a module of the compilation: `replay`)
               for (const { env, ip } of envs) {
-                for (const id of [
-                  ...(await ip.restoredMismatches()),
-                  ...(await ip.handoffMismatches()),
-                ]) {
+                for (const id of await ip.restoredMismatches()) {
                   stale.push({ env, id })
                 }
               }

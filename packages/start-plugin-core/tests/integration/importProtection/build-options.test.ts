@@ -95,8 +95,9 @@ describe.each(startBundlers)('%s build', (bundler) => {
   })
 
   describe('include, exclude and ignoreImporters', () => {
-    // A marker denies its file even to an importer outside srcDirectory.
-    test('srcDirectory: an importer outside it of a server-only-marked module fails the build at its import', async () => {
+    // A marker denies its file even to an importer outside srcDirectory,
+    // whose import the compiler does not read: the file's own violation.
+    test('srcDirectory: an importer outside it of a server-only-marked module fails the build at the module', async () => {
       const error = await rejection(
         buildStart({
           bundler,
@@ -110,7 +111,7 @@ describe.each(startBundlers)('%s build', (bundler) => {
       )
       expect(
         reportedViolations(error).map(({ importer }) => importer),
-      ).toContainEqual(expect.stringMatching(/^lib\/outside\.ts:1:/))
+      ).toContainEqual('src/secret.ts')
     })
 
     test.each([

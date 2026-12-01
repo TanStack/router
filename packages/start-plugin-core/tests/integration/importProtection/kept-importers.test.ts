@@ -15,7 +15,7 @@ const cases: Array<KeptCase & { on: Array<string> | null; off: boolean }> = [
       }),
       'src/entry.ts': `import { load } from 'dep'\nexport const read = () => load()\n`,
     },
-    on: ['node_modules/dep/index.js'],
+    on: ['node_modules/dep/marked.js'],
     off: true,
   },
   {
@@ -27,7 +27,7 @@ const cases: Array<KeptCase & { on: Array<string> | null; off: boolean }> = [
       }),
       'src/entry.ts': `import { x } from 'dep'\nexport const read = () => x()\n`,
     },
-    on: ['node_modules/dep/index.js'],
+    on: ['node_modules/dep/marked.js'],
     off: true,
   },
   {
@@ -85,7 +85,7 @@ const cases: Array<KeptCase & { on: Array<string> | null; off: boolean }> = [
       }),
       'src/entry.ts': `import { x } from 'dep'\nexport const read = () => x()\n`,
     },
-    on: ['node_modules/dep/index.js'],
+    on: ['node_modules/dep/marked.js'],
     off: true,
   },
 ]

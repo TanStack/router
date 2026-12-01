@@ -1,7 +1,8 @@
 /**
  * A denied import another plugin adds after Start's compile is judged by what
- * the build keeps (SPEC J6.4): each case's `src/late.js` is reported, and the
- * initializer ships with protection off.
+ * the build keeps (SPEC J6.4): no import of it is read, so each case's denied
+ * file is reported as its own violation (J6.6), and the initializer ships
+ * with protection off.
  */
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../../build-harness'
@@ -17,7 +18,7 @@ const cases: Array<KeptCase & { on: Array<string> }> = [
       'src/entry.ts': `import './late.js'\nexport const read = () => 'client'\n`,
     },
     late: `import './db.server';\n`,
-    on: ['src/late.js'],
+    on: ['src/db.server.ts'],
   },
   {
     name: 'a bare import of a denied file another plugin adds to a module whose export is inlined',
@@ -27,7 +28,7 @@ const cases: Array<KeptCase & { on: Array<string> }> = [
       'src/entry.ts': `import { k } from './late.js'\nexport const read = () => k\n`,
     },
     late: `import './db.server';\n`,
-    on: ['src/late.js'],
+    on: ['src/db.server.ts'],
   },
   {
     name: 'an import() of a denied file another plugin adds, reading nothing of it',
@@ -37,7 +38,7 @@ const cases: Array<KeptCase & { on: Array<string> }> = [
       'src/entry.ts': `import { late } from './late.js'\nexport const read = () => late()\n`,
     },
     late: `import('./db.server').then(() => 'loaded');\n`,
-    on: ['src/late.js'],
+    on: ['src/db.server.ts'],
   },
 ]
 

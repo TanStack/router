@@ -10,6 +10,7 @@ import {
 } from '@tanstack/compiler-test-utils/diagnostics'
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
+import { rejection } from '../../importProtection/start-apps'
 
 import {
   denied,
@@ -182,29 +183,29 @@ describe('an import allowImport allowed, removed', () => {
 
 describe('reports', () => {
   test.each(['vite', 'rsbuild'] as const)(
-    '%s build: an exempt pattern importer alone gets the mock: the warning names its pattern import',
+    '%s build: an exempt pattern importer alone gets the mock: the build fails at the file, located at its pattern import',
     async (bundler) => {
       const glob = patternImporter(bundler, '../', false)
-      const build = await buildStart({
-        bundler,
-        files: {
-          [denied]: deniedModule,
-          'src/generated/glob.ts': glob,
-          'src/entry.ts': `export { viaGlob } from './generated/glob'\n`,
-        },
-        entry: 'src/entry.ts',
-        start: { importProtection: options('error') },
-      })
-      expectDiagnostic(build.diagnostics, {
-        severity: 'warning',
-        file: 'src/generated/glob.ts',
-        position: diagnosticPosition(
-          glob,
-          bundler === 'vite'
-            ? 'import.meta.glob'
-            : 'import.meta.webpackContext',
-        ),
-      })
+      const failed = await rejection(
+        buildStart({
+          bundler,
+          files: {
+            [denied]: deniedModule,
+            'src/generated/glob.ts': glob,
+            'src/entry.ts': `export { viaGlob } from './generated/glob'\n`,
+          },
+          entry: 'src/entry.ts',
+          start: { importProtection: options('error') },
+        }),
+      )
+      expectDiagnostic(failed.diagnostics, { severity: 'error', file: denied })
+      const { line, column } = diagnosticPosition(
+        glob,
+        bundler === 'vite' ? 'import.meta.glob' : 'import.meta.webpackContext',
+      )
+      expect(failed.diagnostics.map(({ text }) => text).join('\n')).toContain(
+        `src/generated/glob.ts:${line}:${column}`,
+      )
     },
   )
 })

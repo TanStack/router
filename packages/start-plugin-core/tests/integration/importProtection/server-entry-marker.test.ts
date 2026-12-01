@@ -13,6 +13,7 @@ import { solidAppConfig } from '../hydrate-pages'
 import {
   rejection,
   reportedViolations,
+  violationsOf,
 } from '../../importProtection/start-apps'
 import type { StartBundler } from '../../build-harness'
 import type { TestPackage } from '../../package-layouts'
@@ -59,7 +60,7 @@ function buildWith(
 describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
   // Main bug: Vite ships Start's server runtime to the client, Rsbuild fails on `node:async_hooks`.
   test.each(frameworks)(
-    '%s: a package module whose client use of the server entry is kept fails the build at its import',
+    '%s: a package module whose client use of the server entry is kept fails the build at the server entry, its trace naming the package module',
     async (framework) => {
       const pkg = reqLib(framework, (start) => ({
         'index.js': `import { getRequestHeaders } from '${start}/server'\nexport const host = () => getRequestHeaders().get('host')\n`,
@@ -72,11 +73,18 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
           `import { host } from 'req-lib'\nexport const read = () => host()\n`,
         ),
       )
-      const reported = reportedViolations(error)
+      // (the compiler does not read the package's import: the marked
+      // server entry is its own violation, SPEC J6.6)
+      const reported = violationsOf(error)
       expect(reported).not.toEqual([])
-      for (const { environment, importer } of reported) {
+      for (const { environment, importer, trace } of reported) {
         expect(environment).toBe('client')
-        expect(importer).toMatch(/^node_modules\/req-lib\/index\.js:1:/)
+        expect(importer).toMatch(
+          new RegExp(`/${framework}-start/dist/esm/server\\.js$`),
+        )
+        expect(trace.map(({ at }) => at.replace(/:.*/, ''))).toContain(
+          'node_modules/req-lib/index.js',
+        )
       }
     },
   )

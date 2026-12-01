@@ -138,7 +138,7 @@ const build = (
 
 describe.each(startBundlers)('%s build', (bundler) => {
   // Row A.
-  test('an exempt plain importer and a checked pattern importer: the exempt one gets the real module, the pattern its mock and one report, one real instance', async () => {
+  test('an exempt plain importer and a checked pattern importer: the exempt one gets the real module, the pattern its mock and the file one report, one real instance', async () => {
     expect(
       await build(
         bundler,
@@ -157,14 +157,14 @@ describe.each(startBundlers)('%s build', (bundler) => {
       failed: false,
       values: { plain: 'MARK_SECRET', glob: ['mock'] },
       loads: 1,
-      reported: ['src/glob.ts'],
+      reported: [denied],
       problems: ['warning'],
     })
   })
 
   // Row B.
   test.for(['plain', 'pattern'] as const)(
-    'two exempt importers, a plain one and a pattern one, the %s one compiled first: the plain one gets the real module, the pattern one its mock with a warning',
+    'two exempt importers, a plain one and a pattern one, the %s one compiled first: the plain one gets the real module, the pattern one its mock, the file reported',
     async (first) => {
       const files = {
         [denied]: deniedModule,
@@ -193,7 +193,7 @@ describe.each(startBundlers)('%s build', (bundler) => {
         failed: false,
         values: { plain: 'MARK_SECRET', glob: ['mock'] },
         loads: 1,
-        reported: [],
+        reported: [denied],
         problems: ['warning'],
       })
     },
@@ -260,12 +260,12 @@ export const secret = () => 'MARK_SECRET'
         }),
       )
 
-    test('the mock, reported at the barrel', async () => {
+    test('the mock, the marked module reported', async () => {
       expect(await outcome(options())).toMatchObject({
         failed: false,
         values: { lib: 'mock' },
         loads: 0,
-        reported: [expect.stringContaining('audit-lib/index.js')],
+        reported: [expect.stringContaining('audit-lib/secret.js')],
       })
     })
   })
@@ -354,7 +354,7 @@ export const secret = () => 'MARK_MARKED'
       failed: false,
       values: { q: 'MARK_SECRET', m: 'mock', e: 'MARK_SECRET' },
       loads: 1,
-      reported: ['src/outside/m.ts'],
+      reported: ['src/lib2/marked.ts'],
     })
   })
 
@@ -372,7 +372,7 @@ export const secret = () => 'MARK_MARKED'
       }),
     }
 
-    test('the mock, each importer reported', async () => {
+    test('the mock, the file reported once', async () => {
       expect(
         await build(
           bundler,
@@ -383,8 +383,8 @@ export const secret = () => 'MARK_MARKED'
         failed: false,
         values: { exempt: 'MARK_SECRET', a: ['mock'], b: ['mock'] },
         loads: 1,
-        reported: ['src/a/glob.ts', 'src/b/glob.ts'],
-        problems: ['warning', 'warning'],
+        reported: [denied],
+        problems: ['warning'],
       })
     })
   })
@@ -429,7 +429,7 @@ export const s = '${CANARY}'
       expect({
         emits: await emitsCanary(built.client.outDir, CANARY),
         reported: importersIn(built, 'client'),
-      }).toEqual({ emits: false, reported: ['src/entry.ts'] })
+      }).toEqual({ emits: false, reported: [file] })
     },
   )
 
@@ -466,7 +466,7 @@ test('vite build: a URL of a denied file is empty and reported, and allowImport 
     emits: await emitsCanary(built.client.outDir, CANARY),
     reported: importersIn(built, 'client'),
     asked: asked.filter((a) => a.includes('esc.ts')),
-  }).toEqual({ emits: false, reported: ['src/entry.ts'], asked: [] })
+  }).toEqual({ emits: false, reported: ['src/esc.ts'], asked: [] })
 })
 
 // Row H: a denied SFC an exempt importer imports.
@@ -809,14 +809,14 @@ test('vite build: an importer outside include writing the flag on a path with a!
     failed: false,
     values: { q: 'mock' },
     loads: 0,
-    reported: ['src/outside/q.ts'],
+    reported: ['src/a!b/marked.ts'],
   })
 })
 
 // Row O (v2, v3 §107; Astra 3): imports Rsbuild rewrites.
 describe('rsbuild build, imports the bundler rewrites', () => {
   // (the rewrite is the bundler's: the marked member is the file as it is by itself, KNOWN-BUGS)
-  test('source.transformImport with one marked member of two, from an exempt importer: the other member real, the marked one its mock, a warning', async () => {
+  test('source.transformImport with one marked member of two, from an exempt importer: the other member real, the marked one its mock, reported', async () => {
     const outcome = await outcomeOf(() =>
       buildStart({
         bundler: 'rsbuild',
@@ -860,7 +860,7 @@ export const read = () => [text(plain()), text(secret())]
       failed: false,
       values: { use: ['MARK_PLAIN', 'mock'] },
       loads: 0,
-      reported: [],
+      reported: ['node_modules/ui-lib/secret.js'],
       problems: ['warning'],
     })
   })

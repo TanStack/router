@@ -74,13 +74,13 @@ describe.each(startBundlers)(
       entry: { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' },
     })
 
-    test('the server using the marked export fails at the barrel, in the server environment', async () => {
+    test('the server using the marked export fails at the marked module, in the server environment', async () => {
       const error = await rejection(buildStart(app('chart')))
       const reported = reportedViolations(error)
       expect(reported).not.toEqual([])
       for (const { environment, importer } of reported) {
         expect(environment).toBe('server')
-        expect(importer).toMatch(/^node_modules\/ui-lib\/index\.js:1:/)
+        expect(importer).toBe('node_modules/ui-lib/chart.js')
       }
     })
   },

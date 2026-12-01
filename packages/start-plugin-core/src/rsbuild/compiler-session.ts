@@ -351,13 +351,7 @@ export class StartRsbuildCompilerSession {
       this.addEnv({ name, type }, compiler, undefined)
       if (this.rscEnabled && name === RSBUILD_ENVIRONMENT_NAMES.server) {
         this.addEnv(
-          {
-            name: RSBUILD_RSC_ENVIRONMENT,
-            type,
-            // (the RSC plugin adds the SSR layer's module of a client
-            // reference the RSC layer imports)
-            clientReferencesInto: name,
-          },
+          { name: RSBUILD_RSC_ENVIRONMENT, type },
           compiler,
           RSBUILD_RSC_LAYER_RESOLVE,
         )
@@ -375,12 +369,7 @@ export class StartRsbuildCompilerSession {
   private begin(): void {
     const environments: Array<StartCompilerEnvironment> = [
       ...this.envs.values(),
-    ].map(({ name, type, publicName, clientReferencesInto }) => ({
-      name,
-      type,
-      publicName,
-      clientReferencesInto,
-    }))
+    ].map(({ name, type, publicName }) => ({ name, type, publicName }))
     this.start = new StartCompilerSession({
       ...this.startOptions,
       environments,
@@ -393,8 +382,6 @@ export class StartRsbuildCompilerSession {
       edgeModuleIds: rspackEdgeModuleIds(
         `${normalizePath(this.startOptions.root)}/node_modules/.virtual/tanstack-start/import-protection`,
       ),
-      // (the host plugin's `finishModules`)
-      reportsSharedLate: true,
       // (from each compilation's modules, restored ones included: `host-plugin.ts`)
       packageUseAtSeal: true,
       // (the host plugin's fold at `finishMake`, the one writer of the registry)

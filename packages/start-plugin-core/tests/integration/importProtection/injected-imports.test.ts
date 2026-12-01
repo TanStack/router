@@ -1,5 +1,5 @@
 // An import another plugin's transform adds after Start's compiler read the module (an
-// auto-import) is not judged, but a denied file it reaches is still that module's violation.
+// auto-import) is not judged: a denied file it reaches is its own violation (SPEC J6.6).
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../../build-harness'
 import { buildStart } from '../../build-start'
@@ -67,7 +67,7 @@ export const read = createServerOnlyFn(() => secret())
     expect(build.client.where('MARK_SECRET')).toBe('nowhere')
   })
 
-  test('mock: the client gets the mock, and the build reports the module the import was added to', async () => {
+  test('mock: the client gets the mock, and the build reports the denied file', async () => {
     const build = await buildStart({
       bundler,
       files,
@@ -79,10 +79,10 @@ export const read = createServerOnlyFn(() => secret())
     expect({
       read: result,
       reported: importersIn(build, 'client'),
-    }).toEqual({ read: 'a safe mock', reported: ['src/inj.js'] })
+    }).toEqual({ read: 'a safe mock', reported: ['src/db.server.ts'] })
   })
 
-  test('error: the build fails at the module the import was added to', async () => {
+  test('error: the build fails at the denied file', async () => {
     const error = await rejection(
       buildStart({
         bundler,
@@ -92,6 +92,6 @@ export const read = createServerOnlyFn(() => secret())
         ...withPlugin(bundler),
       }),
     )
-    expect(importersIn(error, 'client')).toEqual(['src/inj.js'])
+    expect(importersIn(error, 'client')).toEqual(['src/db.server.ts'])
   })
 })

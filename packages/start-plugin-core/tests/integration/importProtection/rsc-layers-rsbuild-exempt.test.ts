@@ -106,8 +106,9 @@ describe('Rsbuild RSC build, a client component in both layers', () => {
     })
   })
 
-  // SSR gets the denied component through the server component's import, which the exemption does not cover.
-  test("an exempt route and a server component's client reference both render a denied client component: the build fails at the server component's import", async () => {
+  // SSR gets the denied component through the server component's client reference too, which the
+  // compiler does not read: the file's own module, its mock (SPEC J6.1, J6.6).
+  test("an exempt route and a server component's client reference both render a denied client component: the build fails at the component", async () => {
     const failed = await rejection(
       build(rscApp('ClientBox.client.tsx', false), {
         behavior: 'error',
@@ -117,8 +118,7 @@ describe('Rsbuild RSC build, a client component in both layers', () => {
     expect(failed).toBeInstanceOf(StartBuildError)
     expectDiagnostic(failed.diagnostics, {
       severity: 'error',
-      file: 'src/utils/ucServer.tsx',
-      position: { line: 3, column: 27 },
+      file: 'src/utils/ClientBox.client.tsx',
     })
   })
 })

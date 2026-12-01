@@ -26,8 +26,7 @@
  * is compiled in (`ImportProtection.deniedItself`) is its own violation
  * (`EdgeViolation.self`): its module is shared by the imports nobody vouched
  * for (a pattern import, another plugin's import, an uncompiled importer),
- * and the host serves it as the mock, or as a re-export of the real file
- * when `allowImport` allows each of those imports (SPEC J6.6). An import an
+ * and the host serves it as the mock (SPEC J6.6). An import an
  * exempt importer's plan reads names the file's real module instead
  * (`realId`: `F?tss-real`, the file as written; `F?tss-real=file`, its file
  * rule lifted, its marker judged by its own compile), and so does an edge
@@ -38,11 +37,10 @@
  *
  * Where server components render (`ImportEdgesConfig.clientReferences`), a
  * `'use client'` module is client references: its `env` output's edges are
- * neither resolved nor judged (it is judged where it runs), and the facts
- * say so. An import of it that a file or marker rule denies is recorded,
- * not substituted (`EdgeViolation.handoff`): the bundler brings the file
- * to the environment that renders client references on the server
- * through it, so it is asked about and reported like any import.
+ * neither resolved nor judged (it is judged where it runs). An import of
+ * it is neither judged nor vouched for: the bundler brings the file to the
+ * environment that renders client references on the server, where its
+ * plain module is judged by itself (SPEC J6.1, J6.6).
  *
  * Violations are recorded in the plan's facts (`ImportEdgesFacts`), so a
  * cached plan reports and registers them again without re-judging.
@@ -135,8 +133,6 @@ interface Judged {
   rule: RuleRef | null
   /** Offset of the specifier in this compile's input text, when it is in that text. */
   offset: number | undefined
-  /** A denied client reference (`EdgeViolation.handoff`). */
-  handoff: boolean
   /**
    * What the importer's vouch lifts of the target's own denial, as its plan
    * sees it (`ImportProtection.deniedItself`): the id its import, or its
@@ -404,6 +400,9 @@ export function importEdgesPlanner(
     },
     async policy(plan, output, edges, ctx) {
       const clientReferences = ctx.config?.clientReferences === true
+      /** Whether an import of `id` is client references here (a `'use client'` module). */
+      const clientReference = async (id: string) =>
+        clientReferences && (await ctx.parts.shape(id)).useClient
       // the module is client references here: its imports are neither
       // resolved (a resolution is a request of the environment: plugin-rsc
       // fails the build on `client-only`) nor judged. Its derived provider
@@ -413,7 +412,6 @@ export function importEdgesPlanner(
           violations: {},
           edges: { [output]: [] },
           revision: plan.revision,
-          clientReferences: true,
         }
         return
       }
@@ -488,7 +486,6 @@ export function importEdgesPlanner(
         ) {
           rule = { type: 'marker' }
         }
-        let handoff = false
         if (rule === null && !exempt && !family) {
           // a bundler rewrite of the import (Rsbuild `source.transformImport`,
           // inline loaders) makes the rules judge what the bundler loads
@@ -525,13 +522,14 @@ export function importEdgesPlanner(
               { markerFirst: true, files: true },
             )
             if (targetRule !== null) {
-              rule = targetRule
-              resolved = target
               // a client reference: nothing of the module runs here, the
-              // import hands it to SSR (read only for a denied target:
-              // other edges read the marker only)
-              handoff =
-                clientReferences && (await ctx.parts.shape(target)).useClient
+              // bundler brings it to SSR, which judges its plain module by
+              // itself (read only for a denied target: other edges read
+              // the marker only)
+              if (!(await clientReference(target))) {
+                rule = targetRule
+                resolved = target
+              }
               break
             }
           }
@@ -543,12 +541,11 @@ export function importEdgesPlanner(
         // module's (everything)
         const vouches =
           resolved !== null &&
-          !handoff &&
           isCode(resolved) &&
           (exempt
             ? liftsMarkers || !ip.inScope(identify(resolved).path)
             : rule !== null)
-        const lift = family
+        let lift = family
           ? identify(from).real
           : vouches && resolved !== null
             ? liftOf(
@@ -559,6 +556,11 @@ export function importEdgesPlanner(
                 ),
               )
             : null
+        // (an exempt importer's neither: a client reference's second id
+        // would be a second client instance)
+        if (exempt && lift !== null && (await clientReference(resolved!))) {
+          lift = null
+        }
         const offset = e.locations[0]?.range.start
         return {
           edge: e,
@@ -569,7 +571,6 @@ export function importEdgesPlanner(
           resolved,
           rule,
           offset,
-          handoff,
           lift,
         }
       }
@@ -634,10 +635,7 @@ export function importEdgesPlanner(
         // only used as types (per the bundler's transform options): the host
         // decides when the bundler asks for the edge module
         const erasable =
-          !j.handoff &&
-          typescript &&
-          j.edge.form === 'static' &&
-          j.edge.kind === 'evaluation'
+          typescript && j.edge.form === 'static' && j.edge.kind === 'evaluation'
         const pending = config.mode === 'dev' && erasable
         // the edge's re-export declarations, each judged on its own (an edge
         // merges every declaration of the specifier: one reading a binding
@@ -704,9 +702,7 @@ export function importEdgesPlanner(
         const spec = specs.find((s) => /^[A-Z]/.test(s.localName)) ?? specs[0]
         const content = await edgeModuleContent(edges, j, ctx, evaluates)
         const key = edgeModuleKey(content)
-        if (!j.handoff) {
-          ctx.substitute(j.edge.edgeKey, ip.ids.request(key, content))
-        }
+        ctx.substitute(j.edge.edgeKey, ip.ids.request(key, content))
         violations.push({
           edgeKey: j.edge.edgeKey,
           env: ctx.env.name,
@@ -734,7 +730,6 @@ export function importEdgesPlanner(
             binding: { name: spec.localName, imported: spec.imported },
           }),
           ...(j.edge.form === 'reexport' && { reexport: true }),
-          ...(j.handoff && { handoff: true }),
           ...(typeSpecifiers && { typeSpecifiers: true }),
           ...(ownEntry(ip.markerSpecifiers, j.raw) !== undefined && {
             ownMarker: true,

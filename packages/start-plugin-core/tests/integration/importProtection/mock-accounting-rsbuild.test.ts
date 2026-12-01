@@ -1,20 +1,19 @@
 /**
  * Rsbuild builds with a denied file as a server entry of its own: no import
- * reports its mock, so the build accounts for it with the compiler's invariant
- * (which fails test builds); a dropped import in a checked reader changes
- * nothing. A file-less holder (Module Federation container, provide-shared
+ * reports its mock, which is the file's own violation (SPEC J6.6); a dropped
+ * import in a checked reader changes nothing. A file-less holder (Module Federation container, provide-shared
  * module) holding the mock imports it, so the build serves the mock.
  */
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { runNodeProgram } from '@tanstack/compiler-test-utils/run-node'
 import { describe, expect, test } from 'vitest'
-import { StartBuildError } from '../../build-harness'
 import { buildStart } from '../../build-start'
 import {
   describeValuePrelude,
   probeMockPrelude,
 } from '../../importProtection/mock-helpers'
+import { reportedViolations } from '../../importProtection/start-apps'
 import { routerModule } from './hosts'
 
 const app = {
@@ -42,9 +41,9 @@ describe('a mock nothing imports in the build graph', () => {
       source: `import { value } from './d.client'\n;(globalThis as any).reader = 'READER'\n`,
     },
   ])(
-    'Rsbuild build, a checked reader with $reader: the build accounts for the mock',
+    'Rsbuild build, a checked reader with $reader: the build reports the file',
     async ({ source }) => {
-      const error = await buildStart({
+      const build = await buildStart({
         bundler: 'rsbuild',
         files: { ...app, ...(source !== null && { 'src/reader.ts': source }) },
         entry: 'src/entry.ts',
@@ -65,13 +64,13 @@ describe('a mock nothing imports in the build graph', () => {
         start: {
           importProtection: { behavior: 'mock', mockAccess: 'off' },
         } as never,
-      }).catch((e: unknown) => e)
-      expect(error, 'the build fails').toBeInstanceOf(StartBuildError)
+      })
       expect(
-        (error as StartBuildError).errors.some((text) =>
-          text.includes('src/d.client.ts'),
-        ),
-      ).toBe(true)
+        reportedViolations(build).map(({ environment, importer }) => ({
+          environment,
+          importer,
+        })),
+      ).toEqual([{ environment: 'server', importer: 'src/d.client.ts' }])
     },
   )
 })

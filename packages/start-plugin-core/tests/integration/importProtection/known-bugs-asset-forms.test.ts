@@ -42,7 +42,12 @@ async function mockedAndReported(
     start: { importProtection: { behavior: 'mock', mockAccess: 'off' } },
   })
   expect(await emitsCanary(result.client.outDir)).toBe(false)
-  expect(importersIn(result, 'client')).toEqual(['src/entry.ts'])
+  // a file Vite reads from disk past every import is reported at the module
+  // naming it (`new URL`); one no import of which is read, as its own
+  // violation (SPEC J6.6)
+  expect(importersIn(result, 'client')).toEqual(
+    entry.includes('new URL(') ? ['src/entry.ts'] : Object.keys(files),
+  )
 }
 
 test.fails.each<['vite' | 'rsbuild', string, string, Record<string, string>]>([

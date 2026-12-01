@@ -16,7 +16,6 @@ import type { ImportProtectionConfig } from './config'
 import type { EnvType, RuleRef } from './rules'
 import type { CodeFrame, OriginalLocation } from './locate'
 import type { IndexedEdge, Trace } from './graph-trace'
-import type { PatternImport } from './pattern-imports'
 import type { AllowImportInfo, TraceStep, ViolationInfo } from './trace'
 import type { PlanFacts } from '@tanstack/router-utils/compiler'
 
@@ -75,24 +74,12 @@ export interface EdgeViolation {
    * imports (`'default'` for a default import).
    */
   binding?: { name: string; imported: string }
-  /**
-   * A client-reference handoff: the import of a `'use client'` file in an
-   * environment that renders server components, which the bundler turns
-   * into client references (nothing of the file runs there). The file's
-   * module comes to the environment that renders client references on the
-   * server (`clientReferencesInto`): this import is how it does, and
-   * `allowImport`'s answer on it is what that module gets. Never
-   * substituted (`module` is its key, no edge module of ours).
-   */
-  handoff?: true
   /** The edge is a re-export (`export … from`): a barrel passes the module on. */
   reexport?: true
   /** A re-export of the edge has only `type` specifiers (a host's TypeScript may keep it bare: its mock runs; the suggestion is `export type`). */
   typeSpecifiers?: true
   /** The import of a marker by the module it marks (an entry's: its own violation, whatever its form or the host's transform makes of it). */
   ownMarker?: true
-  /** Build: one importer's import of a module that is its own violation, by the pattern import found in its text. */
-  pattern?: PatternImport | null
 }
 
 /** How an importer renders an import as a component (`EdgeViolation.rendered`). */
@@ -183,8 +170,6 @@ export interface ImportEdgesFacts {
   edges?: Record<string, Array<IndexedEdge>>
   /** The revision of the input the edges were judged in. */
   revision?: string
-  /** The module's `env` output is client references here (`ImportEdgesConfig.clientReferences`, a `'use client'` module). */
-  clientReferences?: true
 }
 
 /** The resolved edges of one compiled output and the revision they were judged in; null when the policy judged none of it. */
@@ -195,17 +180,6 @@ export function judgedEdgesOf(output: {
   const facts = output.facts.planners[IMPORT_EDGES_PLANNER]
   const edges = facts?.edges?.[output.output]
   return edges ? { edges, revision: facts.revision ?? null } : null
-}
-
-/** Whether a compiled output is client references in its environment (`ImportEdgesFacts.clientReferences`). */
-export function clientReferencesOf(output: {
-  facts: Pick<PlanFacts, 'planners'>
-  output: string
-}): boolean {
-  return (
-    output.output === 'env' &&
-    output.facts.planners[IMPORT_EDGES_PLANNER]?.clientReferences === true
-  )
 }
 
 /** The violations of one compiled output (`CompileOutput.facts`, `CompileOutput.output`). */
@@ -338,9 +312,10 @@ export const RSPACK_BUILD_INFO_KEY = 'tanstack.start.ip'
  * 7: `evaluated` per declaration (`export {} from`, a type-only import next
  * to a value one). 8: `typeSpecifiers` for any all-type declaration. 9: an
  * import of type names only evaluates nothing. 10: one content per module
- * id (`EdgeModuleContent.lift`; a shared module's `served`).
+ * id (`EdgeModuleContent.lift`; a shared module's `served`). 11: no
+ * client-reference handoff (no shared module is real).
  */
-export const RSPACK_BUILD_INFO_VERSION = 10
+export const RSPACK_BUILD_INFO_VERSION = 11
 
 /**
  * What the Rspack loader stores in an importer's `buildInfo[RSPACK_BUILD_INFO_KEY]`
@@ -356,8 +331,6 @@ export interface RspackImportProtectionBuildInfo {
   edges?: Array<IndexedEdge>
   /** The revision of the input the edges were judged in (their positions are located in the raw file at that revision). */
   revision?: string
-  /** What was served: a shared module (`ImportProtectionEnv.judgeSelf`), or an edge module (`ImportProtectionEnv.restoredMismatches`). */
+  /** What an edge module was served as (`ImportProtectionEnv.edgeBuildInfo`, `restoredMismatches`). */
   served?: 'mock' | 'real'
-  /** The module is client references in its environment (`ImportEdgesFacts.clientReferences`). */
-  clientReferences?: true
 }

@@ -104,7 +104,7 @@ const settlementErrors = (diagnostics: ReadonlyArray<ChannelDiagnostic>) =>
 const expected = {
   errors: [],
   served: { d: true, w: false },
-  reported: [{ importer: 'src/wPattern.ts', specifier: 'src/w.client.ts' }],
+  reported: [{ importer: 'src/w.client.ts', specifier: 'src/w.client.ts' }],
 }
 
 function outcome(built: Awaited<ReturnType<typeof buildStart>>) {

@@ -167,33 +167,17 @@ async function rsbuildDev(): Promise<Outcome> {
   })
 }
 
-const importerOf = (name: string) => `src/uses/${name}.ts`
 const vite = appFor('vite').uses
 const rsbuild = appFor('rsbuild').uses
 const hosts = [
-  {
-    name: 'vite build',
-    run: () => hostBuild('vite'),
-    uses: vite,
-    reportedAs: importerOf,
-  },
-  { name: 'vite dev', run: viteDev, uses: vite, reportedAs: deniedAt },
-  {
-    name: 'vite bundledDev',
-    run: viteBundledDev,
-    uses: vite,
-    reportedAs: deniedAt,
-  },
-  {
-    name: 'rsbuild build',
-    run: () => hostBuild('rsbuild'),
-    uses: rsbuild,
-    reportedAs: importerOf,
-  },
-  { name: 'rsbuild dev', run: rsbuildDev, uses: rsbuild, reportedAs: deniedAt },
+  { name: 'vite build', run: () => hostBuild('vite'), uses: vite },
+  { name: 'vite dev', run: viteDev, uses: vite },
+  { name: 'vite bundledDev', run: viteBundledDev, uses: vite },
+  { name: 'rsbuild build', run: () => hostBuild('rsbuild'), uses: rsbuild },
+  { name: 'rsbuild dev', run: rsbuildDev, uses: rsbuild },
 ]
 
-describe.each(hosts)('$name', ({ run, uses, reportedAs }) => {
+describe.each(hosts)('$name', ({ run, uses }) => {
   let ran: Promise<Outcome> | undefined
   const result = () => (ran ??= run())
 
@@ -201,16 +185,17 @@ describe.each(hosts)('$name', ({ run, uses, reportedAs }) => {
     expect((await result()).leaked).toEqual([])
   })
 
-  // Main reports these in vite build only.
-  test('each denied import is reported', async () => {
-    expect((await result()).reported).toEqual(uses.map(reportedAs).sort())
+  // Main reports these in vite build only. No import of a denied file is
+  // read: the file is its own violation (SPEC J6.6).
+  test('each denied file is reported', async () => {
+    expect((await result()).reported).toEqual(uses.map(deniedAt).sort())
   })
 })
 
 describe.each(startBundlers)('%s build verdicts', (bundler) => {
   const { files, uses } = appFor(bundler)
 
-  test('with the error behaviour (the default), the build fails naming each importer', async () => {
+  test('with the error behaviour (the default), the build fails naming each denied file', async () => {
     const error = await rejection(
       buildStart({
         bundler,
@@ -219,6 +204,6 @@ describe.each(startBundlers)('%s build verdicts', (bundler) => {
         start: { importProtection: { behavior: 'error' } },
       }),
     )
-    expect(importersIn(error, 'client')).toEqual(uses.map(importerOf))
+    expect(importersIn(error, 'client')).toEqual(uses.map(deniedAt).sort())
   })
 })

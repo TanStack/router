@@ -1,17 +1,14 @@
 /**
  * Importers import protection does not check (outside `srcDirectory`, pattern
- * imports) and the denied files only they reach: the file gets the mock, a
- * build warns once per file and a dev server reports it (KNOWN-BUGS.md,
- * accepted limits, R89/R142). Control: an exempt plain import is real.
+ * imports) and the denied files only they reach: the file gets the mock and
+ * is reported as its own violation (SPEC J6.6; KNOWN-BUGS.md, accepted
+ * limits, R89/R142). Control: an exempt plain import is real.
  */
-import {
-  captureDiagnostics,
-  problems,
-} from '@tanstack/compiler-test-utils/diagnostic-channel'
-import { mentionsFile } from '@tanstack/compiler-test-utils/diagnostics'
+import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
 import {
+  rejection,
   startProtectedDevServer,
   violationRecorder,
 } from '../../importProtection/start-apps'
@@ -131,7 +128,6 @@ interface Read {
 
 interface Outcome extends Read {
   reported: Array<string>
-  unchecked?: Array<string>
 }
 
 const outcome = (read: Read, recorded: Recorded): Outcome => ({
@@ -142,21 +138,15 @@ const outcome = (read: Read, recorded: Recorded): Outcome => ({
 async function build(
   bundler: 'vite' | 'rsbuild',
   files: Record<string, string>,
-  behavior: 'mock' | 'error' = 'mock',
 ): Promise<Outcome> {
   const built = await buildStart({
     bundler,
     files,
     entry: 'src/entry.ts',
-    start: { importProtection: { ...importProtection, behavior } },
+    start: { importProtection },
   })
   const { result } = await built.client.run(readScript)
-  return {
-    ...outcome(result as Read, built),
-    unchecked: problems(built.diagnostics)
-      .filter(({ severity }) => severity === 'warning')
-      .map(({ text }) => text),
-  }
+  return outcome(result as Read, built)
 }
 
 async function viteDev(files: Record<string, string>): Promise<Outcome> {
@@ -254,28 +244,6 @@ const realModules = (uses: Array<Use>) => ({
 
 const options = Object.keys(exemptDirs) as Array<Option>
 
-const warnings = (unchecked: Array<string>, uses: Array<Use>) =>
-  Object.fromEntries(
-    uses.map(({ importer, denied }) => {
-      const naming = unchecked.filter((text) => mentionsFile(text, denied))
-      return [
-        denied,
-        {
-          count: naming.length,
-          namesImporter: naming.some((text) => mentionsFile(text, importer)),
-        },
-      ]
-    }),
-  )
-
-const warnedAbout = (uses: Array<Use>, warned: Array<Use>) =>
-  Object.fromEntries(
-    uses.map(({ denied }) => {
-      const once = warned.some((use) => use.denied === denied)
-      return [denied, { count: once ? 1 : 0, namesImporter: once }]
-    }),
-  )
-
 describe.each(hosts)('$name', ({ kinds, run, build: bundler }) => {
   const files = appOf(kinds)
   const allUses = [
@@ -312,33 +280,28 @@ describe.each(hosts)('$name', ({ kinds, run, build: bundler }) => {
   )
 
   test.runIf(bundler)(
-    'a build warns once about each denied file whose every importer is exempt or outside srcDirectory, naming it and its importers',
+    'a build with the error behaviour fails, reporting each of them',
     async () => {
-      const outcome = await result()
-      expect({
-        reported: about(outcome, allUses).reported,
-        warnings: warnings(outcome.unchecked!, allUses),
-      }).toEqual({ reported: [], warnings: warnedAbout(allUses, mocked) })
-    },
-  )
-
-  test.runIf(bundler)(
-    'a build with the error behaviour does not fail on them, and warns the same',
-    async () => {
-      const outcome = await build(bundler!, files, 'error')
-      expect({
-        reported: about(outcome, allUses).reported,
-        warnings: warnings(outcome.unchecked!, allUses),
-      }).toEqual({ reported: [], warnings: warnedAbout(allUses, mocked) })
-    },
-  )
-
-  test.skipIf(bundler)(
-    'a dev server reports each denied file only an unchecked importer reaches',
-    async () => {
-      expect(about(await result(), mocked).reported).toEqual(
-        mocked.map(({ denied }) => denied).sort(),
+      const failed = await rejection(
+        buildStart({
+          bundler: bundler!,
+          files,
+          entry: 'src/entry.ts',
+          start: {
+            importProtection: { ...importProtection, behavior: 'error' },
+          },
+        }),
       )
+      const denied = mocked.map((use) => use.denied)
+      expect(
+        importersIn(failed, 'client').filter((file) => denied.includes(file)),
+      ).toEqual(denied.sort())
     },
   )
+
+  test('each denied file only an unchecked importer reaches is reported as its own violation', async () => {
+    expect(about(await result(), mocked).reported).toEqual(
+      mocked.map(({ denied }) => denied).sort(),
+    )
+  })
 })

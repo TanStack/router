@@ -50,7 +50,8 @@ async function failedAt(
 }
 
 describe.each(startBundlers)('%s build', (bundler) => {
-  test('a package module the compiler does not compile importing a marked file bare fails the build at the package module', async () => {
+  // (no import of it is read: the file's own violation, SPEC J6.6)
+  test('a package module the compiler does not compile importing a marked file bare fails the build at the marked file', async () => {
     expect(
       await failedAt(bundler, {
         'node_modules/dep/package.json': JSON.stringify({
@@ -63,10 +64,10 @@ describe.each(startBundlers)('%s build', (bundler) => {
         'node_modules/dep/marked.js': `import '@tanstack/react-start/server-only'\nexport const secret = 'MARK_SECRET'\n`,
         'src/entry.ts': `import { x } from 'dep'\nexport const read = () => x\n`,
       }),
-    ).toEqual(['node_modules/dep/index.js'])
+    ).toEqual(['node_modules/dep/marked.js'])
   })
 
-  test('a bare import of a denied file another plugin adds fails the build at its importer', async () => {
+  test('a bare import of a denied file another plugin adds fails the build at the denied file', async () => {
     expect(
       await failedAt(
         bundler,
@@ -77,7 +78,7 @@ describe.each(startBundlers)('%s build', (bundler) => {
         },
         lateImport(`import './db.server';\n`),
       ),
-    ).toEqual(['src/late.ts'])
+    ).toEqual(['src/db.server.ts'])
   })
 
   test('a surviving import() of a denied file that reads nothing of it fails the build', async () => {

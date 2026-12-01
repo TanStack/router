@@ -172,7 +172,7 @@ const inForm = (name: string) => (file: string) =>
   file.startsWith(`${formDir(name)}/`)
 
 /** A pattern import has no report of its own (SPEC J6.7): the denied file it reaches is reported. */
-const devReported = (name: string, entry: string, files: Files) =>
+const reportedFiles = (name: string, entry: string, files: Files) =>
   entry.startsWith('import * as module from')
     ? [`${formDir(name)}/entry.ts`]
     : Object.keys(files).map((file) =>
@@ -203,17 +203,19 @@ describe.each<[StartBundler, Array<[string, string, Files]>]>([
 
   test.each(indexed(forms))(
     '%s is mocked and reported',
-    (name, _entry, _files, i) => {
+    (name, entry, files, i) => {
       expect(emitted[i]).toEqual([])
-      expect(importers.filter(inForm(name))).toEqual([
-        `${formDir(name)}/entry.ts`,
-      ])
+      expect(importers.filter(inForm(name))).toEqual(
+        reportedFiles(name, entry, files),
+      )
     },
   )
 
   test('every form is reported, and nothing else', () => {
     expect(importers).toEqual(
-      forms.map(([name]) => `${formDir(name)}/entry.ts`).sort(),
+      forms
+        .flatMap(([name, entry, files]) => reportedFiles(name, entry, files))
+        .sort(),
     )
   })
 
@@ -234,7 +236,7 @@ describe.each<[StartBundler, Array<[string, string, Files]>]>([
       start: { importProtection },
     })
     expect(await emittedCanaries(result.client.outDir)).toEqual([])
-    expect(importersIn(result, 'client')).toEqual(['src/entry.ts'])
+    expect(importersIn(result, 'client')).toEqual(['src/secrets.server.ts'])
   })
 
   test('a file that loses its marker in a watch build is its text again, unreported', async () => {
@@ -327,7 +329,7 @@ describe('vite dev', () => {
       expect(result).toMatch(/./)
       expect(result).not.toContain(canaryOf(i))
       expect(importers.filter(inForm(name))).toEqual(
-        devReported(name, entry, files),
+        reportedFiles(name, entry, files),
       )
     },
   )
@@ -335,7 +337,7 @@ describe('vite dev', () => {
   test('every form is reported, and nothing else', () => {
     expect(served.importers).toEqual(
       forms
-        .flatMap(([name, entry, files]) => devReported(name, entry, files))
+        .flatMap(([name, entry, files]) => reportedFiles(name, entry, files))
         .sort(),
     )
   })
@@ -424,7 +426,7 @@ describe('rsbuild dev', () => {
       expect(result).toMatch(/./)
       expect(result).not.toContain(canaryOf(i))
       expect(importers.filter(inForm(name))).toEqual(
-        devReported(name, entry, files),
+        reportedFiles(name, entry, files),
       )
     },
   )
@@ -432,7 +434,7 @@ describe('rsbuild dev', () => {
   test('every form is reported, and nothing else', () => {
     expect(served.importers).toEqual(
       forms
-        .flatMap(([name, entry, files]) => devReported(name, entry, files))
+        .flatMap(([name, entry, files]) => reportedFiles(name, entry, files))
         .sort(),
     )
   })
@@ -449,11 +451,11 @@ describe.each(patternImports)(
   '%s build verdicts, %s',
   (bundler, rule, entry, denied) => {
     const file = Object.keys(denied)[0]!
-    test('the error behaviour fails the build naming the importer', async () => {
+    test('the error behaviour fails the build naming the denied file', async () => {
       const error = await rejection(
         buildApp(bundler, entry, denied, { behavior: 'error' }),
       )
-      expect(importersIn(error, 'client')).toEqual(['src/entry.ts'])
+      expect(importersIn(error, 'client')).toEqual([file])
     })
 
     // `excludeFiles` never hides a marker (SPEC J6.1).

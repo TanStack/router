@@ -175,7 +175,6 @@ function envCompilerPlugins(
       if (s.start.ip && environment) {
         const ipEnv = s.start.ip.env(env.name)
         const entries = state.entriesOf(s)
-        // (one environment's importers can be another's: the handoff)
         const ip = s.start.ip
         ipEnv.graph = viteDevNodeGraph(
           (name) => viteServer.environments[name]?.moduleGraph,
@@ -533,11 +532,6 @@ function envCompilerPlugins(
           (id) => this.getModuleInfo(id),
           bundle as never,
         ),
-        (specifier, importer) =>
-          this.resolve(specifier, importer).then(
-            (r) => (r && !r.external ? r.id : null),
-            () => null,
-          ),
         assets,
       )
       // every report first: the build fails once, with all of its errors

@@ -125,8 +125,8 @@ const environments = {
 }
 
 const contexts = [
-  { importer: 'src/pattern.ts', specifier: 'src/low.client.ts' },
-  { importer: 'src/readA.ts', specifier: 'src/a.client.ts' },
+  { importer: 'src/a.client.ts', specifier: 'src/a.client.ts' },
+  { importer: 'src/low.client.ts', specifier: 'src/low.client.ts' },
 ]
 
 const build = (
