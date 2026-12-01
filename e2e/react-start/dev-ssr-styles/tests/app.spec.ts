@@ -216,9 +216,13 @@ test.describe(`dev.ssrStyles (mode=${ssrStylesMode})`, () => {
     )
 
     for (const pass of ['first', 'reload']) {
-      // Opening the route directly makes the server render it (and compile the
-      // validator's import) before the client has fetched the module.
-      await page.goto('/server-fn-zod')
+      // Let the home route compile the sibling module from the client before
+      // the server has rendered it, so the client is the first to ask for it.
+      await page.goto('/')
+      await expect(page.getByTestId('sibling-route-loaded')).toBeVisible({
+        timeout: 15000,
+      })
+      await page.getByRole('link', { name: 'Server Fn Zod' }).click()
       if (pass === 'reload') await page.reload()
       await expect(page.getByTestId('server-fn-heading')).toBeVisible()
       await expect(page.getByTestId('server-fn-result')).toHaveText('21:42', {
