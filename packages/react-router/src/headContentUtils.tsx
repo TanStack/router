@@ -17,7 +17,7 @@ import type {
   RouterManagedTag,
 } from '@tanstack/router-core'
 
-function buildTagsFromMatches(
+export function buildTagsFromMatches(
   router: ReturnType<typeof useRouter>,
   nonce: string | undefined,
   matches: Array<AnyRouteMatch>,

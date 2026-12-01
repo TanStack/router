@@ -67,6 +67,77 @@ export function renderServerScript(
   return null
 }
 
+export function renderServerAsset(
+  asset: RouterManagedTag & {
+    preventScriptHoist?: boolean
+  },
+  nonce?: string,
+  key?: React.Key,
+): React.ReactElement | null {
+  const { attrs, children } = asset
+
+  switch (asset.tag) {
+    case 'title':
+      return (
+        <title key={key} {...attrs}>
+          {children}
+        </title>
+      )
+    case 'meta':
+      return <meta key={key} {...attrs} />
+    case 'link':
+      return (
+        <link
+          key={key}
+          {...attrs}
+          precedence={
+            attrs?.precedence ??
+            (attrs?.rel === 'stylesheet' ? 'default' : undefined)
+          }
+          nonce={nonce}
+        />
+      )
+    case 'style':
+      if (
+        asset.inlineCss &&
+        (process.env.TSS_INLINE_CSS_ENABLED === 'true' ||
+          (process.env.TSS_INLINE_CSS_ENABLED === undefined && isServer))
+      ) {
+        return (
+          <style
+            key={key}
+            {...attrs}
+            data-tsr-inline-css=""
+            dangerouslySetInnerHTML={{ __html: children ?? '' }}
+            nonce={nonce}
+          />
+        )
+      }
+
+      return (
+        <style
+          key={key}
+          {...attrs}
+          dangerouslySetInnerHTML={
+            children === undefined ? undefined : { __html: children }
+          }
+          nonce={nonce}
+        />
+      )
+    case 'script':
+      return renderServerScript(attrs, children, asset.preventScriptHoist, key)
+    default:
+      return null
+  }
+}
+
+export function renderServerAssets(
+  assets: Array<RouterManagedTag>,
+  nonce?: string,
+) {
+  return <>{assets.map((asset, i) => renderServerAsset(asset, nonce, i))}</>
+}
+
 function setScriptAttrs(
   script: HTMLScriptElement,
   attrs: ScriptAttrs | undefined,
@@ -92,8 +163,20 @@ export function Asset(
     preventScriptHoist?: boolean
   },
 ): React.ReactElement | null {
+  // --- Server rendering ---
+  if (
+    isServer ??
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+    useRouter({ warn: false })?.isServer ??
+    typeof document === 'undefined'
+  ) {
+    return renderServerAsset(asset, asset.nonce)
+  }
+
+  // --- Client rendering ---
   const { attrs, children, nonce } = asset
   // React 19 compares this object by reference before assigning innerHTML.
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
   const innerHTML = React.useMemo(
     () => (children === undefined ? undefined : { __html: children }),
     [children],

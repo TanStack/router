@@ -1,9 +1,10 @@
 'use client'
 
 import * as React from 'react'
-import { Asset } from './Asset'
+import { isServer } from '@tanstack/router-core/isServer'
+import { Asset, renderServerAssets } from './Asset'
 import { useRouter } from './useRouter'
-import { useTags } from './headContentUtils'
+import { buildTagsFromMatches, useTags } from './headContentUtils'
 import type { AssetCrossOriginConfig } from '@tanstack/router-core'
 
 export interface HeadContentProps {
@@ -16,9 +17,23 @@ export interface HeadContentProps {
  * @link https://tanstack.com/router/latest/docs/framework/react/guide/document-head-management
  */
 export function HeadContent(props: HeadContentProps) {
-  const tags = useTags(props.assetCrossOrigin)
   const router = useRouter()
   const nonce = router.options.ssr?.nonce
+
+  if (isServer ?? router.isServer) {
+    return renderServerAssets(
+      buildTagsFromMatches(
+        router,
+        nonce,
+        router.stores.matches.get(),
+        props.assetCrossOrigin,
+      ),
+      nonce,
+    )
+  }
+
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+  const tags = useTags(props.assetCrossOrigin)
   return (
     <>
       {tags.map((tag) => (
