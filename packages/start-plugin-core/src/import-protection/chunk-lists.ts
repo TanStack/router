@@ -325,8 +325,6 @@ export function rspackHolds(
 export interface RspackNodeGraph extends NodeGraph {
   /** Whether `node` is a module of the compilation or of one of its child compilations (what `hold` keeps). */
   holds: (node: GraphNode) => boolean
-  /** Whether `node` is a module of the compilation itself: one it can build again (`close` checks it). */
-  builds: (node: GraphNode) => boolean
 }
 
 /**
@@ -364,14 +362,11 @@ export function rspackNodeGraph(
     return out
   }
   /**
-   * A node's modules holding its connections, whether one is a module of
-   * the compilation itself, and whether the compilation holds it by itself
-   * (read once, on the first `isEntry`).
+   * A node's modules holding its connections, and whether the compilation
+   * holds it by itself (read once, on the first `isEntry`).
    */
   interface Entry {
     held: Array<Held>
-    /** The node's modules of the compilation itself (`builds`). */
-    own: Array<RspackModuleLike>
     byItself?: boolean
   }
   // a production module can also be an inner module of a ConcatenatedModule (scope hoisting),
@@ -422,11 +417,8 @@ export function rspackNodeGraph(
             }
             let entry = ids.get(id)
             if (!entry) {
-              entry = { held: [], own: [] }
+              entry = { held: [] }
               ids.set(id, entry)
-            }
-            if (c === compilation) {
-              entry.own.push(inner)
             }
             for (const holder of inner === m ? [m] : [inner, m]) {
               if (!entry.held.some((h) => h.module === holder)) {
@@ -533,6 +525,5 @@ export function rspackNodeGraph(
     },
     holds: (node) => entryOf(node) !== undefined,
     kept: (node) => keptIndex().has(key(node.env, node.id)),
-    builds: (node) => (entryOf(node)?.own.length ?? 0) > 0,
   }
 }

@@ -1515,7 +1515,6 @@ export class StartRsbuildCompilerSession {
     if (outcome.kind !== 'mock') {
       return null
     }
-    ctx.addDependency(outcome.mockId)
     return { code: outcome.code, map: null }
   }
 

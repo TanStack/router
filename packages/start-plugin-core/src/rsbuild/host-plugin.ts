@@ -31,7 +31,7 @@ import {
   rspackMocksInChunks,
   rspackNodeGraph,
 } from '../import-protection/chunk-lists'
-import { manifestFunctionsDiffering } from '../server-fns/resolver'
+import { providerModuleId } from '../server-fns/registry'
 import {
   LOCATED_DIAGNOSTICS,
   assetType,
@@ -1301,13 +1301,30 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
 
       /**
        * The history of each compilation's closure (`close`), shared by its
-       * two runs: the resolver contents it built, and its rounds. A child
-       * compilation has its own.
+       * two runs: the resolver contents it built, the registry's functions
+       * when it built the last one, and its rounds. A child compilation has
+       * its own.
        */
       const histories = new WeakMap<
         Rspack.Compilation,
-        { contents: Array<string>; round: number }
+        {
+          contents: Array<string>
+          functions: Map<string, string>
+          round: number
+        }
       >()
+
+      /** The registry's functions, by id and provider, named as an unsettled closure names them. */
+      const registryFunctions = () =>
+        new Map(
+          session.start.registry.entries().map((entry) => {
+            const provider = providerModuleId(entry)
+            return [
+              `${entry.id}\0${provider}`,
+              `${entry.functionName} of ${path.relative(session.start.opts.root, resourcePath(provider))}`,
+            ]
+          }),
+        )
 
       /**
        * The closure of a compilation (`finishMake`): this compiler's, or a
@@ -1332,7 +1349,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         const child = compilation.compiler !== compiler
         let history = histories.get(compilation)
         if (!history) {
-          history = { contents: [], round: 0 }
+          history = { contents: [], functions: new Map(), round: 0 }
           histories.set(compilation, history)
         }
         const { contents } = history
@@ -1369,16 +1386,14 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
           }
           const content = fnResolver?.pending(compilation) ?? null
           if (content !== null) {
+            const functions = registryFunctions()
             if (contents.includes(content)) {
               const differing =
-                manifestFunctionsDiffering(
-                  contents[contents.length - 1]!,
-                  content,
-                )
-                  .map(
-                    (f) =>
-                      `${f.functionName} of ${path.relative(session.start.opts.root, resourcePath(f.provider))}`,
-                  )
+                [
+                  ...[...history.functions].filter(([k]) => !functions.has(k)),
+                  ...[...functions].filter(([k]) => !history.functions.has(k)),
+                ]
+                  .map(([, name]) => name)
                   .join(', ') || 'none'
               reportUnsettled(
                 compilation,
@@ -1393,6 +1408,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
               return
             }
             contents.push(content)
+            history.functions = functions
             await fnResolver!.rebuild(compilation, content)
             graph = null
             unheld = true
@@ -1438,7 +1454,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
           () => {
             invariantViolated({
               effect:
-                'import protection may serve a module as its mock or as it is',
+                'the server function resolver may list other functions than the server serves',
               detail,
             })
             ;(session.start.opts.mode === 'dev'

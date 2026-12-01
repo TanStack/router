@@ -164,10 +164,8 @@ rule: an SSR-layer module importing the RSC layer's server-fn module; a user's r
 layer), so a walk goes on through the module it reached, and an entry is an entry of its environment only. An entry
 is a module the compilation holds by itself: a connection with no origin module arrives at it (config and named
 entries, an unnamed `EntryPlugin`, `addInclude` with or without an entry, a child compilation's entry); a module with
-no importer and no such connection is not in the app. The
-`rsc` environment declares where its client references render (`clientReferencesInto: 'ssr'`): Rspack's RSC plugin
-adds the SSR-layer module of a `'use client'` file a server component imports, with no importer of its own, and the
-server component's import of it (recorded in `rsc`, never substituted) is how SSR gets it.
+no importer and no such connection is not in the app. Rspack's RSC plugin adds the SSR-layer module of a
+`'use client'` file a server component imports, with no importer of its own: SSR judges that file by itself.
 
 ## Server functions
 
@@ -222,15 +220,8 @@ knows the importer's trace. At `finishMake` the records of modules restored from
 module whose record is of another version (an earlier build wrote the cache) is built again instead, and so is a
 module or an edge module another session judged, so `allowImport` answers in this session. A denied file's module
 that no import vouched for is a shared module (SPEC J6.6): a loader names no importer, so it is built as its mock,
-and the check at `finishMake` (stage −10, in the closure with the server-fn resolver's rebuilds, which bring the
-provider modules and what they import, and before the RSC plugin's client handoff at stage 0) reads the imports
-of it in the compilation's graph (`ImportProtectionEnv.checkShared`: each importing module asked once, an allowed
-edge module and a client-reference handoff with their own answer, an entry as denied) and builds again, as real or
-as the mock, each one served otherwise than the answers make it (a loader names no importer: a cold build's are the
-mock). A module is never built twice as one state in a compilation; an import that gets what its answer is not is the compilation's error, once
-the last run of its closure found nothing to build (SPEC J6.11). Only the compilation's own modules are checked
-(a child's module is in the graph, reached from its entry): a child compiler runs these `finishMake` taps on its
-own compilation, whose closure reads the child's graph and builds its own modules again; a child compiler cannot
+and it is the file's own violation, with its trace (an import the compiler does not read: a pattern import, another
+plugin's, an uncompiled importer's, the RSC client-reference handoff). A child compiler cannot
 load a mock, so a child's denied import fails the build with its violation, which the child's closure reports with
 its trace in the child's graph (the request comes while modules build, when Rspack's graph cannot be read, and the
 records may hold an import the bundler dropped). A child's requests are reported into the compilation of the

@@ -261,7 +261,6 @@ export type ModuleOutcome =
       kind: 'mock'
       output: CompileOutput | null
       code: string
-      mockId: string
     }
   /**
    * The module fails, current or not: the compile's errors (the first is
@@ -821,8 +820,7 @@ export class StartCompilerSession {
           ? {
               kind: 'mock',
               output: null,
-              code: judgement.replacement.code,
-              mockId: judgement.replacement.id,
+              code: judgement.replacement,
             }
           : PASSTHROUGH
       const isCurrent = current()
@@ -932,8 +930,7 @@ export class StartCompilerSession {
       outcome = {
         kind: 'mock',
         output,
-        code: judgement.replacement.code,
-        mockId: judgement.replacement.id,
+        code: judgement.replacement,
       }
     } else {
       outcome = {

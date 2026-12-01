@@ -579,7 +579,7 @@ export interface Judgement {
   record: IpRecord
   edgeModules: Array<EdgeDefinition>
   /** A shared module's code to serve instead of the output (`judgeSelf`): its mock. */
-  replacement?: { code: string; id: string }
+  replacement?: string
   /** Fails the module, current or not (dev `behavior: 'error'`). */
   error: Error | null
   /**
@@ -969,17 +969,13 @@ export class ImportProtectionEnv {
   }
 
   /** The mock a shared module is served as, rendered from the judged violation (no registered edge read). */
-  private mockOf(self: EdgeViolation): { code: string; id: string } {
-    const key = self.module.key
-    return {
-      code: mockModuleCode(
-        self.module.content,
-        this.ip.ids.specifier({ env: this.name, kind: 'runtime' }),
-        this.ip.productionMock,
-        this.publicName,
-      ),
-      id: this.ip.ids.specifier({ env: this.name, kind: 'edge', key }),
-    }
+  private mockOf(self: EdgeViolation): string {
+    return mockModuleCode(
+      self.module.content,
+      this.ip.ids.specifier({ env: this.name, kind: 'runtime' }),
+      this.ip.productionMock,
+      this.publicName,
+    )
   }
 
   /**
