@@ -4,7 +4,7 @@ export interface WorkerPluginOptions {
   name?: string
   entry?: string
   /** What the plugin does with its child compilation's warnings and errors. */
-  handOver?: 'as they are' | 'reworded' | false
+  handOver?: 'as they are' | 'reworded' | 'joined' | false
   /** When it hands them over: in `runAsChild`'s callback (default), or in a tap of the child's `afterSeal`. */
   handOverAt?: 'callback' | 'afterSeal'
   at?: 'make' | 'done'
@@ -50,6 +50,14 @@ export function workerPluginOf(options: WorkerPluginOptions = {}) {
         const reported = built[kind]
         if (handOver === 'as they are') {
           compilation[kind].push(...reported)
+        } else if (handOver === 'joined') {
+          if (reported.length > 0) {
+            compilation[kind].push(
+              new compiler.rspack.WebpackError(
+                `worker: ${reported.map((one) => one.message).join('\n')}`,
+              ),
+            )
+          }
         } else if (handOver === 'reworded') {
           for (const one of reported) {
             compilation[kind].push(
