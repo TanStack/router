@@ -17,7 +17,10 @@ import { startRsbuildStartDevServer } from '../../rsbuild-dev-server'
 import { printedErrors, printedWarnings } from './printed-warnings'
 import { workerPluginOf } from './worker-plugin'
 import type { WorkerPluginOptions } from './worker-plugin'
-import type { ImportProtectionOptions } from '../../importProtection/public-types'
+import type {
+  ImportProtectionOptions,
+  ViolationInfo,
+} from '../../importProtection/public-types'
 import type { StartBuild } from '../../build-harness'
 import type { RsbuildPlugin } from '@rsbuild/core'
 
@@ -552,7 +555,7 @@ self.onmessage = () => {
   )
 })
 
-describe('Rsbuild: workers built by a plugin, R124 3b verification', () => {
+describe('Rsbuild: workers built by a plugin, each with state of its own', () => {
   const shared = `import { secret } from './db.server'
 export const read = () => secret()
 `
@@ -767,7 +770,7 @@ self.onmessage = () => self.postMessage(String(fn))
     expect(errors).toHaveLength(2)
   })
 
-  test('a compile error in two files of a worker, the plugin handing them over joined in one error: the output prints that error alone', async () => {
+  test('a compile error in two files of a worker, the plugin handing them over joined in one error: the output prints each error and the joined summary', async () => {
     const printed = printedErrors()
     const outcome = await outcomeOf(
       build(
@@ -796,5 +799,239 @@ self.onmessage = () => self.postMessage([a, b])
       ),
     ).toHaveLength(1)
     expect(errors).toHaveLength(3)
+  })
+
+  const summaries = (errors: Array<{ text: string }>, name = 'app-worker') =>
+    errors.filter(({ text }) =>
+      text.includes(`The child compilation "${name}" failed`),
+    ).length
+
+  test('the same file with a compile error in the app and in a worker, the plugin handing nothing over: the client, the server and the worker each print it', async () => {
+    const printed = printedErrors()
+    const outcome = await outcomeOf(
+      build(
+        {},
+        {
+          files: {
+            'src/bad.ts': failing,
+            'src/entry.ts': `import { fn } from './bad'
+export const ready = fn
+`,
+          },
+          worker: `import { fn } from './bad'
+self.onmessage = () => self.postMessage(String(fn))
+`,
+          rsbuildPlugins: [printed.plugin],
+        },
+      ),
+    )
+    expect(outcome.failed, 'the build fails').toBe(true)
+    const errors = printed.reports.flat()
+    expect(locatedIn(errors, outcome.root, 'src/bad.ts')).toHaveLength(3)
+    expect(errors).toHaveLength(3)
+  })
+
+  test("dev on the persistent cache, log: 'always', two workers import a module importing the denied file (mock): a save of another file prints each worker's warning again", async () => {
+    const printed = printedWarnings()
+    const server = await startDev(
+      { behavior: 'mock', log: 'always' },
+      {
+        files: {
+          ...sharingFiles,
+          'src/other.ts': `export const other = 0\n`,
+          'src/entry.ts': `import { other } from './other'
+export const ready = other
+`,
+        },
+        plugin: twoWorkers,
+        cache: true,
+        rsbuildPlugins: [printed.plugin],
+      },
+    )
+    await server.settle()
+    const before = printed.reports.length
+    await server.write({ 'src/other.ts': `export const other = 1\n` })
+    await server.settle({ accept: () => true })
+    const counts = printed.counts(server.root, 'src/shared.ts')
+    expect({
+      start: Math.max(0, ...counts.slice(0, before)),
+      afterSave: Math.max(0, ...counts.slice(before)),
+    }).toEqual({ start: 2, afterSave: 2 })
+  })
+
+  test("dev, log: 'once', two workers import a module importing the denied file (mock), the first aborted before it ends, the plugin going on: the other's warning is printed", async () => {
+    const printed = printedWarnings()
+    const server = await startDev(
+      { behavior: 'mock' },
+      {
+        files: sharingFiles,
+        plugin: { ...twoWorkers, aborted: true },
+        rsbuildPlugins: [printed.plugin],
+      },
+    )
+    await server.settle()
+    expect(printed.reports.flat()).toHaveLength(1)
+    expect(Math.max(0, ...printed.counts(server.root, 'src/shared.ts'))).toBe(1)
+  })
+
+  test("dev, log: 'always', a worker using a denied import (mock), the plugin running its child compiler twice once the client is done: each run prints the warning", async () => {
+    const printed = printedWarnings()
+    const server = await startDev(
+      { behavior: 'mock', log: 'always' },
+      {
+        files: files(),
+        plugin: { at: 'done', runs: 2 },
+        rsbuildPlugins: [printed.plugin],
+      },
+    )
+    await server.settle()
+    expect(printed.counts(server.root, 'src/worker.ts')).toEqual([2])
+  })
+
+  test.each(['mock', 'error'] as const)(
+    'dev, a worker using a denied import (%s): its violation read once the next compile ran has the trace through the worker',
+    async (behavior) => {
+      const seen: Array<ViolationInfo> = []
+      const server = await startDev(
+        { behavior, onViolation: (info) => void seen.push(info) },
+        {
+          files: {
+            ...files(),
+            'src/other.ts': `export const other = 0\n`,
+            'src/entry.ts': `import { other } from './other'
+export const ready = other
+`,
+          },
+        },
+      )
+      await server.settle()
+      expect(seen).toHaveLength(1)
+      await server.edit({ 'src/other.ts': `export const other = 1\n` })
+      expect(
+        seen[0]!.trace.map((step) => path.relative(server.root, step.file)),
+      ).toEqual(['src/worker.ts'])
+    },
+  )
+
+  test('a plugin that adds an error of its own to the worker before it seals, naming Start: the plugin sees the worker fail, the output prints that error', async () => {
+    const failed: Array<boolean> = []
+    const printed = printedErrors()
+    const outcome = await outcomeOf(
+      build(
+        {},
+        {
+          worker: `self.onmessage = () => self.postMessage('ok')\n`,
+          plugin: {
+            foreignError: 'worker: not a TanStackStartCompilerError',
+            handOver: 'as they are',
+            onChildDone: (one) => failed.push(one),
+          },
+          rsbuildPlugins: [printed.plugin],
+        },
+      ),
+    )
+    expect(outcome.failed, 'the build fails').toBe(true)
+    expect(failed).toEqual([true])
+    expect(printed.reports.flat().map(({ text }) => text)).toEqual([
+      expect.stringContaining('worker: not a TanStackStartCompilerError'),
+    ])
+  })
+
+  test('build, error, the worker uses a denied import, the plugin handing its errors over: the plugin sees the worker fail, the output prints the import and the summary', async () => {
+    const failed: Array<boolean> = []
+    const printed = printedErrors()
+    const outcome = await outcomeOf(
+      build(
+        { behavior: 'error' },
+        {
+          plugin: {
+            handOver: 'as they are',
+            onChildDone: (one) => failed.push(one),
+          },
+          rsbuildPlugins: [printed.plugin],
+        },
+      ),
+    )
+    expect(outcome.failed, 'the build fails').toBe(true)
+    expect(failed).toEqual([true])
+    const errors = printed.reports.flat()
+    expect(
+      errors.filter(({ text }) => text.includes('Import: "./db.server"')),
+    ).toHaveLength(1)
+    expect(summaries(errors)).toBe(1)
+    expect(errors).toHaveLength(2)
+  })
+
+  test('dev, error, a pattern import in the worker reaching a denied file, the plugin handing its errors over: the plugin sees the worker fail, the output prints the violation and the summary', async () => {
+    const failed: Array<boolean> = []
+    const printed = printedErrors()
+    const server = await startDev(
+      { behavior: 'error' },
+      {
+        files: {
+          'src/server/db.server.ts': secret,
+          'src/worker.ts': `const modules = import.meta.webpackContext('./server', { regExp: /\\.ts$/ })
+self.onmessage = () => {
+  self.postMessage(modules.keys().map((key) => modules(key).secret()))
+}
+`,
+          'src/entry.ts': `export const ready = true\n`,
+        },
+        plugin: {
+          handOver: 'as they are',
+          onChildDone: (one) => failed.push(one),
+        },
+        rsbuildPlugins: [printed.plugin],
+      },
+    )
+    await server.settle()
+    expect(failed).toEqual([true])
+    const errors = printed.reports.at(-1) ?? []
+    expect(
+      findDiagnostics(errors, {
+        severity: 'error',
+        file: 'src/server/db.server.ts',
+        root: server.root,
+      }),
+    ).toHaveLength(1)
+    expect(summaries(errors)).toBe(1)
+    expect(errors).toHaveLength(2)
+  })
+
+  test('a module of a file type the late pass does not read in the worker using Start, the plugin handing its errors over: the plugin sees the worker fail, the output prints the module and the summary', async () => {
+    const failed: Array<boolean> = []
+    const printed = printedErrors()
+    const outcome = await outcomeOf(
+      build(
+        {},
+        {
+          files: {
+            'src/page.foo': `export default 0\n`,
+            'src/start-loader.cjs': `module.exports = function () {
+  return ${JSON.stringify(`import { createServerFn } from '@tanstack/react-start'
+export const fn = createServerFn().handler(async () => 'MARK_FOO_HANDLER')
+`)}
+}
+`,
+          },
+          worker: `import { fn } from '!!./start-loader.cjs!./page.foo'
+self.onmessage = () => self.postMessage(String(fn))
+`,
+          plugin: {
+            handOver: 'as they are',
+            onChildDone: (one) => failed.push(one),
+          },
+          rsbuildPlugins: [printed.plugin],
+        },
+      ),
+    )
+    expect(outcome.failed, 'the build fails').toBe(true)
+    expect(failed).toEqual([true])
+    const errors = printed.reports.flat()
+    expect(
+      errors.filter(({ text }) => text.includes('src/page.foo')),
+    ).not.toHaveLength(0)
+    expect(summaries(errors)).toBe(1)
+    expect(errors).toHaveLength(2)
   })
 })

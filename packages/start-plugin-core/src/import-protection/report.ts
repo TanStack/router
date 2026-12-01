@@ -80,12 +80,11 @@ export class DevReporter {
     if (this.closed) {
       return
     }
-    if (this.opts.config.log === 'once') {
-      const key = dedupeKey(report.violation)
-      if (this.printed.has(key)) {
-        return
-      }
-      this.printed.add(key)
+    if (
+      this.opts.config.log === 'once' &&
+      this.printed.has(dedupeKey(report.violation))
+    ) {
+      return
     }
     this.queue.push({ ...report, at: this.now() })
     this.schedule(true)
@@ -101,17 +100,26 @@ export class DevReporter {
     const now = this.now()
     for (const r of this.queue) {
       if (
-        force ||
-        this.opts.reachable(r.violation.importerId) ||
-        now - r.at >= MAX_WAIT
+        !force &&
+        !this.opts.reachable(r.violation.importerId) &&
+        now - r.at < MAX_WAIT
       ) {
-        this.opts.sink.warn(
-          formatViolation(r.violation, r.info, this.opts.report),
-          r,
-        )
-      } else {
         keep.push(r)
+        continue
       }
+      if (this.opts.config.log === 'once') {
+        // (printed, not queued, counts: a queue that never flushes, an
+        // aborted worker's fork, takes no report from another)
+        const key = dedupeKey(r.violation)
+        if (this.printed.has(key)) {
+          continue
+        }
+        this.printed.add(key)
+      }
+      this.opts.sink.warn(
+        formatViolation(r.violation, r.info, this.opts.report),
+        r,
+      )
     }
     this.queue = keep
     if (keep.length > 0) {

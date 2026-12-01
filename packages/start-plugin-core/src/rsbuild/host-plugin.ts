@@ -18,6 +18,7 @@ import {
   emittedMapTexts,
   identify,
   invariantViolated,
+  isRecordedDiagnostic,
   locateDiagnostics,
   locatedError,
   normalizePath,
@@ -207,9 +208,8 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
     return out
   }
   /**
-   * The compilation's graph and its child compilations', of every compile
-   * environment of this compiler (`rspackNodeGraph`: built on its first
-   * read).
+   * The compilation's graph, of every compile environment of this compiler
+   * (`rspackNodeGraph`: built on its first read).
    */
   const nodeGraph = (compilation: Rspack.Compilation): RspackNodeGraph =>
     rspackNodeGraph(compilation as never, canonicalResource, envKeyOfModule)
@@ -246,6 +246,38 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         }
         return owner
       }
+      /**
+       * Moves Start's errors of a child compiler's compilation (a worker
+       * plugin's) to the compilation of this compiler that runs it, which
+       * Rsbuild prints, located at their files (the owner does not hold
+       * their modules): the child keeps one error that says so, so it
+       * still fails for its plugin, and whatever the plugin hands over of
+       * it repeats none of them.
+       */
+      const moveToOwner = (child: Rspack.Compilation, errors: Array<Error>) => {
+        if (errors.length === 0) {
+          return
+        }
+        const owner = ownerOf(child)
+        const files = new Set<string>()
+        for (const error of errors as Array<
+          Error & { module?: { resource?: string }; file?: string }
+        >) {
+          if (error.module?.resource !== undefined) {
+            error.file ??= resourcePath(error.module.resource)
+          }
+          delete error.module
+          if (error.file !== undefined) {
+            files.add(path.relative(session.start.opts.root, error.file))
+          }
+        }
+        owner.errors.push(...errors)
+        child.errors.push(
+          new WebpackError(
+            `[tanstack-start] The child compilation "${child.compiler.name}" failed: ${errors.length} error${errors.length > 1 ? 's' : ''}, reported with ${environment.name}'s${files.size > 0 ? ` (${[...files].join(', ')})` : ''}`,
+          ),
+        )
+      }
       /** Runs a hook of ours whose failure goes to `errors` (`reportingFailure`: in watch mode it never rejects). */
       const reporting = (
         errors: Array<Error>,
@@ -261,11 +293,15 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
       /**
        * Build: the import-protection verdict of `compilation`'s output, this
        * compiler's or a child compiler's (a worker plugin's), each from its
-       * own chunks (`surviving`): its reports go to the compilation of this
-       * compiler that runs it (Rsbuild prints no child compilation). A child
-       * that ends before it emits reports nothing: it emits no chunk.
+       * own chunks (`surviving`): its errors go to `fail`, its warnings to
+       * the compilation of this compiler that runs it (Rsbuild prints no
+       * child compilation). A child that ends before it emits reports
+       * nothing: it emits no chunk.
        */
-      const checkSurvivors = (compilation: Rspack.Compilation) => {
+      const checkSurvivors = (
+        compilation: Rspack.Compilation,
+        fail: (errors: Array<Error>) => void,
+      ) => {
         compilation.hooks.processAssets.tapPromise(
           {
             name: PLUGIN_NAME,
@@ -288,6 +324,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                   canonicalResource,
                 )
                 const graph = nodeGraph(compilation)
+                const errors: Array<Error> = []
                 for (const { env, ip } of envs) {
                   const reports = await ip.surviving(
                     live.get(env.name) ?? [],
@@ -295,11 +332,12 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                   )
                   for (const report of reports) {
                     ;(report.severity === 'error'
-                      ? owner.errors
+                      ? errors
                       : owner.warnings
                     ).push(new WebpackError(report.message))
                   }
                 }
+                fail(errors)
               },
             )
           },
@@ -565,93 +603,86 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         }
       })
 
-      // a child compiler's compilation (a worker plugin's): its modules
-      // compiled as this compiler's, and their warnings go to this
-      // compiler's compilation (`reportWarnings`)
       compiler.hooks.compilation.tap(PLUGIN_NAME, (compilation) => {
-        if (compilation.compiler !== compiler) {
-          compilation.hooks.finishModules.tap(PLUGIN_NAME, (modules) => {
-            if (own.persistsModules) {
-              // a child's modules the persistent cache restored, with the
-              // records of their latest compile (as the compiler's own:
-              // `finishMake`). In every compilation, not the first only: a
-              // dev server forgets the index of modules whose files its
-              // compilation does not depend on (the session's `retain`),
-              // which a child's are, and the cache gives the next child
-              // compilation its modules without a compile
-              for (const m of modules) {
-                const module = m as unknown as ModuleLike
-                const buildInfo = module.buildInfo
-                if (buildInfo && holdsRecord(buildInfo)) {
-                  session.noteRestored(
-                    heldBy(own, compilation.compiler),
-                    module.identifier(),
-                    buildInfo,
-                  )
-                }
+        // a compilation of this compiler or of a child compiler (a worker
+        // plugin's, which may run again) starts with none of its compiler's
+        // modules compiled, and no graph: Rspack's module graph is not
+        // readable while modules build (a loader asking for a trace would
+        // abort the process), so traces use the edge index until
+        // `finishModules` gives the compilation's complete graph, and Rspack
+        // drops the compiler's previous compilation as it creates this one
+        // (a read of it would throw: an `onViolation` reading `info.trace`
+        // late)
+        heldBy(own, compilation.compiler).compiled = new Set()
+        for (const { ip } of ipEnvs(compilation)) {
+          ip.graph = null
+        }
+        if (compilation.compiler === compiler) {
+          return
+        }
+        // a child compiler's compilation: its modules compiled as this
+        // compiler's, its warnings this compiler's compilation's
+        // (`reportWarnings`), and Start's errors moved there at its seal
+        // (`moveToOwner`)
+        const failures: Array<Error> = []
+        compilation.hooks.finishModules.tap(PLUGIN_NAME, (modules) => {
+          if (own.persistsModules) {
+            // a child's modules the persistent cache restored, with the
+            // records of their latest compile (as the compiler's own:
+            // `finishMake`). In every compilation, not the first only: a
+            // dev server forgets the index of modules whose files its
+            // compilation does not depend on (the session's `retain`),
+            // which a child's are, and the cache gives the next child
+            // compilation its modules without a compile
+            for (const m of modules) {
+              const module = m as unknown as ModuleLike
+              const buildInfo = module.buildInfo
+              if (buildInfo && holdsRecord(buildInfo)) {
+                session.noteRestored(
+                  heldBy(own, compilation.compiler),
+                  module.identifier(),
+                  buildInfo,
+                )
               }
             }
-            reportWarnings(compilation, modules as Iterable<ModuleLike>, true)
-            // (a child's compilation reports to the compilation of this compiler)
-            let check = childLateChecks.get(compilation.compiler)
-            if (!check) {
-              check = lateFileTypeCheck(session.start.opts.root, envTypeOf)
-              childLateChecks.set(compilation.compiler, check)
-            }
-            for (const failure of check(compilation, modules)) {
-              ;(currentCompilation ?? compilation).errors.push(
-                lateFileTypeError(failure),
-              )
-            }
-          })
-          if (session.start.ip && session.start.opts.mode === 'dev') {
-            // a child run once this compiler's compilation finished its
-            // modules (a `done` tap's) reports from its own graph; one run
-            // before is in that compilation's graph, which reports it
-            compilation.hooks.finishModules.tapPromise(PLUGIN_NAME, (modules) =>
-              reportDev(compilation, modules as Iterable<ModuleLike>),
-            )
           }
-          // the loader's failures of the child's modules (a dev `error`
-          // violation's included), located: the child keeps them (it
-          // failed, for its plugin), and the compilation of this compiler
-          // that runs it prints them (Rsbuild prints no child compilation)
-          compilation.hooks.seal.tap(PLUGIN_NAME, () => {
-            const failures = { errors: [] as Array<unknown>, warnings: [] }
-            const errors = compilation.errors as Array<{ message: string }>
-            for (let i = errors.length - 1; i >= 0; i--) {
-              if (errors[i]!.message.includes(LOCATED_DIAGNOSTICS.errorName)) {
-                failures.errors.unshift(...errors.splice(i, 1))
-              }
-            }
-            if (failures.errors.length === 0) {
-              return
-            }
-            locateDiagnostics(failures, WebpackError, LOCATED_DIAGNOSTICS)
-            const moved = failures.errors as Array<
-              Error & {
-                module?: ModuleLike & { resource: string }
-                file?: string
-                loc?: { start?: { line?: number; column?: number } }
-              }
-            >
-            const at: Array<string> = []
-            for (const error of moved) {
-              // (the owner does not hold the module: Rsbuild prints `file`)
-              error.file ??= resourcePath(error.module!.resource)
-              delete error.module
-              at.push(path.relative(session.start.opts.root, error.file))
-            }
-            ownerOf(compilation).errors.push(...(moved as Array<never>))
-            errors.push(
-              new WebpackError(
-                `[tanstack-start] The child compilation "${compilation.compiler.name}" failed: ${moved.length} error${moved.length > 1 ? 's' : ''}, reported with ${ownerOf(compilation).compiler.name ?? 'its parent'}'s (${[...new Set(at)].join(', ')})`,
-              ),
-            )
-          })
-          if (session.start.ip && session.start.opts.mode === 'build') {
-            checkSurvivors(compilation)
+          reportWarnings(compilation, modules as Iterable<ModuleLike>)
+          let check = childLateChecks.get(compilation.compiler)
+          if (!check) {
+            check = lateFileTypeCheck(session.start.opts.root, envTypeOf)
+            childLateChecks.set(compilation.compiler, check)
           }
+          for (const failure of check(compilation, modules)) {
+            failures.push(lateFileTypeError(failure))
+          }
+        })
+        if (session.start.ip && session.start.opts.mode === 'dev') {
+          compilation.hooks.finishModules.tapPromise(PLUGIN_NAME, (modules) =>
+            reportDev(compilation, modules as Iterable<ModuleLike>, failures),
+          )
+        }
+        // the loader's failures of the child's modules (a dev `error`
+        // violation's included), located, before another plugin's tap
+        // reads them (Rspack lists a module's failure once its modules are
+        // finished)
+        compilation.hooks.seal.tap({ name: PLUGIN_NAME, stage: -1000 }, () => {
+          const located = { errors: [] as Array<unknown>, warnings: [] }
+          const errors = compilation.errors
+          for (let i = errors.length - 1; i >= 0; i--) {
+            if (isRecordedDiagnostic(errors[i], 'error', LOCATED_DIAGNOSTICS)) {
+              located.errors.unshift(...errors.splice(i, 1))
+            }
+          }
+          locateDiagnostics(located, WebpackError, LOCATED_DIAGNOSTICS)
+          moveToOwner(compilation, [
+            ...(located.errors as Array<Error>),
+            ...failures.splice(0),
+          ])
+        })
+        if (session.start.ip && session.start.opts.mode === 'build') {
+          checkSurvivors(compilation, (errors) =>
+            moveToOwner(compilation, errors),
+          )
         }
       })
       compiler.hooks.thisCompilation.tap(PLUGIN_NAME, (compilation) => {
@@ -667,7 +698,6 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         }
         compilation.errors.push(...failedBeforeCompilation.splice(0))
         currentCompilation = compilation
-        own.compiled = new Set()
         reports = []
         session.beginWarnings(environment.name, compilation)
         compilation.hooks.afterSeal.tap(PLUGIN_NAME, () => {
@@ -687,23 +717,21 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
           })
         }
         if (session.start.ip) {
-          // Rspack's module graph is not readable while modules build (a loader asking for a
-          // trace would abort the process): no graph until `finishModules`, when the
-          // compilation's complete graph replaces it (traces built before use the edge index).
-          // Rspack drops the previous compilation as it creates this one, and a read of it
-          // would throw: no later read (an `onViolation` reading `info.trace` late) reaches it
-          for (const { ip } of ipEnvs()) {
-            ip.graph = null
-          }
           if (session.start.opts.mode === 'dev') {
             for (const env of session.envsOf(environment.name)) {
               installReporter(env)
             }
             compilation.hooks.finishModules.tapPromise(PLUGIN_NAME, (modules) =>
-              reportDev(compilation, modules as Iterable<ModuleLike>),
+              reportDev(
+                compilation,
+                modules as Iterable<ModuleLike>,
+                compilation.errors,
+              ),
             )
           } else {
-            checkSurvivors(compilation)
+            checkSurvivors(compilation, (errors) =>
+              compilation.errors.push(...errors),
+            )
           }
         }
         if (opts.onDevCompileDone) {
@@ -722,7 +750,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         // the compiler's and the packages' warnings of the modules the
         // compilation holds, compiled now, kept or restored alike
         compilation.hooks.finishModules.tap(PLUGIN_NAME, (modules) =>
-          reportWarnings(compilation, modules as Iterable<ModuleLike>, false),
+          reportWarnings(compilation, modules as Iterable<ModuleLike>),
         )
         if (session.start.allocator && session.start.opts.mode === 'build') {
           compilation.hooks.processAssets.tap(
@@ -758,18 +786,17 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
 
       /**
        * Development: the import-protection reports of `compilation` (this
-       * compiler's, or a `child`'s), traced in its graph: the shared modules
-       * it reaches and, with `log: 'always'`, what it kept without compiling
-       * them; then every queued report is printed. Its errors go to the
-       * compilation of this compiler that runs it.
+       * compiler's, or a child's), traced in its graph: the shared modules
+       * it reaches (errors, to `errors`) and, with `log: 'always'`, what it
+       * kept without compiling them; then every queued report is printed.
        */
       function reportDev(
         compilation: Rspack.Compilation,
         modules: Iterable<ModuleLike>,
+        errors: Array<Error>,
       ): Promise<void> {
-        const owner = ownerOf(compilation)
         return reporting(
-          owner.errors,
+          ownerOf(compilation).errors,
           'Checking import protection',
           async () => {
             const envs = ipEnvs(compilation)
@@ -780,7 +807,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
             // the shared modules the compilation's graph reaches
             for (const { ip } of envs) {
               for (const message of await ip.reportShared()) {
-                owner.errors.push(new WebpackError(message))
+                errors.push(new WebpackError(message))
               }
             }
             if (session.start.ip!.config.log === 'always') {
@@ -818,10 +845,10 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
        *
        * Each goes to the session as the compilation seals (`warn`): it is
        * added then, before the compilation emits, unless a current
-       * compilation carries it or the dev session printed it. `child`: a
-       * child compiler's compilation (a worker's), whose modules have
-       * records of their own and which Rsbuild does not print: its warnings
-       * are this compiler's compilation's, added to that one. Nothing is
+       * compilation carries it or the dev session printed it. A child
+       * compiler's compilation (a worker's) has records of its own, and
+       * Rsbuild does not print it: its warnings are added to the
+       * compilation of this compiler that runs it (`ownerOf`). Nothing is
        * added to the child, so what a worker plugin does with a child's
        * warnings (hands them over, as they are or reworded, or not) changes
        * nothing.
@@ -829,7 +856,6 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
       function reportWarnings(
         compilation: Rspack.Compilation,
         modules: Iterable<ModuleLike>,
-        child: boolean,
       ): void {
         const state = heldBy(own, compilation.compiler)
         if (
@@ -838,8 +864,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         ) {
           return
         }
-        // (Rsbuild prints no child compilation: a child's warnings are its owner's)
-        const target = child ? (currentCompilation ?? compilation) : compilation
+        const target = ownerOf(compilation)
         let holds: ReturnType<typeof rspackHolds> | undefined
         const held = (module: ModuleLike) =>
           (holds ??= rspackHolds(compilation as never, { clientReferences }))(
@@ -855,7 +880,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
             { severity: 'warning', ...warning },
             LOCATED_DIAGNOSTICS,
           ) as Error & { file?: string }
-          if (child) {
+          if (target !== compilation) {
             // (the owner's compilation may not hold the module: Rsbuild
             // prints the warning's `file` then)
             error.file ??= resourcePath(module.resource)

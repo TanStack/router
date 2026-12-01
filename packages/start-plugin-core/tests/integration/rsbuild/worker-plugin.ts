@@ -10,10 +10,14 @@ export interface WorkerPluginOptions {
   at?: 'make' | 'done'
   /** The stage of the `done` tap (`at: 'done'`). */
   doneStage?: number
-  /** A tap of the child's `finishMake` throws, and the plugin goes on without the worker. */
+  /** A tap of the first worker's child `finishMake` throws, and the plugin goes on without that worker. */
   aborted?: boolean
   /** Told whether the child compilation failed, as the plugin sees it in `runAsChild`'s callback. */
   onChildDone?: (failed: boolean) => void
+  /** How many times the plugin runs the worker's child compiler (`runAsChild`), one run after the other. */
+  runs?: number
+  /** An error of the plugin's own, without a module, that a tap of the child's `seal` adds before any other. */
+  foreignError?: string
   /** Workers the plugin builds after this one, one at a time in the same hook (by name, from `./src/<name>.ts`). */
   then?: Array<string>
 }
@@ -29,13 +33,16 @@ export function workerPluginOf(options: WorkerPluginOptions = {}) {
     doneStage = 0,
     aborted = false,
     onChildDone,
+    runs = 1,
+    foreignError,
     then = [],
   } = options
-  const runOne = (
+  const runOne = async (
     compiler: Rspack.Compiler,
     compilation: Rspack.Compilation,
     name: string,
     entry: string,
+    aborted: boolean,
   ) => {
     const child = compilation.createChildCompiler(
       `app-${name}`,
@@ -72,36 +79,45 @@ export function workerPluginOf(options: WorkerPluginOptions = {}) {
         throw new Error('WORKER_ABORTED')
       })
     }
+    if (foreignError !== undefined) {
+      child.hooks.thisCompilation.tap(`app:${name}`, (built) => {
+        built.hooks.seal.tap({ name: `app:${name}`, stage: -10000 }, () => {
+          built.errors.push(new compiler.rspack.WebpackError(foreignError))
+        })
+      })
+    }
     if (handOverAt === 'afterSeal') {
       child.hooks.thisCompilation.tap(`app:${name}`, (built) => {
         built.hooks.afterSeal.tap(`app:${name}`, () => handOverFrom(built))
       })
     }
-    return new Promise<void>((resolve, reject) => {
-      child.runAsChild((error, _entries, built) => {
-        if (error && aborted) {
+    for (let run = 0; run < runs; run++) {
+      await new Promise<void>((resolve, reject) => {
+        child.runAsChild((error, _entries, built) => {
+          if (error && aborted) {
+            resolve()
+            return
+          }
+          if (error) {
+            reject(error)
+            return
+          }
+          onChildDone?.(built!.getStats().hasErrors())
+          if (handOverAt === 'callback') {
+            handOverFrom(built!)
+          }
           resolve()
-          return
-        }
-        if (error) {
-          reject(error)
-          return
-        }
-        onChildDone?.(built!.getStats().hasErrors())
-        if (handOverAt === 'callback') {
-          handOverFrom(built!)
-        }
-        resolve()
+        })
       })
-    })
+    }
   }
   const run = async (
     compiler: Rspack.Compiler,
     compilation: Rspack.Compilation,
   ) => {
-    await runOne(compiler, compilation, name, entry)
+    await runOne(compiler, compilation, name, entry, aborted)
     for (const next of then) {
-      await runOne(compiler, compilation, next, `./src/${next}.ts`)
+      await runOne(compiler, compilation, next, `./src/${next}.ts`, false)
     }
   }
   return {

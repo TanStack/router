@@ -172,8 +172,6 @@ interface RspackCompilationLike {
     /** The module a dependency belongs to (the inner module of a ConcatenatedModule). */
     getParentModule: (dependency: unknown) => RspackModuleLike | null
   }
-  /** The child compilations (a worker plugin's), done during `make`. */
-  children?: Iterable<RspackCompilationLike>
 }
 
 /**
@@ -323,23 +321,20 @@ export function rspackHolds(
 
 /** An Rspack compilation's graph (`rspackNodeGraph`). */
 export interface RspackNodeGraph extends NodeGraph {
-  /** Whether `node` is a module of the compilation or of one of its child compilations (what `hold` keeps). */
+  /** Whether `node` is a module of the compilation (what `hold` keeps). */
   holds: (node: GraphNode) => boolean
 }
 
 /**
- * The module graph of an Rspack compilation and of its child compilations
- * (a worker plugin's, done during `make`: their modules are compiled as
- * this compiler's), of all their compile environments (`envOf`), by
+ * The module graph of an Rspack compilation (a child compiler's, a worker
+ * plugin's, has its own), of all its compile environments (`envOf`), by
  * canonical resource (`idOf`): a node's importers are the origins of the
- * connections into its modules (a file in two layers is a module of each;
- * a file in the compilation and in a child is one node, its importers
- * those of both), each a node of its own environment. A node is an entry
- * when the compilation holds it by itself: a connection with no origin
- * module arrives at one of its own modules (config and named entries, an
- * unnamed `EntryPlugin`, `addInclude` with or without an entry, a child
- * compilation's entry, in that compilation's graph); entry data lists no
- * global include. Its index is built on its first
+ * connections into its modules (a file in two layers is a module of each),
+ * each a node of its own environment. A node is an entry when the
+ * compilation holds it by itself: a connection with no origin module
+ * arrives at one of its own modules (config and named entries, an unnamed
+ * `EntryPlugin`, `addInclude` with or without an entry); entry data lists
+ * no global include. Its index is built on its first
  * read: a compilation with no denied module reads nothing. Readable once
  * the compilation's modules are built (`finishMake`, later hooks); a step
  * that builds modules again needs a new one.
@@ -349,22 +344,16 @@ export function rspackNodeGraph(
   idOf: (resource: string) => string,
   envOf: RspackEnvOf,
 ): RspackNodeGraph {
-  /** A module holding a node's connections, with the graph of its compilation. */
-  interface Held {
-    module: RspackModuleLike
-    moduleGraph: RspackCompilationLike['moduleGraph']
-  }
-  const compilations = (): Array<RspackCompilationLike> => {
-    return [compilation]
-  }
   /**
    * A node's modules holding its connections, and whether the compilation
    * holds it by itself (read once, on the first `isEntry`).
    */
   interface Entry {
-    held: Array<Held>
+    held: Array<RspackModuleLike>
     byItself?: boolean
   }
+  /** The compilation's module graph, read with the index. */
+  let moduleGraph: RspackCompilationLike['moduleGraph']
   // a production module can also be an inner module of a ConcatenatedModule (scope hoisting),
   // which holds the connections from outside the concatenation
   /**
@@ -395,31 +384,30 @@ export function rspackNodeGraph(
   const entryOf = (node: GraphNode): Entry | undefined => {
     if (!byEnv) {
       byEnv = new Map()
-      for (const c of compilations()) {
-        for (const m of c.modules) {
-          for (const inner of [m, ...(m.modules ?? [])]) {
-            if (!inner.resource) {
-              continue
-            }
-            const env = envOf(inner, m)
-            if (inner !== m) {
-              envs.set(inner, env)
-            }
-            const id = idOf(inner.resource)
-            let ids = byEnv.get(env)
-            if (!ids) {
-              ids = new Map()
-              byEnv.set(env, ids)
-            }
-            let entry = ids.get(id)
-            if (!entry) {
-              entry = { held: [] }
-              ids.set(id, entry)
-            }
-            for (const holder of inner === m ? [m] : [inner, m]) {
-              if (!entry.held.some((h) => h.module === holder)) {
-                entry.held.push({ module: holder, moduleGraph: c.moduleGraph })
-              }
+      moduleGraph = compilation.moduleGraph
+      for (const m of compilation.modules) {
+        for (const inner of [m, ...(m.modules ?? [])]) {
+          if (!inner.resource) {
+            continue
+          }
+          const env = envOf(inner, m)
+          if (inner !== m) {
+            envs.set(inner, env)
+          }
+          const id = idOf(inner.resource)
+          let ids = byEnv.get(env)
+          if (!ids) {
+            ids = new Map()
+            byEnv.set(env, ids)
+          }
+          let entry = ids.get(id)
+          if (!entry) {
+            entry = { held: [] }
+            ids.set(id, entry)
+          }
+          for (const holder of inner === m ? [m] : [inner, m]) {
+            if (!entry.held.includes(holder)) {
+              entry.held.push(holder)
             }
           }
         }
@@ -441,10 +429,7 @@ export function rspackNodeGraph(
     )
   }
   /** The module `c` comes from: the importing module itself, inside a ConcatenatedModule origin. */
-  const originOf = (
-    c: RspackConnectionLike,
-    moduleGraph: Held['moduleGraph'],
-  ) =>
+  const originOf = (c: RspackConnectionLike) =>
     (c.dependency !== undefined
       ? moduleGraph.getParentModule(c.dependency)
       : null) ?? c.originModule
@@ -452,16 +437,12 @@ export function rspackNodeGraph(
     importers(node) {
       const out: Array<GraphNode> = []
       const seen = new Set<string>([key(node.env, node.id)])
-      const visit = (
-        m: RspackModuleLike,
-        moduleGraph: Held['moduleGraph'],
-        viaContext: boolean,
-      ) => {
+      const visit = (m: RspackModuleLike, viaContext: boolean) => {
         for (const c of moduleGraph.getIncomingConnections(m)) {
           if (!arrives(c, node)) {
             continue
           }
-          const origin = originOf(c, moduleGraph)
+          const origin = originOf(c)
           if (origin?.resource) {
             const from = {
               env: envs.get(origin) ?? envOf(origin, c.originModule ?? origin),
@@ -475,19 +456,19 @@ export function rspackNodeGraph(
           } else if (origin && !viaContext) {
             // a context module (`import.meta.webpackContext`, a template
             // literal `import()`): the modules importing it import `node`
-            visit(origin, moduleGraph, true)
+            visit(origin, true)
           }
         }
       }
-      for (const { module, moduleGraph } of entryOf(node)?.held ?? []) {
-        visit(module, moduleGraph, false)
+      for (const module of entryOf(node)?.held ?? []) {
+        visit(module, false)
       }
       return out
     },
     imported(node) {
-      return (entryOf(node)?.held ?? []).some(({ module, moduleGraph }) => {
+      return (entryOf(node)?.held ?? []).some((module) => {
         for (const c of moduleGraph.getIncomingConnections(module)) {
-          if (arrives(c, node) && originOf(c, moduleGraph)) {
+          if (arrives(c, node) && originOf(c)) {
             return true
           }
         }
@@ -499,7 +480,7 @@ export function rspackNodeGraph(
       if (!entry) {
         return false
       }
-      entry.byItself ??= entry.held.some(({ module, moduleGraph }) => {
+      entry.byItself ??= entry.held.some((module) => {
         // a production entry is usually a ConcatenatedModule (scope
         // hoisting): its connection from no module is its root module's
         const target = module.resource ? module : module.rootModule

@@ -283,9 +283,8 @@ export interface Held {
   counts: Array<number>
   /**
    * The modules the loader built in the compiler's current compilation, by
-   * `identifier()` (host: a new set at `thisCompilation`; a child compiler
-   * runs one compilation); a module restored from the persistent cache is
-   * not.
+   * `identifier()` (host: a new set as each compilation of the compiler
+   * starts); a module restored from the persistent cache is not.
    */
   compiled: Set<string>
   /** Whose import-protection state judges its modules (`ImportProtection.env`): a child compiler's is its own. */
@@ -340,7 +339,7 @@ export function heldBy(
   return held
 }
 
-/** The bits of a module's parts in its compiler's index (`CompilerState.index`): server functions (the compiler's own modules only). */
+/** The bits of a module's parts in its compiler's index (`Held.index`): server functions (the registry reads the environment's compiler's). */
 export const FNS_BIT = 1
 /** The module's compile found warnings. */
 export const WARNINGS_BIT = 2
@@ -710,9 +709,7 @@ export class StartRsbuildCompilerSession {
    * The one writer of a module's record: replaces what the module's
    * previous compile left with `outcome`, every part of it (a part the
    * outcome lacks is removed: Rspack keeps a custom `buildInfo` field of the
-   * module's previous build in a rebuild). `child`: a child compiler's
-   * module (a worker's), which is another module than the compiler's of the
-   * same resource.
+   * module's previous build in a rebuild).
    */
   private record(
     ctx: LoaderContextLike,
@@ -1023,8 +1020,7 @@ export class StartRsbuildCompilerSession {
    * so a module the app stopped importing and then deleted never gets its
    * `unlink`; without this its state stayed for the session (every cache
    * must stay bounded by the live modules). The compiler's index and
-   * records keep the modules `compilation` and its child compilations hold
-   * (`identifier()`: Rspack hands another object for a module it built
+   * records keep the modules `compilation` holds (`identifier()`: Rspack hands another object for a module it built
    * again). Called only when the files changed (not on an edit).
    */
   retain(compiler: string, compilation: CompilationModulesLike): void {
@@ -1317,9 +1313,8 @@ export class StartRsbuildCompilerSession {
    * otherwise what it served (a mock declares no server function in this
    * environment). Then, but for a compile error, import protection's
    * importer record: committed, or retired by a module served as its bytes
-   * that held one, unless the module of the same resource in the other
-   * compiler (a child's, or the compiler's) holds one; then the reports. A
-   * module the loader built counts as compiled here (`CompilerState.compiled`),
+   * that held one; then the reports. A module the loader built counts as
+   * compiled here (`Held.compiled`),
    * and one served as its bytes when it held a record (its exit retires
    * it). Gives the answer.
    */
@@ -1570,7 +1565,7 @@ export class StartRsbuildCompilerSession {
     return { code: outcome.code, map: null }
   }
 
-  /** The key of a module's record: its compile environment and resource; a child compiler's module apart. */
+  /** The key of a module's record: its compile environment and resource, in what its Rspack compiler holds (`heldBy`). */
   private recordKey(
     env: EnvState,
     ctx: LoaderContextLike,
