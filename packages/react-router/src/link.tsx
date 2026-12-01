@@ -493,7 +493,6 @@ const ROUTER_OPTION_KEYS = /* @__PURE__ */ new Set([
   'reloadDocument',
   'preload',
   'preloadDelay',
-  'preloadIntentProximity',
   'hashScrollIntoView',
   'replace',
   'startTransition',
