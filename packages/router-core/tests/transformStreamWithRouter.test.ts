@@ -13,6 +13,7 @@ import {
   HYDRATION_SCRIPT_BOUNDARY_BYTES,
   HydrationScriptOutputState,
   MAX_HYDRATION_OUTPUT_CHUNK_BYTES,
+  createHydrationScripts,
 } from '../src/ssr/hydrationScripts'
 import {
   createSsrStreamResponse,
@@ -952,7 +953,7 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
         isInitialTaken: () => initialTaken,
         reserveFastPath: () => {
           reserveCalls++
-          return allowFastPath
+          return initialTaken && allowFastPath
         },
       })
     finishSerialization()
@@ -971,9 +972,10 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
     upstream.controller.enqueue(encoder.encode(prefix))
     expect(Buffer.from((await reader.read()).value!).toString()).toBe(prefix)
 
-    // Before <Scripts> takes initial hydration tags, serialization completion
-    // alone cannot bypass into pass-through.
-    expect(reserveCalls).toBe(1)
+    // Before <Scripts> takes initial hydration tags, reserveFastPath refuses
+    // pass-through even though serialization already completed (1 at startup,
+    // 1 on pull 1, and 1 on the eager pull triggered once pull 1 is consumed).
+    expect(reserveCalls).toBe(3)
 
     // Once initial scripts are taken and serialization is done, the transform
     // enters pass-through immediately without scanning or splitting at the
@@ -983,12 +985,57 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
     expect(Buffer.from((await reader.read()).value!).toString()).toBe(
       SCRIPT_BARRIER_HTML + suffix,
     )
-    expect(reserveCalls).toBe(2)
+    expect(reserveCalls).toBe(4)
     expect(claimCalls.count).toBe(1)
     upstream.controller.close()
 
     expect((await reader.read()).done).toBe(true)
     expect(cleanupCalls.count).toBe(1)
+  })
+
+  test('real hydration owner enters pass-through without calling liftBarrier once Done', async () => {
+    const hydrationScripts = createHydrationScripts(undefined, ['boot()'])
+    const liftBarrierSpy = vi.spyOn(hydrationScripts, 'liftBarrier')
+    const cleanup = vi.fn(() => hydrationScripts.cleanup())
+    const router = {
+      options: {},
+      serverSsr: {
+        hydrationScripts,
+        isSerializationFinished: () => true,
+        setRenderFinished: vi.fn(),
+        onCleanup: () => () => {},
+        cleanup,
+      },
+    }
+
+    const upstream = createControlledStream<Uint8Array>()
+    const encoder = new TextEncoder()
+    const output = transformReadableStreamWithRouter(
+      router as any,
+      upstream.stream as any,
+    )
+    const reader = output.getReader()
+
+    // Chunk 1 arrives before <Scripts> runs; serialization finishes while still
+    // in BeforeBoundary.
+    hydrationScripts.finish()
+    upstream.controller.enqueue(encoder.encode('<html><body>'))
+    expect(Buffer.from((await reader.read()).value!).toString()).toBe(
+      '<html><body>',
+    )
+
+    // <Scripts> now takes initial tags; because no late scripts were queued and
+    // serialization is already finished, the next pull switches directly into
+    // PassThrough without scanning or calling liftBarrier().
+    const initial = hydrationScripts.takeInitialHydrationScriptTags()
+    expect(initial).toBeDefined()
+    const tail = `${SCRIPT_BARRIER_HTML}</body></html><script>after()</script>`
+    upstream.controller.enqueue(encoder.encode(tail))
+    expect(Buffer.from((await reader.read()).value!).toString()).toBe(tail)
+    upstream.controller.close()
+    expect((await reader.read()).done).toBe(true)
+    expect(liftBarrierSpy).not.toHaveBeenCalled()
+    expect(cleanup).toHaveBeenCalledTimes(1)
   })
 
   test('dynamic pass-through after late hydration drains in Merge preserves renderer bytes after document closes', async () => {
@@ -2404,9 +2451,14 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
     )
     const reader = out.getReader()
 
-    upstream.push(`<html><body>${SCRIPT_BARRIER_HTML}</body></ht`)
+    upstream.push(
+      `<html><body>${SCRIPT_BARRIER_HTML}<div>tail</div></body></ht`,
+    )
     expect(Buffer.from((await reader.read()).value!).toString()).toBe(
       `<html><body>${SCRIPT_BARRIER_HTML}`,
+    )
+    expect(Buffer.from((await reader.read()).value!).toString()).toBe(
+      '<div>tail</div>',
     )
 
     const pendingRead = reader.read()
@@ -3039,6 +3091,518 @@ describe('transformReadableStreamWithRouter — hydration output ordering', () =
       expect(aborts).toBe(1)
     } finally {
       errorSpy.mockRestore()
+    }
+  })
+
+  test('synchronous hydration wake inside upstream pull does not hang parked read', async () => {
+    const { router, emitScriptBatch, finishSerialization, cleanupCalls } =
+      makeRouter()
+    const encoder = new TextEncoder()
+    let step = 0
+    let pendingCloseController:
+      | ReadableStreamDefaultController<Uint8Array>
+      | undefined
+
+    // Upstream stream whose pull() synchronously emits a late hydration script
+    // while leaving the upstream pull pending (no app bytes enqueued yet).
+    const upstream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (step === 0) {
+          step = 1
+          controller.enqueue(
+            encoder.encode(`<html><body>${SCRIPT_BARRIER_HTML}`),
+          )
+          return
+        }
+        if (step === 1) {
+          step = 2
+          pendingCloseController = controller
+          emitScriptBatch(['syncWake()'])
+          return
+        }
+      },
+    })
+
+    const out = transformReadableStreamWithRouter(router as any, upstream, {
+      rendererSafePoint: 'script-close',
+    })
+    const reader = out.getReader()
+
+    expect(decoder.decode((await reader.read()).value!)).toBe(
+      `<html><body>${SCRIPT_BARRIER_HTML}`,
+    )
+    // Must wake and deliver the synchronously queued hydration script without
+    // deadlocking on the still-pending upstream read.
+    expect(decoder.decode((await reader.read()).value!)).toBe(
+      renderScriptBatch(['syncWake()']),
+    )
+
+    finishSerialization()
+    pendingCloseController!.enqueue(encoder.encode(DOCUMENT_CLOSE))
+    pendingCloseController!.close()
+    expect(decoder.decode((await reader.read()).value!)).toBe(DOCUMENT_CLOSE)
+    expect((await reader.read()).done).toBe(true)
+    expect(cleanupCalls.count).toBe(1)
+  })
+
+  test('transferring/detaching emitted chunks never corrupts retained remainder or carry bytes', async () => {
+    const { router, emitScriptBatch, finishSerialization, cleanupCalls } =
+      makeRouter()
+    const encoder = new TextEncoder()
+
+    // Chunk 1 splits across the barrier; chunk 2 splits across </script> with
+    // trailing content; chunk 3 is a 256 KiB Node Buffer ending in a partial
+    // close carry (`</b`); chunk 4 finishes `ody></html>` plus a trailing patch
+    // in the same chunk.
+    const largeBuffer = Buffer.concat([
+      Buffer.alloc(256 * 1024, 'a'),
+      Buffer.from('</b'),
+    ])
+    const chunks: Array<Uint8Array> = [
+      encoder.encode(
+        `<html><body>${SCRIPT_BARRIER_HTML}<script>a()</script><div>after-script</div>`,
+      ),
+      largeBuffer,
+      encoder.encode('ody></html><script>trailing()</script>'),
+    ]
+    let index = 0
+    const upstream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (index < chunks.length) {
+          if (index === 1) {
+            emitScriptBatch(['mid()'])
+          }
+          controller.enqueue(chunks[index++]!)
+          return
+        }
+        finishSerialization()
+        controller.close()
+      },
+    })
+
+    const out = transformReadableStreamWithRouter(router as any, upstream, {
+      rendererSafePoint: 'script-close',
+    })
+    const reader = out.getReader()
+    const received: Array<string> = []
+    let sawSmallCarry = false
+
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) {
+        break
+      }
+      // Transfer/detach the emitted chunk's backing ArrayBuffer immediately as
+      // a consumer using structuredClone transfer or BYOB would.
+      const detached = structuredClone(value, { transfer: [value.buffer] })
+      if (detached.byteLength === 256 * 1024) {
+        sawSmallCarry = true
+      }
+      received.push(decoder.decode(detached))
+    }
+
+    const html = received.join('')
+    expect(sawSmallCarry).toBe(true)
+    expect(html).toContain(renderScriptBatch(['mid()']))
+    expect(html).toContain('a'.repeat(256 * 1024))
+    expect(html).toContain('<script>trailing()</script>')
+    expect(html.endsWith(DOCUMENT_CLOSE)).toBe(true)
+    expect(cleanupCalls.count).toBe(1)
+  })
+
+  test('closeCarry copied from a large Node Buffer does not retain the multi-KiB slab', async () => {
+    const { router, finishSerialization, cleanupCalls } = makeRouter()
+    const upstream = createControlledStream<Uint8Array>()
+    const encoder = new TextEncoder()
+    const out = transformReadableStreamWithRouter(
+      router as any,
+      upstream.stream as any,
+    )
+    const reader = out.getReader()
+
+    // Push barrier followed by a 256 KiB Node Buffer ending in `</b`.
+    upstream.controller.enqueue(
+      encoder.encode(`<html><body>${SCRIPT_BARRIER_HTML}`),
+    )
+    expect(decoder.decode((await reader.read()).value!)).toBe(
+      `<html><body>${SCRIPT_BARRIER_HTML}`,
+    )
+
+    const slab = Buffer.concat([
+      Buffer.alloc(256 * 1024, 'x'),
+      Buffer.from('</b'),
+    ])
+    upstream.controller.enqueue(slab)
+    const prefixChunk = (await reader.read()).value!
+    expect(prefixChunk.byteLength).toBe(256 * 1024)
+
+    // Complete serialization so dynamic PassThrough flushes closeCarry directly.
+    finishSerialization()
+    upstream.controller.close()
+    const carriedChunk = (await reader.read()).value!
+    expect(decoder.decode(carriedChunk)).toBe('</b')
+    // Must be an independent 3-byte Uint8Array, not a view onto the 256 KiB slab.
+    expect(carriedChunk.buffer.byteLength).toBe(3)
+    expect((await reader.read()).done).toBe(true)
+    expect(cleanupCalls.count).toBe(1)
+  })
+
+  test('single-chunk late hydration record keeps eager upstream read-ahead for error and EOF', async () => {
+    // 1. Upstream error while consumer is paused after a single-chunk late script
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const { router, emitScriptBatch, cleanupCalls } = makeRouter()
+      const upstream = createControlledStream<Uint8Array>()
+      const onAbort = vi.fn()
+      const encoder = new TextEncoder()
+      const out = transformReadableStreamWithRouter(
+        router as any,
+        upstream.stream as any,
+        { rendererSafePoint: 'script-close', onAbort },
+      )
+      const reader = out.getReader()
+
+      upstream.controller.enqueue(
+        encoder.encode(`<html><body>${SCRIPT_BARRIER_HTML}`),
+      )
+      expect(decoder.decode((await reader.read()).value!)).toBe(
+        `<html><body>${SCRIPT_BARRIER_HTML}`,
+      )
+
+      // Emit a single-chunk late script (Ready -> Waiting).
+      emitScriptBatch(['once()'])
+      expect(decoder.decode((await reader.read()).value!)).toBe(
+        renderScriptBatch(['once()']),
+      )
+
+      // Consumer is now paused (no further reader.read() called). An upstream
+      // error must still be detected immediately via eager prefetch.
+      upstream.controller.error(new Error('upstream-boom'))
+      await flush()
+      expect(onAbort).toHaveBeenCalledTimes(1)
+      expect(cleanupCalls.count).toBe(1)
+    } finally {
+      errorSpy.mockRestore()
+    }
+
+    // 2. Upstream EOF while consumer is paused after a single-chunk late script
+    {
+      let renderFinishedCalls = 0
+      const { router, emitScriptBatch, finishSerialization } = makeRouter({
+        setRenderFinished: () => {
+          renderFinishedCalls++
+        },
+      })
+      const upstream = createControlledStream<Uint8Array>()
+      const encoder = new TextEncoder()
+      const out = transformReadableStreamWithRouter(
+        router as any,
+        upstream.stream as any,
+        { rendererSafePoint: 'script-close' },
+      )
+      const reader = out.getReader()
+
+      upstream.controller.enqueue(
+        encoder.encode(`<html><body>${SCRIPT_BARRIER_HTML}`),
+      )
+      expect(decoder.decode((await reader.read()).value!)).toBe(
+        `<html><body>${SCRIPT_BARRIER_HTML}`,
+      )
+
+      // Single-chunk late script transitions Ready -> Done.
+      emitScriptBatch(['final()'])
+      finishSerialization()
+      expect(decoder.decode((await reader.read()).value!)).toBe(
+        renderScriptBatch(['final()']),
+      )
+
+      // Consumer pauses; closing upstream must still trigger setRenderFinished()
+      // immediately via eager prefetch.
+      upstream.controller.close()
+      await flush()
+      expect(renderFinishedCalls).toBe(1)
+      expect((await reader.read()).done).toBe(true)
+    }
+  })
+
+  test('carry-only chunk preserves insertionBoundary for immediate safe-point injection', async () => {
+    const { router, emitScriptBatch, finishSerialization, cleanupCalls } =
+      makeRouter()
+    const upstream = createControlledStream<Uint8Array>()
+    const encoder = new TextEncoder()
+    const out = transformReadableStreamWithRouter(
+      router as any,
+      upstream.stream as any,
+      { rendererSafePoint: 'script-close' },
+    )
+    const reader = out.getReader()
+
+    upstream.controller.enqueue(
+      encoder.encode(`<html><body>${SCRIPT_BARRIER_HTML}<script>s1()</script>`),
+    )
+    expect(decoder.decode((await reader.read()).value!)).toBe(
+      `<html><body>${SCRIPT_BARRIER_HTML}`,
+    )
+    expect(decoder.decode((await reader.read()).value!)).toBe(
+      '<script>s1()</script>',
+    )
+
+    // Next two chunks are 100% absorbed into closeCarry (`</b` then `od`).
+    // Because zero bytes were emitted since `</script>`, insertionBoundary must
+    // stay true so a late script injects immediately without waiting for more
+    // renderer bytes.
+    upstream.controller.enqueue(encoder.encode('</b'))
+    upstream.controller.enqueue(encoder.encode('od'))
+    const pendingRead = reader.read()
+    await flush()
+
+    emitScriptBatch(['lateAtCarry()'])
+    expect(decoder.decode((await pendingRead).value!)).toBe(
+      renderScriptBatch(['lateAtCarry()']),
+    )
+
+    // Completing the split close holds `</body></html>` and finishes cleanly.
+    upstream.controller.enqueue(encoder.encode('y></html>'))
+    finishSerialization()
+    upstream.controller.close()
+    expect(decoder.decode((await reader.read()).value!)).toBe(DOCUMENT_CLOSE)
+    expect((await reader.read()).done).toBe(true)
+    expect(cleanupCalls.count).toBe(1)
+  })
+
+  test('non-empty closeCarry when hydration becomes Done flushes in PassThrough without HeldClose reordering', async () => {
+    const encoder = new TextEncoder()
+
+    // 1. Real HydrationScripts owner: `</script>` followed by carry-only `</body`
+    // keeps insertionBoundary true, drains the final `$_TSR.e()` script into
+    // state=Done while `closeCarry = '</body'`, then enters PassThrough cleanly.
+    {
+      const hydrationScripts = createHydrationScripts(undefined, ['boot()'])
+      hydrationScripts.takeInitialHydrationScriptTags()
+      const cleanup = vi.fn(() => hydrationScripts.cleanup())
+      const router = {
+        options: {},
+        serverSsr: {
+          hydrationScripts,
+          setRenderFinished: vi.fn(),
+          onCleanup: () => () => {},
+          cleanup,
+        },
+      }
+      const upstream = createControlledStream<Uint8Array>()
+      const out = transformReadableStreamWithRouter(
+        router as any,
+        upstream.stream as any,
+        { rendererSafePoint: 'script-close' },
+      )
+      const reader = out.getReader()
+
+      upstream.controller.enqueue(
+        encoder.encode(
+          `<html><body>${SCRIPT_BARRIER_HTML}<script>s1()</script>`,
+        ),
+      )
+      expect(decoder.decode((await reader.read()).value!)).toBe(
+        `<html><body>${SCRIPT_BARRIER_HTML}`,
+      )
+      expect(decoder.decode((await reader.read()).value!)).toBe(
+        '<script>s1()</script>',
+      )
+
+      upstream.controller.enqueue(encoder.encode('</body'))
+      const pendingRead = reader.read()
+      await flush()
+
+      hydrationScripts.finish()
+      expect(decoder.decode((await pendingRead).value!)).toBe(
+        '<script>$_TSR.e();document.currentScript.remove()</script>',
+      )
+
+      // Hydration is now Done while `closeCarry = '</body'`. PassThrough must
+      // flush `</body` first and emit trailing bytes after `</body></html>`
+      // without HeldClose reordering.
+      upstream.controller.enqueue(
+        encoder.encode('></html><script>afterClose()</script>'),
+      )
+      upstream.controller.close()
+
+      const tail = [
+        decoder.decode((await reader.read()).value!),
+        decoder.decode((await reader.read()).value!),
+      ]
+      expect(tail).toEqual(['</body', '></html><script>afterClose()</script>'])
+      expect((await reader.read()).done).toBe(true)
+      expect(cleanup).toHaveBeenCalledTimes(1)
+    }
+
+    // 2. Direct Waiting -> Done transition with non-empty closeCarry after non-script HTML.
+    {
+      let done = false
+      const { router, finishSerialization, cleanupCalls } = makeRouter({
+        reserveFastPath: () => done,
+      })
+      const upstream = createControlledStream<Uint8Array>()
+      const out = transformReadableStreamWithRouter(
+        router as any,
+        upstream.stream as any,
+        { rendererSafePoint: 'script-close' },
+      )
+      const reader = out.getReader()
+
+      upstream.controller.enqueue(
+        encoder.encode(
+          `<html><body>${SCRIPT_BARRIER_HTML}<div>main</div></body`,
+        ),
+      )
+      expect(decoder.decode((await reader.read()).value!)).toBe(
+        `<html><body>${SCRIPT_BARRIER_HTML}`,
+      )
+      expect(decoder.decode((await reader.read()).value!)).toBe(
+        '<div>main</div>',
+      )
+
+      done = true
+      finishSerialization()
+      upstream.controller.enqueue(
+        encoder.encode('></html><script>afterClose()</script>'),
+      )
+      upstream.controller.close()
+
+      const tail = [
+        decoder.decode((await reader.read()).value!),
+        decoder.decode((await reader.read()).value!),
+      ]
+      expect(tail).toEqual(['</body', '></html><script>afterClose()</script>'])
+      expect((await reader.read()).done).toBe(true)
+      expect(cleanupCalls.count).toBe(1)
+    }
+  })
+
+  test('processCloseCarry flushes carried prefix once without splitting a large HTML chunk', async () => {
+    const { router, emitScriptBatch, finishSerialization, cleanupCalls } =
+      makeRouter()
+    const encoder = new TextEncoder()
+    const listBody = 'li>12345</li><'.repeat(4000) + 'p>end</p>'
+    const upstream = createControlledStream<Uint8Array>()
+    const out = transformReadableStreamWithRouter(
+      router as any,
+      upstream.stream as any,
+      { rendererSafePoint: 'script-close' },
+    )
+    const reader = out.getReader()
+
+    // End chunk 1 with `<` so closeCarry = '<'.
+    upstream.controller.enqueue(
+      encoder.encode(`<html><body>${SCRIPT_BARRIER_HTML}<`),
+    )
+    expect(decoder.decode((await reader.read()).value!)).toBe(
+      `<html><body>${SCRIPT_BARRIER_HTML}`,
+    )
+
+    // Push ~56 KiB starting with `li>12345</li><...`. Must emit `<` once and
+    // then the large chunk whole instead of splitting into ~4,000 tiny chunks.
+    upstream.controller.enqueue(encoder.encode(listBody))
+    const carryOut = decoder.decode((await reader.read()).value!)
+    const bodyOut = decoder.decode((await reader.read()).value!)
+    expect(carryOut).toBe('<')
+    expect(bodyOut).toBe(listBody)
+
+    // Also verify `</script>` spanning carry (`<`) + value (`/script>after`)
+    // still triggers safe-point insertion when Ready.
+    upstream.controller.enqueue(encoder.encode('<div>before</div><'))
+    expect(decoder.decode((await reader.read()).value!)).toBe(
+      '<div>before</div>',
+    )
+    emitScriptBatch(['afterSplitScript()'])
+    upstream.controller.enqueue(encoder.encode('/script><div>after</div>'))
+    upstream.controller.enqueue(encoder.encode(DOCUMENT_CLOSE))
+    finishSerialization()
+    upstream.controller.close()
+
+    const rest: Array<string> = []
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) {
+        break
+      }
+      rest.push(decoder.decode(value))
+    }
+    expect(rest.join('')).toBe(
+      `</script>${renderScriptBatch(['afterSplitScript()'])}<div>after</div>${DOCUMENT_CLOSE}`,
+    )
+    expect(cleanupCalls.count).toBe(1)
+  })
+
+  test('consecutive empty renderer records drain iteratively without chaining promises', async () => {
+    const emptyCount = 20_000
+    const encoder = new TextEncoder()
+
+    // 1. PassThrough mode with 20,000 consecutive empty chunks
+    {
+      const { router, cleanupCalls } = makeRouter({
+        reserveFastPath: () => true,
+      })
+      let index = 0
+      const upstream = new ReadableStream<Uint8Array | string>({
+        pull(controller) {
+          if (index < emptyCount) {
+            controller.enqueue(index % 2 === 0 ? '' : new Uint8Array(0))
+            index++
+            return
+          }
+          if (index === emptyCount) {
+            index++
+            controller.enqueue(encoder.encode('<p>ok-pt</p>'))
+            return
+          }
+          controller.close()
+        },
+      })
+      const out = transformReadableStreamWithRouter(router as any, upstream)
+      expect(await readAll(out)).toBe('<p>ok-pt</p>')
+      expect(cleanupCalls.count).toBe(1)
+    }
+
+    // 2. Merge mode (both scriptsCanInterruptRead=false and true) with 20,000
+    //    consecutive empty chunks before and after the barrier.
+    {
+      const { router, finishSerialization, cleanupCalls } = makeRouter()
+      let index = 0
+      const upstream = new ReadableStream<Uint8Array | string>({
+        pull(controller) {
+          if (index < emptyCount) {
+            controller.enqueue(index % 2 === 0 ? '' : new Uint8Array(0))
+            index++
+            return
+          }
+          if (index === emptyCount) {
+            index++
+            controller.enqueue(
+              encoder.encode(`<html><body>${SCRIPT_BARRIER_HTML}`),
+            )
+            return
+          }
+          if (index <= emptyCount * 2) {
+            controller.enqueue(index % 2 === 0 ? '' : new Uint8Array(0))
+            index++
+            return
+          }
+          if (index === emptyCount * 2 + 1) {
+            index++
+            controller.enqueue(encoder.encode(DOCUMENT_CLOSE))
+            return
+          }
+          finishSerialization()
+          controller.close()
+        },
+      })
+      const out = transformReadableStreamWithRouter(router as any, upstream, {
+        rendererSafePoint: 'script-close',
+      })
+      expect(await readAll(out)).toBe(
+        `<html><body>${SCRIPT_BARRIER_HTML}${DOCUMENT_CLOSE}`,
+      )
+      expect(cleanupCalls.count).toBe(1)
     }
   })
 })

@@ -258,10 +258,9 @@ It does this when all these conditions are true:
 - Initial hydration tags have been taken.
 - The hydration output is `Done`.
 - No hydration source or active record remains.
-- The transform holds no partial canonical close.
 - The hydration state can reserve the fast path for the current consumer.
 
-After the switch, all later application output passes through unchanged.
+After the switch, any carried partial canonical close prefix flushes first, and all later application output passes through unchanged.
 The transform does not scan or move later document closes.
 
 ## Adapter safe points
