@@ -790,10 +790,15 @@ function makeRouter(serializationFinished: boolean) {
         } else {
           const target =
             outputOffset === 0 ? bytes : bytes.subarray(outputOffset)
-          const result = hydrationEncoder.encodeInto(
-            hydrationSegment.slice(hydrationSegmentOffset),
-            target,
+          const sliceEnd = Math.min(
+            hydrationSegment.length,
+            hydrationSegmentOffset + target.length,
           )
+          const slice =
+            hydrationSegmentOffset === 0 && sliceEnd === hydrationSegment.length
+              ? hydrationSegment
+              : hydrationSegment.slice(hydrationSegmentOffset, sliceEnd)
+          const result = hydrationEncoder.encodeInto(slice, target)
           if (result.read === 0) {
             if (outputOffset === 0) {
               throw new Error('Benchmark hydration encoder made no progress')
@@ -807,8 +812,11 @@ function makeRouter(serializationFinished: boolean) {
       if (outputOffset === 0) {
         throw new Error('Benchmark hydration record produced no output')
       }
-      return outputOffset === bytes.length
-        ? bytes
+      if (outputOffset === bytes.length) {
+        return bytes
+      }
+      return outputOffset * 2 < bytes.length
+        ? bytes.slice(0, outputOffset)
         : bytes.subarray(0, outputOffset)
     } catch (error) {
       hydrationError = error

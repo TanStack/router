@@ -57,7 +57,9 @@ export const renderRouterToStream = async ({
     const readable = renderToWebStream(app).pipeThrough(
       new TransformStream<Uint8Array, Uint8Array>({
         start(controller) {
-          controller.enqueue(DOCTYPE)
+          // Copy per request because the router transform forwards whole chunks
+          // zero-copy and a downstream transfer/detach must not detach DOCTYPE.
+          controller.enqueue(DOCTYPE.slice())
         },
       }),
     )

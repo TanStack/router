@@ -384,9 +384,10 @@ export function transformReadableStreamWithRouter(
 }
 
 // The merge path searches only router- and renderer-owned ASCII delimiters.
-// Whole and final application chunks leave zero-copy (assuming each renderer
-// record owns an exclusive backing ArrayBuffer), while mid-chunk splits copy
-// the smaller side so emitted and retained slices never share a backing buffer.
+// Whole and final application chunks leave zero-copy (input Uint8Array chunks
+// must each own an exclusive backing ArrayBuffer rather than sharing a
+// module-level buffer across requests), while mid-chunk splits copy the smaller
+// side so emitted and retained slices never share a backing buffer.
 // Without a hydration output the stream starts in pass-through.
 function makeMergeStream(
   serverSsr: NonNullable<AnyRouter['serverSsr']>,
@@ -451,11 +452,7 @@ function makeMergeStream(
   }
 
   function onHydrationWake() {
-    if (!wakePending) {
-      return
-    }
-    wakePending = false
-    if (pendingPullResolve) {
+    if (wakePending) {
       finishParkedPull()
     }
   }
@@ -962,9 +959,6 @@ function makeMergeStream(
           const settled = settledAppRead
           settledAppRead = undefined
           const value = settled.value
-          if (isEmptyAppValue(value)) {
-            continue
-          }
           if (typeof value === 'string') {
             appString = value
             appStringOffset = 0
