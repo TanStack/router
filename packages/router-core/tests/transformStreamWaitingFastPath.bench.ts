@@ -9,20 +9,23 @@ import type { HydrationScriptOutput } from '../src/ssr/hydrationScripts'
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
-const SHELL_BYTES = encoder.encode(
-  `<!doctype html><html><head><title>App</title></head><body><script>window.$_TSR=1${decoder.decode(HYDRATION_SCRIPT_BOUNDARY_BYTES)}`,
-)
-const HTML_CHUNK_BYTES = encoder.encode(
-  '<article class="post-item" data-id="12345"><h2>Streaming SSR</h2><p>Ordinary body text rendered during SSR while TanStack Router waits on an open deferred or query stream.</p><script>$RC("B:0","S:0")</script></article>'.repeat(
+const SHELL_TEXT = `<!doctype html><html><head><title>App</title></head><body><script>window.$_TSR=1${decoder.decode(HYDRATION_SCRIPT_BOUNDARY_BYTES)}`
+const SHELL_BYTES = encoder.encode(SHELL_TEXT)
+const FRAMEWORK_PATCH_TEXT = '<script>$RC("B:0","S:0")</script>'
+const HTML_CHUNK_TEXT =
+  `<article class="post-item" data-id="12345"><h2>Streaming SSR</h2><p>Ordinary body text rendered during SSR while TanStack Router waits on an open deferred or query stream.</p>${FRAMEWORK_PATCH_TEXT}</article>`.repeat(
     32,
-  ),
-)
-const SCRIPT_TERMINATED_CHUNK_BYTES = encoder.encode(
+  )
+const HTML_CHUNK_BYTES = encoder.encode(HTML_CHUNK_TEXT)
+const SCRIPT_TERMINATED_CHUNK_TEXT =
   '<article class="post-item" data-id="12345"><h2>Streaming SSR</h2><p>Ordinary body text rendered during SSR while TanStack Router waits on an open deferred or query stream.</p></article>'.repeat(
     32,
-  ) + '<script>$RC("B:0","S:0")</script>',
+  ) + FRAMEWORK_PATCH_TEXT
+const SCRIPT_TERMINATED_CHUNK_BYTES = encoder.encode(
+  SCRIPT_TERMINATED_CHUNK_TEXT,
 )
-const CLOSE_BYTES = encoder.encode('</body></html>')
+const CLOSE_TEXT = '</body></html>'
+const CLOSE_BYTES = encoder.encode(CLOSE_TEXT)
 const LATE_SCRIPT_TEXT =
   '<script>$_TSR.p(()=>"late");document.currentScript.remove()</script>'
 const LATE_SCRIPT_BYTES = encoder.encode(LATE_SCRIPT_TEXT)
@@ -136,44 +139,69 @@ async function runWaitingStream(
   }
 }
 
+function decodeChunks(chunks: ReadonlyArray<Uint8Array>, totalBytes: number) {
+  const combined = new Uint8Array(totalBytes)
+  let offset = 0
+  for (const chunk of chunks) {
+    combined.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return decoder.decode(combined)
+}
+
+const expected64kText = SHELL_TEXT + HTML_CHUNK_TEXT.repeat(10) + CLOSE_TEXT
 const expected64k =
   SHELL_BYTES.byteLength +
   10 * HTML_CHUNK_BYTES.byteLength +
   CLOSE_BYTES.byteLength
-if ((await runWaitingStream(10)).totalBytes !== expected64k) {
-  throw new Error('Waiting fast-path benchmark produced unexpected byte count')
+{
+  const waiting = await runWaitingStream(10, undefined, HTML_CHUNK_BYTES, true)
+  if (
+    waiting.totalBytes !== expected64k ||
+    decodeChunks(waiting.chunks!, waiting.totalBytes) !== expected64kText
+  ) {
+    throw new Error('Waiting fast-path benchmark produced unexpected output')
+  }
 }
 {
   const transition = await runWaitingStream(10, 5, HTML_CHUNK_BYTES, true)
   if (transition.totalBytes !== expected64k + LATE_SCRIPT_BYTES.byteLength) {
     throw new Error('Waiting-to-ready benchmark produced unexpected byte count')
   }
-  const html = transition.chunks!.map((chunk) => decoder.decode(chunk)).join('')
+  const html = decodeChunks(transition.chunks!, transition.totalBytes)
   const lateIndex = html.indexOf(LATE_SCRIPT_TEXT)
-  const closeIndex = html.lastIndexOf('</body></html>')
   const trailingStart = lateIndex + LATE_SCRIPT_TEXT.length
   if (
-    lateIndex <= 0 ||
-    !html.slice(0, lateIndex).endsWith('</script>') ||
-    trailingStart >= closeIndex ||
-    !html.slice(trailingStart, closeIndex).includes('</article>')
+    lateIndex < SHELL_TEXT.length ||
+    html.slice(0, lateIndex) + html.slice(trailingStart) !== expected64kText ||
+    !html.slice(0, lateIndex).endsWith(FRAMEWORK_PATCH_TEXT) ||
+    !html.startsWith('</article>', trailingStart)
   ) {
     throw new Error(
-      'Waiting-to-ready benchmark did not insert the late script after an interior </script> before trailing content',
+      'Waiting-to-ready benchmark did not insert the late script immediately between the framework patch </script> and </article>',
     )
   }
 }
 {
+  const expectedScriptTerminatedText =
+    SHELL_TEXT + SCRIPT_TERMINATED_CHUNK_TEXT.repeat(10) + CLOSE_TEXT
   const expectedScriptTerminated =
     SHELL_BYTES.byteLength +
     10 * SCRIPT_TERMINATED_CHUNK_BYTES.byteLength +
     CLOSE_BYTES.byteLength
+  const scriptTerminated = await runWaitingStream(
+    10,
+    undefined,
+    SCRIPT_TERMINATED_CHUNK_BYTES,
+    true,
+  )
   if (
-    (await runWaitingStream(10, undefined, SCRIPT_TERMINATED_CHUNK_BYTES))
-      .totalBytes !== expectedScriptTerminated
+    scriptTerminated.totalBytes !== expectedScriptTerminated ||
+    decodeChunks(scriptTerminated.chunks!, scriptTerminated.totalBytes) !==
+      expectedScriptTerminatedText
   ) {
     throw new Error(
-      'Script-terminated waiting benchmark produced unexpected byte count',
+      'Script-terminated waiting benchmark produced unexpected output',
     )
   }
 }

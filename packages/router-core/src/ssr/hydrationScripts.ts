@@ -17,7 +17,6 @@ const SOURCE_SEPARATOR = ';'
 const MAX_INITIAL_SOURCE_CODE_UNITS = 16 * 1024
 const MAX_BACKLOG_CODE_UNITS = 16 * 1024 * 1024
 const MAX_BACKLOG_SOURCES = 4_096
-const MIN_OUTPUT_BYTES = 256
 export const MAX_HYDRATION_OUTPUT_CHUNK_BYTES = 64 * 1024
 // Every UTF-16 code unit encodes to at most 3 UTF-8 bytes, so up to 21,845
 // code units is guaranteed to fit inside a single 64 KiB output chunk.
@@ -178,7 +177,7 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
   private closingSegmentIndex = 0
   private source = ''
   private sourceOffset = 0
-  private outputCapacity = MIN_OUTPUT_BYTES
+  private outputCapacity = 0
 
   private outputState: HydrationScriptOutputState =
     HydrationScriptOutputState.Waiting
@@ -268,7 +267,7 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
     this.closingSegmentIndex = 0
     this.source = ''
     this.sourceOffset = 0
-    this.outputCapacity = MIN_OUTPUT_BYTES
+    this.outputCapacity = 0
     this.opening = undefined
   }
 
@@ -496,10 +495,7 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
     this.closingSegmentIndex = (batch.length << 1) + 1
     this.source = scriptOpening
     this.sourceOffset = 0
-    this.outputCapacity = Math.max(
-      MIN_OUTPUT_BYTES,
-      Math.min(MAX_HYDRATION_OUTPUT_CHUNK_BYTES, codeUnits),
-    )
+    this.outputCapacity = Math.min(MAX_HYDRATION_OUTPUT_CHUNK_BYTES, codeUnits)
     this.outputState = HydrationScriptOutputState.Active
     return this.pullActive()
   }
