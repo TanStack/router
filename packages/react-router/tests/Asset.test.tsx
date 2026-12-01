@@ -221,3 +221,246 @@ test('renders script assets on the server without hoisting when preventScriptHoi
     warnSpy.mockRestore()
   }
 })
+
+test('renders non-script head assets directly on the server with precedence, nonce, and inlineCss', () => {
+  vi.stubEnv('TSS_INLINE_CSS_ENABLED', 'true')
+  const existingInlineStyle = document.createElement('style')
+  existingInlineStyle.setAttribute('data-tsr-inline-css', '')
+  existingInlineStyle.textContent = '.client-dom-only{color:purple}'
+  document.head.appendChild(existingInlineStyle)
+
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory(),
+    isServer: true,
+  })
+
+  try {
+    const html = ReactDOMServer.renderToString(
+      <RouterContextProvider router={router}>
+        <html>
+          <head>
+            <Asset tag="title" attrs={{ lang: 'en' }}>
+              Server Title
+            </Asset>
+            <Asset
+              tag="meta"
+              attrs={{ name: 'description', content: 'Server desc' }}
+            />
+            <Asset
+              tag="link"
+              attrs={{ rel: 'stylesheet', href: '/default-precedence.css' }}
+              nonce="ssr-nonce"
+            />
+            <Asset
+              tag="link"
+              attrs={{
+                rel: 'stylesheet',
+                href: '/custom-precedence.css',
+                precedence: 'high',
+              }}
+              nonce="ssr-nonce"
+            />
+            <Asset
+              tag="link"
+              attrs={{ rel: 'icon', href: '/favicon.ico' }}
+              nonce="ssr-nonce"
+            />
+            <Asset
+              tag="style"
+              attrs={{ id: 'regular-style' }}
+              nonce="ssr-nonce"
+            >
+              {'.regular{color:red}'}
+            </Asset>
+            <Asset tag="style" attrs={{ id: 'empty-style' }} />
+            <Asset
+              tag="style"
+              attrs={{ id: 'inline-css-style' }}
+              inlineCss
+              nonce="ssr-nonce"
+            >
+              {'.inline{color:blue}'}
+            </Asset>
+            <Asset
+              tag="style"
+              attrs={{ id: 'inline-css-placeholder' }}
+              inlineCss
+              nonce="ssr-nonce"
+            />
+            <Asset {...({ tag: 'unknown' } as any)} />
+          </head>
+          <body />
+        </html>
+      </RouterContextProvider>,
+    )
+
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+
+    const title = doc.head.querySelector('title')
+    expect(title?.textContent).toBe('Server Title')
+    expect(title?.getAttribute('lang')).toBe('en')
+
+    const meta = doc.head.querySelector('meta[name="description"]')
+    expect(meta?.getAttribute('content')).toBe('Server desc')
+
+    const defaultCss = doc.head.querySelector(
+      'link[href="/default-precedence.css"]',
+    )
+    expect(defaultCss?.getAttribute('rel')).toBe('stylesheet')
+    expect(defaultCss?.getAttribute('data-precedence')).toBe('default')
+    expect(defaultCss?.getAttribute('nonce')).toBe('ssr-nonce')
+
+    const customCss = doc.head.querySelector(
+      'link[href="/custom-precedence.css"]',
+    )
+    expect(customCss?.getAttribute('data-precedence')).toBe('high')
+    expect(customCss?.getAttribute('nonce')).toBe('ssr-nonce')
+
+    const icon = doc.head.querySelector('link[rel="icon"]')
+    expect(icon?.getAttribute('href')).toBe('/favicon.ico')
+    expect(icon?.hasAttribute('data-precedence')).toBe(false)
+    expect(icon?.getAttribute('nonce')).toBe('ssr-nonce')
+
+    const regularStyle = doc.head.querySelector('style#regular-style')
+    expect(regularStyle?.textContent).toBe('.regular{color:red}')
+    expect(regularStyle?.getAttribute('nonce')).toBe('ssr-nonce')
+    expect(regularStyle?.hasAttribute('data-tsr-inline-css')).toBe(false)
+
+    const emptyStyle = doc.head.querySelector('style#empty-style')
+    expect(emptyStyle?.textContent).toBe('')
+
+    const inlineCssStyle = doc.head.querySelector('style#inline-css-style')
+    expect(inlineCssStyle?.textContent).toBe('.inline{color:blue}')
+    expect(inlineCssStyle?.getAttribute('nonce')).toBe('ssr-nonce')
+    expect(inlineCssStyle?.getAttribute('data-tsr-inline-css')).toBe('')
+
+    const inlineCssPlaceholder = doc.head.querySelector(
+      'style#inline-css-placeholder',
+    )
+    expect(inlineCssPlaceholder?.getAttribute('data-tsr-inline-css')).toBe('')
+    expect(inlineCssPlaceholder?.textContent).toBe('')
+
+    expect(html).not.toContain('client-dom-only')
+    expect(html).not.toContain('suppressHydrationWarning')
+  } finally {
+    existingInlineStyle.remove()
+  }
+})
+
+test('renders non-script Asset outside RouterContextProvider without warning', () => {
+  const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    const html = ReactDOMServer.renderToString(
+      <Asset tag="meta" attrs={{ name: 'standalone', content: 'ok' }} />,
+    )
+    expect(html).toBe('<meta name="standalone" content="ok"/>')
+    expect(warnSpy).not.toHaveBeenCalled()
+  } finally {
+    warnSpy.mockRestore()
+  }
+})
+
+test('preserves nonce precedence and preventScriptHoist parity on SSR Asset', () => {
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory(),
+    isServer: true,
+  })
+
+  const html = ReactDOMServer.renderToString(
+    <RouterContextProvider router={router}>
+      <Asset
+        tag="link"
+        attrs={{ rel: 'stylesheet', href: '/a.css', nonce: 'attrs-nonce' }}
+        nonce="prop-nonce"
+      />
+      <Asset
+        tag="style"
+        attrs={{ id: 's-override', nonce: 'attrs-nonce' }}
+        nonce="prop-nonce"
+      >
+        {'.a{color:red}'}
+      </Asset>
+      <Asset
+        tag="link"
+        attrs={{ rel: 'stylesheet', href: '/b.css', nonce: 'attrs-only' }}
+      />
+      <Asset
+        tag="script"
+        attrs={{ src: '/hoisted.js', async: true }}
+        preventScriptHoist={false}
+      />
+      <Asset
+        tag="script"
+        attrs={{ src: '/not-hoisted.js', async: true }}
+        preventScriptHoist
+      />
+    </RouterContextProvider>,
+  )
+
+  const doc = new DOMParser().parseFromString(
+    `<html><head></head><body>${html}</body></html>`,
+    'text/html',
+  )
+
+  const linkOverride = doc.querySelector('link[href="/a.css"]')
+  expect(linkOverride?.getAttribute('nonce')).toBe('prop-nonce')
+
+  const styleOverride = doc.querySelector('style#s-override')
+  expect(styleOverride?.getAttribute('nonce')).toBe('prop-nonce')
+
+  // Matches client <Asset> behavior where undefined top-level nonce clears attrs.nonce
+  const linkAttrsOnly = doc.querySelector('link[href="/b.css"]')
+  expect(linkAttrsOnly?.hasAttribute('nonce')).toBe(false)
+
+  expect(doc.querySelector('script[src="/hoisted.js"]')).not.toBeNull()
+  expect(doc.querySelector('script[src="/not-hoisted.js"]')).not.toBeNull()
+})
+
+test.each([
+  ['true', true],
+  ['false', false],
+  [undefined, true],
+] as const)(
+  'production server isServer=true inlineCss respects TSS_INLINE_CSS_ENABLED=%s without router context',
+  async (envValue, expectInlineAttr) => {
+    const prev = process.env.TSS_INLINE_CSS_ENABLED
+    if (envValue === undefined) {
+      delete process.env.TSS_INLINE_CSS_ENABLED
+    } else {
+      process.env.TSS_INLINE_CSS_ENABLED = envValue
+    }
+
+    vi.resetModules()
+    vi.doMock('@tanstack/router-core/isServer', () => ({ isServer: true }))
+
+    try {
+      const { Asset: ServerAsset } = await import('../src/Asset')
+      const html = ReactDOMServer.renderToString(
+        <ServerAsset
+          tag="style"
+          attrs={{ id: 'prod-inline' }}
+          inlineCss
+          nonce="prod-nonce"
+        >
+          {'.prod{color:green}'}
+        </ServerAsset>,
+      )
+
+      const doc = new DOMParser().parseFromString(html, 'text/html')
+      const style = doc.querySelector('style#prod-inline')
+      expect(style?.textContent).toBe('.prod{color:green}')
+      expect(style?.getAttribute('nonce')).toBe('prod-nonce')
+      expect(style?.hasAttribute('data-tsr-inline-css')).toBe(expectInlineAttr)
+    } finally {
+      vi.doUnmock('@tanstack/router-core/isServer')
+      vi.resetModules()
+      if (prev === undefined) {
+        delete process.env.TSS_INLINE_CSS_ENABLED
+      } else {
+        process.env.TSS_INLINE_CSS_ENABLED = prev
+      }
+    }
+  },
+)
