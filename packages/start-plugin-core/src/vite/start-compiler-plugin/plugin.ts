@@ -75,7 +75,7 @@ type ViteModuleLoadOptions = {
  * with the bundler about an environment that opted out.
  */
 export function isBundledEnvironment(environment: Environment): boolean {
-  return Boolean((environment as any).config?.isBundled)
+  return environment.config.isBundled
 }
 
 export async function loadViteModuleFromEnvironment(
