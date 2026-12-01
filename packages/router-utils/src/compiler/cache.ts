@@ -121,13 +121,14 @@ async function partsCurrent(
     if (r.readable !== undefined && (summary !== null) !== r.readable) {
       return false
     }
+    // (an entry of a file without a summary reads as none: `readable` tells)
     const entries = r.entries
     if (
       entries !== undefined &&
-      (summary === null ||
-        !entries.every(
-          (n, i) => exportKeyOf(summary, n) === (r.keys?.[i] ?? null),
-        ))
+      summary !== null &&
+      !entries.every(
+        (n, i) => exportKeyOf(summary, n) === (r.keys?.[i] ?? null),
+      )
     ) {
       return false
     }
@@ -249,6 +250,16 @@ export class ReadList {
 
   /** A Vite dev server's reader map: notes a row before each read, while the compile owns its key's rows. */
   reads: ((id: string, part: Part) => void) | undefined
+  /** The rows noted, answered or not: the list owns each from its note (`ReaderMap.end`). */
+  readonly noted: Array<[id: string, part: Part]> = []
+
+  /** Notes the row of a read before the read (`reads`). */
+  note(id: string, part: Part): void {
+    if (this.reads) {
+      this.reads(id, part)
+      this.noted.push([id, part])
+    }
+  }
 
   /** A resolution or a registry entry (`id`: one per answer). */
   record(id: string, r: Read): void {
@@ -256,7 +267,7 @@ export class ReadList {
       return
     }
     if (r.kind === 'route-registry') {
-      this.reads?.(ROUTE_REGISTRY, `entry:${r.path}`)
+      this.note(ROUTE_REGISTRY, `entry:${r.path}`)
     }
     this.byId.add(id)
     this.entries.push(r)

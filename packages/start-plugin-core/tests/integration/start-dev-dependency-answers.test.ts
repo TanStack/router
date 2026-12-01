@@ -368,6 +368,64 @@ export const read = () => [kit.alpha, kit.beta]
   })
 })
 
+describe.each(modes)('Vite dev (%s): an edit undone', (mode) => {
+  const readerOf = (from: string) => `import { use } from './${from}'
+export const read = use(() => 'MARK_BLUE')
+`
+  const clientOnly = `export { createClientOnlyFn as use } from '@tanstack/react-start'\n`
+
+  // the edit's compile is held at its resolution of `./use2` until after the
+  // undo was requested: the undo answers from what it compiled before
+  test('while the compile of the edit is held: the restored text follows the file it reads', async () => {
+    let held: (() => void) | null = null
+    let release!: () => void
+    const released = new Promise<void>((r) => (release = r))
+    const hold: Plugin = {
+      name: 'test:hold-use2',
+      enforce: 'pre',
+      async resolveId(source, importer) {
+        if (
+          held &&
+          source === './use2' &&
+          importer?.split('?')[0]!.endsWith('/src/reader.ts') &&
+          this.environment.name === 'ssr'
+        ) {
+          const reached = held
+          held = null
+          reached()
+          await released
+        }
+        return null
+      },
+    }
+    const server = await open(mode, {
+      plugins: [hold],
+      files: {
+        'src/use.ts': clientOnly,
+        'src/use2.ts': clientOnly,
+        'src/reader.ts': readerOf('use'),
+      },
+    })
+    const read = () =>
+      outcome(async () => (await server.import('/src/reader.ts')).read())
+    expect(await read()).toBe('threw')
+
+    const reached = new Promise<void>((r) => (held = r))
+    await server.write({ 'src/reader.ts': readerOf('use2') })
+    const edited = server.transform('/src/reader.ts', 'ssr').catch(() => '')
+    await reached
+    await apply(mode, server, { 'src/reader.ts': readerOf('use') })
+    await server.transform('/src/reader.ts', 'ssr')
+    release()
+    await edited
+
+    await apply(mode, server, {
+      'src/use.ts': `export const use = <T,>(fn: T) => fn\n`,
+    })
+    await expect.poll(read).toBe('MARK_BLUE')
+  })
+})
+
 describe.each(modes)(
   'Vite dev (%s): edits of a file and its reader together',
   (mode) => {

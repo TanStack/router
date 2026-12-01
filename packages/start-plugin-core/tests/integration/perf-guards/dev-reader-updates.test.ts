@@ -97,6 +97,28 @@ describe('Vite dev: a self-accepting file other modules read', () => {
   })
 })
 
+describe('Vite dev: a file a reader no longer reads', () => {
+  test('a file that did not parse, which the reader stopped importing: its edit updates no reader', async () => {
+    const reader = (from: string) =>
+      `import { only } from '${from}'\nexport const a = only(() => 'MARK_1')\n${accept}`
+    const server = await startDevServer({
+      files: {
+        'src/broken.ts': `export const only = (\n`,
+        'src/kit.ts': target('Client'),
+        'src/r1.ts': reader('./broken'),
+      },
+    })
+    await server.transform('/src/r1.ts')
+    await server.edit({ 'src/r1.ts': reader('./kit') })
+    await server.transform('/src/r1.ts')
+    expect(
+      updated(
+        await server.edit({ 'src/broken.ts': `export const only = ((\n` }),
+      ),
+    ).toEqual({})
+  })
+})
+
 describe('Vite dev: a virtual module other modules read', () => {
   /** `virtual:kit`, loaded from `src/kit.source`, which its `load` watches. */
   const virtualKit = (root: () => string): Plugin => ({

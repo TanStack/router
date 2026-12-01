@@ -363,15 +363,16 @@ output from the result.
 - **A reader is recompiled only when an answer it was given changes**; finding the readers is the host's part, and so
   is dropping their plans:
   - **A Vite dev server** keeps a reader map (`readers.ts`, `CompilerCaches.readers`): each read of another file's part
-    notes its reader before the read. A file event (its `hotUpdate`, or `watchChange` where Vite calls none: bundled
-    dev, `server.hmr: false`) compares the parts that have readers once for every environment, with the text Vite read
-    when it did: a reader whose own read list (the running compile's, or its published plan's) holds another key for a
-    part loses its plan, and Vite invalidates its modules (the one-argument form: a transform in flight is dropped). A
-    removal drops the file's own rows and plans (`PlanCache.removed`: only a compile of a key's latest text publishes)
-    and evicts its readers. The route registry is a file of the map (its parts: its entries by path, keyed by
-    `digestFor`), and each publication is its event, compared in its own turn. A compile across an event that evicted
-    a reader, or across a creation or a removal, runs again before it returns (`epoch`) while its text is its key's
-    latest.
+    notes its reader before the read, and the read list owns that row from then on, answered or not. A plan goes with
+    its rows: a new compile of its key takes them, and its plan with them (a hit of it would follow nothing). A file
+    event (its `hotUpdate`, or `watchChange` where Vite calls none: bundled dev, `server.hmr: false`) compares the parts
+    that have readers once for every environment, with the text Vite read when it did: a reader whose own read list (the
+    running compile's, or its published plan's) holds another key for a part loses its plan, and Vite invalidates its
+    modules (the one-argument form: a transform in flight is dropped). A removal drops the file's own rows and plans
+    (`PlanCache.removed`: only a compile of a key's latest text publishes) and evicts its readers. The route registry is
+    a file of the map (its parts: its entries by path, keyed by `digestFor`), and each publication is its event,
+    compared in its own turn. A compile across an event that evicted a reader, or across a creation or a removal, runs
+    again before it returns (`epoch`) while its text is its key's latest.
   - **Resolutions (R47)** are rows of their answer (`resolutionRow`: failed, external, or the file found), written and
     dropped with the reader's other rows. Every file event asks again, in one pass (`ReadCheck`, each failed
     resolution once whatever readers hold it), the resolutions of the readers of the rows it may move: the failed

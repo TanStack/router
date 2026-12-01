@@ -376,7 +376,7 @@ async function settle(
       published = cache.set(entry)
       return { kind: 'plan', entry }
     } finally {
-      readers?.end(key, reads, published)
+      readers?.end(caches, key, reads, published)
     }
   }
 }
@@ -524,7 +524,7 @@ async function runAttempt(
         entry,
       ))
       list.record(`resolve\0${importer}\0${specifier}`, entry)
-      list.reads?.(resolutionRow(resolved), 'resolution')
+      list.note(resolutionRow(resolved), 'resolution')
       // an external has nothing readable behind it
       return resolved === EXTERNAL_RESOLUTION ? null : resolved
     })
@@ -543,16 +543,15 @@ async function runAttempt(
     )
   // The reads of another file's parts: each returns one part and records
   // its key (README.md, "Values and summaries")
-  const reads = list.reads
   const readableOf = async (canonicalId: string) => {
-    reads?.(canonicalId, 'readable')
+    list.note(canonicalId, 'readable')
     const readable = (await factsOf(canonicalId)).summary !== null
     list.recordPart(canonicalId, 'readable', readable)
     return readable
   }
   const parts: FileParts = {
     marker: async (canonicalId) => {
-      reads?.(canonicalId, 'marker')
+      list.note(canonicalId, 'marker')
       const marker = await once(`marker\0${canonicalId}`, () =>
         awaitFacts(canonicalId, host.rawFacts.marker(canonicalId, env.name)),
       )
@@ -561,13 +560,13 @@ async function runAttempt(
     },
     readable: readableOf,
     shape: async (canonicalId) => {
-      reads?.(canonicalId, 'shape')
+      list.note(canonicalId, 'shape')
       const { targetFacts } = await targetOf(canonicalId)
       list.recordPart(canonicalId, 'shape', shapeKey(targetFacts))
       return targetFacts
     },
     names: async (canonicalId) => {
-      reads?.(canonicalId, 'names')
+      list.note(canonicalId, 'names')
       const { targetFacts } = await targetOf(canonicalId)
       list.recordPart(canonicalId, 'names', namesKey(targetFacts))
       return targetFacts.exportNames
@@ -577,14 +576,14 @@ async function runAttempt(
     // a lookup reads whether the file is readable and that entry, not the
     // file's others; its stars (the shape) only past a missing entry
     entryOf: async (canonicalId, name) => {
-      reads?.(canonicalId, 'readable')
-      reads?.(canonicalId, `entry:${name}`)
+      list.note(canonicalId, 'readable')
+      list.note(canonicalId, `entry:${name}`)
       const { summary } = await factsOf(canonicalId)
       list.recordPart(canonicalId, 'readable', summary !== null)
+      list.recordEntry(canonicalId, name, summary && exportKeyOf(summary, name))
       if (summary === null) {
         return undefined
       }
-      list.recordEntry(canonicalId, name, exportKeyOf(summary, name))
       return ownEntry(summary.exports, name) ?? null
     },
     starsOf: async (canonicalId) => (await parts.shape(canonicalId)).stars,

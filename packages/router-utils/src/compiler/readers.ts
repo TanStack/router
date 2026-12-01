@@ -8,8 +8,10 @@
  * it returns (`epoch`), unless its text is no longer its key's latest.
  *
  * The map keeps one direction: what a reader read, and the key of each
- * part, is its read list: the running attempt's, or its published plan's
- * once the attempt published (one owner at a time: `attempts`). A
+ * part, is its read list: the running attempt's, which owns each row from
+ * its note, answered or not (`ReadList.noted`), or its published plan's
+ * once the attempt published (one owner at a time: `attempts`). A plan
+ * whose rows go goes with them: a hit of it would follow nothing. A
  * resolution's row is of its answer (`resolutionRow`: failed, external, or
  * the file found): an event asks again, in one pass (`ReadCheck`, R47), the
  * resolutions of the readers of the rows it may move.
@@ -80,12 +82,7 @@ function keyIn(
         return key === undefined ? undefined : String(key)
       }
       const at = fp.entries?.indexOf(name) ?? -1
-      // (a file read as unreadable has no entry: each reads as none)
-      return at >= 0
-        ? entryKey(fp.keys?.[at] ?? null)
-        : fp.readable === false
-          ? entryKey(null)
-          : undefined
+      return at >= 0 ? entryKey(fp.keys?.[at] ?? null) : undefined
     }
   }
   return undefined
@@ -94,6 +91,7 @@ function keyIn(
 export class ReaderMap {
   /** Moves at each event that evicted a reader, a file's creation or removal. */
   epoch = 0
+  /** The live readers' keys: a running attempt's, or a published plan's. */
   private readonly keys = new Map<string, PlanKey>()
   /** Canonical id → part → readers. */
   private readonly byId = new Map<string, Map<Part, Set<string>>>()
@@ -105,10 +103,10 @@ export class ReaderMap {
   private readonly events = new Map<string, Promise<Array<PlanKey>>>()
 
   /**
-   * An attempt of `key` begins with `list`: the reader's rows go (it notes
-   * them again as it reads), and only this attempt notes rows of the key
-   * from now on (`answer` may compile two texts of one key at once). Gives
-   * what notes a row, before the read.
+   * An attempt of `key` begins with `list`: the reader's rows go, and its
+   * plan (it notes them again as it reads), and only this attempt notes
+   * rows of the key from now on (`answer` may compile two texts of one key
+   * at once). Gives what notes a row, before the read.
    */
   begin(
     caches: CompilerCaches,
@@ -116,8 +114,8 @@ export class ReaderMap {
     list: ReadList,
   ): (id: string, part: Part) => void {
     const ks = planKeyString(key)
-    this.keys.set(ks, key)
     this.drop(caches, ks, key)
+    this.keys.set(ks, key)
     this.attempts.set(ks, list)
     return (id, part) => {
       if (this.attempts.get(ks) !== list) {
@@ -138,14 +136,20 @@ export class ReaderMap {
   }
 
   /** The attempt of `key` with `list` ended: its rows stay as its plan's (`published`), or go. */
-  end(key: PlanKey, list: ReadList, published: boolean): void {
+  end(
+    caches: CompilerCaches,
+    key: PlanKey,
+    list: ReadList,
+    published: boolean,
+  ): void {
     const ks = planKeyString(key)
     if (this.attempts.get(ks) !== list) {
       return
     }
-    this.attempts.delete(ks)
-    if (!published) {
-      this.dropList(ks, list.list())
+    if (published) {
+      this.attempts.delete(ks)
+    } else {
+      this.drop(caches, ks, key)
     }
   }
 
@@ -166,29 +170,39 @@ export class ReaderMap {
     )
   }
 
-  /** The rows of reader `key`: its published plan's and its running attempt's (which loses them). */
+  /**
+   * Reader `key` goes: its published plan's rows and that plan, its
+   * running attempt's rows (the attempt loses them).
+   */
   private drop(caches: CompilerCaches, ks: string, key: PlanKey): void {
-    const plan = planCacheFor(caches, key.env).get(key)
+    const cache = planCacheFor(caches, key.env)
+    const plan = cache.get(key)
     if (plan) {
       this.dropList(ks, plan.plan.dependencies)
+      cache.delete(key)
     }
     const list = this.attempts.get(ks)
     if (list) {
       this.attempts.delete(ks)
-      this.dropList(ks, list.list())
+      for (const [id, part] of list.noted) {
+        this.unrow(ks, id, part)
+      }
+    }
+    this.keys.delete(ks)
+  }
+
+  private unrow(ks: string, id: string, part: Part): void {
+    const all = this.byId.get(id)
+    if (all?.get(part)?.delete(ks) && all.get(part)!.size === 0) {
+      all.delete(part)
+      if (all.size === 0) {
+        this.byId.delete(id)
+      }
     }
   }
 
   private dropList(ks: string, list: ReadonlyArray<Read>): void {
-    const unrow = (id: string, part: Part) => {
-      const all = this.byId.get(id)
-      if (all?.get(part)?.delete(ks) && all.get(part)!.size === 0) {
-        all.delete(part)
-        if (all.size === 0) {
-          this.byId.delete(id)
-        }
-      }
-    }
+    const unrow = (id: string, part: Part) => this.unrow(ks, id, part)
     for (const fp of list) {
       if (fp.kind === 'route-registry') {
         unrow(ROUTE_REGISTRY, `entry:${fp.path}`)
@@ -207,17 +221,19 @@ export class ReaderMap {
     }
   }
 
-  /** Evicts the readers' plans, their rows first; gives their keys. */
+  /** Evicts the readers (`drop`); gives their keys. */
   private evict(
     caches: CompilerCaches,
     readers: Iterable<string>,
   ): Array<PlanKey> {
     const out: Array<PlanKey> = []
     for (const ks of readers) {
-      const key = this.keys.get(ks)!
-      this.drop(caches, ks, key)
-      planCacheFor(caches, key.env).delete(key)
-      out.push(key)
+      // (one gone meanwhile, while the event read: `changed`)
+      const key = this.keys.get(ks)
+      if (key) {
+        this.drop(caches, ks, key)
+        out.push(key)
+      }
     }
     if (out.length > 0) {
       this.epoch++
