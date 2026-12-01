@@ -64,23 +64,20 @@ entry, an include, a container) or an RSC client-reference connection reaches, d
 what a watch-written cache restored.
 
 1. **A module's record is what the loader served**, written once per loader run at its exit
-   (`StartRsbuildCompilerSession.record`, the session's sink: the loader hands each module to
-   `StartCompilerSession.transform`, which calls the sink with every answer's outcome, current or not, before the
-   commit of a current one): compiled and served as it is (what its compile read, when the compiler checks records:
+   (`StartRsbuildCompilerSession.keep`: the loader hands each module to `StartCompilerSession.transform`, which
+   answers and writes nothing, and keeps the answer: the record, then import protection's importer record): compiled and served as it is (what its compile read, when the compiler checks records:
    it watches or its cache outlives the process; its server functions, the warnings its compile found, a package's Start use, import protection's record);
    served as its mock (the same, without server functions); not compiled (served as its bytes: nothing, and what an
    earlier compile left is removed, import protection's record included); failed (its located errors, and what its
    compile read). The asset
    and edge passes write through it too. A provider module (`?tss-serverfn-handler`, `?tss-serverfn-split`) always
    records what it provides, also nothing: an empty provider and one not built yet are different facts. One index
-   (`recorded`, by resource and instance: the host's, as long-lived as the compilers' modules, not the session's
-   committed-id set, which holds current commits only) says which modules' `buildInfo` holds a record, with three
+   (`recorded`, by resource and instance: the host's, as long-lived as the compilers' modules; the session asks it
+   whether a module it does not admit has a record to clear) says which modules' `buildInfo` holds a record, with three
    sub-indexes for its readers (`fnModules`, `warned`, `packageUses`), pruned with the plans (`retain`) and restored
-   from `buildInfo` on a cache restart (`noteRestored`). A compile overtaken by a newer one of the same id (not
-   `current()` when its record is written: the module's request stays open until then) takes nothing out of the index.
+   from `buildInfo` on a cache restart (`noteRestored`).
 2. **The registry is derived at settlement from the modules the compilation holds, by one writer**
-   (`deriveServerFns`; the session's `serverFnsAtSettlement`: on this host a compile registers nothing, Vite is
-   unchanged). It runs at `finishMake` stage −20, after the record check, and in a closure round that follows builds (the last
+   (`deriveServerFns`: on this host a compile registers nothing; Vite's host registers each kept answer). It runs at `finishMake` stage −20, after the record check, and in a closure round that follows builds (the last
    run derives again when a loader ran since: `loaderRuns`). A function needs a real caller: a defining module declares
    its functions when an entry reaches it without passing the server-function resolver (Start's own module, which
    imports the provider of everything it lists); a provider is admitted when something asks for its file's functions

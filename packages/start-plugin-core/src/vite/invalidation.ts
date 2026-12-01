@@ -36,7 +36,7 @@ export function devHosts(
 
 /**
  * Whether Vite keeps what a hook of module `id`, begun now, returns
- * (`TransformHooks.kept`): Vite has not invalidated the module since. It
+ * (`ViteCompilerState.applyAnswer`'s `kept`): Vite has not invalidated the module since. It
  * compares the same stamp before it keeps a transform's result. A module
  * with no node yet (a first load) has stamp 0. A build keeps every result,
  * and so does a bundled environment (bundled dev's client): it has no

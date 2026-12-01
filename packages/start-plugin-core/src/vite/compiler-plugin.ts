@@ -342,22 +342,16 @@ function envCompilerPlugins(
           // never compiled (the transform filters exclude it), and an
           // import the compiler does not read may have brought it here:
           // a denied file's text is served as its mock
-          const { outcome } = await s.start.transform(
-            {
-              moduleType: 'asset',
-              id,
-              env,
-            },
+          const kept = keptByVite(this.environment, id)
+          const answered = await s.start.transform(
+            { moduleType: 'asset', id, env },
             () =>
               state.hostFor(s, this.environment, (source, imp, options) =>
                 this.resolve(source, imp, options),
               ),
-            {
-              warn: (d) => this.warn(d.message),
-              committed: () => state.afterCommit(s, env),
-              kept: keptByVite(this.environment, id),
-            },
           )
+          await state.applyAnswer(s, env, id, null, answered, kept)
+          const { outcome } = answered
           if (outcome.kind === 'failed' && outcome.error) {
             this.error(outcome.error)
           }

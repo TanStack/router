@@ -20,7 +20,6 @@ import {
   langFromId,
   liveKey,
   parseModule,
-  pathOfId,
   releaseEnvironment,
   reportCompileDiagnostics,
   settleModule,
@@ -40,10 +39,7 @@ import {
   gateToken,
 } from '../server-fns/ids'
 import { ServerFnRegistry } from '../server-fns/registry'
-import {
-  createImportProtection,
-  runReports,
-} from '../import-protection/session'
+import { createImportProtection } from '../import-protection/session'
 import { normalizePath } from '../utils'
 import { IMPORT_EDGES_PLANNER } from '../import-protection/violations'
 import { namesStartSpecifier, startRecognizer } from './recognizer'
@@ -56,7 +52,12 @@ import {
 } from './package-class'
 import { isVueSfc, vueReport } from './vue'
 import { originalPositions } from './reprinted'
-import type { ImportProtection, Judgement } from '../import-protection/session'
+import type {
+  ImportProtection,
+  IpRecord,
+  Judgement,
+  Report,
+} from '../import-protection/session'
 import type { SfcLocate } from './vue'
 import type { EdgeModuleIds } from '../import-protection/edge-modules'
 import type { HydratePlannerConfig } from '../planners/hydrate'
@@ -112,15 +113,6 @@ export interface StartCompilerSessionOptions {
    * compile that recognises the use reports it.
    */
   packageUseAtSeal?: boolean
-  /**
-   * The host derives the server-function registry from the modules each of
-   * its compilations holds, as its one writer (`ServerFnRegistry.replace`):
-   * a compile registers nothing. Rsbuild, whose compilations keep, restore
-   * and drop modules on their own schedule, and whose loader may serve a
-   * module otherwise than it compiled (an import-protection mock). Default:
-   * each compile replaces its module's snapshot.
-   */
-  serverFnsAtSettlement?: boolean
   framework: CompileStartFrameworkOptions
   /** From the bundler's command or action, never `process.env.NODE_ENV`. */
   mode: 'dev' | 'build'
@@ -196,12 +188,12 @@ export interface ScriptRequest {
   moduleType: 'js'
   pass: 'main' | 'late'
   /**
-   * A child compilation's module (Rsbuild: a worker's), another module than
-   * the compiler's of the same id: its own key in the committed-id set,
-   * never a registry writer; the id's import protection record is retired
-   * only when its last committed instance retires.
+   * Whether the host holds a record of the module (its server functions,
+   * import protection's importer record, what its compile read), asked of
+   * a module the session does not admit: one with a record is settled, so
+   * that its answer clears the record.
    */
-  instance?: 'child'
+  recorded: () => boolean
   /** The bundler's id (path with query). */
   id: string
   code: string
@@ -237,14 +229,12 @@ export interface ScriptRequest {
 /**
  * An asset id (`x.ts?raw`, `x.svg?url`, `?inline`, `?worker`, a file the
  * bundler loads as no script): never compiled, judged by import protection
- * alone (a denied file's text is served as its mock). An answer the
- * bundler no longer keeps commits and reports nothing (`transformAsset`).
+ * alone (a denied file's text is served as its mock).
  */
 export interface AssetRequest {
   moduleType: 'asset'
   id: string
   env: StartCompilerEnvironment
-  instance?: 'child'
 }
 
 /** What the host serves for a module (`StartCompilerSession.transform`). */
@@ -283,7 +273,7 @@ export interface ReportedDiagnostic {
 }
 
 /** A warning to report once per run: `claim` takes it in the run's ledger (true: new). */
-interface ReportedWarning extends ReportedDiagnostic {
+export interface ReportedWarning extends ReportedDiagnostic {
   /** The module it is of, when not the compiled file (a bundle's source). */
   module?: string
   claim: () => boolean
@@ -300,41 +290,31 @@ export interface Diagnosis {
   warnings: Array<ReportedWarning>
 }
 
-/** What a host hands `transform` besides the module: where a committed answer's warnings go, and what follows a commit. */
-export interface TransformHooks {
-  /** Where a committed answer's warnings go, each claimed in the run's ledger; absent: a host that decides them itself (Rsbuild: at seal, from the records the sink writes). */
-  warn?: NonNullable<StartDiagnosticSink['warn']>
-  /** After a commit, before the caller gets its answer (Vite: the dev reporter's flush). */
-  committed?: () => void | Promise<void>
-  /**
-   * Whether the bundler keeps what this hook returns, read before each
-   * write (the commit, each report): Vite dev, its module not invalidated
-   * since the hook began. Absent: always (a build, Vite's bundled dev and
-   * the webpack family run a module's hooks again before they deliver the
-   * next event that could overtake them, and keep every result).
-   */
-  kept?: () => boolean
-  /**
-   * Every answer's own record, current or not, in the turn of its commit
-   * and before it: the host's instance-local store of what this run served
-   * (Rsbuild: the module's `buildInfo`, which a held module and a warm
-   * restart keep). `current`: whether the commit follows.
-   */
-  sink?: (
-    outcome: ModuleOutcome,
-    record: ModuleRecord,
-    current: boolean,
-  ) => void
+/**
+ * What `transform` answers: the outcome to serve, what it served as plain
+ * data, and what it tells. The host keeps the record where it keeps its
+ * modules' state, for an answer the bundler keeps (Rsbuild: the module's
+ * `buildInfo`; Vite: the registry and import protection's importer
+ * record, `applyAnswer`), and then runs the reports. A compile error
+ * (`failed` with `errors`) leaves what the module's last answer recorded.
+ */
+export interface Answered {
+  outcome: ModuleOutcome
+  record: ModuleRecord
+  /** Import protection's reports, in order (`runReports`). */
+  reports: ReadonlyArray<Report>
 }
 
-/** What one answer served, as plain data (`TransformHooks.sink`). */
+/** What one answer served, as plain data (`Answered.record`). */
 export interface ModuleRecord {
   /** The server functions the module declares as it is served (a mock: none). */
   fns: Array<ServerFnFact> | null
-  /** Import protection's persistable record of the module (`ImportProtectionEnv.buildInfoOf`). */
-  ip: { key: string; value: unknown } | null
-  /** Every warning the compile found, unclaimed. */
-  warnings: Array<ReportedDiagnostic>
+  /** Import protection's judged record of the module (null: none judged). */
+  ip: IpRecord | null
+  /** The compile's warnings, each with its claim in the run's ledger. */
+  warnings: ReadonlyArray<ReportedWarning>
+  /** The package-use warnings, claimed likewise (a host deciding them at seal reads `packageUse`). */
+  packageWarnings: ReadonlyArray<ReportedWarning>
   /** A Start use in a package (`usesStartInPackage`). */
   packageUse: boolean
   /** What the plan's compile read (its key and dependencies), for a webpack-family record. */
@@ -345,23 +325,17 @@ const NO_RECORD: ModuleRecord = {
   fns: null,
   ip: null,
   warnings: [],
+  packageWarnings: [],
   packageUse: false,
   reads: null,
 }
 
 const PASSTHROUGH: ModuleOutcome = { kind: 'passthrough' }
 
-/** An answer of `transform`, and what its commit writes and tells. */
-interface Answer {
-  outcome: ModuleOutcome
-  judgement: Judgement | null
-  diagnosis: Diagnosis | null
-}
-
-const PASSED: Answer = {
+const PASSED: Answered = {
   outcome: PASSTHROUGH,
-  judgement: null,
-  diagnosis: null,
+  record: NO_RECORD,
+  reports: [],
 }
 
 export class StartCompilerSession {
@@ -379,15 +353,6 @@ export class StartCompilerSession {
   readonly warnings = new WarningLedger()
   /** Rsbuild: the last production client build's publication (`publishClientOutput`); null before the run's first. */
   private published: ClientPublication | null = null
-  /**
-   * The modules with a committed record: by file, each module as
-   * `${env}\0${id}` (the bundler's id: a derived output is a module of its
-   * own; a child instance apart), written by the commit of a current answer
-   * only. A module no longer admitted is left to the bundler without asking
-   * the core only when it has none. (A host keeps its own index of what its
-   * per-module store holds: Rsbuild's `recorded`, of `buildInfo`.)
-   */
-  private readonly committed = new Map<string, Set<string>>()
   private readonly routerConfigs = new Map<
     'client' | 'server',
     RouterPlannerConfig
@@ -623,31 +588,22 @@ export class StartCompilerSession {
    * One module of the bundler's main transform, settled in the core and
    * judged: admitted (`compiles`) → settled → diagnosed (pure) → judged by
    * import protection → its edge modules defined (every answer: its code
-   * names them) → the outcome; then, for a current answer only (one the
-   * bundler keeps, `hooks.kept`, read in the commit's turn), the
-   * commit: the registry, import protection's importer
-   * record, the committed-id set, then the warnings (claimed in the run's
-   * ledger), import protection's reports (each while the answer is still
-   * current) and `hooks.committed`; a compile error commits nothing. The caller
-   * always gets its own answer. A module not admitted is left to the
-   * bundler without asking the core unless the session committed a record
-   * of it or the core holds its key: then the core settles it (a request
-   * in flight is overtaken) and its commit retires the record. `host`: the
-   * host services, made for a module the session takes.
+   * names them) → the answer (`Answered`), which writes nothing of the
+   * session's: the host keeps its record and runs its reports. A module not
+   * admitted is left to the bundler without asking the core unless the host
+   * holds a record of it (`recorded`) or the core holds its key: then the
+   * core settles it (a request in flight is overtaken) and its answer
+   * clears the record. `host`: the host services, made for a module the
+   * session takes.
    */
   async transform(
     req: ModuleRequest,
     host: () => HostServices,
-    hooks: TransformHooks,
-  ): Promise<{ outcome: ModuleOutcome; committed: boolean }> {
+  ): Promise<Answered> {
     if (req.moduleType === 'asset') {
-      return this.transformAsset(req, hooks)
+      return this.transformAsset(req)
     }
     const identity = req.identity ?? identify(req.id)
-    // (a module id's path as the core keys a file: the host's ids are
-    // normalized already)
-    const file = pathOfId(req.id)
-    const key = committedKey(req.env.name, req.id, req.instance)
     const late = req.pass === 'late'
     // (the late pass also takes every module of a package that declares
     // Start, as before D-30: its modules hand Start values on under any
@@ -658,20 +614,16 @@ export class StartCompilerSession {
     // (the bundler's type of the module, for an admitted one only)
     const type = admits ? (req.typeOf?.() ?? 'js') : 'js'
     if (type === 'asset') {
-      return this.transformAsset(
-        {
-          moduleType: 'asset',
-          id: req.id,
-          env: req.env,
-          ...(req.instance && { instance: req.instance }),
-        },
-        hooks,
-      )
+      return this.transformAsset({
+        moduleType: 'asset',
+        id: req.id,
+        env: req.env,
+      })
     }
     const admitted = admits && type === 'js'
     if (
       !admitted &&
-      !this.committed.get(file)?.has(key) &&
+      !req.recorded() &&
       !liveKey(this.caches, {
         env: req.env.name,
         canonicalId: identity.canonicalId,
@@ -680,187 +632,43 @@ export class StartCompilerSession {
           : this.configFor(req.env).configKey,
       })
     ) {
-      hooks.sink?.(PASSTHROUGH, NO_RECORD, true)
-      return { outcome: PASSTHROUGH, committed: false }
+      return PASSED
     }
     const input = { ...req, late }
-    return this.settleCore(input, host(), async (output) => {
-      const current = hooks.kept ?? KEPT
-      let answer =
-        admitted && output ? this.answer(req, identity, output) : PASSED
-      if (answer instanceof Promise) {
-        answer = await answer
-      }
-      const { outcome, diagnosis, judgement } = answer
-      const isCurrent = current()
-      if (hooks.sink) {
-        hooks.sink(outcome, this.recordOf(req, identity, answer), isCurrent)
-      }
-      if (!isCurrent) {
-        return { outcome, committed: false }
-      }
-      if (outcome.kind === 'failed' && outcome.errors.length > 0) {
-        // a compile error: the module's record stays as its last commit
-        // left it (the bundler keeps no output of this answer)
-        return { outcome, committed: false }
-      }
-      this.commit(req, identity, file, key, answer)
-      if (diagnosis && hooks.warn) {
-        for (const w of diagnosis.packageWarnings) {
-          if (w.claim()) {
-            hooks.warn(w.d, w.at, w.generated, w.module)
-          }
-        }
-        for (const w of diagnosis.warnings) {
-          if (w.claim()) {
-            hooks.warn(w.d, w.at, w.generated, w.module)
-          }
-        }
-      }
-      if (judgement && judgement.reports.length > 0) {
-        await runReports(judgement.reports, current)
-      }
-      const committed = hooks.committed?.()
-      if (committed) {
-        await committed
-      }
-      return { outcome, committed: true }
-    })
-  }
-
-  /** An answer's own record (`TransformHooks.sink`). */
-  private recordOf(
-    req: ScriptRequest,
-    identity: ReturnType<typeof identify>,
-    answer: Answer,
-  ): ModuleRecord {
-    const { outcome, judgement, diagnosis } = answer
-    const output = outcome.kind === 'passthrough' ? null : outcome.output
-    return {
-      fns: outcome.kind === 'served' && output ? serverFnFactsOf(output) : null,
-      ip: judgement
-        ? (this.ip?.env(req.env.name).buildInfoOf(judgement.record) ?? null)
-        : null,
-      warnings: diagnosis?.warnings ?? [],
-      packageUse: output
-        ? this.usesStartInPackage(output, identity.path)
-        : false,
-      reads: output?.reads ?? null,
-    }
-  }
-
-  /** Keeps the committed-id set's modules of `envs` whose file `keep` keeps (a compilation that no longer depends on a file). */
-  retainCommitted(
-    envs: ReadonlySet<string>,
-    keep: (path: string) => boolean,
-  ): void {
-    for (const [file, keys] of this.committed) {
-      if (keep(file)) {
-        continue
-      }
-      for (const key of keys) {
-        if (envs.has(key.slice(0, key.indexOf('\u0000')))) {
-          keys.delete(key)
-        }
-      }
-      if (keys.size === 0) {
-        this.committed.delete(file)
-      }
-    }
-  }
-
-  private dropCommitted(file: string, key: string): void {
-    const keys = this.committed.get(file)
-    if (keys?.delete(key) && keys.size === 0) {
-      this.committed.delete(file)
-    }
-  }
-
-  private addCommitted(file: string, key: string): void {
-    let keys = this.committed.get(file)
-    if (!keys) {
-      keys = new Set()
-      this.committed.set(file, keys)
-    }
-    keys.add(key)
+    return this.settleCore(input, host(), (output) =>
+      admitted && output ? this.answer(req, identity, output) : PASSED,
+    )
   }
 
   /**
    * `transform` of an asset id: import protection's verdict on it
-   * (`ImportProtectionEnv.assetOutput`: a denied file's text is its mock),
-   * committed (or the record retired, when nothing denies it) and reported
-   * only while the bundler keeps it (`hooks.kept`); the
-   * committed-id set follows (a host keeps the
-   * asset's own record: Rsbuild's `buildInfo`). Nothing writes the
-   * registry.
+   * (`ImportProtectionEnv.assetOutput`: a denied file's text is its mock).
+   * It declares no server function.
    */
-  private async transformAsset(
-    req: AssetRequest,
-    hooks: TransformHooks,
-  ): Promise<{ outcome: ModuleOutcome; committed: boolean }> {
+  private async transformAsset(req: AssetRequest): Promise<Answered> {
     const ipEnv = this.ip?.env(req.env.name)
-    if (!ipEnv) {
-      hooks.sink?.(PASSTHROUGH, NO_RECORD, true)
-      return { outcome: PASSTHROUGH, committed: false }
+    const out = ipEnv?.assetOutput(req.id)
+    let judgement = out && ipEnv!.judge(req.id, out)
+    if (judgement instanceof Promise) {
+      judgement = await judgement
     }
-    const judge = async (
-      current: () => boolean,
-    ): Promise<{ outcome: ModuleOutcome; committed: boolean }> => {
-      const out = ipEnv.assetOutput(req.id)
-      let judgement = out && ipEnv.judge(req.id, out)
-      if (judgement instanceof Promise) {
-        judgement = await judgement
-      }
-      if (judgement) {
-        ipEnv.defineEdges(judgement.edgeModules)
-      }
-      const outcome: ModuleOutcome = judgement?.error
-        ? { kind: 'failed', output: null, errors: [], error: judgement.error }
-        : judgement?.replacement
-          ? {
-              kind: 'mock',
-              output: null,
-              code: judgement.replacement,
-            }
-          : PASSTHROUGH
-      const isCurrent = current()
-      hooks.sink?.(
-        outcome,
-        judgement && outcome.kind !== 'passthrough'
-          ? { ...NO_RECORD, ip: ipEnv.buildInfoOf(judgement.record) }
-          : NO_RECORD,
-        isCurrent,
-      )
-      if (!isCurrent) {
-        return { outcome, committed: false }
-      }
-      const file = pathOfId(req.id)
-      const own = committedKey(req.env.name, req.id, req.instance)
-      if (outcome.kind !== 'passthrough') {
-        ipEnv.commit(req.id, judgement!.record)
-        this.addCommitted(file, own)
-      } else {
-        this.dropCommitted(file, own)
-        // (the id's record goes with its last committed instance)
-        const other = committedKey(
-          req.env.name,
-          req.id,
-          req.instance === 'child' ? undefined : 'child',
-        )
-        if (!this.committed.get(file)?.has(other)) {
-          ipEnv.retire(req.id)
-        }
-      }
-      if (judgement && judgement.reports.length > 0) {
-        await runReports(judgement.reports, current)
-      }
-      const committed = hooks.committed?.()
-      if (committed) {
-        await committed
-      }
-      return { outcome, committed: true }
+    if (!judgement) {
+      return PASSED
     }
-    return judge(hooks.kept ?? KEPT)
+    ipEnv!.defineEdges(judgement.edgeModules)
+    const outcome: ModuleOutcome = judgement.error
+      ? { kind: 'failed', output: null, errors: [], error: judgement.error }
+      : judgement.replacement
+        ? { kind: 'mock', output: null, code: judgement.replacement }
+        : PASSTHROUGH
+    return {
+      outcome,
+      record:
+        outcome.kind === 'passthrough'
+          ? NO_RECORD
+          : { ...NO_RECORD, ip: judgement.record },
+      reports: judgement.reports,
+    }
   }
 
   /**
@@ -873,7 +681,7 @@ export class StartCompilerSession {
     req: ScriptRequest,
     identity: ReturnType<typeof identify>,
     output: CompileOutput,
-  ): Answer | Promise<Answer> {
+  ): Answered | Promise<Answered> {
     const late = req.pass === 'late'
     if (
       late &&
@@ -891,6 +699,14 @@ export class StartCompilerSession {
       req.reach?.(),
       late ? (req.lang ?? 'jsx') : undefined,
     )
+    const record: ModuleRecord = {
+      fns: null,
+      ip: null,
+      warnings: diagnosis.warnings,
+      packageWarnings: diagnosis.packageWarnings,
+      packageUse: this.usesStartInPackage(output, identity.path),
+      reads: output.reads ?? null,
+    }
     if (diagnosis.errors.length > 0) {
       return {
         outcome: {
@@ -899,102 +715,38 @@ export class StartCompilerSession {
           errors: diagnosis.errors,
           error: null,
         },
-        judgement: null,
-        diagnosis,
+        record,
+        reports: [],
       }
     }
     const ipEnv = this.ip?.env(req.env.name)
-    if (!ipEnv) {
-      return this.judged(identity, req.code, output, null, diagnosis)
-    }
-    const judged = ipEnv.judge(req.id, output)
-    const define = (judgement: Judgement) => {
-      ipEnv.defineEdges(judgement.edgeModules)
-      return this.judged(identity, req.code, output, judgement, diagnosis)
-    }
-    return judged instanceof Promise ? judged.then(define) : define(judged)
-  }
-
-  /** The outcome of a judged answer (`answer`). */
-  private judged(
-    identity: ReturnType<typeof identify>,
-    code: string,
-    output: CompileOutput,
-    judgement: Judgement | null,
-    diagnosis: Diagnosis,
-  ): Answer {
-    let outcome: ModuleOutcome
-    if (judgement?.error) {
-      outcome = { kind: 'failed', output, errors: [], error: judgement.error }
-    } else if (judgement?.replacement) {
-      outcome = {
-        kind: 'mock',
-        output,
-        code: judgement.replacement,
+    const judged = (judgement: Judgement | null): Answered => {
+      let outcome: ModuleOutcome
+      if (judgement?.error) {
+        outcome = { kind: 'failed', output, errors: [], error: judgement.error }
+      } else if (judgement?.replacement) {
+        outcome = { kind: 'mock', output, code: judgement.replacement }
+      } else {
+        outcome = {
+          kind: 'served',
+          output,
+          unchanged: identity.derived === null && output.code === req.code,
+        }
+        record.fns = serverFnFactsOf(output)
       }
-    } else {
-      outcome = {
-        kind: 'served',
-        output,
-        unchanged: identity.derived === null && output.code === code,
-      }
-    }
-    return { outcome, judgement, diagnosis }
-  }
-
-  /**
-   * A current answer's writes (`transform`): served, mock, or failed by
-   * import protection (its judged record: the importer's edges hold), the
-   * server functions a served module declares (each output's own, as it
-   * compiled; a mock or a failure declares none), import protection's
-   * record, and the module enters the committed-id set; passthrough
-   * retires both and it leaves the set. Only the env module and a provider
-   * output (`provider`, `handler`: what it provides) write the registry; a
-   * split, shared or hydrate output never does. (A compile error commits nothing: `transform`.)
-   */
-  private commit(
-    req: ScriptRequest,
-    identity: ReturnType<typeof identify>,
-    file: string,
-    key: string,
-    { outcome, judgement }: Answer,
-  ): void {
-    const kept = outcome.kind !== 'passthrough'
-    const derived = identity.derived?.kind
-    if (
-      !this.opts.serverFnsAtSettlement &&
-      req.instance !== 'child' &&
-      (derived === undefined || derived === 'provider' || derived === 'handler')
-    ) {
-      this.registry.set(
-        req.env,
-        identity.canonicalId,
-        outcome.kind === 'served' ? serverFnFactsOf(outcome.output) : null,
-      )
-    }
-    const ipEnv = this.ip?.env(req.env.name)
-    if (kept) {
       if (judgement) {
-        ipEnv!.commit(req.id, judgement.record)
+        ipEnv!.defineEdges(judgement.edgeModules)
+        record.ip = judgement.record
       }
-      this.addCommitted(file, key)
-      return
+      return { outcome, record, reports: judgement?.reports ?? [] }
     }
-    const keys = this.committed.get(file)
-    keys?.delete(key)
-    // (the id's import protection record goes with its last committed
-    // instance: a child's passthrough leaves the compiler's)
-    const other = committedKey(
-      req.env.name,
-      req.id,
-      req.instance === 'child' ? undefined : 'child',
-    )
-    if (!keys?.has(other)) {
-      ipEnv?.retire(req.id)
+    if (!ipEnv) {
+      return judged(null)
     }
-    if (keys?.size === 0) {
-      this.committed.delete(file)
-    }
+    const judgement = ipEnv.judge(req.id, output)
+    return judgement instanceof Promise
+      ? judgement.then(judged)
+      : judged(judgement)
   }
 
   /**
@@ -1008,13 +760,11 @@ export class StartCompilerSession {
     host: HostServices,
   ): Promise<CompileOutput | null> {
     return this.settleCore(input, host, (output) => {
-      if (!this.opts.serverFnsAtSettlement) {
-        this.registry.set(
-          input.env,
-          identify(input.id).canonicalId,
-          output && serverFnFactsOf(output),
-        )
-      }
+      this.registry.set(
+        input.env,
+        identify(input.id).canonicalId,
+        output && serverFnFactsOf(output),
+      )
       return output
     })
   }
@@ -1033,7 +783,6 @@ export class StartCompilerSession {
   forget(path: string): void {
     this.registry.forget(path)
     this.ip?.forget(path)
-    this.committed.delete(path)
   }
 
   /**
@@ -1350,16 +1099,6 @@ export class StartCompilerSession {
   release(envName: string): void {
     releaseEnvironment(this.caches, envName)
     this.ip?.release(envName)
-    for (const [file, keys] of this.committed) {
-      for (const key of keys) {
-        if (key.startsWith(`${envName}\u0000`)) {
-          keys.delete(key)
-        }
-      }
-      if (keys.size === 0) {
-        this.committed.delete(file)
-      }
-    }
   }
 }
 
@@ -1564,16 +1303,8 @@ function leftToTheBundler(
   )
 }
 
-/** A module's key in the committed-id set: its environment and id, a child instance apart. */
-function committedKey(env: string, id: string, instance?: 'child'): string {
-  return `${env}\u0000${instance === 'child' ? '\u0000' : ''}${id}`
-}
-
 /** A ledger that claims nothing (`diagnose`: a warning is claimed when it is told). */
 const UNCLAIMED = { once: () => true }
-
-/** What a host without `TransformHooks.kept` gives: the bundler keeps every result. */
-const KEPT = () => true
 
 /** The configuration key of the late pass (import protection and start-env over a non-JS module's JS) of a configuration. */
 const lateConfigKey = (configKey: string) => `late\u0000${configKey}`

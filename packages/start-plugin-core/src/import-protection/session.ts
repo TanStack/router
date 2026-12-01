@@ -968,6 +968,15 @@ export class ImportProtectionEnv {
     }
   }
 
+  /** Whether a commit left a record of `importerId` (`commit`; `retire` clears it). */
+  recorded(importerId: string): boolean {
+    return (
+      this.byImporter.has(importerId) ||
+      this.edges.has(importerId) ||
+      this.shared.has(normalizePath(importerId))
+    )
+  }
+
   /** The mock a shared module is served as, rendered from the judged violation (no registered edge read). */
   private mockOf(self: EdgeViolation): string {
     return mockModuleCode(

@@ -55,12 +55,17 @@ export function scriptTransform(
     const sinkOf = () =>
       (sink ??= state.diagnosticSink(s, this, identity.path, code, mapped))
     const moduleType = options?.moduleType
-    const { outcome } = await s.start.transform(
+    // (read before the transform: an invalidation during it overtakes it)
+    const kept = keptByVite(environment, id)
+    const answered = await s.start.transform(
       {
         moduleType: 'js',
         pass,
         id,
         identity,
+        recorded: () =>
+          s.start.registry.definedIn(identity.canonicalId) ||
+          (s.start.ip?.liveEnv(env.name)?.recorded(id) ?? false),
         code,
         env,
         inputMap: readInputMap,
@@ -82,13 +87,17 @@ export function scriptTransform(
             this.resolve(source, imp, resolveOptions),
           id,
         ),
-      {
-        warn: (d, at, generated, module) =>
-          sinkOf().warn(d, at, generated, module),
-        committed: () => state.afterCommit(s, env),
-        kept: keptByVite(environment, id),
-      },
     )
+    await state.applyAnswer(
+      s,
+      env,
+      id,
+      identity,
+      answered,
+      kept,
+      (d, at, generated, module) => sinkOf().warn(d, at, generated, module),
+    )
+    const { outcome } = answered
     if (outcome.kind === 'passthrough') {
       return null
     }

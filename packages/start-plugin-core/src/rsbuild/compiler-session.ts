@@ -33,6 +33,7 @@ import { StartCompilerSession } from '../compiler/session'
 import { isVueSfc } from '../compiler/vue'
 import { resolverManifest } from '../server-fns/resolver'
 import { rspackEdgeModuleIds } from '../import-protection/edge-modules'
+import { runReports } from '../import-protection/session'
 import {
   RSBUILD_ENVIRONMENT_NAMES,
   RSBUILD_RSC_LAYERS,
@@ -52,10 +53,10 @@ import {
   putParts,
 } from './module-record'
 import type {
+  Answered,
   ModuleOutcome,
   StartCompilerEnvironment,
   StartCompilerSessionOptions,
-  TransformHooks,
 } from '../compiler/session'
 import type { LoaderChainLike } from './vue'
 import type { EdgeModuleListener } from '../import-protection/session'
@@ -122,8 +123,7 @@ export interface ServerFnBuildInfo {
 /**
  * What a module's compile leaves on the module (`buildInfo`, which Rspack
  * persists and restores with it): the parts of one loader run's outcome,
- * written at its one exit (`StartRsbuildCompilerSession.record`, the
- * session's sink). Each part is a field of its own (Rspack converts a field
+ * written at its one exit (`StartRsbuildCompilerSession.keep`). Each part is a field of its own (Rspack converts a field
  * value by value: a reader of one part reads that part).
  */
 interface BuildInfoParts {
@@ -386,8 +386,6 @@ export class StartRsbuildCompilerSession {
       reportsSharedLate: true,
       // (from each compilation's modules, restored ones included: `host-plugin.ts`)
       packageUseAtSeal: true,
-      // (the host plugin's fold at `finishMake`, the one writer of the registry)
-      serverFnsAtSettlement: true,
       readFile: (file) => this.readFile(file),
       // our virtual modules go through `readFile`
       loadVirtual: () => Promise.resolve(null),
@@ -605,12 +603,11 @@ export class StartRsbuildCompilerSession {
    * whose `buildInfo` holds parts of Start's record (`record`), written by
    * their loader runs in this process or restored (`noteRestored`): the
    * host's index of its per-module store, as long-lived as the compilers'
-   * modules (it outlives a run's Start session; the session's committed-id
-   * set is another fact, its current commits). A loader exit touches the
+   * modules (it outlives a run's Start session, which asks it whether a
+   * module has a record: `ScriptRequest.recorded`). A loader exit touches the
    * `buildInfo` of a module with nothing to record only when the module is
    * in it (reading `buildInfo` creates it, for every module of the app
-   * otherwise), and the readers below are its parts: added to by every
-   * record, removed from only by a current one.
+   * otherwise), and the readers below are its parts.
    */
   private readonly recorded = new Set<string>()
 
@@ -996,7 +993,6 @@ export class StartRsbuildCompilerSession {
     }
     // the index of the records of modules the compilation no longer depends on
     const envs = new Set([...this.envsOf(compiler)].map((env) => env.name))
-    this.start.retainCommitted(envs, keepEnv)
     const kept = (key: string) => {
       const at = key.indexOf('\0')
       return (
@@ -1166,15 +1162,14 @@ export class StartRsbuildCompilerSession {
       // never compiled, and an import the compiler does not read may have
       // brought it here: a denied file's text is served as its mock
       const key = this.recordKey(env, ctx, id)
-      const { outcome } = await this.start.transform(
-        {
-          moduleType: 'asset',
-          id,
-          env,
-          ...(key.child && { instance: 'child' as const }),
-        },
-        () => this.hostFor(env),
-        { sink: this.sinkOf(ctx, env, key, identity) },
+      const { outcome } = await this.keep(
+        ctx,
+        env,
+        key,
+        identity,
+        await this.start.transform({ moduleType: 'asset', id, env }, () =>
+          this.hostFor(env),
+        ),
       )
       const mock = this.served(ctx, outcome)
       const type = ctx._module?.type ?? ''
@@ -1197,7 +1192,7 @@ export class StartRsbuildCompilerSession {
       return passthrough
     }
     // From here on every exit is this module's outcome, recorded once
-    // (`record`, through the session's sink): compiled and served as it is,
+    // (`record`, through `keep`): compiled and served as it is,
     // compiled and served as its mock, not compiled (served as its bytes),
     // or failed
     const key = this.recordKey(env, ctx, id)
@@ -1212,11 +1207,11 @@ export class StartRsbuildCompilerSession {
       }
       return parsedInputMap
     }
-    const { outcome } = await this.start.transform(
+    const answered = await this.start.transform(
       {
         moduleType: 'js',
         pass: late ? 'late' : 'main',
-        ...(key.child && { instance: 'child' as const }),
+        recorded: () => this.recorded.has(key.key),
         id,
         identity,
         code: source,
@@ -1239,8 +1234,8 @@ export class StartRsbuildCompilerSession {
         }),
       },
       () => this.hostFor(env),
-      { sink: this.sinkOf(ctx, env, key, identity) },
     )
+    const { outcome } = await this.keep(ctx, env, key, identity, answered)
     if (outcome.kind === 'passthrough') {
       return passthrough
     }
@@ -1269,22 +1264,27 @@ export class StartRsbuildCompilerSession {
   }
 
   /**
-   * The session's sink of one loader run (`TransformHooks.sink`, every
-   * answer's, current or not): the module's `buildInfo` parts of its outcome
-   * (`record`), one mapping for a module and an asset. Served as its bytes:
-   * nothing, but a provider module's server functions (always said, also
-   * none); failed: its located errors only (a compile's, or import
-   * protection's reports); otherwise what it served (a mock declares no
-   * server function in this environment). A module the loader built counts
-   * as compiled here (`EnvState.compiled`), and one served as its bytes when
-   * it held a record (its exit retires it).
+   * Keeps one loader run's answer (`StartCompilerSession.transform`): the
+   * module's `buildInfo` parts of its outcome (`record`), one mapping for a
+   * module and an asset. Served as its bytes: nothing, but a provider
+   * module's server functions (always said, also none); failed: its
+   * located errors only (a compile's, or import protection's reports);
+   * otherwise what it served (a mock declares no server function in this
+   * environment). Then, but for a compile error, import protection's
+   * importer record: committed, or retired by a module served as its bytes
+   * that held one, unless the module of the same resource in the other
+   * compiler (a child's, or the compiler's) holds one; then the reports. A
+   * module the loader built counts as compiled here (`EnvState.compiled`),
+   * and one served as its bytes when it held a record (its exit retires
+   * it). Gives the answer.
    */
-  private sinkOf(
+  private async keep(
     ctx: LoaderContextLike,
     env: EnvState,
     key: RecordKey,
     identity: ReturnType<typeof identify>,
-  ): NonNullable<TransformHooks['sink']> {
+    answered: Answered,
+  ): Promise<Answered> {
     // a provider module (the derived module the resolver imports the
     // wrappers from) always says what it provides, also nothing: its
     // defining module's record is of another module
@@ -1293,35 +1293,38 @@ export class StartRsbuildCompilerSession {
       identity.derived?.kind === 'handler'
         ? { version: 4, canonicalId: identity.canonicalId, facts: [] }
         : undefined
-    return (o, record) => {
-      if (
-        !key.child &&
-        (o.kind !== 'passthrough' || this.recorded.has(key.key))
-      ) {
-        env.compiled.add(ctx.resource)
+    const { outcome: o, record, reports } = answered
+    const had = this.recorded.has(key.key)
+    if (!key.child && (o.kind !== 'passthrough' || had)) {
+      env.compiled.add(ctx.resource)
+    }
+    const reads = this.reads(ctx, env, key, record.reads)
+    if (o.kind === 'passthrough') {
+      this.record(ctx, key, { fns: none })
+      // (the id's importer record goes with the last module that left one:
+      // a child's passthrough leaves the compiler's, and the other way)
+      const other = `${key.env}\0${key.child ? '' : '\0'}${ctx.resource}`
+      if (had && !this.recorded.has(other)) {
+        this.start.ip?.env(env.name).retire(key.id)
       }
-      const reads = this.reads(ctx, env, key, record.reads)
-      if (o.kind === 'passthrough') {
-        this.record(ctx, key, { fns: none })
-        return
+    } else if (o.kind === 'failed') {
+      // the module fails: its errors and what it read (an edit of that
+      // may build it again), and nothing else its previous build left
+      this.record(ctx, key, {
+        reads,
+        errors: o.error
+          ? (o.error as DevViolationError).reports.map((report) => ({
+              severity: 'error' as const,
+              message: report.message,
+              ...report.at,
+            }))
+          : o.errors.map((e) => locatedDiagnostic('error', e.d.message, e.at)),
+      })
+      if (o.errors.length > 0) {
+        // (a compile error: import protection's record stays as it was)
+        return answered
       }
-      if (o.kind === 'failed') {
-        // the module fails: its errors and what it read (an edit of that
-        // may build it again), and nothing else its previous build left
-        this.record(ctx, key, {
-          reads,
-          errors: o.error
-            ? (o.error as DevViolationError).reports.map((report) => ({
-                severity: 'error' as const,
-                message: report.message,
-                ...report.at,
-              }))
-            : o.errors.map((e) =>
-                locatedDiagnostic('error', e.d.message, e.at),
-              ),
-        })
-        return
-      }
+    } else {
       this.record(ctx, key, {
         reads,
         fns: record.fns
@@ -1340,9 +1343,14 @@ export class StartRsbuildCompilerSession {
           }
         }),
         packageUse: record.packageUse,
-        ip: record.ip,
+        ip: record.ip && this.start.ip!.env(env.name).buildInfoOf(record.ip),
       })
     }
+    if (o.kind !== 'passthrough' && record.ip) {
+      this.start.ip!.env(env.name).commit(key.id, record.ip)
+    }
+    await runReports(reports)
+    return answered
   }
 
   /**

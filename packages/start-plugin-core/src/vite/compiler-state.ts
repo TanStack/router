@@ -42,6 +42,7 @@ import {
   untestedDependencyIds,
 } from '../compiler/scope'
 import { Locator } from '../import-protection/locate'
+import { runReports } from '../import-protection/session'
 import { resolveImportProtectionConfig } from '../import-protection/config'
 import { ASSET_FILE_RE, bytesRule } from '../import-protection/rules'
 import { escapeRegExp, resolveViteId } from '../utils'
@@ -49,6 +50,7 @@ import { providerModuleId } from '../server-fns/registry'
 import { invalidateRegistry } from './invalidation'
 import { createVirtualWaits } from './virtual-waits'
 import type {
+  Answered,
   StartCompilerEnvironment,
   StartDiagnosticSink,
   StartPackageReach,
@@ -996,14 +998,51 @@ export class ViteCompilerState implements ClientBuilds {
   }
 
   /**
-   * What follows a commit of a module in an environment (`transform`'s, and
-   * the projections' of the late pass and the asset load): the import
-   * protection reports whose importers the graph (or the judged edges) can
-   * reach now are printed, before the module is served (a host completion
-   * event, no microtask polling).
+   * Keeps an answer of the session (`StartCompilerSession.transform`: the
+   * main and late passes', `script`, and the asset load's) while Vite keeps
+   * it (`kept`, read before each write): the server functions of a script's
+   * env module or provider output (a split, shared or hydrate output
+   * declares none), import protection's importer record (a passthrough
+   * retires it), the warnings, each claimed in the run's ledger, then the
+   * reports, and the reports whose importers the graph (or the judged
+   * edges) can reach now are printed before the module is served (a host
+   * completion event, no microtask polling). A compile error keeps the
+   * module's last record.
    */
-  afterCommit(s: Session, env: ViteStartEnvironment): void {
-    s.start.ip?.env(env.name).reporter?.flush()
+  async applyAnswer(
+    s: Session,
+    env: ViteStartEnvironment,
+    id: string,
+    script: ReturnType<typeof identify> | null,
+    { outcome, record, reports }: Answered,
+    kept: () => boolean,
+    warn?: StartDiagnosticSink['warn'],
+  ): Promise<void> {
+    if (!kept() || (outcome.kind === 'failed' && outcome.errors.length > 0)) {
+      return
+    }
+    const derived = script?.derived?.kind
+    if (
+      script &&
+      (derived === undefined || derived === 'provider' || derived === 'handler')
+    ) {
+      s.start.registry.set(env, script.canonicalId, record.fns)
+    }
+    const ipEnv = s.start.ip?.env(env.name)
+    if (outcome.kind === 'passthrough') {
+      ipEnv?.retire(id)
+    } else if (record.ip) {
+      ipEnv!.commit(id, record.ip)
+    }
+    if (warn) {
+      for (const w of [...record.packageWarnings, ...record.warnings]) {
+        if (w.claim()) {
+          warn(w.d, w.at, w.generated, w.module)
+        }
+      }
+    }
+    await runReports(reports, kept)
+    ipEnv?.reporter?.flush()
   }
 }
 

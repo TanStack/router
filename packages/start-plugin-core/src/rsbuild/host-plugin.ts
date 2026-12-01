@@ -1108,7 +1108,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
       /**
        * The server functions of this compiler's compile environments, derived
        * from the modules `compilation` holds: the registry's one writer on
-       * this host (`serverFnsAtSettlement`: a compile registers nothing), at
+       * this host (a compile registers nothing), at
        * `finishMake` after the drain and again in the closure whenever a
        * round built modules. A module counts by its record (what its latest
        * compile declared as the module is served: a mock declares nothing),
