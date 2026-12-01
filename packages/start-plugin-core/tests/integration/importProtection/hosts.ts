@@ -1,4 +1,5 @@
 // Shared apps and readers of the import-protection tests that run an app on a real host.
+import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, test } from 'vitest'
@@ -310,3 +311,35 @@ export const texts = (html: string, id: string) =>
   [...html.matchAll(new RegExp(`data-testid="${id}">([^<]*)<`, 'g'))].map(
     (m) => m[1],
   )
+
+/** Whether an output file holds `canary`, as text or inside a `data:` URL (base64 or URI-encoded). */
+export async function emitsCanary(
+  dir: string,
+  canary = 'CANARY_DENIED_TEXT',
+): Promise<boolean> {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true })
+  for (const entry of entries) {
+    if (!entry.isFile()) {
+      continue
+    }
+    const text = await readFile(
+      path.join(entry.parentPath, entry.name),
+      'latin1',
+    )
+    const inlined = [...text.matchAll(/data:[^,"'`\s]*,[^"'`\s)]*/g)].map(
+      ([url]) => {
+        const [head, body] = [
+          url.slice(0, url.indexOf(',')),
+          url.slice(url.indexOf(',') + 1),
+        ]
+        return head.endsWith(';base64')
+          ? Buffer.from(body, 'base64').toString('latin1')
+          : decodeURIComponent(body)
+      },
+    )
+    if ([text, ...inlined].some((t) => t.includes(canary))) {
+      return true
+    }
+  }
+  return false
+}

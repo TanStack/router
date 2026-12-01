@@ -1,44 +1,13 @@
 // Main bug: these forms emit a denied file's text in a mock-mode client build, unreported (KNOWN-BUGS.md); the rows of
-// the last table are fixed (KNOWN-BUGS J6).
-import { readFile, readdir } from 'node:fs/promises'
-import path from 'node:path'
+// the last table are fixed (KNOWN-BUGS J6), and the two `?inline` forms are pinned.
 import { expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
 import { rejection } from '../../importProtection/start-apps'
-import { importersIn } from './hosts'
+import { emitsCanary, importersIn } from './hosts'
 
 const CANARY = 'CANARY_DENIED_TEXT'
 
 const secrets = `export const s = '${CANARY}'\n`
-
-/** Whether an output file holds the canary, as text or inside a `data:` URL (base64 or URI-encoded). */
-async function emitsCanary(dir: string): Promise<boolean> {
-  const entries = await readdir(dir, { recursive: true, withFileTypes: true })
-  for (const entry of entries) {
-    if (!entry.isFile()) {
-      continue
-    }
-    const text = await readFile(
-      path.join(entry.parentPath, entry.name),
-      'latin1',
-    )
-    const inlined = [...text.matchAll(/data:[^,"'`\s]*,[^"'`\s)]*/g)].map(
-      ([url]) => {
-        const [head, body] = [
-          url.slice(0, url.indexOf(',')),
-          url.slice(url.indexOf(',') + 1),
-        ]
-        return head.endsWith(';base64')
-          ? Buffer.from(body, 'base64').toString('latin1')
-          : decodeURIComponent(body)
-      },
-    )
-    if ([text, ...inlined].some((t) => t.includes(CANARY))) {
-      return true
-    }
-  }
-  return false
-}
 
 const router = `import './entry'
 export const getRouter = () => undefined
@@ -70,9 +39,45 @@ test.fails.each<['vite' | 'rsbuild', string, string, Record<string, string>]>([
       'src/w.ts': `import { s } from './secrets.server'\npostMessage(s)\n`,
     },
   ],
+])('%s build: %s is mocked and reported', mockedAndReported)
+
+// Vite inlines `?inline` inside `new URL(…, import.meta.url)` and a stylesheet's `url()` without asking a plugin
+// (`assetsInlineLimit` is not read for it), a denied file included (KNOWN-BUGS.md).
+test.fails.each<[string, Record<string, string>]>([
+  [
+    'new URL of ?inline',
+    {
+      'src/entry.ts': `export const m = new URL('./secrets.server.svg?inline', import.meta.url).href\n`,
+    },
+  ],
+  [
+    "a stylesheet's url() of ?inline",
+    {
+      'src/entry.ts': `import './style.css'\nexport const m = 1\n`,
+      'src/style.css': `body { background: url('./secrets.server.svg?inline'); }\n`,
+    },
+  ],
+])(
+  'vite build: %s of a denied file emits none of its bytes',
+  async (_, files) => {
+    const result = await buildStart({
+      bundler: 'vite',
+      files: {
+        ...files,
+        'src/secrets.server.svg': `<svg xmlns="http://www.w3.org/2000/svg"><text>${CANARY}</text></svg>`,
+        'src/router.ts': router,
+      },
+      entry: 'src/entry.ts',
+      start: { importProtection: { behavior: 'mock', mockAccess: 'off' } },
+    })
+    expect(await emitsCanary(result.client.outDir)).toBe(false)
+  },
+)
+
+test.each<['vite' | 'rsbuild', string, string, Record<string, string>]>([
   [
     'vite',
-    'a marked file of no language, ?raw',
+    'a marked file of no language, ?raw,',
     `import t from './S.mdx?raw'\nexport const m = t\n`,
     {
       'src/S.mdx': `import '@tanstack/react-start/server-only'\n\n${CANARY}\n`,
@@ -80,15 +85,12 @@ test.fails.each<['vite' | 'rsbuild', string, string, Record<string, string>]>([
   ],
   [
     'vite',
-    'a marked file that does not parse, ?raw',
+    'a marked file that does not parse, ?raw,',
     `import t from './bad.ts?raw'\nexport const m = t\n`,
     {
       'src/bad.ts': `import '@tanstack/react-start/server-only'\nconst = {{ ${CANARY}\n`,
     },
   ],
-])('%s build: %s is mocked and reported', mockedAndReported)
-
-test.each<['vite' | 'rsbuild', string, string, Record<string, string>]>([
   [
     'rsbuild',
     'a denied JSON file, plain webpackContext,',
