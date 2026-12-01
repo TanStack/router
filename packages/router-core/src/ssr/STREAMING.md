@@ -242,7 +242,7 @@ An active late record drains completely before application output resumes.
 
 ### Waiting fast path
 
-While hydration output is `Waiting` (nothing is queued yet):
+While hydration output is `Waiting` (no eligible record is ready yet):
 
 - `BeforeBoundary` forwards chunks unchanged without scanning until `<Scripts>` takes initial hydration tags.
 - `Merge` scans only for the canonical `</body></html>` close and skips interior `</script>` scanning and mid-chunk splitting.
@@ -409,7 +409,7 @@ Its target is at most 64 Ki UTF-16 code units for the complete framed record.
 The hydration output never splits one hydration source across script tags.
 Therefore, one large source can create a record above the target.
 
-If a complete record is at most 16 Ki code units, the hydration output joins and encodes it once.
+If a complete record is at most 21,845 code units (64 KiB / 3), the hydration output joins and encodes it once.
 The hydration output encodes larger records in bounded parts with `encodeInto()`.
 
 Every returned byte chunk is at most 64 KiB.

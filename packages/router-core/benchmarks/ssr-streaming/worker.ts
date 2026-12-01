@@ -30,11 +30,10 @@ const COALESCED_FILLER = '<div class="body">ordinary text</div>'
 // Mirrors of `src/ssr/hydrationScripts.ts` limits and states. The worker
 // also runs against a baseline worktree, so it cannot import them; keep these
 // in step with MAX_HYDRATION_OUTPUT_CHUNK_BYTES, MAX_DIRECT_CODE_UNITS,
-// MIN_OUTPUT_BYTES, and HydrationScriptOutputState.
+// and HydrationScriptOutputState.
 const OUTPUT_BYTES = 64 * 1024
 const FILL_BYTES = 64 * 1024
-const DIRECT_HYDRATION_CODE_UNITS = 16 * 1024
-const MIN_HYDRATION_OUTPUT_BYTES = 256
+const DIRECT_HYDRATION_CODE_UNITS = Math.floor(OUTPUT_BYTES / 3)
 
 const HydrationOutputState = {
   Waiting: 0,
@@ -683,7 +682,7 @@ function makeRouter(serializationFinished: boolean) {
   let hydrationSegment = ''
   let hydrationSegmentOffset = 0
   let hydrationPhase: HydrationRecordPhase = HydrationRecordPhase.Opening
-  let hydrationOutputCapacity = MIN_HYDRATION_OUTPUT_BYTES
+  let hydrationOutputCapacity = 0
   let hydrationState: HydrationOutputState = HydrationOutputState.Waiting
   let hydrationError: unknown
   let hydrationListener: (() => void) | undefined
@@ -738,10 +737,7 @@ function makeRouter(serializationFinished: boolean) {
     hydrationPhase = HydrationRecordPhase.Opening
     hydrationSegment = SCRIPT_OPEN
     hydrationSegmentOffset = 0
-    hydrationOutputCapacity = Math.max(
-      MIN_HYDRATION_OUTPUT_BYTES,
-      Math.min(OUTPUT_BYTES, codeUnits),
-    )
+    hydrationOutputCapacity = Math.min(OUTPUT_BYTES, codeUnits)
     hydrationState = HydrationOutputState.Active
   }
 
@@ -933,7 +929,7 @@ function makeRouter(serializationFinished: boolean) {
       hydrationSegment = ''
       hydrationSegmentOffset = 0
       hydrationPhase = HydrationRecordPhase.Opening
-      hydrationOutputCapacity = MIN_HYDRATION_OUTPUT_BYTES
+      hydrationOutputCapacity = 0
       hydrationListener = undefined
       hydrationOutput = undefined
       hydrationError = undefined

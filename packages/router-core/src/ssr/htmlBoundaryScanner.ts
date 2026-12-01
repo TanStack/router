@@ -39,18 +39,11 @@ export function encodeIntoBoundedChunk(
   outputOffset = 0,
 ) {
   // Bound the slice to the remaining output capacity so large or rope strings
-  // do not copy or flatten their full remaining tail on every chunk, while
-  // keeping surrogate pairs intact across chunk boundaries.
+  // do not copy or flatten their full remaining tail on every chunk. Every
+  // UTF-16 code unit encodes to at least 1 UTF-8 byte, so at most 1 byte
+  // remains at a split trailing high surrogate and encodeInto stops before it.
   const available = output.length - outputOffset
-  let sliceEnd = Math.min(source.length, sourceOffset + available)
-  if (
-    sliceEnd < source.length &&
-    sliceEnd > sourceOffset &&
-    (source.charCodeAt(sliceEnd - 1) & 0xfc00) === 0xd800 &&
-    (source.charCodeAt(sliceEnd) & 0xfc00) === 0xdc00
-  ) {
-    sliceEnd--
-  }
+  const sliceEnd = Math.min(source.length, sourceOffset + available)
   if (sliceEnd === sourceOffset) {
     return { read: 0, written: 0 }
   }

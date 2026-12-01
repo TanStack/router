@@ -126,7 +126,6 @@ async function readUtf8Stream(stream: ReadableStream<Uint8Array>) {
 }
 
 const DEFAULT_SERIALIZATION_TIMEOUT_MS = 60_000
-const MIN_APPLICATION_STRING_CHUNK_BYTES = 256
 const MAX_APPLICATION_STRING_CHUNK_BYTES = 64 * 1024
 // Every UTF-16 code unit encodes to at most 3 UTF-8 bytes, so up to 21,845
 // code units fits inside one 64 KiB application string chunk directly.
@@ -335,14 +334,9 @@ function encodeStringSource(value: string, offset: number) {
       read: remaining,
     }
   }
-  const capacity = Math.min(
-    MAX_APPLICATION_STRING_CHUNK_BYTES,
-    Math.max(
-      MIN_APPLICATION_STRING_CHUNK_BYTES,
-      Math.min(value.length, remaining * 3),
-    ),
+  const output = new Uint8Array(
+    Math.min(MAX_APPLICATION_STRING_CHUNK_BYTES, remaining),
   )
-  const output = new Uint8Array(capacity)
   const { read, written } = encodeIntoBoundedChunk(value, offset, output)
   return {
     bytes: written === output.length ? output : output.subarray(0, written),
@@ -390,7 +384,9 @@ export function transformReadableStreamWithRouter(
 }
 
 // The merge path searches only router- and renderer-owned ASCII delimiters.
-// Application bytes otherwise leave through zero-copy subarray views.
+// Whole and final application chunks leave zero-copy (assuming each renderer
+// record owns an exclusive backing ArrayBuffer), while mid-chunk splits copy
+// the smaller side so emitted and retained slices never share a backing buffer.
 // Without a hydration output the stream starts in pass-through.
 function makeMergeStream(
   serverSsr: NonNullable<AnyRouter['serverSsr']>,
@@ -428,6 +424,7 @@ function makeMergeStream(
   // because `</body></html>` repeats its first byte (`<` at 0 and 7), which
   // violates the matcher's unique-first-byte resync precondition.
   let closeCarry: Uint8Array | undefined
+  let closeCarryAtRecordEnd = false
 
   let pendingPullResolve: (() => void) | undefined
   let wakePending = false
@@ -508,16 +505,27 @@ function makeMergeStream(
     finishCurrentChunk = end === appBytes!.length,
   ) {
     const value = appBytes!
-    // Copy when unconsumed bytes stay retained in appBytes so a downstream
-    // consumer transferring/detaching the emitted ArrayBuffer cannot corrupt
-    // the remainder of the document. Full/final pieces stay zero-copy.
-    const output =
-      appOffset === 0 && end === value.length
-        ? value
-        : finishCurrentChunk
-          ? value.subarray(appOffset, end)
-          : copyBytes(value, appOffset, end)
-    appOffset = end
+    let output: Uint8Array
+    if (finishCurrentChunk) {
+      output =
+        appOffset === 0 && end === value.length
+          ? value
+          : value.subarray(appOffset, end)
+      appOffset = end
+    } else if (end - appOffset > value.length - end) {
+      // Mid-chunk split with a smaller retained tail: copy the retained bytes
+      // into a fresh buffer and emit the larger prefix zero-copy.
+      output = value.subarray(appOffset, end)
+      appBytes = copyBytes(value, end)
+      if (documentCloseIndex !== undefined && documentCloseIndex >= 0) {
+        documentCloseIndex =
+          documentCloseIndex >= end ? documentCloseIndex - end : undefined
+      }
+      appOffset = 0
+    } else {
+      output = copyBytes(value, appOffset, end)
+      appOffset = end
+    }
     if (output.length > 0) {
       insertionBoundary = safePoint
     }
@@ -592,6 +600,7 @@ function makeMergeStream(
   // chunk and hold it until the transform completes.
   function enterHeldClose(consumed: number, prefix: Uint8Array | undefined) {
     appOffset = consumed
+    documentCloseIndex = undefined
     applicationPhase = ApplicationPhase.HeldClose
     if (safePointMatcher) {
       // The removed close breaks byte continuity with later renderer bytes.
@@ -607,13 +616,18 @@ function makeMergeStream(
   function holdDocumentClose(matchStart: number) {
     const value = appBytes!
     const consumed = matchStart + DOCUMENT_CLOSE_BYTES.length
-    const prefix =
-      matchStart === appOffset
-        ? undefined
-        : consumed < value.length
-          ? copyBytes(value, appOffset, matchStart)
-          : value.subarray(appOffset, matchStart)
-    return enterHeldClose(consumed, prefix)
+    if (matchStart === appOffset) {
+      return enterHeldClose(consumed, undefined)
+    }
+    if (consumed === value.length) {
+      return enterHeldClose(consumed, value.subarray(appOffset, matchStart))
+    }
+    if (matchStart - appOffset > value.length - consumed) {
+      const prefix = value.subarray(appOffset, matchStart)
+      appBytes = copyBytes(value, consumed)
+      return enterHeldClose(0, prefix)
+    }
+    return enterHeldClose(consumed, copyBytes(value, appOffset, matchStart))
   }
 
   // Called only when `useScriptCloseSafePoints` is enabled and a hydration
@@ -657,6 +671,7 @@ function makeMergeStream(
     )
     if (matchStart >= 0) {
       closeCarry = undefined
+      closeCarryAtRecordEnd = false
       return enterHeldClose(
         appOffset + matchStart + DOCUMENT_CLOSE_BYTES.length - carryLength,
         matchStart === 0 ? undefined : combined.subarray(0, matchStart),
@@ -667,11 +682,9 @@ function makeMergeStream(
     if (partial !== undefined && partial < carryLength) {
       // A candidate starting inside carry still spans to the end of combined,
       // which only happens when all remaining bytes of `value` were consumed.
-      closeCarry = copyBytes(combined, partial)
-      appOffset += headLength
-      if (appOffset === value.length) {
-        finishAppChunk()
-      }
+      closeCarry = partial === 0 ? combined : copyBytes(combined, partial)
+      closeCarryAtRecordEnd = appString === undefined
+      finishAppChunk()
       if (partial === 0) {
         // Carry-only chunk: no bytes emitted, preserve insertionBoundary.
         return false
@@ -688,14 +701,16 @@ function makeMergeStream(
 
     // No candidate starting inside carry can complete `</body></html>`, so
     // flush only the carried prefix and leave `value` intact for the main scan.
+    const atRecordEnd = closeCarryAtRecordEnd
     closeCarry = undefined
+    closeCarryAtRecordEnd = false
     if (
       useScriptCloseSafePoints &&
       hydrationOutput!.state !== HydrationScriptOutputState.Done
     ) {
       advanceScriptCloseTail(getSafePointMatcher(), carry, 0, carryLength)
     }
-    insertionBoundary = false
+    insertionBoundary = useRecordEndSafePoints && atRecordEnd
     return enqueueAppBytes(carry)
   }
 
@@ -741,6 +756,7 @@ function makeMergeStream(
       hydrationState === HydrationScriptOutputState.Waiting &&
       advanceScriptCloseTail(getSafePointMatcher(), value, appOffset, safeEnd)
     closeCarry = partial === undefined ? undefined : copyBytes(value, partial)
+    closeCarryAtRecordEnd = partial !== undefined && appString === undefined
     return emitAppRange(safeEnd, endedAtScriptClose, true)
   }
 
@@ -791,6 +807,7 @@ function makeMergeStream(
     documentCloseIndex = undefined
     appString = undefined
     closeCarry = undefined
+    closeCarryAtRecordEnd = false
     wakePending = false
     resolveParkedPull()
 
@@ -811,18 +828,24 @@ function makeMergeStream(
     if (terminal) {
       return
     }
-    if (result.done) {
-      acceptAppRead(result)
-    } else if (isEmptyAppValue(result.value)) {
-      // Skip consecutive empty renderer records iteratively without chaining
-      // `.then()` promises or allocating a new parked pull promise.
-      startAppRead()
-      return
-    } else {
-      settledAppRead = result
-    }
-    if (pendingPullResolve) {
-      finishParkedPull()
+    try {
+      if (result.done) {
+        acceptAppRead(result)
+      } else if (isEmptyAppValue(result.value)) {
+        // Keep draining consecutive empty records iteratively only while a
+        // consumer pull is waiting; idle prefetch stops after one empty read.
+        if (pendingPullResolve) {
+          startAppRead()
+        }
+        return
+      } else {
+        settledAppRead = result
+      }
+      if (pendingPullResolve) {
+        finishParkedPull()
+      }
+    } catch (error) {
+      handlePumpError(error)
     }
   }
 
@@ -844,9 +867,7 @@ function makeMergeStream(
   function acceptAppRead(result: ReadableStreamReadResult<AppStreamValue>) {
     if (result.done) {
       appDone = true
-      if (closeCarry === undefined) {
-        insertionBoundary = true
-      }
+      insertionBoundary = closeCarry === undefined
       // The serialization deadline is a transport concern of this merge
       // path; the lifecycle signal below stays a plain notification.
       hydrationScripts.startSerializationTimeout(
@@ -912,6 +933,7 @@ function makeMergeStream(
         if (closeCarry) {
           const carry = closeCarry
           closeCarry = undefined
+          closeCarryAtRecordEnd = false
           if (enqueueAppBytes(carry)) {
             resolveParkedPull()
             return
@@ -1062,6 +1084,7 @@ function makeMergeStream(
             // like a document without a canonical close.
             const carry = closeCarry
             closeCarry = undefined
+            closeCarryAtRecordEnd = false
             insertionBoundary = true
             if (enqueueAppBytes(carry)) {
               resolveParkedPull()
