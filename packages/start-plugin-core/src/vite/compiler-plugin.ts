@@ -20,7 +20,6 @@
 import path from 'node:path'
 import {
   ASSET_QUERY_RE,
-  OWNED_QUERY_RE,
   OutputBuilder,
   SAME_FILE_SPECIFIER_RE,
   SourceText,
@@ -324,7 +323,13 @@ function envCompilerPlugins(
     },
     load: {
       filter: {
-        id: [IP_SPECIFIER_RE, OWNED_QUERY_RE, ASSET_QUERY_RE, ASSET_FILE_RE],
+        // (a vouched id too: Vite's own load cuts a `#` of its path)
+        id: [
+          IP_SPECIFIER_RE,
+          SAME_FILE_SPECIFIER_RE,
+          ASSET_QUERY_RE,
+          ASSET_FILE_RE,
+        ],
       },
       async handler(id) {
         const s = state.sessionOf(this.environment)

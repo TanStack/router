@@ -580,6 +580,31 @@ test(
   projectPathRow('rsbuild', 'C# project #2'),
 )
 
+// ip-impl-recheck-fable.md: Vite loads a vouched import of a file under a `#` directory itself.
+test.for(['exempt', 'allowed'] as const)(
+  'vite build, a denied file and its %s importer in a directory with #: the real module, once',
+  async (kind) => {
+    const outcome = await build(
+      'vite',
+      {
+        'src/c#lib/db.server.ts': deniedModule,
+        'src/c#lib/use.ts': plainImporter('./db.server'),
+        'src/entry.ts': entryOf({ use: './c#lib/use' }),
+      },
+      options(
+        kind === 'exempt'
+          ? { ignoreImporters: ['src/c#lib/use.ts'] }
+          : { allowImport: () => true },
+      ),
+    )
+    expect(outcome).toMatchObject({
+      failed: false,
+      values: { use: 'MARK_SECRET' },
+      loads: 1,
+    })
+  },
+)
+
 // Round-2 review rows (ip-impl-review-astra.md, ip-impl-review-gemini.md).
 
 /** Every file of an output directory, by its path relative to it. */
