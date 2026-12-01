@@ -171,6 +171,11 @@ export function outputKey(id: string): string {
 export class ImportProtection {
   readonly planner: Planner
   private readonly envs = new Map<string, ImportProtectionEnv>()
+  /** The state of the compile environments of each owner (`env`): an Rspack child compiler's is its own. */
+  private readonly owned = new WeakMap<
+    object,
+    Map<string, ImportProtectionEnv>
+  >()
   private readonly scopeCache = new Map<string, boolean>()
   private warnedOnViolationFalse = false
   /** The type of each compile environment (`addEnvironment`): a released one starts over with it. */
@@ -221,15 +226,25 @@ export class ImportProtection {
   }
 
   /** The state of a compile environment (`addEnvironment`), by key. */
-  env(name: string): ImportProtectionEnv {
-    let env = this.envs.get(name)
+  env(name: string, owner?: object): ImportProtectionEnv {
+    let envs = this.envs
+    if (owner) {
+      envs = this.owned.get(owner) ?? new Map()
+      this.owned.set(owner, envs)
+    }
+    let env = envs.get(name)
     if (!env) {
       const type = this.types.get(name)
       if (!type) {
         throw new Error(`[import-protection] unknown environment "${name}"`)
       }
-      env = new ImportProtectionEnv(this, name, type)
-      this.envs.set(name, env)
+      env = new ImportProtectionEnv(this, name, type, owner)
+      envs.set(name, env)
+      if (owner) {
+        // (what the dev session printed is the session's: the owner prints through its sink)
+        env.reporter =
+          this.env(name).reporter?.fork((id) => env!.reachable(id)) ?? null
+      }
     }
     return env
   }
@@ -257,8 +272,8 @@ export class ImportProtection {
   }
 
   /** The edges import protection recorded in an environment (traces). @internal */
-  edgesOf(name: string): EdgeIndex | null {
-    return this.envs.get(name)?.edges ?? null
+  edgesOf(name: string, owner?: object): EdgeIndex | null {
+    return (owner ? this.owned.get(owner) : this.envs)?.get(name)?.edges ?? null
   }
 
   /** The name reports and callbacks give a compile environment. @internal */
@@ -385,7 +400,7 @@ export class ImportProtection {
   }
 
   /** The code of one of our modules by any id form; null when it is not ours. */
-  load(id: string): EdgeModuleLoad | null {
+  load(id: string, owner?: object): EdgeModuleLoad | null {
     const ref = this.ids.parse(id)
     if (!ref) {
       return null
@@ -393,7 +408,7 @@ export class ImportProtection {
     if (ref.kind === 'runtime') {
       return this.runtimeLoad(ref.env)
     }
-    const env = this.envs.get(ref.env)
+    const env = (owner ? this.owned.get(owner) : this.envs)?.get(ref.env)
     return env
       ? env.edgeLoad(id, ref.key)
       : unknownEdgeLoad(
@@ -594,6 +609,8 @@ export class ImportProtectionEnv {
     private readonly ip: ImportProtection,
     readonly name: string,
     readonly type: EnvType,
+    /** Whose state this is (`ImportProtection.env`). */
+    private readonly owner?: object,
   ) {
     this.edges = new EdgeIndex(ip.readSource)
   }
@@ -670,7 +687,7 @@ export class ImportProtectionEnv {
   /** The whole trace of an importer from the graph as it is now. */
   trace(importerId: string, graph = this.graph): Trace {
     return traceOf({ env: this.name, id: importerId }, graph, (env) =>
-      this.ip.edgesOf(env),
+      this.ip.edgesOf(env, this.owner),
     )
   }
 

@@ -42,7 +42,7 @@ const MAX_WAIT = 2000
 
 export class DevReporter {
   private queue: Array<DevReport & { at: number }> = []
-  private readonly printed = new Set<string>()
+  private printed = new Set<string>()
   private timer: unknown = null
   private attempt = 0
   private closed = false
@@ -62,6 +62,13 @@ export class DevReporter {
     this.clearTimer =
       opts.clearTimer ??
       ((t) => clearTimeout(t as ReturnType<typeof setTimeout>))
+  }
+
+  /** A reporter with a queue of its own that prints through this one's sink, each report once per session between them. */
+  fork(reachable: DevReporterOptions['reachable']): DevReporter {
+    const fork = new DevReporter({ ...this.opts, reachable })
+    fork.printed = this.printed
+    return fork
   }
 
   /**

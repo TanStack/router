@@ -198,6 +198,8 @@ export interface ScriptRequest {
   id: string
   code: string
   env: StartCompilerEnvironment
+  /** Whose import-protection state judges the module (`ImportProtection.env`): an Rspack child compiler. */
+  owner?: object
   inputMap: () => InputSourceMap | null
   wantMap: boolean
   /** How the map's consumer counts lines (`CompileInput.lines`). */
@@ -235,6 +237,7 @@ export interface AssetRequest {
   moduleType: 'asset'
   id: string
   env: StartCompilerEnvironment
+  owner?: object
 }
 
 /** What the host serves for a module (`StartCompilerSession.transform`). */
@@ -618,6 +621,7 @@ export class StartCompilerSession {
         moduleType: 'asset',
         id: req.id,
         env: req.env,
+        owner: req.owner,
       })
     }
     const admitted = admits && type === 'js'
@@ -646,7 +650,7 @@ export class StartCompilerSession {
    * It declares no server function.
    */
   private async transformAsset(req: AssetRequest): Promise<Answered> {
-    const ipEnv = this.ip?.env(req.env.name)
+    const ipEnv = this.ip?.env(req.env.name, req.owner)
     const out = ipEnv?.assetOutput(req.id)
     let judgement = out && ipEnv!.judge(req.id, out)
     if (judgement instanceof Promise) {
@@ -719,7 +723,7 @@ export class StartCompilerSession {
         reports: [],
       }
     }
-    const ipEnv = this.ip?.env(req.env.name)
+    const ipEnv = this.ip?.env(req.env.name, req.owner)
     const judged = (judgement: Judgement | null): Answered => {
       let outcome: ModuleOutcome
       if (judgement?.error) {

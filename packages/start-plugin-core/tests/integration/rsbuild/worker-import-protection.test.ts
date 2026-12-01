@@ -354,18 +354,23 @@ self.onmessage = () => self.postMessage(read())
     expect(built.violations).toEqual([])
   })
 
-  // (a plugin that rewords the error prints its own text instead)
+  // (what the plugin hands over is the child's one summary error)
   test.each([
-    ['hands nothing over', { handOver: false }, true],
-    ['hands its errors over', { handOver: 'as they are' }, true],
+    ['hands nothing over', { handOver: false }, 0],
+    ['hands its errors over', { handOver: 'as they are' }, 1],
+    [
+      'hands its errors over once the client is done',
+      { handOver: 'as they are', at: 'done' },
+      1,
+    ],
     [
       'hands its errors over reworded, in a tap of the child',
       { handOver: 'reworded', handOverAt: 'afterSeal' },
-      false,
+      1,
     ],
   ] as const)(
     'a compile error in the worker, the plugin %s: the plugin sees the worker fail, the output prints the error once',
-    async (_, handOver, located) => {
+    async (_, handOver, summaries) => {
       const failed: Array<boolean> = []
       const printed = printedErrors()
       const outcome = await outcomeOf(
@@ -381,7 +386,6 @@ self.onmessage = () => self.postMessage(read())
       expect(outcome.failed, 'the build fails').toBe(true)
       expect(failed).toEqual([true])
       const errors = printed.reports.flat()
-      expect(errors).toHaveLength(1)
       expect(
         findDiagnostics(errors, {
           severity: 'error',
@@ -389,7 +393,13 @@ self.onmessage = () => self.postMessage(read())
           root: outcome.root,
           position: diagnosticPosition(failingWorker, 'createServerFn()'),
         }),
-      ).toHaveLength(located ? 1 : 0)
+      ).toHaveLength(1)
+      expect(
+        errors.filter(({ text }) =>
+          text.includes('The child compilation "app-worker" failed: 1 error'),
+        ),
+      ).toHaveLength(summaries)
+      expect(errors).toHaveLength(1 + summaries)
     },
   )
 
@@ -716,10 +726,10 @@ self.onmessage = () => self.postMessage(String(fn))
     )
     expect(outcome.failed, 'the build fails').toBe(true)
     const errors = printed.reports.flat()
-    for (const file of ['src/bad-app.ts', 'src/bad-worker.ts']) {
-      expect(locatedIn(errors, outcome.root, file), file).toHaveLength(1)
-    }
-    expect(errors).toHaveLength(2)
+    // (the client and the server compile the app's file)
+    expect(locatedIn(errors, outcome.root, 'src/bad-app.ts')).toHaveLength(2)
+    expect(locatedIn(errors, outcome.root, 'src/bad-worker.ts')).toHaveLength(1)
+    expect(errors).toHaveLength(3)
   })
 
   test('the same compile error in two workers built one after the other once the client is done, the plugin handing nothing over: the output prints it at each file', async () => {
@@ -775,8 +785,16 @@ self.onmessage = () => self.postMessage([a, b])
     )
     expect(outcome.failed, 'the build fails').toBe(true)
     const errors = printed.reports.flat()
-    expect(errors.map(({ text }) => /^\s*× worker: /.test(text))).toEqual([
-      true,
-    ])
+    for (const file of ['src/a.ts', 'src/b.ts']) {
+      expect(locatedIn(errors, outcome.root, file), file).toHaveLength(1)
+    }
+    expect(
+      errors.filter(({ text }) =>
+        /^\s*× worker: .*The child compilation "app-worker" failed: 2 errors/s.test(
+          text,
+        ),
+      ),
+    ).toHaveLength(1)
+    expect(errors).toHaveLength(3)
   })
 })

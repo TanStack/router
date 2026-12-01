@@ -233,19 +233,17 @@ interface LoaderContextLike extends LoaderChainLike {
   _compiler: { isChild: () => boolean }
 }
 
-/** The modules of a compilation and of its child compilations (`retain`). */
+/** The modules of a compilation (`retain`). */
 interface CompilationModulesLike {
   modules: Iterable<{ identifier: () => string }>
-  children: ReadonlyArray<CompilationModulesLike>
 }
 
 /** A module's record key (`recordKey`): its key in its compiler's index (`CompilerState.index`), and its environment. */
 interface RecordKey {
   key: string
-  child: boolean
   compiler: CompilerState
-  /** The modules the loader built in the current compilation of the module's Rspack compiler (`CompilerState.compiled`). */
-  compiled: Set<string>
+  /** What the Rspack compiler building the module holds (`heldBy`). */
+  held: Held
   env: string
   /** The module's id (`canonicalResource`). */
   id: string
@@ -264,8 +262,38 @@ export interface LoaderOptions {
   pass?: 'late' | 'edge' | 'asset'
 }
 
+/**
+ * What one Rspack compiler holds of its modules: an Rsbuild environment's
+ * compiler, and each child compiler (a worker plugin's) its own, made at
+ * its first ask (`heldBy`) and gone with it. Nothing else of the host is
+ * keyed by a module.
+ */
+export interface Held {
+  /**
+   * The modules whose `buildInfo` holds parts of Start's record (`record`),
+   * by `identifier()`, each with the bits of the parts its readers read
+   * (`FNS_BIT`, `WARNINGS_BIT`, `PACKAGE_USE_BIT`): written by their loader
+   * runs in this process or restored (`noteRestored`). A loader exit
+   * touches the `buildInfo` of a module with nothing to record only when
+   * the module is in it (reading `buildInfo` creates it, for every module
+   * of the app otherwise).
+   */
+  index: Map<string, number>
+  /** Per bit of `index`, the modules that hold it: a fold of none reads nothing. */
+  counts: Array<number>
+  /**
+   * The modules the loader built in the compiler's current compilation, by
+   * `identifier()` (host: a new set at `thisCompilation`; a child compiler
+   * runs one compilation); a module restored from the persistent cache is
+   * not.
+   */
+  compiled: Set<string>
+  /** Whose import-protection state judges its modules (`ImportProtection.env`): a child compiler's is its own. */
+  owner: object | undefined
+}
+
 /** What a compiler (an Rsbuild environment) owns for every compile environment it builds. */
-interface CompilerState {
+interface CompilerState extends Held {
   /** The Rsbuild environment. */
   name: string
   type: 'client' | 'server'
@@ -287,30 +315,29 @@ interface CompilerState {
   records: ModuleRecords | null
   /** The compile environments whose modules it builds, by key (its own first). */
   envs: Map<string, EnvState>
-  /**
-   * The modules whose `buildInfo` holds parts of Start's record (`record`),
-   * by `identifier()` (a child compiler's, a worker's, after a `\0`: another
-   * module than the compiler's of that identifier), each with the bits of
-   * the parts its readers read (`FNS_BIT`, `WARNINGS_BIT`,
-   * `PACKAGE_USE_BIT`): written by their loader runs in this process or
-   * restored (`noteRestored`), as long-lived as the compiler's modules (it
-   * outlives a run's Start session, which asks it whether a module has a
-   * record: `ScriptRequest.recorded`). A loader exit touches the
-   * `buildInfo` of a module with nothing to record only when the module is
-   * in it (reading `buildInfo` creates it, for every module of the app
-   * otherwise).
-   */
-  index: Map<string, number>
-  /** Per bit of `index`, the modules that hold it: a fold of none reads nothing. */
-  counts: Array<number>
-  /**
-   * The modules the loader built in the current compilation of each Rspack
-   * compiler of the environment (its own, or a child's: each worker's
-   * apart, which shares the keys of `index`), by their key in `index`
-   * (host: cleared at `thisCompilation`); a module restored from the
-   * persistent cache is not.
-   */
-  compiled: WeakMap<object, Set<string>>
+  /** What each child compiler of the environment holds (`heldBy`). */
+  children: WeakMap<object, Held>
+}
+
+/** What the Rspack compiler building a module holds: the environment's (`state`), or a child compiler's own. */
+export function heldBy(
+  state: CompilerState,
+  compiler: { isChild: () => boolean },
+): Held {
+  if (!compiler.isChild()) {
+    return state
+  }
+  let held = state.children.get(compiler)
+  if (!held) {
+    held = {
+      index: new Map(),
+      counts: [0, 0, 0],
+      compiled: new Set(),
+      owner: compiler,
+    }
+    state.children.set(compiler, held)
+  }
+  return held
 }
 
 /** The bits of a module's parts in its compiler's index (`CompilerState.index`): server functions (the compiler's own modules only). */
@@ -320,26 +347,22 @@ export const WARNINGS_BIT = 2
 /** The module's compile recognised a Start use in a package. */
 export const PACKAGE_USE_BIT = 4
 
-/** A module's bits from its record (`buildInfo`); a child compiler's module declares no server function the registry reads. */
-function bitsOf(buildInfo: Record<string, unknown>, child: boolean): number {
+/** A module's bits from its record (`buildInfo`). */
+function bitsOf(buildInfo: Record<string, unknown>): number {
   return (
-    (!child && partOf(buildInfo, SERVER_FNS_PART) !== undefined ? FNS_BIT : 0) |
+    (partOf(buildInfo, SERVER_FNS_PART) !== undefined ? FNS_BIT : 0) |
     (partOf(buildInfo, FOUND_WARNINGS_PART) !== undefined ? WARNINGS_BIT : 0) |
     (partOf(buildInfo, PACKAGE_USE_PART) === true ? PACKAGE_USE_BIT : 0)
   )
 }
 
 /** How many modules of a compiler's index hold a bit. */
-export function holding(state: CompilerState, bit: number): number {
+export function holding(state: Held, bit: number): number {
   return state.counts[31 - Math.clz32(bit)]!
 }
 
 /** Writes a module's bits in its compiler's index; null: it holds no record. */
-function indexModule(
-  state: CompilerState,
-  key: string,
-  bits: number | null,
-): void {
+function indexModule(state: Held, key: string, bits: number | null): void {
   const before = state.index.get(key) ?? 0
   const after = bits ?? 0
   for (let i = 0; i < state.counts.length; i++) {
@@ -425,7 +448,9 @@ export class StartRsbuildCompilerSession {
         envs: new Map(),
         index: new Map(),
         counts: [0, 0, 0],
-        compiled: new WeakMap(),
+        compiled: new Set(),
+        owner: undefined,
+        children: new WeakMap(),
       }
       this.compilers.set(name, compiler)
       this.addEnv({ name, type }, compiler, undefined)
@@ -477,7 +502,7 @@ export class StartRsbuildCompilerSession {
     this.reportedWarnings.clear()
     this.sealed.clear()
     for (const compiler of this.compilers.values()) {
-      compiler.compiled = new WeakMap()
+      compiler.compiled = new Set()
     }
   }
 
@@ -670,17 +695,15 @@ export class StartRsbuildCompilerSession {
   /**
    * A module restored from the persistent cache with the record of its
    * latest compile (`buildInfo`, `holdsRecord`), by its key in its
-   * compiler's index (`CompilerState.index`): the index learns it, and its
-   * next compile in this process replaces it. `child`: a child compiler's
-   * module (a worker's).
+   * compiler's index (`Held.index`): the index learns it, and its next
+   * compile in this process replaces it.
    */
   noteRestored(
-    state: CompilerState,
+    state: Held,
     key: string,
     buildInfo: Record<string, unknown>,
-    child = false,
   ): void {
-    indexModule(state, key, bitsOf(buildInfo, child))
+    indexModule(state, key, bitsOf(buildInfo))
   }
 
   /**
@@ -696,7 +719,7 @@ export class StartRsbuildCompilerSession {
     at: RecordKey,
     outcome: BuildInfoParts,
   ): void {
-    const { key, compiler } = at
+    const { key, held } = at
     const errors = outcome.errors ?? []
     const found = outcome.found ?? []
     const any =
@@ -706,7 +729,7 @@ export class StartRsbuildCompilerSession {
       found.length > 0 ||
       outcome.packageUse === true ||
       !!outcome.ip
-    if (!any && !compiler.index.has(key)) {
+    if (!any && !held.index.has(key)) {
       // (nothing to record, nothing recorded: `buildInfo` is not read)
       return
     }
@@ -728,10 +751,10 @@ export class StartRsbuildCompilerSession {
       [IMPORT_PROTECTION_PART]: outcome.ip?.value,
     })
     indexModule(
-      compiler,
+      held,
       key,
       any
-        ? (outcome.fns !== undefined && !at.child ? FNS_BIT : 0) |
+        ? (outcome.fns !== undefined ? FNS_BIT : 0) |
             (found.length > 0 ? WARNINGS_BIT : 0) |
             (outcome.packageUse === true ? PACKAGE_USE_BIT : 0)
         : null,
@@ -1025,15 +1048,9 @@ export class StartRsbuildCompilerSession {
     }
     // the index and the records of modules the compilation no longer holds
     const held = new Set<string>()
-    const hold = (c: CompilationModulesLike, mark: string) => {
-      for (const m of c.modules) {
-        held.add(mark + m.identifier())
-      }
-      for (const child of c.children) {
-        hold(child, '\0')
-      }
+    for (const m of compilation.modules) {
+      held.add(m.identifier())
     }
-    hold(compilation, '')
     const state = this.compiler(compiler)
     state.records?.retain((key) => held.has(key))
     for (const key of [...state.index.keys()]) {
@@ -1059,7 +1076,7 @@ export class StartRsbuildCompilerSession {
     for (const env of this.envsOf(compiler)) {
       this.start.release(env.name)
     }
-    this.compiler(compiler).compiled = new WeakMap()
+    this.compiler(compiler).compiled = new Set()
     this.files.forget(compiler)
   }
 
@@ -1163,17 +1180,17 @@ export class StartRsbuildCompilerSession {
     if (options.pass === 'edge') {
       // the bundler requested this edge module from the importer's post-SWC
       // code: `allowImport` decides between the real module and the mock
-      const ipEnv = ip?.env(env.name)
       // (Rspack escapes a `#` of the path: the id as the request printed it)
       const resource = canonicalResource(ctx.resource)
       const key = this.recordKey(env, ctx, resource)
-      key.compiled.add(key.key)
+      const ipEnv = ip?.env(env.name, key.held.owner)
+      key.held.compiled.add(key.key)
       const error = await ipEnv?.confirm(resource)
       if (error) {
         // (it fails the edge module: Rspack reports it there, not at the importer)
         throw this.fail(ctx, key, error as DevViolationError)
       }
-      const code = ip?.load(resource)?.code ?? bytes
+      const code = ip?.load(resource, key.held.owner)?.code ?? bytes
       // (a failed load's errors go)
       this.record(ctx, key, {})
       return { code, map: null }
@@ -1193,8 +1210,9 @@ export class StartRsbuildCompilerSession {
         env,
         key,
         identity,
-        await this.start.transform({ moduleType: 'asset', id, env }, () =>
-          this.hostFor(env),
+        await this.start.transform(
+          { moduleType: 'asset', id, env, owner: key.held.owner },
+          () => this.hostFor(env),
         ),
       )
       const mock = this.served(ctx, outcome)
@@ -1237,11 +1255,12 @@ export class StartRsbuildCompilerSession {
       {
         moduleType: 'js',
         pass: late ? 'late' : 'main',
-        recorded: () => key.compiler.index.has(key.key),
+        recorded: () => key.held.index.has(key.key),
         id,
         identity,
         code: source,
         env,
+        owner: key.held.owner,
         inputMap: readInputMap,
         wantMap: ctx.sourceMap !== false,
         // webpack-sources counts the map's lines at LF only
@@ -1320,18 +1339,15 @@ export class StartRsbuildCompilerSession {
         ? { version: 4, canonicalId: identity.canonicalId, facts: [] }
         : undefined
     const { outcome: o, record, reports } = answered
-    const had = key.compiler.index.has(key.key)
+    const had = key.held.index.has(key.key)
     if (o.kind !== 'passthrough' || had) {
-      key.compiled.add(key.key)
+      key.held.compiled.add(key.key)
     }
     const reads = this.reads(ctx, env, key, record.reads)
     if (o.kind === 'passthrough') {
       this.record(ctx, key, { fns: none })
-      // (the id's importer record goes with the last module that left one:
-      // a child's passthrough leaves the compiler's, and the other way)
-      const other = key.child ? key.key.slice(1) : `\0${key.key}`
-      if (had && !key.compiler.index.has(other)) {
-        this.start.ip?.env(env.name).retire(key.id)
+      if (had) {
+        this.start.ip?.env(env.name, key.held.owner).retire(key.id)
       }
     } else if (o.kind === 'failed') {
       // the module fails: its errors and what it read (an edit of that
@@ -1369,11 +1385,13 @@ export class StartRsbuildCompilerSession {
           }
         }),
         packageUse: record.packageUse,
-        ip: record.ip && this.start.ip!.env(env.name).buildInfoOf(record.ip),
+        ip:
+          record.ip &&
+          this.start.ip!.env(env.name, key.held.owner).buildInfoOf(record.ip),
       })
     }
     if (o.kind !== 'passthrough' && record.ip) {
-      this.start.ip!.env(env.name).commit(key.id, record.ip)
+      this.start.ip!.env(env.name, key.held.owner).commit(key.id, record.ip)
     }
     await runReports(reports)
     return answered
@@ -1407,7 +1425,7 @@ export class StartRsbuildCompilerSession {
     if (!state.records || !checksRecords(state)) {
       return undefined
     }
-    if (!key.child) {
+    if (key.held === state) {
       // (a child compiler's module is another module, which no check of
       // this compiler's compilations holds)
       state.records.set(key.key, reads)
@@ -1558,17 +1576,10 @@ export class StartRsbuildCompilerSession {
     ctx: LoaderContextLike,
     id: string,
   ): RecordKey {
-    const child = ctx._compiler.isChild()
-    let compiled = env.compiler.compiled.get(ctx._compiler)
-    if (!compiled) {
-      compiled = new Set()
-      env.compiler.compiled.set(ctx._compiler, compiled)
-    }
     return {
-      key: `${child ? '\0' : ''}${ctx._module?.identifier() ?? ctx.resource}`,
-      child,
+      key: ctx._module?.identifier() ?? ctx.resource,
       compiler: env.compiler,
-      compiled,
+      held: heldBy(env.compiler, ctx._compiler),
       env: env.name,
       id,
     }

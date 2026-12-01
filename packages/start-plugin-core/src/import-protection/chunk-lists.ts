@@ -355,11 +355,7 @@ export function rspackNodeGraph(
     moduleGraph: RspackCompilationLike['moduleGraph']
   }
   const compilations = (): Array<RspackCompilationLike> => {
-    const out = [compilation]
-    for (const c of out) {
-      out.push(...(c.children ?? []))
-    }
-    return out
+    return [compilation]
   }
   /**
    * A node's modules holding its connections, and whether the compilation

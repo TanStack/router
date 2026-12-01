@@ -38,6 +38,7 @@ import {
   WARNINGS_BIT,
   assetType,
   checksRecords,
+  heldBy,
   holding,
   holdsRecord,
 } from './compiler-session'
@@ -181,24 +182,24 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
     envOf(module as ModuleLike, holder as ModuleLike).name
   /** Whether the loader compiled a module of `compilation` (this compiler's current one, or a child's: a worker's) in it. */
   const compiledHere = (module: ModuleLike, compilation: Rspack.Compilation) =>
-    own.compiled
-      .get(compilation.compiler)
-      ?.has(
-        `${compilation.compiler.isChild() ? '\0' : ''}${module.identifier()}`,
-      ) === true
+    heldBy(own, compilation.compiler).compiled.has(module.identifier())
   /**
    * A compile environment's import protection, looked up when a hook runs
    * (not held by the hooks): the session releases it once the compiler's
    * build is finished.
    */
-  const ipEnvOf = (env: EnvState) => session.start.ip?.env(env.name) ?? null
+  const ipEnvOf = (env: EnvState, compilation?: Rspack.Compilation) =>
+    session.start.ip?.env(
+      env.name,
+      compilation && heldBy(own, compilation.compiler).owner,
+    ) ?? null
   /** A compile environment's import protection (`ipEnvOf`). */
   type IpEnv = NonNullable<ReturnType<typeof ipEnvOf>>
   /** The import protection of each compile environment of this compiler. */
-  const ipEnvs = () => {
+  const ipEnvs = (compilation?: Rspack.Compilation) => {
     const out: Array<{ env: EnvState; ip: IpEnv }> = []
     for (const env of session.envsOf(environment.name)) {
-      const ip = ipEnvOf(env)
+      const ip = ipEnvOf(env, compilation)
       if (ip) {
         out.push({ env, ip })
       }
@@ -276,7 +277,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
               owner.errors,
               'Checking import protection',
               async () => {
-                const envs = ipEnvs()
+                const envs = ipEnvs(compilation)
                 const withMocks = envs.filter(({ ip }) => ip.hasMocks())
                 const live = rspackMocksInChunks(
                   compilation as never,
@@ -583,10 +584,9 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                 const buildInfo = module.buildInfo
                 if (buildInfo && holdsRecord(buildInfo)) {
                   session.noteRestored(
-                    own,
-                    `\0${module.identifier()}`,
+                    heldBy(own, compilation.compiler),
+                    module.identifier(),
                     buildInfo,
-                    true,
                   )
                 }
               }
@@ -608,19 +608,15 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
             // a child run once this compiler's compilation finished its
             // modules (a `done` tap's) reports from its own graph; one run
             // before is in that compilation's graph, which reports it
-            compilation.hooks.finishModules.tapPromise(
-              PLUGIN_NAME,
-              (modules) =>
-                ipEnvs().some(({ ip }) => ip.graph !== null)
-                  ? reportDev(compilation, modules as Iterable<ModuleLike>)
-                  : Promise.resolve(),
+            compilation.hooks.finishModules.tapPromise(PLUGIN_NAME, (modules) =>
+              reportDev(compilation, modules as Iterable<ModuleLike>),
             )
           }
           // the loader's failures of the child's modules (a dev `error`
           // violation's included), located: the child keeps them (it
           // failed, for its plugin), and the compilation of this compiler
           // that runs it prints them (Rsbuild prints no child compilation)
-          compilation.hooks.afterSeal.tap(PLUGIN_NAME, () => {
+          compilation.hooks.seal.tap(PLUGIN_NAME, () => {
             const failures = { errors: [] as Array<unknown>, warnings: [] }
             const errors = compilation.errors as Array<{ message: string }>
             for (let i = errors.length - 1; i >= 0; i--) {
@@ -628,24 +624,30 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                 failures.errors.unshift(...errors.splice(i, 1))
               }
             }
+            if (failures.errors.length === 0) {
+              return
+            }
             locateDiagnostics(failures, WebpackError, LOCATED_DIAGNOSTICS)
-            const located = failures.errors as Array<
+            const moved = failures.errors as Array<
               Error & {
-                module: ModuleLike & { resource: string }
+                module?: ModuleLike & { resource: string }
                 file?: string
+                loc?: { start?: { line?: number; column?: number } }
               }
             >
-            for (const error of located) {
+            const at: Array<string> = []
+            for (const error of moved) {
               // (the owner does not hold the module: Rsbuild prints `file`)
-              error.file ??= resourcePath(error.module.resource)
+              error.file ??= resourcePath(error.module!.resource)
+              delete error.module
+              at.push(path.relative(session.start.opts.root, error.file))
             }
-            errors.push(...located)
-            const owner = ownerOf(compilation)
-            if (sealed.has(owner)) {
-              handOver(owner, located)
-            } else {
-              unsealed.set(owner, [...(unsealed.get(owner) ?? []), ...located])
-            }
+            ownerOf(compilation).errors.push(...(moved as Array<never>))
+            errors.push(
+              new WebpackError(
+                `[tanstack-start] The child compilation "${compilation.compiler.name}" failed: ${moved.length} error${moved.length > 1 ? 's' : ''}, reported with ${ownerOf(compilation).compiler.name ?? 'its parent'}'s (${[...new Set(at)].join(', ')})`,
+              ),
+            )
           })
           if (session.start.ip && session.start.opts.mode === 'build') {
             checkSurvivors(compilation)
@@ -665,13 +667,11 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         }
         compilation.errors.push(...failedBeforeCompilation.splice(0))
         currentCompilation = compilation
-        own.compiled = new WeakMap()
+        own.compiled = new Set()
         reports = []
         session.beginWarnings(environment.name, compilation)
         compilation.hooks.afterSeal.tap(PLUGIN_NAME, () => {
           locateDiagnostics(compilation, WebpackError, LOCATED_DIAGNOSTICS)
-          sealed.add(compilation)
-          handOver(compilation, unsealed.get(compilation) ?? [])
         })
         if (compiler.watchMode) {
           // Rspack watches every file the compiler's records name (no module
@@ -756,36 +756,6 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         }
       })
 
-      /** This compiler's compilations that sealed: a child that runs later (a `done` tap's) hands its failures over at once. */
-      const sealed = new WeakSet<Rspack.Compilation>()
-      /** The located failures of child compilations, handed over when the compilation of this compiler that runs them seals. */
-      const unsealed = new WeakMap<Rspack.Compilation, Array<Error>>()
-
-      /**
-       * Adds a child compilation's located failures to `owner`, but for one
-       * it already carries: by then a worker plugin handed its child's
-       * errors over or not, as they are or reworded (its message holds the
-       * located one's text). An error `owner` carries stands for one
-       * failure: one compile error in two files keeps both locations.
-       */
-      function handOver(
-        owner: Rspack.Compilation,
-        failures: ReadonlyArray<Error>,
-      ): void {
-        const carried = [...owner.errors].map((error) => error.message)
-        for (const failure of failures) {
-          const text = failure.message.startsWith(LOCATED_DIAGNOSTICS.tag)
-            ? failure.message.slice(LOCATED_DIAGNOSTICS.tag.length + 1)
-            : failure.message
-          const at = carried.findIndex((message) => message.includes(text))
-          if (at === -1) {
-            owner.errors.push(failure as never)
-          } else {
-            carried.splice(at, 1)
-          }
-        }
-      }
-
       /**
        * Development: the import-protection reports of `compilation` (this
        * compiler's, or a `child`'s), traced in its graph: the shared modules
@@ -802,7 +772,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
           owner.errors,
           'Checking import protection',
           async () => {
-            const envs = ipEnvs()
+            const envs = ipEnvs(compilation)
             const graph = nodeGraph(compilation)
             for (const { ip } of envs) {
               ip.graph = graph
@@ -820,7 +790,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                 if (!module.resource || compiledHere(module, compilation)) {
                   continue
                 }
-                const ip = ipEnvOf(envOf(module))!
+                const ip = ipEnvOf(envOf(module), compilation)!
                 const record = partOf(module.buildInfo, IMPORT_PROTECTION_PART)
                 if (record) {
                   await ip.reportAgain(record)
@@ -861,9 +831,10 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         modules: Iterable<ModuleLike>,
         child: boolean,
       ): void {
+        const state = heldBy(own, compilation.compiler)
         if (
-          holding(own, WARNINGS_BIT) === 0 &&
-          holding(own, PACKAGE_USE_BIT) === 0
+          holding(state, WARNINGS_BIT) === 0 &&
+          holding(state, PACKAGE_USE_BIT) === 0
         ) {
           return
         }
@@ -891,11 +862,9 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
           }
           target.warnings.push(error as never)
         }
-        // (a child compiler's module has a record key of its own: `recordKey`)
-        const mark = child ? '\0' : ''
         const uses: Array<ModuleLike & { resource: string }> = []
         for (const module of modules) {
-          const bits = own.index.get(mark + module.identifier())
+          const bits = state.index.get(module.identifier())
           if (!bits || !module.resource) {
             continue
           }
@@ -1259,7 +1228,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
             built = true
           }
           // (a user layer's environment may be found while modules build)
-          const envs = ipEnvs()
+          const envs = ipEnvs(compilation)
           if (envs.length > 0 && unheld) {
             const g = (graph ??= nodeGraph(compilation))
             for (const { env, ip } of envs) {
@@ -1480,7 +1449,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
           if (
             record &&
             restored(module) &&
-            ipEnvOf(envOf(module))!.unjudged(
+            ipEnvOf(envOf(module), compilation)!.unjudged(
               canonicalResource(module.resource),
               record,
             )
@@ -1491,7 +1460,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         for (const module of modules) {
           const record = partOf(module.buildInfo, IMPORT_PROTECTION_PART)
           if (record) {
-            ipEnvOf(envOf(module))!.replay(
+            ipEnvOf(envOf(module), compilation)!.replay(
               canonicalResource(module.resource),
               record,
             )
