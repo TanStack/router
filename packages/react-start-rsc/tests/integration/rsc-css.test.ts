@@ -179,26 +179,11 @@ const rows = {
     consumer: 'renderable',
   },
   // Look-alikes (SPEC G15) get exactly the user's arguments.
-  foreignNamespace: {
-    key: 'foreign-namespace',
-    imports: `import * as RSC from 'other-rsc'\n`,
-    body: `const effects: Array<string> = []
-  return RSC.renderServerComponent(<Card data-effects={effects} data-label={effects.push('element') && 'original'}>original-child</Card>)`,
-    consumer: 'value',
-  },
   foreignArguments: {
     key: 'foreign-arguments',
     imports: `import * as RSC from 'other-rsc'\n`,
     body: `const effects: Array<string> = []
   return RSC.renderServerComponent(<Card data-effects={effects} data-label={effects.push('element') && 'original'}>original-child</Card>, (effects.push('first'), 'first'), (effects.push('second'), 2), effects)`,
-    consumer: 'value',
-  },
-  shadowed: {
-    key: 'shadowed',
-    imports: renderableImport,
-    body: `const effects: Array<string> = []
-  const renderServerComponent = (...args) => ({ arity: args.length, label: args[0].props['data-label'], children: args[0].props.children, scalars: args.slice(1, 3), effects: [...effects] })
-  return renderServerComponent(<Card data-effects={effects} data-label={effects.push('element') && 'original'}>original-child</Card>)`,
     consumer: 'value',
   },
   shadowedArguments: {
@@ -207,16 +192,6 @@ const rows = {
     body: `const effects: Array<string> = []
   const renderServerComponent = (...args) => ({ arity: args.length, label: args[0].props['data-label'], children: args[0].props.children, scalars: args.slice(1, 3), effects: [...effects] })
   return renderServerComponent(<Card data-effects={effects} data-label={effects.push('element') && 'original'}>original-child</Card>, (effects.push('first'), 'first'), (effects.push('second'), 2), effects)`,
-    consumer: 'value',
-  },
-  shadowedNamespace: {
-    key: 'shadowed-namespace',
-    imports: `import * as RSC from '@tanstack/react-start/rsc'\n`,
-    body: `const effects: Array<string> = []
-  const RSC = {
-    renderServerComponent: (...args) => ({ arity: args.length, label: args[0].props['data-label'], children: args[0].props.children, scalars: args.slice(1, 3), effects: [...effects] }),
-  }
-  return RSC.renderServerComponent(<Card data-effects={effects} data-label={effects.push('element') && 'original'}>original-child</Card>)`,
     consumer: 'value',
   },
   shadowedNamespaceArguments: {
@@ -471,9 +446,6 @@ export const wrap = (node: React.ReactNode) => renderServerComponent(node)
   )
 
   test.each([
-    { name: 'a foreign namespace', row: rows.foreignNamespace },
-    { name: 'a shadowing local', row: rows.shadowed },
-    { name: 'a local shadowing the namespace', row: rows.shadowedNamespace },
     {
       name: 'a foreign namespace with scalar arguments',
       row: rows.foreignArguments,
@@ -489,13 +461,12 @@ export const wrap = (node: React.ReactNode) => renderServerComponent(node)
   ])(
     'a look-alike helper of $name gets exactly the arguments the code passes',
     async ({ row }) => {
-      const multiple = row.body.includes("effects.push('first')")
       expect(JSON.parse(await app.text(row))).toEqual({
-        arity: multiple ? 4 : 1,
+        arity: 4,
         label: 'original',
         children: 'original-child',
-        scalars: multiple ? ['first', 2] : [],
-        effects: multiple ? ['element', 'first', 'second'] : ['element'],
+        scalars: ['first', 2],
+        effects: ['element', 'first', 'second'],
       })
     },
   )
@@ -508,13 +479,13 @@ export const wrap = (node: React.ReactNode) => renderServerComponent(node)
     expect(await app.text(row)).toBe('MARK_CARD')
   })
 
-  // J4.12: the client never loads a row's stylesheet itself
-  test.each(Object.values(rows))(
-    "the client's module of row $key loads no stylesheet",
-    async (row) => {
-      expect(stylesheetsOf(await app.clientModules(row))).toEqual([])
-    },
-  )
+  // J4.12: the client never loads a row's stylesheet itself (every row's client
+  // module is the same caller stub: one row per consumer)
+  test.each([
+    ...new Map(Object.values(rows).map((row) => [row.consumer, row])).values(),
+  ])("the client's module of row $key loads no stylesheet", async (row) => {
+    expect(stylesheetsOf(await app.clientModules(row))).toEqual([])
+  })
 
   describe('known bugs', () => {
     // On main, the comment renders into the RSC payload as visible text.

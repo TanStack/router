@@ -1,7 +1,8 @@
 /**
  * Vue SFC script blocks on Start's Rsbuild plugin with vue-loader set up
  * through `tools.rspack` instead of `@rsbuild/plugin-vue`: Start compiles
- * them as with the plugin (SPEC J4.12, G5).
+ * them as with the plugin (SPEC J4.12, G5). A plain `VueLoaderPlugin` runs the
+ * path of vue-sfc.test.ts; a subclass once escaped the detection of vue-loader.
  */
 import { createRequire } from 'node:module'
 import { beforeAll, describe, expect, test } from 'vitest'
@@ -56,16 +57,6 @@ export { createClientRpc } from '@tanstack/vue-start/client-rpc'
 }
 
 describe.each([
-  {
-    name: 'inline match resource',
-    inlineMatchResource: true,
-    Plugin: VueLoaderPlugin,
-  },
-  {
-    name: 'no inline match resource',
-    inlineMatchResource: false,
-    Plugin: VueLoaderPlugin,
-  },
   {
     name: 'inline match resource, a VueLoaderPlugin subclass',
     inlineMatchResource: true,

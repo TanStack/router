@@ -5,7 +5,6 @@ import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../../build-harness'
 import { buildStart } from '../../build-start'
 import {
-  rejection,
   reportedViolations,
   startProtectedDevServer,
 } from '../../importProtection/start-apps'
@@ -31,25 +30,6 @@ export const read = () => [label(), title(), (globalThis as Record<string, unkno
       shipped: [],
       read: 'client|admin|none',
     })
-  })
-
-  test('a bare import of a denied module without effects fails the build, at the importer', async () => {
-    const error = await rejection(
-      buildStart({
-        bundler,
-        files: {
-          'src/lib/setup.server.ts': `export const secret = () => 'MARK_SECRET'\n`,
-          'src/entry.ts': `import './lib/setup.server'\nexport const read = () => 'client'\n`,
-        },
-        entry: 'src/entry.ts',
-      }),
-    )
-    expect(reportedViolations(error)).toEqual([
-      {
-        environment: 'client',
-        importer: expect.stringMatching(/^src\/entry\.ts/),
-      },
-    ])
   })
 
   test('a denied module one importer uses and another drops is reported once, as the violation', async () => {

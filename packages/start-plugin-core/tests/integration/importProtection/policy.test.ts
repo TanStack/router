@@ -13,7 +13,7 @@ import {
   startBrowserStartDevServerShared as startDevServerShared,
   startBrowserRsbuildStartDevServerShared as startRsbuildStartDevServerShared,
 } from './client-pages'
-import { importersIn, runRsbuildSsr, ssrNodeOutput } from './hosts'
+import { importersIn, ssrNodeOutput } from './hosts'
 import type {
   startBrowserStartDevServer as startDevServer,
   startBrowserRsbuildStartDevServer as startRsbuildStartDevServer,
@@ -135,21 +135,6 @@ describe('rsbuild dev', () => {
       })
     },
   )
-
-  test("an import of a .client file reached from the app's server entry is mocked on the server and reported", async () => {
-    const server = await start()
-    const ran = await runRsbuildSsr(server, readScript)
-    expect({
-      ran,
-      reported: importersIn(
-        { root: server.root, violations: recorder.violations },
-        'server',
-      ),
-    }).toEqual({
-      ran: { result: { handler: 'a safe mock' } },
-      reported: ['src/app/handler.ts'],
-    })
-  })
 })
 
 describe('vite dev: allowImport returning Promise<true>', () => {

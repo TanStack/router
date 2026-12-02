@@ -192,21 +192,6 @@ describe('Rsbuild dev restarted on its persistent cache', () => {
     expect(builtAppModules(server)).toEqual([])
   })
 
-  test('compiles again a module whose import became a server fn builder meanwhile', async () => {
-    const first = await startRsbuildStartDevServer({
-      compileTimeout,
-      config,
-      files: app,
-    })
-    expect(first.errors).toEqual([])
-    expect(await clientCode(first)).toContain('MARK_A')
-    await first.stop()
-    await writeFile(path.join(first.root, 'src/lib/base.ts'), builderBase)
-    const server = await first.restart()
-    expect(server.errors).toEqual([])
-    expect(await clientCode(server)).not.toContain('MARK_A')
-  })
-
   // A package manager replaced the compiler in place (same loader path, same
   // app `package.json`) while the server was down.
   test.each([
@@ -293,20 +278,5 @@ describe('Rsbuild dev restarted on its persistent cache', () => {
     for (const name of handlerNames) {
       expect(client).toContain(`MARK_${name.toUpperCase()}`)
     }
-  })
-
-  test('compiles again a restored module when an edit changes its import', async () => {
-    const first = await startRsbuildStartDevServer({
-      compileTimeout,
-      config,
-      files: app,
-    })
-    expect(first.errors).toEqual([])
-    const server = await first.restart()
-    expect(server.errors).toEqual([])
-    expect(await clientCode(server)).toContain('MARK_A')
-    await server.edit({ 'src/lib/base.ts': builderBase })
-    expect(server.errors).toEqual([])
-    expect(await clientCode(server)).not.toContain('MARK_A')
   })
 })

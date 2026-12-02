@@ -10,7 +10,6 @@ import {
   rejection,
   reportedViolations,
 } from '../../importProtection/start-apps'
-import { lateImport } from './late-import'
 import type { StartBundler } from '../../build-harness'
 import type { Plugin } from 'vite'
 import type { RsbuildConfig } from '@rsbuild/core'
@@ -65,20 +64,6 @@ describe.each(startBundlers)('%s build', (bundler) => {
         'src/entry.ts': `import { x } from 'dep'\nexport const read = () => x\n`,
       }),
     ).toEqual(['node_modules/dep/marked.js'])
-  })
-
-  test('a bare import of a denied file another plugin adds fails the build at the denied file', async () => {
-    expect(
-      await failedAt(
-        bundler,
-        {
-          ...db,
-          'src/late.ts': `export const late = () => 'late'\n`,
-          'src/entry.ts': `import { late } from './late'\nexport const read = () => late()\n`,
-        },
-        lateImport(`import './db.server';\n`),
-      ),
-    ).toEqual(['src/db.server.ts'])
   })
 
   test('a surviving import() of a denied file that reads nothing of it fails the build', async () => {

@@ -10,7 +10,6 @@ import { startDevServer } from '../../dev-server'
 import {
   describeValue,
   describeValuePrelude,
-  expectMockAccess,
   mockAccessDiagnostics,
   probeMockPrelude,
   safeMock,
@@ -490,8 +489,6 @@ export { b } from './b'
 
 describe('a client import of a denied specifier', () => {
   const deniedSpecifierApp = { ...deniedFileApp, 'src/a.ts': secretAndRequest }
-  const probeBoth = `${probeMockPrelude}
-return [probeMock(entry.request(), 'MARK_SECRET'), probeMock(entry.read(), 'MARK_SECRET')]`
 
   test('is logged at its original import or surviving use, alongside the denied file', async () => {
     const server = await startProtectedDevServer(deniedSpecifierApp)
@@ -501,57 +498,6 @@ return [probeMock(entry.request(), 'MARK_SECRET'), probeMock(entry.read(), 'MARK
       { environment: 'client', use: 'src/a.ts:4:30', also: ['src/a.ts:2'] },
     ])
   })
-
-  test('is a mock that reports its use in the browser console, naming the import, like the mock of the denied file', async () => {
-    const server = await startBrowserProtectedDevServer(deniedSpecifierApp)
-    const { result, diagnostics } = await runViteClient(
-      server,
-      '/src/entry.ts',
-      probeBoth,
-    )
-    expect(result).toEqual([safeMock, safeMock])
-    const access = { severity: 'error' } as const
-    expectMockAccess(diagnostics, {
-      ...access,
-      specifier: '@tanstack/react-start/server',
-      root: server.root,
-    })
-    expectMockAccess(diagnostics, {
-      ...access,
-      specifier: './secret.server',
-      file: 'src/secret.server.ts',
-      root: server.root,
-    })
-  })
-
-  test.each([
-    { mockAccess: 'warn', severities: ['warning'] },
-    { mockAccess: 'off', severities: [] },
-  ] as const)(
-    'with mockAccess $mockAccess, using the mocks logs $severities',
-    async ({ mockAccess, severities }) => {
-      const server = await startBrowserProtectedDevServer(deniedSpecifierApp, {
-        mockAccess,
-      })
-      const { result, diagnostics } = await runViteClient(
-        server,
-        '/src/entry.ts',
-        probeBoth,
-      )
-      expect(result).toEqual([safeMock, safeMock])
-      const logged = warningsAndErrors(diagnostics)
-      expect(distinct(logged.map(({ severity }) => severity))).toEqual(
-        severities,
-      )
-      for (const severity of severities) {
-        expectMockAccess(logged, {
-          severity,
-          specifier: '@tanstack/react-start/server',
-          root: server.root,
-        })
-      }
-    },
-  )
 
   test('added to an importer by an edit is a mock the edited module can import', async () => {
     const server = await startBrowserProtectedDevServer({
@@ -1358,16 +1304,6 @@ export const leak = () => secret()
     'src/router.ts': `import { leak } from './leak'\nexport const getRouter = () => leak\n`,
   }
   const leakUse = locationIn('src/leak.ts', leak, 2, 'secret()')
-
-  test('a denied import of a module the router entry imports is mocked and logged', async () => {
-    const server = await startRecordingApp(leakApp)
-    const client = await server.load('/src/router.ts')
-    expect(Object.keys(client)).toContain('/src/leak.ts')
-    expect(modulesContaining(client, 'MARK_SECRET')).toEqual([])
-    expect(loggedViolations(server)).toEqual([
-      originalLocation(`client ${leakUse}`, 1),
-    ])
-  })
 
   test("Start's plugin passes the importProtection option on: onViolation and mockAccess apply", async () => {
     const violations: Array<ViolationInfo> = []

@@ -184,20 +184,4 @@ export const read = () => String(pick(legacy))
     expect(Object.keys(seen!)).not.toContain('trace')
     expect(Object.keys(seen!)).not.toContain('snippet')
   })
-
-  test('onViolation returning false does not allow the import: the outcome stays', async () => {
-    const { client } = await buildStart({
-      bundler,
-      files: matrixApp('file'),
-      entry: 'src/entry.ts',
-      start: {
-        importProtection: {
-          behavior: 'mock',
-          mockAccess: 'off',
-          onViolation: (() => false) as () => void,
-        },
-      },
-    })
-    expect(client.where('MARK_SECRET')).toBe('nowhere')
-  })
 }

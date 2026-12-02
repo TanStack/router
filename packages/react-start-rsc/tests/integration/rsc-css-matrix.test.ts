@@ -115,8 +115,11 @@ describe('RSC helpers by import form (Vite dev)', () => {
     },
   )
 
-  // J4.12: the client never loads a row's stylesheet itself
-  test.each(matrix)(
+  // J4.12: the client never loads a row's stylesheet itself (every row's client
+  // module is the same caller stub: one row per consumer)
+  test.each([
+    ...new Map(matrix.map((entry) => [entry.consumer, entry])).values(),
+  ])(
     "the client's module of $api through $form of $from loads no stylesheet",
     async ({ row }) => {
       expect(stylesheetsOf(await app.clientModules(row))).toEqual([])

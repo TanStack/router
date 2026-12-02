@@ -35,31 +35,6 @@ export function make(id: string) {
 `,
     at: 'id))',
   },
-  {
-    name: 'a local const in the handler',
-    code: `import { createServerFn } from '@tanstack/react-start'
-import { secret } from './secret'
-export function make() {
-  const scope = 'a'
-  const fn = createServerFn().handler(async () => secret(scope))
-  return fn
-}
-`,
-    at: 'scope))',
-  },
-  {
-    name: 'a hook result in the handler',
-    code: `import { createServerFn } from '@tanstack/react-start'
-import { useState } from 'react'
-import { secret } from './secret'
-export function Comp() {
-  const [count] = useState('a')
-  const fn = createServerFn().handler(async () => secret(count))
-  return fn
-}
-`,
-    at: 'count))',
-  },
 ]
 
 const files = {

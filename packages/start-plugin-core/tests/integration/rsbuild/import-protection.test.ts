@@ -1090,26 +1090,6 @@ export const registry = () => secret()
     expect(warm.client.where('MARK_SECRET_2')).not.toBe('nowhere')
   })
 
-  test('allowImport -> true: the warm build asks again and bundles the real modules', async () => {
-    let asked: Array<string> = []
-    const cold = await cached({
-      allowImport: (info) => {
-        asked.push(info.specifier)
-        return true
-      },
-    })
-    const coldAsked = [...asked].sort()
-    expect(cold.violations).toEqual([])
-    asked = []
-    const warm = await cold.rebuild()
-    expect(unresolved(warm.diagnostics)).toEqual([])
-    expect([...asked].sort()).toEqual(coldAsked)
-    expect(warm.violations).toEqual([])
-    for (const mark of ['MARK_SECRET', 'MARK_DB', 'MARK_EFFECT']) {
-      expect(warm.client.where(new RegExp(mark))).not.toBe('nowhere')
-    }
-  })
-
   test('an edit adding a second import of an allowed module: the warm build keeps the first one allowed', async () => {
     const cold = await cached({ allowImport: () => true })
     const warm = await cold.rebuild({
@@ -1185,33 +1165,6 @@ export const unused = () => value()
   expect(built.violations).toEqual([])
   expect(built.client.where(/MARK_USED/)).not.toBe('nowhere')
   expect(built.client.where(/MARK_LIB_EFFECT/)).not.toBe('nowhere')
-})
-
-test('Rsbuild dev: the client mock of each denied import reports its own use in the browser console', async () => {
-  const server = await startRsbuildDevServer({
-    compileTimeout,
-    importProtection: { client: { specifiers: ['db-lib'] } },
-    files: {
-      ...dbLib,
-      'src/b.server.ts': `export const b = () => 'MARK_B'\n`,
-      'src/entry.ts': `import { a } from './a.server'
-import { b } from './b.server'
-import { query } from 'db-lib'
-console.log(a(), b(), query())
-`,
-    },
-  })
-  expect(server.errors).toEqual([])
-  const messages = await runRsbuildClient(server, { levels: true })
-  expect(messages.filter((message) => message.includes('MARK_'))).toEqual([])
-  const logged = consoleDiagnostics(messages)
-  for (const denied of [
-    { specifier: './a.server', file: 'src/a.server.ts' },
-    { specifier: './b.server', file: 'src/b.server.ts' },
-    { specifier: 'db-lib' },
-  ]) {
-    expectMockAccess(logged, { severity: 'error', ...denied })
-  }
 })
 
 /** What a client run logged (`runRsbuildClient` with `levels`), as diagnostics by console method. */

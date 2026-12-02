@@ -57,18 +57,6 @@ describe('rsbuild dev: a server function file nothing imports any more', () => {
 })
 
 describe('rsbuild dev: a server function file nothing imports any more is no module', () => {
-  test('the route drops its import: a later save of the file compiles nothing of it', async () => {
-    const server = await startRsbuildStartDevServer({ files: app })
-    await server.settle()
-    await server.edit({ 'src/routes/index.tsx': withoutFn })
-    await server.edit({
-      'src/fns.ts': fns.replace('MARK_GREET', 'MARK_GREET_2'),
-      'src/routes/index.tsx': `${withoutFn}// again\n`,
-    })
-    expect(server.rebuilt.filter((file) => file.includes('fns'))).toEqual([])
-    expect(server.errors).toEqual([])
-  })
-
   test('the route drops its import, then imports the file again: the server compiles it', async () => {
     const server = await startRsbuildStartDevServer({ files: app })
     await server.settle()

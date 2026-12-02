@@ -299,9 +299,18 @@ describe.each(hosts)('$name', ({ kinds, run, build: bundler }) => {
     },
   )
 
-  test('each denied file only an unchecked importer reaches is reported as its own violation', async () => {
-    expect(about(await result(), mocked).reported).toEqual(
-      mocked.map(({ denied }) => denied).sort(),
-    )
+  test('each denied file only an unchecked importer reaches is reported as its own violation, and none of them runs or gives its value in the client', async () => {
+    const seen = about(await result(), mocked)
+    expect({
+      reported: seen.reported,
+      loaded: seen.loaded,
+      leaked: Object.entries(seen.values)
+        .filter(([, value]) => String(value).includes('MARK_'))
+        .map(([name]) => name),
+    }).toEqual({
+      reported: mocked.map(({ denied }) => denied).sort(),
+      loaded: [],
+      leaked: [],
+    })
   })
 })
