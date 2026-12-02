@@ -3,6 +3,7 @@
  * transform, the Rsbuild loader).
  */
 import picomatch from 'picomatch'
+import { scriptIdRe } from '@tanstack/router-utils/compiler'
 import { escapeRegExp, normalizePath } from '../utils'
 import { startRecognizer } from './recognizer'
 import type { ImportProtectionConfig } from '../import-protection/config'
@@ -64,9 +65,13 @@ export function dependencyTextFilter(
   return new RegExp(`${text.source}|${ROUTE_CONSTRUCTOR_RE.source}`)
 }
 
+/** A script module (`langFromId`: a Vue SFC's `x.vue?vue&type=script&lang.ts` too), in every pass of a host. */
+export const SCRIPT_ID_RE = scriptIdRe()
+
 /** A dependency's script module, wherever it is (`node_modules` in its path, not its query). */
-export const DEPENDENCY_SCRIPT_RE =
-  /^[^?]*[\\/]node_modules[\\/][^?]*\.[cm]?[tj]sx?(?:$|\?)/
+export const DEPENDENCY_SCRIPT_RE = scriptIdRe(
+  String.raw`[^?]*[\\/]node_modules[\\/]`,
+)
 
 /** A pattern's start that the root-relative glob would not say as picomatch reads it (`untestedDependencyIds`). */
 const AMBIGUOUS_PREFIX_RE = /^(?:\.\/)*!|^\.\/\.\//
@@ -96,11 +101,7 @@ export function untestedDependencyIds(
   }
   const root = normalizePath(config.root).replace(/\/$/, '')
   const src = normalizePath(config.srcDirectory).replace(/\/$/, '')
-  const ids = [
-    new RegExp(
-      `^${escapeRegExp(src)}/(?:[^?]*/)?node_modules/[^?]*\\.[cm]?[tj]sx?(?:$|\\?)`,
-    ),
-  ]
+  const ids = [scriptIdRe(`${escapeRegExp(src)}/(?:[^?]*/)?node_modules/`)]
   /** The id filters of the paths `glob` matches, and of the path equal to it (an id may carry a query). */
   const idsOf = (glob: string, literal: string) => [
     new RegExp(

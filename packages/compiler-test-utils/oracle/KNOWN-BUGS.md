@@ -182,12 +182,6 @@ import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without aski
   the value, and a wrapper is not followed (R92). SPEC J4.5. `start-plugin-core/tests/start-compiler-cases.test.ts`:
   "each output keeps its implementation of an isomorphic fn whose chain passes through a helper function". Fix: each
   output keeps its implementation, or the build fails at the helper.
-- **Vite: a Vue SFC's `<script lang="ts">` block in an installed package is compiled by neither pass** (settlement
-  step 3 review, Gemini; base too). Its id (`Comp.vue?vue&type=script&lang.ts`) has a language, so the late pass
-  leaves it to the main transform, and the main transform's dependency filters take only script paths
-  (`DEPENDENCY_SCRIPT_RE`: `node_modules/….ts`, not `….vue?…lang.ts`): a server fn's handler there ships to the client,
-  declared package or not. The app's own SFCs are compiled (their ids pass the main filter). SPEC J4.16. No row.
-  Fix: the dependency filter takes a `.vue` id whose `lang` query names a script.
 - **A file saved in place more than about 100 ms after its truncation, with no second event, reads empty until its
   next event** (settlement step 6b re-checks, Fable and Astra; Gemini). An editor that truncates a file and writes it
   later than the in-place-save wait (`SAVE_RETRIES` × `SAVE_RETRY_MS`, 100 ms, once per event: the event's wait or a
@@ -1410,6 +1404,7 @@ Paths under `start-plugin-core/tests/` unless noted.
 - **Dev lookups go through a derived id** SPEC J4.4, G11. `createServerFn/createServerFn.test.ts`, `integration/start-dev-server-fn-scope.test.ts`.
 - **The dev client compiler loads a top-level callee's module from inside the transform** SPEC G1. `integration/start-dev-compile-cases.test.ts`.
 - **A Vue SFC `<script lang="ts">` block is parsed as TSX** SPEC §2.1. `integration/start-vue-sfc-script-ts.test.ts`.
+- **Vite: a Vue SFC's `<script lang="ts">` block in an installed package is compiled by neither pass** (its client ran the server implementation; the passes now share one script-id filter) SPEC J4.16. `integration/start-build-late-pass-packages.test.ts`.
 - **With SSR as the provider, a module is two instances in the SSR bundle** SPEC J4.14, G3. `integration/start-build-server-fn-cases.test.ts`, `integration/start-compose-server-fn-route.test.ts`. #8656.
 - **Production builds: server fns no client code calls answer HTTP calls by id** SPEC J4.2. `integration/start-build-server-fn-cases.test.ts`, `integration/start-build-server-fn-callable.test.ts`, `react-start-rsc/tests/integration/rsc-start-build.test.ts`, `rsc-start-rsbuild-build.test.ts`.
 - **Vite: the production server-fn resolver is generated before the SSR build found every server fn** SPEC J4.2, G4. `integration/start-build-server-fn-cases.test.ts`. #7213.

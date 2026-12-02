@@ -30,6 +30,7 @@ export {
   SAME_FILE_SPECIFIER_RE,
   SCRIPT_ASSET_QUERY_RE,
   sameFileSpecifier,
+  scriptIdRe,
 } from './identity'
 export type { PlanKey, RealLift } from './identity'
 export {

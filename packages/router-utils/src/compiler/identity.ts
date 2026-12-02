@@ -360,6 +360,28 @@ export function isAssetId(id: string): boolean {
   return ASSET_QUERY_RE.test(id) && langFromId(id) === null
 }
 
+/** The extensions `langOfExtension` gives a language. */
+const SCRIPT_EXTENSION = String.raw`(?:[tj]sx?|[cm][tj]s)`
+
+/** A query's `lang.<extension>` parameter (a Vue SFC's script block: `x.vue?vue&type=script&lang.ts`). */
+const LANG_PARAM_RE = new RegExp(
+  String.raw`(?:^|&)lang\.(${SCRIPT_EXTENSION})(?:$|&|=)`,
+)
+
+/**
+ * The id filter of the ids `langFromId` gives a language, after an id
+ * prefix (a regex source that matches no `?`): a script's extension before
+ * the query, or a script's `lang.` parameter in it. A script's asset query
+ * (`SCRIPT_ASSET_QUERY_RE`) is the filter's own exclusion. One definition
+ * for every transform filter of script modules: a host's passes must agree
+ * on which modules are scripts.
+ */
+export function scriptIdRe(prefix = ''): RegExp {
+  return new RegExp(
+    String.raw`^${prefix}[^?]*(?:\.${SCRIPT_EXTENSION}(?:$|\?)|\?(?:[^#]*&)?lang\.${SCRIPT_EXTENSION}(?:$|[&=#]))`,
+  )
+}
+
 /** Query-aware language of an id: `.vue?vue&type=script&lang.ts` → 'ts'; non-JS (or a script's asset query, `x.ts?raw`) → null. */
 export function langFromId(id: string): Lang | null {
   const { base, query, hash } = splitQuery(id)
@@ -368,9 +390,7 @@ export function langFromId(id: string): Lang | null {
     if (hash.length === 0 && SCRIPT_ASSET_QUERY_RE.test(`?${query}`)) {
       return null
     }
-    const m = /(?:^|&)lang\.(tsx|ts|jsx|js|mjs|cjs|mts|cts)(?:$|&|=)/.exec(
-      query,
-    )
+    const m = LANG_PARAM_RE.exec(query)
     if (m) {
       return langOfExtension(m[1]!)
     }

@@ -168,3 +168,81 @@ defineExpose({ only })
     expect(build.client.where('MARK_VUE_KIT_ONLY')).toBe('nowhere')
   })
 })
+
+test('vite build: a <script lang="ts"> block of an installed package\'s SFC is compiled as the app\'s: the same isomorphic fn implementation, the handler on the server', async () => {
+  const sfc = `<script lang="ts">
+import { createIsomorphicFn, createServerFn } from '@tanstack/vue-start'
+export const fn = createServerFn().handler(async () => 'MARK_SFC_HANDLER')
+export const color = createIsomorphicFn()
+  .server(() => 'RED')
+  .client(() => 'BLUE')
+export default {}
+</script>
+
+<template>
+  <p>color</p>
+</template>
+`
+  const kit = installPackage('npm', {
+    name: 'vue-kit',
+    manifest: { peerDependencies: { '@tanstack/vue-start': '*' } },
+    files: { 'index.js': `export {}\n`, 'Comp.vue': sfc },
+  })
+  const entry = `export { color as app, fn as appFn } from './Comp.vue'
+export { color as kit, fn as kitFn } from 'vue-kit/Comp.vue'
+`
+  const build = await buildStart({
+    bundler: 'vite',
+    framework: 'vue',
+    files: {
+      ...kit.files,
+      'src/Comp.vue': sfc,
+      'src/entry.ts': entry,
+      'src/ssr-entry.ts': entry,
+    },
+    symlinks: kit.symlinks,
+    packageJson: appManifest([kit]),
+    entry: { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' },
+    viteConfig: { plugins: [vue()] },
+  })
+  const colors = 'return [entry.app(), entry.kit()]'
+  expect((await build.client.run(colors)).result).toEqual(['BLUE', 'BLUE'])
+  expect((await build.ssr.run(colors)).result).toEqual(['RED', 'RED'])
+  expect(build.client.where('MARK_SFC_HANDLER')).toBe('nowhere')
+  expect(
+    (
+      await build.client.run(
+        'return [typeof entry.appFn.url, typeof entry.kitFn.url]',
+      )
+    ).result,
+  ).toEqual(['string', 'string'])
+})
+
+test("vite build: an installed package's file under a script-looking asset query is its text", async () => {
+  const source = `import { createIsomorphicFn } from '@tanstack/vue-start'
+export const color = createIsomorphicFn().client(() => 'BLUE')
+`
+  const note = `createIsomorphicFn().server(() => 'RED')\n`
+  const kit = installPackage('npm', {
+    name: 'vue-kit',
+    manifest: { peerDependencies: { '@tanstack/vue-start': '*' } },
+    files: { 'index.js': `export {}\n`, 'source.ts': source, 'note.txt': note },
+  })
+  const build = await buildStart({
+    bundler: 'vite',
+    framework: 'vue',
+    files: {
+      ...kit.files,
+      'src/entry.ts': `export { default as source } from 'vue-kit/source.ts?raw'
+export { default as note } from 'vue-kit/note.txt?raw&lang.ts'
+`,
+    },
+    symlinks: kit.symlinks,
+    packageJson: appManifest([kit]),
+    entry: 'src/entry.ts',
+    viteConfig: { plugins: [vue()] },
+  })
+  expect(
+    (await build.client.run('return [entry.source, entry.note]')).result,
+  ).toEqual([source, note])
+})

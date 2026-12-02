@@ -39,10 +39,9 @@ import {
   withOwnSourcesNamedByFile,
 } from '@tanstack/router-utils/compiler'
 import { VIRTUAL_MODULES } from '@tanstack/start-server-core/virtual-modules'
-import { TRANSFORM_ID_REGEX } from '../constants'
 import { resolveRegistrySpecifier } from '../server-fns/resolver'
 import { resolveViteId } from '../utils'
-import { NODE_MODULES_RE } from '../compiler/scope'
+import { NODE_MODULES_RE, SCRIPT_ID_RE } from '../compiler/scope'
 import { resolveViteEdgeModuleId } from '../import-protection/edge-modules'
 import { viteDevNodeGraph } from '../import-protection/graph-trace'
 import { heldIn } from '../import-protection/session'
@@ -368,7 +367,7 @@ function envCompilerPlugins(
     transform: {
       filter: {
         id: {
-          include: TRANSFORM_ID_REGEX,
+          include: [SCRIPT_ID_RE],
           exclude: state.ownExclude,
         },
       },

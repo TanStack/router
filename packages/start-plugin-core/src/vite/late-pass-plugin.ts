@@ -1,5 +1,5 @@
 import { ASSET_QUERY_RE } from '@tanstack/router-utils/compiler'
-import { TRANSFORM_ID_REGEX } from '../constants'
+import { SCRIPT_ID_RE } from '../compiler/scope'
 import { ASSET_FILE_RE } from '../import-protection/rules'
 import { scriptTransform } from './script-transform'
 import type { Plugin } from 'vite'
@@ -8,7 +8,7 @@ import type { TransformHandler } from './script-transform'
 
 /** Ids the late import-protection pass never compiles (not code, or served by the pre plugin). */
 const LATE_PASS_EXCLUDE: Array<RegExp> = [
-  ...TRANSFORM_ID_REGEX,
+  SCRIPT_ID_RE,
   /^\0/,
   ASSET_FILE_RE,
   ASSET_QUERY_RE,

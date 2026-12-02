@@ -23,6 +23,7 @@ import {
   identify,
   isVirtualId,
   normalizePath,
+  scriptIdRe,
   viteLog,
 } from '@tanstack/router-utils/compiler'
 import {
@@ -117,9 +118,7 @@ const MATCHES_NO_ID = /^\0no-module$/
  */
 export function cacheDirRe(cacheDir: string, script = false): RegExp {
   const dir = escapeRegExp(normalizePath(cacheDir).replace(/\/$/, ''))
-  return new RegExp(
-    script ? `^${dir}/[^?]*\\.[cm]?[tj]sx?(?:$|\\?)` : `^${dir}/`,
-  )
+  return script ? scriptIdRe(`${dir}/`) : new RegExp(`^${dir}/`)
 }
 
 /**
