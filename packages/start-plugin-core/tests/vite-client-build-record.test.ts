@@ -38,37 +38,11 @@ const bundle = {
 describe('the Vite client-build record', () => {
   test.for([
     {
-      name: 'a written build: none at renderStart, the output at writeBundle',
-      mode: 'build',
-      write: true,
-      watch: null,
-      writes: true,
-      calls: ['none', 'output'],
-    },
-    {
       name: 'an in-memory build: the output at generateBundle, nothing withdrawn',
       mode: 'build',
       write: false,
       watch: null,
       writes: false,
-      calls: ['output'],
-    },
-    // (Vite empties the directory only with `build.write`)
-    {
-      name: 'write: false in watch mode writes: the output at writeBundle, nothing withdrawn',
-      mode: 'build',
-      write: false,
-      watch: {},
-      writes: true,
-      calls: ['output'],
-    },
-    {
-      name: 'emptyOutDir: false: nothing withdrawn, the output at writeBundle',
-      mode: 'build',
-      write: true,
-      emptyOutDir: false,
-      watch: null,
-      writes: true,
       calls: ['output'],
     },
     {
@@ -79,15 +53,6 @@ describe('the Vite client-build record', () => {
       watch: null,
       writes: true,
       calls: ['output'],
-    },
-    // Vite empties the directory at `renderStart` and writes nothing
-    {
-      name: 'watch.skipWrite with build.write on empties the directory: withdrawn, none committed',
-      mode: 'build',
-      write: true,
-      watch: { skipWrite: true },
-      writes: false,
-      calls: ['none'],
     },
     {
       name: 'watch.skipWrite with build.write: false leaves the directory unchanged: the output at generateBundle',

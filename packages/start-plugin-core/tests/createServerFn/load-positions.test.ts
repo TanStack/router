@@ -54,6 +54,16 @@ describe('a server fn created once when its module loads', () => {
       read: 'module.fns[0]',
     },
     {
+      name: 'an object destructuring declarator',
+      code: `export const { foo } = { foo: ${fn} }`,
+      read: 'module.foo',
+    },
+    {
+      name: 'an array destructuring declarator',
+      code: `export const [foo] = [${fn}]`,
+      read: 'module.foo',
+    },
+    {
       name: 'a call argument',
       code: `const wrap = <T,>(f: T) => f\nexport const wrapped = wrap(${fn})`,
       read: 'module.wrapped',
@@ -483,6 +493,10 @@ const reg = { add: <T,>(f: T) => f }
       name: 'a function body',
       code: `export function make() {\n  return ${fn}\n}`,
     },
+    {
+      name: 'a const of a function body',
+      code: `export function make() {\n  const inner = ${fn}\n  return inner\n}`,
+    },
     { name: 'an arrow function body', code: `export const make = () => ${fn}` },
     {
       name: 'an immediately invoked function',
@@ -524,6 +538,18 @@ const reg = { add: <T,>(f: T) => f }
     'is a compile error at the server fn in every environment: $name',
     ({ code }) => expectRefused({ code: `${declarations}${code}`, at: fn }),
   )
+
+  // the client holds the outer RPC only
+  test('in the handler of another server fn: a compile error at it on the server, the client compiles', async () => {
+    const source = `${head}export const outer = createServerFn().handler(async () => {\n  const inner = ${fn}\n  return await inner()\n})`
+    const startCase = await host.case({ 'module.tsx': source, ...files })
+    expect(await compileError(startCase, 'client')).toBeUndefined()
+    expectCompileError(await compileError(startCase, 'ssr'), {
+      source,
+      at: fn,
+      column: true,
+    })
+  })
 
   // a name only the surrounding code sees, or a binding the hoisted `const` would read before it has the source's
   // value: a compile error at the name

@@ -1,22 +1,18 @@
 /** Start compiler cases main gets wrong (oracle/KNOWN-BUGS.md), through the public Start host (`./start-host`). */
 
 import { beforeAll, describe, expect, test } from 'vitest'
-import { findDiagnostics } from '@tanstack/compiler-test-utils/diagnostics'
 import { expectNotLoaded } from '@tanstack/compiler-test-utils/importers'
 import { closeAfterAll } from './file-end'
 import {
   Thrown,
   callFromClient,
-  callOnServer,
   callServerFnThroughCallers,
   compileError,
   createStartHost,
   expectCompileError,
-  expectNoClientHandler,
   fromPage,
   inPage,
   serveCase,
-  serverFnUrls,
   serverOnlyModule as serverOnly,
   settle,
   settleAsync,
@@ -29,15 +25,8 @@ import {
   runOnServerModule,
   shapeOf,
 } from './page-values'
-import {
-  capturingPlacement,
-  placementHeads,
-  placementModule,
-  placements,
-} from './createServerFn/placements'
 import type { StartHost } from './start-host'
 import type { PageSettled, StartCase } from './regression-helpers'
-import type { PlacementHead } from './createServerFn/placements'
 
 const head = `import { createServerFn } from '@tanstack/react-start'\n`
 
@@ -94,33 +83,7 @@ async function clientValue(
   )
 }
 
-function readOf(
-  read: string | ((module: Record<string, any>) => unknown) | undefined,
-) {
-  if (read === undefined || typeof read === 'string') {
-    return read
-  }
-  return `(${read.toString()})(module)`
-}
-
 describe('server code in the client bundle', () => {
-  test('a server fn in a plain .ts module compiles by its id', async () => {
-    const served = await serveCase(
-      host,
-      {
-        'db.server.ts': dbFile,
-        'fns.ts': `${head}import { db } from './db.server'
-const input = <string>(globalThis as any).input
-export const fn = createServerFn().handler(async () => db.x(input))`,
-      },
-      { file: 'fns.ts' },
-    )
-    expect(
-      await serverFnUrls(served, 'module', { file: 'fns.ts' }),
-    ).toHaveLength(1)
-    expectNotLoaded(await served.loads('fns.ts'), [serverOnly])
-  })
-
   test.each<{
     name: string
     files: Record<string, string>
@@ -168,17 +131,6 @@ export const iso = createIsomorphicFn()`,
 import { db } from './db.server'
 export const fn = iso.server(() => db.x()).client(() => 'client')`,
       check: { expression: 'module.fn()', expected: 'client' },
-    },
-    {
-      // the text names no factory: the plugins' text detection must not skip it
-      name: 'a renamed createServerOnlyFn re-export',
-      files: {
-        'env.ts': `export { createServerOnlyFn as serverOnly } from '@tanstack/react-start'`,
-      },
-      code: `import { serverOnly } from './env'
-import { db } from './db.server'
-export const read = serverOnly(() => db.x())`,
-      check: { expression: 'module.read()', expected: throwsError },
     },
   ])(
     'client builds compile $name finished or called in another module',
@@ -474,79 +426,6 @@ export let read: () => unknown
     })
   })
 
-  // The block row covers the "block" position of SPEC J4.6.
-  describe.each([
-    { importHead: 'createServerFn alone' as const, rows: placements },
-    {
-      importHead: 'another Start factory' as const,
-      rows: placements.filter((placement) => placement.declarator),
-    },
-  ])('with $importHead imported', ({ importHead, rows }) => {
-    test.each(rows)(
-      'a createServerFn in $name does not ship its handler to the client',
-      async ({ code, read }) => {
-        await expectNoClientHandler(host, placementModule(importHead, code), {
-          read: readOf(read),
-        })
-      },
-    )
-  })
-
-  // SPEC G5, J4.6
-  test.each(placements.filter((placement) => !placement.declarator))(
-    'with another Start factory imported, a server fn in $name works or is rejected at the call',
-    async ({ code, read }) => {
-      await expectNoClientHandler(
-        host,
-        placementModule('another Start factory', code),
-        { read: readOf(read) },
-      )
-    },
-  )
-
-  // rejects at the capture or preserves each make(id) closure; SSR may keep it when the client rejects
-  test.each(Object.keys(placementHeads) as Array<PlacementHead>)(
-    'with %s imported, a nested server fn whose handler reads a local of its function is supported or rejected at the capture',
-    async (importHead) => {
-      const code = placementModule(importHead, capturingPlacement.code)
-      const startCase = await newCase({
-        'module.tsx': code,
-        'db.server.ts': `export const db = {
-  inner: (id: string) => \`inner:\${id}\`,
-  top: () => 'top',
-}
-`,
-      })
-      for (const environment of ['client', 'ssr'] as const) {
-        const failure = await compileError(startCase, environment)
-        if (failure !== undefined) {
-          expectCompileError(failure, {
-            source: code,
-            at: 'db.inner(id)',
-          })
-          continue
-        }
-        if (environment === 'client') {
-          expectNotLoaded(await startCase.loads(), [serverOnly])
-          expect(await startCase.served()).not.toContain('MARK_INNER_HANDLER')
-          expect(
-            await inPage(
-              startCase,
-              `return Promise.all(['a', 'b'].map((id) => module.make(id)()))`,
-            ),
-          ).toEqual(['inner:a', 'inner:b'])
-        } else {
-          const ssr = await startCase.ssr()
-          expect(
-            await startCase.inRequest(() =>
-              Promise.all(['a', 'b'].map((id) => ssr.make(id)())),
-            ),
-          ).toEqual(['inner:a', 'inner:b'])
-        }
-      }
-    },
-  )
-
   test('distinct re-export aliases of two factories keep their own kind', async () => {
     const startCase = await newCase({
       'barrel.ts': `export { wrap as allowed } from './server'
@@ -724,36 +603,6 @@ export const fn = createServerFn().handler(async () => 'from the server')`,
     }
     expect(failures).toEqual([])
   }, 30_000)
-
-  // SPEC J4.1, J4.2, G5: a call returns what the handler returns, or the module is reported naming the file
-  test.each(['client', 'ssr'] as const)(
-    '%s: a server fn whose handler is a createServerOnlyFn call returns the handler result, or is reported',
-    async (environment) => {
-      const code = `import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
-import { db } from './db.server'
-export const fn = createServerFn().handler(createServerOnlyFn(async () => db.x()))`
-      const startCase = await newCase({ 'module.tsx': code })
-      const mark = startCase.diagnostics().length
-      for (const served of ['client', 'ssr'] as const) {
-        const failure = await compileError(startCase, served)
-        if (failure !== undefined) {
-          expectCompileError(failure, { source: code, at: undefined })
-          return
-        }
-      }
-      // What compiling the module reported (not what calling it logs)
-      const reported = findDiagnostics(startCase.diagnostics().slice(mark), {
-        file: startCase.file(),
-      })
-      if (reported.length === 0) {
-        if (environment === 'client') {
-          expectNotLoaded(await startCase.loads(), [serverOnly])
-        }
-        const call = environment === 'client' ? callFromClient : callOnServer
-        expect(await call(startCase, 'module.fn')).toBe('from the server')
-      }
-    },
-  )
 })
 
 describe('dead-code elimination', () => {

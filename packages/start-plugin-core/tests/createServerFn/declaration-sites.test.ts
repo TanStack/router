@@ -13,9 +13,7 @@ import {
   serveCase,
   serverFnUrls,
 } from '../regression-helpers'
-import { placementModule } from './placements'
 import type { StartHost } from '../start-host'
-import type { PlacementHead } from './placements'
 
 let host: StartHost
 const openHost = closeAfterAll()
@@ -24,82 +22,27 @@ beforeAll(async () => {
 }, 60_000)
 
 const head = `import { createServerFn } from '@tanstack/react-start'\n`
-const top = `export const top = createServerFn().handler(async () => 'top')\n`
-const inFunction = `export function make() {
-  const fn = createServerFn().handler(async () => 'nested')
-  return fn
-}`
-const inSwitchCase = `export function pick(kind: string) {
-  switch (kind) {
-    case 'a':
-      const fn = createServerFn().handler(async () => 'nested')
-      return fn
-  }
-}`
-
 const dbFiles = {
   'db.server.ts': `export const db = { inner: () => 'inner', top: () => 'top' }\n`,
 }
 
-// rejected clearly or a working module; an adjacent top-level server fn still runs
 test.each([
   {
-    name: 'a function',
-    code: inFunction,
+    name: 'createServerFn alone',
+    head: `import { createServerFn } from '@tanstack/react-start'\nimport { db } from './db.server'\n`,
+    tail: '',
   },
   {
-    name: 'a switch case inside a function',
-    code: inSwitchCase,
-  },
-  {
-    name: 'a function next to a top-level one',
-    code: `${top}${inFunction}`,
-    hasTop: true,
-  },
-  {
-    name: 'a switch case next to a top-level one',
-    code: `${top}${inSwitchCase}`,
-    hasTop: true,
+    name: 'another Start factory',
+    head: `import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'\nimport { db } from './db.server'\n`,
+    tail: `\nexport const serverOnly = createServerOnlyFn(() => db.top())`,
   },
 ])(
-  'a server fn declared in $name compiles to valid modules or is rejected',
-  async ({ code, hasTop }) => {
-    const source = `${head}${code}`
-    const startCase = await host.case({ 'module.tsx': source })
-    for (const environment of ['client', 'ssr'] as const) {
-      const failure = await compileError(startCase, environment)
-      if (failure !== undefined) {
-        expectCompileError(failure, {
-          source,
-          at: undefined,
-        })
-        continue
-      }
-      if (environment === 'client') {
-        const run = await startCase.client('return true')
-        expect(run.errors, 'client page errors').toEqual([])
-        if (hasTop) {
-          expect(await callFromClient(startCase, 'module.top')).toBe('top')
-        }
-      } else {
-        await startCase.ssr()
-        if (hasTop) {
-          expect(await callOnServer(startCase, 'module.top')).toBe('top')
-        }
-      }
-    }
-  },
-)
-
-test.each<PlacementHead>(['createServerFn alone', 'another Start factory'])(
-  'with %s imported, a server fn wrapped in two calls works like an unwrapped one',
-  async (importHead) => {
+  'with $name imported, a server fn wrapped in two calls works like an unwrapped one',
+  async ({ head: imports, tail }) => {
     const served = await serveCase(host, {
-      'module.tsx': placementModule(
-        importHead,
-        `const wrap = <T,>(fn: T) => fn
-export const fn = wrap(wrap(createServerFn().handler(async () => db.inner() ?? 'MARK_INNER_HANDLER')))`,
-      ),
+      'module.tsx': `${imports}const wrap = <T,>(fn: T) => fn
+export const fn = wrap(wrap(createServerFn().handler(async () => db.inner() ?? 'MARK_INNER_HANDLER')))${tail}`,
       ...dbFiles,
     })
     expectNotLoaded(await served.loads(), ['./db.server'])

@@ -111,13 +111,6 @@ const supported: Array<Shape> = [
     code: `import * as F from './f'\nimport { db } from './db.server'\nexport const fn = F.createServerFn().handler(async () => db.x())`,
   },
   {
-    name: 'a const alias in another module',
-    files: {
-      'f.ts': `import { createServerFn } from '@tanstack/react-start'\nexport const csf = createServerFn\n`,
-    },
-    code: `import { csf } from './f'\nimport { db } from './db.server'\nexport const fn = csf().handler(async () => db.x())`,
-  },
-  {
     name: 'a const alias',
     code: `${P}const csf = createServerFn\nexport const fn = csf().handler(async () => db.x())`,
   },

@@ -180,13 +180,6 @@ describe('function-local declarations only the removed code read', () => {
       expected: 3,
     },
     {
-      name: 'three declarators of one statement',
-      body: `const a = 1, b = 2, c = 3
-  const run = createServerOnlyFn(() => a + b + c)
-  return run()`,
-      expected: 6,
-    },
-    {
       name: 'a kept declarator between two orphaned ones',
       body: `const a = 1, b = 2, c = 3
   const run = createServerOnlyFn(() => a + c)

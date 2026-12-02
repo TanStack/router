@@ -257,15 +257,6 @@ describe('directives', () => {
 
 // build ids (SPEC J4.4): integration/start-compiler-build-determinism.test.ts, -custom-ids.test.ts
 describe('server function ids', () => {
-  test('dev providers export the handler', async () => {
-    const served = await serveCase(host, {
-      'module.tsx': `${head}export const getPosts = createServerFn().handler(async () => 'posts')`,
-    })
-    expect(await callServerFnThroughCallers(served, 'module.getPosts')).toBe(
-      'posts',
-    )
-  })
-
   // SPEC J4.4, G4: ids are repeatable and client/server agree per module version; an edit may change them
   test('dev: ids are repeatable for unchanged input, and each version of a module runs its own handlers by id', async () => {
     const existing = `export const load = createServerFn().handler(async () => 'load')

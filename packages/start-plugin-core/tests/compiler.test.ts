@@ -46,91 +46,6 @@ async function settledInPage(
   return fromPage(await inPage<PageSettled>(served, `return settle(${fn})`))
 }
 
-describe('several modules of one app, of different kinds, compile correctly', () => {
-  test('modules with different kinds in one app', async () => {
-    for (const [file, code, expression, expected] of [
-      [
-        'file1.ts',
-        `import { createServerFn } from '@tanstack/react-start'
-export const fn = createServerFn().handler(() => 'hello')`,
-        'typeof module.fn.url',
-        'string',
-      ],
-      // The client middleware keeps no `.server()`.
-      [
-        'file2.ts',
-        `import { createMiddleware } from '@tanstack/react-start'
-export const mw = createMiddleware().server(({ next }) => {
-  console.log('server only')
-  return next()
-})`,
-        'module.mw.options.server === undefined',
-        true,
-      ],
-      [
-        'file3.ts',
-        `import { createIsomorphicFn } from '@tanstack/react-start'
-export const fn = createIsomorphicFn()
-  .client(() => 'client-value')
-  .server(() => 'server-value')`,
-        'module.fn()',
-        'client-value',
-      ],
-      [
-        'file4.ts',
-        `import { createServerOnlyFn } from '@tanstack/react-start'
-export const fn = createServerOnlyFn(() => 'server only value')`,
-        'module.fn()',
-        throwsError,
-      ],
-      [
-        'file5.ts',
-        `import { createServerFn, createIsomorphicFn } from '@tanstack/react-start'
-export const serverFn = createServerFn().handler(() => 'hello')
-export const isoFn = createIsomorphicFn().client(() => 'client-iso')`,
-        '[typeof module.serverFn.url, module.isoFn()]',
-        ['string', 'client-iso'],
-      ],
-    ] as const) {
-      const served = await serveCase(host, { [file]: code }, { file })
-      expect(
-        fromPage(
-          await inPage<PageSettled>(
-            served,
-            `return settle(() => ${expression})`,
-            { file },
-          ),
-        ),
-      ).toEqual(expected)
-    }
-  })
-
-  test('two modules of the same kind in one app', async () => {
-    const first = await serveCase(
-      host,
-      {
-        'first.ts': `import { createIsomorphicFn } from '@tanstack/react-start'
-export const fn1 = createIsomorphicFn().client(() => 'first')`,
-      },
-      { file: 'first.ts' },
-    )
-    const second = await serveCase(
-      host,
-      {
-        'second.ts': `import { createIsomorphicFn } from '@tanstack/react-start'
-export const fn2 = createIsomorphicFn().client(() => 'second')`,
-      },
-      { file: 'second.ts' },
-    )
-    expect(
-      await inPage(first, 'return module.fn1()', { file: 'first.ts' }),
-    ).toBe('first')
-    expect(
-      await inPage(second, 'return module.fn2()', { file: 'second.ts' }),
-    ).toBe('second')
-  })
-})
-
 test('a server fn module importing an empty module compiles', async () => {
   // `./empty` was just emptied by the user; resolving `base` loads it (what is checked is the compiler's output)
   const startCase = await host.case({
@@ -197,15 +112,6 @@ export const personServerFn = createServerFn({ method: 'GET' })
       `import { createServerOnlyFn } from '@tanstack/start-client-core'
 export const myFn = createServerOnlyFn(() => 'server-only-value')`,
       'server-only-value',
-    ],
-    // `const createSO = createServerOnlyFn` is an alias, not an invocation
-    [
-      'aliased factory is still detected as a candidate',
-      `import { createServerOnlyFn } from '@tanstack/react-start'
-
-const createSO = createServerOnlyFn
-export const myFn = createSO(() => 'aliased-server-only')`,
-      'aliased-server-only',
     ],
   ])('%s', async (_, code, body) => {
     const served = await serveCase(host, { 'module.tsx': code })

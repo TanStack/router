@@ -1839,14 +1839,13 @@ Paths under `start-plugin-core/tests/` unless noted.
   component when its result is chained".)
 - **Server fns outside a top-level variable declaration are left untransformed, broken or rejected without a
   position.** SPEC J4.6. `createServerFn/declaration-sites.test.ts`: "a server fn created through an optional call
-  chain compiles like a plain chain or is rejected";
-  `start-compiler-cases.test.ts`: "a createServerFn in $name does not ship its handler to the client"; "with
-  another Start factory imported, a server fn in $name works or is rejected at the call"; "with %s imported, a nested
-  server fn whose handler reads a local of its function is supported or rejected at the capture".
+  chain compiles like a plain chain or is rejected"; "is a compile error at the capture in every environment: $name";
+  `createServerFn/load-positions.test.ts`: "works in $name: the client gets an RPC, the server runs the handler"; "is
+  a compile error at the server fn in every environment: $name".
 - **A handler that is a `createIsomorphicFn()` or `createServerOnlyFn()` call is compiled first, and the caller never
   becomes an RPC.** SPEC J4.1, J4.2, G5. `createServerFn/handler-scope.test.ts`: "the handler can be a
-  createIsomorphicFn call, or the module is reported"; `start-compiler-cases.test.ts`: "%s: a server fn whose
-  handler is a createServerOnlyFn call returns the handler result, or is reported";
+  createIsomorphicFn call, or the module is reported"; `start-compiler-erasure.test.ts`: "a handler that is a
+  createServerOnlyFn call runs on the server when the client calls it";
   `integration/start-build-call-shapes.test.ts`: "$name: the server fn works, or the build fails naming the file" (in a
   build, the server entry throws while it loads). Fix: the server fn works, or the build fails with an error naming the
   file (in dev, an error or a warning naming the file).

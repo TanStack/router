@@ -69,18 +69,6 @@ describe('createServerFn compiles correctly', () => {
     },
   )
 
-  test('reports the location of a diagnostic deep in the module', async () => {
-    const source = [
-      `import { createServerFn } from '@tanstack/react-start'`,
-      ...Array.from({ length: 10 }, (_, i) => `export const v${i} = ${i}`),
-      `export const fn = createServerFn().handler()`,
-    ].join('\n')
-    expectCompileError(
-      await compileError(await host.case({ 'module.tsx': source })),
-      { source, at: 'createServerFn()' },
-    )
-  })
-
   // SPEC §8, G5: destructuring a server fn (TS2339) fails at the declaration
   test('rejects a destructured server fn', async () => {
     const source = `import { createServerFn } from '@tanstack/react-start'

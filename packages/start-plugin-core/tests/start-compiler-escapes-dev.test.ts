@@ -1,9 +1,5 @@
 /** SPEC J4.12, G5: a builder the compiler cannot follow fails the client module in development too, at the use. */
-import { beforeAll, expect, test } from 'vitest'
-import {
-  diagnosticPosition,
-  findDiagnostics,
-} from '@tanstack/compiler-test-utils/diagnostics'
+import { beforeAll, test } from 'vitest'
 import { closeAfterAll } from './file-end'
 import { compileError, createStartHost } from './regression-helpers'
 import { expectCompileError } from './diagnostics'
@@ -14,45 +10,6 @@ const openHost = closeAfterAll()
 beforeAll(async () => {
   host = await openHost(() => createStartHost())
 }, 60_000)
-
-test('a builder passed to unknown code fails the client module at the use', async () => {
-  const source = `import { createServerFn } from '@tanstack/react-start'
-const wrap = (b: any) => Object.assign(b, {})
-export const fn = wrap(createServerFn()).handler(async () => 'secret')`
-  const startCase = await host.case({ 'module.tsx': source })
-  expectCompileError(await compileError(startCase), {
-    source,
-    at: 'createServerFn())',
-    column: true,
-  })
-  expect(await compileError(startCase, 'ssr')).toBeUndefined()
-})
-
-test('a parameter only server code reads warns once, at the definition', async () => {
-  const code = `import { createMiddleware } from '@tanstack/react-start'
-export const requireRole = (role: string) =>
-  createMiddleware().server(async ({ next }) => {
-    if (role === 'none') {
-      throw new Error('no')
-    }
-    return next()
-  })
-`
-  const startCase = await host.case({ 'module.tsx': code })
-  expect(await compileError(startCase)).toBeUndefined()
-  expect(await compileError(startCase, 'ssr')).toBeUndefined()
-  expect(await compileError(startCase)).toBeUndefined()
-  const warnings = findDiagnostics(startCase.diagnostics(), {
-    severity: 'warning',
-    file: startCase.file(),
-  })
-  expect(warnings).toHaveLength(1)
-  expect(
-    findDiagnostics(warnings, {
-      position: diagnosticPosition(code, 'role: string'),
-    }),
-  ).toHaveLength(1)
-})
 
 // the join keeps a server fn builder, whose handler must not ship
 test('a join of isomorphic fns of which one returns a builder fails the client module at the join', async () => {

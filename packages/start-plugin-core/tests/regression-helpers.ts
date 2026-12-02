@@ -13,7 +13,6 @@ export type {
 } from './start-host'
 export {
   expectCompileError,
-  expectNoClientHandler,
   expectNotSplit,
   serverOnlyModule,
   throwsError,
