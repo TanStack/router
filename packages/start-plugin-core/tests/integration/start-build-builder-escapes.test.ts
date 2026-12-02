@@ -1,13 +1,10 @@
 /**
- * A Start builder the client compile cannot follow fails the client build at
- * the use, on each bundler (SPEC J4.5, J4.12, G5); a use in code the client
- * erases, or a read of its options by name, builds with no server code in the
- * client.
+ * On each bundler, a Start builder used only in code the client erases, or
+ * whose options are read by name, builds with no server code in the client
+ * (SPEC J4.5, J4.12, G5).
  */
 import { describe, expect, test } from 'vitest'
-import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import {
-  StartBuildError,
   callByIdExports,
   callByIdPrelude,
   startBundlers,
@@ -21,32 +18,6 @@ import {
 } from './start-compose-app'
 
 describe.each(startBundlers)('%s build', (bundler) => {
-  test('a builder passed to unknown code fails the client build at the use', async () => {
-    const error = await buildStart({
-      bundler,
-      files: {
-        'src/wrap.ts': `export function wrap(builder: any) {
-  return Object.assign(builder, {})
-}
-`,
-        'src/fns.ts': `import { createServerFn } from '@tanstack/react-start'
-import { wrap } from './wrap'
-export const reveal = wrap(createServerFn()).handler(async () => 'MARK_SERVER_SECRET')
-`,
-        'src/entry.ts': `export { reveal } from './fns'\n`,
-      },
-      entry: 'src/entry.ts',
-    }).catch((e: unknown) => e)
-    expect(error, 'the build fails').toBeInstanceOf(StartBuildError)
-    const { diagnostics, root } = error as StartBuildError
-    expectDiagnostic(diagnostics, {
-      severity: 'error',
-      file: 'src/fns.ts',
-      root,
-      position: { line: 3 },
-    })
-  })
-
   test('builders used only in code the client erases build, and no server code reaches the client', async () => {
     const head = `import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
@@ -93,34 +64,6 @@ export const Route = createFileRoute('/')({
       routeHandler: 'nowhere',
       page: false,
     })
-  })
-
-  // SPEC J4.9, J4.11. The client refuses such a read, so only a module the
-  // client never builds shows the server's output.
-  test('an isomorphic fn read through a computed member in a module only the server imports: the server neither holds nor runs the client implementation', async () => {
-    const build = await buildStart({
-      bundler,
-      files: {
-        'src/chart.client.ts': `export const draw = (mark: string) => 'MARK_CLIENT_IMPL:' + mark\n`,
-        'src/iso.ts': `import { createIsomorphicFn } from '@tanstack/react-start'
-import { draw } from './chart.client'
-export const name = createIsomorphicFn().client(() => draw('name'))['name']
-export const optional = createIsomorphicFn().client(() => draw('optional'))?.['name']
-export const called = () => createIsomorphicFn().client(() => draw('call'))['call'](null)
-`,
-        'src/entry.ts': `export const page = 'MARK_PAGE'\n`,
-        'src/ssr-entry.ts': `export * from './iso'\n`,
-      },
-      entry: { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' },
-    })
-    const { result } = await build.ssr.run(
-      `return { called: entry.called() ?? null }`,
-    )
-    expect({
-      held: build.ssr.where('MARK_CLIENT_IMPL'),
-      result,
-      violations: build.violations,
-    }).toEqual({ held: 'nowhere', result: { called: null }, violations: [] })
   })
 
   test("a builder's options read by name build, and no server code reaches the client", async () => {

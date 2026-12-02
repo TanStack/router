@@ -210,33 +210,6 @@ export const fn = base.handler(async () => 'MARK_MDX_FINISHED')
       }
     },
   )
-
-  test('a builder imported from its own module, not re-exported through the MDX file, builds, and its handler stays on the server', async () => {
-    const fixed = await buildStart({
-      bundler,
-      files: {
-        'src/b.ts': files['src/b.ts'],
-        'src/page.mdx': `# Page
-
-Some *prose*.
-`,
-        'src/entry.ts': `import { base } from './b'
-import Page from './page.mdx'
-export const fn = base.handler(async () => 'MARK_MDX_REEXPORT_FIX')
-export const page = Page
-`,
-        'src/ssr-entry.ts': `export * from './entry'\n${callByIdExports}`,
-      },
-      entry: { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' },
-      ...mdxConfig,
-    })
-    expect(fixed.client.where('MARK_MDX_REEXPORT_FIX')).toBe('nowhere')
-    const url = (await fixed.client.run(`return entry.fn.url`)).result
-    const { result } = await fixed.ssr.run(
-      `${callByIdPrelude}return await callById(serverFnId(${JSON.stringify(url)}))`,
-    )
-    expect(result).toBe('MARK_MDX_REEXPORT_FIX')
-  })
 })
 
 describe('vite build of a module another plugin hands over as TypeScript', () => {

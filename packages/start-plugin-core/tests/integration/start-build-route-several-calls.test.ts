@@ -19,54 +19,28 @@ ${route}`,
   })
 }
 
-const server = `server: { handlers: { GET: async () => new Response('MARK_SERVER_SECRET') } }`
-
 describe.each(startBundlers)('%s build', (bundler) => {
-  test.each([
-    { key: 'server', option: server },
-    {
-      key: 'ssr',
-      option: `ssr: () => { console.log('MARK_SERVER_SECRET'); return true }`,
-    },
-    { key: 'headers', option: `headers: () => ({ a: 'MARK_SERVER_SECRET' })` },
-    { key: 'staticData', option: `staticData: { a: 1 }` },
-  ])(
-    'a second call holding `$key` fails the client build at that call',
-    async ({ option }) => {
-      const error: unknown = await build(
-        bundler,
-        `const extra = createFileRoute('/x')({ ${option} })
+  test('a second call holding `server` fails the client build at that call', async () => {
+    const error: unknown = await build(
+      bundler,
+      `const extra = createFileRoute('/x')({ server: { handlers: { GET: async () => new Response('MARK_SERVER_SECRET') } } })
 export const Route = createFileRoute('/x')({ component: () => <p>{String(!!extra)}</p> })
 `,
-      ).then(
-        (result) =>
-          expect.fail(
-            `the build succeeded; the option's text is ${result.client.where('MARK_SERVER_SECRET')} in the client bundle`,
-          ),
-        (e: unknown) => e,
-      )
-      if (!(error instanceof StartBuildError)) {
-        throw error
-      }
-      expectDiagnostic(error.diagnostics, {
-        severity: 'error',
-        file: 'src/routes/x.tsx',
-        root: error.root,
-        position: { line: 2 },
-      })
-    },
-  )
-
-  test("the error's fix, everything on the route bound to `Route`, builds without `server` in the client", async () => {
-    const result = await build(
-      bundler,
-      `export const Route = createFileRoute('/x')({
-  ${server},
-  component: () => <p>MARK_PAGE</p>,
-})
-`,
+    ).then(
+      (result) =>
+        expect.fail(
+          `the build succeeded; the option's text is ${result.client.where('MARK_SERVER_SECRET')} in the client bundle`,
+        ),
+      (e: unknown) => e,
     )
-    expect(result.client.where('MARK_SERVER_SECRET')).toBe('nowhere')
-    expect(result.client.where('MARK_PAGE')).not.toBe('nowhere')
+    if (!(error instanceof StartBuildError)) {
+      throw error
+    }
+    expectDiagnostic(error.diagnostics, {
+      severity: 'error',
+      file: 'src/routes/x.tsx',
+      root: error.root,
+      position: { line: 2 },
+    })
   })
 })

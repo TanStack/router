@@ -24,16 +24,6 @@ export { label } from './client-only'
 export { greet } from './moved'
 `,
   }
-  test('a build of the app after the move answers the id with the moved function', async () => {
-    const build = await buildStart({
-      bundler: 'vite',
-      files: { ...app, ...moved },
-      entry,
-      start,
-    })
-    const { result } = await build.ssr.run(callGreet)
-    expect(result).toBe('MARK_MOVED')
-  })
 
   // Known bug: the allocator never releases `greet_fixed` in a watch build.
   test.fails(

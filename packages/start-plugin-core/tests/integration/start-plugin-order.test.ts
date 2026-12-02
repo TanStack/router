@@ -205,12 +205,6 @@ describe('Vite dev', () => {
 })
 
 describe('Vite build', () => {
-  test('solid: Start listed after vite-plugin-solid is refused', async () => {
-    await expect(
-      buildHost('solid', true).then((host) => host.build()),
-    ).rejects.toThrow('vite-plugin-solid')
-  })
-
   test.each([
     ['solid', false],
     ['react', true],

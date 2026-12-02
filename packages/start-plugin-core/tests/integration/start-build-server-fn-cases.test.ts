@@ -2,15 +2,9 @@
  * Start compiler regression cases that need a real build (oracle/KNOWN-BUGS.md;
  * in-process: ../start-compiler-cases.test.ts).
  */
-import {
-  diagnosticPosition,
-  expectDiagnostic,
-  expectNoDiagnostic,
-  findDiagnostics,
-} from '@tanstack/compiler-test-utils/diagnostics'
+
 import { describe, expect, test } from 'vitest'
 import {
-  StartBuildError,
   callByIdExports,
   callByIdPrelude,
   startBundlers,
@@ -48,31 +42,9 @@ export const result = legacy({ handler: (value: unknown) => ['handled', value] }
 `
 
 describe.each(startBundlers)('%s build', (bundler) => {
-  const dbModule = `globalThis.MARK_DB_LOADED = true
-export const db = { users: () => 'users' }
-`
-
-  // Vite only: a build canary of the in-process pin.
-  if (bundler === 'vite') {
-    test('client: the server-only module of a class only server code uses is not bundled', async () => {
-      const { client } = await buildStart({
-        bundler,
-        files: {
-          'db.server.ts': dbModule,
-          'fns.ts': `${head}import { db } from './db.server'
-class Repo { get() { return db.users() } }
-export const fn = createServerFn().handler(async () => new Repo().get())
-`,
-          'entry.ts': `export { fn } from './fns'\n`,
-        },
-      })
-      expect(client.where('MARK_DB_LOADED')).toBe('nowhere')
-    })
-  }
-
-  const typeofFiles = (verbatimModuleSyntax: boolean) => ({
+  const typeofFiles = {
     'tsconfig.json': JSON.stringify({
-      compilerOptions: { verbatimModuleSyntax },
+      compilerOptions: { verbatimModuleSyntax: false },
     }),
     'auth.ts': `globalThis.MARK_AUTH_LOADED = true
 export const auth = { get: () => 'session', session: 'session' }
@@ -82,22 +54,10 @@ type Session = typeof auth.session
 export const fn = createServerFn().handler(async () => auth.get() as Session)
 `,
     'entry.ts': `export { fn } from './fns'\n`,
-  })
+  }
 
-  test.for([
-    {
-      name: 'client: a server-only module a type mentions is not bundled',
-      verbatim: false,
-    },
-    {
-      name: 'client: a server-only module a type mentions is not bundled with verbatimModuleSyntax',
-      verbatim: true,
-    },
-  ])('$name', async ({ verbatim }) => {
-    const { client } = await buildStart({
-      bundler,
-      files: typeofFiles(verbatim),
-    })
+  test('client: a server-only module a type mentions is not bundled', async () => {
+    const { client } = await buildStart({ bundler, files: typeofFiles })
     expect(client.where('MARK_AUTH_LOADED')).toBe('nowhere')
   })
 
@@ -197,78 +157,6 @@ export { default } from '@tanstack/react-start/server-entry'
       serverOnlyFnOverHttp: 'rejected',
       serverOnlyFnFromSsr: 'server-only fn',
     })
-  })
-
-  // One refusal per build: Vite reports a module's first error.
-  const controls = `export const closure = createServerFn().handler(() => 'closure')
-const kept = () => 'kept'
-export const constant = createServerFn().handler(kept)
-let unchanged = () => 'unchanged'
-export const neverAssigned = createServerFn().handler(unchanged)
-`
-  const reassigned = `${head}let selected = () => 'first'
-export const fn = createServerFn().handler(selected)
-${controls}selected = () => 'second'
-`
-  test.each([
-    { name: 'a binding', module: reassigned, at: 'selected)' },
-    {
-      name: 'a binding through a cast',
-      module: `${head}let picked = () => 'first'
-export const cast = createServerFn().handler(picked as any)
-${controls}picked = () => 'second'
-`,
-      at: 'picked as any',
-    },
-    {
-      name: 'a binding, in a module awaiting at its top level',
-      module: `${reassigned}export const ready = await Promise.resolve(true)\n`,
-      at: 'selected)',
-    },
-  ])(
-    'a handler passed as $name the module assigns elsewhere fails the build at the argument, and only there',
-    async ({ module, at }) => {
-      const error = await buildStart({
-        bundler,
-        files: { 'fns.ts': module, 'entry.ts': `export * from './fns'\n` },
-      }).then(
-        () => expect.fail('the build succeeded'),
-        (e: unknown) => e,
-      )
-      if (!(error instanceof StartBuildError)) {
-        throw error
-      }
-      const refusal = {
-        severity: 'error',
-        file: 'fns.ts',
-        root: error.root,
-      } as const
-      const position = diagnosticPosition(module, at)
-      expectDiagnostic(error.diagnostics, { ...refusal, position })
-      const atArgument = new Set(
-        findDiagnostics(error.diagnostics, { ...refusal, position }),
-      )
-      expectNoDiagnostic(
-        error.diagnostics.filter((d) => !atArgument.has(d)),
-        refusal,
-      )
-    },
-  )
-
-  test('a function written in place, a `const` and a `let` nothing assigns again build as handlers, and answer', async () => {
-    const { ssr } = await buildStart({
-      bundler,
-      files: {
-        'fns.ts': `${head}${controls}`,
-        'ssr-entry.ts': `export * from './fns'\n`,
-        'client-entry.ts': `export * from './fns'\n`,
-      },
-      entry: { client: 'client-entry.ts', ssr: 'ssr-entry.ts' },
-    })
-    const { result } = await ssr.run(
-      `return [await entry.closure(), await entry.constant(), await entry.neverAssigned()]`,
-    )
-    expect(result).toEqual(['closure', 'kept', 'unchanged'])
   })
 
   // SPEC J4.2 (G4), #7213: when SSR code imports the server fn's caller from

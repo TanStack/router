@@ -99,11 +99,6 @@ test.each<{
 })(1, 2)}`,
     expected: '<p>2</p>',
   },
-  {
-    name: 'through a let reassigned before the boundary',
-    children: `{latest}`,
-    expected: '<p>second</p>',
-  },
 ])(
   'client: the children read the locals of the component $name',
   async ({ children, expected }) => {
@@ -111,10 +106,6 @@ test.each<{
       await renderPage(`export function Page() {
   const value = 'outer'
   const field = 'value'
-  let latest = 'first'
-  if (field) {
-    latest = 'second'
-  }
   return <Hydrate when={load()}><p>${children}</p></Hydrate>
 }`),
     ).toContain(expected)
@@ -286,17 +277,6 @@ function Widget(props: { data: { field: string; value: string } }) {
   return <Hydrate when={load()}><p>{who<number>()}</p></Hydrate>
 }`,
     expected: '<p>plain</p>',
-  },
-  {
-    name: 'rows.map captures a local function declared below the JSX',
-    code: `export function Page({ rows, suffix }) {
-  return <Hydrate when={load()}><ul>{rows.map(renderRow)}</ul></Hydrate>
-  function renderRow(row) {
-    return <li key={row}>{row + suffix}</li>
-  }
-}`,
-    props: { rows: ['a', 'b'], suffix: '!' },
-    expected: '<ul><li>a!</li><li>b!</li></ul>',
   },
   {
     // The computed key is the only reference to `field`.

@@ -86,7 +86,6 @@ const head = `import { createClientOnlyFn, createIsomorphicFn, createServerOnlyF
 type Wrap = (expression: string) => string
 
 describe('environment-specific functions', () => {
-  // build twin: integration/start-compiler-build-env-fns.test.ts
   test('dev: each environment keeps the implementation of its environment and only its dependencies', async () => {
     const served = await serve(
       `import { createServerOnlyFn, createClientOnlyFn as clientOnly } from '@tanstack/react-start'

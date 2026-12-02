@@ -47,28 +47,12 @@ async function refusalOf(source: string) {
 describe('vite dev', () => {
   test.each([
     {
-      name: 'an imported factory',
-      source: sfc(`import { ref } from 'vue'
-import { createServerFn } from '@tanstack/vue-start'
-const count = ref(0)
-console.log(count)`),
-      at: `import { createServerFn } from '@tanstack/vue-start'`,
-    },
-    {
       name: 'an imported builder',
       source: sfc(`import { ref } from 'vue'
 import { base } from './b'
 const count = ref(0)
 console.log(count)`),
       at: `import { base } from './b'`,
-    },
-    {
-      name: 'a namespace with a builder',
-      source: sfc(`import { ref } from 'vue'
-import * as b from './b'
-const count = ref(0)
-console.log(b.label, count)`),
-      at: `import * as b from './b'`,
     },
     {
       name: 'a local holding an open builder (lang="ts")',

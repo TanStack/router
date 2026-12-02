@@ -4,5 +4,5 @@
   "integration/hydrate-pages-solid.test.ts",
   "integration/hydrate-pages-solid-rsbuild.test.ts",
   "integration/clientOnlyJSX.test.ts",
-  "integration/start-build-jsx-and-builders.test.ts"
+  "integration/start-build-jsx-modules.test.ts"
 ]

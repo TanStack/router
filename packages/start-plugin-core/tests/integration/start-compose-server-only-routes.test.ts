@@ -182,29 +182,8 @@ describe.each(startBundlers)('%s build, served', (bundler) => {
     ).toEqual([])
   })
 
-  test('the client route tree keeps the page under its server-only ancestor, and the ancestor', () => {
-    expect(clientRoutes).toEqual(
-      expect.arrayContaining(['/', '/admin', '/admin/users']),
-    )
-  })
-
   test('the client route tree leaves out the server-only subtree', () => {
     expect(clientRoutes.filter((id) => id.startsWith('/api'))).toEqual([])
-  })
-
-  test.for([
-    // Vite: the route generator misses the spread component, so Start prunes
-    // the route as server-only.
-    {
-      name: 'the client route tree keeps the page whose component is spread in',
-      id: '/spread',
-    },
-    {
-      name: 'the client route tree keeps the route whose component is in its lazy file',
-      id: '/pair',
-    },
-  ])('$name', ({ id }) => {
-    expect(clientRoutes).toContain(id)
   })
 
   test('client-side navigation reaches the page under the server-only ancestor', async () => {

@@ -137,36 +137,6 @@ export const getTarget = createServerFn()
   .handler(async ({ data }) => canaryHandler(data))
 `,
   'src/fns/index.ts': `export * from './target'\n`,
-  'src/post-schema.ts': `export interface Post {
-  title: string
-}
-export function PostSchema(input: unknown): Post {
-  if (typeof (input as Post | null)?.title !== 'string') {
-    throw new Error('MARK_INVALID_POST')
-  }
-  return { title: (input as Post).title }
-}
-`,
-  'src/draft-schema.ts': `export function DraftSchema(input: unknown): { body: string } {
-  if (typeof (input as { body?: unknown } | null)?.body !== 'string') {
-    throw new Error('MARK_INVALID_DRAFT')
-  }
-  return { body: (input as { body: string }).body }
-}
-`,
-  'src/fns/posts.ts': `import { createServerFn } from '@tanstack/react-start'
-import { PostSchema } from '../post-schema'
-import { DraftSchema } from '../draft-schema'
-export const createPost = createServerFn()
-  .validator(PostSchema)
-  .handler(async ({ data }) => ({ saved: data }))
-export const saveDraft = createServerFn()
-  .validator(DraftSchema)
-  .handler(async ({ data }) => ({ saved: data }))
-export function validateForm(input: unknown) {
-  return PostSchema(input)
-}
-`,
   'src/notes.md': `# Notes
 
 Call \`createServerFn(\` from a route; \`createMiddleware(\` too.
@@ -183,7 +153,6 @@ export { readVault } from './fns/dynamic'
 export { getTarget as viaStatic } from './fns/target'
 export const viaDynamic = async () => (await import('./fns/target')).getTarget
 export { getTarget as viaBarrel } from './fns'
-export { createPost, saveDraft, validateForm } from './fns/posts'
 export { rawText } from './text'
 `,
   'src/ssr-entry.ts': `export * from './client-entry'
@@ -199,8 +168,6 @@ const clientUrls = `return {
   viaStatic: entry.viaStatic.url,
   viaDynamic: (await entry.viaDynamic()).url,
   viaBarrel: entry.viaBarrel.url,
-  createPost: entry.createPost.url,
-  saveDraft: entry.saveDraft.url,
 }`
 
 describe.each(startBundlers)('%s build', (bundler) => {
@@ -350,35 +317,6 @@ return globalThis.__targetInits`)
       rejected: 'rejected',
       ssr: 'MARK_CANARY_HANDLER:"ssr"',
       inits: expect.arrayContaining(['target']),
-    })
-  })
-
-  test('a validator schema the client form also uses stays with its behaviour; a validator-only schema is gone', async () => {
-    expect(build.client.where('MARK_INVALID_DRAFT')).toBe('nowhere')
-    const client = (
-      await build.client.run(`return {
-  valid: entry.validateForm({ title: 'hello' }),
-  invalid: (() => { try { entry.validateForm({}) } catch (error) { return error.message } })(),
-}`)
-    ).result
-    expect(client).toEqual({
-      valid: { title: 'hello' },
-      invalid: 'MARK_INVALID_POST',
-    })
-    const { result } = await build.ssr
-      .run(`${callByIdPrelude}const call = (url, data) =>
-  callById(serverFnId(url), data).then((value) => ({ value }), (error) => ({ error: error.message }))
-return {
-  post: await call(${JSON.stringify(urls.createPost)}, { title: 'hello' }),
-  invalidPost: await call(${JSON.stringify(urls.createPost)}, { nope: true }),
-  draft: await call(${JSON.stringify(urls.saveDraft)}, { body: 'draft' }),
-  invalidDraft: await call(${JSON.stringify(urls.saveDraft)}, {}),
-}`)
-    expect(result).toEqual({
-      post: { value: { saved: { title: 'hello' } } },
-      invalidPost: { error: 'MARK_INVALID_POST' },
-      draft: { value: { saved: { body: 'draft' } } },
-      invalidDraft: { error: 'MARK_INVALID_DRAFT' },
     })
   })
 

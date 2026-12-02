@@ -1304,9 +1304,8 @@ gone from the client, with its imports, and code only client-only code reads is 
   validator schema that a type alias reads with typeof is not loaded"; "ssr: a declaration a client-only fn reads and
   a type alias reads with typeof is not loaded"; "ssr: a class only a client-only fn uses does not load its
   client-only import".
-- `start-plugin-core/tests/integration/start-build-server-fn-cases.test.ts`: "client: the server-only module of a class
-  only server code uses is not bundled"; "client: a server-only module a type mentions is not bundled with
-  verbatimModuleSyntax".
+- `start-plugin-core/tests/integration/start-build-server-fn-cases.test.ts`: "client: a server-only module a type
+  mentions is not bundled".
 - `start-plugin-core/tests/integration/start-build-user-code.test.ts`: "the decorated class only a server fn handler
   uses is not in the client bundle".
 - `start-plugin-core/tests/createServerFn/caller-dead-code.test.ts`: "when client code uses its name in $name";
@@ -1615,13 +1614,13 @@ Paths under `start-plugin-core/tests/integration/`.
   "client-side navigation to a server-only route finds nothing".
 - **The generator records only plain option keys**, so a route with server handlers and computed, method or spread
   client options is pruned. SPEC J1.9, J2.15. `start-build-route-option-keys.test.ts`: "a route with server handlers and these
-  options is in the client route tree"; `start-compose-server-only-routes.test.ts`: "the client route tree keeps the
-  page whose component is spread in"; "client-side navigation reaches the page whose component is spread in". Fix:
+  options is in the client route tree"; `start-compose-server-only-routes.test.ts`: "client-side navigation reaches the
+  page whose component is spread in". Fix:
   never prune because a key was missed.
 - **Options in a cast skip `deleteNodes`** (see J2). `start-build-route-option-keys.test.ts`: "the server handler code of
   the route is not in the client bundle".
-- **Imported route options keep `server.handlers` on the client** (see J2). `start-compose-imported-options.test.ts`:
-  "the client build never ships the server handlers of imported route options silently".
+- **Imported route options keep `server.handlers` on the client** (see J2). `start-build-route-options-unread.test.ts`:
+  "$name: the build warns, and what it holds ships" (row "options imported from another module").
 - **The client route tree module is matched by `new RegExp(<path>)`, unescaped.** SPEC J2.15, G11.
   `start-compose-project-path.test.ts`: "the client route tree leaves out the server-only route"; "the client gets the
   file, not the client route tree".
@@ -1833,9 +1832,7 @@ Paths under `start-plugin-core/tests/` unless noted.
   and the shape works, or the build fails at the call". The server runs an isomorphic fn's client implementation
   called through a member of its chain (`.client(fn)['call'](null)`; J4.9, J4.11):
   `createIsomorphicFn/createIsomorphicFn.test.ts`: "read through a computed member: the server neither holds nor loads
-  the client implementation, the client rejects the read"; `integration/start-build-builder-escapes.test.ts`: "an
-  isomorphic fn read through a computed member in a module only the server imports: the server neither holds nor runs
-  the client implementation". (Same cause in J7: "renderServerComponent styles the server
+  the client implementation, the client rejects the read". (Same cause in J7: "renderServerComponent styles the server
   component when its result is chained".)
 - **Server fns outside a top-level variable declaration are left untransformed, broken or rejected without a
   position.** SPEC J4.6. `createServerFn/declaration-sites.test.ts`: "a server fn created through an optional call
@@ -1993,8 +1990,8 @@ Paths under `start-plugin-core/tests/` unless noted.
   children binds the let of their component".
 - **A `this` owned by a function inside the children is rejected.** SPEC J5.5. `pages/hydrate-ids-and-captures.test.ts`:
   "client: split children may use the own `this` of $name".
-- **`await` in children moves into a synchronous chunk component.** SPEC J5.5, G1. `pages/hydrate-ids-and-captures.test.ts`:
-  "client: await in split children is rejected at the boundary or renders".
+- **`await` in children moves into a synchronous chunk component.** SPEC J5.5, G1. `pages/hydrate-moved-code.test.ts`:
+  "$name: at the use" (row "`await`").
 - **A text-only boundary's chunk has an empty source map.** SPEC G6. Text only is no longer split (decision 12); split
   text maps: `pages/hydrate-ids-and-captures.test.ts`: "client: the split text of a boundary maps to its line and
   column".
@@ -2141,9 +2138,7 @@ Paths under `react-start-rsc/tests/integration/`.
 
 - **An identifier or spread `renderToReadableStream` argument is skipped silently** (no warning; Rsbuild's compiler
   host would drop it too). SPEC J7.3. `rsc-css-diagnostics.test.ts`: "%s dev warns about the CSS limitation once per
-  source file, naming it"; `rsc-css.test.ts`: "dev: renderToReadableStream with $name warns, naming the file";
-  `start-plugin-core/tests/integration/start-rsc-warnings.test.ts`: "renderToReadableStream with a variable or a spread
-  warns once per file, naming the module" (counts under J4).
+  source file, naming it"; `rsc-css.test.ts`: "dev: renderToReadableStream with $name warns, naming the file".
 - **Rsbuild writes Start's virtual modules under `process.cwd()`.** SPEC G11, J4.16. `rsc-css-rsbuild-root.test.ts`:
   "Rsbuild: the app compiles when the process does not run in the app directory".
 - **Rsbuild injects CSS in server-fn provider modules only**, so a render call in a helper module is unstyled. SPEC

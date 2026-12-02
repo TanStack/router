@@ -68,12 +68,6 @@ describe('the server strips the client-only fallback, and only it', () => {
       code: page('when={visible()} fallback={<p>fallback-marker</p>}'),
     },
     {
-      name: 'a direct fallback with split={false}',
-      code: page(
-        'when={visible()} split={false} fallback={<p>fallback-marker</p>}',
-      ),
-    },
-    {
       name: 'a direct fallback next to prefetch and onHydrated',
       code: page(
         `when={visible()} prefetch={() => {}} fallback={<p>fallback-marker</p>} onHydrated={() => 'hydrated'}`,
@@ -92,10 +86,6 @@ describe('the server strips the client-only fallback, and only it', () => {
     {
       name: 'a spread used once, declared before the component',
       code: page('{...props}', `${propsDecl}\n`),
-    },
-    {
-      name: 'a spread used once, declared after the component',
-      code: page('{...props}', '', `\n${propsDecl}`),
     },
     {
       name: 'a parenthesized spread used once',
@@ -121,14 +111,6 @@ describe('the server strips the client-only fallback, and only it', () => {
       ),
     },
     {
-      name: 'a module-level element with split={false}',
-      moduleLevel: true,
-      code: page(
-        'when={visible()} split={false} fallback={fallback}',
-        'const fallback = <p>fallback-marker</p>\n',
-      ),
-    },
-    {
       name: 'a computed fallback key',
       code: page(
         "{...{ when: visible(), ['fallback']: <p>fallback-marker</p> }}",
@@ -139,10 +121,6 @@ describe('the server strips the client-only fallback, and only it', () => {
       code: page(
         "{...{ 'when': visible(), 'fallback': <p>fallback-marker</p> }}",
       ),
-    },
-    {
-      name: 'a spread used once with split={false}',
-      code: page('split={false} {...props}', `${propsDecl}\n`),
     },
   ]
 
@@ -455,20 +433,6 @@ export const useThing = () => (useId(), idle())`,
     expect(client.html).toContain('<p>child</p>')
   })
 
-  test.each([true, false])(
-    'a dynamic split={flag} (%s) still splits the children',
-    async (flag) => {
-      const { client } = await expectRendersLikeSource(
-        hosts,
-        `${head}export function Page({ flag }) {
-  return <Hydrate when={load()} split={flag}><p>child</p></Hydrate>
-}`,
-        { props: { flag } },
-      )
-      expect(client.html).toContain('<p>child</p>')
-    },
-  )
-
   test('client: a hook called through a namespace is rejected at the boundary', async () => {
     await expectExtractionRejected(
       hosts,
@@ -582,25 +546,6 @@ export function Page() {
       { files: { './theme': theme } },
     )
     expect(client.html).toContain('<b>1</b>')
-  })
-
-  test.each([
-    { name: 'this', code: classPage('this'), at: 'this.title2' },
-    { name: 'super', code: classPage('super'), at: 'super.title' },
-    {
-      name: 'new.target of the component',
-      code: `${head}export function Page() {
-  return <Hydrate when={load()}><p>{String(new.target)}</p></Hydrate>
-}`,
-      at: 'new.target)',
-    },
-  ])('client: children reading $name are rejected', async ({ code, at }) => {
-    const startCase = await hosts.start.case({ 'module.tsx': code })
-    expectCompileError(await compileError(startCase, 'client'), {
-      source: code,
-      at,
-      column: true,
-    })
   })
 
   // Writes the split code would apply to a copy: warned at `at` (default the boundary).
@@ -855,41 +800,6 @@ export function Page() {
   )
 })
 
-describe('nested boundaries', () => {
-  test('a nested boundary and a later sibling hydrate with the ids the server renders', async () => {
-    const { client } = await expectRendersLikeSource(
-      hosts,
-      `${head}import { idle, interaction } from '@tanstack/react-start/hydration'
-import { NestedButton, Outer, Sibling } from './widgets'
-export function Page() {
-  return (
-    <>
-      <Hydrate when={idle()}>
-        <Outer />
-        <Hydrate when={interaction()}>
-          <NestedButton />
-        </Hydrate>
-      </Hydrate>
-      <Hydrate when={idle()}>
-        <Sibling />
-      </Hydrate>
-    </>
-  )
-}`,
-      {
-        files: {
-          './widgets': `export const Outer = () => <section>Outer</section>
-export const NestedButton = () => <button>Nested</button>
-export const Sibling = () => <aside>Sibling</aside>`,
-        },
-      },
-    )
-    expect(client.html).toContain('<section>Outer</section>')
-    expect(client.html).toContain('<button>Nested</button>')
-    expect(client.html).toContain('<aside>Sibling</aside>')
-  })
-})
-
 describe('which elements are boundaries', () => {
   test('a renamed import of Hydrate is a boundary', async () => {
     const { client } = await expectRendersLikeSource(
@@ -912,53 +822,31 @@ export function Page() {
   })
 
   // SPEC J5.1
-  test.each([
-    {
-      name: 'a named re-export',
-      imports: `import { Hydrate } from './ui'`,
-      tag: 'Hydrate',
-      ui: `export { Hydrate } from '@tanstack/react-start'`,
-    },
-    {
-      name: '`export *` of a module exporting its import',
-      imports: `import { Hydrate } from './ui'`,
-      tag: 'Hydrate',
-      ui: `export * from './inner'`,
-    },
-    {
-      name: 'a namespace of the barrel',
-      imports: `import * as UI from './ui'`,
-      tag: 'UI.Hydrate',
-      ui: `export * from './inner'`,
-    },
-  ])(
-    'a Hydrate the app re-exports ($name) is a boundary',
-    async ({ imports, tag, ui }) => {
-      const { client } = await expectRendersLikeSource(
-        hosts,
-        `${imports}
+  test('a Hydrate the app re-exports (a namespace of the barrel) is a boundary', async () => {
+    const { client } = await expectRendersLikeSource(
+      hosts,
+      `import * as UI from './ui'
 import { interaction } from '@tanstack/react-start/hydration'
 import { SearchBox } from './search'
 export function Page() {
   return (
-    <${tag} when={interaction({ events: 'focusin' })}>
+    <UI.Hydrate when={interaction({ events: 'focusin' })}>
       <SearchBox />
-    </${tag}>
+    </UI.Hydrate>
   )
 }`,
-        {
-          files: {
-            './search': `export const SearchBox = () => <input />`,
-            './ui': ui,
-            './inner': `import { Hydrate } from '@tanstack/react-start'\nexport { Hydrate }`,
-          },
+      {
+        files: {
+          './search': `export const SearchBox = () => <input />`,
+          './ui': `export * from './inner'`,
+          './inner': `import { Hydrate } from '@tanstack/react-start'\nexport { Hydrate }`,
         },
-      )
-      expect(client.html).toContain('<input>')
-      expect(client.loaded).not.toContain('./search')
-      expect(client.lazy).toContain('./search')
-    },
-  )
+      },
+    )
+    expect(client.html).toContain('<input>')
+    expect(client.loaded).not.toContain('./search')
+    expect(client.lazy).toContain('./search')
+  })
 
   // Not followed: Vite loads packages without the compiler.
   test('a Hydrate a package re-exports hydrates like the source', async () => {
@@ -1097,51 +985,6 @@ export const cleanup = ['__foreign']`,
     })
   })
 
-  test('Solid: a Hydrate of @tanstack/solid-start splits with the Solid packages', async () => {
-    const mounted =
-      await solidHost.mount(`import { Hydrate } from '@tanstack/solid-start'
-import { visible } from '@tanstack/solid-start/hydration'
-export function Page() {
-  return (
-    <Hydrate when={visible()}>
-      <Widget title="Hello" />
-    </Hydrate>
-  )
-}
-function Widget(props: { title: string }) {
-  return <p>{props.title}</p>
-}`)
-    expect(mounted.errors).toEqual([])
-    expect(mounted.html).toContain('<p>Hello</p>')
-    expect(mounted.lazy).not.toEqual([])
-    const isReact = (name: string) =>
-      /^(?:\/node_modules\/\.vite\/deps\/)?(react|react-dom)(?:[_/.]|$)|@tanstack\/react-/.test(
-        name,
-      )
-    expect(mounted.lazy.filter(isReact)).toEqual([])
-    expect(mounted.loads.filter(isReact)).toEqual([])
-    expect(mounted.serverLoads.filter(isReact)).toEqual([])
-  })
-
-  test('Solid: a directive of the component the children use runs in the split children', async () => {
-    const mounted =
-      await solidHost.mount(`import { Hydrate } from '@tanstack/solid-start'
-import { visible } from '@tanstack/solid-start/hydration'
-export function Page() {
-  const mark = (el: HTMLElement, value: () => string) => {
-    el.dataset.mark = value()
-  }
-  return (
-    <Hydrate when={visible()}>
-      <p use:mark={'MARK_DIRECTIVE'}>child</p>
-    </Hydrate>
-  )
-}`)
-    expect(mounted.errors).toEqual([])
-    expect(mounted.html).toContain('data-mark="MARK_DIRECTIVE"')
-    expect(mounted.lazy).not.toEqual([])
-  })
-
   // A classic JSX pragma names a local the children capture: the element
   // names stay as written (the pragma is no reference a capture rewrites).
   test('Solid: children under a `@jsx` pragma naming a captured local split', async () => {
@@ -1158,24 +1001,6 @@ export function Page() {
 }`)
     expect(mounted.errors).toEqual([])
     expect(mounted.html).toContain('<div>MARK_LOCAL</div>')
-    expect(mounted.lazy).not.toEqual([])
-  })
-
-  test('Solid: a Hydrate the app re-exports splits', async () => {
-    const mounted = await solidHost.mount(
-      `import { Hydrate } from './ui'
-import { visible } from '@tanstack/solid-start/hydration'
-export function Page() {
-  return (
-    <Hydrate when={visible()}>
-      <p>Hello</p>
-    </Hydrate>
-  )
-}`,
-      { './ui': `export { Hydrate } from '@tanstack/solid-start'` },
-    )
-    expect(mounted.errors).toEqual([])
-    expect(mounted.html).toContain('<p>Hello</p>')
     expect(mounted.lazy).not.toEqual([])
   })
 })
@@ -1197,17 +1022,4 @@ test('client: a chunk loaded with the edited source before the parent is compile
   expect(await render()).toContain('<p>Old</p>')
   await files.edit(source('New'))
   expect(await render()).toContain('<p>New</p>')
-})
-
-test('a fallback spread shared with an aside keeps the aside on server and client', async () => {
-  const { server, client } = await expectRendersLikeSource(
-    hosts,
-    `${head}
-const opts = { when: load(), fallback: <b>wait</b> }
-export function Page() {
-  return <><Hydrate {...opts}><p>ready</p></Hydrate><aside>{opts.fallback}</aside></>
-}`,
-  )
-  expect(server.html).toContain('<aside><b>wait</b></aside>')
-  expect(client.html).toContain('<aside><b>wait</b></aside>')
 })

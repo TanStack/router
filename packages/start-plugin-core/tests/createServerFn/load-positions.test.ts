@@ -490,6 +490,10 @@ const reg = { add: <T,>(f: T) => f }
     },
     { name: 'a block', code: `{\n  api.b = ${fn}\n}` },
     {
+      name: "a block's const",
+      code: `{\n  const inner = ${fn}\n  api.b = inner\n}`,
+    },
+    {
       name: 'a function body',
       code: `export function make() {\n  return ${fn}\n}`,
     },

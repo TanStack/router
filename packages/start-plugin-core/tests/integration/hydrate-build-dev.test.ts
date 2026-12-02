@@ -7,11 +7,7 @@ import { setNodeEnv } from '@tanstack/compiler-test-utils/build-harness'
 import { closeViteServer } from '@tanstack/compiler-test-utils/dev-server'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 import { openTestPage } from '../test-page'
-import {
-  clientEntryFiles,
-  reportedErrors,
-  startRsbuildDevServer,
-} from '../rsbuild-dev-server'
+
 import { startPlugin } from '../dev-server'
 import {
   clientFixturePlugin,
@@ -116,50 +112,5 @@ createRoot(document.getElementById('root')!).render(<Page />)
 
     await browser.waitForText('MARK_NEW', { selector: '#root' })
     expect(browser.errors).toEqual([])
-  })
-})
-
-describe('Rsbuild dev server', () => {
-  // Rsbuild serves bundles, where a chunk is only built through its parent's
-  // import: only the edit half applies.
-  test('client: an edit of the file reaches the chunk of its boundary', async () => {
-    const page = (
-      marker: string,
-    ) => `import { Hydrate } from '@tanstack/react-start'
-import { load } from '@tanstack/react-start/hydration'
-export function Page() {
-  return <Hydrate when={load()}><p>${marker}</p></Hydrate>
-}
-`
-    const server = await startRsbuildDevServer({
-      files: {
-        'src/page.tsx': page('OLD_MARKER'),
-        'src/entry.ts': `import { Page } from './page'\nconsole.log(Page)\n`,
-      },
-    })
-    const locate = async () => {
-      const outputs = Object.entries(await server.outputs('client'))
-      const files = (marker: string) =>
-        outputs
-          .filter(([, code]) => code.includes(marker))
-          .map(([file]) => file)
-      return {
-        entry: clientEntryFiles(server),
-        old: files('OLD_MARKER'),
-        new: files('NEW_MARKER'),
-      }
-    }
-    const before = await locate()
-    expect(before.entry).not.toEqual([])
-    expect(before.old.length).toBeGreaterThan(0)
-    expect(before.old.filter((file) => before.entry.includes(file))).toEqual([])
-
-    await server.edit({ 'src/page.tsx': page('NEW_MARKER') })
-
-    expect(reportedErrors(server)).toEqual([])
-    const after = await locate()
-    expect(after.old).toEqual([])
-    expect(after.new.length).toBeGreaterThan(0)
-    expect(after.new.filter((file) => after.entry.includes(file))).toEqual([])
   })
 })

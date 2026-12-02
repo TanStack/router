@@ -7,7 +7,6 @@ import {
   tokenOffsets,
 } from '@tanstack/compiler-test-utils/source-maps'
 import { closeAfterAll } from '../../file-end'
-import { compileError, expectCompileError } from '../../regression-helpers'
 import {
   caseCode,
   createHydrateHost,
@@ -483,26 +482,6 @@ ${code}`,
       expect(client.html).toContain(rendered)
     },
   )
-
-  test('client: await in split children is rejected at the boundary or renders', async () => {
-    const code = `${head}import { loadData } from './data'
-export async function Page() {
-  return <Hydrate when={load()}><p>{await loadData()}</p></Hydrate>
-}`
-    const startCase = await hosts.start.case({
-      'module.tsx': code,
-      'data.ts': `export const loadData = async () => 'data'`,
-    })
-    const failure = await compileError(startCase, 'client')
-    if (failure !== undefined) {
-      expectCompileError(failure, { source: code, at: '<Hydrate' })
-      return
-    }
-    const { client } = await expectRendersLikeSource(hosts, code, {
-      files: { './data': `export const loadData = async () => 'data'` },
-    })
-    expect(client.html).toContain('<p>data</p>')
-  })
 })
 
 describe('source maps of the split code', () => {

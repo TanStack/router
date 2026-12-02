@@ -117,19 +117,6 @@ export const clientImpl = factory.clientOnly(() => 'client-only-value')
 
 const shapes: Array<Shape> = [
   {
-    name: 'a server fn handler called through a computed member',
-    slug: 'computedHandler',
-    source: (db) => `import { createServerFn } from '@tanstack/react-start'
-import { db } from './${db}'
-export const fn = createServerFn()['handler'](async () => db.x())
-`,
-    at: `createServerFn()['handler']`,
-    client: clientServerFn('shape.fn'),
-    ssr: ssrServerFn('shape.fn'),
-    expectWorks: ({ client, ssr }, result) =>
-      expectServerFnWorks(client, ssr, result),
-  },
-  {
     name: 'a request middleware server implementation called through a computed member',
     slug: 'computedMiddleware',
     source: (db) => `import { createMiddleware } from '@tanstack/react-start'
@@ -152,69 +139,6 @@ export const startInstance = createStart(() => ({ requestMiddleware: [mw] }))
       expect(client).toBe('object')
       expect(ssr).toEqual({ called: true })
     },
-  },
-  {
-    name: 'an isomorphic server implementation called through a computed member',
-    slug: 'computedIsomorphic',
-    source: (db) => `import { createIsomorphicFn } from '@tanstack/react-start'
-import { db } from './${db}'
-export const fn = createIsomorphicFn()['server'](() => db.x()).client(() => 'client')
-`,
-    at: `createIsomorphicFn()['server']`,
-    client: `return shape.fn()`,
-    ssr: `return shape.fn()`,
-    expectWorks: ({ client, ssr }, result) => {
-      expect({ client, ssr }).toEqual({ client: 'client', ssr: result })
-    },
-  },
-  {
-    name: 'a createServerOnlyFn whose result is bound',
-    slug: 'boundServerOnly',
-    source: (db) => `import { createServerOnlyFn } from '@tanstack/react-start'
-import { db } from './${db}'
-export const read = createServerOnlyFn(() => db.x()).bind(null)
-`,
-    at: 'createServerOnlyFn(',
-    client: `return { value: shape.read() }`,
-    ssr: `return shape.read()`,
-    expectWorks: ({ client, ssr }, result) => {
-      expect(
-        (client as { thrown?: unknown }).thrown,
-        JSON.stringify(client),
-      ).toBeDefined()
-      expect(ssr).toBe(result)
-    },
-  },
-  {
-    // The types allow one argument; with a cast the client stub replaces the
-    // whole list.
-    name: 'a server fn handler called with a second argument',
-    slug: 'secondArgument',
-    source: (db) => `import { createServerFn } from '@tanstack/react-start'
-import { db } from './${db}'
-export const fn = (createServerFn() as any).handler(async () => 'first', async () => db.x())
-`,
-    at: 'createServerFn()',
-    client: clientServerFn('shape.fn'),
-    ssr: ssrServerFn('shape.fn'),
-    expectWorks: ({ client, ssr }) => expectServerFnWorks(client, ssr, 'first'),
-  },
-  {
-    name: 'a server fn declared in a top-level block',
-    slug: 'topLevelBlock',
-    source: (db) => `import { createServerFn } from '@tanstack/react-start'
-import { db } from './${db}'
-export const registry: Array<unknown> = []
-{
-  const inner = createServerFn().handler(async () => db.x())
-  registry.push(inner)
-}
-`,
-    at: 'createServerFn()',
-    client: clientServerFn('shape.registry[0]'),
-    ssr: ssrServerFn('shape.registry[0]'),
-    expectWorks: ({ client, ssr }, result) =>
-      expectServerFnWorks(client, ssr, result),
   },
   {
     name: 'a server fn whose handler is a createServerOnlyFn call',

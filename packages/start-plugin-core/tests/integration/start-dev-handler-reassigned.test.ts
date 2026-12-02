@@ -2,7 +2,8 @@
  * SPEC J4.12 in development: a server fn whose handler is a reassigned binding
  * is refused at the handler's argument, with no server code in the page; the
  * rewrite the error suggests hydrates and runs. On main both dev servers serve
- * the server module to the browser.
+ * the server module to the browser. Rsbuild only: what it serves after a loader
+ * error is its own; Vite dev: ../start-compiler-reassigned-server-code.test.ts.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -11,7 +12,6 @@ import {
 } from '@tanstack/compiler-test-utils/diagnostics'
 import { pluginReact } from '@rsbuild/plugin-react'
 import { openTestPage } from '../test-page'
-import { startDevServer } from '../dev-server'
 import { startRsbuildStartDevServer } from '../rsbuild-dev-server'
 import { rootDocument, routerFile, startEntryFiles } from './start-compose-app'
 import type { BrowserPage } from '@tanstack/compiler-test-utils/browser'
@@ -54,14 +54,6 @@ interface Served {
 }
 
 const servers: Record<string, (fns: string) => Promise<Served>> = {
-  vite: async (fns) => {
-    const server = await startDevServer({ browser: true, files: files(fns) })
-    return {
-      url: server.url!,
-      root: server.root,
-      diagnostics: server.diagnostics,
-    }
-  },
   rsbuild: async (fns) => {
     const server = await startRsbuildStartDevServer({
       browser: true,

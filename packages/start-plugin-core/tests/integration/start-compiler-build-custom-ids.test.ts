@@ -1,12 +1,9 @@
 /**
  * Custom server fn ids in production builds through the public Start host (SPEC
  * J4.4, G4): server fns of one module given one id each reach their own
- * handler, `functionName` gives each its own id, and the project builds
- * correctly at another root.
+ * handler, and `functionName` gives each its own id.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
-import { expectRelocatable } from '@tanstack/compiler-test-utils/determinism'
-import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 import { closeAfterAll } from '../file-end'
 import {
   callFromClient,
@@ -16,11 +13,6 @@ import {
   serverFnUrls,
 } from '../regression-helpers'
 import type { StartCase, StartHost } from '../regression-helpers'
-
-const serverFnModule = (name: string, value: string) =>
-  `import { createServerFn } from '@tanstack/react-start'
-export const ${name} = createServerFn().handler(async () => '${value}')
-`
 
 async function callBothWays(startCase: StartCase, fn: string, file: string) {
   const client = await callFromClient(startCase, fn, undefined, { file })
@@ -79,10 +71,6 @@ export const $dollar = createServerFn().handler(async () => 'dollar')
 export const _under = createServerFn().handler(async () => 'under')
 export const café = createServerFn().handler(async () => 'café')
 export const again = { _under: createServerFn().handler(async () => 'under again') }
-export const outer = {
-  fn: createServerFn().handler(async () => 'in outer'),
-  inner: { fn: createServerFn().handler(async () => 'in inner') },
-}
 `,
     })
     await host.preview()
@@ -103,6 +91,7 @@ export const outer = {
     expect(called).toEqual({ a: 'from a', b: 'from b', c: 'from c' })
   })
 
+  // The generated-name spellings; one name in several places: start-build-options.test.ts.
   test('embedding functionName: server fns of one name in one module each reach their own handler', async () => {
     const calls = {
       first: 'module.first.twice',
@@ -112,15 +101,13 @@ export const outer = {
       under: 'module._under',
       underAgain: 'module.again._under',
       cafe: 'module.café',
-      outer: 'module.outer.fn',
-      inner: 'module.outer.inner.fn',
     }
     const urls = await inPage<Array<string>>(
       cases.named!,
       `return [${Object.values(calls).join(', ')}].map((fn) => fn.url)`,
       { file: 'named-ids.ts' },
     )
-    expect(new Set(urls).size, urls.join(', ')).toBe(9)
+    expect(new Set(urls).size, urls.join(', ')).toBe(7)
     const called: Record<string, unknown> = {}
     for (const [name, fn] of Object.entries(calls)) {
       called[name] = await callFromClient(cases.named!, fn, undefined, {
@@ -135,8 +122,6 @@ export const outer = {
       under: 'under',
       underAgain: 'under again',
       cafe: 'café',
-      outer: 'in outer',
-      inner: 'in inner',
     })
   })
 
@@ -146,38 +131,11 @@ export const outer = {
         '$dollar_createServerFn_handler',
         '_under_createServerFn_handler',
         'café_createServerFn_handler',
-        'fn_createServerFn_handler',
-        'fn_createServerFn_handler_1',
         'twice_createServerFn_handler',
         'twice_createServerFn_handler_1',
         'twice_createServerFn_handler_2',
         'under_createServerFn_handler_1',
       ].sort(),
-    )
-  })
-})
-
-describe('relocation', () => {
-  test('the same project at another root compiles correctly: the client and the server agree on the id', async () => {
-    await expectRelocatable(
-      ['first root', 'second root'],
-      async () => {
-        const host = await closeAtEnd(() => createStartHost({ serve: false }))
-        const startCase = await host.case({
-          'fns.ts': serverFnModule('fn', 'from the server'),
-        })
-        await host.preview()
-        return {
-          urls: await serverFnUrls(startCase, 'module', { file: 'fns.ts' }),
-          called: await callBothWays(startCase, 'module.fn', 'fns.ts'),
-        }
-      },
-      {
-        check: (result) => {
-          expect(result.urls).toEqual([expect.any(String)])
-        },
-        portable: (result) => result.called,
-      },
     )
   })
 })

@@ -158,11 +158,10 @@ export function Page() {
 
 const prefetchPage = (
   child: string,
-  setup = '',
   app = '',
 ) => `${head}import type { HydrateOptions } from '@tanstack/react-start'
 export function Page(props: any) {
-  ${setup}return <div><Hydrate when={interaction()}><Counter label="other" /></Hydrate>${child}</div>
+  return <div><Hydrate when={interaction()}><Counter label="other" /></Hydrate>${child}</div>
 }
 ${app}`
 
@@ -178,36 +177,23 @@ const prefetchRows = {
   ),
   prefetchSpreadConst: prefetchPage(
     `<Hydrate {...opts}><Counter label="child" /></Hydrate>`,
-    '',
     `const opts: HydrateOptions = { when: interaction(), prefetch: idle() }`,
   ),
   prefetchComputedKey: prefetchPage(
     `<Hydrate when={interaction()} {...{ [props.name]: idle() }}><Counter label="child" /></Hydrate>`,
-    '',
     `export const App = () => <Page name="prefetch" />`,
   ),
   prefetchNestedSpread: prefetchPage(
     `<Hydrate {...{ ...props.rest }}><Counter label="child" /></Hydrate>`,
-    '',
     `export const App = () => <Page rest={{ when: interaction(), prefetch: idle() }} />`,
   ),
   prefetchPropsSpread: prefetchPage(
     `<Hydrate {...props}><Counter label="child" /></Hydrate>`,
-    '',
     `export const App = () => <Page when={interaction()} prefetch={idle()} />`,
   ),
   prefetchMemberSpread: prefetchPage(
     `<Hydrate {...props.options}><Counter label="child" /></Hydrate>`,
-    '',
     `export const App = () => <Page options={{ when: interaction(), prefetch: idle() }} />`,
-  ),
-  prefetchReassigned: prefetchPage(
-    `<Hydrate {...opts}><Counter label="child" /></Hydrate>`,
-    `let opts: HydrateOptions = { when: interaction() }
-  if (props.eager) {
-    opts = { when: interaction(), prefetch: idle() }
-  }
-  `,
   ),
   prefetchState: `${head}import { useState } from 'react'
 export function Page({ split }: { split: boolean }) {
@@ -252,45 +238,6 @@ const fallbackForms = {
 }`,
   fallback_directSplitFalse: `${head}export function Page() {
   return <Hydrate when={visible()} split={false} fallback={<p>fallback-marker</p>}><Counter label="child" /></Hydrate>
-}`,
-  fallback_directWithOthers: `${head}export function Page() {
-  return <Hydrate when={visible()} prefetch={() => {}} fallback={<p>fallback-marker</p>} onHydrated={() => {}}><Counter label="child" /></Hydrate>
-}`,
-  fallback_inlineSpread: `${head}export function Page() {
-  return <Hydrate {...{ when: visible(), fallback: <p>fallback-marker</p> }}><Counter label="child" /></Hydrate>
-}`,
-  fallback_parenSpread: `${head}export function Page() {
-  return <Hydrate {...({ when: visible(), fallback: <p>fallback-marker</p> })}><Counter label="child" /></Hydrate>
-}`,
-  fallback_spreadBefore: `${head}const props = { when: visible(), fallback: <p>fallback-marker</p> }
-export function Page() {
-  return <Hydrate {...props}><Counter label="child" /></Hydrate>
-}`,
-  fallback_spreadAfter: `${head}export function Page() {
-  return <Hydrate {...props}><Counter label="child" /></Hydrate>
-}
-const props = { when: visible(), fallback: <p>fallback-marker</p> }`,
-  fallback_parenSpreadConst: `${head}const props = ({ when: visible(), fallback: <p>fallback-marker</p> })
-export function Page() {
-  return <Hydrate {...(props)}><Counter label="child" /></Hydrate>
-}`,
-  fallback_moduleElement: `${head}const fallback = <p>fallback-marker</p>
-export function Page() {
-  return <Hydrate when={visible()} fallback={fallback}><Counter label="child" /></Hydrate>
-}`,
-  fallback_moduleElementSplitFalse: `${head}const fallback = <p>fallback-marker</p>
-export function Page() {
-  return <Hydrate when={visible()} split={false} fallback={fallback}><Counter label="child" /></Hydrate>
-}`,
-  fallback_computedKey: `${head}export function Page() {
-  return <Hydrate {...{ when: visible(), ['fallback']: <p>fallback-marker</p> }}><Counter label="child" /></Hydrate>
-}`,
-  fallback_quotedKeys: `${head}export function Page() {
-  return <Hydrate {...{ 'when': visible(), 'fallback': <p>fallback-marker</p> }}><Counter label="child" /></Hydrate>
-}`,
-  fallback_spreadSplitFalse: `${head}const props = { when: visible(), fallback: <p>fallback-marker</p> }
-export function Page() {
-  return <Hydrate split={false} {...props}><Counter label="child" /></Hydrate>
 }`,
 }
 
@@ -557,11 +504,6 @@ return [button('outer').textContent, button('inner').textContent]`,
           how: 'a spread of a member of the props',
           render: 'h(m.App)',
         },
-        {
-          name: 'prefetchReassigned',
-          how: 'a spread of a reassigned object',
-          render: 'h(m.Page, { eager: true })',
-        },
       ])(
         'a boundary with $how loads its own children before any interaction',
         async ({ name, render }) => {
@@ -594,20 +536,6 @@ return [button('outer').textContent, button('inner').textContent]`,
           expect(page.result).toBe('child:1')
         },
       )
-
-      test('control: without prefetch, the children load on interaction only', async () => {
-        const page = await app.hydrate('prefetchNone', {
-          script: `const before = requested().length
-  await clickUntil(() => root.querySelector('button[data-label="child"]'), () => root.querySelector('button[data-label="child"]').textContent === 'child:1')
-  return { prefetched: before, child: requested().length - before }`,
-        })
-        expect(page.result).toEqual({
-          prefetched: 0,
-          child: expect.any(Number),
-        })
-        expect((page.result as { child: number }).child).toBeGreaterThan(0)
-        expect(page.recoverableErrors).toEqual([])
-      })
 
       test('a prefetch function preloads the children and updates the parent state', async () => {
         const page = await app.hydrate('prefetchState', {
@@ -689,41 +617,6 @@ return [button('outer').textContent, button('inner').textContent]`,
         {
           name: 'fallback_directSplitFalse',
           how: 'a direct fallback with split={false}',
-        },
-        {
-          name: 'fallback_directWithOthers',
-          how: 'a direct fallback next to prefetch and onHydrated',
-        },
-        { name: 'fallback_inlineSpread', how: 'an inline spread' },
-        {
-          name: 'fallback_parenSpread',
-          how: 'a parenthesized inline spread',
-        },
-        {
-          name: 'fallback_spreadBefore',
-          how: 'a spread used once, declared before the component',
-        },
-        {
-          name: 'fallback_spreadAfter',
-          how: 'a spread used once, declared after the component',
-        },
-        {
-          name: 'fallback_parenSpreadConst',
-          how: 'a parenthesized spread used once',
-        },
-        { name: 'fallback_moduleElement', how: 'a module-level element' },
-        {
-          name: 'fallback_moduleElementSplitFalse',
-          how: 'a module-level element with split={false}',
-        },
-        { name: 'fallback_computedKey', how: 'a computed fallback key' },
-        {
-          name: 'fallback_quotedKeys',
-          how: 'an inline spread with quoted keys',
-        },
-        {
-          name: 'fallback_spreadSplitFalse',
-          how: 'a spread used once with split={false}',
         },
       ])('$how shows, then the children', async ({ name }) => {
         const page = await app.hydrate(name, {

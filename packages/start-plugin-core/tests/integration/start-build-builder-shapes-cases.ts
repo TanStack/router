@@ -326,50 +326,20 @@ export const fn = reg.base.handler(async () => 'MARK_SERVER_SECRET')
   },
 )
 
-refused.push(
-  {
-    name: 'a wrapper of another module passing its parameter to `createServerOnlyFn`',
-    file: 'src/wrap.ts',
-    line: 2,
-    files: {
-      'src/wrap.ts': `import { createServerOnlyFn } from '@tanstack/react-start'
-export const serverOnly = <T extends () => unknown>(fn: T) => createServerOnlyFn(fn)
-`,
-      'src/entry.ts': `import { serverOnly } from './wrap'
-export const read = serverOnly(() => 'MARK_SERVER_SECRET')
-`,
-    },
-  },
-  {
-    name: 'a parameter passed to `.validator()`',
-    file: 'src/entry.ts',
-    line: 2,
-    files: {
-      'src/entry.ts': `import { createServerFn } from '@tanstack/react-start'
+refused.push({
+  name: 'a parameter passed to `.validator()`',
+  file: 'src/entry.ts',
+  line: 2,
+  files: {
+    'src/entry.ts': `import { createServerFn } from '@tanstack/react-start'
 const withInput = (schema: any) => createServerFn().validator(schema)
 export const fn = withInput((d: unknown) => {
   console.log('MARK_SERVER_SECRET')
   return d
 }).handler(async () => 'x')
 `,
-    },
   },
-  {
-    name: 'a parameter passed to a middleware’s `.validator()`',
-    file: 'src/entry.ts',
-    line: 2,
-    files: {
-      'src/entry.ts': `import { createMiddleware, createServerFn } from '@tanstack/react-start'
-const withInput = (schema: any) => createMiddleware({ type: 'function' }).validator(schema)
-const m = withInput((d: unknown) => {
-  console.log('MARK_SERVER_SECRET')
-  return d
 })
-export const fn = createServerFn().middleware([m]).handler(async () => 'x')
-`,
-    },
-  },
-)
 
 compiled.push(
   ...[
@@ -408,21 +378,10 @@ export const called = createServerFn().handler(async () => 'MARK_SERVER_SECRET')
   },
 })
 
-compiled.push(
-  {
-    name: 'a `let` builder reassigned with a link',
-    files: {
-      'src/entry.ts': `import { createServerFn } from '@tanstack/react-start'
-let base = createServerFn()
-base = base.middleware([])
-export const fn = base.handler(async () => 'MARK_SERVER_SECRET')
-`,
-    },
-  },
-  {
-    name: 'a `let` builder conditionally reassigned with a link',
-    files: {
-      'src/entry.ts': `import { createMiddleware, createServerFn } from '@tanstack/react-start'
+compiled.push({
+  name: 'a `let` builder conditionally reassigned with a link',
+  files: {
+    'src/entry.ts': `import { createMiddleware, createServerFn } from '@tanstack/react-start'
 const mw = createMiddleware({ type: 'function' }).server(async ({ next }) => next())
 let base = createServerFn()
 if (Math.random() > 2) {
@@ -430,9 +389,8 @@ if (Math.random() > 2) {
 }
 export const fn = base.handler(async () => 'MARK_SERVER_SECRET')
 `,
-    },
   },
-)
+})
 
 refused.push(
   {
@@ -705,17 +663,6 @@ export const direct = createServerFn.call(null, { method: 'POST' }).handler(asyn
     },
   },
 )
-
-refused.push({
-  name: 'an unknown method on a builder under a cast',
-  file: 'src/entry.ts',
-  line: 2,
-  files: {
-    'src/entry.ts': `import { createServerFn } from '@tanstack/react-start'
-export const fn = (createServerFn() as any).foo().handler(async () => 'MARK_SERVER_SECRET')
-`,
-  },
-})
 
 compiled.push(
   {

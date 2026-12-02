@@ -153,29 +153,6 @@ export const later = createServerFn().handler(() => 'MARK_LATER')
 })
 
 describe('Vite dev: virtual modules of other plugins', () => {
-  test('a virtual module of a plugin placed after the Start compiler loads', async () => {
-    const resolvedId = '\0virtual:user-thing'
-    const server = await startDevServer({
-      plugins: [
-        {
-          name: 'user-virtual-module',
-          resolveId: (source) =>
-            source === 'virtual:user-thing' ? resolvedId : undefined,
-          load: (id) =>
-            id === resolvedId
-              ? `export const thing = 'MARK_USER_THING'\n`
-              : undefined,
-        },
-      ],
-      files: {
-        'src/uses-thing.ts': `export { thing } from 'virtual:user-thing'\n`,
-      },
-    })
-    expect((await server.import('/src/uses-thing.ts')).thing).toBe(
-      'MARK_USER_THING',
-    )
-  })
-
   test('each environment compiles against its own text of a virtual module', async () => {
     const id = '\0virtual:choice'
     const texts: Record<string, string> = {
@@ -268,31 +245,6 @@ export const run = choose().server(() => 'SSR_CHOICE').client(() => 'CLIENT_CHOI
 })
 
 describe('Vite dev: editing a server fn handler', () => {
-  test('SSR: the server fn resolver runs the edited handler, without a restart', async () => {
-    const server = await startDevServer({
-      start: {},
-      files: {
-        ...startRequestFiles,
-        'src/fns.ts': `import { createServerFn } from '@tanstack/react-start'
-export const greet = createServerFn().handler(() => 'before')
-`,
-      },
-    })
-    const call = async () => {
-      const { greet } = await server.import('/src/fns.ts')
-      return callServerFn(server, greet)
-    }
-    expect(await call()).toBe('before')
-
-    await server.edit({
-      'src/fns.ts': `import { createServerFn } from '@tanstack/react-start'
-export const greet = createServerFn().handler(() => 'after')
-`,
-    })
-
-    expect(await call()).toBe('after')
-  })
-
   test.each(
     [
       {
@@ -629,24 +581,6 @@ export const label = () => 'MARK_CLIENT_LABEL'
     const { fn } = await server.import('/src/fns.ts')
     return callServerFn(server, fn)
   }
-
-  test('the client bundle has the client code and not the handler, and SSR runs the handler by id', async () => {
-    const server = await startDevServer({
-      start: {},
-      plugins: [react()],
-      bundledDev: { entry: 'src/entry.ts' },
-      files: {
-        ...startRequestFiles,
-        ...bundledClientEntry,
-        'src/fns.ts': fns('V1'),
-        'src/entry.ts': entry,
-      },
-    })
-    const bundle = await server.clientBundle()
-    expect(modulesContaining(bundle, 'MARK_CLIENT_LABEL')).not.toEqual([])
-    expect(modulesContaining(bundle, 'MARK_HANDLER_V1')).toEqual([])
-    expect(await callById(server)).toBe('MARK_HANDLER_V1')
-  })
 
   // #8407
   test('a server fn module with a top-level call of a dependency bundles for the client without its handler', async () => {

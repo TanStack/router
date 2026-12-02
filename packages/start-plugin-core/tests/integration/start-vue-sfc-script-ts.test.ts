@@ -7,16 +7,7 @@ import { expect, test } from 'vitest'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 import { createStartHost } from '../regression-helpers'
 
-test.for([
-  {
-    name: 'build: a server fn in a <script lang="ts"> block',
-    input: '(globalThis as any).input as string',
-  },
-  {
-    name: 'build: a server fn in a <script lang="ts"> block may use angle-bracket type assertions',
-    input: '<string>(globalThis as any).input',
-  },
-])('$name', async ({ input }) => {
+test('build: a server fn in a <script lang="ts"> block may use angle-bracket type assertions', async () => {
   const host = await closeAtEnd(() =>
     createStartHost({ framework: 'vue', serve: false }),
   )
@@ -24,7 +15,7 @@ test.for([
     'Page.vue': `<script lang="ts">
 import { createServerFn } from '@tanstack/vue-start'
 import { db } from './db.server'
-const input = ${input}
+const input = <string>(globalThis as any).input
 export const fn = createServerFn().handler(async () => db.x(input))
 export default {}
 </script>

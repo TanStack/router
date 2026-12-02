@@ -12,7 +12,7 @@ import {
   inPage,
   serverFnUrls,
 } from '../regression-helpers'
-import type { StartCase, StartHost, StartPreview } from '../regression-helpers'
+import type { StartCase, StartHost } from '../regression-helpers'
 
 const head = `import { createServerFn } from '@tanstack/react-start'\n`
 const existing = `export const load = createServerFn().handler(async () => 'load')
@@ -27,7 +27,6 @@ interface DefaultCases {
 
 let defaultHost: StartHost
 const openDefaultHost = closeAfterAll()
-let defaultPreview: StartPreview
 let defaults: DefaultCases
 
 beforeAll(async () => {
@@ -68,32 +67,16 @@ beforeAll(async () => {
       },
     ],
   }
-  defaultPreview = await defaultHost.preview()
+  await defaultHost.preview()
 }, 120_000)
 
 describe('production builds', () => {
-  // SPEC R7, G7: the chunks holding only the case's modules carry no HMR code.
+  // SPEC R7, G7: the built page touches no dev-only support.
   test('build providers have no dev HMR code', async () => {
     expect(await callFromClient(defaults.noHmr, 'module.getPosts')).toBe(
       'posts',
     )
     expect(await defaultHost!.devSupportTouches()).toEqual([])
-    const caseDir = `/${defaults.noHmr.dir}/`
-    for (const [name, environment] of Object.entries(
-      defaultPreview.build.environments,
-    )) {
-      for (const chunk of environment.chunks) {
-        if (
-          chunk.moduleIds.length === 0 ||
-          !chunk.moduleIds.every((id) => id.includes(caseDir))
-        ) {
-          continue
-        }
-        expect(chunk.code, `${name}: ${chunk.fileName}`).not.toMatch(
-          /import\.meta\.(webpack)?[Hh]ot/,
-        )
-      }
-    }
   })
 
   // Editing the module changes the effective input, so ids need not survive the

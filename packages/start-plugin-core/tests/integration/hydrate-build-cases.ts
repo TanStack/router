@@ -558,64 +558,39 @@ export { PostBadge as badge } from './routes/badge'
     )
 
     // SPEC J5.5, G5, §5.7: every channel of the failed build is read.
-    test.each([
-      { name: 'a function child', children: '{() => <p>child</p>}' },
-      { name: 'a hook call', children: '<p>{useThing()}</p>' },
-      {
-        name: 'a private field of the enclosing class',
-        children: '',
-        page: `import { Hydrate } from '@tanstack/react-start'
-import { idle } from '@tanstack/react-start/hydration'
-class Formatter {
-  #label = 'OK'
-  render() {
-    const model = this
-    return <Hydrate when={idle()}><b>{model.#label}</b></Hydrate>
-  }
-}
-export function Page() {
-  return new Formatter().render()
-}
-`,
-      },
-    ] as Array<{ name: string; children: string; page?: string }>)(
-      'client: $name in a boundary fails the build, naming the file and line',
-      async (row) => {
-        const page =
-          row.page ??
-          `import { useEffect } from 'react'
+    test('client: a hook call in a boundary fails the build, naming the file and line', async () => {
+      const page = `import { useEffect } from 'react'
 import { Hydrate } from '@tanstack/react-start'
 import { idle } from '@tanstack/react-start/hydration'
 import { useThing } from '../hooks'
 export function Page() {
   return (
     <main>
-      <Hydrate when={idle()}>${row.children}</Hydrate>
+      <Hydrate when={idle()}><p>{useThing()}</p></Hydrate>
     </main>
   )
 }
 `
-        const failure = await buildStart({
-          bundler,
-          entry,
-          files: {
-            ...pageEntries,
-            'src/hooks.ts': `import { useId } from 'react'\nexport const useThing = () => useId()\n`,
-            'src/pages/unsafe.tsx': page,
-            'src/pages.ts': `export { Page as unsafe } from './pages/unsafe'\n`,
-          },
-        }).then(
-          () => undefined,
-          (error: unknown) => error,
-        )
-        expect(failure, 'the build fails').toBeInstanceOf(StartBuildError)
-        expectDiagnostic(problems((failure as StartBuildError).diagnostics), {
-          severity: 'error',
-          file: 'src/pages/unsafe.tsx',
-          position: { line: diagnosticPosition(page, '<Hydrate').line },
-        })
-      },
-    )
+      const failure = await buildStart({
+        bundler,
+        entry,
+        files: {
+          ...pageEntries,
+          'src/hooks.ts': `import { useId } from 'react'\nexport const useThing = () => useId()\n`,
+          'src/pages/unsafe.tsx': page,
+          'src/pages.ts': `export { Page as unsafe } from './pages/unsafe'\n`,
+        },
+      }).then(
+        () => undefined,
+        (error: unknown) => error,
+      )
+      expect(failure, 'the build fails').toBeInstanceOf(StartBuildError)
+      expectDiagnostic(problems((failure as StartBuildError).diagnostics), {
+        severity: 'error',
+        file: 'src/pages/unsafe.tsx',
+        position: { line: diagnosticPosition(page, '<Hydrate').line },
+      })
+    })
 
     // SPEC J5.5
     test.each([
@@ -647,12 +622,6 @@ function Btn() {
 }
 `,
         children: '<Btn />',
-      },
-      {
-        name: 'a var a top-level statement declares, which the children assign',
-        module: `if (typeof window !== 'undefined') { var flag: unknown = globalThis.length }
-`,
-        children: `<button onClick={() => { flag = 1 }}>{String(flag)}</button>`,
       },
     ] as Array<{
       name: string

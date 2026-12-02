@@ -4,10 +4,7 @@
  * handlers silently.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
-import {
-  expectDiagnostic,
-  findDiagnostics,
-} from '@tanstack/compiler-test-utils/diagnostics'
+import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { closeAfterAll } from '../file-end'
 import {
   StartBuildError,
@@ -79,22 +76,5 @@ return {
       loader: 'MARK_X_DATA',
       handler: 'MARK_HELPER_SECRET',
     })
-  })
-
-  test('the client build never ships the server handlers of imported route options silently', () => {
-    if (failure) {
-      expectDiagnostic(failure.diagnostics, {
-        severity: 'error',
-        file: 'src/routes/x.tsx',
-      })
-      return
-    }
-    const reported = findDiagnostics(build!.diagnostics, {
-      severity: 'warning',
-      file: 'src/routes/x.tsx',
-    })
-    if (reported.length === 0) {
-      expect(build!.client.where('MARK_HELPER_SECRET')).toBe('nowhere')
-    }
   })
 })

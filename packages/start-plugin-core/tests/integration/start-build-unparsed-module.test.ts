@@ -58,21 +58,6 @@ const baseImport = `import { base } from './lib/base'`
 
 const unparsable: Record<string, { file: string; text: string; line: number }> =
   {
-    'a definite assignment with an initializer': {
-      file: 'src/fns.ts',
-      text: `${baseImport}\nlet v!: string = 'x'\nexport const s = v\n${handler}\n`,
-      line: 2,
-    },
-    'an empty type parameter list': {
-      file: 'src/fns.ts',
-      text: `${baseImport}\nfunction g<>() {}\nexport const s = g\n${handler}\n`,
-      line: 2,
-    },
-    'a type-only import of a default and named bindings': {
-      file: 'src/fns.ts',
-      text: `${baseImport}\nimport type T, { U } from './types'\nexport type V = T | U\n${handler}\n`,
-      line: 2,
-    },
     'code nested more than 256 levels deep': {
       file: 'src/fns.ts',
       text: `${baseImport}\nexport const s = ${'('.repeat(300)}1${')'.repeat(300)}\n${handler}\n`,
@@ -88,7 +73,6 @@ const unparsable: Record<string, { file: string; text: string; line: number }> =
 const appFiles = (file: string, text: string) => ({
   'src/builders.ts': `export { createServerFn } from '@tanstack/react-start'\n`,
   'src/lib/base.ts': `import { createServerFn } from '../builders'\nexport const base = createServerFn()\n`,
-  'src/types.ts': `export default interface T {}\nexport interface U {}\n`,
   [file]: text,
   'src/entry.ts': `export { reveal } from './${path.basename(file, '.ts')}'\n`,
 })

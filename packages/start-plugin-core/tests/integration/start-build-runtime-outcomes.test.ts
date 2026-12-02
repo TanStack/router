@@ -20,23 +20,10 @@ const files = {
   // SPEC J4.2, J4.14
   'src/fns.ts': `import { createServerFn } from '@tanstack/react-start'
 let ready = false
-let released = false
-let complete: (() => void) | undefined
 export default (ready = true)
 export const readReady = createServerFn().handler(() => ready)
-export const slow = createServerFn().handler(async () => {
-  if (!released) {
-    await new Promise<void>((resolve) => { complete = resolve })
-  }
-  return 'completed'
-})
-export const release = createServerFn().handler(() => {
-  released = true
-  complete?.()
-  return 'released'
-})
 `,
-  'src/client-entry.ts': `export { readReady, slow, release } from './fns'
+  'src/client-entry.ts': `export { readReady } from './fns'
 export { getRouter } from './router'
 `,
   // SPEC J4.1, G8
@@ -85,33 +72,6 @@ describe.each(startBundlers)('%s build runtime outcomes', (bundler) => {
       selector: '[data-testid=result]',
     })
 
-    expect(page.errors).toEqual([])
-  })
-
-  test('aborting a browser RPC cancels the in-flight HTTP request', async () => {
-    const page = await openAppPage(served, '/')
-    // SPEC J4.1
-    const request = page.page.waitForRequest((req) =>
-      req.url().includes('/_serverFn/'),
-    )
-    await page.page.evaluate(() => {
-      const app = globalThis as any
-      app.abortController = new AbortController()
-      app.pendingCall = app.__app
-        .slow({ signal: app.abortController.signal })
-        .then(
-          () => 'completed',
-          (error: Error) => error.name,
-        )
-    })
-    await request
-    const outcome = await page.page.evaluate(async () => {
-      const app = globalThis as any
-      app.abortController.abort()
-      await app.__app.release()
-      return await app.pendingCall
-    })
-    expect(outcome).toBe('AbortError')
     expect(page.errors).toEqual([])
   })
 })

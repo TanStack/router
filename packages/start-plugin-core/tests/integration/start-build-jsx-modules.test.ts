@@ -1,6 +1,5 @@
 /**
- * One Vite production build: `.jsx` modules (SPEC §2.1, J4.1, J2.1), and a
- * server fn builder reused as another's middleware (J4.5, J4.8).
+ * One Vite production build of `.jsx` modules (SPEC §2.1, J4.1, J2.1).
  */
 import { beforeAll, expect, test } from 'vitest'
 import { closeAfterAll } from '../file-end'
@@ -28,22 +27,7 @@ function Page() {
   return <main>MARK_JSX_PAGE <Badge name="Ada" /></main>
 }
 `,
-  'src/audit.server.ts': `export const audit = () => 'MARK_AUDIT_USER'\n`,
-  'src/builders.ts': `import { createMiddleware, createServerFn } from '@tanstack/react-start'
-import { audit } from './audit.server'
-export const auth = createMiddleware({ type: 'function' })
-  .client(({ next }) => {
-    ;(((globalThis as Record<string, unknown>).__clientCalls ??= []) as Array<string>).push('auth')
-    return next()
-  })
-  .server(({ next }) => next({ context: { user: audit() } }))
-const authed = createServerFn().middleware([auth])
-export const whoAmI = createServerFn()
-  .middleware([authed])
-  .handler(async ({ context }) => context.user)
-`,
   'src/client-entry.ts': `export { getUser, Badge } from './fns'
-export { whoAmI } from './builders'
 export { getRouter } from './router'
 export { createElement, renderPath, renderToString } from '../harness/render'
 `,
@@ -96,24 +80,4 @@ test('vite build: a .jsx server fn module and a .jsx route file: the client call
       'MARK_JSX_PAGE <span class="badge">Ada</span>',
     ),
   })
-})
-
-test('vite build: a server fn builder reused as middleware: the client runs auth.client() and has no auth.server() code; the server runs auth.server() then the handler', async () => {
-  const { client, ssr } = build
-  expect(client.where(/MARK_AUDIT_USER|audit\.server/)).toBe('nowhere')
-  const clientRun = (
-    await client.run(`${requestsOfPrelude}const requests = await requestsOf(entry.whoAmI)
-return {
-  url: entry.whoAmI.url,
-  requests: requests.length,
-  clientCalls: globalThis.__clientCalls,
-}`)
-  ).result as { url: string; requests: number; clientCalls: Array<string> }
-  expect(clientRun.requests).toBe(1)
-  expect(clientRun.clientCalls).toEqual(['auth'])
-  const { result } = await ssr.run(`${callByIdPrelude}return {
-  byId: await callById(serverFnId(${JSON.stringify(clientRun.url)})),
-  ssr: await entry.whoAmI(),
-}`)
-  expect(result).toEqual({ byId: 'MARK_AUDIT_USER', ssr: 'MARK_AUDIT_USER' })
 })

@@ -1,4 +1,4 @@
-/** Ordinary user code the docs or public types allow (SPEC J4.1, J4.5, J4.8, J4.12, §2.1); builds: `integration/start-build-jsx-and-builders.test.ts`. */
+/** Ordinary user code the docs or public types allow (SPEC J4.1, J4.5, J4.8, J4.12, §2.1); builds: `integration/start-build-jsx-modules.test.ts`. */
 import { beforeAll, describe, expect, test } from 'vitest'
 import { expectNotLoaded } from '@tanstack/compiler-test-utils/importers'
 import { closeAfterAll } from './file-end'

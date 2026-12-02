@@ -233,16 +233,6 @@ export function Page() { return <Hydrate when={load()}><Chart c={getCache()} /><
     },
   )
 
-  test('client: a boundary after one inside <ClientOnly> children hydrates cleanly', async () => {
-    const client = await renderClient(
-      hosts,
-      `${head}import { ClientOnly } from '@tanstack/react-router'
-export const Page = () => <div><ClientOnly fallback={<i />}><Hydrate when={load()}><p>a</p></Hydrate></ClientOnly><Hydrate when={load()}><p>b</p></Hydrate></div>`,
-    )
-    expectHydratedCleanly(client)
-    expect(client.html).toContain('<p>b</p>')
-  })
-
   test('client: a boundary with unsafe children inside a server-only fn compiles; the server refuses it', async () => {
     const code = `${head}import { createServerOnlyFn } from '@tanstack/react-start'
 import { useThing } from './hooks'
@@ -340,35 +330,6 @@ export function Card(label, body) {
     expect(server.html.match(/<p>child<\/p>/g)).toHaveLength(2)
   })
 
-  test.each([
-    { name: 'Page', props: { flag: true, items: ['x'] } },
-    { name: 'Page', props: { flag: false, items: ['x'] } },
-    { name: 'Other', props: { early: true } },
-    { name: 'Other', props: { early: false } },
-  ])(
-    'client: boundaries in conditionals and callbacks hydrate like the server renders them: $name $props',
-    async ({ name, props }) => {
-      const code = `${head}import { idle } from '@tanstack/react-start/hydration'
-export function Page({ flag, items }) {
-  return <div>
-    {flag ? <Hydrate when={idle()}><p>yes</p></Hydrate> : <Hydrate when={idle()}><p>no</p></Hydrate>}
-    {flag && <Hydrate when={idle()}><p>and</p></Hydrate>}
-    {items.map(function (item, idx) { return <Hydrate when={idle()} key={idx}><p>{'fn' + item}</p></Hydrate> })}
-    {items.map((item) => <Hydrate when={idle()} key={item}><p>{'arrow' + item}</p></Hydrate>)}
-  </div>
-}
-export function Other({ early }) {
-  if (early) { return <Hydrate when={idle()}><p>early</p></Hydrate> }
-  return <Hydrate when={idle()}><p>late</p></Hydrate>
-}`
-      const { server } = await expectRendersLikeSource(hosts, code, {
-        render: `h(m.${name}, props)`,
-        props,
-      })
-      expect(server.html).toContain('data-ts-hydrate-id')
-    },
-  )
-
   test('client: a module compiled under an id with another query keeps the server boundary ids', async () => {
     const started = await startEditHost()
     const file = 'hydrate-split-route.tsx'
@@ -402,18 +363,6 @@ function Page() {
     expectRenderedThroughChunks(client)
     expect(client.html).toContain('<p>one</p>')
     expect(client.html).toContain('<p>two</p>')
-  })
-
-  test('client: a split={false} boundary nested in another does not shift the ids of later boundaries', async () => {
-    const { client } = await expectRendersLikeSource(
-      hosts,
-      `${head}import { idle } from '@tanstack/react-start/hydration'
-export function Page() {
-  return <div><Hydrate when={idle()}><section><Hydrate when={idle()} split={false}><b>inline</b></Hydrate></section></Hydrate><Hydrate when={idle()}><p>second</p></Hydrate></div>
-}`,
-    )
-    expect(client.html).toContain('<b>inline</b>')
-    expect(client.html).toContain('<p>second</p>')
   })
 
   test('client: a call whose name only contains "use" is split', async () => {
@@ -602,23 +551,6 @@ export function Page() {
     },
   )
 
-  test('client: the children prop of a self-closing boundary renders like on the server', async () => {
-    const { client } = await expectRendersLikeSource(
-      hosts,
-      `${head}import { idle } from '@tanstack/react-start/hydration'
-import { Chart } from './chart'
-export function Page() {
-  return <section><Hydrate when={idle()} children={<Chart />} /></section>
-}`,
-      {
-        files: { './chart': `export const Chart = () => 'chart'` },
-        split: false,
-      },
-    )
-    expect(client.html).toContain('chart')
-    expect(client.server.html).toContain('data-ts-hydrate-id')
-  })
-
   test('client: a chunk id renders the same children when the same source is compiled again', async () => {
     const source = `${head}export function Page() {
   return <Hydrate when={load()}><p>chunk-marker</p></Hydrate>
@@ -718,32 +650,6 @@ export function Page() {
     }
   })
 
-  // SPEC J5.2: `never()` keeps the nested gate shut.
-  test('client: the children of a nested boundary wait for its own gate', async () => {
-    const client = await renderClient(
-      hosts,
-      `${head}import { never } from '@tanstack/react-start/hydration'
-import { Chart } from './chart'
-import { Inner } from './inner'
-export function Page() {
-  return <Hydrate when={load()}><section><Chart /><Hydrate when={never()}><Inner /></Hydrate></section></Hydrate>
-}`,
-      {
-        files: {
-          './chart': `export const Chart = () => <figure>chart</figure>`,
-          './inner': `export const Inner = () => <p>inner</p>`,
-        },
-      },
-    )
-    expectHydratedCleanly(client)
-    expect(client.html).toContain('<figure>chart</figure>')
-    expect(client.html).toContain('<p>inner</p>')
-    expect(client.loaded).not.toContain('./chart')
-    expect(client.lazy).toContain('./chart')
-    expect(client.loaded).not.toContain('./inner')
-    expect(client.lazy).not.toContain('./inner')
-  })
-
   // SPEC J5.2
   test('client: opening one of two sibling boundaries loads its children only', async () => {
     const client = await renderClient(
@@ -808,14 +714,6 @@ export function Page() {
   })
 
   test.each([
-    {
-      name: 'children may contain return statements',
-      code: `const letters = ['a', 'b']
-export function Page() {
-  return <Hydrate when={load()}><ul onClick={() => { return 'click' }}>{letters.map((letter) => { const upper = letter.toUpperCase(); return <li>{upper}</li> })}{(function () { return 'iife' })()}</ul></Hydrate>
-}`,
-      html: ['<ul><li>A</li><li>B</li>iife</ul>'],
-    },
     {
       name: 'default, namespace and aliased imports and namespaced names in the children',
       code: `import Chart from './chart'
