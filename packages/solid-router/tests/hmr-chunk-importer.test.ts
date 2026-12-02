@@ -1,5 +1,5 @@
 /**
- * The temporary workaround of Rspack's lazy compilation (`hmr-chunk-importer.ts`):
+ * The `WORKAROUND(rspack)` of Rspack's lazy compilation (`hmr-chunk-importer.ts`):
  * the importer of a split chunk answers the chunk's newest evaluation. That
  * an edit reaches a real page through it: router-plugin
  * `integration/route-hmr-browser-solid-identity-rsbuild.test.ts`.

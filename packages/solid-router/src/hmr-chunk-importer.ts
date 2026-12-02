@@ -1,10 +1,21 @@
 /**
- * TEMPORARY WORKAROUND of Rspack's lazy compilation, upstream:
- * https://github.com/web-infra-dev/rspack/issues/16594 (repro:
- * https://github.com/Sheraff/rspack-lazy-self-accept-import), fixed in
- * Rspack 2.3.3. Remove this module, its uses in `hmr.ts`, the router
- * plugin's `chunkImporterCall` (planners/split.ts) and their tests once the
- * supported Rsbuild range starts at a release with that Rspack.
+ * WORKAROUND(rspack): with lazy compilation on (Rsbuild's dev default),
+ * Rspack before 2.3.3 (seen on 2.3.1) evaluates a module that accepts its
+ * own updates and is loaded with `import()` again on each edit, but every
+ * later `import()` of it keeps resolving to its first namespace.
+ * upstream: https://github.com/web-infra-dev/rspack/issues/16594 (fixed by
+ * web-infra-dev/rspack#16595, released in 2.3.3; repro:
+ * https://github.com/Sheraff/rspack-lazy-self-accept-import, which prints
+ * `v1,v1` on 2.3.1 and `v2,v3` on 2.3.3)
+ * Remove it once the supported Rsbuild range (router-plugin's and
+ * start-plugin-core's `@rsbuild/core` peers) starts at a release with a
+ * fixed Rspack, and router-plugin
+ * `integration/route-hmr-browser-solid-identity-rsbuild.test.ts` still
+ * passes with `chunkImporterCall` (router-plugin `planners/split.ts`)
+ * answering no wrap. To remove it, delete this module, its uses in
+ * `hmr.ts` (`__tsrChunkImporter`, `__tsrRouteChunkHmr`'s recording,
+ * `forgetChunkExports`), `chunkImporterCall` and its call, and
+ * `tests/hmr-chunk-importer.test.ts`.
  *
  * Reason: with lazy compilation on (Rsbuild's dev default), a module that
  * accepts its own updates and is loaded with `import()` evaluates again on

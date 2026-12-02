@@ -118,7 +118,7 @@ export function planSplit(ctx: PlanContext, round: RouterRound): SplitGroups {
     return sym
   }
 
-  // TEMPORARY WORKAROUND of web-infra-dev/rspack#16594: `chunkImporterCall`
+  // WORKAROUND(rspack): web-infra-dev/rspack#16594, see `chunkImporterCall`
   const importerCall = chunkImporterCall(ctx, round, helperImports)
 
   // a group's importer is no declaration when one placeholder reads it
@@ -312,12 +312,13 @@ export function planSplit(ctx: PlanContext, round: RouterRound): SplitGroups {
 }
 
 /**
- * TEMPORARY WORKAROUND of Rspack's lazy compilation,
- * https://github.com/web-infra-dev/rspack/issues/16594, fixed in Rspack
- * 2.3.3 (the reason and the scope: `@tanstack/solid-router`'s
- * `src/hmr-chunk-importer.ts`; remove with it once the supported Rsbuild
- * range starts at a release with that Rspack). Solid, development on the
- * client, webpack-style hosts: each group's importer is wrapped,
+ * WORKAROUND(rspack): Rspack's lazy compilation before 2.3.3 answers a
+ * self-accepting chunk's first evaluation to every later `import()`.
+ * upstream: https://github.com/web-infra-dev/rspack/issues/16594 (fixed in
+ * 2.3.3). The bug, the scope and the removal test are in
+ * `@tanstack/solid-router`'s `src/hmr-chunk-importer.ts`; to remove it,
+ * delete this function and its call with that module. Solid, development
+ * on the client, webpack-style hosts: each group's importer is wrapped,
  * `__tsrChunkImporter(<route file>, <group>, () => import(…))`, to answer the
  * chunk's newest evaluation. Otherwise the importer stays as it is.
  * Returns what opens and closes the wrap around a group's importer.

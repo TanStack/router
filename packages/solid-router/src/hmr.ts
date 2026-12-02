@@ -3,7 +3,7 @@ import {
   applyRouteChunkHmr,
   applyRouteHmr,
 } from '@tanstack/router-core/hmr'
-// TEMPORARY WORKAROUND of web-infra-dev/rspack#16594: see the module
+// WORKAROUND(rspack): web-infra-dev/rspack#16594, see the module
 import { forgetChunkExports, recordChunkExports } from './hmr-chunk-importer'
 import type { AnyRoute } from '@tanstack/router-core'
 import type {
