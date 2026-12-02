@@ -4,7 +4,7 @@
  * resolver), on running Vite and Rsbuild dev servers.
  */
 import { existsSync } from 'node:fs'
-import { utimes, writeFile } from 'node:fs/promises'
+import { rm, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
 import {
@@ -14,6 +14,7 @@ import {
 import { callServerFn, startDevServer, startRequestFiles } from '../dev-server'
 import { startRsbuildStartDevServer } from '../rsbuild-dev-server'
 import type { RsbuildPlugin } from '@rsbuild/core'
+import type { Plugin } from 'vite'
 
 const plain = `export const base = { handler: (fn: () => unknown) => fn }\n`
 const builder = `import { createServerFn } from '@tanstack/react-start'
@@ -56,6 +57,54 @@ describe('a package.json edit changes what a specifier resolves to', () => {
     await server.edit({ 'package.json': toPlain })
     await server.edit({ 'src/a.ts': `${importer}// edited\n` })
     expect(await server.transform('/src/a.ts')).toContain('MARK_HANDLER')
+  })
+
+  // the compile's resolution of `#lib` is held once the resolver answered,
+  // while the package.json that decides it is edited
+  test('Vite `imports`, plain to builder while a compile of the importer holds its answer: the next compile strips the handler', async () => {
+    let next: { reached: () => void; released: Promise<void> } | null = null
+    const hold: Plugin = {
+      name: 'test:hold-lib',
+      enforce: 'pre',
+      async resolveId(source, importer, options) {
+        if (
+          next &&
+          source === '#lib' &&
+          importer?.split('?')[0]!.endsWith('/src/a.ts') &&
+          this.environment.name === 'client'
+        ) {
+          const taken = next
+          next = null
+          const resolved = await this.resolve(source, importer, {
+            ...options,
+            skipSelf: true,
+          })
+          taken.reached()
+          await taken.released
+          return resolved
+        }
+        return null
+      },
+    }
+    const server = await startDevServer({
+      plugins: [hold],
+      files: app('./src/lib/plain.ts'),
+    })
+    expect(await server.transform('/src/a.ts')).toContain('MARK_HANDLER')
+    await server.edit({ 'src/a.ts': `${importer}// edited\n` })
+    let release!: () => void
+    const released = new Promise<void>((r) => (release = r))
+    const reached = new Promise<void>((r) => (next = { reached: r, released }))
+    const held = server.transform('/src/a.ts')
+    await reached
+    await server.edit({ 'package.json': toBuilder })
+    release()
+    await held
+    await expect
+      .poll(async () =>
+        (await server.transform('/src/a.ts')).includes('MARK_HANDLER'),
+      )
+      .toBe(false)
   })
 
   const rsbuildApp = (files: Record<string, string>) =>
@@ -131,6 +180,84 @@ export const fn = base.handler(async () => 'MARK_HANDLER')
     expect(before).toContain('MARK_HANDLER')
     expect(after).not.toContain('MARK_HANDLER')
   })
+})
+
+// an editor's atomic save: the file goes and comes back within the
+// watcher's window, which reports one change. A compile resolves `./use`
+// meanwhile (to `./use/index.ts`) and holds the answer across the change
+test('Vite dev: a file saved atomically while a compile resolves an import to the file beside it: the next answer resolves to the file', async () => {
+  let gate: {
+    entered: () => void
+    proceed: Promise<void>
+    resolved: (id: string | undefined) => void
+    released: Promise<void>
+  } | null = null
+  const hold: Plugin = {
+    name: 'test:hold-use',
+    enforce: 'pre',
+    async resolveId(source, importer, options) {
+      if (
+        gate &&
+        source === './use' &&
+        importer?.split('?')[0]!.endsWith('/src/reader.ts') &&
+        this.environment.name === 'client'
+      ) {
+        const taken = gate
+        gate = null
+        taken.entered()
+        await taken.proceed
+        const resolved = await this.resolve(source, importer, {
+          ...options,
+          skipSelf: true,
+        })
+        taken.resolved(resolved?.id)
+        await taken.released
+        return resolved
+      }
+      return null
+    },
+  }
+  const only = (kind: 'Server' | 'Client') =>
+    `export { create${kind}OnlyFn as use } from '@tanstack/react-start'\n`
+  const reader = `import { use } from './use'
+export const kept = use(() => 'MARK_BLUE')
+`
+  const server = await startDevServer({
+    plugins: [hold],
+    files: {
+      'src/use.ts': only('Client'),
+      'src/use/index.ts': only('Server'),
+      'src/reader.ts': reader,
+    },
+  })
+  const served = async () =>
+    (await server.transform('/src/reader.ts')).includes('MARK_BLUE')
+  expect(await served()).toBe(true)
+  await server.edit({ 'src/reader.ts': `${reader}// edited\n` })
+  let proceed!: () => void
+  let release!: () => void
+  const proceeding = new Promise<void>((r) => (proceed = r))
+  const released = new Promise<void>((r) => (release = r))
+  let resolved!: Promise<string | undefined>
+  const entered = new Promise<void>((entered) => {
+    resolved = new Promise((r) => {
+      gate = { entered, proceed: proceeding, resolved: r, released }
+    })
+  })
+  const held = server.transform('/src/reader.ts')
+  await entered
+  const file = server.file('src/use.ts')
+  await rm(file)
+  proceed()
+  expect(await resolved).toMatch(/\/src\/use\/index\.ts$/)
+  await writeFile(file, only('Client'))
+  await expect
+    .poll(() => server.events.some((e) => e.file === 'src/use.ts'))
+    .toBe(true)
+  await server.settle()
+  release()
+  await held
+  await expect.poll(served).toBe(true)
 })
 
 describe('Vite dev: a nested package.json removed', () => {

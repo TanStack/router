@@ -553,6 +553,126 @@ export const after = () => late
   )
 })
 
+// the client keeps an answer across an edit of a file it imports (Vite
+// reuses it), so only the compiler's eviction asks again: the first compile
+// of a text is held at its resolution of `./use` while another text comes,
+// another reader of `./use` is evicted and the text comes back; the first
+// compile, released after or before the undo's, leaves the undo's answer
+// following `./use`
+test.each(['after', 'before'] as const)(
+  'Vite dev (HMR): the first compile of a text held while another reader is evicted and the text undone to, released %s the compile of the undo: the restored text follows the file it reads',
+  async (order) => {
+    const restored = `import { use } from './use'
+export const kept = use(() => 'MARK_BLUE')
+`
+    const ofReader = (id: string | undefined) =>
+      id?.split('?')[0]!.endsWith('/src/reader.ts') ?? false
+    let next: { reached: () => void; released: Promise<void> } | null = null
+    // (each compile resolves `./use` once; Vite's import analysis resolves
+    // it again after the compile)
+    const hold: Plugin = {
+      name: 'test:hold-use',
+      enforce: 'pre',
+      async resolveId(source, importer) {
+        if (
+          next &&
+          source === './use' &&
+          ofReader(importer) &&
+          this.environment.name === 'client'
+        ) {
+          const taken = next
+          next = null
+          taken.reached()
+          await taken.released
+        }
+        return null
+      },
+    }
+    /** Holds the next resolution of `./use` by the reader. */
+    const arm = () => {
+      let release!: () => void
+      const released = new Promise<void>((r) => (release = r))
+      const reached = new Promise<void>(
+        (r) => (next = { reached: r, released }),
+      )
+      return { reached, release }
+    }
+    // (a transform of the reader after the compiler's: its compile returned)
+    let compiled: (() => void) | null = null
+    const after: Plugin = {
+      name: 'test:reader-compiled',
+      enforce: 'post',
+      transform(_code, id) {
+        if (ofReader(id) && this.environment.name === 'client') {
+          compiled?.()
+        }
+        return null
+      },
+    }
+    const only = (kind: 'Server' | 'Client') =>
+      `export { create${kind}OnlyFn as use } from '@tanstack/react-start'\n`
+    const server = await open('HMR', {
+      plugins: [hold, after],
+      files: {
+        'src/use.ts': only('Server'),
+        'src/reader.ts': `// v0\n${restored}`,
+        'src/other.ts': `import { use } from './use'
+export const other = use(() => 'MARK_OTHER_READER')
+`,
+      },
+    })
+    const transform = () => server.transform('/src/reader.ts').catch(() => '')
+    const served = async () => (await transform()).includes('MARK_BLUE')
+    expect(await served()).toBe(false)
+    await server.transform('/src/other.ts')
+
+    await apply('HMR', server, { 'src/reader.ts': restored })
+    const first = arm()
+    const firstDone = transform()
+    await first.reached
+    await apply('HMR', server, {
+      'src/reader.ts': `export const kept = () => 'MARK_OTHER'\n`,
+    })
+    await transform()
+    // `src/other.ts` read `./use`
+    await apply('HMR', server, { 'src/use.ts': only('Client') })
+    await apply('HMR', server, { 'src/use.ts': only('Server') })
+    await apply('HMR', server, { 'src/reader.ts': restored })
+    const second = arm()
+    const undone = transform()
+    await second.reached
+    /** Releases the first compile; if it runs again, that compile is held at `./use`. */
+    const releaseFirst = async () => {
+      const again = arm()
+      const returned = new Promise<void>((r) => (compiled = r))
+      first.release()
+      const ranAgain = await Promise.race([
+        again.reached.then(() => true),
+        returned.then(() => false),
+      ])
+      compiled = null
+      if (!ranAgain) {
+        next = null
+      }
+      return again.release
+    }
+    let releaseAgain: () => void
+    if (order === 'after') {
+      second.release()
+      expect(await undone).not.toContain('MARK_BLUE')
+      releaseAgain = await releaseFirst()
+    } else {
+      releaseAgain = await releaseFirst()
+      second.release()
+      expect(await undone).not.toContain('MARK_BLUE')
+    }
+    await apply('HMR', server, { 'src/use.ts': only('Client') })
+    releaseAgain()
+    await firstDone
+    await expect.poll(served).toBe(true)
+  },
+)
+
 describe.each(modes)(
   'Vite dev (%s): edits of a file and its reader together',
   (mode) => {

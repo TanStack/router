@@ -36,7 +36,7 @@ import {
 } from './self-checks'
 import { verifyPlan } from './verify'
 import { checkServerCode } from './server-code'
-import type { CacheEntry, Read, Settled } from './cache'
+import type { CacheEntry, InFlight, Read, Settled } from './cache'
 import type { RawSourceMap } from './output-builder'
 import type { Diagnostic } from './diagnostics'
 import type { Range } from './header'
@@ -255,9 +255,18 @@ async function answer(
       // it threw: its request reports the error, this one compiles on its own
       continue
     }
-    const record = {
+    const record: InFlight = {
       revision: rev,
-      settled: settle(input, identity, tier0Only, host, caches, key, rev),
+      settled: settle(
+        input,
+        identity,
+        tier0Only,
+        host,
+        caches,
+        key,
+        rev,
+        () => cache.flight(key) === record,
+      ),
     }
     cache.fly(key, record)
     try {
@@ -321,9 +330,11 @@ async function textDiffers(
  * Compiles a key at one revision and publishes its plan (refused when a
  * newer text or a removal came meanwhile: the plan answers its own
  * requests). On a Vite dev server, the reader map's rules: the compile runs
- * again while an event changed a part a reader read (`epoch`) and its text
- * is its key's latest, and publishes only while it owns the key's rows (a
- * later attempt of the key began: that one publishes).
+ * again while an event evicted a reader or may have moved a resolution
+ * (`epoch`), its text is its key's latest and it is the key's compile in
+ * flight (`current`: a later compile of the key runs instead), and
+ * publishes only while it owns the key's rows (a later attempt of the key
+ * began: that one publishes).
  */
 async function settle(
   input: CompileInput,
@@ -333,6 +344,7 @@ async function settle(
   caches: CompilerCaches,
   key: PlanKey,
   rev: string,
+  current: () => boolean,
 ): Promise<Settled> {
   const cache = planCacheFor(caches, key.env)
   const readers = caches.readers
@@ -355,7 +367,11 @@ async function settle(
       )
       if (readers) {
         await readers.idle()
-        if (readers.epoch !== epoch && cache.latestRevision(key) === rev) {
+        if (
+          readers.epoch !== epoch &&
+          cache.latestRevision(key) === rev &&
+          current()
+        ) {
           continue
         }
       }

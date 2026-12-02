@@ -4,8 +4,10 @@
  * counter. A file event compares the parts that have readers once, for
  * every environment: a reader whose part reads as it did is not touched,
  * one whose part changed has its plan evicted and its key handed to the
- * host. A compile across an event that evicted a reader runs again before
- * it returns (`epoch`), unless its text is no longer its key's latest.
+ * host. A compile across an event that evicted a reader or may move a
+ * resolution (`movesResolutions`) runs again before it returns (`epoch`),
+ * unless its text is no longer its key's latest or a later compile of its
+ * key runs.
  *
  * The map keeps one direction: what a reader read, and the key of each
  * part, is its read list: the running attempt's, which owns each row from
@@ -87,7 +89,7 @@ function keyIn(
 }
 
 export class ReaderMap {
-  /** Moves at each event that evicted a reader, a file's creation or removal. */
+  /** Moves at each event that evicted a reader or may move a resolution (`movesResolutions`). */
   epoch = 0
   /** The live readers' keys: a running attempt's, or a published plan's. */
   private readonly keys = new Map<string, PlanKey>()
@@ -304,9 +306,9 @@ export class ReaderMap {
     read: (() => Promise<string | null>) | undefined,
   ): Promise<Array<PlanKey>> {
     const id = change.path
-    // (a creation or a removal moves the counter: a resolution in flight
-    // across it may name what changed)
-    if (change.kind !== 'change') {
+    // (an event that may move a resolution moves the counter: a resolution
+    // in flight across it has no row yet)
+    if (movesResolutions(change)) {
       this.epoch++
     }
     const out: Array<PlanKey> = []
@@ -477,11 +479,11 @@ function resolutionAsks(
   change: FileChange,
   check: ReadCheck,
 ): ((list: ReadonlyArray<Read>) => (r: Read) => boolean) | null {
-  const { path, kind } = change
-  const virtual = isVirtualId(path)
-  if (virtual && kind === 'change') {
+  if (!movesResolutions(change)) {
     return null
   }
+  const { path, kind } = change
+  const virtual = isVirtualId(path)
   const manifestAt = path.endsWith('/package.json')
   const resolverConfig =
     kind === 'change' && (manifestAt || RESOLVER_CONFIG.test(path))
@@ -502,6 +504,15 @@ function resolutionAsks(
   }
   const all = (r: Read) => r.kind === 'resolution'
   return (list) => (list.some(found) ? all : own)
+}
+
+/**
+ * Whether a file event may move a resolution: any but a virtual module's
+ * change (a file's change may be its removal and re-creation reported as
+ * one, an editor's atomic save).
+ */
+function movesResolutions({ path, kind }: FileChange): boolean {
+  return kind !== 'change' || !isVirtualId(path)
 }
 
 /**

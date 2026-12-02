@@ -307,8 +307,9 @@ Text never needs reading to be separated:
     removed, ones a new file of their name may take, externals after a `package.json` or `tsconfig` change; a file's
     change asks none of its own importers. A removal drops the file's own rows and plans and evicts its readers. The
     route registry is a file of the map (its parts: its entries by path, `digestFor`), each publication its event. A
-    compile across an event that evicted a reader, or across a creation or a removal, runs again before it returns
-    (`epoch`).
+    compile across an event that evicted a reader or may move a resolution (any but a virtual module's change: a change
+    may be a removal and a re-creation reported as one) runs again before it returns (`epoch`), while it is its key's
+    compile in flight.
   - **The webpack family** checks its modules' records ("Hosts"). Start's Rsbuild host also drops every plan at a file
     event: Rspack rebuilds a reader of its own, and the same text would take its plan.
   - **A Vite watch build** drops an environment's plans at each rebuild's `buildStart` (`rebuildStarts`): Rolldown
