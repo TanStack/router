@@ -73,34 +73,6 @@ export async function reportingFailure(
 }
 
 /**
- * First `@rspack/core` whose `rebuildModule` calls every callback
- * (web-infra-dev/rspack#16567). Rspack 2.3.3 calls them all (#16580), but
- * answers the call of a module another rebuild of the pass removed with an
- * error ("no longer in the module graph"), which the plain `Promise.all` of
- * `rebuildModulesWhere` rejects on: unset until that path accepts it. The
- * batch works on 2.3.3 as well (its assumption test, start-plugin-core
- * `rspack-rebuild-batch.test.ts`, runs the lockfile's 2.3.3).
- */
-export const RSPACK_REBUILD_CALLBACKS_FIXED_IN: string | undefined = undefined
-
-/** Whether Rspack `version` has every `rebuildModule` callback called. */
-export function rspackCallsEveryRebuildCallback(version: string): boolean {
-  const fixed = RSPACK_REBUILD_CALLBACKS_FIXED_IN
-  if (fixed === undefined) {
-    return false
-  }
-  const parse = (v: string) =>
-    (/^(\d+)\.(\d+)\.(\d+)/.exec(v) ?? []).slice(1).map(Number)
-  const [a, b] = [parse(version), parse(fixed)]
-  for (let i = 0; i < 3; i++) {
-    if (a[i] !== b[i]) {
-      return (a[i] ?? 0) > (b[i] ?? 0)
-    }
-  }
-  return true
-}
-
-/**
  * Rebuilds the modules of `compilation` that `wanted` takes, in place. A
  * failed rebuild rejects once every module was handed over (the first
  * failure): a handed module is the bundler's, which builds it again at its
@@ -118,23 +90,28 @@ export async function rebuildModulesWhere<
     return
   }
   const rspack = compilation.compiler?.webpack?.rspackVersion
-  if (rspack !== undefined && rspackCallsEveryRebuildCallback(rspack)) {
-    await Promise.all(pending.map((m) => rebuild(compilation, m)))
-    return
-  }
   const lead =
     rspack === undefined || pending.length === 1
       ? undefined
       : entryModuleOf(compilation)
   if (lead !== undefined) {
-    // HACK(rspack#16567): Rspack rebuilds the calls of one tick in one pass
-    // (`AsyncTask` in its `Compilation`) and pairs its answer, the modules
-    // that kept their identifier, with the callbacks by position: when R
-    // modules left the graph or changed rule match, the last R callbacks are
-    // never called. An entry module, which no rebuild removes, leads the
-    // tick, so the first callback is always called, in the loop that follows
-    // the whole pass. Delete with the fix (RSPACK_REBUILD_CALLBACKS_FIXED_IN)
-    // for the `Promise.all` above.
+    // WORKAROUND(rspack): Rspack before 2.3.3 (seen on 2.3.1) rebuilds the
+    // `rebuildModule` calls of one tick in one pass (`AsyncTask`
+    // in its `Compilation`) and pairs its answer, the modules that kept their
+    // identifier, with the callbacks by position: when R modules left the
+    // graph or changed rule match, the last R callbacks are never called. An
+    // entry module, which no rebuild removes, leads the tick, so the first
+    // callback is always called, once the whole pass is done. 2.3.3 calls
+    // every callback but fails the call of a module another rebuild of the
+    // pass removed ("no longer in the module graph").
+    // upstream: https://github.com/web-infra-dev/rspack/issues/16567 (fixed
+    // by web-infra-dev/rspack#16580, released in 2.3.3)
+    // Remove it once the supported Rspack range (start-plugin-core's and
+    // router-plugin's `@rsbuild/core` peers) starts at a release that has the
+    // fix, and `rspack-rebuild-batch.test.ts` (start-plugin-core) still passes
+    // with this block replaced by a `Promise.all` of `rebuild` over `pending`
+    // that ignores the failure of a module `compilation.modules` no longer
+    // has. To remove it, delete this block and `entryModuleOf`.
     return new Promise<void>((resolve, reject) => {
       compilation.rebuildModule(lead, (error) =>
         error ? reject(error) : resolve(),

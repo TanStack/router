@@ -1,7 +1,7 @@
 /**
  * Assumption test of Rsbuild's Rspack: `compilation.rebuildModule` calls of
  * one tick are one native pass, which router-utils `rebuildModulesWhere` relies on
- * (HACK(rspack#16567), https://github.com/web-infra-dev/rspack/issues/16567).
+ * (its `WORKAROUND(rspack)`, https://github.com/web-infra-dev/rspack/issues/16567).
  */
 import fs from 'node:fs'
 import path from 'node:path'

@@ -163,11 +163,7 @@ export {
 export type { ModuleGraphLike } from './hosts/vite'
 export { ReaderMap } from './readers'
 export { composeLoaderMap, loaderText, webpackResourceId } from './hosts/loader'
-export {
-  RSPACK_REBUILD_CALLBACKS_FIXED_IN,
-  rebuildModulesWhere,
-  reportingFailure,
-} from './hosts/rebuild'
+export { rebuildModulesWhere, reportingFailure } from './hosts/rebuild'
 export type { IdleCompilerLike, RebuildCompilationLike } from './hosts/rebuild'
 export { ModuleRecords } from './hosts/records'
 export type { HeldModules, ModuleRecordsHost } from './hosts/records'
