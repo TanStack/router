@@ -1,5 +1,5 @@
 /**
- * Removal, the one algorithm (SPEC G16, R153 amendment, R170): a definition
+ * Removal, the one algorithm at every level (SPEC G16): a definition
  * the source used from text an output no longer holds leaves that output
  * when nothing that stays reads it by value.
  *
@@ -48,7 +48,7 @@ export interface RemovalRoots {
 export class Removal {
   /** The clusters the source used from removed text. */
   readonly fromRemoved: ReadonlySet<ClusterId>
-  /** R163: the clusters erased text names. */
+  /** The clusters erased text names (what erasure may take from a route module). */
   readonly erasedUse: ReadonlySet<ClusterId>
   /** The clusters that stay whatever reads them: beside what removed text used they hold code it did not (it was unused before, or it runs for its effect). */
   readonly keep = new Set<ClusterId>()

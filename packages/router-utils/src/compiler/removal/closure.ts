@@ -1,6 +1,8 @@
 /**
  * Closure: what the source used from removed text (provenance, the removal
- * rule's first half: R153 amendment, R154, R163).
+ * rule's first half: only what the compile's own changes made unused can
+ * leave; top-level statements stay; splitting keeps a route module's
+ * classes, enums and namespaces).
  *
  * One worklist over bindings at every level. Seeds are the references inside
  * text the env module no longer holds; from each binding reached, every
@@ -13,7 +15,7 @@
  * - `ERASED`: from text no output holds. Only along this cause is a type
  *   alias or an interface a name: text that names it has used what it names;
  * - `NAMED`: text the env module erases names it, by value or in a type, or
- *   text another planner's output claims reads it by value (R163: what
+ *   text another planner's output claims reads it by value (what
  *   erasure, not splitting, may take from a route module);
  * - `REMOVED`: removed text leads to it (not only a type that stays): a
  *   `declare` of it, text that stays as written, names imports for it.
@@ -51,7 +53,7 @@ interface Part extends Range {
 export interface Provenance {
   /** The clusters the source used from removed text. */
   fromRemoved: Set<ClusterId>
-  /** R163: the clusters erased text names. */
+  /** The clusters erased text names (what erasure may take from a route module). */
   erasedUse: Set<ClusterId>
   /** The candidates defined below the units. */
   below: Array<SymbolId>
@@ -324,7 +326,7 @@ export function closure(a: ClosureInput): Provenance {
     parts.push({ ...p, value: cause, type: cause, relay: everywhere })
   }
   for (const claim of rewrites.claims.values()) {
-    // (R163: text another planner's output claims reads by value what it
+    // (text another planner's output claims reads by value what it
     // takes; a split chunk's is splitting)
     const h = gens[claim.owner]!.home
     const erasure =
@@ -334,7 +336,7 @@ export function closure(a: ClosureInput): Provenance {
       h !== 'env' &&
       outputs.get(h)?.kind !== 'split'
     // (moved text names a type for itself: a type declaration is not
-    // followed from it, D1)
+    // followed from it)
     parts.push({
       ...rewrites.regions.get(claim.region).range,
       value: REMOVED | (erasure ? NAMED : 0),
@@ -358,7 +360,7 @@ export function closure(a: ClosureInput): Provenance {
   // a type an exported namespace exports) render in no output's JavaScript
   // (main's `stripTypeExports`): their text is removed text like an erased
   // handler's, and a value or an import only it reads was used by the
-  // source (F1)
+  // source
   const erased = (r: Range) =>
     parts.push({
       start: r.start,
@@ -602,7 +604,7 @@ export function closure(a: ClosureInput): Provenance {
   // where it stands (TypeScript's `inTypePosition`, the parser's), and what
   // it names was used by the source. Not a named erased declaration's text
   // (an alias, an interface, a `declare`): that is read when the declaration
-  // is named or exported (D1, T5–T8). Not an import, directly or through
+  // is named or exported. Not an import, directly or through
   // aliases: whether it stays is the host's (`verbatimModuleSyntax`)
   if (t1.typesNameValues) {
     const removed = rangeCover(parts)
@@ -641,7 +643,7 @@ export function closure(a: ClosureInput): Provenance {
     }
     clusterDone.set(c, before | b)
     const cl = clusters[c]!
-    // by value everything flows. In a type position the R163 cause flows
+    // by value everything flows. In a type position the `NAMED` cause flows
     // along erasure only (a helper erased text reached names a class in its
     // signature); text another output claims names in a type for itself
     const relay = (b & ERASED) !== 0

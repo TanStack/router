@@ -320,8 +320,8 @@ export function analyzeRouteFile(
     }
   }
 
-  // The constructor of the file's kind (R144: a root constructor in a route
-  // file and a file route constructor in the root route file too)
+  // The constructor of the file's kind (repaired: a root constructor in a
+  // route file and a file route constructor in the root route file too)
   const wanted: RouteConstructorName =
     expected.kind === 'root'
       ? 'createRootRoute'
@@ -393,7 +393,7 @@ export function analyzeRouteFile(
  * What the generator tells about a `Route` it does not keep up, when it is
  * the router's own constructor misused (SPEC J1.1) and its id is stale:
  * called without the options call, or imported as a type only. A route
- * made by the app's own helper gets nothing (R130).
+ * made by the app's own helper is out of scope: it gets nothing.
  */
 function foreignCallDiagnostics(
   file: SourceFile,

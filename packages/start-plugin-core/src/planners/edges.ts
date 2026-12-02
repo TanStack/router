@@ -536,8 +536,8 @@ export function importEdgesPlanner(
         }
         // what the importer's vouch lifts of the target's own denial: an
         // exempt importer's (everything it sees), an importer's merely
-        // outside `include` (the file rule of a file outside it too, R89:
-        // the target's compile judges its marker), an allowed edge
+        // outside `include` (the file rule of a file outside it too: the
+        // target's compile judges its marker), an allowed edge
         // module's (everything)
         const vouches =
           resolved !== null &&

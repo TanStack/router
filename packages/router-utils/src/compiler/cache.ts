@@ -172,7 +172,8 @@ export function isFailed(
 
 /**
  * One pass asking entries of read lists again (README.md, "Caches and
- * freshness"): the webpack family's check, and R47 on a Vite dev server. A
+ * freshness"): the webpack family's check, and a Vite dev server's
+ * resolutions after a file event. A
  * list holds another answer when an entry it is asked about gives another;
  * each failed resolution is asked once per pass, whatever lists hold it. An
  * entry that cannot be asked counts as another answer: its module compiles

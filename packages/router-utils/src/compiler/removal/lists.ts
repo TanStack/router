@@ -1,6 +1,6 @@
 /**
  * The items of a comma-separated list (declarators, pattern or object
- * properties) that leave it (F2): one helper for the core's removals
+ * properties) that leave it: one helper for the core's removals
  * (`render.ts`) and for the planners' (`PlanContext.erase`).
  */
 import { nextToken } from '../source'
@@ -8,7 +8,7 @@ import type { Node } from 'yuku'
 import type { Range } from '../header'
 
 /**
- * F2: removes the gone items of a comma-separated list, computed from the
+ * Removes the gone items of a comma-separated list, computed from the
  * list's final kept set: each run of gone items (pruned now, or erased
  * before) holding one pruned now is one range with the separator to its
  * next kept item (or from its previous one), so removals of neighbours

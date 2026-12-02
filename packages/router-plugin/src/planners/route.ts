@@ -284,7 +284,7 @@ export function recognizeRoute(
   const fileName = ctx.displayPath
   const call = routeCallOf(file, { routerPackage, kind: entry.kind })
   if (call.kind !== 'ours') {
-    // (a route made by the app's own helper gets nothing: R130)
+    // (a route made by the app's own helper is out of scope: it gets nothing)
     if (call.kind === 'foreign' && call.reason.kind !== 'other') {
       reportUnrecognizedRoute(ctx, entry, call.reason)
     }
@@ -340,7 +340,7 @@ export function recognizeRoute(
       calls.push({ start: access.start, end: access.end })
     }
   }
-  // R172: one route call per file; another one is an error at that call
+  // one route call per file; another one is an error at that call
   const curried = call.callee !== unwrapExpression(outer.callee as Node)
   for (const range of calls) {
     if (range.start !== call.callee.start) {

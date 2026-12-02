@@ -10,7 +10,7 @@ export interface GeneratorSession {
    * The run of a build that does not watch: the registry is handed over,
    * then a failed generation fails the build (a route file that does not
    * parse, several route files for one route, conflicting paths, …): a
-   * route never silently drops out of it (R86, R101).
+   * route never silently drops out of it.
    */
   build: () => Promise<void>
   /**

@@ -220,7 +220,7 @@ interface EnvPiece {
  * the statements placement rewrites, the generated units at their anchors,
  * the glue imports after the header and the export glue at the end. The
  * pieces at one position render in that order: the glue imports, the
- * generated units, the statement. Every piece is a statement of the module (F1: a removed
+ * generated units, the statement. Every piece is a statement of the module (a removed
  * statement renders `SEAM`, any other piece starts with it).
  */
 function renderEnv(
@@ -346,7 +346,7 @@ function renderEnv(
   })
   const root = rewrites.regions.module
   let pos = 0
-  // (F1: the source's text after a generated piece starts a statement too,
+  // (the source's text after a generated piece starts a statement too,
   // with its seam: `(globalThis).x = 1` after a generated `const a = f()`)
   const out = renderer.out
   let generated = false
@@ -595,7 +595,7 @@ function renderDerived(
     out.push({ k: 'text', text: 'export {}\n' })
     return
   }
-  // the header, as written (F6), less the directives the planner drops
+  // the header, as written, less the directives the planner drops
   const header = analysis.header
   let at = 0
   for (const d of header.directives) {
@@ -611,7 +611,7 @@ function renderDerived(
       text: `\n${specifierLiteral(decl.header.addDirective)}\n`,
     })
   }
-  // F8: a late pragma leads the piece that follows it in the source; an
+  // a late pragma leads the piece that follows it in the source; an
   // end-anchored unit and the export glue stand at the last statement's end
   const late = header.latePragmas
   const body = analysis.file.program.body
@@ -794,7 +794,7 @@ class Renderer {
   /**
    * Renders a piece of the env module (`EnvPiece`), a statement of the
    * module. A statement placement rewrites (`rewrites`: its body names its
-   * text) and removes renders `SEAM` (F1).
+   * text) and removes renders `SEAM`.
    */
   renderPiece(
     body: ReadonlyArray<Frag | GenFrag>,
@@ -809,14 +809,14 @@ class Renderer {
     }
   }
 
-  /** F1: a piece of an output starts with `SEAM`, whatever renders before it (nothing renders for a piece without text); `lead`, the late pragmas it takes after its seam (F8). */
+  /** A piece of an output starts with `SEAM`, whatever renders before it (nothing renders for a piece without text); `lead`, the late pragmas it takes after its seam. */
   piece(render: () => void, lead?: Array<Range>): void {
     const out = this.out
     const from = out.length
     render()
     if (out.lastRendered(from) !== -1) {
       const seam: Array<Segment> = [{ k: 'text', text: SEAM }]
-      // F8: the late pragmas before the piece in the source, after its seam
+      // the late pragmas before the piece in the source, after its seam
       for (const c of lead?.splice(0) ?? []) {
         seam.push({ k: 'slice', start: c.start, end: c.end })
         seam.push({ k: 'text', text: '\n' })
@@ -1050,7 +1050,7 @@ class Renderer {
   // ---- statement separation ----
 
   /**
-   * F1 (P1): generated text rendered from segment `from` on that starts with
+   * Generated text rendered from segment `from` on that starts with
    * `(`, at `offset`, the start of a statement of a statement list, gets
    * `SEAM` before it: what precedes may be a statement it would continue
    * (`a = b` + `(0, x)()` calls `b`).
@@ -1155,7 +1155,7 @@ class Renderer {
   }
 }
 
-/** F7: a reference rendered as `t` where it is called or tagged: a member is valued, `(0, p.x)`. */
+/** A reference rendered as `t` where it is called or tagged: a member is valued, `(0, p.x)`. */
 function calleeText(t: string): string {
   return t.includes('.') ? `(0, ${t})` : t
 }

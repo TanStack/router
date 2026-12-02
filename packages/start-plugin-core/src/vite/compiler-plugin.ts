@@ -303,7 +303,8 @@ function envCompilerPlugins(
         }
         const named =
           resolveSameFileSpecifier(source, importer) ??
-          // the resolver module imports the registry's modules (R158 rule 3)
+          // the resolver module imports the registry's modules (the lazy
+          // modules)
           (importer === SERVER_FN_RESOLVER_ID
             ? resolveRegistrySpecifier(source)
             : null)

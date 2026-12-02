@@ -47,7 +47,7 @@ export type FileEvent = {
 /**
  * A file event; `rerun` regenerates everything; `build` too, for a run that
  * does not watch: a route file that does not parse fails it, even one whose
- * route an earlier read knows (R86).
+ * route an earlier read knows: a route never silently drops out of a build.
  */
 export type GeneratorEvent = FileEvent | { type: 'rerun' } | { type: 'build' }
 
@@ -252,7 +252,7 @@ function sameProps(a: RouteProps | undefined, b: RouteProps | undefined) {
   )
 }
 
-/** A route file no earlier read of the generator knows does not parse: it fails a build that does not watch (R86). */
+/** A route file no earlier read of the generator knows does not parse: it fails a build that does not watch. */
 class UnparsableRouteFileError extends RouteGenerationError {}
 UnparsableRouteFileError.prototype.name = 'UnparsableRouteFileError'
 
@@ -371,7 +371,7 @@ export class Generator {
    * Handles a file event (or, without one, regenerates everything) and
    * resolves once every queued event is handled; rejects when the last
    * batch failed (no root route, conflicting routes, a failed write). While
-   * a `build` run waits, every batch is a build (R86): a later event never
+   * a `build` run waits, every batch is a build: a later event never
    * hands it the route a broken file kept.
    */
   public run(event?: GeneratorEvent): Promise<void> {

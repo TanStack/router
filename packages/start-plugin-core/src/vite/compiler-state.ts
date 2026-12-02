@@ -420,7 +420,7 @@ export interface ClientBuildRecord {
    * left them (the resolver's manifest: server code calls them by id too).
    */
   referenced: ReadonlyMap<string, ServerFnEntry>
-  /** What the client's emitted code calls: the HTTP-callable ones (R182). */
+  /** What the client's emitted code calls: the HTTP-callable ones. */
   callable: ReadonlySet<string>
 }
 

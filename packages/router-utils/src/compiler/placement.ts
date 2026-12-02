@@ -1,24 +1,24 @@
 /**
  * Placement, a generic service: planners supply roots and derived outputs;
  * the core decides what each output contains and what it imports, for every
- * plan (R155). A route file (`PlanContext.setRouteModule`):
+ * plan: one placement for every plan. A route file (`PlanContext.setRouteModule`):
  * what route code splitting on `main` does, by its outcome, on the core's
- * analysis (spec-main-splitting 1.1-1.8). Any other plan (a server fn's
+ * analysis. Any other plan (a server fn's
  * handler module, the RSC provider copy, erasure only) by the same rules,
  * with no name a chunk imports and none `main` shares.
  *
  * - The env module (the route file) only loses what the split made unused
- *   (`main`'s rule, the R153 amendment): a declaration or import specifier
+ *   (`main`'s rule): a declaration or import specifier
  *   the source used, by value or in a type, from text the env module no
  *   longer holds (a claimed option value, erased text: `removal/`)
  *   leaves it, with its initialiser, when nothing that stays reads it by
- *   value; enums and namespaces are declarations like any other (R155),
+ *   value; enums and namespaces are declarations like any other,
  *   but in a route module splitting removes no class, `enum` or
  *   `namespace`, as `main`'s removal rule never removes one; only erasure
- *   does (R163, `classStays`).
+ *   does (`classStays`).
  *   A fixed home says where a generated declaration lives, not whether it
  *   does: a claim's owner whose output no longer keeps the claim is unused.
- *   Statements (R154), exports and code already unused stay; an import
+ *   Top-level statements, exports and code already unused stay; an import
  *   already unused (a bare one included)
  *   moves to the shared module when the env module imports it, a
  *   declaration stays in the env module only.
@@ -31,33 +31,33 @@
  *   the env module also keeps, the chunk imports from it when `main`
  *   imports it (the route binding, `export const|let|var`:
  *   `RouteModule.imported`) and copies otherwise, with the top-level code
- *   reaching what it copies through the names it references (R1: the
- *   statements, classes, enums, namespaces (R163) and the declarations the
+ *   reaching what it copies through the names it references (the
+ *   statements, classes, enums, namespaces and the declarations the
  *   source never read whose names reach it,
- *   transitively; `main`'s second instance, in `main`'s shapes, 1.8); so it
+ *   transitively: `main`'s second instance, in `main`'s shapes); so it
  *   copies what the env module does not keep, also what another chunk
  *   copies too. Import specifiers are copied where they are read.
  * - A planner renders its text in split chunks with a `{ kinds }` scope
- *   (Start's caller copy of a server fn, R159).
+ *   (Start's caller copy of a server fn).
  * - A `<Hydrate>` chunk copies every declaration its children reach, by
  *   binding and transitively, exported or not, and no top-level statement
- *   (H1, spec-phase2-hydrate). It imports only what cannot be a copy (H2): a
+ *   (as `main` does). It imports only what cannot be a copy: a
  *   binding its planner names (`OutputDecl.imported`: a declaration leading
  *   back to the boundary, a recursive component) and the route binding
  *   (`RouteModule.route`), a name a statement declares and a declaration
  *   such a statement reads, what another module of the file holds (a shared
  *   name, a generated declaration with its own home). Code that left the env
  *   module assigning such an import, or its copy of a binding the env module
- *   keeps, falls back (H4).
+ *   keeps, falls back.
  * - Another planner's derived output (a server function's handler module)
  *   imports what the env module keeps; what it alone needs moves there; a
  *   provider output (another layer's instance of the module) copies what
- *   it reaches (R157).
+ *   it reaches (one instance: the file is its home).
  * - A declaration a planner's lazy module (`custom`: Start's server-fn
  *   handler module) reaches stays in the env module when evaluating it
  *   reads, by name and transitively, something the env module keeps: it
  *   runs at load, as in the source; a declaration that is exactly a
- *   function evaluates nothing and moves (R157 rule 4, `pinned`).
+ *   function evaluates nothing and moves (`pinned`).
  * - A derived output that would assign a binding it imports (`main` fails
  *   such a build: a shared `let`, an `export let`) does not take the root
  *   bringing that code: the root falls back (`Placement.fallbacks`) and its
@@ -105,8 +105,8 @@ export interface OutputDecl {
   header?: HeaderPolicy
   /**
    * A `hydrate` output: the module bindings it imports from the module that
-   * holds them; it copies the others (H2 (a), spec-phase2-hydrate: the per-output
-   * form of `RouteModule.imported`).
+   * holds them; it copies the others (the per-output form of
+   * `RouteModule.imported`).
    */
   imported?: ReadonlySet<SymbolId>
 }
@@ -146,7 +146,7 @@ export interface RouteModule {
   imported: ReadonlySet<SymbolId>
   /** The names `main` shares (`computeSharedBindings`): an exported one only chunks read moves to the shared module, which the route module re-exports it from. */
   shared: ReadonlySet<SymbolId>
-  /** The route binding (`Route`): a `<Hydrate>` chunk imports it too, whatever encloses the boundary (H2 (a)). */
+  /** The route binding (`Route`): a `<Hydrate>` chunk imports it too, whatever encloses the boundary. */
   route?: SymbolId
 }
 
@@ -246,7 +246,7 @@ export function computePlacement(input: PlacementInput): Placement {
   findHomes()
   /**
    * `main`'s removal rule applies to it: import specifiers, declarators,
-   * function, class, `enum` and `namespace` declarations (R155; a `declare`
+   * function, class, `enum` and `namespace` declarations (a `declare`
    * or type-only namespace is a type unit, filtered below), and the
    * declarations and imports planners generate without an effect, where
    * they are read (a planner's `auto` home).
@@ -288,7 +288,7 @@ export function computePlacement(input: PlacementInput): Placement {
     })
   }
   const isType = (c: ClusterId) => clusters[c]!.kind === 'type'
-  /** A class, `enum` or `namespace` declaration: a value that is a type or a namespace too (R163; a type-only namespace is a type unit). */
+  /** A class, `enum` or `namespace` declaration: a value that is a type or a namespace too (a type-only namespace is a type unit). */
   const isClassLike = (c: ClusterId) =>
     clusters[c]!.units.some(
       (u) =>
@@ -322,16 +322,16 @@ export function computePlacement(input: PlacementInput): Placement {
   /**
    * The removal rule's first half, once: what the source used from text the
    * env module no longer holds (`fromRemoved`), and what erased text names
-   * (`erasedUse`, R163). Read from the source and the planners' edits alone,
+   * (`erasedUse`). Read from the source and the planners' edits alone,
    * so it comes before anything reads the tree.
    */
   const removal = new Removal(input, graph, reads, removable)
   /**
    * Whether the env module keeps a cluster whatever reads it: a statement or
-   * an export stays (R154), and so does what the source did not read from
+   * an export stays, and so does what the source did not read from
    * text the env module no longer holds (code already unused stays); the
-   * rest stays when something that stays reaches it. `classStays` is R163's
-   * clause: before placement has read the tree (`removal.decide`), a class
+   * rest stays when something that stays reaches it. `classStays` is the
+   * route module's class clause (below): before placement has read the tree (`removal.decide`), a class
    * erased text does not name; after, also one a split chunk reads.
    */
   const envKeeps = (
@@ -401,8 +401,8 @@ export function computePlacement(input: PlacementInput): Placement {
    *   would assign an import, where `main` fails;
    * - a name leaves when its declaration reads a declaration outside the
    *   set (a `var` in a statement, a dropped name), so the shared module
-   *   imports nothing of the file. This follows from R154 (statements stay
-   *   in the env module), not from `main`'s closure, which only adds names;
+   *   imports nothing of the file. This follows from top-level statements
+   *   staying in the env module, not from `main`'s closure, which only adds names;
    *   `main` emits a missing name there;
    * - a planner's generated declaration with no fixed home that the env
    *   module does not root (a `<Hydrate>` importer) is in the set while a
@@ -446,7 +446,7 @@ export function computePlacement(input: PlacementInput): Placement {
      * from the env module: start-env's hoist homed in an RSC provider output
      * (`except: ['env']`) applies there and not here. Read there, a route's
      * server fn `main` shares leaves the set in the RSC env; this view keeps
-     * it in the shared module (the outputs at R170).
+     * it in the shared module.
      */
     const readsOf = (c: ClusterId) => reads.successors(c, 'env', true)
     /** The members reading each declaration (a generated one no member reads leaves). */
@@ -498,7 +498,7 @@ export function computePlacement(input: PlacementInput): Placement {
   /** What the source reads from text the env module no longer holds: erased, or claimed by a chunk. */
   const { fromRemoved, erasedUse } = removal
   /**
-   * R163: `main`'s removal rule never removes a class, an enum or a
+   * `main`'s removal rule never removes a class, an enum or a
    * namespace, so its body runs when the route module loads. In a route
    * module splitting never removes one, whatever names it (by value or in a
    * type, in split or kept text); a chunk reading it copies it, as on
@@ -507,10 +507,10 @@ export function computePlacement(input: PlacementInput): Placement {
    * value or in a type, or text another planner's output claims (a handler
    * module, a `<Hydrate>` chunk, which takes what it reads) reads it by value
    * (`erasedUse`), and no split chunk reads it by value (`keptBySplit`):
-   * leaks block whatever `main` does (round-2 (b), round-3 rulings).
+   * leaks block whatever `main` does.
    */
   const keptBySplit = new Set<ClusterId>()
-  /** A class, enum or namespace the env module of a route module keeps (R163). */
+  /** A class, enum or namespace the env module of a route module keeps. */
   const classStays = (c: ClusterId) =>
     input.routeModule !== null &&
     isClassLike(c) &&
@@ -607,7 +607,7 @@ export function computePlacement(input: PlacementInput): Placement {
       )
     })
   /**
-   * R157 rule 4, one fixed point: a declaration a planner's lazy module
+   * One fixed point: a declaration a planner's lazy module
    * (`custom`: Start's server-fn handler module, which imports what the env
    * module keeps) would hold, that is not exactly a function, stays in the
    * env module when evaluating it reads, by name and transitively through
@@ -615,7 +615,8 @@ export function computePlacement(input: PlacementInput): Placement {
    * runs at load, where the source runs it (`const snapshot = cfg.url;
    * set(cfg)`). Names only: no value, timing or write analysis. What it
    * reads stays with it (`closeEnv`), which can pin more. Only declarations
-   * of the source are state of the file (`fileState`, R158 amendment).
+   * of the source are state of the file (`fileState`: source code cannot
+   * name a generated one).
    */
   /**
    * A declaration of the source the env module keeps: state of the file. A
@@ -698,8 +699,8 @@ export function computePlacement(input: PlacementInput): Placement {
     clusters[c]!.units.some((u) => units[u]!.kind === 'export-default')
   /**
    * The top-level code reaching each declaration the env module keeps
-   * through the names it references, transitively (R1): every statement,
-   * for a split chunk every class, `enum` and `namespace` (R163: `main`'s
+   * through the names it references, transitively: every statement,
+   * for a split chunk every class, `enum` and `namespace` (`main`'s
    * removal rule never removes one), and every declaration nothing in the
    * source reads by value but its own text (`sourceRead`; an export is a
    * reference, as in `main`'s removal rule: `main`'s copy strips its exports
@@ -746,9 +747,9 @@ export function computePlacement(input: PlacementInput): Placement {
   /**
    * What a chunk imports from the env module instead of copying it: what
    * `main` imports (a split chunk: `importedFromEnv`; a `<Hydrate>` chunk:
-   * its planner's set, H2 (a)), a statement declaring a name, a declaration
+   * its planner's set), a statement declaring a name, a declaration
    * such a statement names (`main` deletes that declarator and runs the
-   * statement once; H2 (b)). A provider copy imports nothing.
+   * statement once). A provider copy imports nothing.
    */
   const importsFromEnv = (c: ClusterId, o: OutputId) =>
     !copying(o) &&
@@ -810,17 +811,17 @@ export function computePlacement(input: PlacementInput): Placement {
   const isChunk = (o: OutputId) => outputs.get(o)?.kind === 'split'
   /**
    * A `<Hydrate>` chunk: it copies the declarations its children reach and
-   * no statement (H1); it imports what its planner names, a name a
-   * statement declares and a declaration such a statement reads (H2 (a),
-   * (b); the last as split chunks, KNOWN-BUGS), and what another module of the file
-   * holds by the rules above (H2 (c)). No needer and no home: it holds
+   * no statement; it imports what its planner names, a name a
+   * statement declares and a declaration such a statement reads (the last
+   * as split chunks, KNOWN-BUGS), and what another module of the file
+   * holds by the rules above. No needer and no home: it holds
    * what it reached, as a provider copy does.
    */
   const isHydrate = (o: OutputId) => outputs.get(o)?.kind === 'hydrate'
   /**
-   * H2 (a): what a `<Hydrate>` chunk imports by binding: its planner's set
+   * What a `<Hydrate>` chunk imports by binding: its planner's set
    * (what leads back to the boundary) and the route binding, as a split
-   * chunk imports it (R153's list), whatever encloses the boundary.
+   * chunk imports it (`main`'s list), whatever encloses the boundary.
    */
   const hydrateImports = new Map<OutputId, ReadonlySet<SymbolId>>()
   const hydrateImported = (o: OutputId): ReadonlySet<SymbolId> => {
@@ -885,7 +886,7 @@ export function computePlacement(input: PlacementInput): Placement {
         // copied (a chunk, a provider copy), with the top-level code
         // reaching it: a statement as it stands, a declaration by these same
         // rules (taken first: two classes may reach each other); a
-        // `<Hydrate>` chunk copies the declaration alone (H1)
+        // `<Hydrate>` chunk copies the declaration alone
         take(t)
         if (!isHydrate(o)) {
           for (const c of codeReaching(t, o)) {
@@ -1146,14 +1147,14 @@ export function computePlacement(input: PlacementInput): Placement {
   // assign (`=`, `++`, `+=`, …) a binding another module of the file holds
   // does not take the root that brings that code (a split option's value, a
   // server function's handler, `<Hydrate>` children). The root falls back:
-  // its planner keeps it in place in the next round. Its copy analogue (H4):
+  // its planner keeps it in place in the next round. Its copy analogue:
   // an output whose code assigns its copy of a binding another derived output
   // holds too (two split chunks copying a `let` one of them assigns), or, for
   // a `<Hydrate>` chunk, the env module keeps, falls back alike (the copy
   // would be written, the other module's read); an output that holds the
   // writing code too (a helper both call) writes its own copy. A split chunk
   // imports from the env module what `main` shares and copies the rest, as
-  // `main`'s chunk does (R153). One check of the outcome, on the write table
+  // `main`'s chunk does. One check of the outcome, on the write table
   // every placement shares.
   /** Another output holding `d` but not the code `c` assigning it: it reads its own `d`, which `h`'s copy of the code never writes. */
   const holdsUnwritten = (h: OutputId, d: ClusterId, c: ClusterId) =>

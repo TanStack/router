@@ -335,8 +335,8 @@ export class Declarations {
   /**
    * Whether a reference stands in a named erased declaration: an alias's or
    * an interface's text, or an ambient declaration's (`declare const x:
-   * T`). Such text is read when its declaration is named or exported (D1,
-   * the T5–T8 rows); every other type in code that stays is erased text
+   * T`). Such text is read when its declaration is named or exported (a
+   * reference names the declarations of its own space); every other type in code that stays is erased text
    * where it stands (`removal/closure.ts`).
    */
   inNamedDeclaration(ref: Reference): boolean {

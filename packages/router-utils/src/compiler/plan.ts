@@ -190,7 +190,7 @@ export interface PlanContext<TName extends string = string> {
   fallbackAt: (range: Range, kind?: RegionKind) => FallbackRecord | undefined
   region: (range: Range, kind: Exclude<RegionKind, 'unit'>) => RegionId
   /**
-   * Typed edit 1: `items`, of one list, leave it in every output (F2): object
+   * Typed edit 1: `items`, of one list, leave it in every output: object
    * properties, each run with one adjacent comma; JSX attributes, each with
    * the whitespace before it; a JSX element's children, as one run. A call
    * `link` (`.m(…)` of `r.m(…)`: the call and its callee's member) leaves in
@@ -205,12 +205,12 @@ export interface PlanContext<TName extends string = string> {
   replace: (r: { node: Node; body: ReadonlyArray<Frag>; by: string }) => void
   /**
    * Typed edit 3: generated text beside an item, `after` it (an appended
-   * item, F2) or `before` it, at its place, in the outputs of `scope`
+   * item) or `before` it, at its place, in the outputs of `scope`
    * (default: every output).
    */
   append: (a: Appended) => void
   /**
-   * Typed edit 4, F5: replaces the env factory call `node` with the expression it keeps,
+   * Typed edit 4: replaces the env factory call `node` with the expression it keeps,
    * or with generated text, in every output. The site is the call with
    * every parenthesis and type wrapper around it, which leave with it; the
    * site's parent picks the form: in a slot (a call argument, an object
@@ -777,7 +777,7 @@ function attributesKeywordStart(
   return to
 }
 
-/** F5's slots: where a site's kept text stands bare. */
+/** `replaceExpression`'s slots: where a site's kept text stands bare. */
 function isSlot(
   file: { parentOf: (node: Node) => Node | null },
   site: Node,

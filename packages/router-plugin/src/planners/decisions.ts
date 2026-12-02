@@ -1,6 +1,6 @@
 /**
  * Split decisions of a route module for one planning round, as `main` makes
- * them: which options move to which chunk (spec-main-splitting 1.4), and
+ * them: which options move to which chunk, and
  * which `deleteNodes` erases. The router planner computes them once per round: its
  * split part applies them, its HMR part hoists only what stays.
  */
@@ -302,7 +302,7 @@ export function splitPlanOf(
         continue
       }
       // a loader written as an object literal: its `handler` splits in its
-      // place, by the rules below (R171); the object stays
+      // place, by the rules below; the object stays
       const object = objectLoaderOf(option)
       const target = object ? loaderHandlerOf(ctx, object) : option
       if (!target || target.value === null) {
@@ -430,7 +430,7 @@ function objectLoaderOf(option: RouteOption): Node | null {
 
 /**
  * The property of an object-form loader that splits in the loader's place
- * (R171): its last `handler`, written as a plain property, a shorthand or a
+ * (an object-form loader is normal API use): its last `handler`, written as a plain property, a shorthand or a
  * method, when no spread or computed key of unknown name follows it (its
  * value could replace the handler). Null: the loader stays in the route
  * module as written. Its value then goes through every rule of a
@@ -629,7 +629,7 @@ function babelBinding(ctx: PlanContext, id: Node): Node | null {
 
 /**
  * The module bindings a chunk imports from the route file on `main`; it
- * copies whatever else it reads (spec-main-splitting 1.6-1.8): the route
+ * copies whatever else it reads: the route
  * binding, what `export const|let|var` declares (`compileCodeSplitVirtualRoute`
  * turns those statements into imports), and the shared names
  * (`computeSharedBindings`: `main` moves them to `?tsr-shared=1`; here they
@@ -670,7 +670,7 @@ export function chunkImportsOnMain(
  * is shared, has all its names shared; a name whose declaration reads the
  * route binding, transitively, is not. An object-form loader (`main` fails
  * to compile one) is read as what stays and what splits: its text is group
- * -1 but for its handler's value when that splits (R171), which is the
+ * -1 but for its handler's value when that splits, which is the
  * loader's group.
  */
 function sharedNamesOnMain(
@@ -769,7 +769,7 @@ function sharedNamesOnMain(
    * `[x] = …`) is none; an update (`x++`) and a member write's object are.
    * `main` reads the text Start leaves in the route module: text an earlier
    * planner erased in this environment (a server fn's handler on the
-   * client) or moved to another output (in its lazy module, R158) reads
+   * client) or moved to another output (in its lazy module) reads
    * nothing here.
    */
   const { file } = ctx.analysis

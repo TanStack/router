@@ -205,8 +205,7 @@ function callableNotProvided(
  * (that walk does not enter it, and Vite keeps the package external on the
  * server): the package must declare Start. A package that declares Start
  * is missing when its export conditions give the browser another file
- * than the server, each defining the function (node_modules policy,
- * decision 13).
+ * than the server, each defining the function (node_modules policy).
  */
 function callableNotProvidedError(
   missing: Array<ServerFnEntry>,
@@ -305,8 +304,8 @@ export function resolverPlugin(state: ViteCompilerState): Plugin {
     applyToEnvironment: (e) => state.resolverEnvironments.has(e.name),
     async load() {
       const s = state.sessionOf(this.environment)
-      // the functions the client build references and those it calls (J4.2,
-      // R182), as the client's last build of the run left them
+      // the functions the client build references and those it calls
+      // (J4.2), as the client's last build of the run left them
       const clientBuild =
         this.environment.mode === 'build'
           ? await state.embedClientBuild(this)

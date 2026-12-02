@@ -1,5 +1,5 @@
 /**
- * The server-code check (R132): no output of a client compile holds text the
+ * The server-code check, a safety net beside the planners: no output of a client compile holds text the
  * planners' recognisers call server-only (a server fn's handler or
  * validator, a middleware's `.server()` implementation or validator, an
  * isomorphic fn's `.server()` implementation, a `createServerOnlyFn` body; a

@@ -142,8 +142,7 @@ type RspackChunkLike = object
  * of its own) imports each of them through one. A component it holds is in
  * the app as an entry's module is: the server component that renders it
  * is. Other file-less holders (a container's exposes, a shared provide)
- * stay outside the app on purpose (design-rsc-phase1-settlement.md,
- * amendment 3): the dependency's type tells them apart, not their shape.
+ * stay outside the app on purpose: the dependency's type tells them apart, not their shape.
  */
 function isClientReference(c: RspackConnectionLike): boolean {
   return (

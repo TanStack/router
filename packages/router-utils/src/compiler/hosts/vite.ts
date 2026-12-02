@@ -78,7 +78,7 @@ type SourcemapPathTransform = (source: string, sourcemapPath: string) => string
 /**
  * The output options of a Rollup or Rolldown build with a
  * `sourcemapPathTransform` that names a derived output's source by its file
- * (DECISIONS D3): those bundlers name a map's sources by module id
+ * (a map's `sources` is the path without the compiler's query): those bundlers name a map's sources by module id
  * (`route.tsx?tsr-split=component`), so every output of one file would be
  * another file to devtools and error trackers. Only the compiler's own query
  * keys go (`identify`, `plainId`); a foreign query stays, and the transform the options

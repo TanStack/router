@@ -14,7 +14,7 @@
  *
  * A `<script setup>` block's code runs inside the component's setup
  * function, so every server fn there is nested in a function and refused
- * (R162): told so, with what the module top level is in an SFC.
+ * (a server fn must be evaluated once, at load): told so, with what the module top level is in an SFC.
  */
 import { START_ENV } from '../planners'
 import { originalText } from './reprinted'

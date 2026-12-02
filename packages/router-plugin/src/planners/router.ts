@@ -72,7 +72,7 @@ export function routerPlanner(): Planner<typeof ROUTER_PLANNER> {
     plan(ctx) {
       const cfg = ctx.config
       // (the prefetch always stores the entry) a file the generator does not
-      // list is no route: served as written (R145)
+      // list is no route: served as written, as `main` does
       const entry = ctx.prefetched.get(ROUTER_PLANNER) ?? null
       if (!entry) {
         return

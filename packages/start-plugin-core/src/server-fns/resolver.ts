@@ -5,7 +5,7 @@
  * normal transform, also on a fresh server when it is an app source); in
  * production a manifest of the functions server code may call by id,
  * importing each provider module, whose client-origin (HTTP) calls are
- * gated to the functions the client's emitted code calls (R182). Rsbuild uses the manifest in both modes
+ * gated to the functions the client's emitted code calls. Rsbuild uses the manifest in both modes
  * (`manifestResolverModule`): its bundles hold every provider module.
  */
 import { manifestLiteral } from './format'
@@ -64,8 +64,8 @@ export function unreferencedWarning(entry: ServerFnEntry): string {
 
 /**
  * The dev lookup module of one id: a re-export of the provider wrapper. It
- * accepts its own hot updates: the registry's module (the lazy module, R158
- * rule 3) accepts none, and an edit reaching the lookup through it ends
+ * accepts its own hot updates: the registry's module (the lazy module)
+ * accepts none, and an edit reaching the lookup through it ends
  * there instead of fully reloading the server (the resolver imports the
  * lookup again at the next call).
  */
@@ -100,7 +100,7 @@ interface ManifestResolverOptions {
   memoizeModules?: boolean
   /**
    * Production: a client-origin call (an HTTP request) of a function not in
-   * this set is refused (J4.2, R182): the functions whose client call
+   * this set is refused (J4.2): the functions whose client call
    * survives in the client's emitted code. Server-origin calls reach every
    * listed function. A JSON array literal of those ids.
    */
@@ -109,7 +109,7 @@ interface ManifestResolverOptions {
 
 /**
  * What a resolver's manifest lists, and how it gates, for each kind of
- * build (J4.2, R182): the one rule of every host.
+ * build (J4.2): the one rule of every host.
  * - `client-gated`: a production build whose SSR environment is the
  *   provider (it builds after the client): the functions a client compile
  *   stubbed (server code calls them by id too: a split route chunk's
@@ -275,7 +275,7 @@ export function resolveRegistrySpecifier(specifier: string): string {
  * build (J4.2, Vite RSC): the provider built before the client, so its
  * manifest lists every function (server-origin calls need them all); this
  * environment builds after the client and refuses a client-origin call of
- * a function the client's emitted code does not call (R182), then forwards to the provider's
+ * a function the client's emitted code does not call, then forwards to the provider's
  * `getServerFnById` (the module `forwardSpecifier` exports).
  */
 export function callerGateModule(

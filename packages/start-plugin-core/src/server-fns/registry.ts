@@ -45,7 +45,8 @@ export interface ServerFnFact {
 
 /**
  * Where an entry's wrapper is exported from, fixed per file by the
- * configuration and the path (R158 rule 3): `derived`, the separate
+ * configuration and the path (the registry always points at the lazy
+ * module where there is one): `derived`, the separate
  * provider's module (RSC); `file`, the defining module itself (a file that is
  * no JavaScript, compiled in place by the late pass); otherwise `lazy`, the
  * file's lazy server module, which re-exports the wrapper of a server fn the

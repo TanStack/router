@@ -1624,7 +1624,7 @@ export class StartRsbuildCompilerSession {
    * The resolver module of an environment: the registry's manifest, of the
    * client-referenced entries in production builds whose SSR environment is
    * the provider, and their client-origin calls gated to the functions the
-   * client's emitted code calls (J4.2, R182; the resolver is written again
+   * client's emitted code calls (J4.2; the resolver is written again
    * once the client compiled, before the server compiles); in development every entry, with a
    * warning for a client call of a function no client module references
    * (the client compilation's replay rewrites the resolver, so the flags

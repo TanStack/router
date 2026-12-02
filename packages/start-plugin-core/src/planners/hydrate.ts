@@ -17,8 +17,9 @@
  *   client may extract (anything but a literal `split={false}` with children
  *   that are not text only), so the server's and the client's hydration ids
  *   match; the client keeps it on a boundary whose children it keeps in
- *   place (decision 12: a capture the split children would not see as the
- *   component does, with one warning, `notSplit`).
+ *   place (a capture the split children would not see as the component
+ *   does: not extracted, as with `split={false}`, with one warning,
+ *   `notSplit`).
  * - Server envs strip a statically visible `fallback` (an erased region:
  *   the core removes what only the fallback read).
  * - The client env claims the children for a fixed-home generated unit, the
@@ -859,8 +860,7 @@ function validate(
  * The children's walk to the top-level declaration holding `b`, by name
  * through module-level declarations (names on the source only):
  * - `leadsBack`: the bindings the children reach that reach that
- *   declaration, it included (H2 (a), spec-phase2-hydrate: the route, a
- *   recursive component). A copy of one would hold the boundary again; the
+ *   declaration, it included (the route, a recursive component). A copy of one would hold the boundary again; the
  *   chunk imports each the module keeps (`OutputSpec.imported`);
  * - `enclosingUnexported`: the children reach that declaration and it is
  *   unexported (a recursive component): when the module does not keep it,
@@ -972,7 +972,7 @@ function hookName(callee: Node): string | null {
 }
 
 /**
- * A boundary whose children the client keeps in place (decision 12): one
+ * A boundary whose children the client keeps in place: one
  * warning naming `why`, at `range`; it renders as with `split={false}`, and
  * keeps its id (both envs prefix it alike).
  */

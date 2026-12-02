@@ -1,5 +1,5 @@
 /**
- * The router's recorder for the server-code check (R132; the check and how
+ * The router's recorder for the server-code check (the check and how
  * to remove it: `@tanstack/router-utils` `src/compiler/server-code.ts`): the
  * value of every recognised route option whose key is in `deleteNodes`
  * (Start's `server`, `headers`, `ssr`), read from the route's recognition,

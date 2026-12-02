@@ -58,7 +58,7 @@ export function placeholderId(key: ServerFnKey): string {
 }
 
 /**
- * The gate token of a server fn (J4.2, R182, with a custom generator): one
+ * The gate token of a server fn (J4.2, with a custom generator): one
  * spelling only a compile produces, which every client stub of a build with
  * `generateFunctionId` passes to the runtime, which stores it on the RPC.
  * Its presence in the client's emitted code proves the stub survived. `#`

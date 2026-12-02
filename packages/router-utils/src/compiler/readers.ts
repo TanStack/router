@@ -13,7 +13,7 @@
  * once the attempt published (one owner at a time: `attempts`). A plan
  * whose rows go goes with them: a hit of it would follow nothing. A
  * resolution's row is of its answer (`resolutionRow`: failed, external, or
- * the file found): an event asks again, in one pass (`ReadCheck`, R47), the
+ * the file found): an event asks again, in one pass (`ReadCheck`), the
  * resolutions of the readers of the rows it may move.
  */
 import { exportKeyOf } from './summary'
@@ -55,7 +55,7 @@ const EXTERNAL_ROW = '\u0000resolve:external'
 /** The prefix of the row of the resolutions that found a file. */
 const FOUND_ROW = '\u0000resolve:'
 
-/** The reader map's row of a resolution's answer (R47): failed, external, or the file found. */
+/** The reader map's row of a resolution's answer: failed, external, or the file found. */
 export function resolutionRow(resolved: string | null): string {
   return resolved === null
     ? FAILED_ROW
@@ -324,8 +324,8 @@ export class ReaderMap {
       )
       out.push(...this.evict(caches, stale))
     }
-    // the resolutions the event may move (R47), asked again in one pass
-    // the resolutions the event may move (R47), of the readers of the rows
+    // the resolutions the event may move, asked again in one pass
+    // the resolutions the event may move, of the readers of the rows
     // it may move, asked again in one pass
     const check = new ReadCheck(caches, hosts)
     const asks = resolutionAsks(change, check)
@@ -458,7 +458,7 @@ async function partKey(
 }
 
 /**
- * The resolutions of a read list a file event may move (R47), as entries
+ * The resolutions of a read list a file event may move, as entries
  * to ask again: failed ones (any event of a file: one may hide a creation),
  * ones that found the file when it was added or removed, ones a new file of
  * their name may take (an add, or a change: a removal and a re-creation

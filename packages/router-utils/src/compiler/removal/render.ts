@@ -59,7 +59,7 @@ export function render(a: RenderInput): boolean {
     }
     set.add(item)
   }
-  // (F1: a removed statement becomes `SEAM`, `;` as a control statement's
+  // (a removed statement becomes `SEAM`, `;` as a control statement's
   // only body, nothing in a `for` init)
   const removeStatement = (statement: Node, slot: Def['slot']) => {
     if (slot === 'init') {
@@ -181,7 +181,7 @@ export function render(a: RenderInput): boolean {
       leave(d)
     }
   }
-  // (F2: each run of items that leave takes one adjacent comma; a
+  // (each run of items that leave takes one adjacent comma; a
   // declaration whose declarators all leave goes, by its slot)
   for (const [holder, pruned] of lists) {
     const declares = holder.type === 'VariableDeclaration'

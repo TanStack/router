@@ -5,15 +5,14 @@
  * provider; an in-place provider (SSR) moves the handlers into one derived
  * handler module it imports on the first call (what only handlers read
  * loads then, once, but a declaration whose evaluation reads something the
- * module keeps; everything the module keeps is imported back: one instance,
- * R157);
+ * module keeps; everything the module keeps is imported back: one instance);
  * middleware links, isomorphic implementations and env-only fns are
  * selected per env; `<ClientOnly>` children leave server envs (RSC: but a
  * handler's); nested
  * server fns are hoisted on the server when that is safe, else refused at
  * the capture. Everything the removed code alone referenced is dropped by
  * the core: its removal rule at the module level (`placement.ts`:
- * statements stay with what they name, R154), and below it (`removal/`)
+ * statements stay with what they name), and below it (`removal/`)
  * function-local declarators and destructured bindings.
  */
 import {
@@ -146,7 +145,7 @@ export interface StartEnvFacts {
 export interface VueHoist {
   /** Its diagnostic's range start. */
   at: number
-  /** The local of the enclosing function it reads, and whether that local holds the server fn's builder (else: its position, R162). */
+  /** The local of the enclosing function it reads, and whether that local holds the server fn's builder (else: its position). */
   reads?: { name: string; builder: boolean }
 }
 
@@ -245,7 +244,7 @@ function enclosingFunctionNames(
 interface ServerFnSite {
   chain: Chain
   handler: Node
-  /** `.handler`'s type and argument lists (`<T>(fn)`): a split chunk's caller copy replaces them (R159). */
+  /** `.handler`'s type and argument lists (`<T>(fn)`): a split chunk's caller copy replaces them. */
   handlerArgs: Range
   /** The `.handler(…)` call and what it is called on (the chain before it): the client stub's parts. */
   handlerCall: Node
@@ -479,7 +478,7 @@ function planStartEnv(
     (c) => c.terminalValue.t === 'serverFn' && !c.unsupported,
   )
   const derivesProvider = config.providerSeparate
-  /** The registry's module of the file's server fns (R158 rule 3): by configuration and path only. */
+  /** The registry's module of the file's server fns: by configuration and path only. */
   const provider: ProviderModule = config.late
     ? 'file'
     : derivesProvider
@@ -550,7 +549,7 @@ function planStartEnv(
   }
 
   // ---- lazy handler module (in-place provider): one per defining module, loaded once on the
-  // first call; the registry imports every server fn's wrapper from it (R158 rule 3)
+  // first call; the registry imports every server fn's wrapper from it
   let handlerOut: OutputId | null = null
   let handlerLoad: SymbolId | null = null
   const handlerOutput = (): OutputId =>
@@ -596,7 +595,7 @@ function planStartEnv(
   }
 
   // ---- 1. link stripping on the client (serverFn validators, middleware server/validator) and
-  // in a lazy provider's split chunks (serverFn validators: the caller copies, R159)
+  // in a lazy provider's split chunks (serverFn validators: the caller copies)
   for (const chain of analysis.chains) {
     if (chain.unsupported) {
       continue
@@ -623,7 +622,7 @@ function planStartEnv(
         continue
       }
       // the call renders as its receiver: everything of the call around it
-      // goes (a grouping paren before it, the link after it); R159 rule 2: a
+      // goes (a grouping paren before it, the link after it); a
       // lazy provider's split chunk's caller copy has no validator either (it
       // runs in the server phase only)
       const scope =
@@ -943,7 +942,7 @@ function planStartEnv(
     if (role === 'client') {
       // with a custom generator (`placeholder` ids) the stub also passes its
       // gate token, which the runtime stores on the RPC: the client build's
-      // code holds it where the stub survives (J4.2, R182), whatever id the
+      // code holds it where the stub survives (J4.2), whatever id the
       // generator gives (a custom id is any text: its text proves nothing)
       const gated = config.idMode === 'placeholder'
       const rpc = gated
@@ -969,8 +968,8 @@ function planStartEnv(
             : ''
       // the stub is a call of ours only, `createClientServerFn(id, chain)`
       // (the runtime calls `chain.handler(createClientRpc(id))`), marked
-      // pure: a bundler drops an unused server fn's stub and its id (R182:
-      // then not HTTP-callable), and keeps what the user's chain runs, an
+      // pure: a bundler drops an unused server fn's stub and its id (then
+      // not HTTP-callable), and keeps what the user's chain runs, an
       // argument of the call (the user's own `.handler()` call marked pure
       // would drop the effects of its callee: bundlers keep only an unused
       // pure call's arguments). Not marked where a user call continues it
@@ -1103,7 +1102,7 @@ function planStartEnv(
       ctx.addRoot('env', { t: 'gen', id: gen })
     }
     if (provider === 'lazy') {
-      // R158 rules 1 and 3: the lazy module re-exports the wrapper, the
+      // the lazy module re-exports the wrapper, the
       // registry's one root; the file holds the server fn only when its own
       // code names it
       const out = handlerOutput()
@@ -1120,7 +1119,7 @@ function planStartEnv(
           by,
         }),
       })
-      // R159 rule 2: a split chunk's copy of a server fn is a caller (the
+      // a split chunk's copy of a server fn is a caller (the
       // user's chain, its handler an RPC through the registry to the one
       // executing instance), as the client's copy and `main`'s chunk
       const rpc = glueImport(specs.ssrRpc, 'createSsrRpc', 'tsrSsrRpc')
@@ -1734,7 +1733,7 @@ function chainExpression(terminal: Node): Node {
 }
 
 /** Why a server fn's position is refused (`loadPosition`), as the message says it. */
-/** The cause of a refusal of a server fn in a function, whatever it reads (R162); what it reads decides the fix. */
+/** The cause of a refusal of a server fn in a function, whatever it reads; what it reads decides the fix. */
 const NESTED =
   'A server function must be created exactly once, when its module loads: this one is inside a function'
 
@@ -1751,7 +1750,7 @@ const REFUSED_POSITION = {
 
 /**
  * Whether the top-level statement holding `node` evaluates it exactly once,
- * unconditionally, when the module loads (R162), and that statement. Every
+ * unconditionally, when the module loads, and that statement. Every
  * expression position the statement evaluates is once and unconditional
  * (an operand, an argument, a callee, a member's object, an entry, a key,
  * a template's or JSX's expression, a spread, a sequence's operand, an
@@ -1793,8 +1792,8 @@ function loadPosition(
 
 /**
  * Why `p` may skip, repeat or defer evaluating its part `n`, or null when
- * it evaluates `n` once whenever it is evaluated itself (the closed half of
- * R162: every kind not listed is such a position).
+ * it evaluates `n` once whenever it is evaluated itself (a refuse list:
+ * every kind not listed is such a position).
  */
 function refusedKind(p: Node, n: Node): keyof typeof REFUSED_POSITION | null {
   switch (p.type) {
@@ -1880,7 +1879,7 @@ function optionalBefore(n: Node): boolean {
 
 /**
  * Hoists a server-fn chain that is no top-level declarator's value to module
- * level on the server (J4.6, R162): the chain region is claimed by a
+ * level on the server (J4.6): the chain region is claimed by a
  * generated `const` placed immediately above the top-level statement holding
  * it, in the module that keeps that statement, the occurrence becomes a
  * reference to it. Only a chain its statement evaluates exactly once,
@@ -1966,7 +1965,7 @@ function hoist(
   /** The first use, of a kind `which` accepts, the code around the chain provides (not the module). */
   const ownedUse = (which: (kind: ContextKind) => boolean) =>
     uses.find((u) => which(u.kind) && contextOwner(t1, X, u) !== null)
-  // created exactly once, unconditionally, when the module loads (R162)
+  // created exactly once, unconditionally, when the module loads
   const position = loadPosition(file, X)
   if (position.k === 'refused') {
     if (position.why === 'function' && captures.length > 0) {

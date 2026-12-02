@@ -1,5 +1,5 @@
 /**
- * Start's recorder for the server-code check (R132; the check and how to
+ * Start's recorder for the server-code check (the check and how to
  * remove it: `@tanstack/router-utils` `src/compiler/server-code.ts`): the
  * server-only text Start's analysis recognises in a module, read from the
  * analysis alone (`serverCodeArgs`, compiled or not), with no condition on

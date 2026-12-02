@@ -13,7 +13,8 @@
  * - a virtual module's text (`isVirtualId`), one entry per environment and
  *   id: each environment's bundler loads the id itself (`loadVirtual`; a
  *   plugin's `load` may answer each environment differently, and a compile
- *   must read its own environment's answer, R36). No file event names it:
+ *   must read its own environment's answer: a summary is of the exact-id
+ *   load). No file event names it:
  *   the host's own update of the module does (Vite dev: a hot update
  *   listing the module or a virtual importer of the event's file, through
  *   the reader map's `virtualChanged`), which reaches the entries of every

@@ -1,8 +1,8 @@
 /**
- * Header (F6): the hashbang, the comments before the first statement and
+ * Header: the hashbang, the comments before the first statement and
  * the directive prologue, one block, copied first into every output; an
  * annotation comment directly before the first statement is the
- * statement's (F8, `itemStart`).
+ * statement's (`itemStart`).
  */
 import { isLineTerminator } from './output-builder'
 import type { Node, SourceFile } from 'yuku'
@@ -18,7 +18,7 @@ export interface Header {
   end: number
   /** Number of leading `program.body` statements that are directives. */
   directiveCount: number
-  /** The comments after the header, outside every statement, that name a JSX pragma (F8), in source order. */
+  /** The comments after the header, outside every statement, that name a JSX pragma, in source order. */
   latePragmas: Array<Range>
 }
 
@@ -56,24 +56,24 @@ export function rangeCover(ranges: Iterable<Range>): (at: number) => boolean {
 
 /**
  * An annotation comment: a bundler reads it for the code after it, on
- * whichever line (F8).
+ * whichever line.
  */
 const ANNOTATION_RE = /[#@]__(?:PURE|NO_SIDE_EFFECTS)__/
 
 /**
  * A file comment: a tool reads it for the module, not for the statement
- * after it (a license, G12; a JSX pragma). It is no statement's (F8).
+ * after it (a license, G12; a JSX pragma). It is no statement's.
  */
 const FILE_RE =
   /^!|@(?:license|preserve|jsx(?:ImportSource|Runtime|Frag)?(?![\w$]))/
 
 /**
- * Where the item of the statement `node` starts (F8). A comment between it
+ * Where the item of the statement `node` starts. A comment between it
  * and the statement before it (ending at `prevEnd`) is the statement's when
  * it starts on a later line than that one ends: the item starts at the first
  * such comment that no file comment follows (`FILE_RE`). A comment on that
  * line trails it and stays, but for an annotation directly before `node`.
- * The first statement (`prevEnd` null) has the header before it (F6): only
+ * The first statement (`prevEnd` null) has the header before it: only
  * that annotation is its own. `from`: the index of a comment before the node
  * (the file's comments are in source order); returns the start and the
  * index of the first comment after it.
@@ -131,7 +131,7 @@ function statementStart(node: Node): number {
     : node.start
 }
 
-/** A JSX pragma's name (F8). */
+/** A JSX pragma's name. */
 const PRAGMA_RE = /@jsx(?:ImportSource|Runtime|Frag)?(?![\w$])/
 
 export function analyzeHeader(file: SourceFile): Header {

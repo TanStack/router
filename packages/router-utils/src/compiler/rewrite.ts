@@ -88,7 +88,7 @@ export type TextFrag = {
 export type PlaceFrag = Exclude<Frag, { k: 'slice' } | { k: 'ref' }>
 
 /**
- * A claimed region, whole: its text, rendered by its owner (F4: a moved
+ * A claimed region, whole: its text, rendered by its owner (a moved
  * value, bare). `head`: text the expression starts with before the region
  * (a method's `function`: the region starts at its parameters).
  */
@@ -144,7 +144,7 @@ export type GeneratedHome =
 
 export interface GeneratedUnit {
   id: GenUnitId
-  /** Statements, the last ended by a line end: the module's text may follow (F1 starts the unit with `SEAM`). */
+  /** Statements, the last ended by a line end: the module's text may follow (the unit starts with `SEAM`). */
   body: ReadonlyArray<GenFrag>
   declares: ReadonlyArray<SymbolId>
   effectful: boolean

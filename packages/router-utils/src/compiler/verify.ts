@@ -146,7 +146,7 @@ export function verifyPlan(
   // sub-regions other outputs claim (Hydrate children inside a statement
   // render in their chunk); of a
   // claim of the statement's whole text (a bare server-fn statement the
-  // provider hoists, R162), the output holding its placeholder holds the
+  // provider hoists), the output holding its placeholder holds the
   // statement.
   const placement = plan.placement
   const claimedRanges = [...plan.rewrites.claims.values()].map(

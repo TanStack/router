@@ -767,7 +767,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
           environment.type === 'client' &&
           session.start.opts.mode === 'build'
         ) {
-          // the HTTP-callable server fns (R182): those the client's emitted
+          // the HTTP-callable server fns: those the client's emitted
           // code calls, once tree-shaken, minified and its ids patched
           compilation.hooks.processAssets.tap(
             {
@@ -1273,11 +1273,10 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
        * Ends a compilation's closure that cannot settle (`close`): its
        * modules are served as the last round built them. A build fails
        * (it exits non-zero: the output holds a module served otherwise
-       * than its source asks for; R116's warning only for dev servers); a
-       * dev server warns, and the next edit starts a new closure. In our
-       * test runs it throws (`invariantViolated`, R116). The one place that
-       * decides it (DECISIONS 2026-11-20, design-rsc-phase1-settlement.md
-       * §2.4). Carried by one current compilation, as every warning of
+       * than its source asks for; the invariant's warning is only for dev
+       * servers); a dev server warns, and the next edit starts a new
+       * closure. In our test runs it throws (`invariantViolated`). The one
+       * place that decides it. Carried by one current compilation, as every warning of
        * this host (the session's `warn`, rule 4): a compilation's last run
        * meets its first run's refusal again, with the same history, and a
        * report has it once.

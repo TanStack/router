@@ -17,7 +17,7 @@
 import type { Segment } from './plan'
 
 /**
- * F1: the statement the core writes where one is gone and between pieces,
+ * The statement the core writes where one is gone and between pieces,
  * on a line of its own. Never the empty statement: a comment before it
  * leads a statement, and one after it has a statement before it, as in the
  * file.

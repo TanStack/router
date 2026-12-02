@@ -1070,7 +1070,7 @@ export class StartCompilerSession {
   }
 
   /**
-   * The HTTP-callable server fns of a production build (J4.2, R182): the
+   * The HTTP-callable server fns of a production build (J4.2): the
    * client-referenced entries whose stub survives in the client build's
    * emitted code (`codes`, tree-shaken and minified). A client compile
    * stubs every server fn of a module the client imports; the bundler drops
@@ -1107,7 +1107,7 @@ export class StartCompilerSession {
 }
 
 /**
- * What a production client build's emitted code calls (J4.2, R182): the
+ * What a production client build's emitted code calls (J4.2): the
  * registry ids of the server fns whose client call survives in it, the
  * HTTP-callable ones. One value per client build; a later build publishes
  * another.

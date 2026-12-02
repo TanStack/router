@@ -10,7 +10,7 @@ import type { DevEnvironment, Environment } from 'vite'
 import type { Session, ViteCompilerState } from './compiler-state'
 
 /**
- * The hosts of a dev file event's resolutions (R47), per environment: each
+ * The hosts of a dev file event's resolutions, per environment: each
  * plan's resolutions are asked again with its own environment's resolver,
  * as its compiles ask (`own`: for an environment the dev server does not
  * know).

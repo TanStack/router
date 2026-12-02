@@ -64,7 +64,7 @@ export interface TopLevelItem {
    */
   exportKeyword: Range | null
   /**
-   * The comments between the declarators of a list, in no declarator (F8):
+   * The comments between the declarators of a list, in no declarator:
    * the declarators recipe keeps them when it joins the kept declarators
    * anew, and the env module keeps them when it keeps none.
    */
@@ -122,7 +122,7 @@ export function buildItems(
   const items: Array<TopLevelItem> = []
   const comments = file.comments
   // (an item is its statement, from an annotation directly before it: the
-  // comments between items are in none, F8)
+  // comments between items are in none)
   let firstComment = 0
   for (let i = header.directiveCount; i < body.length; i++) {
     const node = body[i]!
@@ -670,7 +670,7 @@ export function statementRecipe(
   const kept = item.units.filter((u) => retained.has(u))
   if (kept.length === 0) {
     // (only the env module renders a statement it keeps nothing of: the
-    // comments between its declarators stay there, F8)
+    // comments between its declarators stay there)
     return item.between === null
       ? 'drop'
       : item.between.flatMap((l) => [
