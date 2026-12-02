@@ -82,8 +82,9 @@ what a watch-written cache restored.
    on a cache restart (`noteRestored`). The modules the loader built in a compilation are kept by `identifier()` too
    (`Held.compiled`, empty as each compilation of the compiler starts). Import protection keys its state the same
    way (`ImportProtection.env(name, owner)`): a child's edges, verdicts, importer records and dev report queue are
-   its own; `allowImport`'s answers, `onViolation`'s, the dev session's printed reports, the scope cache and the
-   plans are the session's.
+   its own (the queue, too, empty as each compilation starts: an aborted one's reports are not the next one's);
+   `allowImport`'s answers, `onViolation`'s, the dev session's printed reports, the scope cache and the plans are the
+   session's.
 2. **The registry is derived at settlement from the modules the compilation holds, by one writer**
    (`deriveServerFns`: on this host a compile registers nothing; Vite's host registers each kept answer). It runs at `finishMake` stage −20, after the record check, and in a closure round that follows builds (the last
    run derives again when a loader ran since: `loaderRuns`). A function needs a real caller: a defining module declares

@@ -12,6 +12,8 @@ export interface WorkerPluginOptions {
   doneStage?: number
   /** A tap of the first worker's child `finishMake` throws, and the plugin goes on without that worker. */
   aborted?: boolean
+  /** With `aborted`: the plugin then runs the same child compiler again, its entry `./src/<retry>.ts` (no tap throws). */
+  retry?: string
   /** Told whether the child compilation failed, as the plugin sees it in `runAsChild`'s callback. */
   onChildDone?: (failed: boolean) => void
   /** How many times the plugin runs the worker's child compiler (`runAsChild`), one run after the other. */
@@ -32,6 +34,7 @@ export function workerPluginOf(options: WorkerPluginOptions = {}) {
     at = 'make',
     doneStage = 0,
     aborted = false,
+    retry,
     onChildDone,
     runs = 1,
     foreignError,
@@ -43,12 +46,20 @@ export function workerPluginOf(options: WorkerPluginOptions = {}) {
     name: string,
     entry: string,
     aborted: boolean,
+    retry?: string,
   ) => {
+    let retrying = false
     const child = compilation.createChildCompiler(
       `app-${name}`,
       { filename: `${name}.js`, chunkFilename: `${name}-[name].js` },
       [
-        new compiler.rspack.EntryPlugin(compiler.context, entry, { name }),
+        retry === undefined
+          ? new compiler.rspack.EntryPlugin(compiler.context, entry, { name })
+          : new compiler.rspack.DynamicEntryPlugin(compiler.context, () =>
+              Promise.resolve({
+                [name]: { import: [retrying ? `./src/${retry}.ts` : entry] },
+              }),
+            ),
         new compiler.rspack.webworker.WebWorkerTemplatePlugin(),
       ],
     )
@@ -76,7 +87,9 @@ export function workerPluginOf(options: WorkerPluginOptions = {}) {
     }
     if (aborted) {
       child.hooks.finishMake.tap({ name: `app:${name}`, stage: -100 }, () => {
-        throw new Error('WORKER_ABORTED')
+        if (!retrying) {
+          throw new Error('WORKER_ABORTED')
+        }
       })
     }
     if (foreignError !== undefined) {
@@ -91,10 +104,10 @@ export function workerPluginOf(options: WorkerPluginOptions = {}) {
         built.hooks.afterSeal.tap(`app:${name}`, () => handOverFrom(built))
       })
     }
-    for (let run = 0; run < runs; run++) {
-      await new Promise<void>((resolve, reject) => {
+    const runChild = () =>
+      new Promise<void>((resolve, reject) => {
         child.runAsChild((error, _entries, built) => {
-          if (error && aborted) {
+          if (error && aborted && !retrying) {
             resolve()
             return
           }
@@ -109,13 +122,19 @@ export function workerPluginOf(options: WorkerPluginOptions = {}) {
           resolve()
         })
       })
+    for (let run = 0; run < runs; run++) {
+      await runChild()
+    }
+    if (retry !== undefined) {
+      retrying = true
+      await runChild()
     }
   }
   const run = async (
     compiler: Rspack.Compiler,
     compilation: Rspack.Compilation,
   ) => {
-    await runOne(compiler, compilation, name, entry, aborted)
+    await runOne(compiler, compilation, name, entry, aborted, retry)
     for (const next of then) {
       await runOne(compiler, compilation, next, `./src/${next}.ts`, false)
     }

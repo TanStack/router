@@ -129,6 +129,15 @@ export class DevReporter {
     }
   }
 
+  /** Drops the queued reports (a compilation starting over: they were its predecessor's); what was printed stays printed. */
+  discard(): void {
+    if (this.timer !== null) {
+      this.clearTimer(this.timer)
+      this.timer = null
+    }
+    this.queue = []
+  }
+
   close(): void {
     this.closed = true
     if (this.timer !== null) {

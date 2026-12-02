@@ -606,7 +606,8 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
       compiler.hooks.compilation.tap(PLUGIN_NAME, (compilation) => {
         // a compilation of this compiler or of a child compiler (a worker
         // plugin's, which may run again) starts with none of its compiler's
-        // modules compiled, and no graph: Rspack's module graph is not
+        // modules compiled, no report queued (an aborted compilation's
+        // reports were its own), and no graph: Rspack's module graph is not
         // readable while modules build (a loader asking for a trace would
         // abort the process), so traces use the edge index until
         // `finishModules` gives the compilation's complete graph, and Rspack
@@ -616,6 +617,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         heldBy(own, compilation.compiler).compiled = new Set()
         for (const { ip } of ipEnvs(compilation)) {
           ip.graph = null
+          ip.reporter?.discard()
         }
         if (compilation.compiler === compiler) {
           return

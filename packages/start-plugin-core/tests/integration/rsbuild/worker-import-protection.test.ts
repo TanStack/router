@@ -874,6 +874,30 @@ export const ready = other
     expect(Math.max(0, ...printed.counts(server.root, 'src/shared.ts'))).toBe(1)
   })
 
+  test("dev, log: 'once', a worker using a denied import (mock) aborted before it ends once the client is done, the plugin running the same child compiler again on a clean worker: nothing is printed", async () => {
+    const printed = printedWarnings()
+    const failed: Array<boolean> = []
+    const server = await startDev(
+      { behavior: 'mock' },
+      {
+        files: {
+          ...files(),
+          'src/clean.ts': `self.onmessage = () => self.postMessage('ok')\n`,
+        },
+        plugin: {
+          at: 'done',
+          aborted: true,
+          retry: 'clean',
+          onChildDone: (one) => void failed.push(one),
+        },
+        rsbuildPlugins: [printed.plugin],
+      },
+    )
+    await server.settle()
+    expect(failed).toEqual([false])
+    expect(printed.reports.flat()).toEqual([])
+  })
+
   test("dev, log: 'always', a worker using a denied import (mock), the plugin running its child compiler twice once the client is done: each run prints the warning", async () => {
     const printed = printedWarnings()
     const server = await startDev(
