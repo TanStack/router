@@ -504,6 +504,13 @@ async function runAttempt(
     }
     return answer
   }
+  // A Vite dev server's reader map keeps that promise for a file's parts
+  // instead: each read is noted before it, and an event that changes a
+  // part noted earlier runs the attempt again, so a part first noted after
+  // an event reads the file as it is (an answer kept from before the event
+  // would be published unwatched)
+  const ofFile = <T>(id: string, read: () => Promise<T>): Promise<T> =>
+    list.reads ? read() : once(id, read)
   const resolveFrom = (
     specifier: string,
     importer: string,
@@ -534,11 +541,11 @@ async function runAttempt(
       ? host.awaitVirtual(canonicalId, read)
       : read
   const factsOf = (canonicalId: string) =>
-    once(`facts\0${canonicalId}`, () =>
+    ofFile(`facts\0${canonicalId}`, () =>
       awaitFacts(canonicalId, host.rawFacts.get(canonicalId, env.name)),
     )
   const targetOf = (canonicalId: string) =>
-    once(`target\0${canonicalId}`, () =>
+    ofFile(`target\0${canonicalId}`, () =>
       awaitFacts(canonicalId, host.rawFacts.getTarget(canonicalId, env.name)),
     )
   // The reads of another file's parts: each returns one part and records
@@ -552,7 +559,7 @@ async function runAttempt(
   const parts: FileParts = {
     marker: async (canonicalId) => {
       list.note(canonicalId, 'marker')
-      const marker = await once(`marker\0${canonicalId}`, () =>
+      const marker = await ofFile(`marker\0${canonicalId}`, () =>
         awaitFacts(canonicalId, host.rawFacts.marker(canonicalId, env.name)),
       )
       list.recordPart(canonicalId, 'marker', marker)

@@ -185,6 +185,39 @@ export const read = () => [secret(), late]
   )
 })
 
+// test 1: a compile reads one file twice, the file edited in between
+test('Vite dev (HMR): a file edited between two lookups of its names by one compile, its first lookup unchanged: the next request follows the edit', async () => {
+  const hold = holdReader('inside', 'client')
+  const factories = (b: 'Client' | 'Server') =>
+    `export { createClientOnlyFn as a, create${b}OnlyFn as b } from '@tanstack/react-start'\n`
+  const reader = `import { a } from './factory'
+import { b } from './late'
+export const kept = a(() => 'MARK_KEPT')
+export const guarded = b(() => 'MARK_LITERAL')
+`
+  const server = await open('HMR', {
+    plugins: [hold.plugin],
+    files: {
+      'src/factory.ts': factories('Client'),
+      // (the lookup of `b` waits for the held resolution of `./late`)
+      'src/late.ts': `export { b } from './factory'\n`,
+      'src/reader.tsx': reader,
+    },
+  })
+  const served = async () =>
+    (await server.transform('/src/reader.tsx')).includes('MARK_LITERAL')
+  expect(await served()).toBe(true)
+  await apply('HMR', server, {
+    'src/reader.tsx': `${reader}export const version = 'MARK_V2'\n`,
+  })
+  const reached = hold.arm(1_000)
+  const held = server.transform('/src/reader.tsx')
+  await reached
+  await apply('HMR', server, { 'src/factory.ts': factories('Server') })
+  expect(await held).toContain('MARK_V2')
+  await expect.poll(served).toBe(false)
+})
+
 // test 1 in full-bundle dev: the client is the bundle, so a server request
 describe('Vite dev (bundled dev): a server request in flight across an edit', () => {
   const reader = `import { createServerFn } from '@tanstack/react-start'

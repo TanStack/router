@@ -299,7 +299,8 @@ Text never needs reading to be separated:
 - **A reader is recompiled only when an answer it was given changes.** Finding the readers is the host's part, and so
   is dropping their plans:
   - **A Vite dev server** keeps a reader map (`readers.ts`, whose header states its rules): each read notes its reader
-    first; a file event (`hotUpdate`, or `watchChange` where Vite calls none) compares the parts that have readers
+    first, and reads a file's part as the file is then (the compile keeps no answer of a file's facts across its reads:
+    a part noted after an event would publish the old one unwatched); a file event (`hotUpdate`, or `watchChange` where Vite calls none) compares the parts that have readers
     once for every environment, and a reader whose part changed loses its plan and is invalidated. Every event asks
     again, in one pass (`ReadCheck`), the resolutions it may move: failed ones, ones that found a file added or
     removed, ones a new file of their name may take, externals after a `package.json` or `tsconfig` change; a file's
