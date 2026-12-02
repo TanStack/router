@@ -355,7 +355,7 @@ export function routeCallOf(
   // the declarators of the binding, a destructuring pattern's included (a
   // type, interface or type namespace of the same name declares no value)
   const declarators: Array<VariableDeclarator> = []
-  let enumOrNamespace = false
+  let otherDeclaration = false
   for (const name of routeExport.kind === 'named'
     ? (routeExport.local?.declarations ?? [])
     : []) {
@@ -368,19 +368,25 @@ export function routeCallOf(
       declaration === 'TSEnumDeclaration' ||
       declaration === 'TSModuleDeclaration'
     ) {
-      enumOrNamespace = true
+      otherDeclaration = true
     }
     let parent = file.parentOf(name)
     while (parent && patternParts.has(parent.type)) {
       parent = file.parentOf(parent)
     }
     if (parent?.type === 'VariableDeclarator') {
-      declarators.push(parent)
+      const statement = file.parentOf(parent)
+      if (statement?.type === 'VariableDeclaration' && statement.declare) {
+        otherDeclaration = true
+      } else {
+        declarators.push(parent)
+      }
     }
   }
-  if (enumOrNamespace && declarators.length === 0) {
-    // nor is an enum or a namespace (one of types beside a const is the
-    // const's)
+  if (otherDeclaration && declarators.length === 0) {
+    // nor is an enum, a namespace (one of types beside a const is the
+    // const's) or a `declare const`, which TypeScript erases: no value to
+    // export
     return { kind: 'none' }
   }
   const foreign = (reason: ForeignRoute): RouteCall => ({

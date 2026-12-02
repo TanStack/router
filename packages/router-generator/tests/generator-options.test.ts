@@ -725,6 +725,8 @@ export function Route() {
     'export class Route {}\n',
     'export enum Route {\n  A = 1,\n}\n',
     'export namespace Route {\n  export const a = 1\n}\n',
+    'declare const Route: any\nexport { Route }\n',
+    'export declare const Route: any\n',
   ])(
     'with logging on, a route file without a Route export is left out with a warning naming it: %j',
     async (helpers, { createApp, routesOf }) => {
