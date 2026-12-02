@@ -12,8 +12,8 @@ Four parts, one entry per root cause: the bug, the SPEC clause, its tests (`file
 - **Accepted limits**: outcomes ruled as they are (unsupported inputs, documented limits). Not pins: an ordinary test
   holds the outcome, or the entry says why none does.
 - **Fixed, kept as regression tests**: bugs main's compilers (the Babel-based ones) had, which the compilers on the
-  shared core fix. Their tests run as ordinary tests, mostly in the `known-bugs-*` files. "Cause" files name main's
-  implementation.
+  shared core fix. One line each: the bug, its SPEC clause and the files of its tests, which run as ordinary tests
+  (mostly the `known-bugs-*` files); the tests hold the details, and git history the full entries.
 
 ## Remaining pins
 
@@ -1256,195 +1256,38 @@ module "…" in the React Client Manifest`. Dev is not affected (the next compil
 
 ### Shared causes (several jobs)
 
-**S1. JSX pragmas are not kept effective.** Code the compilers insert lands above a file's leading pragma (Oxc reads
-leading pragmas only); a non-leading pragma becomes leading in a chunk. SPEC J2.16, G12. Fix: every emitted module
-compiles its JSX under the runtime the untouched file has. (Dead-code elimination does not count JSX as a use of a
-classic factory, on `main` and here: the classic runtime is not supported with splitting.):
-
-- `router-plugin/tests/code-splitter-pragmas.test.ts`: "keeps a @jsxImportSource written after the imports as
-  ineffective as in the untouched file (leading-pragma project)"; "keeps the pragma in effect in every module that
-  contains JSX".
-- `router-plugin/tests/integration/code-splitter-pragmas.test.ts`: "means in the split route what it means in the
-  untouched route (Vite: Oxc ignores it)".
-- `start-plugin-core/tests/start-compiler-jsx-pragma.test.ts`: "inserted server function imports stay below the
-  @jsxImportSource pragma: %s"; "client: the parent keeps selecting the pragma JSX runtime when the import it sits on
-  $name".
-- `start-plugin-core/tests/integration/pages/hydrate-module-level.test.ts`: "server: a module with a
-  classic JSX pragma renders through its factory".
-
-- `router-plugin/tests/code-splitter-pragmas.test.ts`: "keeps a @jsxImportSource written after the imports as
-  ineffective as in the untouched file (leading-pragma project)"; "keeps the pragma in effect in every module that
-  contains JSX"; "in the route module, when the code calling the factory is split".
-- `router-plugin/tests/integration/code-splitter-pragmas.test.ts`: "means in the split route what it means in the
-  untouched route (Vite: Oxc ignores it)".
-- `router-plugin/tests/integration/pages/known-bugs-code-splitter-bindings.test.ts`: "a split component renders
-  through the factory of a classic JSX pragma"; "a split component renders through $name"; "a factory the route
-  module creates and the loader reads is created once for the split component ($name)".
-- `router-plugin/tests/integration/pages/known-bugs-code-splitter-shapes.test.ts`: "a module without JSX does not
-  import the classic factory ($name)".
-- `start-plugin-core/tests/start-compiler-jsx-pragma.test.ts`: "inserted server function imports stay below the
-  @jsxImportSource pragma: %s"; "client: the parent keeps selecting the pragma JSX runtime when the import it sits on
-  $name".
-- `start-plugin-core/tests/start-compiler-jsx-pragma.test.ts`: "client: classic @jsx and @jsxFrag pragmas survive the
-  removal of the import they sit on"; `start-compiler-preserves-user-code.test.ts`: "keeps working with the classic JSX
-  runtime downstream".
-- `start-plugin-core/tests/integration/pages/hydrate-module-level.test.ts`: "client: a module with a
-  classic JSX pragma renders through its factory".
-
-**S2. Dead-code elimination keeps what only types or non-reads mention, and never removes some declaration kinds.** The
-Babel-based compilers' babel-dead-code-elimination counted `typeof x` type queries, TypeScript-only positions (enum
-members, overload and constructor parameters) and a local of a function's own name as reads, and never removed classes,
-enums, namespaces, overloaded functions or redeclared `var`s. Server-only imports then stay on the client (and
-client-only imports on the server). SPEC J4.12, J4.11, J2.5, G16. Fix: code only server code (or only types) reads is
-gone from the client, with its imports, and code only client-only code reads is gone from the server.:
-
-- `start-plugin-core/tests/start-compiler-cases.test.ts`: "client: $name does not load its server-only import";
-  "client: a server-only import last mentioned by a type alias is not loaded with verbatimModuleSyntax"; "client: a
-  validator schema that a type alias reads with typeof is not loaded"; "ssr: a declaration a client-only fn reads and
-  a type alias reads with typeof is not loaded"; "ssr: a class only a client-only fn uses does not load its
-  client-only import".
-- `start-plugin-core/tests/integration/start-build-server-fn-cases.test.ts`: "client: a server-only module a type
-  mentions is not bundled".
-- `start-plugin-core/tests/integration/start-build-user-code.test.ts`: "the decorated class only a server fn handler
-  uses is not in the client bundle".
-- `start-plugin-core/tests/createServerFn/caller-dead-code.test.ts`: "when client code uses its name in $name";
-  "callers drop a handler-only function that declares a local of its own name".
-
-**S3. The printer drops required parentheses** (`@babel/generator` in the Babel-based compilers): `count as number++`,
-`a as any ? -x : y`, `<Tag />.props` do not parse. SPEC G12. Fix: printed code parses and means the same.:
-
-- `router-plugin/tests/integration/pages/known-bugs-code-splitter-bindings.test.ts`: "an asserted update operand keeps
-  its parentheses in a split component"; "an asserted conditional test keeps its parentheses in a split component";
-  "a JSX element read as an object keeps its parentheses in the route module".
-- `start-plugin-core/tests/start-compiler-preserves-user-code.test.ts`: "keeps the parentheses of asserted update
-  operands"; "keeps the parentheses of an asserted conditional test".
-
-**S4. Source maps are lost on webpack and Rspack.** unplugin's webpack and Rspack transform loaders (the former
-integration layer) drop the map a plugin returns when no earlier loader passed one in. SPEC G6. Fix: a throw in a
-split chunk maps to the route file's line (and column).:
-
-- `router-plugin/tests/integration/build-source-maps.test.ts`: "a throw in a split component maps to its line in the
-  route file ($name)"; "a throw in $name maps to its line and column in the route file".
-- `router-plugin/tests/integration/dev-source-maps.test.ts`: "the route module and every module derived from it map a
-  throw to its line in the route file".
-- `start-plugin-core/tests/integration/start-build-source-maps.test.ts`: "rsbuild build: client: a throw in a split
-  route component maps to its line in the route file ($name)".
-
-**S5. A type-only import re-exported as `export { Settings }` loses its import** (valid TypeScript without
-`verbatimModuleSyntax`), so the TypeScript transform can no longer erase the export. SPEC G1, §2.1. Fix: the module
-still compiles and the type export is erased.:
-
-- `router-plugin/tests/integration/pages/known-bugs-code-splitter-bindings.test.ts`: "a type-only import re-exported
-  as `export { Settings }` is erased (%s)".
-- `start-plugin-core/tests/start-compiler-cases.test.ts`: "client and SSR: a type-only import re-exported as
-  `export { Settings }` is erased (%s)".
-
-**S6. Generated names collide with user bindings.** SPEC G15, §5.1. Fix: no generated name shadows or redeclares a
-user binding.:
-
-- `router-plugin/tests/integration/pages/known-bugs-code-splitter-shapes.test.ts`: "a route file binding named $name
-  keeps its value"; "route file bindings named like what the compiled modules introduce keep their values"
-  (adaptive).
-- `router-plugin/tests/known-bugs-route-hmr.test.ts`: "a user binding named hot ($name) does not collide with the
-  injected HMR code".
-- `router-plugin/tests/known-bugs-route-hmr-bindings.test.ts`: "a route file importing a binding named Map renders
-  with route HMR".
-- `start-plugin-core/tests/start-compiler-cases.test.ts`: "a user binding named %s does not collide with
-  generated code"; "a server fn named opts runs on the server"; "no name the compiler introduces collides with a user
-  binding or a server fn of that name" (adaptive).
-- `start-plugin-core/tests/integration/pages/hydrate-module-level.test.ts`: "client: module-level $name,
-  named like the generated bindings, do not collide".
-
-**S7. Dead-code elimination removes the const half of a class and const cycle.** When only removed code used a class
-whose static field reads a const that points back to the class (`const registry = { make: () => new Repo() }; class
-Repo { static registry = registry }`), babel-dead-code-elimination (Babel-based compilers) takes the pair for one
-removable cycle and deletes the const, but it never removes a class (S2), so the class stays and its static field
-reads a deleted name. SPEC G16, G1. Fix: both halves go together, or both stay; the module loads. 2 pins, one cell per
-removal:
-
-- `start-plugin-core/tests/start-compiler-dead-code-shapes.test.ts`: "takes with it what only it uses through a class
-  and a const that read each other" (server fn handler, `createServerOnlyFn`, isomorphic `.server()` on the client;
-  `createClientOnlyFn`, isomorphic `.client()` on the server: `ReferenceError` when the module loads there).
-- `router-plugin/tests/integration/pages/code-splitter-dead-code-shapes.test.ts`: the same name (a split component and
-  a `deleteNodes` server handler: the route module throws when it loads).
+- **S1. JSX pragmas are not kept effective.** SPEC J2.16, G12. `router-plugin/tests/code-splitter-pragmas.test.ts`, `router-plugin/tests/integration/code-splitter-pragmas.test.ts`, `start-plugin-core/tests/start-compiler-jsx-pragma.test.ts`, `start-plugin-core/tests/integration/pages/hydrate-module-level.test.ts`, `router-plugin/tests/integration/pages/known-bugs-code-splitter-bindings.test.ts`, `router-plugin/tests/integration/pages/known-bugs-code-splitter-shapes.test.ts`, `start-compiler-preserves-user-code.test.ts`.
+- **S2. Dead-code elimination keeps what only types or non-reads mention, and never removes some declaration kinds.** SPEC J4.12, J4.11, J2.5, G16. `start-plugin-core/tests/start-compiler-cases.test.ts`, `start-plugin-core/tests/integration/start-build-server-fn-cases.test.ts`, `start-plugin-core/tests/integration/start-build-user-code.test.ts`, `start-plugin-core/tests/createServerFn/caller-dead-code.test.ts`.
+- **S3. The printer drops required parentheses** SPEC G12. `router-plugin/tests/integration/pages/known-bugs-code-splitter-bindings.test.ts`, `start-plugin-core/tests/start-compiler-preserves-user-code.test.ts`.
+- **S4. Source maps are lost on webpack and Rspack.** SPEC G6. `router-plugin/tests/integration/build-source-maps.test.ts`, `router-plugin/tests/integration/dev-source-maps.test.ts`, `start-plugin-core/tests/integration/start-build-source-maps.test.ts`.
+- **S5. A type-only import re-exported as `export { Settings }` loses its import** SPEC G1, §2.1. `router-plugin/tests/integration/pages/known-bugs-code-splitter-bindings.test.ts`, `start-plugin-core/tests/start-compiler-cases.test.ts`.
+- **S6. Generated names collide with user bindings.** SPEC G15, §5.1. `router-plugin/tests/integration/pages/known-bugs-code-splitter-shapes.test.ts`, `router-plugin/tests/known-bugs-route-hmr.test.ts`, `router-plugin/tests/known-bugs-route-hmr-bindings.test.ts`, `start-plugin-core/tests/start-compiler-cases.test.ts`, `start-plugin-core/tests/integration/pages/hydrate-module-level.test.ts`.
+- **S7. Dead-code elimination removes the const half of a class and const cycle.** SPEC G16, G1. `start-plugin-core/tests/start-compiler-dead-code-shapes.test.ts`, `router-plugin/tests/integration/pages/code-splitter-dead-code-shapes.test.ts`.
 
 ### J1 Route file upkeep
 
-- **Vite dev serves an older route tree when Vite's watcher drops or holds the tree's own event** (a second change
-  within 50 ms, another plugin's `hotUpdate`, a tree behind a linked directory). SPEC J1.10.
-  `router-plugin/tests/vite-dev-publication.test.ts`. Fix: invalidate the modules of the files a generator run
-  replaced when it is published.
-- **A `(group).tsx` route file is reported relative to the routes directory** (neither absolute nor project-relative).
-  SPEC §2.2, §5.7. `router-generator/tests/deny-route-group-config.test.ts`: "a (group).tsx route file is reported by
-  name or routes correctly: $name". Fix: name the file unambiguously, or route it.
-- **A running generator loses child routes when their layout file is deleted.** SPEC J1.10, J1.4.
-  `router-generator/tests/generator-dev.test.ts`: "deleting a layout route keeps its child routes in the route tree".
-  Fix: a watch run gives the tree a fresh run gives.
-- **A deleted route tree is never written again** (the next run fails with ENOENT). SPEC J1.10.
-  `router-generator/tests/generator-dev.test.ts`: "a deleted route tree is written again on its delete event"; "after
-  the route tree is deleted, adding a route writes the route tree". Fix: regenerate the tree.
-- **Edits of the `virtualRouteConfig` file and of `__virtual.ts` files are ignored** (the event's absolute path is
-  compared with the configured relative path; the config comes from jiti's cache; Rsbuild never sees the file).
-  SPEC J1.10. `router-generator/tests/generator-dev.test.ts`: "editing the virtualRouteConfig file updates the route
-  tree"; `router-plugin/tests/integration/dev-server-generator-watching.test.ts` and
-  `router-plugin/tests/integration/rsbuild-dev-server-generator-watching.test.ts`: "an edit of the virtual route config
-  file changes the live routes"; "an edit of a \_\_virtual.ts file changes the live routes". Fix: reload the config and
-  regenerate on each such edit.
-- **An event that arrives while a run checks no-op events is dropped.** SPEC J1.10.
-  `router-generator/tests/generator-dev.test.ts`: "a route created while an update event that changed nothing is
-  checked joins the route tree". Fix: no delivered event is lost.
-- **Vite dev: after a `tsr.config.json` edit, the next non-route file event publishes no routes** (the new generator,
-  not run yet, hands over its empty map): route modules compile as plain modules until a route file event. SPEC J1.10.
-  `router-plugin/tests/known-bugs-dev-server.test.ts`: "a non-route file edit after a tsr.config.json edit leaves route
-  modules compiled as routes". Fix: the new generator's first registry is a generation's.
-- **An empty `.ts` route file is scaffolded with JSX, then parsed as TypeScript** and the run fails. SPEC J1.3.
-  `router-generator/tests/generator-options.test.ts`: "an empty %s route file is scaffolded, and the other routes still generate". Fix: a valid scaffold, and the other routes generate.
-- **`importRoutesUsingAbsolutePaths` is not applied to lazy route imports.** SPEC J1.4.
-  `router-generator/tests/generator-options.test.ts`: "importRoutesUsingAbsolutePaths imports the lazy route files by
-  absolute paths too".
-- **`tmpDir` on another filesystem fails every write with EXDEV.** SPEC J1.16.
-  `router-generator/tests/generator-options.test.ts`: "with tmpDir on another filesystem, the route file and the route
-  tree are replaced atomically" (skipped without a writable `/dev/shm`). Fix: rename a temp file written beside the
-  destination.
-- **A layout in a route-group directory is typed `fullPath: ''`**, while the router gives it `/`. SPEC J1.13.
-  `router-generator/tests/integration/fixture-types-physical.test.ts`: "the "%s" route tree types its routes like the
-  router"; `router-generator/tests/integration/route-types.test.ts`: "the layout route of a route group directory has
-  the full path of the router in the types".
-- **The generator recognises `createFileRoute` by name, not by binding.** An aliased import is missed; an app's own
-  `createFileRoute` is rebound to the router package. SPEC G15, J1.1. `router-generator/tests/known-bugs.test.ts`: "a
-  moved route with an aliased import of the constructor gets the id of its new path";
-  `router-generator/tests/route-file-upkeep.test.ts`: "a createFileRoute $name keeps its meaning: the file is left as
-  it is, or reported". Fix: follow the import.
-- **A pathless layout present only as a lazy file or a Vue piece loses its directory path.** SPEC J1.8.
-  `router-generator/tests/real-router.test.ts`: "a pathless layout with only a lazy route file keeps its directory
-  path"; `router-generator/tests/route-paths.test.ts`: "a pathless layout with only $name under a path keeps the path
-  in the URLs of its children".
-- **A childless pathless layout gives "Conflicting configuration paths".** SPEC J1.15.
-  `router-generator/tests/route-paths.test.ts`: "a pathless layout without child routes yet ($name) next to the index
-  route is added to the route tree".
-- **A pathless layout under a lazy-only route attaches to the next real ancestor.** SPEC J1.14.
-  `router-generator/tests/route-paths.test.ts`: "a pathless layout in a directory under a route with only a lazy
-  route file nests under that route".
-- **File paths and ids are written into quoted strings unescaped** (an apostrophe breaks the tree). SPEC J1.6.
-  `router-generator/tests/route-paths.test.ts`: "a route file name with an apostrophe gets a route with it in its
-  URL".
-- **Routes whose paths differ only in non-identifier characters or case get the same variable.** SPEC J1.6.
-  `router-generator/tests/route-paths.test.ts`: "routes $ids get their own routes".
-- **A piece next to a directory route (`posts/route.component.vue`) makes its own route `/posts/route`.** SPEC J1.4.
-  `router-generator/tests/route-pieces.test.ts`: "a component piece of a directory route (route.component.vue) is the
-  component of the route".
-- **`.lazy.vue` is wired as a lazy route, and an empty one is scaffolded with TypeScript.** SPEC J1.17, J1.3.
-  `router-generator/tests/route-pieces.test.ts`: "a .lazy.vue route file is the lazily loaded component of the
-  route"; "an empty .lazy.vue route file is not filled with TypeScript route code".
-- **With pieces on the root route only, the tree calls `lazyRouteComponent` without importing it.** SPEC G1, J1.4.
-  `router-generator/tests/route-pieces.test.ts`: "pieces of the root route only are lazy components of their default
-  export".
-- **Rsbuild: a route file created under a `physical()` mount outside the routes directory is never seen.** SPEC
-  J1.10. `router-plugin/tests/integration/rsbuild-dev-server-generator.test.ts`: "a route file created, edited and
-  deleted under a physical() mount outside the routes directory reaches the live routes".
-- **Rsbuild: a route file the generator cannot parse is left out of the bundle, so its fix is never seen.** SPEC
-  J1.10, G5. `router-plugin/tests/integration/rsbuild-dev-server-new-routes.test.ts`: "a created route file the
-  generator $name is reported, and fixing it adds the route".
+- **Vite dev serves an older route tree when Vite's watcher drops or holds the tree's own event** SPEC J1.10. `router-plugin/tests/vite-dev-publication.test.ts`.
+- **A `(group).tsx` route file is reported relative to the routes directory** SPEC §2.2, §5.7. `router-generator/tests/deny-route-group-config.test.ts`.
+- **A running generator loses child routes when their layout file is deleted.** SPEC J1.10, J1.4. `router-generator/tests/generator-dev.test.ts`.
+- **A deleted route tree is never written again** SPEC J1.10. `router-generator/tests/generator-dev.test.ts`.
+- **Edits of the `virtualRouteConfig` file and of `__virtual.ts` files are ignored** SPEC J1.10. `router-generator/tests/generator-dev.test.ts`, `router-plugin/tests/integration/dev-server-generator-watching.test.ts`, `router-plugin/tests/integration/rsbuild-dev-server-generator-watching.test.ts`.
+- **An event that arrives while a run checks no-op events is dropped.** SPEC J1.10. `router-generator/tests/generator-dev.test.ts`.
+- **Vite dev: after a `tsr.config.json` edit, the next non-route file event publishes no routes** SPEC J1.10. `router-plugin/tests/known-bugs-dev-server.test.ts`.
+- **An empty `.ts` route file is scaffolded with JSX, then parsed as TypeScript** SPEC J1.3. `router-generator/tests/generator-options.test.ts`.
+- **`importRoutesUsingAbsolutePaths` is not applied to lazy route imports.** SPEC J1.4. `router-generator/tests/generator-options.test.ts`.
+- **`tmpDir` on another filesystem fails every write with EXDEV.** SPEC J1.16. `router-generator/tests/generator-options.test.ts`.
+- **A layout in a route-group directory is typed `fullPath: ''`** SPEC J1.13. `router-generator/tests/integration/fixture-types-physical.test.ts`, `router-generator/tests/integration/route-types.test.ts`.
+- **The generator recognises `createFileRoute` by name, not by binding.** SPEC G15, J1.1. `router-generator/tests/known-bugs.test.ts`, `router-generator/tests/route-file-upkeep.test.ts`.
+- **A pathless layout present only as a lazy file or a Vue piece loses its directory path.** SPEC J1.8. `router-generator/tests/real-router.test.ts`, `router-generator/tests/route-paths.test.ts`.
+- **A childless pathless layout gives "Conflicting configuration paths".** SPEC J1.15. `router-generator/tests/route-paths.test.ts`.
+- **A pathless layout under a lazy-only route attaches to the next real ancestor.** SPEC J1.14. `router-generator/tests/route-paths.test.ts`.
+- **File paths and ids are written into quoted strings unescaped** SPEC J1.6. `router-generator/tests/route-paths.test.ts`.
+- **Routes whose paths differ only in non-identifier characters or case get the same variable.** SPEC J1.6. `router-generator/tests/route-paths.test.ts`.
+- **A piece next to a directory route (`posts/route.component.vue`) makes its own route `/posts/route`.** SPEC J1.4. `router-generator/tests/route-pieces.test.ts`.
+- **`.lazy.vue` is wired as a lazy route, and an empty one is scaffolded with TypeScript.** SPEC J1.17, J1.3. `router-generator/tests/route-pieces.test.ts`.
+- **With pieces on the root route only, the tree calls `lazyRouteComponent` without importing it.** SPEC G1, J1.4. `router-generator/tests/route-pieces.test.ts`.
+- **Rsbuild: a route file created under a `physical()` mount outside the routes directory is never seen.** SPEC J1.10. `router-plugin/tests/integration/rsbuild-dev-server-generator.test.ts`.
+- **Rsbuild: a route file the generator cannot parse is left out of the bundle, so its fix is never seen.** SPEC J1.10, G5. `router-plugin/tests/integration/rsbuild-dev-server-new-routes.test.ts`.
 
 ### J2 Route code splitting
 
@@ -1454,701 +1297,182 @@ those that remain are main's bugs our output does not have.
 
 Router-plugin paths below are under `router-plugin/tests/`; `pages/` means `integration/pages/`.
 
-- **Under `verbatimModuleSyntax`, a split chunk keeps an unused `import { Route }` of its route module** (coverage
-  review E, finding 2; spec-coverage-fix-batch section 3): `main`'s splitter leaves the import for the TypeScript
-  transform to drop, and `verbatimModuleSyntax: true` keeps it, so a chunk that never uses `Route` statically imports
-  the route module (openstory: 30 chunks). Rolldown partitions that graph differently: openstory's PR build is
-  +1,595 B eager / +4,206 B total against `main`, and 146 B smaller in total with `main`'s 30 chunk texts replayed.
-  Without the setting both builds have the same edges and the PR is 138 B smaller. No test: the outcome is
-  Rolldown's partition.
-- **Imported route options are not read** (only an object literal of the route file is): nothing is split or
-  deleted, silently. SPEC J2.8, J2.14. `code-splitter-imported-options.test.ts`: "are split, or reported once naming
-  the route file"; "lose the options of deleteNodes and what only they import, or are reported once naming the route
-  file". (Start's client build: J2.14 section.)
-- **A JSX tag starting with `_`, `$` or a non-ASCII lowercase letter is taken for an intrinsic element.** SPEC J2.4.
-  `code-splitter-jsx.test.ts`: "gives separate loader and component chunks the one JSX component %s".
-- **The esbuild adapter never runs the generator in a build**, so nothing is split and nothing refuses. SPEC J2.18.
-  `integration/plugin-options.test.ts`: "autoCodeSplitting in tsr.config.json refuses the esbuild build (an options
-  callback)"; `esbuild.test.ts`: "refuses the code splitter entry".
-- **Default-exported declarations shared by options are duplicated** ("Duplicate declaration"). SPEC J2.4.
-  `integration/code-splitter-runtime.test.ts`: "preserves executable route contracts with shared named-default
-  declarations"; `pages/known-bugs-code-splitter-bindings.test.ts`: "a split option renders the default-exported
-  component other modules import"; "a default-exported function the loader and the split component call works on one
-  state".
-- **Split chunks keep exports of the route file their option does not use.** SPEC J2.5.
-  `integration/known-bugs-code-splitter-page-code.test.ts`: "$name loads with its chunk"; "${unreadExport.name} is not in
-  its chunk"; `pages/known-bugs-code-splitter-shapes.test.ts`: "a
-  split chunk holds only what its option needs, not the other exports of the route file"; "split chunks do not
-  re-export or declare the re-exports and default class of the route file". Fix: a chunk carries only what its group
-  needs.
-- **A split component reading `Route` declared with `const` and exported later (`export { Route }`) recreates the
-  route.** SPEC J2.4. `pages/known-bugs-code-splitter-bindings.test.ts`: "a split component reads the route the route
-  module exports through export { Route }".
-- **A component declared by a destructuring is not split, or the build throws.** SPEC J2.8, J2.9. A name of an object
-  pattern is split; a name of an array pattern stays in the route module, working (a value main cannot compile into a
-  chunk, R153). `code-splitter-main-shapes.test.ts`: "splits a name of a destructuring and renders it"; "renders a name of
-  an array pattern"; `pages/known-bugs-code-splitter-shapes.test.ts`: "a component declared by an array destructuring of
-  a call shared with the errorComponent renders".
-- **The split compiler accepts a fixed list of value shapes** ("Unexpected splitNode type": object-form loaders,
-  classes, `satisfies`, member/logical/tagged-template/class expressions; a call is printed and re-parsed without JSX
-  or TypeScript). SPEC J2.8, J2.9. The values main's chunk compile cannot take stay in the route module and work
-  (R153, `unsplittableOnMain`). `code-splitter-main-shapes.test.ts`: "renders $name";
-  `pages/known-bugs-code-splitter-shapes.test.ts`: "an option written as $name is split and works" (the shapes main
-  splits). An object-form loader splits its `handler` and keeps the object (#8753, R171):
-  `code-splitter-route-options.test.ts`: "a loader in object form";
-  `integration/code-splitter-object-loader.test.ts`; `integration/route-hmr-browser-object-loader.test.ts`.
-- **A split binding's declaration or import is deleted from the route module although other code still reads it.**
-  SPEC J2.12. `pages/known-bugs-code-splitter-server.test.ts`: "a split component that $name reads renders from both";
-  "a split component renders through a function $name"; "a component read by a split and an unsplit option renders
-  from both"; "an unsplit option that reads the split component with typeof sees a function"; "a split component that
-  a top-level call reads renders from both"; "an imported split component that head() reads renders, and head() reads
-  it"; "an imported split errorComponent that an exported component renders works for an importer"; "an imported
-  pendingComponent split by custom groupings renders, and an unsplit option renders it";
-  `integration/known-bugs-code-splitter-ssr-builds.test.ts`: "an imported split component that head() reads renders,
-  and head() reads it (%s build)"; `integration/known-bugs-code-splitter-client-builds.test.ts`: "a split component that
-  an unused object names renders (%s)"; `pages/known-bugs-code-splitter-bindings.test.ts`: "a split component renders
-  the exported component of another option that reads Route ($name)".
-  #8914 (an imported component, named or default, read by a split and an unsplit option):
-  `pages/known-bugs-code-splitter-server.test.ts`: "an imported component read by a split and an unsplit option
-  renders from both ($form)"; `integration/known-bugs-code-splitter-ssr-builds.test.ts`: "an imported component read
-  by a split and an unsplit option renders from both (%s build)".
-- **Export lists and aliases of a moved declaration are left without it** ("Export 'load' is not defined"). SPEC
-  J2.12, J3.3. `pages/known-bugs-code-splitter-bindings.test.ts`: "a split loader exported through an export list keeps
-  working"; `known-bugs-dev-server.test.ts`: "keep a $name component exported as the route option value";
-  `integration/route-hmr-browser-names.test.ts`: "declared lowercase as $name: an edit shows in place without mounting
-  it again (autoCodeSplitting: $autoCodeSplitting)" (an arrow function exported by an export list);
-  `known-bugs-route-hmr.test.ts`: "a component exported by an export list renders for a module importing it and as the
-  route component" (the last two count under J3).
-- **The user's own `import './Page'` is removed with the split component's import.** SPEC G3, J2.12.
-  `pages/known-bugs-code-splitter-server.test.ts`: "a side-effect import of the split component's module runs when the
-  route module loads".
-- **`deleteNodes` removes only options written as `key: value`**: methods, literal computed keys and options in a cast
-  or `satisfies` keep their server code on the client. SPEC J2.14, J4.12. (A spread and options from a call stay and
-  warn, J2.8: "a server-only option given through $name stays, and the user is told so (J2.8)".)
-  `pages/known-bugs-code-splitter-server.test.ts`: "a server-only option written as a method is removed with its
-  imports (%s)"; "a server-only option given through $name is removed, or the route is refused"; "a server-only option
-  of options wrapped in `%s` is removed with its imports"; `integration/known-bugs-code-splitter-client-output.test.ts`:
-  "a client build has no server code of an `ssr()` method (vite)"; "a client build has no server code of options
-  wrapped in `%s` (vite)". (Start: J2.14 section.)
-- **A local function named `createFileRoute` is treated as the router's.** SPEC G15.
-  `pages/known-bugs-code-splitter-server.test.ts`: "a local factory shadowing createFileRoute in a route file keeps
-  its own semantics".
-- **Only `createFileRoute(` by that name and without a type argument is recognised**; nothing is reported. SPEC J2.1,
-  J2.8. `pages/known-bugs-code-splitter-shapes.test.ts`: "a component is split when createFileRoute is imported under
-  an alias"; "a component is split when createFileRoute has a type argument".
-- **Route options returned by a call are neither split nor reported.** SPEC J2.8.
-  `pages/known-bugs-code-splitter-shapes.test.ts`: "route options returned by a call are split or reported".
-- **Options inside a route factory are split as if module-level** (closures over parameters break). SPEC J2.10.
-  `pages/code-splitter-plugin-pipeline-routes.test.ts`: "a route built from $name renders what the factory was given,
-  split or reported".
-- **Two file routes in one module share chunk names**, so one renders the other's component. SPEC J2.11.
-  `pages/known-bugs-code-splitter-shapes.test.ts`: "each of two file routes of one module renders its own component,
-  or the module is reported".
-- **A symlinked route file is never compiled** (looked up by the scanned path, resolved by its real path). SPEC J2.1,
-  J4.12, G11. `integration/known-bugs-code-splitter-client-output.test.ts`: "a client build of a symlinked route file
-  has no server handler code (%s)".
-- **Dev-only code follows the process `NODE_ENV`, not the bundler's mode.** SPEC G7, J3.7.
-  `integration/known-bugs-code-splitter-client-output.test.ts`: "a production client bundle logs no development
-  warning in the page when NODE_ENV is unset (%s)"; `integration/build-production.test.ts` and
-  `integration/build-production-webpack-unsplit.test.ts`: "a production %s client bundle without code splitting has no
-  dev-only code" (these two count under J3).
-- **Chunk ids paste the absolute file path into a URL and a quoted string** (`#`, `'` and the split marker text in a
-  directory name break builds). SPEC G1, G11. `integration/code-splitter-project-path.test.ts`: "an app under a
-  directory with $name is code-split and renders ($bundler)" (`#`, `'`);
-  `integration/known-bugs-code-splitter-ssr-builds.test.ts`: "an app in a directory whose name contains what split
-  module ids contain builds and preloads a split component".
-- **A `let` reassigned in another module becomes a read-only import.** SPEC J2.4, G1.
-  `integration/known-bugs-code-splitter-ssr-builds.test.ts`: "a let $name stays writable and the split component reads
-  its value".
-- **Shared bindings are computed by the route-module transform and stored per file**; chunks served first read stale
-  state. SPEC G4, J2.13. `integration/known-bugs-dev-server.test.ts`: "a page loading the modules of the route file
-  before the route module renders the edited route after $name".
-- **Ambient declarations (`declare const`, a var merged with an interface, a global) are treated as module bindings.**
-  SPEC G1, J2.12. `pages/code-splitter-imports-exports.test.ts`: "reads an ambient var merged with an interface from
-  the environment in a shared declaration, with verbatimModuleSyntax"; `pages/known-bugs-code-splitter.test.ts`: "an
-  ambient declare const read by the loader and the split component stays a global";
-  `pages/known-bugs-code-splitter-bindings.test.ts`: "a component read from $name renders".
-- **The shared-binding analysis misses readers** (nested `var`s, enums, namespaces, another name of a destructuring,
-  a JSX member tag), so state is created twice. SPEC J2.4, G3. `pages/known-bugs-code-splitter.test.ts`: "a binding
-  declared by $name and read by the loader and the split component is initialized once"; "module state that the
-  reference module keeps for $name is initialized once".
-- **Chunks keep unreferenced top-level statements** (side effects run twice; `export *` repeated). SPEC G3, J2.5.
-  `pages/known-bugs-code-splitter.test.ts`: "an unreferenced top-level side effect ($name) runs once, with the route
-  module"; "split chunks do not re-export a module-level export \*, which importers of the route file still get".
-- **A declaration only an exported type alias reads loses its initializer.** SPEC G3.
-  `pages/known-bugs-code-splitter.test.ts`: "the initializer of a declaration only an exported type alias reads runs
-  when a route module compiled for HMR loads".
-- **Code only the split component needs stays when something looks like a read** (a type of the same name, an
-  overload signature, a second `var`, an unused renderer). SPEC J2.5. `pages/known-bugs-code-splitter.test.ts`: "a split
-  component and its imports leave the route module next to $name".
-- **`codeSplitGroupings` in a module-level constant is refused.** SPEC J2.2.
-  `pages/known-bugs-code-splitter-bindings.test.ts`: "groupings declared in a module-level constant are honoured".
-- **The not-split warning is printed only when the splitter changed the module.** SPEC J2.8.
-  `pages/known-bugs-code-splitter-bindings.test.ts`: "an exported component ($name) that is the only split candidate is
-  split or reported as not code-split".
-- **Parameter decorators do not parse.** SPEC §2.1, G1. `pages/known-bugs-code-splitter-bindings.test.ts`: "a class
-  with a parameter decorator that the split component uses compiles into parseable modules". A decorator on a
-  parameter, as on the class or a member, runs when the class is defined; the class stays in the route module (R163),
-  so it runs at load, in source order: `router-plugin/tests/code-splitter-effect-timing.test.ts`: "runs its decorator
-  when the route module loads, before the effects written after it".
-- **A namespace is copied into a chunk without its body.** SPEC G1. `pages/known-bugs-code-splitter-bindings.test.ts`:
-  "a namespace the split component reads keeps its body".
-- **Vite dev: the maps of the split and shared modules name the route file with the splitter's query**
-  (`index.tsx?tsr-split=component`), so a debugger sees another file than the route file. SPEC G6.
-  `integration/dev-source-maps.test.ts`: "a throw in $name maps to its line in the route file, which its module names
-  as its source". Fix: every module derived from the route file names the route file itself as its source.
-- **Overload signatures of a shared function stay next to its import**, and the TypeScript transform drops the import.
-  SPEC G1, J2.12. `pages/known-bugs-code-splitter-bindings.test.ts`: "an overloaded function the route module and a
-  split loader share keeps working"; `known-bugs-dev-server.test.ts`: "keep exported overloads and their aliases that
-  unsplit and split options call".
+- **Under `verbatimModuleSyntax`, a split chunk keeps an unused `import { Route }` of its route module** No test: the outcome is Rolldown's partition.
+- **Imported route options are not read** SPEC J2.8, J2.14. `code-splitter-imported-options.test.ts`.
+- **A JSX tag starting with `_`, `$` or a non-ASCII lowercase letter is taken for an intrinsic element.** SPEC J2.4. `code-splitter-jsx.test.ts`.
+- **The esbuild adapter never runs the generator in a build** SPEC J2.18. `integration/plugin-options.test.ts`, `esbuild.test.ts`.
+- **Default-exported declarations shared by options are duplicated** SPEC J2.4. `integration/code-splitter-runtime.test.ts`, `pages/known-bugs-code-splitter-bindings.test.ts`.
+- **Split chunks keep exports of the route file their option does not use.** SPEC J2.5. `integration/known-bugs-code-splitter-page-code.test.ts`, `pages/known-bugs-code-splitter-shapes.test.ts`.
+- **A split component reading `Route` declared with `const` and exported later (`export { Route }`) recreates the route.** SPEC J2.4. `pages/known-bugs-code-splitter-bindings.test.ts`.
+- **A component declared by a destructuring is not split, or the build throws.** SPEC J2.8, J2.9. `code-splitter-main-shapes.test.ts`, `pages/known-bugs-code-splitter-shapes.test.ts`.
+- **The split compiler accepts a fixed list of value shapes** SPEC J2.8, J2.9. `code-splitter-main-shapes.test.ts`, `pages/known-bugs-code-splitter-shapes.test.ts`, `code-splitter-route-options.test.ts`, `integration/code-splitter-object-loader.test.ts`, `integration/route-hmr-browser-object-loader.test.ts`. #8753.
+- **A split binding's declaration or import is deleted from the route module although other code still reads it.** SPEC J2.12. `pages/known-bugs-code-splitter-server.test.ts`, `integration/known-bugs-code-splitter-ssr-builds.test.ts`, `integration/known-bugs-code-splitter-client-builds.test.ts`, `pages/known-bugs-code-splitter-bindings.test.ts`. #8914.
+- **Export lists and aliases of a moved declaration are left without it** SPEC J2.12, J3.3. `pages/known-bugs-code-splitter-bindings.test.ts`, `known-bugs-dev-server.test.ts`, `integration/route-hmr-browser-names.test.ts`, `known-bugs-route-hmr.test.ts`.
+- **The user's own `import './Page'` is removed with the split component's import.** SPEC G3, J2.12. `pages/known-bugs-code-splitter-server.test.ts`.
+- **`deleteNodes` removes only options written as `key: value`** SPEC J2.14, J4.12. `pages/known-bugs-code-splitter-server.test.ts`, `integration/known-bugs-code-splitter-client-output.test.ts`.
+- **A local function named `createFileRoute` is treated as the router's.** SPEC G15. `pages/known-bugs-code-splitter-server.test.ts`.
+- **Only `createFileRoute(` by that name and without a type argument is recognised** SPEC J2.1, J2.8. `pages/known-bugs-code-splitter-shapes.test.ts`.
+- **Route options returned by a call are neither split nor reported.** SPEC J2.8. `pages/known-bugs-code-splitter-shapes.test.ts`.
+- **Options inside a route factory are split as if module-level** SPEC J2.10. `pages/code-splitter-plugin-pipeline-routes.test.ts`.
+- **Two file routes in one module share chunk names** SPEC J2.11. `pages/known-bugs-code-splitter-shapes.test.ts`.
+- **A symlinked route file is never compiled** SPEC J2.1, J4.12, G11. `integration/known-bugs-code-splitter-client-output.test.ts`.
+- **Dev-only code follows the process `NODE_ENV`, not the bundler's mode.** SPEC G7, J3.7. `integration/known-bugs-code-splitter-client-output.test.ts`, `integration/build-production.test.ts`, `integration/build-production-webpack-unsplit.test.ts`.
+- **Chunk ids paste the absolute file path into a URL and a quoted string** SPEC G1, G11. `integration/code-splitter-project-path.test.ts`, `integration/known-bugs-code-splitter-ssr-builds.test.ts`.
+- **A `let` reassigned in another module becomes a read-only import.** SPEC J2.4, G1. `integration/known-bugs-code-splitter-ssr-builds.test.ts`.
+- **Shared bindings are computed by the route-module transform and stored per file** SPEC G4, J2.13. `integration/known-bugs-dev-server.test.ts`.
+- **Ambient declarations (`declare const`, a var merged with an interface, a global) are treated as module bindings.** SPEC G1, J2.12. `pages/code-splitter-imports-exports.test.ts`, `pages/known-bugs-code-splitter.test.ts`, `pages/known-bugs-code-splitter-bindings.test.ts`.
+- **The shared-binding analysis misses readers** SPEC J2.4, G3. `pages/known-bugs-code-splitter.test.ts`.
+- **Chunks keep unreferenced top-level statements** SPEC G3, J2.5. `pages/known-bugs-code-splitter.test.ts`.
+- **A declaration only an exported type alias reads loses its initializer.** SPEC G3. `pages/known-bugs-code-splitter.test.ts`.
+- **Code only the split component needs stays when something looks like a read** SPEC J2.5. `pages/known-bugs-code-splitter.test.ts`.
+- **`codeSplitGroupings` in a module-level constant is refused.** SPEC J2.2. `pages/known-bugs-code-splitter-bindings.test.ts`.
+- **The not-split warning is printed only when the splitter changed the module.** SPEC J2.8. `pages/known-bugs-code-splitter-bindings.test.ts`.
+- **Parameter decorators do not parse.** SPEC §2.1, G1. `pages/known-bugs-code-splitter-bindings.test.ts`, `router-plugin/tests/code-splitter-effect-timing.test.ts`.
+- **A decorator after `export` (`export @dec class`, valid since TypeScript 5.0) is refused.** SPEC §2.1, G1. `pages/known-bugs-code-splitter-bindings.test.ts`. #8867 (fixed on main too).
+- **A namespace is copied into a chunk without its body.** SPEC G1. `pages/known-bugs-code-splitter-bindings.test.ts`.
+- **Vite dev: the maps of the split and shared modules name the route file with the splitter's query** SPEC G6. `integration/dev-source-maps.test.ts`.
+- **Overload signatures of a shared function stay next to its import** SPEC G1, J2.12. `pages/known-bugs-code-splitter-bindings.test.ts`, `known-bugs-dev-server.test.ts`.
 
 ### J2.14/J2.15 Start's router wiring
 
 Paths under `start-plugin-core/tests/integration/`.
 
-- **Rsbuild does not prune server-only routes from the client route tree.** SPEC J2.15.
-  `start-build-route-option-keys.test.ts`: "a route with only server handlers is not in the client route tree" (two
-  tables); `start-build-manifest.test.ts`: "the client route tree is the SSR route tree without the server-only
-  subtree"; `start-compose-server-only-routes.test.ts`: "the client route tree leaves out the server-only subtree";
-  "client-side navigation to a server-only route finds nothing".
-- **The generator records only plain option keys**, so a route with server handlers and computed, method or spread
-  client options is pruned. SPEC J1.9, J2.15. `start-build-route-option-keys.test.ts`: "a route with server handlers and these
-  options is in the client route tree"; `start-compose-server-only-routes.test.ts`: "client-side navigation reaches the
-  page whose component is spread in". Fix:
-  never prune because a key was missed.
-- **Options in a cast skip `deleteNodes`** (see J2). `start-build-route-option-keys.test.ts`: "the server handler code of
-  the route is not in the client bundle".
-- **Imported route options keep `server.handlers` on the client** (see J2). `start-build-route-options-unread.test.ts`:
-  "$name: the build warns, and what it holds ships" (row "options imported from another module").
-- **The client route tree module is matched by `new RegExp(<path>)`, unescaped.** SPEC J2.15, G11.
-  `start-compose-project-path.test.ts`: "the client route tree leaves out the server-only route"; "the client gets the
-  file, not the client route tree".
-- **A pathless layout whose only route below it is server-only takes `/` from the index route in the client.** SPEC
-  J1.15, J2.15. The client router matched the layout where the server rendered the index route (a hydration
-  error). `rsbuild/client-route-tree-order.test.ts`: "a built app: `/` is the index route"; "dev: `/` is the index
-  route, after the server-only route is deleted and after it is created again" (one level, nested);
-  `router-generator/tests/source-digests.test.ts`: "a pathless layout whose children are childless pathless layouts
-  does not take `/` from the index route". Fix: order each pruned sibling list as the generator does (`ownersLast`,
-  recursive on pathless layouts).
-- **Start + Rsbuild dev: the open tab keeps the route set it hydrated with** (a route added, a handler turned into a
-  page) in a monorepo that links Start; in an app that installed it, Rsbuild's client reloads the tab at the client's
-  compile, before the server is known to serve the change, with an `HMR update failed` line. SPEC J3.10.
-  `rsbuild/route-set-reload.test.ts`, `rsbuild/route-set-reload-*.test.ts` (the options, the evidence, other plugins
-  and environments, RSC). Fix: reload the tab once both compilers serve the new route set (the accepted limit "what
-  the route-set reload guarantees").
+- **Rsbuild does not prune server-only routes from the client route tree.** SPEC J2.15. `start-build-route-option-keys.test.ts`, `start-compose-server-only-routes.test.ts`.
+- **The generator records only plain option keys** SPEC J1.9, J2.15. `start-build-route-option-keys.test.ts`, `start-compose-server-only-routes.test.ts`.
+- **Options in a cast skip `deleteNodes`** `start-build-route-option-keys.test.ts`.
+- **Imported route options keep `server.handlers` on the client** `start-build-route-options-unread.test.ts`.
+- **The client route tree module is matched by `new RegExp(<path>)`, unescaped.** SPEC J2.15, G11. `start-compose-project-path.test.ts`.
+- **A pathless layout whose only route below it is server-only takes `/` from the index route in the client.** SPEC J1.15, J2.15. `rsbuild/client-route-tree-order.test.ts`, `router-generator/tests/source-digests.test.ts`.
+- **Start + Rsbuild dev: the open tab keeps the route set it hydrated with** SPEC J3.10. `rsbuild/route-set-reload.test.ts`.
 
 ### J3 Route HMR
 
 Paths under `router-plugin/tests/` unless given.
 
-- **Inline components that are not plain functions** (`memo`, `forwardRef`, method shorthand, `as`/`satisfies`), and
-  components inside a route helper function, **are not registered for React Refresh**, so edits do not show. SPEC J3.2,
-  J3.3. `integration/route-hmr-browser-options.test.ts`: "written inline as $name: an edit shows in place
-  (autoCodeSplitting: $autoCodeSplitting)", "written as a method: an edit shows in place without mounting it again
-  (autoCodeSplitting: %s)"; `integration/route-hmr-browser-plugin.test.ts`: "$shape shows (autoCodeSplitting:
-  $autoCodeSplitting)" (helper).
-- **Lowercase components break under React HMR** (renamed in a chunk, renamed in the route module after the code
-  splitter chose the shared bindings, not registered, or hoisted out of order). SPEC J3.2, J2.4, G1.
-  `integration/route-hmr-browser-names.test.ts`: "declared lowercase as $name: an edit shows in place without mounting
-  it again (autoCodeSplitting: $autoCodeSplitting)"; `integration/route-hmr-browser-options.test.ts`: "a lowercase
-  function component that is also the unsplit pendingComponent renders, and an edit shows in place";
-  `integration/known-bugs-route-hmr-removals.test.ts`: "vite: an inline pending
-  component hoisted before a renamed lowercase component renders it"; `known-bugs-route-hmr.test.ts`: "a lowercase
-  function component split into two chunks renders with the module state they share"; "a lowercase function component
-  shared with the loader renders with the module state it shares"; "a lowercase function component that is also the
-  unsplit pendingComponent renders as both"; "a destructured binding that the loader, the split component and the
-  unsplit pendingComponent share works and is created once"; "a lowercase component created by a call that the loader, the
-  split component and the unsplit pendingComponent share is created once".
-- **A removed split option's module stays in Vite's graph and is compiled as CommonJS.** SPEC J2.13, J3.3.
-  `integration/known-bugs-route-hmr-removals.test.ts`: "vite: an edit that removes a split option the page loaded
-  applies in place without errors".
-- **Route HMR keeps the previous component for React Refresh to patch**, also without a Refresh runtime and after a
-  rename. SPEC J3.3. `integration/known-bugs-route-hmr-removals.test.ts`: "rsbuild without React Refresh: an edit of the
-  route component shows in place (autoCodeSplitting: %s)"; `integration/route-hmr-browser-identity-cases.ts`: "a
-  rename" (Vite and Rsbuild).
-- **Rsbuild: an edit that changes a route file's `Route` from the router's constructor to the app's own helper does
-  not show**, as on main (0b6d4f3f6b: the same edit in `e2e/react-router/rspack-basic-file-based` shows only after a
-  reload, on main and here): the update applies, the page keeps the previous route, silently, until a reload; the
-  edit back to the constructor shows in place in the test's app (in that e2e app it doesn't either, on main and here).
-  SPEC J3.3, G10. `integration/route-hmr-browser-plugin.test.ts`: "shows each version, reporting nothing" (Rsbuild,
-  `fails`).
-- **The HMR code reads the route through the identifier `Route`.** SPEC J3.1.
-  `integration/known-bugs-route-hmr-removals.test.ts`: "a route exported under another local name is hot-updated in
-  place".
-- **Solid and Vue split components get a new lazy component on every update.** SPEC J3.2.
-  `integration/route-hmr-browser-frameworks.test.ts`: "shows the new code of an edited route file in place
-  (autoCodeSplitting: %s)".
-- **Vite: the accept call is on an alias (`const hot = import.meta.hot`)**, so the module is no HMR boundary and the
-  page reloads. SPEC J3.1, G10. `integration/route-hmr-browser-frameworks.test.ts`: "shows the new code of an edited
-  route file in place (autoCodeSplitting: %s)" (Vue); `integration/route-hmr-browser-plugin.test.ts`: "a React .ts
-  route module shows its new loader data in place (autoCodeSplitting: %s)"; "a route component in an app without
-  @vitejs/plugin-react shows in place (autoCodeSplitting: %s)".
-- **Rsbuild: an unsplit Solid route keeps rendering the old component**, the root route too (always unsplit). SPEC
-  J3.3, J3.5. `integration/route-hmr-browser-frameworks.test.ts`: "shows the new code of an edited route file in place
-  (autoCodeSplitting: %s)" (Rsbuild, Solid); "shows the new code of an edited root route in place (autoCodeSplitting:
-  %s)" (Rsbuild).
-- **Rsbuild: an edit of a split loader only never reaches the page** (the route module did not change). SPEC J3.3.
-  `integration/route-hmr-browser.test.ts`: "runs the edited loader once (codeSplitGroupings: %s)" (Rsbuild).
-- **Solid: the router kept the component it held when the compiler saw the same refresh identity** (a binding's name,
-  `<specifier>#<export>` for an import) and solid-refresh's proxy had the same name, though the two proxies came from
-  different modules (a layout through a barrel that switches module), which solid-refresh never patches into each
-  other: the page showed the old module's component until a reload (this rewrite's own; main not measured). The
-  runtime now reads both values: proxies of the same name and file (`location`) are kept, anything else is taken.
-  SPEC J3.3. `integration/route-hmr-browser-solid-identity.test.ts` and `-rsbuild.test.ts`: "a layout through a
-  barrel that switches module, then the new module edited" (autoCodeSplitting: false).
-- **Rsbuild: a Solid split chunk that evaluated again on its own never reached the route's lazy wrapper** (solid-refresh
-  makes it accept its own updates; nothing imports it again): a component option whose value changed to another
-  component (`const Page = flag ? Wide : Narrow`) showed the old one (this rewrite's own; main not measured). Every
-  Solid chunk now hands its exports to the route's lazy wrappers. SPEC J3.3.
-  `integration/route-hmr-browser-solid-identity-rsbuild.test.ts`: "a conditional behind a const" (autoCodeSplitting:
-  true).
-- **Rsbuild: a Solid split chunk imported again answered its first evaluation**: solid-refresh makes the chunk accept
-  its own updates, and Rspack's lazy-compilation proxy answers every later `import()` of such a module with its first
-  namespace (upstream, see "Upstream issues"). An edit of a loader grouped with a component never showed (main showed
-  an inline arrow loader only by accident: solid-refresh wrapped its capitalised `SplitLoader`; a loader function of
-  the file or a loader object was stale on main too), and a route module edit after a conditional component switched
-  (`const Page = flag ? Wide : Narrow`) brought the old component back (main: stale from the switch). A temporary
-  workaround makes the importer of a Solid split chunk answer the chunk's newest evaluation. SPEC J3.3.
-  `integration/route-hmr-browser-solid-identity-rsbuild.test.ts`: "a loader sharing the route component chunk", "a
-  loader function of the file sharing the route component chunk", "a conditional, then an option the route module keeps", "a grouped loader edited, then an option the route
-  module keeps" (autoCodeSplitting: true).
-- **Vite, split: a Solid route component mounted twice per save**: once from solid-refresh's patch of the chunk, once
-  from the lazy wrapper's swap to the re-imported chunk's new proxy; under `@refresh granular` the component lost the
-  state solid-refresh kept (main mounts once). A re-imported chunk's solid-refresh proxy of the same name and file is
-  now kept, as for a module solid-refresh patched (R175). SPEC J3.2.
-  `integration/route-hmr-browser-solid-identity.test.ts`: "a function declaration", "an inline arrow", "@refresh
-  granular, a body edit", "@refresh granular, an edit of the loader and of a component sharing the route component
-  chunk" (autoCodeSplitting: true).
-- **A split chunk lost the route file's `@refresh` pragma**: solid-refresh never kept a split component's state under
-  `@refresh granular` (`@refresh skip` and `reload` were lost the same way). SPEC J2.16.
-  `integration/route-hmr-browser-solid-identity-rsbuild.test.ts`: "@refresh granular, an edit of the loader and of a
-  component sharing the route component chunk" (autoCodeSplitting: true).
-- **With options in a variable, the HMR transform declares the component binding after the object that reads it.**
-  SPEC G1. `known-bugs-route-hmr.test.ts`: "route options in a variable ($name) evaluate to a route with a component".
-- **Rsbuild and webpack: an edit of a binding the route module keeps and a split chunk imports does not reach the
-  chunk** (the shared core's own, not main's): the route module self-accepts and the chunk's text is unchanged, so the
-  chunk kept reading the exports of the route module's first evaluation, with no error, until a reload. The route
-  module's evaluation now invalidates the modules of its file that read what it keeps (`env-readers` units) and
-  refreshes the route once the update is applied. SPEC J3.3.
-  `integration/route-hmr-browser-kept-binding.test.ts`: "rsbuild $fw: $row.name";
-  `integration/route-hmr-browser-kept-binding-webpack-maps.test.ts`: "webpack with source maps $fw: $row.name"; `start-plugin-core/tests/integration/rsbuild/route-hmr-kept-binding.test.ts`: "$fw:
-  $row.name".
-- **A route edit reloaded the page after a render error the page had recovered from** (React: the global boundary;
-  Solid and Vue: any router boundary): the boundary's catch marked the router for a reload (R70) and nothing cleared
-  the mark, so a recovery without a reload (a navigation, the edit that fixes the component) still cost the next
-  route edit a full reload. The mark is now set only by the global boundary of a hydrated router, which loses the
-  document it renders (route HMR decision 4); a client-only root and every route boundary recover in place when the
-  route loads again, except a hydrated Solid root route without `shellComponent`, whose component renders the
-  document and whose own boundary therefore replaced it (it marks, as the global boundary does; a Vue root renders
-  `<Html>` into the app's container and recovers in place). SPEC J3.1, J3.3, G10. `integration/known-bugs-route-hmr-recovered-error.test.ts`: "react, vite: a
-  route edit after a render error the page navigated away from updates in place";
-  `integration/route-hmr-browser-throw-then-fix-cases.ts`: "the fix shows in place (autoCodeSplitting:
-  $autoCodeSplitting, route error component: $errorComponent)" (Vite and Rsbuild);
-  `start-plugin-core/tests/integration/start-dev-route-error-recovery.test.ts`: "%s: with a route error component, an
-  edit that makes a component throw, then one that fixes it, shows the fix", "%s: a root route rendering the document
-  with its own error component: an edit that fixes a component that threw during hydration shows" (Vite).
-- **Two routers on a page: an edit reached the router created last, or the other router's route of the same id**
-  (main: the router `window.__TSR_ROUTER__` names): an edit of an eager route file left the app stale when another
-  router was created after the app's; two routers of one route tree (React StrictMode's state initializer) left one
-  stale; with two route trees compiled by two plugin instances, the other tree's route took the edit. The runtime
-  keeps one record per route file and updates every router holding a route that file evaluated to (or that loaded
-  its lazy options). SPEC J3.11. `integration/route-hmr-browser-two-routers.test.ts`: "an eager route file's loader
-  edits show in the app's route ($order, autoCodeSplitting: $autoCodeSplitting)";
-  `integration/route-hmr-browser-two-routers-lazy.test.ts`: "a lazy route file's edits show in the app's route and
-  leave the other router's alone (%s)"; `integration/route-hmr-browser-shared-tree.test.ts`: "a loader edit shows in
-  every router of the tree (%s)", "an edit of the app tree's route `/` shows in the app's router; the other tree's
-  `/` keeps its code", "an edit of the app tree's lazy route file shows in the app's router; the other tree's keeps
-  its code".
-- **One save that changes a loader's data shape and the component reading it failed** (main, React: the first such
-  save): the route published the new data to the old component, which threw. The route's load now waits for its split
-  component's new import where the framework has no refresh pass (Solid, Vue), on Vite after Vite applied the update
-  (`vite:afterUpdate`), and a component's arrival publishes the matches again, which resets the boundaries. SPEC
-  J3.3. `integration/route-hmr-browser-shape-change-cases.ts`: "shows each save in place ($loader loader,
-  autoCodeSplitting: $autoCodeSplitting)", "shows each save in place (autoCodeSplitting: $autoCodeSplitting, route
-  error component: $errorComponent)" (Vite and Rsbuild); `start-plugin-core/tests/integration/`
-  `start-dev-route-shape-change.test.ts` and `rsbuild/start-dev-route-shape-change.test.ts`.
+- **Inline components that are not plain functions** SPEC J3.2, J3.3. `integration/route-hmr-browser-options.test.ts`, `integration/route-hmr-browser-plugin.test.ts`.
+- **Lowercase components break under React HMR** SPEC J3.2, J2.4, G1. `integration/route-hmr-browser-names.test.ts`, `integration/route-hmr-browser-options.test.ts`, `integration/known-bugs-route-hmr-removals.test.ts`, `known-bugs-route-hmr.test.ts`.
+- **A removed split option's module stays in Vite's graph and is compiled as CommonJS.** SPEC J2.13, J3.3. `integration/known-bugs-route-hmr-removals.test.ts`.
+- **Route HMR keeps the previous component for React Refresh to patch** SPEC J3.3. `integration/known-bugs-route-hmr-removals.test.ts`, `integration/route-hmr-browser-identity-cases.ts`.
+- **Rsbuild: an edit that changes a route file's `Route` from the router's constructor to the app's own helper does not show** SPEC J3.3, G10. `integration/route-hmr-browser-plugin.test.ts`.
+- **The HMR code reads the route through the identifier `Route`.** SPEC J3.1. `integration/known-bugs-route-hmr-removals.test.ts`.
+- **Solid and Vue split components get a new lazy component on every update.** SPEC J3.2. `integration/route-hmr-browser-frameworks.test.ts`.
+- **Vite: the accept call is on an alias (`const hot = import.meta.hot`)** SPEC J3.1, G10. `integration/route-hmr-browser-frameworks.test.ts`, `integration/route-hmr-browser-plugin.test.ts`.
+- **Rsbuild: an unsplit Solid route keeps rendering the old component** SPEC J3.3, J3.5. `integration/route-hmr-browser-frameworks.test.ts`.
+- **Rsbuild: an edit of a split loader only never reaches the page** SPEC J3.3. `integration/route-hmr-browser.test.ts`.
+- **Solid: the router kept the component it held when the compiler saw the same refresh identity** SPEC J3.3. `integration/route-hmr-browser-solid-identity.test.ts`.
+- **Rsbuild: a Solid split chunk that evaluated again on its own never reached the route's lazy wrapper** SPEC J3.3. `integration/route-hmr-browser-solid-identity-rsbuild.test.ts`.
+- **Rsbuild: a Solid split chunk imported again answered its first evaluation** SPEC J3.3. `integration/route-hmr-browser-solid-identity-rsbuild.test.ts`.
+- **Vite, split: a Solid route component mounted twice per save** SPEC J3.2. `integration/route-hmr-browser-solid-identity.test.ts`.
+- **A split chunk lost the route file's `@refresh` pragma** SPEC J2.16. `integration/route-hmr-browser-solid-identity-rsbuild.test.ts`.
+- **With options in a variable, the HMR transform declares the component binding after the object that reads it.** SPEC G1. `known-bugs-route-hmr.test.ts`.
+- **Rsbuild and webpack: an edit of a binding the route module keeps and a split chunk imports does not reach the chunk** SPEC J3.3. `integration/route-hmr-browser-kept-binding.test.ts`, `integration/route-hmr-browser-kept-binding-webpack-maps.test.ts`, `start-plugin-core/tests/integration/rsbuild/route-hmr-kept-binding.test.ts`.
+- **A route edit reloaded the page after a render error the page had recovered from** SPEC J3.1, J3.3, G10. `integration/known-bugs-route-hmr-recovered-error.test.ts`, `integration/route-hmr-browser-throw-then-fix-cases.ts`, `start-plugin-core/tests/integration/start-dev-route-error-recovery.test.ts`.
+- **Two routers on a page: an edit reached the router created last, or the other router's route of the same id** SPEC J3.11. `integration/route-hmr-browser-two-routers.test.ts`, `integration/route-hmr-browser-two-routers-lazy.test.ts`, `integration/route-hmr-browser-shared-tree.test.ts`.
+- **One save that changes a loader's data shape and the component reading it failed** SPEC J3.3. `integration/route-hmr-browser-shape-change-cases.ts`, `start-dev-route-shape-change.test.ts`, `rsbuild/start-dev-route-shape-change.test.ts`.
 
 ### J4 Start environment separation
 
 Paths under `start-plugin-core/tests/` unless noted.
 
-- **Rsbuild with RSC: a server fn only client code reaches is not registered** (as `main`, #7943; RSC phase 1,
-  design-rsc-phase1-settlement.md amendment 4). A server fn whose only importer is a `'use client'` component of a
-  server component, or whose module only client-only code imports (a `<ClientOnly>` child, a `createClientOnlyFn`
-  body, a `<Hydrate>` fallback), answered `Server function info not found` in a cold build, from the persistent cache
-  for the client-only positions, and in a dev server restarted on an up-to-date route tree. The server compilation's
-  closure runs again at the last `finishMake` stage, after the RSC plugin's client handoff: the resolver is built again
-  from what the finished client build calls. A nested chain stays a limit (Accepted limits: "what the settlement's last
-  run builds after the client handoff"). SPEC J4.2. `react-start-rsc/tests/integration/`
-  `rsc-start-rsbuild-build.test.ts`: "a server fn only a 'use client' component of a server component imports runs
-  when clicked", "a server fn only $position of a $where imports runs when clicked"; `rsc-reach-warm-build-rsbuild.test.ts`,
-  `rsc-reach-warm-edit-rsbuild.test.ts`: "a warm build: a server fn only $position of a $where imports answers", "…
-  with the edited value"; `rsc-reach-dev-rsbuild.test.ts`, `rsc-reach-dev-rsbuild-no-cache.test.ts`: "…, after a
-  restart > a server fn only $position of a $where imports answers", without the cache also the #7943 counter.
-- **A `.validator()` link on a stored builder, or wrapped in `as`/`satisfies`, is not stripped from the client**
-  (the chain walk stops at the identifier). SPEC J4.1, J4.8, J4.12. `createServerFn/caller-dead-code.test.ts`: "when
-  the validator link is wrapped in a $name expression"; "when the validator link is on a builder stored in a variable
-  ($name)"; `integration/start-build-env-separation.test.ts`: "$construct: its server code is not in the client bundle,
-  and runs in the SSR build"; `start-compiler-factories.test.ts`: "the client strips a validator link$middleware wrapped
-  in $name"; "the client strips a validator link of a builder stored in a variable".
-- **An isomorphic fn whose link is stored, wrapped or passed through a helper loses that implementation.** SPEC J4.9.
-  `integration/start-build-env-separation.test.ts`: "an isomorphic fn whose $name is stored in a variable runs its
-  implementation in each build"; `start-compiler-factories.test.ts`: "each output keeps its implementation of an
-  isomorphic fn whose $name is stored in a variable"; "each output keeps its implementation of an isomorphic fn with a
-  wrapped chain link: %s"; `start-compiler-cases.test.ts`: "each output keeps its implementation of an isomorphic
-  fn whose chain passes through a helper function".
-- **An isomorphic fn continued from a namespace member or a helper's call renders as the namespace or the helper**
-  (main too; `iso.base.server(f)`, `makeIso('x').server(f)`): the output without the implementation keeps the first
-  link's receiver. SPEC J4.9. `integration/start-build-env-separation.test.ts`: "an isomorphic fn continued from $name
-  runs its implementation in each build".
-- **A factory callee wrapped in `as any` is not resolved.** SPEC J4.5. `start-compiler-factories.test.ts`: "each output
-  keeps its implementation of $shape with the callee in $name".
-- **Builders are traced through identifiers and member expressions only**: namespace members, a re-exported Start
-  namespace, a builder returned by a call or passed through a helper, `wrap(wrap(...))`, a library function creating
-  server fns. SPEC J4.5, J4.12. `start-compiler-cases.test.ts`: "client builds compile a builder read from a
-  namespace import"; "client builds compile factories of a re-exported Start namespace"; "client builds compile a
-  builder returned by a function of $name"; "a server fn whose builder passes through a helper function fails the
-  client"; `createServerFn/declaration-sites.test.ts`: "with %s imported, a server fn wrapped in two calls works like
-  an unwrapped one"; `integration/start-build-server-fn-cases.test.ts`: "a server fn created by a library function: the
-  handler is not in the client bundle, or the build fails clearly". Fix: the client has no server code, or the build
-  fails at the call.
-- **The bundler plugins choose modules by their text** (a factory name, `.handler(`, `<ClientOnly`): builders from
-  other modules, comments inside a chain and namespace `ClientOnly` are missed, and a CommonJS dependency whose text
-  matches is parsed as an ES module. SPEC J4.5, J4.11, J4.16, §5.15. `createServerFn/createServerFn.test.ts`: "a
-  handler called with ${name} is extracted"; `start-compiler-cases.test.ts`: "client builds compile $name finished
-  or called in another module"; `integration/pages/start-compiler-import-forms.test.ts`: "$name alone in its module: the
-  other environment neither loads nor runs the implementation"; "through a namespace member";
-  `integration/start-build-call-shapes.test.ts`: "$name are recognised: the client bundle holds no server code and the
-  shape works"; `integration/start-build-server-fn-cases.test.ts`: "a CommonJS dependency with a top-level return builds
-  and keeps its meaning"; "a CommonJS dependency with a top-level return compiles and keeps its meaning".
-- **Nested env-only factories are found by the factory's exported name**, so a renamed import or local alias is
-  missed. SPEC J4.5, J4.10. `start-compiler-cases.test.ts`: "client: a createServerOnlyFn called through $name is
-  compiled"; "a createServerOnlyFn local alias called in a top-level block works in each environment, or is rejected at
-  the call".
-- **A chain method called through a computed member, or a call whose result is member-called, is never visited.**
-  SPEC J4.5, J4.12. `start-compiler-cases.test.ts`: "$name: the client holds no server code, or the module is
-  rejected at the call"; `integration/start-build-call-shapes.test.ts`: "$name: the client bundle holds no server code
-  and the shape works, or the build fails at the call". The server runs an isomorphic fn's client implementation
-  called through a member of its chain (`.client(fn)['call'](null)`; J4.9, J4.11):
-  `createIsomorphicFn/createIsomorphicFn.test.ts`: "read through a computed member: the server neither holds nor loads
-  the client implementation, the client rejects the read". (Same cause in J7: "renderServerComponent styles the server
-  component when its result is chained".)
-- **Server fns outside a top-level variable declaration are left untransformed, broken or rejected without a
-  position.** SPEC J4.6. `createServerFn/declaration-sites.test.ts`: "a server fn created through an optional call
-  chain compiles like a plain chain or is rejected"; "is a compile error at the capture in every environment: $name";
-  `createServerFn/load-positions.test.ts`: "works in $name: the client gets an RPC, the server runs the handler"; "is
-  a compile error at the server fn in every environment: $name".
-- **A handler that is a `createIsomorphicFn()` or `createServerOnlyFn()` call is compiled first, and the caller never
-  becomes an RPC.** SPEC J4.1, J4.2, G5. `createServerFn/handler-scope.test.ts`: "the handler can be a
-  createIsomorphicFn call, or the module is reported"; `start-compiler-erasure.test.ts`: "a handler that is a
-  createServerOnlyFn call runs on the server when the client calls it";
-  `integration/start-build-call-shapes.test.ts`: "$name: the server fn works, or the build fails naming the file" (in a
-  build, the server entry throws while it loads). Fix: the server fn works, or the build fails with an error naming the
-  file (in dev, an error or a warning naming the file).
-- **Dev edits of a factory module do not recompile its (transitive) importers.** SPEC J4.5, G10.
-  `integration/start-dev-edits.test.ts`: "client: a module importing an edited factory module through a
-  re-export ($name) loads no server code"; "SSR: a module importing an edited factory module through a re-export
-  ($name) gets a server fn"; `integration/start-compiler-dev-edits.test.ts`: "a dev edit of a module a re-export chain
-  ends in recompiles its importers"; "dev: editing a factory module recompiles its importers against the new code".
-- **Dev lookups go through a derived id** (`?server-fn-module-lookup`) a virtual-module plugin or a fresh server does
-  not know. SPEC J4.4, G11. `createServerFn/createServerFn.test.ts`: "a server fn whose factory a virtual module serves by
-  its exact id compiles in dev". A fresh server compiles the module of an id only for an app source (J4.4, R176);
-  outside `srcDirectory` it answers only ids the session registered. `integration/start-dev-server-fn-scope.test.ts`:
-  "an id naming a file in src that nothing imports compiles it and answers".
-- **The dev client compiler loads a top-level callee's module from inside the transform**, which deadlocks with
-  Vite's dependency optimizer. SPEC G1. `integration/start-dev-compile-cases.test.ts`: "transforms a client module
-  with a server fn and a top-level call of a pre-bundled dependency".
-- **A Vue SFC `<script lang="ts">` block is parsed as TSX** (the parser is chosen from the id without its query).
-  SPEC §2.1. `integration/start-vue-sfc-script-ts.test.ts`: "build: a server fn in a <script lang="ts"> block
-  may use angle-bracket type assertions".
-- **With SSR as the provider, a module is two instances in the SSR bundle**, so its top-level code runs twice. SPEC
-  J4.14, G3. Fixed (R157; also #8656): the lazy handler module imports what the module keeps.
-  `integration/start-build-server-fn-cases.test.ts`: "SSR: a server fn module is initialised once and shares its state
-  with SSR code"; `integration/start-compose-server-fn-route.test.ts`: "the server runs the route module once".
-- **Production builds: server fns no client code calls answer HTTP calls by id**: one only server modules define,
-  one private to a module the client imports (a helper another server fn's handler calls), which the client's compile
-  registered before tree-shaking, and one the module exports but the client never uses (its stub, the user's chain
-  ending in `.handler(createClientRpc(id))`, was a call bundlers keep). SPEC J4.2 (R182): the client-origin gate is the set of ids whose client call
-  survives in the emitted client code, on both hosts and under RSC.
-  `integration/start-build-server-fn-cases.test.ts`: "SSR: a server fn only server code references is not callable over
-  HTTP"; `integration/start-build-server-fn-callable.test.ts`: "SSR: a server fn private to a module the client imports
-  is not callable over HTTP, and its own module calls it"; "client: an exported server fn the client never calls leaves
-  the client bundle and is refused over HTTP, and the user code of its chain still runs"; "client: a server fn stub
-  continued by a user call, or a statement after a line without a semicolon, keeps the effects and values of the
-  module"; "SSR: a rebuild follows the importer edits that stop and resume using an exported server fn"; "SSR: a
-  rebuild follows the edits that remove and restore the last client call of a server fn";
-  `react-start-rsc/tests/integration/rsc-start-build.test.ts` and `rsc-start-rsbuild-build.test.ts`: "a server
-  function only server code calls is not callable from the browser".
-- **Vite: the production server-fn resolver is generated before the SSR build found every server fn** (#7213). SPEC
-  J4.2, G4. `integration/start-build-server-fn-cases.test.ts`: "is callable, the app files written %s"; "its caller only
-  client code imports: the caller is callable over HTTP, the app files written %s".
-- **Library discovery reads the `package.json` of `process.cwd()`, not Vite's root.** SPEC J4.16.
-  `integration/start-build-server-fn-cases.test.ts`: "a build run from another directory: a library's server fn runs in
-  the SSR build".
-- **Rsbuild SSR: an isomorphic fn makes the compiler resolve the module's `createMiddleware` import.** SPEC J4.8.
-  `integration/start-build-server-fn-cases.test.ts`: "a module with a middleware and an isomorphic fn builds, and its
-  middleware runs on the server".
-- **Collision suffixes follow discovery order across fresh builds.** SPEC J4.4, G4.
-  `integration/start-build-determinism.test.ts`: "fresh builds keep the function-to-id mapping when discovery order
-  reverses".
-- **`export *` diamonds and cycles poison the build-mode export cache.** SPEC J4.5.
-  `integration/start-compiler-build-export-cache.test.ts`: "export \* $name do not poison the build-mode export cache".
-- **Rsbuild: an `export *` of `@tanstack/react-start` that a factory import goes through fails the build**
-  ("PackagePathNotExported"): the compiler resolves the star export's target with the loader's resolver, which does
-  not resolve the package's `exports` (`import` and `react-server` conditions only); a named re-export is recognised by
-  its name and never resolved. SPEC J4.5, G11. `integration/start-compiler-build-inputs.test.ts`: "$name" (its
-  `rsbuild build` rows of the `export *` chains that re-export the package). Fix: the build resolves the package as the
-  bundler does, and the rows work.
-- **Re-exports are looked up by local name only**, so distinct aliases and shadowing locals resolve to the wrong
-  factory. SPEC J4.5, G15. `start-compiler-cases.test.ts`: "distinct re-export aliases of two factories keep their
-  own kind"; "%s: parameters and locals shadowing the factories are left alone next to a compiled factory call".
-- **Env-specific functions inside a handler are not compiled on the server.** SPEC J4.10.
-  `start-compiler-factories.test.ts`: "the server compiles env-specific functions inside a server fn handler".
-- **A provider module keeps the source's `'use client'`**, so RSC makes its exports client references. SPEC J4.2,
-  J4.17. `react-start-rsc/tests/integration/rsc-start-client-module.test.ts`: "a server function of a 'use client'
-  module runs on the server".
-- **Vite RSC build: a server fn whose only importer is a `'use client'` component is not registered** (the
-  provider build never reaches a module only a client reference imports), so the call answers 500. SPEC J4.2.
-  `react-start-rsc/tests/integration/rsc-start-build.test.ts`: "a server fn only a 'use client' component of a server
-  component imports runs when clicked"; `rsc-start-build-client-reach.test.ts`: "a server fn written as the %s
-  spelling runs when clicked" (an imported builder's typed, parenthesized and non-null `.handler` calls). A lazy
-  import from a `'use client'` module is still not followed (see "Remaining pins"). Fix: every server fn the client
-  references is callable by id.
+- **Rsbuild with RSC: a server fn only client code reaches is not registered** SPEC J4.2. `rsc-start-rsbuild-build.test.ts`, `rsc-reach-warm-build-rsbuild.test.ts`, `rsc-reach-warm-edit-rsbuild.test.ts`, `rsc-reach-dev-rsbuild.test.ts`, `rsc-reach-dev-rsbuild-no-cache.test.ts`. #7943.
+- **A `.validator()` link on a stored builder, or wrapped in `as`/`satisfies`, is not stripped from the client** SPEC J4.1, J4.8, J4.12. `createServerFn/caller-dead-code.test.ts`, `integration/start-build-env-separation.test.ts`, `start-compiler-factories.test.ts`.
+- **An isomorphic fn whose link is stored, wrapped or passed through a helper loses that implementation.** SPEC J4.9. `integration/start-build-env-separation.test.ts`, `start-compiler-factories.test.ts`, `start-compiler-cases.test.ts`.
+- **An isomorphic fn continued from a namespace member or a helper's call renders as the namespace or the helper** SPEC J4.9. `integration/start-build-env-separation.test.ts`.
+- **A factory callee wrapped in `as any` is not resolved.** SPEC J4.5. `start-compiler-factories.test.ts`.
+- **Builders are traced through identifiers and member expressions only** SPEC J4.5, J4.12. `start-compiler-cases.test.ts`, `createServerFn/declaration-sites.test.ts`, `integration/start-build-server-fn-cases.test.ts`.
+- **The bundler plugins choose modules by their text** SPEC J4.5, J4.11, J4.16, §5.15. `createServerFn/createServerFn.test.ts`, `start-compiler-cases.test.ts`, `integration/pages/start-compiler-import-forms.test.ts`, `integration/start-build-call-shapes.test.ts`, `integration/start-build-server-fn-cases.test.ts`.
+- **Nested env-only factories are found by the factory's exported name** SPEC J4.5, J4.10. `start-compiler-cases.test.ts`.
+- **A chain method called through a computed member, or a call whose result is member-called, is never visited.** SPEC J4.5, J4.12. `start-compiler-cases.test.ts`, `integration/start-build-call-shapes.test.ts`, `createIsomorphicFn/createIsomorphicFn.test.ts`.
+- **Server fns outside a top-level variable declaration are left untransformed, broken or rejected without a position.** SPEC J4.6. `createServerFn/declaration-sites.test.ts`, `createServerFn/load-positions.test.ts`.
+- **A handler that is a `createIsomorphicFn()` or `createServerOnlyFn()` call is compiled first, and the caller never becomes an RPC.** SPEC J4.1, J4.2, G5. `createServerFn/handler-scope.test.ts`, `start-compiler-erasure.test.ts`, `integration/start-build-call-shapes.test.ts`.
+- **Dev edits of a factory module do not recompile its (transitive) importers.** SPEC J4.5, G10. `integration/start-dev-edits.test.ts`, `integration/start-compiler-dev-edits.test.ts`.
+- **Dev lookups go through a derived id** SPEC J4.4, G11. `createServerFn/createServerFn.test.ts`, `integration/start-dev-server-fn-scope.test.ts`.
+- **The dev client compiler loads a top-level callee's module from inside the transform** SPEC G1. `integration/start-dev-compile-cases.test.ts`.
+- **A Vue SFC `<script lang="ts">` block is parsed as TSX** SPEC §2.1. `integration/start-vue-sfc-script-ts.test.ts`.
+- **With SSR as the provider, a module is two instances in the SSR bundle** SPEC J4.14, G3. `integration/start-build-server-fn-cases.test.ts`, `integration/start-compose-server-fn-route.test.ts`. #8656.
+- **Production builds: server fns no client code calls answer HTTP calls by id** SPEC J4.2. `integration/start-build-server-fn-cases.test.ts`, `integration/start-build-server-fn-callable.test.ts`, `react-start-rsc/tests/integration/rsc-start-build.test.ts`, `rsc-start-rsbuild-build.test.ts`.
+- **Vite: the production server-fn resolver is generated before the SSR build found every server fn** SPEC J4.2, G4. `integration/start-build-server-fn-cases.test.ts`. #7213.
+- **Library discovery reads the `package.json` of `process.cwd()`, not Vite's root.** SPEC J4.16. `integration/start-build-server-fn-cases.test.ts`.
+- **Rsbuild SSR: an isomorphic fn makes the compiler resolve the module's `createMiddleware` import.** SPEC J4.8. `integration/start-build-server-fn-cases.test.ts`.
+- **Collision suffixes follow discovery order across fresh builds.** SPEC J4.4, G4. `integration/start-build-determinism.test.ts`.
+- **`export *` diamonds and cycles poison the build-mode export cache.** SPEC J4.5. `integration/start-compiler-build-export-cache.test.ts`.
+- **Rsbuild: an `export *` of `@tanstack/react-start` that a factory import goes through fails the build** SPEC J4.5, G11. `integration/start-compiler-build-inputs.test.ts`.
+- **Re-exports are looked up by local name only** SPEC J4.5, G15. `start-compiler-cases.test.ts`.
+- **Env-specific functions inside a handler are not compiled on the server.** SPEC J4.10. `start-compiler-factories.test.ts`.
+- **A provider module keeps the source's `'use client'`** SPEC J4.2, J4.17. `react-start-rsc/tests/integration/rsc-start-client-module.test.ts`.
+- **Vite RSC build: a server fn whose only importer is a `'use client'` component is not registered** SPEC J4.2. `react-start-rsc/tests/integration/rsc-start-build.test.ts`, `rsc-start-build-client-reach.test.ts`.
 
 ### J5 Deferred hydration `<Hydrate>`
 
-- **Solid's `ref={x}` was no assignment of `x`** (Astra hydrate B4, round 3 B2; the router's split too): a
-  module-level `let` named by a ref in split children, or in a helper only they render, was copied into the chunk
-  (code outside read `undefined`); a component `let` set by a ref outside the boundary reached the children as the
-  value of then (a later-mounting element never seen); a split Solid route component whose ref named a module `let`
-  that `beforeLoad` reads assigned its chunk's copy. The analysis now marks such a ref as possibly assigning, unless the
-  binding holds a callback nothing assigns (Solid calls it); placement's write table and the mutation model count
-  the mark where the output keeps the ref. SPEC J5.5, J5.8, J2.4.
-  `start-plugin-core/tests/integration/pages/hydrate-boundary-forms.test.ts`: "client: a Solid ref in the children
-  naming a module let binds the let the module reads", "client: children with a Solid ref naming a module let in a helper
-  only the children render stay in place with one warning", "Solid: split children with $name build and bind it";
-  `start-plugin-core/tests/integration/hydrate-pages-solid.ts`: "a split handler reads an element a later ref outside
-  the boundary binds"; `router-plugin/tests/code-splitter-main-shapes-this.test.ts`: "keeps beforeLoad reading the element
-  the component's ref binds".
-  Paths under `start-plugin-core/tests/integration/`; `pages/` means `integration/pages/`.
-
-- **A split component with a boundary that another option reads goes to the shared module without its lazy
-  component.** SPEC J2.20. `hydrate-build-cases.ts`: "boundaries in split route options that another option reads
-  hydrate in the boundaries the server renders".
-- **The parent of a boundary keeps a declaration only the children use when another removed declaration reads it
-  too.** The parent prunes with its own walk (`stripBindingsOnlyReferencedByNodes` in `hydrate-when-transform.ts`),
-  which drops a binding only when every reference lies in the one node it is pruning: the shared end of a diamond and
-  both halves of a cycle (mutual recursion, a class and a const) stay, with their imports. SPEC G16, J5.6. Fix: the
-  parent drops everything only the children used, whatever the shape. `pages/hydrate-dead-code-shapes.test.ts`:
-  "client: the parent drops what only the children use through a diamond" (and "… mutually recursive functions",
-  "… a class and a const that read each other").
-- **A namespace member `<Start.Hydrate>` is not a boundary.** SPEC J5.1. `hydrate-pages-react.ts` and
-  `hydrate-pages-solid.ts`: "a namespace-imported Start.Hydrate loads its children when it hydrates".
-- **Module-level declarations reach the chunk only for some forms** (nested `var`s, `import X = ns.X`,
-  default-exported functions, enums, namespaces, assigned `let`s are dropped). SPEC G1.
-  `pages/hydrate-module-level.test.ts`: "client: a var declared in a nested block that the children read
-  reaches the chunk"; "client: a TypeScript import
-  alias used by the split children is declared in the chunk"; "client: $name used by the children reaches the chunk".
-- **The chunk removes any binding named `Route` without importing the route.** SPEC G1, J2.4.
-  `pages/hydrate-module-level.test.ts`: "client: split children reading Route $name use the one route";
-  "client: an unexported component named Route that the children render reaches the chunk".
-- **A hook called through a namespace (`React.useId()`) is not rejected.** SPEC J5.5.
-  `pages/hydrate-boundary-forms.test.ts`: "client: a hook called through a namespace is rejected at the boundary".
-- **React's `use` (`use(Context)`, `use(promise)`) directly in the children is no hook** (Astra hydrate B3): the
-  hook rule matches `use` followed by a capital or a digit, so the call moves into the chunk's component, below a
-  Provider the same return renders around the boundary: the server renders the outer value, the client the
-  Provider's (React #418). Rejected like a hook call (ruling 11-18), by binding. SPEC J5.5.
-  `pages/hydrate-boundary-forms.test.ts`: "client: $name in the children is rejected at the call"; "use(Context) $name
-  reads the same context on both sides"; "a local function named use in the children is no hook".
-- **Children are read from JSX children only, never from a `children` prop or spread.** SPEC J5.2, J5.4.
-  `pages/hydrate-split-modules.test.ts`: "client: the children prop ($name) of a self-closing boundary is deferred";
-  `pages/hydrate-ids-and-captures.test.ts`: "client: children passed through $name render without unused chunks"; "client: a
-  boundary nested in a children prop hydrates with the id the server renders".
-- **`<Hydrate>` is matched by name, not binding.** SPEC G15. `pages/hydrate-ids-and-captures.test.ts`: "client: a local
-  component named Hydrate is left alone".
-- **Server and client number boundaries differently** (a boundary in a `fallback`, a copied component, code other
-  transforms removed first). SPEC J5.4. `pages/hydrate-ids-and-captures.test.ts`: "a Hydrate inside a fallback does not shift
-  the chunks of later boundaries"; "client: $name hydrates like the server renders it"; "a later boundary keeps its id
-  and its children next to $name".
-- **Text children move as raw strings** (no JSX line collapsing; edge spaces dropped). SPEC G1, J5.9.
-  `pages/hydrate-ids-and-captures.test.ts`: "client: spaces around a single child on one line render like on the server"
-  (text-only children are no longer moved, D-26).
-- **Capture analysis is wrong**: locals named `key`/`ref` become React props; tags starting with `_`, `$` or non-ASCII
-  letters, member-expression tags and enums are not passed; bindings declared inside the children and property names
-  are taken for captures. SPEC J5.2. `pages/hydrate-ids-and-captures.test.ts`: "client: captured
-  locals named key and ref reach the split children"; "client: the split children render a local component named %s";
-  "client: the split children render member-expression tags of $name"; "client: the split children render a component
-  bound inside them"; "client: property names, method keys and optional members are no reads of a local"; "client: the
-  split children read a local enum". (`main` rewrote `arguments` to another function's; it is now refused, J5.5:
-  `pages/hydrate-moved-code.test.ts`.)
-- **A Solid directive (`use:tip`) is no use of `tip`**: the chunk neither declares a module-level `tip` nor receives
-  a component's `tip`, and Solid's JSX transform calls it there ("tip is not defined"). SPEC G1, J5.2.
-  `hydrate-pages-solid.ts`: "split children run a directive declared in the $where".
-- **A Solid `ref={input}` to a `let` of the component assigns the chunk's own copy**: the `let` is passed to the
-  chunk as a prop, so the component never sees the element. SPEC J5.8. `hydrate-pages-solid.ts`: "a ref in split
-  children binds the let of their component".
-- **A `this` owned by a function inside the children is rejected.** SPEC J5.5. `pages/hydrate-ids-and-captures.test.ts`:
-  "client: split children may use the own `this` of $name".
-- **`await` in children moves into a synchronous chunk component.** SPEC J5.5, G1. `pages/hydrate-moved-code.test.ts`:
-  "$name: at the use" (row "`await`").
-- **A text-only boundary's chunk has an empty source map.** SPEC G6. Text only is no longer split (decision 12); split
-  text maps: `pages/hydrate-ids-and-captures.test.ts`: "client: the split text of a boundary maps to its line and
-  column".
+- **Solid's `ref={x}` was no assignment of `x`** SPEC J5.5, J5.8, J2.4. `start-plugin-core/tests/integration/pages/hydrate-boundary-forms.test.ts`, `start-plugin-core/tests/integration/hydrate-pages-solid.ts`, `router-plugin/tests/code-splitter-main-shapes-this.test.ts`.
+- **A split component with a boundary that another option reads goes to the shared module without its lazy component.** SPEC J2.20. `hydrate-build-cases.ts`.
+- **The parent of a boundary keeps a declaration only the children use when another removed declaration reads it too.** SPEC G16, J5.6. `pages/hydrate-dead-code-shapes.test.ts`.
+- **A namespace member `<Start.Hydrate>` is not a boundary.** SPEC J5.1. `hydrate-pages-react.ts`, `hydrate-pages-solid.ts`.
+- **Module-level declarations reach the chunk only for some forms** SPEC G1. `pages/hydrate-module-level.test.ts`.
+- **The chunk removes any binding named `Route` without importing the route.** SPEC G1, J2.4. `pages/hydrate-module-level.test.ts`.
+- **A hook called through a namespace (`React.useId()`) is not rejected.** SPEC J5.5. `pages/hydrate-boundary-forms.test.ts`.
+- **React's `use` (`use(Context)`, `use(promise)`) directly in the children is no hook** SPEC J5.5. `pages/hydrate-boundary-forms.test.ts`. #418.
+- **Children are read from JSX children only, never from a `children` prop or spread.** SPEC J5.2, J5.4. `pages/hydrate-split-modules.test.ts`, `pages/hydrate-ids-and-captures.test.ts`.
+- **`<Hydrate>` is matched by name, not binding.** SPEC G15. `pages/hydrate-ids-and-captures.test.ts`.
+- **Server and client number boundaries differently** SPEC J5.4. `pages/hydrate-ids-and-captures.test.ts`.
+- **Text children move as raw strings** SPEC G1, J5.9. `pages/hydrate-ids-and-captures.test.ts`.
+- **Capture analysis is wrong** SPEC J5.2. `pages/hydrate-ids-and-captures.test.ts`, `pages/hydrate-moved-code.test.ts`.
+- **A Solid directive (`use:tip`) is no use of `tip`** SPEC G1, J5.2. `hydrate-pages-solid.ts`.
+- **A Solid `ref={input}` to a `let` of the component assigns the chunk's own copy** SPEC J5.8. `hydrate-pages-solid.ts`.
+- **A `this` owned by a function inside the children is rejected.** SPEC J5.5. `pages/hydrate-ids-and-captures.test.ts`.
+- **`await` in children moves into a synchronous chunk component.** SPEC J5.5, G1. `pages/hydrate-moved-code.test.ts`.
+- **A text-only boundary's chunk has an empty source map.** SPEC G6. `pages/hydrate-ids-and-captures.test.ts`.
 
 ### J6 Import protection
 
 Paths under `start-plugin-core/tests/integration/`; `ip/` means `integration/importProtection/`.
 
-- **An overtaken compile still published** (settlement design, step 0; whole-PR review C6-02): a compile whose answer
-  a newer request, an event or a removal overtook while it waited (a resolution a plugin holds, an async
-  `allowImport`) wrote import protection's state and reported its violations when it answered last. Vite dev. SPEC
-  J6.5. Fixed in step 2 (`session.transform`: a compile's shared writes and reports follow only a current answer).
-  `start-dev-settlement.test.ts`: "C6-02b: an import the newer text removed is not reported", "the file saved with
-  other text and back (A, B, A): the older A reports nothing", "the file removed and created again with the same
-  bytes: the older compile reports nothing", "a dependency-only rebuild of the same text: the older compile reports
-  nothing".
-- **Allowing an import only silenced the report on `main`** (`onViolation` returning `false`, replaced by
-  `allowImport`): the mock was already chosen. SPEC J6.6.
-  `ip/allow-import-cases.ts` (Vite and Rsbuild builds): "true: the real module, from the only pass; no report";
-  `ip/dev.test.ts`: "allowImport returning true: the client gets the real module"; "with behavior "error", an
-  import of a denied file it allows gets the real module"; `ip/policy.test.ts`: "the client gets the real module".
-- **Exempt importers get the mock** (the denied file is mocked in its own transform, for every importer). SPEC J6.7.
-  `ip/exemptions.test.ts`: "the exempt importer gets the real module, and is not reported" (two tables);
-  `ip/policy.test.ts`: "an importer $how gets the real module".
-- **With `include`, a denied file outside the patterns is never mocked.** SPEC J6.8. `ip/exemptions.test.ts`: "an
-  importer that is not exempt gets the mock and is reported" (two tables).
-- **Marker violations ignore which importer is exempt** (Vite reports the marked module; Rsbuild mocks it for every
-  importer and blames the nearest chain). SPEC J6.7, J6.5. `ip/build-markers.test.ts`: "imported only by an ignored
-  importer does not fail the build"; "imported only by an ignored importer: the ignored importer gets the real module";
-  "in mock mode, an ignored importer gets the real module, another importer a safe mock, and only the other importer is
-  reported"; "imported by an ignored importer and, further from the entry, another importer: the violation blames the
-  other importer".
-- **A denied file only a module of a custom type imports is mocked but not reported** (Rsbuild: the importer is not
-  compiled). SPEC J6.1. `ip/dev-outcomes.test.ts`: "a module of a custom type importing a denied file is reported,
-  and its real code does not run".
-- **`mockAccess` is ignored in production and server mocks** (always silent). SPEC J6.3. `ip/build-mock.test.ts`:
-  "with mockAccess $mockAccess, using the mock of $denied is reported as an $severity naming the import";
-  `ip/dev.test.ts`: "$mockAccess: the server gets a safe mock, and using it is reported as an $severity naming the
-  import".
-- **A build marker violation mocks only the marker import**; the marked module keeps its code. SPEC J6.3, J6.8.
-  `ip/build-mock.test.ts`: "%s is mocked, with a warning".
-- **`export *` from a denied module re-exports nothing** (`undefined` in an Rsbuild build; the importer fails to load
-  in dev). SPEC J6.8. `ip/build-mock.test.ts`: "a name re-exported with `export \*` from a denied specifier is a safe
-  mock, or the build fails"; `start-dev-edits.test.ts`: "client: a name re-exported with `export \*` from $name is
-  a mock, or the server warns at the `export \*`".
-- **`excludeFiles` and dependency markers are handled inconsistently** (Vite checks a dependency's marker whatever
-  `excludeFiles` says; Rsbuild skips it even with `excludeFiles: []`; with `excludeFiles: []` dev rewrites to the real
-  file or reports nothing). SPEC J6.10. `ip/build-options.test.ts`: "by default, the server-only marker of a dependency
-  is not checked"; "[] checks the markers of dependencies: a server-only-marked dependency fails the build";
-  `ip/dev.test.ts`: "by default, is not logged, and the client gets the real module"; "with excludeFiles: [], is logged,
-  and the client gets a safe mock"; `ip/default-rules.test.ts`: "the client reports the dependency file it denies, and
-  does not load it"; "the server reports the dependency file it denies".
-- **Rsbuild builds count denied modules the client bundle dropped.** SPEC J6.4. `ip/build.test.ts`: "a
-  server-only-marked module re-exported by a barrel the client uses other exports of builds without any report";
-  `ip/build-outcomes.test.ts`: "a denied module the client bundle drops does not fail the build"; "in mock mode, an unused
-  denied module leaves nothing in the client bundle and no warning".
-- **Dev logs only violations reachable from Start's router and start entries.** SPEC J6.9. `ip/dev-page.test.ts`: "a
-  denied import of a module the client entry imports is logged"; "a client-only import of a module the server entry
-  imports is mocked on the server and logged".
-- **An edit drops every import-graph edge pointing at the edited module**, so new violations are discarded. SPEC
-  J6.13. `ip/dev.test.ts`: "added by an edit of the importer is logged at its original import or surviving use, with a
-  trace from the entry"; "'always' logs a violation again after an edit"; `ip/edits-page.test.ts`: "the step reports
-  its violations, and only those".
-- **`log` counts are wrong in dev** (one import logged for the specifier and again for the mock's resolved path, and
-  twice per load with `'always'`). SPEC J6.5. `ip/dev.test.ts`: "'once' logs one warning for one import"; "'always' logs
-  one warning for one import each time its module is loaded".
-- **An MDX importer's location ignores its source map.** SPEC J6.5. `ip/dev.test.ts`: "importing a denied file, the
-  warning names the .mdx page, located in its original mapped source".
-- **Dev reads `getModuleInfo(importer).code`, which Vite's dev server does not support.** SPEC J6.8.
-  `ip/dev.test.ts`: "importing a denied specifier gets the mock, and the dev server logs a warning naming it";
-  `start-dev-edits.test.ts`: "client: a server fn module calling a function of a denied specifier at the top
-  level loads".
-- **Marker state is known only after a transform**, and Vite keeps importers' transforms after an edit. SPEC J6.11,
-  J6.13. `ip/dev.test.ts`: "is mocked when the client loads the importer first"; "after an edit adds the marker, the
-  violation is logged"; "after an edit adds the marker, the importer gets the mock"; `start-dev-edits.test.ts`:
-  "client: the importer of a module whose server-only marker was removed loads the module".
-- **Server-fn lookups pre-transform modules and silence them** (recorded as lookup modules by path). SPEC J6.4.
-  `ip/dev.test.ts`: "a helper a server fn factory module uses only inside .server() is not logged";
-  `ip/dev-outcomes.test.ts`: "a server fn factory module calling a denied import at the top level fails to load"; "a
-  module a server fn factory module imports, calling a denied import at the top level, fails to load".
-- **A map's relative `sources` are taken as the importer's file.** SPEC J6.5, §5.7. `ip/dev.test.ts`: "a denied import
-  of a module a server fn factory module re-exports is reported at its original import or use, with its path".
-- **Warm-up and per-environment `buildStart` discard pending violations.** SPEC J6.11. `ip/dev.test.ts`: "a denied
-  import of a module warmed up before its importers is logged once the client loads the app"; "with
-  perEnvironmentStartEndDuringDev, a denied import of a module the client loads after the server rendered is logged".
-- **Full-bundle dev takes route modules as entries**, so traces stop early. SPEC J6.5. `ip/dev.test.ts`: "the trace of a
-  denied file imported from a module of src/routes leads from the router entry".
-- **The silent mock loads only by its exact id**, not with the lookup query. SPEC J6.8, G11. `ip/dev.test.ts`: "with
-  mockAccess off, a server fn built with a factory of a denied file gets the mock in the client bundle and is logged at
-  its original import or use".
-- **Source maps for diagnostics are captured only for some modules**, so locations are compiled coordinates. SPEC
-  J6.5. `ip/dev.test.ts`: "in a JSX module, a use of a denied file imported through a subpath import alias is located on
-  its source line"; `ip/reported-location-trace.test.ts`: "$build: after $name".
-- **`maxTraceDepth` is applied from the entry side** and loses the importer. SPEC J6.5. `ip/dev.test.ts`: "with
-  maxTraceDepth, a deeper trace is cut, keeping the importer".
-- **A specifier mock exports only statically read names, and an Rsbuild mock build inlines enum values.** SPEC J6.8.
-  `ip/dev-outcomes.test.ts`: "vite dev: ${name}."
-- **Rsbuild: a dynamic `import()` of a denied specifier is neither reported nor mocked.** SPEC J6.1.
-  `ip/build-outcomes.test.ts`: "a client dynamic import of a denied specifier fails the build, reporting one client
-  violation".
-- **Denied non-JS/TS files (`.server.json`, `.server.cjs`) keep their content or fail the build.** SPEC J6.8.
-  `ip/build-outcomes.test.ts`: "in mock mode, a denied .server.json file is mocked, with a warning"; "in mock mode, a denied
-  .server.cjs file is mocked, with a warning".
-- **Traces skip modules outside the source directory (Vite) or collapse when a module imports the entry back
-  (Rsbuild).** SPEC J6.5. `ip/reported-location-trace.test.ts`: "the trace goes through modules outside the source
-  directory"; "the trace starts at the entry when a module imports the entry back".
-- **The usage lookup misjudges uses** (a member property named like the import, any `<name>ServerFn.handler(...)`,
-  type positions, JSX elements, a wrapped `createServerOnlyFn` argument). SPEC J6.5. `ip/reported-location.test.ts`:
-  "$channel: $name." (four tables).
-- **Rsbuild names the importer after the source map URL** (`webpack://…/./src/a.tsx`). SPEC J6.5, §5.7.
-  `ip/reported-location.test.ts`: "$channel ($name): a JSX element."
-- **A violation through a vite-tsconfig-paths alias reports the mapped specifier, without a location.** SPEC J6.5,
-  G11. `ip/alias.test.ts`: "the build fails, reporting the aliased specifier at its original line".
-- **Rsbuild `source.transformImport` bypasses specifier denials, and its locations do not map back.** SPEC J6.1,
-  J6.5. `rsbuild/import-protection.test.ts`: "the file rule denies the module it resolves to: the importer is reported at
-  the import or the use"; "denied as written, the build fails on it, reporting the importer at the import or the use".
-- **Rsbuild dev with RSC: an exempt importer's denied import was denied after a rebuild** (RSC investigation L1;
-  `main` serves the mock, which J6.7 also rules out): a `'use client'` component that a route and a server component
-  both render (a module of the `ssr` and of the `rsc` compile environment), exempt from import protection, imports a
-  denied file; import protection's edge index was keyed by importer id, so the RSC layer's compile of the component
-  replaced the SSR layer's row and the SSR compile denied the file after a route added while the server was stopped
-  or a removed or restored use. Each Rspack layer is its own compile environment now (RSC phase 1). SPEC J6.7.
-  `react-start-rsc/tests/integration/rsc-dual-layer-dev-rsbuild.test.ts`: "a route added while the server was stopped
-  shows both real labels once the generator rebuilt the tree", "then removing the server component's use keeps the
-  route's real label", "then restoring the server component's use shows both real labels", "after the fresh start,
-  removing …", "after the fresh start, restoring …".
-- **Rsbuild: a denied non-code file a pattern reached shipped to the client** (`main` too; system review u6#1): Start's
-  loader met a denied `*.server.json` or `*.server.css` only through an asset query or `new URL`, so
-  `import.meta.webpackContext` or a template `import()` emitted its text. Its rule now takes such a file whatever
-  reaches it, as Vite's `load` does (a JSON module's mock is `{}`). SPEC J6.1.
-  `ip/known-bugs-asset-forms.test.ts`: "rsbuild build: a denied JSON file, plain webpackContext, is mocked and
-  reported".
-- **Vite: a denied file that `new URL('./x.server.ts', import.meta.url)` names shipped to the client** (`main` too; system
-  review u6#1): Vite's `vite:asset-import-meta-url` reads the file from disk (no `resolveId` or `load`) and inlines it
-  as a `data:` URL or emits it as an asset. The client inlines no file import protection may deny, and the build
-  judges every emitted asset by its source file: a denied one is reported at the module naming it, emptied in mock
-  mode, an error in error mode. SPEC J6.1. `ip/known-bugs-asset-forms.test.ts`: "vite build: a denied file, new URL,
-  is mocked and reported", "… a marked file, new URL, …", "vite build: a denied file, new URL, fails an error-mode
-  build at its importer".
+- **An overtaken compile still published** SPEC J6.5. `start-dev-settlement.test.ts`.
+- **Allowing an import only silenced the report on `main`** SPEC J6.6. `ip/allow-import-cases.ts`, `ip/dev.test.ts`, `ip/policy.test.ts`.
+- **Exempt importers get the mock** SPEC J6.7. `ip/exemptions.test.ts`, `ip/policy.test.ts`.
+- **With `include`, a denied file outside the patterns is never mocked.** SPEC J6.8. `ip/exemptions.test.ts`.
+- **Marker violations ignore which importer is exempt** SPEC J6.7, J6.5. `ip/build-markers.test.ts`.
+- **A denied file only a module of a custom type imports is mocked but not reported** SPEC J6.1. `ip/dev-outcomes.test.ts`.
+- **`mockAccess` is ignored in production and server mocks** SPEC J6.3. `ip/build-mock.test.ts`, `ip/dev.test.ts`.
+- **A build marker violation mocks only the marker import** SPEC J6.3, J6.8. `ip/build-mock.test.ts`.
+- **`export *` from a denied module re-exports nothing** SPEC J6.8. `ip/build-mock.test.ts`, `start-dev-edits.test.ts`.
+- **`excludeFiles` and dependency markers are handled inconsistently** SPEC J6.10. `ip/build-options.test.ts`, `ip/dev.test.ts`, `ip/default-rules.test.ts`.
+- **Rsbuild builds count denied modules the client bundle dropped.** SPEC J6.4. `ip/build.test.ts`, `ip/build-outcomes.test.ts`.
+- **Dev logs only violations reachable from Start's router and start entries.** SPEC J6.9. `ip/dev-page.test.ts`.
+- **An edit drops every import-graph edge pointing at the edited module** SPEC J6.13. `ip/dev.test.ts`, `ip/edits-page.test.ts`.
+- **`log` counts are wrong in dev** SPEC J6.5. `ip/dev.test.ts`.
+- **An MDX importer's location ignores its source map.** SPEC J6.5. `ip/dev.test.ts`.
+- **Dev reads `getModuleInfo(importer).code`, which Vite's dev server does not support.** SPEC J6.8. `ip/dev.test.ts`, `start-dev-edits.test.ts`.
+- **Marker state is known only after a transform** SPEC J6.11, J6.13. `ip/dev.test.ts`, `start-dev-edits.test.ts`.
+- **Server-fn lookups pre-transform modules and silence them** SPEC J6.4. `ip/dev.test.ts`, `ip/dev-outcomes.test.ts`.
+- **A map's relative `sources` are taken as the importer's file.** SPEC J6.5, §5.7. `ip/dev.test.ts`.
+- **Warm-up and per-environment `buildStart` discard pending violations.** SPEC J6.11. `ip/dev.test.ts`.
+- **Full-bundle dev takes route modules as entries** SPEC J6.5. `ip/dev.test.ts`.
+- **The silent mock loads only by its exact id** SPEC J6.8, G11. `ip/dev.test.ts`.
+- **Source maps for diagnostics are captured only for some modules** SPEC J6.5. `ip/dev.test.ts`, `ip/reported-location-trace.test.ts`.
+- **`maxTraceDepth` is applied from the entry side** SPEC J6.5. `ip/dev.test.ts`.
+- **A specifier mock exports only statically read names, and an Rsbuild mock build inlines enum values.** SPEC J6.8. `ip/dev-outcomes.test.ts`.
+- **Rsbuild: a dynamic `import()` of a denied specifier is neither reported nor mocked.** SPEC J6.1. `ip/build-outcomes.test.ts`.
+- **Denied non-JS/TS files (`.server.json`, `.server.cjs`) keep their content or fail the build.** SPEC J6.8. `ip/build-outcomes.test.ts`.
+- **Traces skip modules outside the source directory (Vite) or collapse when a module imports the entry back (Rsbuild).** SPEC J6.5. `ip/reported-location-trace.test.ts`.
+- **The usage lookup misjudges uses** SPEC J6.5. `ip/reported-location.test.ts`.
+- **Rsbuild names the importer after the source map URL** SPEC J6.5, §5.7. `ip/reported-location.test.ts`.
+- **A violation through a vite-tsconfig-paths alias reports the mapped specifier, without a location.** SPEC J6.5, G11. `ip/alias.test.ts`.
+- **Rsbuild `source.transformImport` bypasses specifier denials, and its locations do not map back.** SPEC J6.1, J6.5. `rsbuild/import-protection.test.ts`.
+- **Rsbuild dev with RSC: an exempt importer's denied import was denied after a rebuild** SPEC J6.7. `react-start-rsc/tests/integration/rsc-dual-layer-dev-rsbuild.test.ts`.
+- **Rsbuild: a denied non-code file a pattern reached shipped to the client** SPEC J6.1. `ip/known-bugs-asset-forms.test.ts`.
+- **Vite: a denied file that `new URL('./x.server.ts', import.meta.url)` names shipped to the client** SPEC J6.1. `ip/known-bugs-asset-forms.test.ts`.
 
 ### J7 RSC CSS injection
 
 Paths under `react-start-rsc/tests/integration/`.
 
-- **An identifier or spread `renderToReadableStream` argument is skipped silently** (no warning; Rsbuild's compiler
-  host would drop it too). SPEC J7.3. `rsc-css-diagnostics.test.ts`: "%s dev warns about the CSS limitation once per
-  source file, naming it"; `rsc-css.test.ts`: "dev: renderToReadableStream with $name warns, naming the file".
-- **Rsbuild writes Start's virtual modules under `process.cwd()`.** SPEC G11, J4.16. `rsc-css-rsbuild-root.test.ts`:
-  "Rsbuild: the app compiles when the process does not run in the app directory".
-- **Rsbuild injects CSS in server-fn provider modules only**, so a render call in a helper module is unstyled. SPEC
-  J7.1, J7.2. `rsc-css-rsbuild.test.ts` (Rsbuild dev) and `rsc-css-rsbuild-build.test.ts` (production build), rows
-  of `rsc-css-rsbuild-app.ts`: "a render call in a helper module styles the server component".
-- **A conditional whose branches are all JSX is not wrapped.** SPEC J7.3. `rsc-css.test.ts`:
-  "renderToReadableStream($argument) styles the stream"; "a false ternary stream carries its selected badge CSS".
-- **A comment before the JSX argument becomes JSX text.** SPEC J7.4, G12. `rsc-css.test.ts`: "renderToReadableStream
-  does not render $name before the JSX argument".
-- **A call whose result is member-called is never visited** (see J4). SPEC J7.2. `rsc-css.test.ts`:
-  "renderServerComponent styles the server component when its result is chained".
+- **An identifier or spread `renderToReadableStream` argument is skipped silently** SPEC J7.3. `rsc-css-diagnostics.test.ts`, `rsc-css.test.ts`.
+- **Rsbuild writes Start's virtual modules under `process.cwd()`.** SPEC G11, J4.16. `rsc-css-rsbuild-root.test.ts`.
+- **Rsbuild injects CSS in server-fn provider modules only** SPEC J7.1, J7.2. `rsc-css-rsbuild.test.ts`, `rsc-css-rsbuild-build.test.ts`, `rsc-css-rsbuild-app.ts`.
+- **A conditional whose branches are all JSX is not wrapped.** SPEC J7.3. `rsc-css.test.ts`.
+- **A comment before the JSX argument becomes JSX text.** SPEC J7.4, G12. `rsc-css.test.ts`.
+- **A call whose result is member-called is never visited** SPEC J7.2. `rsc-css.test.ts`.
 
 ## Upstream issues that affect the suite
 
