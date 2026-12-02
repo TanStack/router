@@ -274,4 +274,43 @@ describe('final manifest resolver', () => {
       },
     })
   })
+
+  it('keeps a transform cached by a request when warmup fails afterwards', async () => {
+    let rejectWarmup!: (error: Error) => void
+    const requestTransform = vi.fn<TransformAssetsFn>(({ url }) => url)
+    const createTransform = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectWarmup = reject
+          }),
+      )
+      .mockImplementation(async () => requestTransform)
+    const getBaseManifest = vi.fn(async () => baseManifest)
+    const resolver = createFinalManifestResolver({
+      inlineCss: false,
+      transformAssets: { createTransform, warmup: true },
+      cacheCreateTransform: true,
+    })
+
+    const warmup = resolver.warmup({ getBaseManifest })
+    await vi.waitFor(() => expect(createTransform).toHaveBeenCalledTimes(1))
+    await resolver.resolveCached({
+      request: new Request('https://example.com'),
+      requestInlineCss: true,
+      getBaseManifest,
+    })
+
+    rejectWarmup(new Error('warmup failed'))
+    await expect(warmup).rejects.toThrow('warmup failed')
+
+    await resolver.resolveCached({
+      request: new Request('https://example.com'),
+      requestInlineCss: false,
+      getBaseManifest,
+    })
+
+    expect(createTransform).toHaveBeenCalledTimes(2)
+  })
 })

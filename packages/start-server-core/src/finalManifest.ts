@@ -55,7 +55,7 @@ interface FinalManifestTransformResolver {
   getTransformFn: (
     ctx: CreateTransformAssetsContext,
   ) => Promise<TransformAssetsFn | undefined>
-  clearCachedCreateTransform: () => void
+  clearCachedCreateTransform: (owner: TransformAssetsFn | undefined) => void
 }
 
 export interface FinalManifestResolver {
@@ -106,8 +106,12 @@ function createFinalManifestTransformResolver(
 
   let cachedCreateTransform: TransformAssetsFn | undefined
 
-  const clearCachedCreateTransform = () => {
-    cachedCreateTransform = undefined
+  // Only drop the cached transform the failed warmup itself used, so a
+  // transform published by a successful request load stays cached.
+  const clearCachedCreateTransform = (owner: TransformAssetsFn | undefined) => {
+    if (owner && cachedCreateTransform === owner) {
+      cachedCreateTransform = undefined
+    }
   }
 
   return {
@@ -295,7 +299,7 @@ function warmupFinalManifest(opts: {
   finalManifestCache: FinalManifestCache
   getBaseManifest: () => Promise<ServerManifest>
   getTransformFn: () => Promise<TransformAssetsFn | undefined>
-  onError?: () => void
+  onError?: (transformFn: TransformAssetsFn | undefined) => void
 }): Promise<ServerManifest> | undefined {
   if (
     !opts.enabled ||
@@ -308,6 +312,7 @@ function warmupFinalManifest(opts: {
   // Warmup runs when the handler is created, before any request fills the
   // cache.
   const inlineCss = opts.handlerDefaultInlineCss
+  let warmupTransformFn: TransformAssetsFn | undefined
   const warmupPromise = cacheFinalManifestPromise(
     opts.finalManifestCache,
     getFinalManifestCacheKey(inlineCss),
@@ -316,6 +321,7 @@ function warmupFinalManifest(opts: {
         opts.getBaseManifest(),
         opts.getTransformFn(),
       ])
+      warmupTransformFn = transformFn
 
       return buildFinalManifest({
         base,
@@ -326,7 +332,8 @@ function warmupFinalManifest(opts: {
   )
 
   if (opts.onError) {
-    void warmupPromise.catch(opts.onError)
+    const onError = opts.onError
+    void warmupPromise.catch(() => onError(warmupTransformFn))
   }
 
   return warmupPromise
