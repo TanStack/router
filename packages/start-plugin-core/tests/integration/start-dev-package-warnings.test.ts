@@ -290,7 +290,7 @@ describe('vite dev, a pre-bundled package is installed code', () => {
     const lib = installPackage('npm', {
       name: 'old-lib',
       files: {
-        'index.js': `import { createServerFn } from '@tanstack/react-start'\nexport const fn = createServerFn().inputValidator((d) => d).handler(async () => 'MARK')\n`,
+        'index.js': `import { createServerOnlyFn } from '@tanstack/react-start'\nlet impl = () => 'MARK_FIRST'\nimpl = () => 'MARK_SECOND'\nexport const fn = createServerOnlyFn(impl)\n`,
       },
     })
     const page = await devPage(

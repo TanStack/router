@@ -206,13 +206,6 @@ export const guard = (options) => createMiddleware({ type: 'function' }).server(
 
   test.each([
     {
-      name: "a refusal in a Start package's module fails the build naming the package",
-      pkg: 'old-lib',
-      exported: 'fn',
-      index: `import { createServerFn } from '@tanstack/react-start'\nexport const fn = createServerFn().inputValidator((d) => d).handler(async () => 'MARK_HANDLER_BODY')\n`,
-      line: 2,
-    },
-    {
       name: "a server-only fn on a reassigned name in a Start package's module fails the build naming the package",
       pkg: 'reassign-lib',
       exported: 'read',

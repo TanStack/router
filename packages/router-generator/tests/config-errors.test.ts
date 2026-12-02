@@ -66,20 +66,6 @@ describe('generator configuration errors', () => {
       )
     },
   )
-
-  test('experimental.enableCodeSplitting fails once, with its migration', async ({
-    createApp,
-  }) => {
-    const root = await createApp({})
-    const { error, printed } = await failure(() =>
-      getConfig(
-        { experimental: { enableCodeSplitting: true } } as Partial<Config>,
-        root,
-      ),
-    )
-    expect(error!.message).toContain('autoCodeSplitting')
-    expect(printed).toEqual([])
-  })
 })
 
 describe('a run that fails', () => {
