@@ -457,6 +457,100 @@ export const read = use(() => 'MARK_BLUE')
     })
     await expect.poll(read).toBe('MARK_BLUE')
   })
+
+  // the first compile of a text is held at its resolution of `./late`, after
+  // it read `./use`, while another text comes, `./use` changes and the text
+  // comes back: the compile of the text that came back answers from then on,
+  // and follows `./use`
+  test.each(['after', 'before'] as const)(
+    'the first compile of a text held while the file it read is edited and the text undone to, released %s the compile of the undo: the restored text follows the file it reads',
+    async (order) => {
+      const restored = `import { use } from './use'
+import { late } from './late'
+export const read = use(() => 'MARK_BLUE')
+export const after = () => late
+`
+      let next: { reached: () => void; released: Promise<void> } | null = null
+      const hold: Plugin = {
+        name: 'test:hold-late',
+        enforce: 'pre',
+        async resolveId(source, importer) {
+          if (
+            next &&
+            source === './late' &&
+            importer?.split('?')[0]!.endsWith('/src/reader.ts') &&
+            this.environment.name === 'ssr'
+          ) {
+            const taken = next
+            next = null
+            taken.reached()
+            await taken.released
+          }
+          return null
+        },
+      }
+      /** Holds the next compile of the reader at its resolution of `./late`. */
+      const arm = () => {
+        let release!: () => void
+        const released = new Promise<void>((r) => (release = r))
+        const reached = new Promise<void>(
+          (r) => (next = { reached: r, released }),
+        )
+        return { reached, release }
+      }
+      const server = await open(mode, {
+        plugins: [hold],
+        files: {
+          'src/use.ts': clientOnly,
+          'src/late.ts': `export const late = 'MARK_LATE'\n`,
+          'src/reader.ts': `// v0\n${restored}`,
+        },
+      })
+      const read = () =>
+        outcome(async () => (await server.import('/src/reader.ts')).read())
+      const transform = () =>
+        server.transform('/src/reader.ts', 'ssr').catch(() => '')
+      expect(await read()).toBe('threw')
+
+      const first = arm()
+      await server.write({ 'src/reader.ts': restored })
+      const firstDone = transform()
+      await first.reached
+      await apply(mode, server, {
+        'src/reader.ts': `export const read = () => 'MARK_OTHER'\n`,
+      })
+      await transform()
+      await apply(mode, server, {
+        'src/use.ts': `export const use = <T,>(fn: T) => fn\n`,
+      })
+      if (order === 'after') {
+        await apply(mode, server, { 'src/reader.ts': restored })
+        expect(await transform()).toContain('MARK_BLUE')
+        first.release()
+        await firstDone
+        await apply(mode, server, { 'src/reader.ts': restored })
+      } else {
+        const second = arm()
+        await apply(mode, server, { 'src/reader.ts': restored })
+        const undone = transform()
+        await second.reached
+        first.release()
+        await firstDone
+        // a request of the text while its compile is held shares it
+        await apply(mode, server, { 'src/reader.ts': restored })
+        const shared = transform()
+        await sleep(200)
+        second.release()
+        expect(await undone).toContain('MARK_BLUE')
+        expect(await shared).toContain('MARK_BLUE')
+      }
+      await expect.poll(read).toBe('MARK_BLUE')
+
+      // a later edit of the file it reads
+      await apply(mode, server, { 'src/use.ts': clientOnly })
+      await expect.poll(read).toBe('threw')
+    },
+  )
 })
 
 describe.each(modes)(

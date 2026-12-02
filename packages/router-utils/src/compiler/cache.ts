@@ -376,7 +376,7 @@ export interface CacheEntry {
 export type Settled =
   | { kind: 'untouched' }
   | { kind: 'parse-error'; diagnostics: Array<Diagnostic> }
-  /** (unpublished when a newer text or a removal came meanwhile: it answers its own requests) */
+  /** (unpublished when a newer text, a removal or a later attempt came meanwhile: it answers its own requests) */
   | { kind: 'plan'; entry: CacheEntry }
 
 /** The compile of a key at one revision, from its start until it settled. */

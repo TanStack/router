@@ -102,7 +102,8 @@ which the host records (Vite: when it keeps the answer; Rsbuild: on the module, 
 | D     | emission of the requested output, on demand                                                                                                                                                                                                                                                                 |
 
 Tier 1 (units, symbols, classified references) is built only when a planner needs it. A compile publishes its plan only
-while its text is its key's latest (a newer request, the file's removal: the plan answers its own requests). A request
+while its text is its key's latest (a newer request, the file's removal: the plan answers its own requests) and, on a
+Vite dev server, while it owns its key's reader rows (a later compile of the key began). A request
 settles on the module untouched or compiled (a derived id of an untouched module is the empty module) and its host
 acts on it while the request is open (`settleModule(input, host, caches, use)`; `compileModule` is its output). A host
 writes shared state (Start's server-function registry, import protection's records) only for an answer its bundler

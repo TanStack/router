@@ -320,9 +320,10 @@ async function textDiffers(
 /**
  * Compiles a key at one revision and publishes its plan (refused when a
  * newer text or a removal came meanwhile: the plan answers its own
- * requests). On a Vite dev server, the reader map's rule: the compile runs
+ * requests). On a Vite dev server, the reader map's rules: the compile runs
  * again while an event changed a part a reader read (`epoch`) and its text
- * is its key's latest.
+ * is its key's latest, and publishes only while it owns the key's rows (a
+ * later attempt of the key began: that one publishes).
  */
 async function settle(
   input: CompileInput,
@@ -373,7 +374,7 @@ async function settle(
         compiledAt,
       }
       entry.plan.dependencies = reads.list()
-      published = cache.set(entry)
+      published = (readers?.owns(key, reads) ?? true) && cache.set(entry)
       return { kind: 'plan', entry }
     } finally {
       readers?.end(caches, key, reads, published)

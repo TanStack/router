@@ -10,7 +10,9 @@
  * The map keeps one direction: what a reader read, and the key of each
  * part, is its read list: the running attempt's, which owns each row from
  * its note, answered or not (`ReadList.noted`), or its published plan's
- * once the attempt published (one owner at a time: `attempts`). A plan
+ * once the attempt published (one owner at a time: `attempts`). Only the
+ * owner publishes, so a plan and its rows are one attempt's: a displaced
+ * attempt (another of its key began) answers its own request. A plan
  * whose rows go goes with them: a hit of it would follow nothing. A
  * resolution's row is of its answer (`resolutionRow`: failed, external, or
  * the file found): an event asks again, in one pass (`ReadCheck`), the
@@ -129,6 +131,11 @@ export class ReaderMap {
       }
       readers.add(ks)
     }
+  }
+
+  /** Whether the attempt of `key` with `list` owns the key's rows: only it publishes. */
+  owns(key: PlanKey, list: ReadList): boolean {
+    return this.attempts.get(planKeyString(key)) === list
   }
 
   /** The attempt of `key` with `list` ended: its rows stay as its plan's (`published`), or go. */
