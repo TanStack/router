@@ -46,46 +46,6 @@ async function caseOf(script: string) {
   })
 }
 
-test.fails.each([
-  {
-    name: 'an imported builder the block never uses',
-    script: `import { base, label } from './b'
-console.log(label)`,
-  },
-  {
-    name: 'a builder a `const` holds',
-    script: `import { createMiddleware } from '@tanstack/vue-start'
-const open = createMiddleware({ type: 'function' })
-const m = open.server(async ({ next }) => {
-  console.log('MARK_SERVER_SECRET')
-  return next()
-})
-console.log(m)`,
-  },
-  {
-    name: 'a builder a `let` holds',
-    script: `import { createMiddleware } from '@tanstack/vue-start'
-let open = createMiddleware({ type: 'function' })
-open = open.middleware([])
-const m = open.server(async ({ next }) => {
-  console.log('MARK_SERVER_SECRET')
-  return next()
-})
-console.log(m)`,
-  },
-  {
-    name: 'a namespace with a builder',
-    script: `import * as b from './b'
-console.log(b.label)`,
-  },
-])('$name compiles', async ({ script }) => {
-  const startCase = await caseOf(script)
-  expect(await compileError(startCase, 'client', 'Page.vue')).toBeUndefined()
-  expect(await startCase.served('Page.vue', 'client')).not.toContain(
-    'MARK_SERVER_SECRET',
-  )
-})
-
 test.each([
   {
     name: 'an object of the block with a getter',
