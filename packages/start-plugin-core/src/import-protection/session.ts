@@ -53,7 +53,7 @@ import {
 } from './violations'
 import { mockLookup } from './chunk-lists'
 import { Locator } from './locate'
-import { literalNaming } from './pattern-imports'
+import { literalNaming } from './literal-naming'
 import { formatViolation } from './trace'
 import type { Planner } from '@tanstack/router-utils/compiler'
 import type {

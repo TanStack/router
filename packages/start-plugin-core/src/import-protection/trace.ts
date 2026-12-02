@@ -5,19 +5,12 @@ import {
   parseModule,
 } from '@tanstack/router-utils/compiler'
 import { Locator } from './locate'
-import {
-  findPatternImport,
-  literalNaming,
-  mayHavePatternImport,
-  namesFile,
-  relativeSpecifier,
-} from './pattern-imports'
+import { literalNaming, relativeSpecifier } from './literal-naming'
 import { importerInScope, ownFileRule } from './rules'
 import { relativizePath } from './utils'
 import type { ImportProtectionConfig } from './config'
 import type { CodeFrame, OriginalLocation } from './locate'
 import type { SourceReader, Trace } from './graph-trace'
-import type { PatternImport } from './pattern-imports'
 import type { EdgeViolation, ReportedInfo } from './violations'
 import type { CompileStartFrameworkOptions } from '../types'
 
@@ -79,24 +72,12 @@ const SERVER_FN_SUGGESTIONS = [
   'Split the file: move the code that uses this import into a .client.ts module, and import that module only from client code',
 ] as const
 
-/** A mocked module that is its own violation (the mock runtime: its importer is not known there). */
+/** A module that is its own violation, reached by an import the compiler does not read. */
 export const PATTERN_IMPORT_SUGGESTION =
-  "Exclude it from the pattern import that matches it (for import.meta.glob, a negative pattern: '!' and the file's path relative to the importer), or move the file out of the directory the pattern reads. If another plugin added the import (an auto-import), keep it from adding the file and import what you need yourself where import protection checks it"
+  "Exclude it from the pattern import that matches it (for import.meta.glob, a negative pattern: '!' and the file's path relative to the importer), or move the file out of the directory the pattern reads. For a require() of it, or an import another plugin added (an auto-import), import what you need yourself with a static import, where import protection checks it"
 
 const quoted = (s: string) =>
   `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`
-
-/**
- * A path as a glob that matches that path only, in Vite's (picomatch) and
- * Rspack's `import.meta.glob` alike: `\ [ ] { } * ?` escaped
- * (`[draft].server.ts` is a character class), a parenthesis as a class of
- * its own (`(auth)` is a group to picomatch, and Rspack reads no `\(`);
- * `! + @` are an extglob only before a `(`, so as they are.
- */
-const globLiteral = (p: string) =>
-  p.replace(/[\\[\]{}*?]|[()]/g, (c) =>
-    c === '(' || c === ')' ? `[${c}]` : `\\${c}`,
-  )
 
 /** The router package a framework's `<ClientOnly>` comes from. */
 const routerPackage = (framework: CompileStartFrameworkOptions) =>
@@ -147,7 +128,7 @@ export function serverEnvSuggestions(
   ]
 }
 
-/** What formatting a report reads besides the violation: the configuration, raw sources (markers, pattern imports), the framework. */
+/** What formatting a report reads besides the violation: the configuration, raw sources (markers, an importer's literals), the framework. */
 export interface ReportContext {
   config: ImportProtectionConfig
   readSource: SourceReader
@@ -236,65 +217,31 @@ function deniedBy(info: ViolationInfo, ctx: ReportContext): string {
     : `  Denied by marker: ${relativizePath(marked, ctx.config.root)} is restricted to ${restricted}`
 }
 
-/** A `require()` as written (`require("./db.server")`). */
-const requireText = (found: PatternImport) =>
-  `require(${JSON.stringify(found.specifier)})`
-
-/** Where a pattern import matched the denied file (`formatViolation`). */
-interface PatternSite {
+/** The importer of a module that is its own violation (`formatViolation`). */
+interface SelfSite {
   importer: string
-  found: PatternImport | null
   /**
-   * What brought the file: a pattern import; an import another plugin's
-   * transform added (a checked importer whose source has no pattern
-   * import and does not name the file); an import its source has, of a
-   * file whose marker the compiler reads only when it compiles the file
-   * (an SFC); or an importer import protection does not check.
+   * How it reached the file: an import its source has (a literal names the
+   * file), of a file whose marker denies it to every importer (`imported`); from an
+   * importer import protection does not check (`unchecked`); or by an import
+   * the compiler does not read (a pattern import, a `require()`, an import
+   * another plugin added: `unread`).
    */
-  cause: 'pattern' | 'added' | 'imported' | 'unchecked'
+  cause: 'imported' | 'unchecked' | 'unread'
   loc: OriginalLocation | null
   frame: CodeFrame | null
 }
 
-/** `PatternSite.cause` of an importer that imports the denied file itself (`direct`). */
-function causeOf(
-  ctx: ReportContext,
-  importer: string,
-  denied: string,
-  found: PatternImport | null,
-  direct: boolean,
-  /** The file is denied by its marker: to every importer, checked or not. */
-  byMarker: boolean,
-): PatternSite['cause'] {
-  if (found !== null) {
-    return 'pattern'
-  }
-  if (byMarker && direct) {
-    return 'imported'
-  }
-  if (!importerInScope(ctx.config, importer)) {
-    return 'unchecked'
-  }
-  if (!direct) {
-    return 'pattern'
-  }
-  const text = ctx.readSource(importer)
-  if (text === null || mayHavePatternImport(text, importer)) {
-    return 'pattern'
-  }
-  return namesFile(text, importer, denied) ? 'imported' : 'added'
-}
-
 /**
- * The pattern import of a module that is its own violation: the importer
- * the graph knows, the trace's step before the module.
+ * The importer of a module that is its own violation: the step before the
+ * module in its trace.
  */
-function patternSiteOf(
+function selfSiteOf(
   v: EdgeViolation,
   info: ViolationInfo,
   trace: Trace,
   ctx: ReportContext,
-): PatternSite | null {
+): SelfSite | null {
   const denied = info.resolved ?? info.importer
   // (a marked file's importer is the module that imports it, a package's
   // too; a file name's, the last app file before it)
@@ -314,31 +261,33 @@ function patternSiteOf(
   // (a virtual or a package's module between them imports the file)
   const direct = identify(trace.steps[at + 1]?.file ?? '').path === denied
   const importer = identify(before.file).path
-  const site = locateIn(ctx.readSource, importer, (text) => {
-    const found = findPatternImport(text, importer, denied, ctx.config.root)
-    return found && { offset: found.offset, value: found }
-  })
-  const found = site?.value ?? null
   const named =
-    byMarker && found === null
+    byMarker && direct
       ? locateIn(ctx.readSource, importer, (text) => {
           const literal = literalNaming(text, importer, denied)
           return literal && { offset: literal.offset, value: literal }
         })
       : null
+  const inScope = importerInScope(ctx.config, importer)
+  // (a checked importer's import of it that no literal names is one the
+  // compiler does not read: a pattern import, another plugin's)
+  const cause =
+    byMarker && direct && (named !== null || !inScope)
+      ? 'imported'
+      : inScope
+        ? 'unread'
+        : 'unchecked'
   return {
     importer,
-    found,
-    cause: causeOf(ctx, importer, denied, found, direct, byMarker),
-    loc: site?.loc ?? named?.loc ?? null,
-    frame: site?.frame ?? named?.frame ?? null,
+    cause,
+    loc: named?.loc ?? null,
+    frame: named?.frame ?? null,
   }
 }
 
-/** The fix of a pattern import that matched a denied file: leave the file out of the pattern. */
-function patternSuggestions(
-  denied: string,
-  site: PatternSite | null,
+/** The fix of a module that is its own violation. */
+function selfSuggestions(
+  site: SelfSite | null,
   mode: 'dev' | 'build',
   envType: 'client' | 'server',
   root: string,
@@ -359,61 +308,17 @@ function patternSuggestions(
         ? [...CLIENT_ENV_SUGGESTIONS]
         : [...SERVER_FN_SUGGESTIONS]
   }
-  if (site?.cause === 'added') {
-    return [
-      `Keep the plugin that adds this import to ${relativizePath(site.importer, root)} (an auto-import, for example) from adding ${path.posix.basename(denied)}, and import what the code needs yourself inside ${envType === 'client' ? 'a createServerFn or createServerOnlyFn' : 'createClientOnlyFn or <ClientOnly>'}, where import protection checks it`,
-    ]
-  }
-  if (!site?.found) {
-    return [
-      `Exclude it from the pattern import that matches it (for import.meta.glob, add a negative pattern such as ${quoted(`!./${globLiteral(path.posix.basename(denied))}`)}, relative to the importer), or move the file out of the directory the pattern reads`,
-      ...(mode === 'dev'
-        ? [
-            'If nothing imports it (a server.warmup glob requested it), the environment gets its mock and nothing of the file ships',
-          ]
-        : []),
-    ]
-  }
-  // (a require() of its path is the import it is: a plain import's fixes,
-  // which leave the call out of the environment's code)
-  if (site.found.kind === 'require()') {
-    return envType === 'client'
-      ? [...CLIENT_ENV_SUGGESTIONS]
-      : [...SERVER_FN_SUGGESTIONS]
-  }
-  const exclusion = `!${globLiteral(relativeSpecifier(site.importer, denied))}`
-  switch (site.found.kind) {
-    case 'import.meta.glob':
-      return [
-        site.found.patterns
-          ? `Exclude it from the pattern: import.meta.glob([${[...site.found.patterns, exclusion].map(quoted).join(', ')}], ...)`
-          : `Exclude it from the pattern with a negative pattern: ${quoted(exclusion)}`,
-        'Or move the file out of the directory the pattern reads',
-      ]
-    case 'import.meta.webpackContext':
-    case 'require.context':
-      return [
-        `Narrow the context's regExp so it does not match ${path.posix.basename(denied)}, or move the file out of the directory the context reads`,
-      ]
-  }
+  return [
+    PATTERN_IMPORT_SUGGESTION,
+    ...(mode === 'dev'
+      ? [
+          'If nothing imports it (a server.warmup glob requested it), the environment gets its mock and nothing of the file ships',
+        ]
+      : []),
+  ]
 }
 
-/**
- * Whether a denied `'use client'` module that is its own violation in an
- * RSC app's server environment is a component SSR renders (a server
- * component renders it as a client component: the bundler's import, or
- * another of the file), not a pattern import's match.
- */
-function clientComponentOf(
-  v: EdgeViolation,
-  site: PatternSite | null,
-): boolean {
-  // (`useClient`: the planner's read of the parsed prologue, on an RSC
-  // app's server environment only)
-  return v.useClient === true && !site?.found
-}
-
-/** The fixes of a `'use client'` component an RSC app's server environment denies (`clientComponentOf`). */
+/** The fixes of a `'use client'` component an RSC app's server environment denies (`EdgeViolation.useClient`). */
 function clientComponentSuggestions(
   info: ViolationInfo,
   ctx: ReportContext,
@@ -470,10 +375,12 @@ function suggestionsOf(
   v: EdgeViolation,
   info: ViolationInfo,
   ctx: ReportContext,
-  site: PatternSite | null,
-  clientComponent: boolean,
+  site: SelfSite | null,
 ): Array<string> {
-  if (clientComponent) {
+  // (a denied `'use client'` module in an RSC app's server environment, a
+  // component SSR renders: `useClient` is the planner's read of the parsed
+  // prologue, on that environment only)
+  if (v.useClient === true) {
     return clientComponentSuggestions(info, ctx)
   }
   // (a re-export whose every specifier is a type: a host's TypeScript may
@@ -516,13 +423,7 @@ function suggestionsOf(
           )
   }
   if (v.self) {
-    return patternSuggestions(
-      identify(info.resolved ?? info.importer).path,
-      site,
-      ctx.config.mode,
-      info.envType,
-      ctx.config.root,
-    )
+    return selfSuggestions(site, ctx.config.mode, info.envType, ctx.config.root)
   }
   const barrel = v.reexport
     ? [
@@ -597,8 +498,7 @@ export function formatViolation(
   const at = (file: string, loc: { line: number; column: number } | null) =>
     loc ? `${rel(file)}:${loc.line}:${loc.column}` : rel(file)
   const trace = info.freezeTrace()
-  const site = patternSiteOf(v, info, trace, ctx)
-  const clientComponent = clientComponentOf(v, site)
+  const site = selfSiteOf(v, info, trace, ctx)
 
   const lines: Array<string> = []
   lines.push(``)
@@ -610,20 +510,16 @@ export function formatViolation(
 
   if (v.self) {
     lines.push(`  Denied file: ${rel(info.resolved ?? info.importer)}`)
+    const unread =
+      'a pattern import (import.meta.glob, an import() with a variable path, import.meta.webpackContext), a require(), or an import another plugin added'
     lines.push(
-      site?.found?.kind === 'require()'
-        ? `  Imported by: ${at(site.importer, site.loc)}, through ${requireText(site.found)}`
-        : site?.found
-          ? `  Matched by: ${site.found.kind} in ${at(site.importer, site.loc)}`
-          : site?.cause === 'unchecked'
-            ? `  Imported by: ${rel(site.importer)}, which import protection does not check (outside srcDirectory/include, or exempt by exclude/ignoreImporters)`
-            : site?.cause === 'added'
-              ? `  Imported by: ${rel(site.importer)}, through an import its source does not have (another plugin's transform added it)`
-              : site?.cause === 'imported'
-                ? `  Imported by: ${at(site.importer, site.loc)}`
-                : site
-                  ? `  Matched by: a pattern import in ${rel(site.importer)} (import.meta.glob, an import() with a variable path, import.meta.webpackContext)`
-                  : `  Loaded by an import the compiler does not read: a pattern import (import.meta.glob, an import() with a variable path, import.meta.webpackContext), an import another plugin added, or a request of the file itself (a server.warmup glob)`,
+      site?.cause === 'unchecked'
+        ? `  Imported by: ${rel(site.importer)}, which import protection does not check (outside srcDirectory/include, or exempt by exclude/ignoreImporters)`
+        : site?.cause === 'imported'
+          ? `  Imported by: ${at(site.importer, site.loc)}`
+          : site
+            ? `  Imported by: ${rel(site.importer)}, through an import the compiler does not read: ${unread}`
+            : `  Loaded by an import the compiler does not read: ${unread}, or a request of the file itself (a server.warmup glob)`,
     )
   } else {
     const loc = info.importerLoc
@@ -653,13 +549,9 @@ export function formatViolation(
       let spec = step.specifier ? ` (import "${step.specifier}")` : ''
       const file = identify(step.file).path
       if (site && file === site.importer && !last) {
-        // the step of the pattern import's importer: the call, not a specifier
+        // the importer the lines above name: no specifier of it is read
         loc = site.loc
-        spec = !site.found
-          ? ''
-          : site.found.kind === 'require()'
-            ? ` (${requireText(site.found)})`
-            : ` (${site.found.kind})`
+        spec = ''
       } else if (v.self && last) {
         spec = ''
       }
@@ -681,7 +573,7 @@ export function formatViolation(
 
   lines.push(``)
   lines.push(`  Suggestions:`)
-  for (const s of suggestionsOf(v, info, ctx, site, clientComponent)) {
+  for (const s of suggestionsOf(v, info, ctx, site)) {
     lines.push(`    - ${s}`)
   }
   lines.push(``)

@@ -1,7 +1,7 @@
 /**
  * A dev server reports a violation at the import's position and none of the
- * plugin's own code, and the negative pattern a glob's report suggests leaves
- * the denied file out.
+ * plugin's own code, and a glob's negative pattern leaves the denied file
+ * out.
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
