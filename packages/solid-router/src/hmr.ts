@@ -77,18 +77,24 @@ function regrouped(before = '', next = ''): boolean {
 }
 
 /**
- * `reloadOnRecover`: a split component whose import failed reloads the page
- * when that import succeeds again (a deleted file its chunk reads, restored).
- * solid-refresh 0.6.3 patches a module's proxies on Vite only inside that
- * module's own accept callback; after the failed import, the file's return
- * updates the route module alone, which imports the chunk again outside the
- * chunk's own update, so its new component is never patched into the proxy
- * the wrapper holds (keeping that proxy shows the old code until the next
- * edit; taking the new one leaves the wrapper on a proxy solid-refresh never
- * patches). On the webpack-style hosts the dev server's client reloads the
- * page after the failed compile anyway. Remove once solid-refresh patches a
- * module when it evaluates in its ESM mode (oracle KNOWN-BUGS, "Upstream
- * issues").
+ * WORKAROUND(solid-refresh): `reloadOnRecover`, a split component whose
+ * import failed reloads the page when that import succeeds again (a deleted
+ * file its chunk reads, restored). solid-refresh 0.6.3 in its ESM mode
+ * (Vite) patches a module's proxies only inside that module's own accept
+ * callback (its webpack mode patches on evaluation): after the failed
+ * import, the file's return updates the route module alone, which imports
+ * the chunk again outside the chunk's own update, so its new component is
+ * never patched into the proxy the wrapper holds (keeping that proxy shows
+ * the old code until the next edit; taking the new one leaves the wrapper on
+ * a proxy solid-refresh never patches). On the webpack-style hosts the dev
+ * server's client reloads the page after the failed compile anyway.
+ * upstream: not filed yet (oracle KNOWN-BUGS, "Upstream issues").
+ * Remove it once solid-refresh patches a module when it evaluates in its ESM
+ * mode and start-plugin-core
+ * `integration/start-dev-removed-import.test.ts` ("Vite dev: a file a route
+ * reads, deleted and restored") passes for Solid without it: delete this
+ * option and `RouteHmrAdapter.reloadOnRecover` with its branch in
+ * router-core `src/hmr.ts`.
  */
 const adapter: RouteHmrAdapter = {
   keep: samePatched,

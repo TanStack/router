@@ -608,9 +608,9 @@ export class StartCompilerSession {
     }
     const identity = req.identity ?? identify(req.id)
     const late = req.pass === 'late'
-    // (the late pass also takes every module of a package that declares
-    // Start, as before D-30: its modules hand Start values on under any
-    // name, and late modules are few)
+    // (the late pass admits what the main pass does, and every module of a
+    // package that declares Start whatever its text: its modules hand Start
+    // values on under any name, and late modules are few)
     const admits =
       this.compiles(identity.path, req.code) ||
       (late && this.classes.startPackage(identity.path))
