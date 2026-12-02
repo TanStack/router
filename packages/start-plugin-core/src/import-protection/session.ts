@@ -1051,16 +1051,12 @@ export class ImportProtectionEnv {
   }
 
   /**
-   * Whether a module restored from the persistent cache with this record must
-   * be built again: a record of another version is not restorable (an
-   * earlier build wrote the cache; `replay` skips it), and in development a
-   * record's violations are this session's to report (another session
-   * reported them).
+   * Development: whether a module restored from the persistent cache with
+   * this record must be built again: its violations are this session's to
+   * report (another session reported them). The cache's version holds the
+   * compiler's key (`compilerCacheKey`), so its records are of this version.
    */
   unjudged(importerId: string, info: unknown): boolean {
-    if ((info as { version?: unknown }).version !== RSPACK_BUILD_INFO_VERSION) {
-      return true
-    }
     const record = info as RspackImportProtectionBuildInfo
     return (
       this.ip.config.mode === 'dev' &&

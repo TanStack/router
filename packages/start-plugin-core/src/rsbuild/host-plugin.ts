@@ -1389,9 +1389,9 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
       // compilation lists, the failed resolutions, the route files whose registry entry
       // changed; at a compiler's first compilation every record of a module it did not
       // build), the modules holding another answer built again, then the import-protection
-      // records of restored modules (a module restored with a record of another version is
-      // built again, and so, in dev, is one restored with violations or an edge module
-      // restored with pending ones: another session reported them), and the environment's
+      // records of restored modules (in dev, a module restored with violations or an edge
+      // module restored with pending ones is built again: another session reported them),
+      // and the environment's
       // server-fn snapshot. Only a compiler's first compilation restores modules (Rspack
       // loads the cache's module graph in a build, never in a rebuild)
       compiler.hooks.finishMake.tapPromise(

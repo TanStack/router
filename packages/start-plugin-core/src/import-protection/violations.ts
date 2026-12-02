@@ -302,9 +302,8 @@ export function violationInfo(
 export const RSPACK_BUILD_INFO_KEY = 'tanstack.start.ip'
 
 /**
- * The version of `RspackImportProtectionBuildInfo`. A module restored with a
- * record of another version (a persistent cache an earlier build wrote) is
- * built again, never replayed. 2: every violation has its edge module. 3:
+ * The version of `RspackImportProtectionBuildInfo`; a record of another
+ * version is never replayed. 2: every violation has its edge module. 3:
  * edge keys and edge-module ids of compile environments (no layer; an
  * Rspack RSC layer's module records the `rsc` environment's). 4: the
  * client-reference handoff (`EdgeViolation.handoff`, `clientReferences`).
