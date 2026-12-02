@@ -794,6 +794,11 @@ getServerDb(); export type T = typeof db; export const live = 1 }`, erased code 
 - **Root routes are not split** (R60, SPEC J2.7): their components render on every page, or on error and not-found
   responses, where a lazy chunk only adds a round trip. `router-plugin/tests/integration/known-bugs-code-splitter-page-
 code.test.ts`: "a root route's components load with the route module" (Vite and Rspack).
+- **A route file that re-exports its `Route` (`export { Route } from './route-def'`) is not split, and the router
+  plugin reports nothing** (as on `main`, whose splitter only rewrites a `createFileRoute` call in the route file
+  itself; FOLLOW-UPS L122f, checked 2026-12-02). The generator lists the file as a route; its options load with the
+  route tree, unsplit. Fix in the app: call `createFileRoute` in the route file. SPEC J2. No test (the outcome is the
+  limit).
 - **A value both staying code and a split option read can throw before `Route` exists, through an import cycle** (as
   on `main`; R183, astra-factcheck-router-hosts.md R1). Such a value is declared in the route file's shared module,
   which loads before the route module. `const config = readConfig()` read by an eager option and by the loader, with
