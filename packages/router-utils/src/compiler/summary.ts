@@ -155,10 +155,38 @@ export function buildSummary(
         break
     }
   }
+  ownStrings([exportFacts, stars])
   return {
     exports: exportFacts,
     stars,
     marker: analysis.markers,
     exportKeyMemo: Object.create(null),
+  }
+}
+
+/**
+ * Replaces, in place, each string of the facts with a flat copy. V8 keeps a
+ * substring of 13 or more characters (the parser's names, specifiers read
+ * through bindings) as a slice of its whole text, and a summary outlives
+ * its compile: one such name would keep the module's text alive.
+ */
+function ownStrings(root: object): void {
+  const seen = new Set<object>()
+  const stack: Array<Record<string, unknown>> = [
+    root as Record<string, unknown>,
+  ]
+  while (stack.length > 0) {
+    const o = stack.pop()!
+    for (const k of Object.keys(o)) {
+      const v = o[k]
+      if (typeof v === 'string') {
+        if (v.length >= 13) {
+          o[k] = JSON.parse(JSON.stringify(v))
+        }
+      } else if (typeof v === 'object' && v !== null && !seen.has(v)) {
+        seen.add(v)
+        stack.push(v as Record<string, unknown>)
+      }
+    }
   }
 }
