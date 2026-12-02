@@ -1,5 +1,5 @@
 /**
- * Builder shapes in a real client build, on each bundler (SPEC J4.5, J4.12,
+ * Builder shapes in a real client build (SPEC J4.5, J4.12,
  * G5): a shape compiles with its server code out of the client, or fails the
  * build at the use.
  */
@@ -28,6 +28,11 @@ interface Compiled {
   files: Record<string, string>
   viteConfig?: InlineConfig
   rsbuildConfig?: RsbuildConfig
+  /**
+   * Default Vite: recognition is the compiler's, whatever the host. Rows that
+   * go through the host's resolution or TypeScript emit, and two refusals
+   * (its diagnostics), run on Rsbuild too.
+   */
   bundlers?: Array<StartBundler>
 }
 
@@ -39,6 +44,7 @@ interface Refused extends Compiled {
 const compiled: Array<Compiled> = [
   {
     name: '`export * as` of a project module',
+    bundlers: ['vite', 'rsbuild'],
     files: {
       'src/foo.ts': fooModule,
       'src/middle.ts': `export * as middle from './foo'\n`,
@@ -49,6 +55,7 @@ export const fn = middle.authed.handler(async () => 'MARK_SERVER_SECRET')
   },
   {
     name: 'a namespace re-exported by name',
+    bundlers: ['vite', 'rsbuild'],
     files: {
       'src/foo.ts': fooModule,
       'src/middle.ts': `import * as middle from './foo'\nexport { middle }\n`,
@@ -112,6 +119,7 @@ export const fn = base.handler(async () => 'MARK_SERVER_SECRET')
   })),
   {
     name: 'a type-only namespace after a builder of the same name',
+    bundlers: ['vite', 'rsbuild'],
     files: {
       'src/b.ts': `import { createServerFn } from '@tanstack/react-start'
 export const base = createServerFn().middleware([])
@@ -147,6 +155,7 @@ export const fn = base.handler(async () => 'MARK_SERVER_SECRET')
   },
   {
     name: 'an overloaded factory',
+    bundlers: ['vite', 'rsbuild'],
     files: {
       'src/entry.ts': `import { createServerFn } from '@tanstack/react-start'
 function make(a: 'x'): any
@@ -160,6 +169,7 @@ export const fn = make('x').handler(async () => 'MARK_SERVER_SECRET')
   },
   {
     name: 'a type-only namespace merged with a factory',
+    bundlers: ['vite', 'rsbuild'],
     files: {
       'src/b.ts': `import { createServerFn } from '@tanstack/react-start'
 export namespace make {
@@ -283,6 +293,7 @@ export const fn = pass(inner).authed.handler(async () => 'MARK_SERVER_SECRET')
   },
   {
     name: 'a namespace of a module whose builder comes through `export *`',
+    bundlers: ['vite', 'rsbuild'],
     file: 'src/entry.ts',
     line: 2,
     files: {
@@ -299,6 +310,7 @@ export const fn = bar[0]!.authed.handler(async () => 'MARK_SERVER_SECRET')
 refused.push(
   {
     name: 'a builder through an identity helper',
+    bundlers: ['vite', 'rsbuild'],
     file: 'src/entry.ts',
     line: 3,
     files: {
@@ -433,6 +445,7 @@ export const fn = () => getBuilder().handler(async () => 'MARK_SERVER_SECRET')
   },
   {
     name: 'a builder as a TS namespace member',
+    bundlers: ['vite', 'rsbuild'],
     file: 'src/entry.ts',
     line: 3,
     files: {
@@ -487,6 +500,7 @@ export const fn = console.log(createServerFn())
 compiled.push(
   {
     name: 'a client-only middleware in a `const` list',
+    bundlers: ['vite', 'rsbuild'],
     files: {
       'src/entry.ts': `import { createMiddleware, createServerFn } from '@tanstack/react-start'
 const logging = createMiddleware({ type: 'function' }).client(async ({ next }) => next())
@@ -578,6 +592,7 @@ export const call = () => setTimeout(getTheme)
 compiled.push(
   {
     name: 'a library with import-only `exports` holding a builder',
+    bundlers: ['vite', 'rsbuild'],
     files: {
       'node_modules/@acme/auth/package.json': JSON.stringify({
         name: '@acme/auth',
@@ -595,6 +610,7 @@ export const fn = base.handler(async () => 'MARK_SERVER_SECRET')
   },
   {
     name: 'an alias of the Start package',
+    bundlers: ['vite', 'rsbuild'],
     viteConfig: {
       resolve: { alias: { '@start': '@tanstack/react-start' } },
     },
@@ -641,6 +657,7 @@ export const f = s
 compiled.push(
   {
     name: 'a builder under a cast',
+    bundlers: ['vite', 'rsbuild'],
     files: {
       'src/entry.ts': `import { createMiddleware, createServerFn } from '@tanstack/react-start'
 const mw = createMiddleware({ type: 'function' }).server(async ({ next }) => next())
@@ -680,6 +697,7 @@ export const b = outer.inner.authed.handler(async () => 'MARK_SERVER_SECRET')
   },
   {
     name: 'a server fn read through a re-exported namespace with an open sibling',
+    bundlers: ['vite', 'rsbuild'],
     files: {
       'src/fns.ts': `${fooModule}export const getUser = authed.handler(async () => 'MARK_SERVER_SECRET')
 `,
@@ -708,6 +726,7 @@ export const call = () => foo.getX()
   },
   {
     name: 'a re-export cycle through a star',
+    bundlers: ['vite', 'rsbuild'],
     files: {
       'src/b.ts': `import { createServerFn } from '@tanstack/react-start'
 export const base = createServerFn()
@@ -745,6 +764,7 @@ export const gate = createMiddleware().middleware([clerk()]).server(async ({ nex
   },
   {
     name: 'a marker imported dynamically in code the client erases',
+    bundlers: ['vite', 'rsbuild'],
     files: {
       'src/entry.ts': `import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
 export const fn = createServerFn().handler(async () => {
@@ -812,6 +832,7 @@ export const fn = () => make().handler(async () => 'MARK_SERVER_SECRET')
   },
   {
     name: 'a factory function exported by a TS namespace',
+    bundlers: ['vite', 'rsbuild'],
     file: 'src/entry.ts',
     line: 3,
     files: {
@@ -848,6 +869,7 @@ export const fn = a.handler(async () => 'MARK_SERVER_SECRET')
   },
   {
     name: 'a marker imported as a namespace',
+    bundlers: ['vite', 'rsbuild'],
     file: 'src/entry.ts',
     line: 1,
     files: {
@@ -1036,6 +1058,8 @@ function sharedApp(rows: ReadonlyArray<Compiled>) {
 }
 
 export function builderShapesSuite(bundler: StartBundler) {
+  const onBundler = (row: Compiled) =>
+    (row.bundlers ?? ['vite']).includes(bundler)
   describe(`${bundler} build`, () => {
     test('an open middleware an isomorphic fn returns: the client keeps no server code, and the middleware runs on the server', async () => {
       const module = `import { createIsomorphicFn, createMiddleware, createServerFn } from '@tanstack/react-start'
@@ -1127,9 +1151,7 @@ export const fn = base.handler(async () => 'MARK_SERVER_SECRET')
       }).toEqual({ first: 'MARK_FIRST', second: 'MARK_SECOND' })
     })
 
-    const rows = compiled.filter(
-      (row) => row.bundlers?.includes(bundler) ?? true,
-    )
+    const rows = compiled.filter(onBundler)
     const shared = rows.filter(sharesBuild)
     let together: Promise<StartBuild> | undefined
     const sharedBuild = () =>
@@ -1177,15 +1199,16 @@ export const fn = base.handler(async () => 'MARK_SERVER_SECRET')
     // Rsbuild reports each module's error, so every row shares one build;
     // Rolldown stops at the first ones.
     let refusals: Promise<StartBuildError> | undefined
-    test.each(refused)('$name fails the build at the use', async (row) => {
+    const refusedRows = refused.filter(onBundler)
+    test.each(refusedRows)('$name fails the build at the use', async (row) => {
       const shares = bundler === 'rsbuild'
       const error = await (shares
-        ? (refusals ??= refuse(sharedApp(refused)))
+        ? (refusals ??= refuse(sharedApp(refusedRows)))
         : refuse(row.files))
       expectDiagnostic(error.diagnostics, {
         severity: 'error',
         file: shares
-          ? row.file.replace('src/', `src/c${refused.indexOf(row)}/`)
+          ? row.file.replace('src/', `src/c${refusedRows.indexOf(row)}/`)
           : row.file,
         root: error.root,
         position: { line: row.line },

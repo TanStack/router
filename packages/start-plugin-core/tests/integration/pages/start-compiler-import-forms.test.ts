@@ -178,7 +178,13 @@ describe.each(frameworks)('%s', (framework) => {
   })
 
   describe.each(constructs)('$name', (construct) => {
-    test.each(Object.keys(forms))('through %s', async (formName) => {
+    // How the factory is written is read the same for every framework: the
+    // other frameworks keep one form, for their package's name.
+    test.each(
+      Object.keys(forms).filter(
+        (formName) => framework === 'react' || formName === 'a renamed import',
+      ),
+    )('through %s', async (formName) => {
       const form = forms[formName]!
       const code = `${form.imports(pkg, construct.name)}
 ${moduleImports}

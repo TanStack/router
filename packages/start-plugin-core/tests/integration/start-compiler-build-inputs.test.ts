@@ -58,6 +58,12 @@ const libraries = Object.fromEntries(
   compiledLibraries.map((name) => [name, '*']),
 )
 
+// Recognition rows run on Vite (the compiler reads them the same on any
+// host), each family keeping one Rsbuild canary; rows resolved through the
+// host (`export *` chains, packages, aliases) run on both.
+const onVite = (canary: boolean): Pick<Row, 'bundlers'> =>
+  canary ? {} : { bundlers: ['vite'] }
+
 const rows: Array<Row> = [
   ...factoryRows
     .filter(
@@ -72,6 +78,10 @@ const rows: Array<Row> = [
         reads: row.code.includes('export const iso')
           ? { 'shape.iso()': { client: 'client', ssr: 'w' } }
           : {},
+        ...onVite(
+          row.name ===
+            'a namespace import of a module re-exporting the factories',
+        ),
       }),
     ),
   {
@@ -160,6 +170,7 @@ const rows: Array<Row> = [
         name: `a handler that is ${row.name}`,
         files: { ...handlerFiles, 'module.tsx': handlerModule(row.code) },
         serverFns: { fn: row.expected },
+        ...onVite(row.name === 'an imported function'),
       }),
     ),
   ...Object.entries(forms).map(
@@ -173,6 +184,7 @@ ${serverFnConstruct(form.callee('createServerFn'), form.wrap)}`,
       },
       serverFns: { fn: 'x' },
       reads: { 'shape.fn.method': { client: 'POST', ssr: 'POST' } },
+      ...onVite(formName === 'a renamed import'),
     }),
   ),
 ]
