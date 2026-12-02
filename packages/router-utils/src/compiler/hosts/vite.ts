@@ -304,23 +304,21 @@ function updatedVirtualIds(
 }
 
 /**
- * `vite build --watch`: declares the files a module's plan read to the
- * watcher, so an edit of one outside the module graph (a denied file its
- * mock replaced, a marker file, an import the compile erased) rebuilds the
- * module, as the webpack-family loader's `addDependency` does. Every Vite
- * transform that compiles calls it with the output. A dev server watches
- * the project itself and invalidates through `watchChange`.
+ * Where Rolldown builds the environment: declares the files a module's plan
+ * read to its watcher (`vite build --watch`, Vite's bundled dev), so an edit
+ * of one outside the module graph (a denied file its mock replaced, a marker
+ * file, an import the compile erased, a factory that became a builder)
+ * rebuilds the module, as the webpack-family loader's `addDependency` does.
+ * Every Vite transform that compiles calls it with the output. An unbundled
+ * dev server watches the project itself and invalidates through
+ * `watchChange` (`watchLoadedFile`: why it is not told).
  */
 export function watchDependencies(
-  ctx: {
-    addWatchFile: (id: string) => void
-    meta: { watchMode: boolean }
-    environment: { mode: string }
-  },
+  ctx: HookContext,
   out: { readonly dependencies: Iterable<string> },
   file: string,
 ): void {
-  if (ctx.environment.mode !== 'build' || !ctx.meta.watchMode) {
+  if (!rolldownWatches(ctx)) {
     return
   }
   // (a getter, computed on read: after the guard)
@@ -412,8 +410,8 @@ export class ViteRunSessions<TSession, TConfig, TServer> {
   }
 }
 
-/** What `watchLoadedFile` reads of a `load` hook's context. */
-interface LoadContext {
+/** What `watchLoadedFile` and `watchDependencies` read of a hook's context. */
+interface HookContext {
   addWatchFile: (id: string) => void
   meta: { watchMode: boolean }
   environment: { mode: string; config: { isBundled?: boolean } }
@@ -429,14 +427,17 @@ interface LoadContext {
  * module (Vite's client reloads the page when an update within a cycle fails
  * to import).
  */
-export function watchLoadedFile(ctx: LoadContext, file: string): void {
-  if (
-    ctx.environment.mode === 'build'
-      ? ctx.meta.watchMode
-      : ctx.environment.config.isBundled === true
-  ) {
+export function watchLoadedFile(ctx: HookContext, file: string): void {
+  if (rolldownWatches(ctx)) {
     ctx.addWatchFile(file)
   }
+}
+
+/** Whether Rolldown builds the environment under a watcher: a watch build, Vite's bundled dev. */
+function rolldownWatches(ctx: HookContext): boolean {
+  return ctx.environment.mode === 'build'
+    ? ctx.meta.watchMode
+    : ctx.environment.config.isBundled === true
 }
 
 /**
@@ -449,7 +450,7 @@ export function watchLoadedFile(ctx: LoadContext, file: string): void {
  * (`.vue?vue&…`) or of a virtual module is its owner's to load (null).
  */
 export async function loadDerivedSource(
-  ctx: LoadContext,
+  ctx: HookContext,
   id: string,
 ): Promise<string | null> {
   const identity = identify(id)

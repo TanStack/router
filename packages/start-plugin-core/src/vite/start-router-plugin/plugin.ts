@@ -127,9 +127,10 @@ export function tanStackStartRouter(
           return null
         }
         const tree = await clientRouteTree.code()
-        // `vite build --watch`: the watcher reports an edit of a route the
-        // tree left out (no client module imports it). A dev server
-        // invalidates the tree itself (`onClientRoutesChange`)
+        // `vite build --watch`, bundled dev: the watcher reports an edit of
+        // a route the tree left out (no client module imports it). An
+        // unbundled dev server invalidates the tree itself
+        // (`onClientRoutesChange`)
         watchDependencies(this, tree, file)
         return { code: tree.code, map: null }
       },

@@ -101,8 +101,9 @@ export function scriptTransform(
     if (outcome.kind === 'passthrough') {
       return null
     }
-    // (a watch build rebuilds the module when a file its plan read
-    // changes: the module graph misses an import the compile erased)
+    // (a watch build or bundled dev rebuilds the module when a file its
+    // plan read changes: the module graph misses an import the compile
+    // erased, a factory turned builder)
     if (outcome.output) {
       watchDependencies(this, outcome.output, normalizePath(identity.path))
     }

@@ -66,10 +66,6 @@ Four parts, one entry per root cause: the bug, the SPEC clause, its tests (`file
   two body edits: every edit", "a helper component after the route component removed, then two body edits: every
   edit"; Rsbuild also "a helper component removed, then two body edits: every edit" (autoCodeSplitting: true; the
   rows' edits before the pin run as ordinary tests). Fix: upstream; every edit shows.
-- **Vite full-bundle dev: an edit that turns what another module imports into a server fn builder does not recompile
-  the importer**, whose client output keeps the handler. SPEC J4.5, G10.
-  `start-plugin-core/tests/integration/start-compiler-dev-server.test.ts`: "a module whose factory becomes a server fn
-  builder: the client bundle drops the handler".
 - **Vite RSC build: a server fn only client-only code imports is not registered** (as `main`; ruled a known limit for
   #8817, 11-19): a server fn whose module only a `<ClientOnly>` child, a `createClientOnlyFn` body or a `<Hydrate>`
   `fallback` imports, in a route file or a component file. The SSR scan erases client-only code and the imports only it
@@ -1419,6 +1415,7 @@ Paths under `start-plugin-core/tests/` unless noted.
 - **Vite RSC build: a server fn whose only importer is a `'use client'` component is not registered** SPEC J4.2. `react-start-rsc/tests/integration/rsc-start-build.test.ts`, `rsc-start-build-client-reach.test.ts`.
 - **A package that does not declare Start and forwards a builder under a new name (`export const chain = base`, `export default base`) ships the app's handler built on it** SPEC J4.16. `integration/start-build-package-policy.test.ts`.
 - **Vite: with `build.emptyOutDir: false`, a failed client rebuild withdraws the record although the previous files are on disk.** `integration/start-build-settlement-output.test.ts`, `vite-client-build-record.test.ts`.
+- **Vite full-bundle dev: an edit that turns what another module imports into a server fn builder does not recompile the importer**, whose client output keeps the handler. SPEC J4.5, G10. `integration/start-compiler-dev-server.test.ts`.
 
 ### J5 Deferred hydration `<Hydrate>`
 
