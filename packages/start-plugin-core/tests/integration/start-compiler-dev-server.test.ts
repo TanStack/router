@@ -679,6 +679,9 @@ export const fn = base.handler(async () => db.x())
 
   // Bug: in full-bundle dev, the importer of a module edited into a server fn
   // builder is not recompiled, so the client keeps its handler until a restart.
+  // Not a harness artefact (checked 2026-12-02): the edit's rebuild, which
+  // makes a live page's HMR patch, transforms `b.ts` alone; only a full build
+  // (`clientBundle(true)`, which no edit runs) compiles `a.tsx` again.
   test.fails(
     'a module whose factory becomes a server fn builder: the client bundle drops the handler',
     async () => {
