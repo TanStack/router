@@ -22,41 +22,44 @@ const layouts = Object.fromEntries(
 describe.each(['react', 'solid'] as const)(
   'vite, %s: a same-named component imported from another module',
   (target) => {
-    test.for([
-      {
-        name: 'the root route',
-        file: 'routes/__root.tsx',
-        autoCodeSplitting: true,
-        route: (
-          from: string,
-        ) => `import { createRootRoute } from '@tanstack/${target}-router'
+    test.for(
+      [
+        {
+          name: 'the root route',
+          file: 'routes/__root.tsx',
+          autoCodeSplitting: true,
+          route: (
+            from: string,
+          ) => `import { createRootRoute } from '@tanstack/${target}-router'
 import { Shell } from '../layouts/${from}'
 export const Route = createRootRoute({ component: Shell })
 `,
-      },
-      {
-        name: 'an unsplit route',
-        file: 'routes/index.tsx',
-        autoCodeSplitting: false,
-        route: (
-          from: string,
-        ) => `import { createFileRoute } from '@tanstack/${target}-router'
+        },
+        {
+          name: 'an unsplit route',
+          file: 'routes/index.tsx',
+          autoCodeSplitting: false,
+          route: (
+            from: string,
+          ) => `import { createFileRoute } from '@tanstack/${target}-router'
 import { Shell } from '../layouts/${from}'
 export const Route = createFileRoute('/')({ component: Shell })
 `,
-      },
-      {
-        name: 'a split route',
-        file: 'routes/index.tsx',
-        autoCodeSplitting: true,
-        route: (
-          from: string,
-        ) => `import { createFileRoute } from '@tanstack/${target}-router'
+        },
+        {
+          name: 'a split route',
+          file: 'routes/index.tsx',
+          autoCodeSplitting: true,
+          route: (
+            from: string,
+          ) => `import { createFileRoute } from '@tanstack/${target}-router'
 import { Shell } from '../layouts/${from}'
 export const Route = createFileRoute('/')({ component: Shell })
 `,
-      },
-    ])(
+        },
+        // Solid's route file rows: route-hmr-browser-solid-identity-cases.ts
+      ].filter((row) => target === 'react' || row.file === 'routes/__root.tsx'),
+    )(
       '$name: switching the import shows the other component',
       async (
         { file, route, autoCodeSplitting },
@@ -140,22 +143,5 @@ export const Route = createFileRoute('/')({ component: Object.freeze(memo(Page))
       'frozen page v2',
     )
     expect(edited.errors).toEqual([])
-  })
-
-  test('given as a named import renders', async ({
-    expect,
-    openRouteHmrPage,
-  }) => {
-    const app = await openRouteHmrPage({
-      files: {
-        'page.tsx': `export const Page = Object.freeze(() => <p>frozen page</p>)\n`,
-        'routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
-import { Page } from '../page'
-export const Route = createFileRoute('/')({ component: Page })
-`,
-      },
-      ready: 'frozen page',
-    })
-    expect(app.splitOutputs()).toBeGreaterThan(0)
   })
 })

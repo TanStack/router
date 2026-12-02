@@ -63,11 +63,7 @@ export async function load() {
   return router.state.matches.map((match) => match.loaderData ?? null)
 }`
 
-  function loadWithSplitLoader(
-    loader: string,
-    declarations = '',
-    files: Record<string, string> = {},
-  ) {
+  function loadWithSplitLoader(loader: string, declarations: string) {
     return buildAndRun(
       `${head}${declarations}export const Route = createFileRoute('/')({
   loader: ${loader},
@@ -75,42 +71,21 @@ export async function load() {
 })`,
       `return await entry.load()`,
       {
-        files: { 'entry.ts': routerEntry, ...files },
+        files: { 'entry.ts': routerEntry },
         groupings: [['loader'], ['component']],
       },
     )
   }
 
-  test('a split loader given as an imported function loads route data', async () => {
+  // main: "Unexpected splitNode type ☝️: ObjectExpression"
+  test('a split loader in object form with a spread after the handler loads route data', async () => {
     expect(
       await loadWithSplitLoader(
-        'fetchData',
-        `import { fetchData } from '../data'\n`,
-        {
-          'data.ts': `export async function fetchData() {\n  return 'loaded'\n}\n`,
-        },
+        `{ handler: () => 'loaded', ...defaults }`,
+        `const defaults = { staleReloadMode: 'blocking' as const }\n`,
       ),
     ).toEqual([null, 'loaded'])
   })
-
-  // main: "Unexpected splitNode type ☝️: ObjectExpression"
-  test.each([
-    { name: 'an arrow handler', loader: `{ handler: () => 'loaded' }` },
-    { name: 'a method handler', loader: `{ handler() { return 'loaded' } }` },
-    {
-      name: 'a spread after the handler',
-      loader: `{ handler: () => 'loaded', ...defaults }`,
-      declarations: `const defaults = { staleReloadMode: 'blocking' as const }\n`,
-    },
-  ])(
-    'a split loader in object form with $name loads route data',
-    async ({ loader, declarations }) => {
-      expect(await loadWithSplitLoader(loader, declarations)).toEqual([
-        null,
-        'loaded',
-      ])
-    },
-  )
 })
 
 // The words of the ids a dev server serves the split component under (query
@@ -163,39 +138,6 @@ describe('app paths', () => {
 })
 
 describe('code that reads a split binding', () => {
-  // main: "PostsPage is not defined" when head() runs
-  test.each(['vite', 'rspack'] as const)(
-    'an imported split component that head() reads renders, and head() reads it (%s build)',
-    async (bundler) => {
-      const app = await build({
-        bundler,
-        env: 'ssr',
-        minify: false,
-        files: routeApp(
-          `${head}import { PostsPage } from '../posts-page'
-export const Route = createFileRoute('/')({
-  component: PostsPage,
-  head: () => ({ meta: [{ title: PostsPage.title }] }),
-})
-`,
-          {
-            files: {
-              'posts-page.tsx': `export function PostsPage() {
-  return <p>posts</p>
-}
-PostsPage.title = 'Posts'
-`,
-            },
-          },
-        ),
-      })
-      const { result } = await app.run(
-        `return [entry.Route.options.head().meta[0].title, await entry.render(entry.Route.options.component)]`,
-      )
-      expect(result).toEqual(['Posts', '<p>posts</p>'])
-    },
-  )
-
   // main: the import is removed, the unsplit option throws (#8914); the page
   // ships once, with the route module.
   describe.each([

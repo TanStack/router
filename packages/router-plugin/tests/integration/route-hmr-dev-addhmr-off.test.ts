@@ -1,7 +1,7 @@
 /**
  * A dev server compiling with `addHmr: false` applies no route HMR (SPEC J3.7): an edit of a loaded route is not
- * applied in place, so the page reloads; with `addHmr: true` the same edit applies in place. On Vite, Rsbuild and
- * webpack's dev server.
+ * applied in place, so the page reloads (with route HMR it applies in place: route-hmr-browser.test.ts). On Vite,
+ * Rsbuild and webpack's dev server.
  */
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 import { describe, expect, it } from 'vitest'
@@ -32,7 +32,6 @@ async function editWhileLoaded(
     fresh: true,
     files: { 'hmr-sync.ts': hmrSyncModule },
   })
-  const split = await app.isLazy('component')
   const page = await closeAtEnd(() =>
     openPage(new URL('/__plugin-host__/page.html', app.host.dev.url).href, {
       initScript: hmrSyncInitScript('/hmr-sync.ts'),
@@ -71,11 +70,16 @@ async function editWhileLoaded(
     page.console
       .slice(consoleBefore)
       .some((line) => line.includes('[vite] hot updated'))
-  return { shown, reloaded, inPlace, split, page, app }
+  return { shown, inPlace, page, app }
 }
 
 describe('a dev server with addHmr: false', () => {
-  it.each(routeShapes)(
+  // (`addHmr: false` is one gate, whatever the route's shape)
+  it.each(
+    routeShapes.filter(({ name }) =>
+      ['a split route', 'a Solid route'].includes(name),
+    ),
+  )(
     'applies no route HMR to an edit ($name)',
     async ({ route, targetFramework }) => {
       const { shown, inPlace, page, app } = await editWhileLoaded(route, {
@@ -96,20 +100,6 @@ describe('a dev server with addHmr: false', () => {
   )
 })
 
-it('a dev server with addHmr: true applies the same edit in place (a split route)', async () => {
-  const { shown, reloaded, inPlace, split } = await editWhileLoaded(
-    routeShapes[0]!.route,
-    { hmr: true },
-  )
-  expect({ shown, reloaded, inPlace, split }).toEqual({
-    shown: true,
-    reloaded: false,
-    inPlace: true,
-    split: true,
-  })
-})
-
-// with route HMR it applies in place: route-hmr-browser-plugin.test.ts "the Rspack entry (rsbuild)"
 it('an Rsbuild dev server with addHmr: false applies no route HMR to an edit', async () => {
   const app = await openRouteHmrPage({
     bundler: 'rsbuild',
@@ -149,15 +139,5 @@ function Page() {
     expect(
       await app.edit({ 'routes/index.ts': route('v2') }, 'page data v2'),
     ).toEqual({ reloaded: true, errors: [] })
-  })
-
-  it('with route HMR applies the same edit in place', async () => {
-    const app = await openWebpackHmrPage({
-      files: { 'routes/index.ts': route('v1') },
-      ready: 'page data v1',
-    })
-    expect(
-      await app.edit({ 'routes/index.ts': route('v2') }, 'page data v2'),
-    ).toEqual({ reloaded: false, errors: [] })
   })
 })

@@ -7,9 +7,9 @@ import { describe, expect, test } from 'vitest'
 import { expectNoDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { build, clientMountEntry, head, routeApp } from '../build-harness'
 
-async function buildRoute(bundler: 'vite' | 'rspack', route: string) {
+async function buildRoute(route: string) {
   const app = await build({
-    bundler,
+    bundler: 'vite',
     env: 'client',
     minify: false,
     files: routeApp(route, {
@@ -50,10 +50,10 @@ ${options}
 })
 `
 
-describe.each(['vite', 'rspack'] as const)('a %s build', (bundler) => {
+// The split decision is the compiler's: one bundler.
+describe('a vite build', () => {
   test('splits a component in `memo` through a `const` reading state the loader writes', async () => {
     const r = await buildRoute(
-      bundler,
       route(
         'function Page() { return <p>MARK_PAGE{seen.size}</p> }\nconst P = memo(Page)',
         '  component: P,',

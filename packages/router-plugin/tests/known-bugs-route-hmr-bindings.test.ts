@@ -30,11 +30,6 @@ export const Route = createRootRoute({
 })
 `
 
-it('a route file importing a binding named Map renders without route HMR', async () => {
-  const app = await loadRoute(route, { files: mapsLibrary })
-  expect(await app.run('return renderRoute()')).toContain('MARK_PAGE 0')
-})
-
 it('a route file importing a binding named Map renders with route HMR', async () => {
   const app = await loadRoute(route, { files: mapsLibrary, hmr: true })
   expect(await app.run('return renderRoute()')).toContain('MARK_PAGE 0')

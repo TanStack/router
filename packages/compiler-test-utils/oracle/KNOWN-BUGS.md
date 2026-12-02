@@ -1309,7 +1309,7 @@ Router-plugin paths below are under `router-plugin/tests/`; `pages/` means `inte
 - **A split binding's declaration or import is deleted from the route module although other code still reads it.** SPEC J2.12. `pages/known-bugs-code-splitter-server.test.ts`, `integration/known-bugs-code-splitter-ssr-builds.test.ts`, `integration/known-bugs-code-splitter-client-builds.test.ts`, `pages/known-bugs-code-splitter-bindings.test.ts`. #8914.
 - **Export lists and aliases of a moved declaration are left without it** SPEC J2.12, J3.3. `pages/known-bugs-code-splitter-bindings.test.ts`, `known-bugs-dev-server.test.ts`, `integration/route-hmr-browser-names.test.ts`, `known-bugs-route-hmr.test.ts`.
 - **The user's own `import './Page'` is removed with the split component's import.** SPEC G3, J2.12. `pages/known-bugs-code-splitter-server.test.ts`.
-- **`deleteNodes` removes only options written as `key: value`** SPEC J2.14, J4.12. `pages/known-bugs-code-splitter-server.test.ts`, `integration/known-bugs-code-splitter-client-output.test.ts`.
+- **`deleteNodes` removes only options written as `key: value`** SPEC J2.14, J4.12. `pages/known-bugs-code-splitter-server.test.ts`.
 - **A local function named `createFileRoute` is treated as the router's.** SPEC G15. `pages/known-bugs-code-splitter-server.test.ts`.
 - **Only `createFileRoute(` by that name and without a type argument is recognised** SPEC J2.1, J2.8. `pages/known-bugs-code-splitter-shapes.test.ts`.
 - **Route options returned by a call are neither split nor reported.** SPEC J2.8. `pages/known-bugs-code-splitter-shapes.test.ts`.
@@ -1325,7 +1325,7 @@ Router-plugin paths below are under `router-plugin/tests/`; `pages/` means `inte
 - **Chunks keep unreferenced top-level statements** SPEC G3, J2.5. `pages/known-bugs-code-splitter.test.ts`.
 - **A declaration only an exported type alias reads loses its initializer.** SPEC G3. `pages/known-bugs-code-splitter.test.ts`.
 - **Code only the split component needs stays when something looks like a read** SPEC J2.5. `pages/known-bugs-code-splitter.test.ts`.
-- **`codeSplitGroupings` in a module-level constant is refused.** SPEC J2.2. `pages/known-bugs-code-splitter-bindings.test.ts`.
+- **`codeSplitGroupings` in a module-level constant is refused.** SPEC J2.2. `code-split-groupings-errors.test.ts`.
 - **The not-split warning is printed only when the splitter changed the module.** SPEC J2.8. `pages/known-bugs-code-splitter-bindings.test.ts`.
 - **Parameter decorators do not parse.** SPEC §2.1, G1. `pages/known-bugs-code-splitter-bindings.test.ts`, `router-plugin/tests/code-splitter-effect-timing.test.ts`.
 - **A decorator after `export` (`export @dec class`, valid since TypeScript 5.0) is refused.** SPEC §2.1, G1. `pages/known-bugs-code-splitter-bindings.test.ts`. #8867 (fixed on main too).

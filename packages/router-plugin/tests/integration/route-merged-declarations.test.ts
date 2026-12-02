@@ -43,31 +43,37 @@ describe.each(['vite', 'rspack', 'webpack'] as const)('on %s', (bundler) => {
       root: app.root,
     }).length
 
-  test.each([
-    ...typeShapes.map(([name, declaration]) => [
-      `\`Route\` merged with ${name}`,
-      `${declaration}${route}`,
-    ]),
-    ['after the route', `${route}namespace Route { export type T = string }\n`],
-    [
-      'an options variable merged with a type namespace',
-      `namespace opts { export type T = string }
-const opts = { component: () => <p>MARK_PAGE_END</p> }
-export const Route = createFileRoute('/')(opts)
-`,
-    ],
-  ])('%s splits, unreported', async (_, body) => {
-    const app = await build({
-      bundler,
-      env: 'client',
-      minify: false,
-      files: files(`${head}${body}`),
+  // Merging is read from the TypeScript source before the host erases it: one bundler.
+  if (bundler === 'vite') {
+    test.each([
+      ...typeShapes.map(([name, declaration]) => [
+        `\`Route\` merged with ${name}`,
+        `${declaration}${route}`,
+      ]),
+      [
+        'after the route',
+        `${route}namespace Route { export type T = string }\n`,
+      ],
+      [
+        'an options variable merged with a type namespace',
+        `namespace opts { export type T = string }
+  const opts = { component: () => <p>MARK_PAGE_END</p> }
+  export const Route = createFileRoute('/')(opts)
+  `,
+      ],
+    ])('%s splits, unreported', async (_, body) => {
+      const app = await build({
+        bundler,
+        env: 'client',
+        minify: false,
+        files: files(`${head}${body}`),
+      })
+      expect({
+        where: app.where('MARK_PAGE_END'),
+        warnings: reportedIn(app),
+      }).toEqual({ where: 'lazy', warnings: 0 })
     })
-    expect({
-      where: app.where('MARK_PAGE_END'),
-      warnings: reportedIn(app),
-    }).toEqual({ where: 'lazy', warnings: 0 })
-  })
+  }
 
   test('a `Route` declared twice stays unsplit and warns once', async () => {
     const app = await build({

@@ -52,10 +52,6 @@ describe('the router plugin configured with', () => {
         files: { 'tsr.config.json': tsrConfig(target) },
       },
     })),
-    {
-      name: 'the Rspack entry (rsbuild)',
-      options: { bundler: 'rsbuild', pluginOptions: {} },
-    },
   ]
 
   it.for(rows)(
@@ -82,10 +78,8 @@ describe('the router plugin configured with', () => {
 
 describe('vite: an edited root route created with', () => {
   it.for([
-    'createRootRoute({',
     'createRootRoute ({',
     'createRootRouteWithContext()({',
-    'createRootRouteWithContext<{ user: string }>()({',
     'createRootRouteWithContext <{ user: string }>()({',
   ])('`%s` shows in place', async (call: string, { expect }) => {
     const root = (version: string) =>

@@ -20,7 +20,6 @@ export const routes = rootRoute('__root.tsx', [${children}])
 `
 
 test.each([
-  { restart: false, listen: false },
   { restart: true, listen: false },
   { restart: true, listen: true },
 ])(

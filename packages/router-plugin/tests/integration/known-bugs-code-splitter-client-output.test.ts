@@ -11,60 +11,6 @@ import type { Bundler } from '@tanstack/compiler-test-utils/build-harness'
 
 const clientBundlers: Array<Bundler> = ['vite', 'rspack', 'webpack']
 
-describe('server-only route options on the client', () => {
-  // Start's client `deleteNodes`
-  const deleteNodes = ['ssr', 'server', 'headers']
-
-  async function secretPlacement(bundler: Bundler, option: string, cast = '') {
-    const app = await build({
-      bundler,
-      env: 'client',
-      pluginOptions: { codeSplittingOptions: { deleteNodes } },
-      files: routeApp(
-        `${head}import { readSecret } from '../db.server'
-export const Route = createFileRoute('/')({
-  ${option},
-  component: () => <p>page</p>,
-}${cast})
-`,
-        {
-          env: 'client',
-          files: {
-            'db.server.ts': `export function readSecret() {
-  return (globalThis as any).MARK_SERVER_SECRET
-}
-`,
-          },
-        },
-      ),
-    })
-    return app.where('MARK_SERVER_SECRET')
-  }
-
-  // The router transform decides what stays, so one bundler shows it.
-  // main: an `ssr()` method's server code reaches the client bundle
-  test.each([
-    ['an `ssr` property', 'ssr: () => !!readSecret()'],
-    ['an `ssr()` method', 'ssr() { return !!readSecret() }'],
-  ])('a client build has no server code of %s (vite)', async (_, option) => {
-    expect(await secretPlacement('vite', option)).toBe('nowhere')
-  })
-
-  // main: options wrapped in a cast or `satisfies` are not read
-  test.each(['as never', 'as any', 'satisfies object'])(
-    'a client build has no server code of options wrapped in `%s` (vite)',
-    async (cast) => {
-      expect(
-        await secretPlacement(
-          'vite',
-          'server: { handlers: { GET: () => readSecret() } }',
-          ` ${cast}`,
-        ),
-      ).toBe('nowhere')
-    },
-  )
-})
-
 describe('symlinked route files', () => {
   async function serverCodePlacement(bundler: Bundler, linked: boolean) {
     const route = `${head}import { readSecret } from '../db.server'

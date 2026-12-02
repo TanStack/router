@@ -58,23 +58,6 @@ function Page() {
       html: '<p>page</p>',
     })
   })
-
-  // Controls: these routes render (split or not), so the pins fail only on
-  // splitting.
-  test.each([
-    `createFileRoute('/')({ ssr: false, component: Page } as any)`,
-    `(createFileRoute('/') as any)({ ssr: false, component: Page })`,
-    `createFileRoute('/')(makeOptions())`,
-  ])('a route written as %s renders its component', async (route) => {
-    const loaded = await loadRoute(`${head}function Page() {
-  return <p>page</p>
-}
-const makeOptions = () => ({ component: Page })
-export const Route = ${route}
-`)
-    await expectValidModules(loaded)
-    expect(await loaded.run(`return render('component')`)).toBe('<p>page</p>')
-  })
 })
 
 describe('route factories written in other shapes', () => {

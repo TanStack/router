@@ -6,14 +6,9 @@ import { describe, expect, test } from 'vitest'
 import { inPlace } from '../route-hmr-edit'
 import { openRouteHmrPage } from '../serial'
 
-const route = (
-  text: string,
-  exported = false,
-  nosplit = false,
-  written = false,
-) =>
+const route = (text: string, exported = false, written = false) =>
   `import { createFileRoute } from '@tanstack/react-router'
-export const Route = createFileRoute('/')({${nosplit ? '\n  codeSplitGroupings: [],' : ''}
+export const Route = createFileRoute('/')({
   component: Page,
 })
 ${exported ? 'export ' : ''}function Page() {
@@ -45,25 +40,6 @@ describe('Vite dev: route edits after the split layout changed and changed back'
     ).toEqual(inPlace)
   })
 
-  test('the component unsplit, then split again: each edit applies in place', async () => {
-    const app = await openRouteHmrPage({
-      files: { 'routes/index.tsx': route('text-v1') },
-      ready: 'text-v1',
-    })
-    expect(
-      await app.edit(
-        { 'routes/index.tsx': route('text-v2', false, true) },
-        'text-v2',
-      ),
-    ).toEqual(inPlace)
-    expect(
-      await app.edit({ 'routes/index.tsx': route('text-v3') }, 'text-v3'),
-    ).toEqual(inPlace)
-    expect(
-      await app.edit({ 'routes/index.tsx': route('text-v4') }, 'text-v4'),
-    ).toEqual(inPlace)
-  })
-
   test('the exported component written, then not: each edit applies in place', async () => {
     const app = await openRouteHmrPage({
       files: { 'routes/index.tsx': route('text-v1', true) },
@@ -71,13 +47,13 @@ describe('Vite dev: route edits after the split layout changed and changed back'
     })
     expect(
       await app.edit(
-        { 'routes/index.tsx': route('text-v2', true, false, true) },
+        { 'routes/index.tsx': route('text-v2', true, true) },
         'text-v2',
       ),
     ).toEqual(inPlace)
     expect(
       await app.edit(
-        { 'routes/index.tsx': route('text-v3', true, false, true) },
+        { 'routes/index.tsx': route('text-v3', true, true) },
         'text-v3',
       ),
     ).toEqual(inPlace)

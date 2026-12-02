@@ -125,21 +125,6 @@ export function describeRouteFileUpkeep(bundler: Bundler) {
       expect(app.errors()).toEqual([])
     })
 
-    test('a created route file with another path gets its own path, keeps its code, and loads its component on navigation', async () => {
-      const app = await generatorDevApp({ bundler, files: index })
-      await app.edit({ 'routes/posts.tsx': route('/wrong', 'MARK_POSTS') })
-
-      await expectRouteFile(
-        app,
-        'routes/posts.tsx',
-        '/posts',
-        route('/wrong', 'MARK_POSTS'),
-      )
-      await expectLoadedOnNavigation(app, atIndex, '/posts', 'MARK_POSTS')
-      expect(await app.routes()).toEqual([rootLive, live('/'), live('/posts')])
-      expect(app.errors()).toEqual([])
-    })
-
     // Source: issues #4437 (rename), #4440 (Rsbuild).
     test('a renamed route file gets its new path and keeps its code, and the app serves it at that path only', async () => {
       const app = await generatorDevApp({

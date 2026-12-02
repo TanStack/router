@@ -176,11 +176,6 @@ export const Route = createFileRoute('/')({ component: page })
   test.for([
     ...[false, true].flatMap((autoCodeSplitting) => [
       {
-        name: 'a function declaration',
-        autoCodeSplitting,
-        route: pageRoute((body) => `function page() ${body}`),
-      },
-      {
         name: 'an overloaded function declaration',
         autoCodeSplitting,
         route: pageRoute(

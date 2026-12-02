@@ -19,7 +19,6 @@ import {
 } from '../src/vite'
 import { head, rootRoute } from './build-harness'
 import type { PluginOption } from 'vite'
-import type { Config } from '../src/vite'
 
 const harnessDir = path.dirname(fileURLToPath(import.meta.url))
 
@@ -74,40 +73,26 @@ async function devServer(root: string, plugins: Array<PluginOption>) {
 }
 
 // main's "keeps multiple code-splitter instances isolated by explicit
-// context" (#7313) too.
-test.each([
-  {
-    plugins: 'tanstackRouter() twice',
-    of: (options: Partial<Config>): Array<PluginOption> => [
-      tanstackRouter(options),
-    ],
-  },
-  {
-    plugins: 'a generator and splitter pair per explicit context',
-    of: (options: Partial<Config>): Array<PluginOption> => {
+// context" (#7313) too. (`tanstackRouter()` twice: build-two-router-plugins.test.ts)
+test('a generator and splitter pair per explicit context, dev: each tree serves its route module without its split component', async () => {
+  const { root, options } = await twoTreeApp()
+  const client = await devServer(
+    root,
+    options.flatMap((o) => {
       const context = createRouterPluginContext()
       return [
-        tanstackRouterGenerator(options, context),
-        tanStackRouterCodeSplitter(options, context),
+        tanstackRouterGenerator(o, context),
+        tanStackRouterCodeSplitter(o, context),
       ]
-    },
-  },
-])(
-  '$plugins, dev: each tree serves its route module without its split component',
-  async ({ of }) => {
-    const { root, options } = await twoTreeApp()
-    const client = await devServer(
-      root,
-      options.flatMap((o) => of(o)),
-    )
-    for (const t of trees) {
-      const reference =
-        (await client.transformRequest(`/${t.dir}/index.tsx`))?.code ?? ''
-      expect(reference).toContain('createFileRoute')
-      expect(reference).not.toContain(t.mark)
-    }
-  },
-)
+    }),
+  )
+  for (const t of trees) {
+    const reference =
+      (await client.transformRequest(`/${t.dir}/index.tsx`))?.code ?? ''
+    expect(reference).toContain('createFileRoute')
+    expect(reference).not.toContain(t.mark)
+  }
+})
 
 test('one instance: a split id of a file of its routes directory that is no route serves an empty module', async () => {
   const { root, options } = await twoTreeApp({

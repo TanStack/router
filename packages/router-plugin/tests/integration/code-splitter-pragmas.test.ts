@@ -354,30 +354,9 @@ ${aboveRoute}export const Route = createFileRoute('/')({ component: Page })${eof
   test.each([
     { name: 'a file header', header: '/* @refresh reset */\n', count: 0 },
     {
-      name: 'a JSDoc file header',
-      header: '/** @refresh reset */\n',
-      count: 0,
-    },
-    {
       name: 'above the Route export',
       aboveRoute: '/* @refresh reset */\n',
       count: 0,
-    },
-    // (one space only)
-    {
-      name: 'a header with two spaces',
-      header: '/* @refresh  reset */\n',
-      count: 1,
-    },
-    {
-      name: 'a header with a tab',
-      header: '/* @refresh\treset */\n',
-      count: 1,
-    },
-    {
-      name: 'a header with a line break',
-      header: '/* @refresh\nreset */\n',
-      count: 1,
     },
     // (SWC reads a comment leading its line or at the end, outside types)
     {

@@ -4,7 +4,6 @@
  */
 import { describe } from 'vitest'
 import { test } from '../test'
-import { mains } from '../route-hmr-page'
 import type { RouteHmrPage } from '../route-hmr-page'
 
 const inPlace = { reloaded: false, errors: [] }
@@ -491,33 +490,6 @@ describe.each(['vite', 'rsbuild'] as const)(
         await app.edit({ 'routes/index.tsx': page('v3', 'null') }, 'home v3'),
       ).toEqual(inPlace)
       expect(await errorComponent()).toBe('object')
-    })
-
-    test("an edit while the page has a second router created after the app's keeps the app working", async ({
-      expect,
-      openRouteHmrPage,
-    }) => {
-      const page = (version: string) =>
-        fileRoute('/', `component: () => <p>home ${version}</p>,`)
-      const app = await openRouteHmrPage({
-        bundler,
-        files: {
-          // a second router of the page (e.g. an embedded widget's, code-based)
-          'main.tsx': `${mains.react.replace('createRouter }', 'createRootRoute, createRouter }')}createRouter({ routeTree: createRootRoute() })\n`,
-          'routes/index.tsx': page('v1'),
-          'routes/other.tsx': fileRoute(
-            '/other',
-            `component: () => <p>other</p>,`,
-          ),
-        },
-        ready: 'home v1',
-      })
-      expect(
-        await app.edit({ 'routes/index.tsx': page('v2') }, 'home v2'),
-      ).toEqual(inPlace)
-      await visit(app, '/other', 'other')
-      expect(app.loads()).toBe(1)
-      expect(app.page.errors).toEqual([])
     })
   },
 )

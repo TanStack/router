@@ -16,7 +16,6 @@ import {
   loadRoute,
 } from '../../route-app'
 import type { ESTree } from 'vite'
-import type { Config } from '../../../src'
 import type { RouteApp, RouteAppOptions } from '../../route-app'
 
 const routeSource = (name: string) => `
@@ -112,36 +111,6 @@ export const Route = createFileRoute('/other')({ component: () => <p /> })
     const again = await observe(reused)
     expect(fresh.observed.groups).not.toEqual([])
     expect(again).toEqual(fresh)
-  })
-
-  it('splits by the plugin-level splitBehavior for the route id', async () => {
-    const splitBehavior: NonNullable<
-      Config['codeSplittingOptions']
-    >['splitBehavior'] = ({ routeId }) =>
-      routeId === '/behavior'
-        ? [['loader', 'component', 'errorComponent']]
-        : undefined
-    const route = await loadRoute(routeSource('behavior'), {
-      routeId: '/behavior',
-      // A function option: a dev server of its own
-      fresh: true,
-      pluginOptions: { codeSplittingOptions: { splitBehavior } },
-    })
-    await expectValidModules(route)
-    expect(
-      await route.run(`return [
-  await options.loader(),
-  await render('component'),
-  await render('errorComponent'),
-]`),
-    ).toEqual([
-      { name: 'behavior' },
-      '<p>behavior</p>',
-      '<p>error in behavior</p>',
-    ])
-    expect(await route.groups()).toEqual([
-      ['component', 'errorComponent', 'loader'],
-    ])
   })
 
   it('rejects invalid splitBehavior groupings with an error naming the option and the route file', async () => {

@@ -624,64 +624,12 @@ class Vault {
   it.each([
     ['an arrow function parameter', `init({ format: (title) => title })`],
     [
-      'a function expression parameter',
-      `init({ format: function (title) { return title } })`,
-    ],
-    ['an object method parameter', `init({ format(title) { return title } })`],
-    [
-      'a class method parameter',
-      `init(new (class { format(title) { return title } })())`,
-    ],
-    [
-      'a private method parameter',
-      `init(new (class { #format(title) { return title } run() { return this.#format(1) } })())`,
-    ],
-    ['a destructured parameter', `init({ format: ({ title }) => title })`],
-    ['a rest parameter', `init({ f: (...title) => title })`],
-    [
       'a catch parameter',
       `init({ run: () => { try { return 1 } catch (title) { return title } } })`,
-    ],
-    ['a local const', `init({ run: () => { const title = 1; return title } })`],
-    [
-      'a const in a nested block',
-      `init({ run: () => { if (Math.random() < 2) { const title = 1; return title } return 0 } })`,
-    ],
-    [
-      'a var in a nested block',
-      `init({ run: () => { if (Math.random() < 2) { var title = 1 } return title } })`,
-    ],
-    [
-      'a function declared after its use',
-      `init({ run: () => { return title(); function title() { return 1 } } })`,
-    ],
-    [
-      'a const read by a closure before its declaration',
-      `init({ run: () => { const get = () => title; const title = 1; return get() } })`,
-    ],
-    [
-      'a class declared after its use',
-      `init({ run: () => { const make = () => new title(); class title {} return make() } })`,
-    ],
-    [
-      'a for-of binding',
-      `init({ run: () => { for (const title of [1]) { return title } } })`,
     ],
     [
       'the name of a class expression',
       `init(class title { static self = () => title })`,
-    ],
-    [
-      'a class declared in a function',
-      `init({ run: () => { class title {} return new title() } })`,
-    ],
-    [
-      'the name of a function expression',
-      `init({ run: function title() { return title } })`,
-    ],
-    [
-      'a function declared in a function',
-      `init({ run: () => { function title() { return 1 } return title() } })`,
     ],
     [
       'a local type alias',

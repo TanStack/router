@@ -6,36 +6,21 @@
 import { describe, expect, test } from 'vitest'
 import { build, clientMountEntry, head, routeApp } from '../build-harness'
 
-type Grouping = Array<Array<'loader' | 'component'>>
-
-const groupings: Array<[string, { plugin?: Grouping; inFile?: string }]> = [
-  ['the plugin option', { plugin: [['loader'], ['component']] }],
-  [
-    "the route's `codeSplitGroupings`",
-    { inFile: `  codeSplitGroupings: [['component'], ['loader']],\n` },
-  ],
-]
-
-const route = (options: string, inFile = '') =>
+const route = (options: string) =>
   `${head}let count = 0
 export const Route = createFileRoute('/')({
 ${options}
-${inFile}})
+})
 `
 
-async function run(
-  bundler: 'vite' | 'rspack',
-  code: string,
-  plugin: Grouping | undefined,
-  order: 'loader-first' | 'component-first',
-) {
+async function run(code: string, order: 'loader-first' | 'component-first') {
   const app = await build({
-    bundler,
+    bundler: 'vite',
     env: 'client',
     minify: false,
-    ...(plugin && {
-      pluginOptions: { codeSplittingOptions: { defaultBehavior: plugin } },
-    }),
+    pluginOptions: {
+      codeSplittingOptions: { defaultBehavior: [['loader'], ['component']] },
+    },
     files: routeApp(code, {
       env: 'client',
       files: { 'entry.ts': clientMountEntry },
@@ -60,8 +45,9 @@ return await load({})`,
   }
 }
 
-describe.each(['vite', 'rspack'] as const)('a %s build', (bundler) => {
-  describe.each(groupings)('grouped by %s', (_, { plugin, inFile }) => {
+// Which module assigns the binding is the compiler's rule: one bundler, one grouping source.
+describe('a vite build', () => {
+  describe('grouped by the plugin option', () => {
     test.each([
       [
         'shows the count a split loader updates in the split component',
@@ -88,9 +74,10 @@ describe.each(['vite', 'rspack'] as const)('a %s build', (bundler) => {
         'data 0',
       ],
     ] as const)('%s', async (_, options, order, data) => {
-      expect(await run(bundler, route(options, inFile), plugin, order)).toEqual(
-        { data, text: 'MARK_PAGE c1' },
-      )
+      expect(await run(route(options), order)).toEqual({
+        data,
+        text: 'MARK_PAGE c1',
+      })
     })
   })
 })

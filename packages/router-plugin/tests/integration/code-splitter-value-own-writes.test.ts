@@ -7,13 +7,12 @@ import { expectNoDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { build, clientMountEntry, head, routeApp } from '../build-harness'
 
 async function buildRoute(
-  bundler: 'vite' | 'rspack',
   route: string,
   groupings?: Array<Array<'loader' | 'component'>>,
   files: Record<string, string> = {},
 ) {
   const app = await build({
-    bundler,
+    bundler: 'vite',
     env: 'client',
     minify: false,
     ...(groupings && {
@@ -53,7 +52,8 @@ ${options}
 })
 `
 
-describe.each(['vite', 'rspack'] as const)('a %s build', (bundler) => {
+// The split decision is the compiler's: one bundler.
+describe('a vite build', () => {
   test.each([
     [
       'is declared in a `const`, writing a member of a `const`',
@@ -70,7 +70,7 @@ describe.each(['vite', 'rspack'] as const)('a %s build', (bundler) => {
   ])(
     'splits a component whose call runs a function that %s nothing else touches',
     async (_, decls, options, text) => {
-      const r = await buildRoute(bundler, route(decls, options))
+      const r = await buildRoute(route(decls, options))
       expect(r.where).toBe('lazy')
       expect(r.text).toBe(text)
       expectNoDiagnostic(r.reported, {
@@ -83,7 +83,6 @@ describe.each(['vite', 'rspack'] as const)('a %s build', (bundler) => {
 
   test('keeps a value assigning a `let` that a module two chunks share reads in place', async () => {
     const r = await buildRoute(
-      bundler,
       `${head}let n = 1
 export const Route = createFileRoute('/')({
   loader: () => flags,

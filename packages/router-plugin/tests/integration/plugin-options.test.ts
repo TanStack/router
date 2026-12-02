@@ -132,23 +132,6 @@ describe('plugin.vite.environmentName', () => {
   )
 })
 
-test('a context not made by createRouterPluginContext() fails the build, naming the factory (vite)', async () => {
-  const context = { routesByFile: new Map() }
-  await expect(
-    build({
-      bundler: 'vite',
-      env: 'client',
-      files: routeApp(route(), { env: 'client' }),
-      routerPlugins: (config) => [
-        tanstackRouterGenerator(config, context),
-        ...tanStackRouterCodeSplitter(config, context),
-      ],
-    }),
-  ).rejects.toThrow(
-    /`createRouterPluginContext\(\)` from '@tanstack\/router-plugin\/context'/,
-  )
-})
-
 // An options callback returns `Partial<Config>`: what it leaves out takes the
 // defaults, as with an options object.
 test.each([

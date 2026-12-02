@@ -23,29 +23,6 @@ async function reportsNotSplit(route: RouteApp) {
   )
 }
 
-describe('code-split groupings', () => {
-  // main: groupings in a module-level constant are refused.
-  test('groupings declared in a module-level constant are honoured', async () => {
-    const route =
-      await loadRoute(`${head}const groupings: Array<Array<'loader' | 'component'>> = [
-  ['loader'],
-  ['component'],
-]
-export const Route = createFileRoute('/')({
-  codeSplitGroupings: groupings,
-  loader: () => 'data',
-  component: () => <p>page</p>,
-})
-`)
-    expect(
-      await route.run(
-        `return [await options.loader(), await render('component')]`,
-      ),
-    ).toEqual(['data', '<p>page</p>'])
-    expect(await route.groups()).toEqual([['component'], ['loader']])
-  })
-})
-
 describe('route options read from the environment', () => {
   // main: a split global or ambient `declare const` component is exported
   // from the chunk under an undeclared name, or erased.

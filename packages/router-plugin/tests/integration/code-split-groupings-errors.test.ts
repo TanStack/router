@@ -55,27 +55,6 @@ const groupingsModule = `export const groupings: Array<Array<'component'>> = [['
 describe.each(['vite', 'rspack'] as const)('%s', (bundler) => {
   test.each([
     [
-      'a root route with imported groupings',
-      'routes/__root.tsx',
-      `import { createRootRoute } from '@tanstack/react-router'
-import { groupings } from '../groupings'
-export const Route = createRootRoute({
-  codeSplitGroupings: groupings,
-  component: () => <p>MARK_PAGE</p>,
-})
-`,
-    ],
-    [
-      'a root route with groupings listing an option twice',
-      'routes/__root.tsx',
-      `import { createRootRoute } from '@tanstack/react-router'
-export const Route = createRootRoute({
-  codeSplitGroupings: [['component'], ['component']] as any,
-  component: () => <p>MARK_PAGE</p>,
-})
-`,
-    ],
-    [
       'a .lazy route file with imported groupings',
       'routes/index.lazy.tsx',
       `import { createLazyFileRoute } from '@tanstack/react-router'

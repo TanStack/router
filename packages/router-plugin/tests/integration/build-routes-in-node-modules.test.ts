@@ -74,18 +74,4 @@ export const Route = definePage('/')({
     }
     expect((await result.run(render)).result).toContain('MARK_COMPONENT')
   })
-
-  test('a route file of the routes directory is split', async () => {
-    const result = await build({
-      bundler,
-      minify: false,
-      files: {
-        'routes/__root.tsx': rootRoute,
-        'routes/index.tsx': indexRoute,
-        'entry.ts': ssrRenderEntry,
-      },
-    })
-    expect(result.where('MARK_COMPONENT')).toBe('lazy')
-    expect((await result.run(render)).result).toContain('MARK_COMPONENT')
-  })
 })

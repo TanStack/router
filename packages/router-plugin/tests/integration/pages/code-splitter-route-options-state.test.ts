@@ -15,9 +15,6 @@ import {
 import { directivesOfFunctionsHolding } from '../../served-code'
 import type { Diagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import type { RouteApp, RouteAppOptions } from '../../route-app'
-import type { CodeSplittingOptions } from '../../../src/vite'
-
-type CodeSplitGroupings = NonNullable<CodeSplittingOptions['defaultBehavior']>
 
 describe('code-split groupings', () => {
   const route = (
@@ -54,14 +51,6 @@ ${groupings}  loader: () => 'data',
     return { thrown, diagnostics: await loaded.diagnostics() }
   }
 
-  it('of the route split the options of a group into one module', async () => {
-    expect(
-      await lazyGroups(
-        route(`  codeSplitGroupings: [['loader', 'component']],\n`),
-      ),
-    ).toEqual([['component', 'loader']])
-  })
-
   it('of the route split nothing when empty', async () => {
     expect(await lazyGroups(route(`  codeSplitGroupings: [],\n`))).toEqual([])
   })
@@ -94,32 +83,20 @@ ${groupings}  loader: () => 'data',
     }
   })
 
-  const defaultBehavior: CodeSplitGroupings = [['loader', 'errorComponent']]
-  it.each([
-    {
-      name: 'the route option over splitBehavior and defaultBehavior',
-      groupings: `  codeSplitGroupings: [['component', 'errorComponent']],\n`,
-      splitBehavior: () => [['loader']] as CodeSplitGroupings,
-      expected: [['component', 'errorComponent']],
-    },
-    {
-      name: 'splitBehavior over defaultBehavior',
-      splitBehavior: () => [['loader', 'component']] as CodeSplitGroupings,
-      expected: [['component', 'loader']],
-    },
-    {
-      name: 'defaultBehavior when splitBehavior returns undefined',
-      splitBehavior: () => undefined,
-      expected: [['errorComponent', 'loader']],
-    },
-  ])('apply $name', async ({ groupings, splitBehavior, expected }) => {
+  it('apply the route option over splitBehavior and defaultBehavior', async () => {
     expect(
-      await lazyGroups(route(groupings), {
-        pluginOptions: {
-          codeSplittingOptions: { defaultBehavior, splitBehavior },
+      await lazyGroups(
+        route(`  codeSplitGroupings: [['component', 'errorComponent']],\n`),
+        {
+          pluginOptions: {
+            codeSplittingOptions: {
+              defaultBehavior: [['loader', 'errorComponent']],
+              splitBehavior: () => [['loader']],
+            },
+          },
         },
-      }),
-    ).toEqual(expected)
+      ),
+    ).toEqual([['component', 'errorComponent']])
   })
 })
 

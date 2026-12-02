@@ -1,11 +1,11 @@
 /**
  * Known router plugin bugs of main that show on a running dev server after
- * edits, each pinned fixed beside a control (oracle/KNOWN-BUGS.md).
+ * edits, each pinned fixed (oracle/KNOWN-BUGS.md). The route tree after a
+ * `tsr.config.json` edit: vite-dev-replaced-generator.test.ts.
  */
 import { describe, expect, test } from 'vitest'
 import { rootRoute, routerDevServer } from './dev-server'
 import { head } from './route-app'
-import type { DevServer } from '@tanstack/compiler-test-utils/dev-server'
 
 describe('router config file', () => {
   /** `tsr.config.json` with the harness's plugin options. */
@@ -16,61 +16,6 @@ describe('router config file', () => {
       routesDirectory,
       generatedRouteTree: './routeTree.gen.ts',
     })
-
-  const route = (
-    path: string,
-  ) => `${head}export const Route = createFileRoute('${path}')({})
-`
-
-  /**
-   * The route the app's generated route tree (`routeTree.gen.ts`) matches
-   * at `pathname`: the real router over the tree, in the dev server's SSR
-   * environment, after `router.load()`.
-   */
-  async function matchedRoute(server: DevServer, pathname: string) {
-    const { routeTree } = await server.import('/routeTree.gen.ts')
-    const { createMemoryHistory, createRouter } = await server.import(
-      '@tanstack/react-router',
-    )
-    const router = createRouter({
-      routeTree,
-      history: createMemoryHistory({ initialEntries: [pathname] }),
-    })
-    await router.load()
-    return router.state.matches.at(-1)?.fullPath
-  }
-
-  /**
-   * Starts with `tsr.config.json` reading the routes from `routes/`, then
-   * points it to `pages/`, with `edits`. Returns the route the route tree
-   * matches at `/about` afterwards (none before: `/about` is in `pages/`).
-   */
-  async function moveRoutesDirectory(edits: Record<string, string>) {
-    const server = await routerDevServer({
-      pluginOptions: null,
-      files: {
-        'tsr.config.json': config('./routes'),
-        'routes/index.tsx': route('/'),
-        'pages/__root.tsx': rootRoute,
-        'pages/about.tsx': route('/about'),
-      },
-    })
-    expect(await matchedRoute(server, '/about')).not.toBe('/about')
-    await server.edit({ 'tsr.config.json': config('./pages') })
-    await server.edit(edits)
-    return matchedRoute(server, '/about')
-  }
-
-  // The next route file edit generates the route tree with the new
-  // configuration. (Whether the `tsr.config.json` edit itself regenerates
-  // it is free: SPEC J1.10.)
-  test('a route file edit after a tsr.config.json edit generates the route tree with the new configuration', async () => {
-    expect(
-      await moveRoutesDirectory({
-        'pages/about.tsx': route('/about') + '\n',
-      }),
-    ).toBe('/about')
-  })
 
   // Bug: the plugin replaced its generator at the config edit without
   // running it, and the next run (of any file event, a route file's or

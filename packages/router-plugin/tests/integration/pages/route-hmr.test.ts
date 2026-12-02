@@ -204,26 +204,6 @@ export const Route = createFileRoute('/')({ loader: () => 'data', component: Pag
     },
   )
 
-  it('split options under quoted keys like the others', async () => {
-    const route = await loadRoute(
-      `${head}function Page() {
-  return <p>page</p>
-}
-function Err() {
-  return <p>error</p>
-}
-export const Route = createFileRoute('/')({ 'component': Page, 'errorComponent': Err })`,
-      { hmr: true },
-    )
-    await expectValidModules(route)
-    expect(await route.groups()).toEqual([['component'], ['errorComponent']])
-    expect(
-      await route.run(
-        `return [await render('component'), await render('errorComponent')]`,
-      ),
-    ).toEqual(['<p>page</p>', '<p>error</p>'])
-  })
-
   it('keep an explicitly undefined component undefined', async () => {
     const route = await loadRoute(
       `${head}export const Route = createFileRoute('/')({

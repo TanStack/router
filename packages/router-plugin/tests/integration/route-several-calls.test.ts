@@ -17,26 +17,29 @@ const route = `export const Route = createFileRoute('/')({ component: () => <p>p
 const namespaceHead = `import * as Router from '@tanstack/react-router'\n`
 
 describe.each(['vite', 'webpack', 'rspack'] as const)('%s', (bundler) => {
-  test.each([
-    {
-      name: 'before',
-      head: routeHead(),
-      call: other,
-      body: `const Other = ${other}\n${route}\n;(globalThis as any).other = Other\n`,
-    },
-    {
-      name: 'after',
-      head: routeHead(),
-      call: other,
-      body: `${route}\nexport const Other = ${other}\n`,
-    },
-    {
-      name: 'after, through the namespace,',
-      head: namespaceHead,
-      call: `Router.${other}`,
-      body: `export const Route = Router.${route.slice('export const Route = '.length)}\nexport const Other = Router.${other}\n`,
-    },
-  ])(
+  test.each(
+    [
+      {
+        name: 'before',
+        head: routeHead(),
+        call: other,
+        body: `const Other = ${other}\n${route}\n;(globalThis as any).other = Other\n`,
+      },
+      {
+        name: 'after',
+        head: routeHead(),
+        call: other,
+        body: `${route}\nexport const Other = ${other}\n`,
+      },
+      {
+        name: 'after, through the namespace,',
+        head: namespaceHead,
+        call: `Router.${other}`,
+        body: `export const Route = Router.${route.slice('export const Route = '.length)}\nexport const Other = Router.${other}\n`,
+      },
+      // Where the second call is, is recognition: the other hosts only forward the error.
+    ].filter((row) => bundler === 'vite' || row.name === 'after'),
+  )(
     'a second call $name the route fails the build at that call',
     async ({ head, call, body }) => {
       const source = `${head}${body}`
