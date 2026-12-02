@@ -2,7 +2,8 @@
  * A client importer of a denied package or file gets a safe mock of every
  * value it reads, whatever the import form or the export shape (SPEC J6.8,
  * J6.2), in Vite dev and mock-mode builds, and a build's client holds none of
- * the case's secrets. One app per host holds every case, in `src/<slug>/`.
+ * the case's or the shared packages' secrets. One app per host holds every case,
+ * in `src/<slug>/`.
  */
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../../build-harness'
@@ -12,9 +13,15 @@ import { runViteClient, startBrowserProtectedDevServer } from './client-pages'
 import { slug } from './hosts'
 import type { ImportProtectionOptions } from '../../importProtection/public-types'
 
-type Host = 'vite dev' | `${(typeof startBundlers)[number]} build`
+/** Vite dev with the default `mockAccess: 'error'`: the mock reports each use. */
+const reportingDev = "vite dev, mockAccess 'error'"
+type Host =
+  | 'vite dev'
+  | typeof reportingDev
+  | `${(typeof startBundlers)[number]} build`
 const hosts: Array<Host> = [
   'vite dev',
+  reportingDev,
   ...startBundlers.map((bundler) => `${bundler} build` as const),
 ]
 
@@ -25,7 +32,7 @@ interface MockCase {
   reexported?: Array<string>
   /** What the reads give, described. */
   expected: Array<string>
-  /** Where it runs (default: every host). */
+  /** Where it runs (default: every host but `reportingDev`). */
   hosts?: Array<Host>
 }
 
@@ -534,9 +541,18 @@ export const read = () => [secret, t, b.one, b['two'], d]
   },
 }
 
+/** The reads `reportingDev` runs: a call, a computed member and a namespace re-export. */
+const reportingCases = [
+  'a denied file exporting `delete`, used as `api.delete()`',
+  'a namespace member read with a computed key, of a denied specifier',
+  'a module re-exporting a denied file as a namespace',
+]
+
 const names = Object.keys(cases)
 const runsOn = (host: Host) =>
-  names.filter((name) => cases[name]!.hosts?.includes(host) ?? true)
+  host === reportingDev
+    ? reportingCases
+    : names.filter((name) => cases[name]!.hosts?.includes(host) ?? true)
 
 /** Case `i`'s files: `src/<slug>/`, its `MARK_SECRET`s as `MARK_SECRET_C<i>_`. */
 const caseFiles = (i: number): Record<string, string> =>
@@ -550,13 +566,12 @@ const caseFiles = (i: number): Record<string, string> =>
           ],
     ),
   )
-const secretsOf = (i: number) => [
+const secretsIn = (files: Record<string, string>) => [
   ...new Set(
-    Object.values(caseFiles(i)).flatMap(
-      (text) => text.match(/MARK_SECRET\w*/g) ?? [],
-    ),
+    Object.values(files).flatMap((text) => text.match(/MARK_SECRET\w*/g) ?? []),
   ),
 ]
+const shared = "the shared packages' secrets"
 
 const appOf = (host: Host): Record<string, string> => {
   const on = runsOn(host)
@@ -586,16 +601,14 @@ return Object.fromEntries(
   }),
 )`
 
-const importProtection: ImportProtectionOptions = {
-  client: {
-    specifiers: ['private-sdk', 'other-sdk', 'private-config', 'db-lib'],
-  },
-  mockAccess: 'off',
+const client = {
+  specifiers: ['private-sdk', 'other-sdk', 'private-config', 'db-lib'],
 }
+const importProtection: ImportProtectionOptions = { client, mockAccess: 'off' }
 
 interface Outcome {
   reads: Record<string, Array<string>>
-  /** Each case's secrets found in the client (builds). */
+  /** Each case's secrets, and under `shared` the packages', found in the client (builds). */
   realCode?: Record<string, Array<string>>
 }
 
@@ -604,30 +617,33 @@ function outcomeOf(host: Host) {
   let outcome = outcomes.get(host)
   if (!outcome) {
     outcome = (async (): Promise<Outcome> => {
-      if (host === 'vite dev') {
+      if (host === 'vite dev' || host === reportingDev) {
         const server = await startBrowserProtectedDevServer(
           appOf(host),
-          importProtection,
+          host === reportingDev ? { client } : importProtection,
         )
         const { result } = await runViteClient(server, '/src/entry.ts', script)
         return { reads: result as Outcome['reads'] }
       }
-      const { client } = await buildStart({
+      const build = await buildStart({
         bundler: host === 'vite build' ? 'vite' : 'rsbuild',
         files: appOf(host),
         entry: 'src/entry.ts',
         start: { importProtection: { ...importProtection, behavior: 'mock' } },
       })
+      const shipped = (files: Record<string, string>) =>
+        secretsIn(files).filter(
+          (secret) => build.client.where(secret) !== 'nowhere',
+        )
       return {
-        reads: (await client.run(script)).result as Outcome['reads'],
-        realCode: Object.fromEntries(
-          runsOn(host).map((name) => [
+        reads: (await build.client.run(script)).result as Outcome['reads'],
+        realCode: Object.fromEntries([
+          ...runsOn(host).map((name) => [
             name,
-            secretsOf(names.indexOf(name)).filter(
-              (secret) => client.where(secret) !== 'nowhere',
-            ),
+            shipped(caseFiles(names.indexOf(name))),
           ]),
-        ),
+          [shared, shipped(packages)],
+        ]),
       }
     })()
     outcomes.set(host, outcome)
@@ -642,5 +658,8 @@ describe.each(hosts)('%s, mock mode', (host) => {
       read: cases[name]!.expected,
       realCode: realCode && [],
     })
+  })
+  test.runIf(host.endsWith(' build'))(shared, async () => {
+    expect((await outcomeOf(host)).realCode?.[shared]).toEqual([])
   })
 })
