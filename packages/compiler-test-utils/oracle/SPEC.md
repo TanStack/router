@@ -1214,8 +1214,9 @@ A compiler may do any of these and still be correct; tests must not fail on them
   compilation, runtime behaviour and within-build id agreement (G4, J4.4, J5.4); equal opaque ids between roots may be
   recorded, never used to reject a compiler.
 - J4.16 for arbitrary discovered-library layouts (one pin covers the cwd case).
-- J4.16 with symlinked packages failing at startup (#8139): the root cause (compiler, bundler or Nitro) is not known;
-  a passing integration test covers the setup.
+- J4.16 with symlinked packages failing at startup (#8139): not the compiler. Rolldown hosted its runtime helper in a
+  dynamic chunk that imports back from the entry, so that chunk called `createServerFn` before the entry defined it
+  (rolldown/rolldown#11341, fixed in Rolldown 1.2.16); a passing integration test covers the linked-package setup.
 - G3/G4 under a persistent bundler cache (Rspack/webpack filesystem cache, Rsbuild `performance.buildCache`): the
   splitter's chunk and shared compiles read state the route-module compile fills; a divergence on a cached rebuild is
   plausible but not shown. A regression test covers it, not a pin.
