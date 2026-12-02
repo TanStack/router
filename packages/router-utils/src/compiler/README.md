@@ -86,8 +86,9 @@ Placement decides each output's contents and glue, and freeze writes one recipe 
 `posts.tsx`, then for `posts.tsx?tsr-split=component` when it reaches the import the placeholder wrote: that request
 hits the same plan and emits its own output. In the SSR environment (the provider, without RSC), `start-env` keeps the
 chain, which the loader names, and moves the handler into the file's handler module (`?tss-serverfn-handler`), with
-`db`'s import; that module exports the function's `createServerRpc` wrapper and the server-function resolver imports it,
-so the handler loads on the first call. The router splits there too. The facts carry the function's registry entry,
+`db`'s import. The route module keeps the function's `createServerRpc` wrapper and passes `.handler(…)` the wrapper and
+a loader that imports the handler module; the handler module re-exports the wrapper (glue) and the server-function
+resolver imports it from there, so the handler loads on the first call either way. The router splits there too. The facts carry the function's registry entry,
 which the host records (Vite: when it keeps the answer; Rsbuild: on the module, "The four rules" in
 [COMPILER_ARCHITECTURE.md](../../../start-plugin-core/src/rsbuild/COMPILER_ARCHITECTURE.md)).
 
