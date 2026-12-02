@@ -88,8 +88,8 @@ Four parts, one entry per root cause: the bug, the SPEC clause, its tests (`file
   manifest entry) and cannot tell a dead branch, so it compiles the debug module into the provider, whose production
   build cannot resolve the package: the build fails. Following static imports only would trade this for a silent
   `Server function info not found` on the live case (decision 2026-11-29). plugin-rsc's scan has the same blind spot
-  for any `import()` in dead code, on `main` too (upstream draft
-  `compiler-rewrite-notes/upstream-issues/vite-plugin-rsc-scan-before-define.md`, not filed). SPEC J4.2, G1.
+  for any `import()` in dead code, on `main` too (upstream:
+  https://github.com/vitejs/vite-plugin-react/issues/1606). SPEC J4.2, G1.
   `react-start-rsc/tests/integration/rsc-start-build-dev-import.test.ts`: "a server fn only a handler's development
   branch imports adds no production dependency". Fix: the walk follows only the `import()`s the bundler keeps.
 - **Vite RSC build: a server fn a `'use client'` component imports lazily is not registered** (as `main`, #7943): the
@@ -194,13 +194,6 @@ import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without aski
   `builder.build(client)` returns no longer holds. A written build is right (published at `writeBundle`). Source:
   Astra's system review of the Start hosts (u7#5, 11-29). No test. Fix: an in-memory build publishes the completed
   client output the build coordinator receives, coordinators supplied by adapters included.
-- **An isomorphic fn whose implementations return different factories: SSR follows the client's**
-  (`createIsomorphicFn().server(() => identity).client(() => createClientOnlyFn)`, then `policy()(() => 'ok')`): the
-  analysis takes the client implementation's return value for the call in every environment, so the SSR compile
-  replaces the value with the client-only stub, which throws on the server. Main runs the server's. SPEC J4.9. No pin
-  (rare; system review wave 1, u1#1, `/home/flo/compiler-rewrite-notes/sysreview-u1-astra.md`). Fix: a call follows
-  the implementation of the environment it compiles (both carried through joins, summary digests and cross-module
-  resolution).
 - **A split chunk's anonymous default-exported class wrapped in `satisfies` gets an empty `.name`**
   (`export default (class { static { registry.set(this.name, 1) } }) satisfies Function`, `loader` split): the
   default-export recipe sees through parentheses only, so the chunk evaluates a bare class expression and its static
@@ -235,6 +228,11 @@ import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without aski
 
 ## Accepted limits
 
+- **Unsupported usage: an isomorphic fn whose implementations return different factories, SSR follows the client's**
+  (`createIsomorphicFn().server(() => identity).client(() => createClientOnlyFn)`, then `policy()(() => 'ok')`): the
+  analysis takes the client implementation's return value for the call in every environment, so the SSR compile
+  replaces the value with the client-only stub, which throws on the server. Main runs the server's. Ruled unsupported
+  (2026-12-02: users shouldn't write it; no warning). Source: system review wave 1, u1#1. No row.
 - **Rsbuild, webpack family: a failed import that no output of the compiler keeps gives no compilation when its file
   appears** (arch-merged-v8 §4, limit 1; Rspack 2.3.3's resolver reports nothing to depend on for a failure, probe
   R7). The module's record holds the failed resolution, and the compiler's next compilation asks it again and builds
