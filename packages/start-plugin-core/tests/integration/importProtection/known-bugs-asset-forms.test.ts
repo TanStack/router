@@ -1,5 +1,6 @@
 // Main bug: these forms emit a denied file's text in a mock-mode client build, unreported (KNOWN-BUGS.md); the rows of
-// the last table are fixed (KNOWN-BUGS J6), and the two `?inline` forms are pinned.
+// the last table are fixed (KNOWN-BUGS J6), and the two `?inline` forms are pinned. The stylesheet `url()` rows at the
+// end: Vite reports, Rsbuild's missing report is pinned.
 import { expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
 import { rejection } from '../../importProtection/start-apps'
@@ -171,3 +172,28 @@ test('vite build: a denied file, new URL, fails an error-mode build at its impor
   )
   expect(importersIn(error, 'client')).toEqual(['src/entry.ts'])
 })
+
+// A stylesheet's `url()` of a denied file: the file is its own violation (SPEC J6.6). Rsbuild's CSS loader runs the
+// file's module at build time (`importModule`), in no chunk, and the build reports the mocks of its chunks: the mock
+// is inlined unreported (KNOWN-BUGS.md).
+const stylesheetUrl = async (bundler: 'vite' | 'rsbuild') => {
+  const result = await buildStart({
+    bundler,
+    files: {
+      'src/entry.ts': `import './style.css'\nexport const m = 1\n`,
+      'src/style.css': `body { background: url('./secrets.server.svg'); }\n`,
+      'src/secrets.server.svg': `<svg xmlns="http://www.w3.org/2000/svg"><text>${CANARY}</text></svg>`,
+      'src/router.ts': router,
+    },
+    entry: 'src/entry.ts',
+    start: { importProtection: { behavior: 'mock', mockAccess: 'off' } },
+  })
+  expect(await emitsCanary(result.client.outDir)).toBe(false)
+  expect(importersIn(result, 'client')).toEqual(['src/secrets.server.svg'])
+}
+test("vite build: a stylesheet's url() of a denied file is mocked and reported", () =>
+  stylesheetUrl('vite'))
+test.fails(
+  "rsbuild build: a stylesheet's url() of a denied file is mocked and reported",
+  () => stylesheetUrl('rsbuild'),
+)

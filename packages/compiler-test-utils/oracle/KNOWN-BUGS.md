@@ -150,6 +150,13 @@ import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without aski
   chunk (user ruling 2026-12-01: a known limit, no recogniser of Vite's two forms). SPEC J6.1, J6.7.
   `start-plugin-core/tests/integration/importProtection/known-bugs-asset-forms.test.ts` (each `?inline` form pinned
   apart: "vite build: %s of a denied file emits none of its bytes").
+- **Rsbuild client build: a stylesheet's `url()` of a denied file is mocked unreported** (code review of the
+  query-import lane, reproduced 2026-12-02). Rsbuild's CSS loader runs the file's module at build time
+  (`importModule`), so the module is in no chunk, and the build reports the mocks its chunks hold: the stylesheet gets
+  the mock's empty data URL and nothing is reported. No byte of the file ships.
+  Vite reports the file as its own violation. A fix reports a mock the build's CSS modules ran, too. SPEC J6.1, J6.6.
+  `start-plugin-core/tests/integration/importProtection/known-bugs-asset-forms.test.ts`: "rsbuild build: a
+  stylesheet's url() of a denied file is mocked and reported".
 - **A file's bytes are judged by a mention, not by its imports** (SPEC J6.7): a text, URL or data of code (a script,
   an SFC, MDX, Markdown) is denied when its text mentions a denying marker's specifier, string escapes decoded. Over:
   a mention that is no import (a comment, a doc) mocks the text and reports it; `excludeFiles` opens a file a name
