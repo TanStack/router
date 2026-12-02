@@ -8,9 +8,11 @@ import { readFileSync, rmSync } from 'node:fs'
 import {
   mkdir,
   readFile,
+  readdir,
   realpath,
   rm,
   symlink,
+  utimes,
   writeFile,
 } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -783,6 +785,7 @@ async function watchAndRebuild(
   let outcome: Build | undefined
   let reported = false
   let wake = () => {}
+  await predateFiles(root)
   compiler.hooks.watchRun.tap('compiler-test-utils', () => {
     const changed = compiler.modifiedFiles ?? new Set<string>()
     unseen = unseen?.filter((names) => !names.some((n) => changed.has(n)))
@@ -837,6 +840,30 @@ async function watchAndRebuild(
     )
   }
   return outcome!.json!
+}
+
+/**
+ * Dates the app's files back past watchpack's 2 s accuracy before the first
+ * watch build: otherwise the watcher's first scan reports them changed and
+ * the bundler builds again by itself. A scan that lands after the edit is
+ * written takes the edit into that build, which can start before the edit
+ * is looked for, and the edit's own event (the same time) is then ignored:
+ * no later build takes it.
+ */
+async function predateFiles(root: string): Promise<void> {
+  const past = new Date(Date.now() - 10_000)
+  for (const entry of await readdir(root, {
+    recursive: true,
+    withFileTypes: true,
+  })) {
+    const dir = path.relative(root, entry.parentPath)
+    if (
+      entry.isFile() &&
+      !dir.split(path.sep).some((part) => part === 'node_modules')
+    ) {
+      await utimes(path.join(entry.parentPath, entry.name), past, past)
+    }
+  }
 }
 
 /** The `toJson` options of the stats `chunksOfStats` reads. */
