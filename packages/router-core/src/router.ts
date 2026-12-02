@@ -2827,7 +2827,11 @@ async function documentNavigation(
  * dedicated to HMR.
  */
 if (process.env.NODE_ENV !== 'production') {
-  RouterCore.prototype._replaceRouteChunk = replaceRouteChunk
+  // Read `replaceRouteChunk` per call: under CommonJS, loading `load-server`
+  // first (Node's `isServer` entry) evaluates this module while `load-client`
+  // is still loading.
+  RouterCore.prototype._replaceRouteChunk = (route, lazyFn) =>
+    replaceRouteChunk(route, lazyFn)
   RouterCore.prototype._refreshRoute = async function () {
     this._serverResult = undefined
     this.updateLatestLocation()

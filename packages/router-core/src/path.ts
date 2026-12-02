@@ -1,3 +1,4 @@
+import { last } from './utils'
 import {
   SEGMENT_TYPE_OPTIONAL_PARAM,
   SEGMENT_TYPE_PARAM,
@@ -137,10 +138,7 @@ export function resolvePath(
       base = cleanPath(base)
     }
     baseSegments = base.split('/')
-    while (
-      baseSegments.length > 1 &&
-      baseSegments[baseSegments.length - 1] === ''
-    ) {
+    while (baseSegments.length > 1 && last(baseSegments) === '') {
       baseSegments.pop()
     }
 
@@ -172,7 +170,7 @@ export function resolvePath(
   }
 
   if (baseSegments.length > 1) {
-    if (baseSegments[baseSegments.length - 1] === '') {
+    if (last(baseSegments) === '') {
       if (trailingSlash === 'never') {
         baseSegments.pop()
       }
