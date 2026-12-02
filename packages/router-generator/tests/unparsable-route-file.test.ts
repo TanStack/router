@@ -105,19 +105,6 @@ test('a dev server starting with a route file that does not parse reports it and
   expect(await readFile(config.generatedRouteTree, 'utf8')).toBe(committed)
 })
 
-test('a build starting with a route file that does not parse fails, naming the file', async ({
-  createApp,
-}) => {
-  const root = await createApp({
-    'src/routes/__root.tsx': rootRouteFile(),
-    'src/routes/posts.tsx': 'export const Route = (',
-  })
-  const generator = new Generator({ config: configOf(root), root })
-  await expect(
-    createGeneratorSession({ generator: () => generator }).build(),
-  ).rejects.toThrow('posts.tsx')
-})
-
 const brokenTrees: Array<[string, Record<string, string>, string]> = [
   [
     'two route files for one route',

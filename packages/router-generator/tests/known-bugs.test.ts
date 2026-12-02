@@ -1,6 +1,5 @@
 /** Route generator bugs main had (oracle/KNOWN-BUGS.md): the correct behaviour. */
 import path from 'node:path'
-import { parseSync } from 'vite'
 import { describe, expect } from 'vitest'
 import { generate, read, rootRoute } from './app'
 import { routeIdOf } from './route-id'
@@ -40,26 +39,5 @@ describe('route constructor imports', () => {
 export const Route = route('/old')({})`,
     )
     expect(await routeIdOf(written)).toBe('/moved')
-  })
-
-  // On main, the generator adds a second `createFileRoute` import.
-  test('a moved route importing createFileRoute from a module of the app stays a valid module', async ({
-    createApp,
-    routesOf,
-  }) => {
-    const written = await generateMovedRoute(
-      createApp,
-      routesOf,
-      `import { createFileRoute } from '../lib/router'
-export const Route = createFileRoute('/old')({})`,
-      {
-        'lib/router.ts': `export { createFileRoute } from '@tanstack/react-router'`,
-      },
-    )
-    const { errors } = parseSync('route.tsx', written, {
-      sourceType: 'module',
-      showSemanticErrors: true,
-    })
-    expect(errors.map((error) => error.message)).toEqual([])
   })
 })

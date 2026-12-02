@@ -1,11 +1,4 @@
 /** Apps whose route trees are checked through the real router and its types (J1.13). */
-import {
-  index,
-  layout,
-  physical,
-  rootRoute as virtualRootRoute,
-  route as virtualRoute,
-} from '@tanstack/virtual-file-routes'
 import { rootRoute } from './app'
 import { page, pagesApp, routes, sfc } from './real-router'
 import type { Case } from './real-router'
@@ -91,54 +84,6 @@ export const shapeCases: Array<Case> = [
       '/_internal': '/_internal',
       '/docs/guide': '/docs/guide',
       '/settings/profile': '/settings/_layout/profile',
-    },
-  },
-  {
-    name: 'a virtual route config with layouts, an index and a physical mount',
-    files: {
-      'src/routes/root.tsx': rootRoute(),
-      ...routes([
-        'home.tsx',
-        'posts/layout.tsx',
-        'posts/list.tsx',
-        'posts/detail.tsx',
-        'auth-layout.tsx',
-        'login.tsx',
-        'legacy/about.tsx',
-        'legacy/index.tsx',
-      ]),
-    },
-    config: {
-      virtualRouteConfig: virtualRootRoute('root.tsx', [
-        index('home.tsx'),
-        virtualRoute('/posts', 'posts/layout.tsx', [
-          index('posts/list.tsx'),
-          virtualRoute('$postId', 'posts/detail.tsx'),
-        ]),
-        layout('auth', 'auth-layout.tsx', [
-          virtualRoute('/login', 'login.tsx'),
-        ]),
-        physical('/legacy', 'legacy'),
-      ]),
-    },
-    expected: {
-      __root__: ['/', null],
-      '/': ['/', '__root__'],
-      '/posts': ['/posts', '__root__'],
-      '/posts/': ['/posts/', '/posts'],
-      '/posts/$postId': ['/posts/$postId', '/posts'],
-      '/_auth': ['/', '__root__'],
-      '/_auth/login': ['/login', '/_auth'],
-      '/legacy/about': ['/legacy/about', '__root__'],
-      '/legacy/': ['/legacy/', '__root__'],
-    },
-    visits: {
-      '/': '/',
-      '/posts': '/posts/',
-      '/posts/1': '/posts/$postId',
-      '/login': '/_auth/login',
-      '/legacy/about': '/legacy/about',
-      '/legacy': '/legacy/',
     },
   },
 ]

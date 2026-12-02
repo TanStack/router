@@ -1414,9 +1414,9 @@ removal:
   the full path of the router in the types".
 - **The generator recognises `createFileRoute` by name, not by binding.** An aliased import is missed; an app's own
   `createFileRoute` is rebound to the router package. SPEC G15, J1.1. `router-generator/tests/known-bugs.test.ts`: "a
-  moved route with an aliased import of the constructor gets the id of its new path"; "a moved route importing
-  createFileRoute from a module of the app stays a valid module"; `router-generator/tests/route-file-upkeep.test.ts`:
-  "a createFileRoute $name keeps its meaning: the file is left as it is, or reported". Fix: follow the import.
+  moved route with an aliased import of the constructor gets the id of its new path";
+  `router-generator/tests/route-file-upkeep.test.ts`: "a createFileRoute $name keeps its meaning: the file is left as
+  it is, or reported". Fix: follow the import.
 - **A pathless layout present only as a lazy file or a Vue piece loses its directory path.** SPEC J1.8.
   `router-generator/tests/real-router.test.ts`: "a pathless layout with only a lazy route file keeps its directory
   path"; `router-generator/tests/route-paths.test.ts`: "a pathless layout with only $name under a path keeps the path

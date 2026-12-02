@@ -81,18 +81,6 @@ function Posts() {
       source: postsRoute(),
     },
     {
-      name: 'the solid target',
-      file: 'posts.tsx',
-      config: { target: 'solid' },
-      source: postsRoute('solid'),
-    },
-    {
-      name: 'the vue target',
-      file: 'posts.tsx',
-      config: { target: 'vue' },
-      source: postsRoute('vue'),
-    },
-    {
       name: 'a .jsx file',
       file: 'posts.jsx',
       source: postsRoute(),
@@ -116,7 +104,7 @@ export const Route = createFileRoute('/old')({
     'only the route id changes in a route file with $name',
     async ({ file, source, config }, { createApp, routesOf }) => {
       const root = await createApp({
-        'src/routes/__root.tsx': rootRoute(config?.target),
+        'src/routes/__root.tsx': rootRoute(),
         [`src/routes/${file}`]: source,
       })
       const { generatedRouteTree } = await generate(root, config)

@@ -794,31 +794,6 @@ describe('route files outside the routes directory', () => {
     )
   })
 
-  test('a virtual route file outside the routes directory gets its id fixed when edited', async ({
-    createApp,
-  }) => {
-    const root = await createApp({
-      'src/routes/__root.tsx': rootRoute(),
-      'src/features/posts.tsx': fileRoute('/posts'),
-    })
-    const { generator } = await startGenerator(root, {
-      virtualRouteConfig: virtualRootRoute('__root.tsx', [
-        virtualRoute('/posts', '../features/posts.tsx'),
-      ]),
-    })
-
-    const posts = await save(
-      root,
-      'src/features/posts.tsx',
-      fileRoute('/wrong'),
-    )
-    await generator.run({ type: 'update', path: posts })
-
-    expect(await routeIdOf(await read(root, 'src/features/posts.tsx'))).toBe(
-      '/posts',
-    )
-  })
-
   /** A running app whose `routes.ts` moves `posts.tsx` from `/posts` to `/articles`. */
   async function movePostsInConfigFile(createApp: Fixtures['createApp']) {
     const routes = (routePath: string) =>

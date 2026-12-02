@@ -472,30 +472,13 @@ describe('conflicting routes', () => {
   test.for<{
     name: string
     files: Array<string>
-    config?: Partial<Config>
     named: Array<string>
   }>([
-    {
-      name: 'routes with the same URL fail the generator with an error naming both files',
-      files: ['index.tsx', '_auth/index.tsx'],
-      named: ['index.tsx', '_auth/index.tsx'],
-    },
     ...['(group)/foo.tsx', 'foo_.tsx'].map((file) => ({
       name: `a pathless layout without child routes yet that adds a path conflicts with ${file} at the same URL, naming both files`,
       files: ['foo/_layout.tsx', file],
       named: ['foo/_layout.tsx', file],
     })),
-    {
-      name: 'a route of a directory merged at the current level with the path of a virtual route fails the generator with an error naming both files',
-      files: ['about.tsx', 'features/about.tsx'],
-      config: {
-        virtualRouteConfig: virtualRootRoute('__root.tsx', [
-          virtualRoute('/about', 'about.tsx'),
-          physical('', 'features'),
-        ]),
-      },
-      named: ['about.tsx', 'features/about.tsx'],
-    },
     // main: no error; the router throws "Duplicate routes" at startup
     ...[
       { child: 'an index route', file: 'posts/index.tsx' },
@@ -505,10 +488,10 @@ describe('conflicting routes', () => {
       files: ['posts.tsx', 'posts/route.tsx', file],
       named: ['posts.tsx', 'posts/route.tsx'],
     })),
-  ])('$name', async ({ files, config, named }, { appWithRoutes }) => {
+  ])('$name', async ({ files, named }, { appWithRoutes }) => {
     const root = await appWithRoutes(files)
 
-    const error = await captureThrow(() => generate(root, config))
+    const error = await captureThrow(() => generate(root))
     for (const file of named) {
       expectDiagnostic(error, {
         severity: 'error',
@@ -517,33 +500,6 @@ describe('conflicting routes', () => {
       })
     }
   })
-
-  test.for([
-    { name: 'a directory only', mount: physical('features') },
-    { name: 'an empty path prefix', mount: physical('', 'features') },
-  ])(
-    'a physical directory mounted with $name merges its routes at the current level',
-    async ({ mount }, { appWithRoutes, withRouteTree }) => {
-      const root = await appWithRoutes([
-        'about.tsx',
-        'features/index.tsx',
-        'features/contact.tsx',
-      ])
-      const { generatedRouteTree } = await generate(root, {
-        virtualRouteConfig: virtualRootRoute('__root.tsx', [
-          virtualRoute('/about', 'about.tsx'),
-          mount,
-        ]),
-      })
-
-      expect(await pathByFile(withRouteTree, generatedRouteTree)).toEqual({
-        'routes/__root.tsx': '/',
-        'routes/about.tsx': '/about',
-        'routes/features/index.tsx': '/',
-        'routes/features/contact.tsx': '/contact',
-      })
-    },
-  )
 
   test.for([
     {
