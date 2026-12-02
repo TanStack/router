@@ -1238,6 +1238,13 @@ module "…" in the React Client Manifest`. Dev is not affected (the next compil
   of that state (once per package, Rsbuild's cross-compilation check and warm replay, one owner per split output) and
   reprints deliberate warnings (`exported-not-split`) on every save; forgetting a file's entry when its compile no
   longer reports it needs state per environment and output. No test (the outcome is the limit).
+- **Webpack family: a diagnostic below a raw U+2028, U+2029 or lone CR names a line its map counts otherwise**
+  (FOLLOW-UPS L166, timeboxed 2026-12-02). Diagnostic positions count every ECMAScript line terminator on every
+  host; webpack, Rspack and Rsbuild maps count LF only (webpack-sources), so below such a character the printed
+  `file:line:column` is one line further down per character than the map and the editor show (editors break at a
+  lone CR, though). Counting in the host's map model means threading it through each place that locates a
+  diagnostic (the core's report, Start's original-file and reprinted locators) for rare sources (a raw line separator
+  pasted into a string, a file saved with classic Mac line ends). No test (the outcome is the limit).
 - **Vite dev: a warning in a pre-bundled workspace package names the optimizer's file** (diagnostics spike, 11-24).
   Author advice kept for a linked workspace package listed in `optimizeDeps.include` prints
   `node_modules/.vite/deps/<dep>.js` with the original source's line and column; the code frame shows the token.
