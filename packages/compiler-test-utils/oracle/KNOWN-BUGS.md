@@ -255,6 +255,16 @@ import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without aski
   child) and printing what it read prints Rspack's unlocated `Module build failed` beside the located errors. A
   child whose build also leaves a surviving mock keeps a second summary for it (moved at `processAssets`). No row
   (the outcome is the limit).
+- **Vite dev: while files under the root change faster than a compile runs, the compile runs again with no bound**
+  (`epoch`, `readers.ts`; the loop in `pipeline.ts`): every file event that may move a resolution (any but a virtual
+  module's change; a change may be a removal and a re-creation reported as one) makes a compile across it run again
+  before it returns. Measured with a 40 ms resolver: one file rewritten at 19 events/s, 3.2 attempts and a transform
+  from 44 to 166 ms; four files at 75 events/s, 4 to 19 attempts on average (69 at most); 3,000 modules compiled at
+  once under four changing files, 4.35 attempts and 1.18 to 2.31 s. Files rewritten at 20–100 events/s while modules
+  compile one at a time cost nothing (1.00 attempts). Base stalls too on a stream of new files (one transform waited
+  out a 25 s stream, about 410 attempts). No narrower rule: a change cannot be told from a coalesced re-creation.
+  Source: Fable's confirm of the bp3 undo (2026-12-03). No row. Workaround: a file written continuously under the
+  root (a log, a generated cache) belongs in `server.watch.ignored`.
 - **What a serial test's resources print is not told apart when two are open at once** (`capturePrinted` of
   `src/diagnostic-channel.ts`): the process has one console, so every capture open at once (two dev servers, a dev
   server and a build) receives everything printed meanwhile; a silent server's diagnostics can hold the other's

@@ -246,6 +246,7 @@ export const kept = use(() => 'MARK_BLUE')
   })
   const held = server.transform('/src/reader.ts')
   await entered
+  const seen = server.events.length
   const file = server.file('src/use.ts')
   await rm(file)
   proceed()
@@ -255,6 +256,9 @@ export const kept = use(() => 'MARK_BLUE')
     .poll(() => server.events.some((e) => e.file === 'src/use.ts'))
     .toBe(true)
   await server.settle()
+  expect(
+    server.events.slice(seen).filter((e) => e.file === 'src/use.ts'),
+  ).toEqual([{ event: 'change', file: 'src/use.ts' }])
   release()
   await held
   await expect.poll(served).toBe(true)
