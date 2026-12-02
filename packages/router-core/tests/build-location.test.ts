@@ -2856,3 +2856,189 @@ describe('buildLocation - _fromLocation override', () => {
     expect(location.pathname).toBe('/users/456/settings')
   })
 })
+
+describe('buildLocation - NODE_ENV production caching', () => {
+  function createWarningTestTree() {
+    const rootRoute = new BaseRootRoute({})
+    const timeRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/time',
+    })
+    const dayRoute = new BaseRoute({
+      getParentRoute: () => timeRoute,
+      path: '{-$day}',
+    })
+    const otherRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/other',
+    })
+    const postRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/posts/$postId',
+    })
+
+    return rootRoute.addChildren([
+      timeRoute.addChildren([dayRoute]),
+      otherRoute,
+      postRoute,
+    ])
+  }
+
+  test('warns in development on route-template collision and invalid navigate from', async () => {
+    vi.stubEnv('NODE_ENV', 'development')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    try {
+      const router = createTestRouter({
+        routeTree: createWarningTestTree(),
+        history: createMemoryHistory({ initialEntries: ['/posts/1'] }),
+      })
+      await router.load()
+
+      router.buildLocation({ to: '/time' })
+      expect(warn).toHaveBeenCalledWith(
+        'Generated path "/time" for route "/time" matched route "/time/{-$day}" instead. This can happen when multiple route templates resolve to the same URL. Use the route template that matches the intended route, or adjust params.stringify if it changed the target path.',
+      )
+
+      warn.mockClear()
+      await router.navigate({
+        from: '/other' as any,
+        to: '/posts/$postId',
+        params: { postId: '2' },
+      })
+      expect(warn).toHaveBeenCalledWith('Could not find match for from: /other')
+    } finally {
+      warn.mockRestore()
+      vi.unstubAllEnvs()
+    }
+  })
+
+  test('warns when NODE_ENV is unset', async () => {
+    vi.stubEnv('NODE_ENV', undefined as any)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    try {
+      const router = createTestRouter({
+        routeTree: createWarningTestTree(),
+        history: createMemoryHistory({ initialEntries: ['/posts/1'] }),
+      })
+      await router.load()
+
+      router.buildLocation({ to: '/time' })
+      expect(warn).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+      vi.unstubAllEnvs()
+    }
+  })
+
+  test('does not warn when NODE_ENV is production before router creation', async () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    try {
+      const router = createTestRouter({
+        routeTree: createWarningTestTree(),
+        history: createMemoryHistory({ initialEntries: ['/posts/1'] }),
+      })
+      await router.load()
+
+      router.buildLocation({ to: '/time' })
+      await router.navigate({
+        from: '/other' as any,
+        to: '/posts/$postId',
+        params: { postId: '2' },
+      })
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+      vi.unstubAllEnvs()
+    }
+  })
+
+  test('does not warn when NODE_ENV is stubbed to production after router creation', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    try {
+      const router = createTestRouter({
+        routeTree: createWarningTestTree(),
+        history: createMemoryHistory({ initialEntries: ['/posts/1'] }),
+      })
+      await router.load()
+
+      vi.stubEnv('NODE_ENV', 'production')
+
+      router.buildLocation({ to: '/time' })
+      await router.navigate({
+        from: '/other' as any,
+        to: '/posts/$postId',
+        params: { postId: '2' },
+      })
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+      vi.unstubAllEnvs()
+    }
+  })
+
+  test.each([true, false, undefined])(
+    'does not read process.env.NODE_ENV in buildLocation when constructed in production (isServer=%s)',
+    async (isServer) => {
+      vi.stubEnv('NODE_ENV', 'production')
+
+      const router = createTestRouter({
+        routeTree: createWarningTestTree(),
+        history: createMemoryHistory({ initialEntries: ['/posts/1'] }),
+        isServer,
+      })
+
+      if (isServer !== true) {
+        await router.load()
+      }
+
+      let nodeEnvReads = 0
+      const originalEnvDescriptor = Object.getOwnPropertyDescriptor(
+        process,
+        'env',
+      )
+      expect(originalEnvDescriptor).toBeDefined()
+      const originalEnv = process.env
+      const envProxy = new Proxy(originalEnv, {
+        get(target, prop, receiver) {
+          if (prop === 'NODE_ENV') {
+            nodeEnvReads++
+          }
+          return Reflect.get(target, prop, receiver)
+        },
+      })
+
+      Object.defineProperty(process, 'env', {
+        configurable: true,
+        enumerable: true,
+        get: () => envProxy,
+      })
+
+      try {
+        const linkLocation = router.buildLocation({
+          to: '/posts/$postId',
+          params: { postId: '42' },
+        })
+        expect(linkLocation.pathname).toBe('/posts/42')
+
+        const collisionLocation = router.buildLocation({ to: '/time' })
+        expect(collisionLocation.pathname).toBe('/time')
+
+        const fromLocation = router.buildLocation({
+          from: '/other' as any,
+          to: '/time',
+        })
+        expect(fromLocation.pathname).toBe('/time')
+
+        expect(nodeEnvReads).toBe(0)
+      } finally {
+        Object.defineProperty(process, 'env', originalEnvDescriptor!)
+        vi.unstubAllEnvs()
+      }
+    },
+  )
+})
