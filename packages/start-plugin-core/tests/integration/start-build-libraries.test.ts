@@ -6,8 +6,12 @@
  */
 import { describe, expect, test } from 'vitest'
 import { workspacePackageLinks } from '@tanstack/compiler-test-utils/workspace-packages'
-
 import {
+  diagnosticPosition,
+  expectDiagnostic,
+} from '@tanstack/compiler-test-utils/diagnostics'
+import {
+  StartBuildError,
   callByIdExports,
   callByIdPrelude,
   requestsOfPrelude,
@@ -290,6 +294,52 @@ return called`)
           names.map((name) => [name, `MARK_KIT_${name.toUpperCase()}_SECRET`]),
         ),
       )
+    })
+
+    // `inputValidator` is no builder method the compiler recognises, so it
+    // cannot follow `legacy` back to `createServerFn`, and `legacy.handler(...)`
+    // would otherwise ship the handler's text to the client. The build has to
+    // fail at the unrecognised call instead.
+    test('a builder chain through a method the compiler does not recognise fails the client build at the call instead of shipping the handler', async () => {
+      const legacy = `import { base } from './base.js'
+export const legacy = base.inputValidator((data) => data)
+`
+      const error: unknown = await buildStart({
+        bundler,
+        files: {
+          'node_modules/lib-kit/package.json':
+            kitFiles['node_modules/lib-kit/package.json'],
+          'node_modules/lib-kit/base.js':
+            kitFiles['node_modules/lib-kit/base.js'],
+          'node_modules/lib-kit/index.js': legacy,
+          'src/app.ts': `import { legacy } from 'lib-kit'
+export const fn = legacy.handler(async () => 'MARK_KIT_LEGACY_SECRET')
+`,
+          'src/client-entry.ts': `export { fn } from './app'\n`,
+        },
+        entry: 'src/client-entry.ts',
+        packageJson: {
+          name: 'app',
+          private: true,
+          type: 'module',
+          dependencies: { 'lib-kit': '*' },
+        },
+      }).then(
+        (build) =>
+          expect.fail(
+            `the build succeeded; the handler's text is ${build.client.where('MARK_KIT_LEGACY_SECRET')} in the client bundle`,
+          ),
+        (e: unknown) => e,
+      )
+      if (!(error instanceof StartBuildError)) {
+        throw error
+      }
+      expectDiagnostic(error.diagnostics, {
+        severity: 'error',
+        file: 'node_modules/lib-kit/index.js',
+        root: error.root,
+        position: diagnosticPosition(legacy, 'inputValidator'),
+      })
     })
   },
 )

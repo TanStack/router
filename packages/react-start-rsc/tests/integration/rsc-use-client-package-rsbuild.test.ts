@@ -1,9 +1,13 @@
 /**
- * A package's `'use client'` widget only a server component renders, using
- * a server-only-marked module of its package, on Rsbuild with RSC: the
- * compiler does not read the widget's import, so the marked module is its
- * own violation (SPEC J6.7), in builds and in dev, though Rspack's RSC client
- * references are the widget's only importer.
+ * A package's `'use client'` widget that only a server component renders,
+ * importing a server-only-marked module of its package, on Rsbuild with RSC.
+ * Rspack's RSC client references are the widget's only importer. Import
+ * protection does not check the package, so the compiler does not read the
+ * widget's import and the marked module is its own violation, reported in a
+ * mock build and in dev. Exempting the widget with `ignoreImporters` makes the
+ * compiler read its import: the widget gets the real module and nothing is
+ * reported. When an exempt app module also imports the marked module, the
+ * `error` build fails, its report locating the widget's import.
  */
 import { describe, expect, test } from 'vitest'
 import { diagnosticPosition } from '@tanstack/compiler-test-utils/diagnostics'
