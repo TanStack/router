@@ -733,13 +733,27 @@ declaration table of 11-23). Rows: `start-plugin-core/tests/start-compiler-remov
   built, with the assignments kept: a binding only a handler reads that a top-level statement initialises
   conditionally (`let conn; if (url) { conn = connect() }`); server code reached through another name
   (`.handler(withLogging(h))`, `.handler(() => h())`, `.handler(impls.h)`, a `handlers` function of more than one
-  statement: a follow-up, its own rule and decision; `main` leaks these too); route server options the router cannot
+  statement: see the next entry); route server options the router cannot
   read (a spread at the top level, a computed key: `options-unread`), and a `handlers`
   function whose result is not one `createHandlers(…)` call. `main` keeps the same statements. Known limit (user,
   2026-11-24): too narrow a case for machinery; a warning would flag correct `if (import.meta.env.SSR)` setup.
   Workaround (documented in the execution-model guide): the setup in its own module only server code imports, or
   `const db = connect()`. Row: `start-compiler-erasure.test.ts` "a `let` a top-level statement assigns stays with the
   statement, which runs at load".
+
+- **Server code through a wrapper or alias of a reassigned binding ships the assigned code, as on `main`** (user
+  ruling 2026-12-02, "Server code definition", definition 1): server code is what is written inside a server position
+  (a `.handler(…)` body, a `createServerOnlyFn(…)` argument, a route's `server.handlers`, …); module-level code,
+  including a binding a handler reads and the module assigns again, ships with the module. So with
+  `let h; h = wrap(async () => SECRET)`, the positions that reach `h` through another name (`.handler(() => h())`,
+  `.handler(wrap2(h))`, `h.bind(null)`, `const g = h`, a local function calling `h`, `flag ? h : other`,
+  `createServerOnlyFn(() => h())`, `headers: () => h()`, `handlers: { POST: (c) => POST(c) }`, a `createHandlers`
+  factory of more than one statement, `h = makeH()`) build, and the client keeps the assignment and the code it holds;
+  `main` leaks all of them too. The 11-26 direct-name rule stays (the name itself at a server position is refused,
+  entry above). Every `const h = wrap(…)` variant is safe: removal takes the definition. Documented in the
+  execution-model guide ("Top-Level Setup Statements"): write the code inside the handler, or define it with a
+  `const`. Evidence: `/home/flo/compiler-rewrite-notes/wrapper-explore.md` (12 shapes, real Vite builds, main and
+  head alike). No test pins it.
 
 - **Only a direct self-read is seen** (accepted limit, user direction 2026-11-26, pile-of-cases item 3: stop proving
   timing): a declaration reads itself only where the read stands outside any function, class field value or static

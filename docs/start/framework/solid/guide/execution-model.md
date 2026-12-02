@@ -234,6 +234,21 @@ A single `const` declaration also works: `const redis = connect()` leaves the cl
 
 The one shape the compiler refuses is server code passed by a name that a statement of the module assigns again: the implementation itself, given to `.handler()`, `.validator()`, `.server()`, `createServerOnlyFn()` or a route's `server`, `headers` or `ssr` option (`let impl = a; impl = b; createServerOnlyFn(impl)`, `if (!impl) impl = …`). The build fails at that argument, because the client would keep the assignments and the implementations they hold, whatever else reads or exports the binding. Define it once with a `const` (`const impl = condition ? a : b`). The setup above, where server code reads a value a statement sets up, is not refused: move it as shown.
 
+Server code is the code written inside a server position: a `.handler(…)` body, the function given to `createServerOnlyFn(…)`, a route's `server.handlers`. Code at the top level of the module is not, even when only server code calls it. So server code reached through a binding that the module assigns again ships its assignments to the client, implementations included: a handler that calls it (`.handler(() => h())`) or a wrapper around it (`.handler(wrap(h))`) is built, not refused.
+
+```tsx
+// ❌ `h = …` is a top-level statement: the client bundle keeps it, and the query with it
+let h
+h = async () => db.query('select * from secrets')
+export const getSecrets = createServerFn().handler(() => h())
+
+// ✅ A `const` that only server code uses is removed from the client, whatever its initializer
+const h = async () => db.query('select * from secrets')
+export const getSecrets = createServerFn().handler(() => h())
+```
+
+Write the code inside the handler, or define it once with a `const`.
+
 ### Incorrect Loader Assumptions
 
 ```tsx
