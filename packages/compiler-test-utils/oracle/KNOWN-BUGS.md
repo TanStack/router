@@ -1249,7 +1249,7 @@ module "…" in the React Client Manifest`. Dev is not affected (the next compil
   files … keep their content or fail the build"); Rsbuild build and dev give the same namespace and the same
   `TypeError`. Vite dev cannot reach it on either side (`require` is undefined in the browser). Source: research
   `/home/flo/compiler-rewrite-notes/cjs-mock-callable-main-vs-pr.md` (repro app and per-host results). No pin (the
-  outcome is the limit); `ip/dev-outcomes.test.ts` "denied CommonJS files read through require()" covers the names
+  outcome is the limit); `ip/mock-shapes.test.ts` "denied CommonJS files read through require()" covers the names
   read. Workaround: `require(…).default`, or an `import`.
 
 ## Fixed, kept as regression tests
@@ -1451,7 +1451,7 @@ Paths under `start-plugin-core/tests/integration/`; `ip/` means `integration/imp
 - **The silent mock loads only by its exact id** SPEC J6.8, G11. `ip/dev.test.ts`.
 - **Source maps for diagnostics are captured only for some modules** SPEC J6.5. `ip/dev.test.ts`, `ip/reported-location-trace.test.ts`.
 - **`maxTraceDepth` is applied from the entry side** SPEC J6.5. `ip/dev.test.ts`.
-- **A specifier mock exports only statically read names, and an Rsbuild mock build inlines enum values.** SPEC J6.8. `ip/dev-outcomes.test.ts`.
+- **A specifier mock exports only statically read names, and an Rsbuild mock build inlines enum values.** SPEC J6.8. `ip/mock-shapes.test.ts`.
 - **Rsbuild: a dynamic `import()` of a denied specifier is neither reported nor mocked.** SPEC J6.1. `ip/build-outcomes.test.ts`.
 - **Denied non-JS/TS files (`.server.json`, `.server.cjs`) keep their content or fail the build.** SPEC J6.8. `ip/build-outcomes.test.ts`.
 - **Traces skip modules outside the source directory (Vite) or collapse when a module imports the entry back (Rsbuild).** SPEC J6.5. `ip/reported-location-trace.test.ts`.
