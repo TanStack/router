@@ -78,7 +78,7 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
     ).toEqual([])
   })
 
-  test('a package that does not declare Start: one warning, naming one of its modules', async () => {
+  test('a package that does not declare Start: one warning, naming one of its modules, and the handler on its forwarded builder leaves the client', async () => {
     const { lib, options } = app('npm', 'none')
     const build = await buildStart({
       bundler,
@@ -98,6 +98,7 @@ describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
         }).length > 0,
     )
     expect(named).toHaveLength(1)
+    expect(build.client.where('MARK_HANDLER_BODY')).toBe('nowhere')
   })
 
   // Start named in `peerDependenciesMeta` only (`@tanstack/react-form`'s shape)

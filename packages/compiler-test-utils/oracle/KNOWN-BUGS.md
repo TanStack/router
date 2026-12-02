@@ -327,14 +327,13 @@ const read = createServerOnlyFn(h); var h = b }`): the rule sees a redeclared `v
      previous files would make Start the owner of output cleanup (`emptyOutDir` off, its own pruning): not taken.
   3. Several client outputs: the record is the last one written; a later output's failure leaves none although an
      earlier one is on disk.
-  4. `build.emptyOutDir: false`: the previous files survive a failed build, and the record is withdrawn all the same.
-  5. A build that leaves the output directory unchanged (`build.write: false`, without watch or with
+  4. A build that leaves the output directory unchanged (`build.write: false`, without watch or with
      `watch.skipWrite`; Vite empties the directory only with `build.write` on): the record is the generated output,
      for a consumer of the build in memory (its files are not on disk), set at the last `generateBundle` handler: a
      later `enforce: 'post'`, `order: 'post'` handler that throws or renames a file still advances it.
      (`watch.skipWrite` with `build.write` on empties the directory and writes nothing: no client build, the document
      names no client file.)
-  6. Files removed by anything but the build.
+  5. Files removed by anything but the build.
 
   Rows: `start-build-settlement*.test.ts`, `tests/vite-client-build-record.test.ts`. Two costs, measured: a client-only
   save whose output does not change builds the server once (the record is withdrawn and committed again; before step 7,
@@ -928,15 +927,6 @@ properties of undefined (reading 'id')`, page 500 (build and dev). `main` resolv
   both ways out (decision 6, case ii; it does not name the parent: a build does not know a module's importers when
   it compiles it). `start-plugin-core/tests/integration/start-build-vite-crawl.test.ts`: "a Start package behind an
   ordinary installed parent: the client build warns at its module".
-- **A package that does not declare Start and forwards a builder under a new name with no builder call ships the
-  app's handler built on it** (node_modules policy, decision 11, A; D-21 B; `main` strips it). A module that names
-  no Start API and forwards with `export const chain = base` or `export default base`: Start follows only an
-  undeclared package's re-exports (`export … from`, `export *`) and export lists naming a value import
-  (`import { base } from …; export { base }`), so `chain` is not followed. When that package also makes the
-  builder, that module's compile warns once that the package must declare Start (decision 6, case i); when the
-  builder comes from a package that declares Start, nothing warns and the handler ships.
-  `start-plugin-core/tests/integration/start-build-package-policy.test.ts`: "a package that does not declare Start:
-  one warning, naming one of its modules". Fix: the forwarding package declares Start as a peer.
 - **Vite RSC: a server function defined in a different file per export condition fails the production build, and
   development answers each caller with its own file** (node_modules policy, decision 13, A). The RSC environment
   builds before the client and lists the functions of the files it resolves; the browser's call names the browser's
@@ -1432,6 +1422,8 @@ Paths under `start-plugin-core/tests/` unless noted.
 - **Env-specific functions inside a handler are not compiled on the server.** SPEC J4.10. `start-compiler-factories.test.ts`.
 - **A provider module keeps the source's `'use client'`** SPEC J4.2, J4.17. `react-start-rsc/tests/integration/rsc-start-client-module.test.ts`.
 - **Vite RSC build: a server fn whose only importer is a `'use client'` component is not registered** SPEC J4.2. `react-start-rsc/tests/integration/rsc-start-build.test.ts`, `rsc-start-build-client-reach.test.ts`.
+- **A package that does not declare Start and forwards a builder under a new name (`export const chain = base`, `export default base`) ships the app's handler built on it** SPEC J4.16. `integration/start-build-package-policy.test.ts`.
+- **Vite: with `build.emptyOutDir: false`, a failed client rebuild withdraws the record although the previous files are on disk.** `integration/start-build-settlement-output.test.ts`, `vite-client-build-record.test.ts`.
 
 ### J5 Deferred hydration `<Hydrate>`
 
