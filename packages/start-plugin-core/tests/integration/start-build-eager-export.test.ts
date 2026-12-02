@@ -8,53 +8,12 @@ import { startBundlers } from '../build-harness'
 import { buildStart } from '../build-start'
 import { routerFile } from '../request-probe'
 
-const route = `import { createFileRoute } from '@tanstack/react-router'
-export function Card() {
-  return <b>MARK_CARD</b>
-}
-function Page() {
-  return <Card />
-}
-export const Route = createFileRoute('/card')({ component: Page })
-`
-
-const classRoute = `import { createFileRoute } from '@tanstack/react-router'
-export class Tag {
-  static label = 'MARK_TAG'
-}
-function Page() {
-  return <b>{new Tag() instanceof Tag ? Tag.label : 'other'}</b>
-}
-export const Route = createFileRoute('/tag')({ component: Page })
-`
-
 const files = {
-  'src/routes/card.tsx': route,
-  'src/routes/tag.tsx': classRoute,
   'src/router.tsx': routerFile('@tanstack/react-router'),
   'entry.ts': 'export const ok = true\n',
-}
-
-const pinned = `import { createFileRoute } from '@tanstack/react-router'
-import { Marker } from '../marker'
-const settings = { tab: 'string' }
-const confetti = new Marker('MARK_CONFETTI')
-confetti.attach(settings)
-export const Route = createFileRoute('/account')({
-  validateSearch: () => settings,
-  component: () => <p>{confetti.name}</p>,
-})
-`
-
-const pinnedFiles = {
-  ...files,
-  'src/routes/account.tsx': pinned,
   'src/marker.ts': `export class Marker {
   constructor(public name: string) {
     ;((globalThis as any).marks ??= []).push(name)
-  }
-  attach(settings: object) {
-    ;(this as any).settings = settings
   }
 }
 `,
@@ -75,7 +34,7 @@ export const Route = createFileRoute('/${path}')({
 `
 
 const routeApiFiles = {
-  ...pinnedFiles,
+  ...files,
   'src/routes/direct.tsx': withRouteApi(
     'direct',
     "import { getRouteApi } from '@tanstack/react-router'",

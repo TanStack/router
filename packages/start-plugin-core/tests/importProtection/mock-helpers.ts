@@ -101,10 +101,6 @@ export function isSafeMock(value: unknown, secret?: string): boolean {
   )
 }
 
-export function expectSafeMock(value: unknown, secret?: string): void {
-  expect(probeMock(value, secret)).toEqual(safeMock)
-}
-
 /** A script run elsewhere reports `isSafeMock(value, 'MARK_SECRET')` or the probe: it cannot return the mock. */
 export const probeMockPrelude = `const probeMock = ${probeMock.toString()}
 const isSafeMock = ${isSafeMock.toString()}

@@ -192,18 +192,6 @@ export function Page(props: { flag: boolean; items: Array<string> }) {
     {props.items.map((item) => <Hydrate when={idle()}><Counter label={'arrow' + item} /></Hydrate>)}
   </div>
 }`,
-  renamed: `import { Hydrate as HW } from '@tanstack/solid-start'
-import { interaction } from '@tanstack/solid-start/hydration'
-import { Counter } from '../counter'
-export function Page() {
-  return <HW when={interaction()}><Counter label="search" /></HW>
-}`,
-  namespace: `import * as Start from '@tanstack/solid-start'
-import { idle } from '@tanstack/solid-start/hydration'
-import { Counter } from '../counter'
-export function Page() {
-  return <div><Start.Hydrate when={idle()}><Counter label="namespace" /></Start.Hydrate><Start.Hydrate when={idle()}><Counter label="second" /></Start.Hydrate></div>
-}`,
   namespaceGated: `import * as Start from '@tanstack/solid-start'
 import { interaction } from '@tanstack/solid-start/hydration'
 import { Counter } from '../counter'

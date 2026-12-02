@@ -188,7 +188,6 @@ describe.each(startBundlers)('%s build, served', (bundler) => {
     )
   })
 
-  // Rsbuild: only Start's Vite plugin prunes the client route tree.
   test('the client route tree leaves out the server-only subtree', () => {
     expect(clientRoutes.filter((id) => id.startsWith('/api'))).toEqual([])
   })

@@ -1,12 +1,7 @@
 // Apps of the served-verdict tests: a denied file with a plain importer and a pattern importer.
-import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
-import { StartBuildError } from '../../build-harness'
-import { importersIn } from './hosts'
 import type { StartBuild } from '../../build-harness'
 import type { ImportProtectionOptions } from '../../importProtection/public-types'
 import type { Plugin } from 'vite'
-
-export const compileTimeout = 120_000
 
 export const denied = 'src/lib/db.server.ts'
 
@@ -40,48 +35,6 @@ export const plainImporter = (
 export const viaPlain = () => text(secret())
 `
 
-export interface Shape {
-  bundler: 'vite' | 'rsbuild'
-  /** Where the pattern importer lives: `generated` is exempt, `src` is checked. */
-  glob: 'generated' | 'src'
-  /** Second, the plain importer is three modules deep. */
-  first: 'plain' | 'pattern'
-  lazy?: boolean
-}
-
-/** Exempt `src/generated/reg.ts` imports the denied file plainly, the pattern importer reaches it too. */
-export function app({ bundler, glob, first, lazy = false }: Shape) {
-  const globFile =
-    glob === 'generated' ? 'src/generated/glob.ts' : 'src/glob.ts'
-  const globFrom = glob === 'generated' ? './generated/glob' : './glob'
-  const imports = [
-    `import { viaPlain } from '${first === 'plain' ? './generated/reg' : './a'}'`,
-    `import { viaGlob } from '${globFrom}'`,
-  ]
-  if (first === 'pattern') {
-    imports.reverse()
-  }
-  return {
-    [denied]: deniedModule,
-    'src/generated/reg.ts': plainImporter('generated'),
-    [globFile]: patternImporter(
-      bundler,
-      glob === 'generated' ? '../' : './',
-      lazy,
-    ),
-    'src/a.ts': `export { viaPlain } from './b'\n`,
-    'src/b.ts': `export { viaPlain } from './c'\n`,
-    'src/c.ts': `export { viaPlain } from './generated/reg'\n`,
-    'src/entry.ts': `${imports.join('\n')}
-export { viaPlain, viaGlob }
-;(globalThis as any).uses = { plain: viaPlain, glob: viaGlob }
-`,
-    'src/router.ts': `import './entry'
-export const getRouter = () => undefined
-`,
-  }
-}
-
 export const options = (
   behavior: 'mock' | 'error',
   extra: ImportProtectionOptions = {},
@@ -91,13 +44,6 @@ export const options = (
   exclude: ['src/generated/**'],
   ...extra,
 })
-
-/** `src/generated/reg.ts` checked, its import allowed by `allowImport`. */
-export const allowedPlain = (behavior: 'mock' | 'error') =>
-  options(behavior, {
-    exclude: ['src/generated/glob.ts'],
-    allowImport: (info) => info.importer.includes('generated/reg'),
-  })
 
 export async function uses(build: StartBuild) {
   const { result } = await build.client.run(
@@ -113,35 +59,6 @@ export const named = ({
   severity: string
   text: string
 }) => (text.includes(denied) ? `${severity} ${denied}` : severity)
-
-export async function outcomeOf(build: () => Promise<StartBuild>) {
-  try {
-    const built = await build()
-    return {
-      failed: false,
-      uses: await uses(built),
-      reported: importersIn(built, 'client'),
-      problems: problems(built.diagnostics).map(named),
-    }
-  } catch (error) {
-    if (!(error instanceof StartBuildError)) {
-      throw error
-    }
-    return {
-      failed: true,
-      errors: problems(error.diagnostics)
-        .filter(({ severity }) => severity === 'error')
-        .map(({ text }) => text),
-    }
-  }
-}
-
-export const realForBoth = {
-  failed: false,
-  uses: { plain: 'MARK_SECRET', glob: ['MARK_SECRET'] },
-  reported: [],
-  problems: [],
-}
 
 /** A user plugin that holds the client `load` of `held` until `first` is compiled, in each build. */
 export function holdUntilCompiled(held: string, first: string): Array<Plugin> {
@@ -178,6 +95,3 @@ export function holdUntilCompiled(held: string, first: string): Array<Plugin> {
     },
   ]
 }
-
-export const readScript = `const { plain, glob } = globalThis.uses
-return { plain: plain(), glob: await glob() }`

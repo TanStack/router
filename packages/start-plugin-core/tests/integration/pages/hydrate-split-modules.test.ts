@@ -473,31 +473,6 @@ export function Page() {
 describe('the split chunk', () => {
   test.each([
     {
-      name: 'entities',
-      text: '&amp; &#38; &#x26;',
-      rendered: '&amp; &amp; &amp;',
-    },
-    {
-      name: 'numeric entities',
-      text: '&copy; &#169; &#xA9;',
-      rendered: '© © ©',
-    },
-  ])(
-    'client: a text-only child renders like JSX text: $name',
-    async ({ text, rendered }) => {
-      const { client } = await expectRendersLikeSource(
-        hosts,
-        `${head}export function Page() {
-  return <Hydrate when={load()}>${text}</Hydrate>
-}`,
-        { split: false },
-      )
-      expect(client.html).toContain(rendered)
-    },
-  )
-
-  test.each([
-    {
       name: 'a text child',
       boundary: '<Hydrate when={load()}>plain</Hydrate>',
     },

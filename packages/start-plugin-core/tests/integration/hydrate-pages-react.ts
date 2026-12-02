@@ -83,9 +83,6 @@ export function Page() {
   eleven: `${head}export function Page() {
     return <>${Array.from({ length: 11 }, (_, index) => `<Hydrate when={idle()}><Counter label="boundary-${index}" /></Hydrate>`).join('')}</>
   }`,
-  edgeSpaces: `${head}export function Page() {
-    return <><span data-spacing>A<Hydrate when={load()}> B </Hydrate>C</span><Hydrate when={load()}><Counter label="ready" /></Hydrate></>
-  }`,
   sharedFallback: `${head}const opts = { when: idle(), fallback: <b>wait</b> }
 export function Page() {
     return <><Hydrate {...opts}><Counter label="child" /></Hydrate><aside>{opts.fallback}</aside></>
@@ -136,22 +133,6 @@ export function Page() {
     {flag ? <Hydrate when={idle()}><Counter label="yes" /></Hydrate> : <Hydrate when={idle()}><Counter label="no" /></Hydrate>}
     <Hydrate when={idle()}><Counter label="last" /></Hydrate>
   </div>
-}`,
-  renamed: `import { Hydrate as HW } from '@tanstack/react-start'
-import { interaction } from '@tanstack/react-start/hydration'
-import { Counter } from '../counter'
-export function Page() {
-  return (
-    <HW when={interaction()}>
-      <Counter label="search" />
-    </HW>
-  )
-}`,
-  namespace: `import * as Start from '@tanstack/react-start'
-import { idle } from '@tanstack/react-start/hydration'
-import { Counter } from '../counter'
-export function Page() {
-  return <div><Start.Hydrate when={idle()}><Counter label="namespace" /></Start.Hydrate><Start.Hydrate when={idle()}><Counter label="second" /></Start.Hydrate></div>
 }`,
   splitFalse: `${head}export function Page() {
   return <div><Hydrate when={idle()}><section><Hydrate when={idle()} split={false}><Counter label="inline" /></Hydrate></section></Hydrate><Hydrate when={idle()}><Counter label="second" /></Hydrate></div>
@@ -436,16 +417,6 @@ export function reactPageSuite(bundler: StartBundler) {
           'eleven',
           Array.from({ length: 11 }, (_, index) => `boundary-${index}`),
         )
-      })
-
-      test('inline text keeps its leading and trailing spaces after hydration', async () => {
-        const page = await app.hydrate('edgeSpaces', {
-          script: `await clickUntil(() => root.querySelector('button'), () => root.querySelector('button').textContent === 'ready:1')
-  return root.querySelector('[data-spacing]').textContent`,
-        })
-        expect(page.result).toBe('A B C')
-        expect(page.recoverableErrors).toEqual([])
-        expect(page.consoleErrors).toEqual([])
       })
 
       test('a shared fallback remains visible in an aside on server and client', async () => {

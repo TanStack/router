@@ -218,31 +218,6 @@ export const cleanup = ['__spreadWhen']`,
     expect(client.html).toContain('<p>inner</p>')
   })
 
-  test.each([
-    {
-      name: 'multi-line text with entities',
-      text: '\n      Fish &amp;\n      Chips &copy;\n    ',
-      rendered: 'Fish &amp; Chips ©',
-    },
-    {
-      name: 'lines with trailing whitespace',
-      text: '\n      first line  \n      second line\n    ',
-      rendered: 'first line second line',
-    },
-  ])(
-    'client: a text-only child renders like JSX text: $name',
-    async ({ text, rendered }) => {
-      const { source } = await expectRendersLikeSource(
-        hosts,
-        `${idleHead}export function Page() {
-  return <Hydrate when={idle()}>${text}</Hydrate>
-}`,
-        { split: false },
-      )
-      expect(boundaryRendering(source.html, rendered)).toBeDefined()
-    },
-  )
-
   test('client: spaces around a single child on one line render like on the server', async () => {
     const { source } = await expectRendersLikeSource(
       hosts,

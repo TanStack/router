@@ -388,8 +388,7 @@ const read = createServerOnlyFn(h); var h = b }`): the rule sees a redeclared `v
   read). A rule moving the generation at publication would end it,
   and would also end an unpublished env-module answer whenever a split sibling of the text publishes first, which
   writes no server functions (worse). Needs three overtaken attempts and a host act that outlasts a rebuild: no dev
-  server reproduced it (settlement step 0). Pinned at the core: `router-utils/tests/settlement.test.ts`, "an answer
-  every attempt of which was overtaken is not current once the rebuild of its text publishes".
+  server reproduced it (settlement step 0). No test (the core pin went with the generations in `417b726570`).
 - **A dependency module whose edited text stops naming a Start API keeps what its last compile registered until a
   restart** (settlement design §8, decision 1, settled 2026-11-25: no machinery). Vite hands a `node_modules` module
   to the compiler only when its text names what the compiler recognises (the dependency text filter): an edit that
@@ -595,8 +594,7 @@ static made = … }` off the client also when the kept loader, the split compone
   payload: the server HTML and the first paint show the fallback, and once the page hydrates the fallback goes and
   nothing replaces it (measured on Vite and Rsbuild builds, audit-diagnostics 2026-11-17: gone within 250 ms, still
   empty at 6 s; the same `<ClientOnly>` in the handler's JSX shows its children). Workaround: write the
-  `<ClientOnly>` in the handler's JSX or in a client component.
-  `start-plugin-core/tests/planners/start-env.test.ts` ("keeps <ClientOnly> children in a handler…").
+  `<ClientOnly>` in the handler's JSX or in a client component. No test (the outcome is the limit).
 
 - **A hoisted server fn whose chain runs a callback or a getter at load that reads its own statement's declaration is
   not refused** (R162; review-phase3-fixes; accepted: niche, no corpus file): the order refusal counts what the chain
@@ -1288,8 +1286,9 @@ classic factory, on `main` and here: the classic runtime is not supported with s
 - `start-plugin-core/tests/start-compiler-jsx-pragma.test.ts`: "inserted server function imports stay below the
   @jsxImportSource pragma: %s"; "client: the parent keeps selecting the pragma JSX runtime when the import it sits on
   $name".
-- `start-plugin-core/tests/start-compiler-cases.test.ts`: "client: the factory of a classic JSX pragma stays
-  imported"; "ssr: a module with a classic JSX runtime pragma keeps its React import".
+- `start-plugin-core/tests/start-compiler-jsx-pragma.test.ts`: "client: classic @jsx and @jsxFrag pragmas survive the
+  removal of the import they sit on"; `start-compiler-preserves-user-code.test.ts`: "keeps working with the classic JSX
+  runtime downstream".
 - `start-plugin-core/tests/integration/pages/hydrate-module-level.test.ts`: "client: a module with a
   classic JSX pragma renders through its factory".
 
@@ -1471,8 +1470,8 @@ Router-plugin paths below are under `router-plugin/tests/`; `pages/` means `inte
 - **A JSX tag starting with `_`, `$` or a non-ASCII lowercase letter is taken for an intrinsic element.** SPEC J2.4.
   `code-splitter-jsx.test.ts`: "gives separate loader and component chunks the one JSX component %s".
 - **The esbuild adapter never runs the generator in a build**, so nothing is split and nothing refuses. SPEC J2.18.
-  `integration/build-harness.test.ts`: "router plugin with esbuild loads a split component lazily and renders it, or
-  refuses the build (%s)".
+  `integration/plugin-options.test.ts`: "autoCodeSplitting in tsr.config.json refuses the esbuild build (an options
+  callback)"; `esbuild.test.ts`: "refuses the code splitter entry".
 - **Default-exported declarations shared by options are duplicated** ("Duplicate declaration"). SPEC J2.4.
   `integration/code-splitter-runtime.test.ts`: "preserves executable route contracts with shared named-default
   declarations"; `pages/known-bugs-code-splitter-bindings.test.ts`: "a split option renders the default-exported
@@ -1854,15 +1853,13 @@ Paths under `start-plugin-core/tests/` unless noted.
 - **Dev edits of a factory module do not recompile its (transitive) importers.** SPEC J4.5, G10.
   `integration/start-dev-edits.test.ts`: "client: a module importing an edited factory module through a
   re-export ($name) loads no server code"; "SSR: a module importing an edited factory module through a re-export
-  ($name) gets a server fn"; `start-compiler-cases.test.ts`: "a dev edit of a module a re-export chain ends in
-  recompiles its importers"; `start-compiler-factories.test.ts`: "dev: editing a factory module recompiles its
-  importers against the new code".
+  ($name) gets a server fn"; `integration/start-compiler-dev-edits.test.ts`: "a dev edit of a module a re-export chain
+  ends in recompiles its importers"; "dev: editing a factory module recompiles its importers against the new code".
 - **Dev lookups go through a derived id** (`?server-fn-module-lookup`) a virtual-module plugin or a fresh server does
   not know. SPEC J4.4, G11. `createServerFn/createServerFn.test.ts`: "a server fn whose factory a virtual module serves by
-  its exact id compiles in dev"; `integration/start-dev-compile-cases.test.ts`: "calls a server fn id on a fresh
-  dev server that has not compiled its module". A fresh server compiles the module of an id only for an app source
-  (J4.4, R176); outside `srcDirectory` it answers only ids the session registered
-  (`integration/start-dev-server-fn-scope.test.ts`).
+  its exact id compiles in dev". A fresh server compiles the module of an id only for an app source (J4.4, R176);
+  outside `srcDirectory` it answers only ids the session registered. `integration/start-dev-server-fn-scope.test.ts`:
+  "an id naming a file in src that nothing imports compiles it and answers".
 - **The dev client compiler loads a top-level callee's module from inside the transform**, which deadlocks with
   Vite's dependency optimizer. SPEC G1. `integration/start-dev-compile-cases.test.ts`: "transforms a client module
   with a server fn and a top-level call of a pre-bundled dependency".
@@ -1979,8 +1976,8 @@ Paths under `start-plugin-core/tests/` unless noted.
   the chunks of later boundaries"; "client: $name hydrates like the server renders it"; "a later boundary keeps its id
   and its children next to $name".
 - **Text children move as raw strings** (no JSX line collapsing; edge spaces dropped). SPEC G1, J5.9.
-  `pages/hydrate-ids-and-captures.test.ts`: "client: a text-only child renders like JSX text: $name"; "client: spaces around a
-  single child on one line render like on the server".
+  `pages/hydrate-ids-and-captures.test.ts`: "client: spaces around a single child on one line render like on the server"
+  (text-only children are no longer moved, D-26).
 - **Capture analysis is wrong**: locals named `key`/`ref` become React props; tags starting with `_`, `$` or non-ASCII
   letters, member-expression tags and enums are not passed; bindings declared inside the children and property names
   are taken for captures. SPEC J5.2. `pages/hydrate-ids-and-captures.test.ts`: "client: captured

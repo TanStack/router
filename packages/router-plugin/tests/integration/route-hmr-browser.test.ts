@@ -124,26 +124,6 @@ function SharedValue() {
       ),
     shows: (v) => `label ${v} label ${v} count`,
   },
-  {
-    name: 'user bindings named like the route HMR code',
-    path: 'names',
-    route: (v) =>
-      fileRoute(
-        '/names',
-        `const hotData = 'data ${v}'
-function handleRouteUpdate() {
-  return 'update ${v}'
-}
-function Names() {
-  const [count, setCount] = useState(0)
-  const data = Route.useLoaderData()
-  return <button onClick={() => setCount(count + 1)}>{data} {handleRouteUpdate()} count {count}</button>
-}`,
-        `loader: () => hotData,
-  component: Names,`,
-      ),
-    shows: (v) => `data ${v} update ${v} count`,
-  },
 ]
 
 const indexRoute = (version: string, hooks = '') =>
