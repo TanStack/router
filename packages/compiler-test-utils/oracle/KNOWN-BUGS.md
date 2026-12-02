@@ -50,6 +50,12 @@ Four parts, one entry per root cause: the bug, the SPEC clause, its tests (`file
   invalidated by the route module, J3 below). SPEC J3.3.
   `router-plugin/tests/integration/known-bugs-route-hmr-kept-binding.test.ts`: "rsbuild %s: shows", "webpack with
   source maps %s: shows". Fix: the edit shows, by a hot update or a reload.
+- **Rsbuild: an edit that changes a route file's `Route` from the router's constructor to the app's own helper does
+  not show** (main not compared): the update applies, the page keeps the previous route, silently, until a reload; the
+  edit back to the constructor shows in place. SPEC J3.3, G10.
+  `router-plugin/tests/integration/route-hmr-browser-plugin-routes.test.ts`: "rsbuild: a route file switching between
+  the router constructor and an app helper > shows each version, reporting nothing". Fix: the edit shows, by a hot
+  update or a reload.
 - **Split: after a rename or a removed component in a Solid route file, later edits do not show** until a reload.
   Upstream, solid-refresh (see "Upstream issues"): it keeps the removed name and stops patching the module. Rsbuild:
   no later hot update reaches the page (a plain Solid app with a `lazy()` import fails the same way). Vite: the lazy
@@ -1379,7 +1385,6 @@ Paths under `router-plugin/tests/` unless given.
 - **Lowercase components break under React HMR** SPEC J3.2, J2.4, G1. `integration/route-hmr-browser-names.test.ts`, `integration/route-hmr-browser-options.test.ts`, `integration/known-bugs-route-hmr-removals.test.ts`, `known-bugs-route-hmr.test.ts`.
 - **A removed split option's module stays in Vite's graph and is compiled as CommonJS.** SPEC J2.13, J3.3. `integration/known-bugs-route-hmr-removals.test.ts`.
 - **Route HMR keeps the previous component for React Refresh to patch** SPEC J3.3. `integration/known-bugs-route-hmr-removals.test.ts`, `integration/route-hmr-browser-identity-cases.ts`.
-- **Rsbuild: an edit that changes a route file's `Route` from the router's constructor to the app's own helper does not show** SPEC J3.3, G10. `integration/route-hmr-browser-plugin.test.ts`.
 - **The HMR code reads the route through the identifier `Route`.** SPEC J3.1. `integration/known-bugs-route-hmr-removals.test.ts`.
 - **Solid and Vue split components get a new lazy component on every update.** SPEC J3.2. `integration/route-hmr-browser-frameworks.test.ts`.
 - **Vite: the accept call is on an alias (`const hot = import.meta.hot`)** SPEC J3.1, G10. `integration/route-hmr-browser-frameworks.test.ts`, `integration/route-hmr-browser-plugin.test.ts`.
