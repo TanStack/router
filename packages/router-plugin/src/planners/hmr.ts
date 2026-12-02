@@ -275,7 +275,7 @@ export function planHmrBlock(
     // no other export of the user's, a name `export *` may re-export
     // included: plugin-react validates those, so a component updates in
     // place and an edited value invalidates the module for its importers (a
-    // reload, as on main)
+    // reload)
     const exportNames = new Set<string>()
     const userExports = new Set<string>()
     let star = false

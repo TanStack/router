@@ -1,20 +1,21 @@
 /**
  * Placement, a generic service: planners supply roots and derived outputs;
- * the core decides what each output contains and what it imports, for every
- * plan: one placement for every plan. A route file (`PlanContext.setRouteModule`):
- * what route code splitting on `main` does, by its outcome, on the core's
- * analysis. Any other plan (a server fn's
- * handler module, the RSC provider copy, erasure only) by the same rules,
- * with no name a chunk imports and none `main` shares.
+ * the core decides what each output contains and what it imports, with one
+ * placement for every plan. A route file (`PlanContext.setRouteModule`):
+ * what the Babel splitter (the router plugin's route splitter before this
+ * rewrite) does, judged by its outcome, on the core's analysis. Any other
+ * plan (a server fn's handler module, the RSC provider copy, erasure only)
+ * by the same rules, with no name a chunk imports and none the Babel
+ * splitter shares.
  *
  * - The env module (the route file) only loses what the split made unused
- *   (`main`'s rule): a declaration or import specifier
+ *   (the Babel splitter's rule): a declaration or import specifier
  *   the source used, by value or in a type, from text the env module no
  *   longer holds (a claimed option value, erased text: `removal/`)
  *   leaves it, with its initialiser, when nothing that stays reads it by
  *   value; enums and namespaces are declarations like any other,
  *   but in a route module splitting removes no class, `enum` or
- *   `namespace`, as `main`'s removal rule never removes one; only erasure
+ *   `namespace`, as the Babel splitter's removal rule never removes one; only erasure
  *   does (`classStays`).
  *   A fixed home says where a generated declaration lives, not whether it
  *   does: a claim's owner whose output no longer keeps the claim is unused.
@@ -22,26 +23,26 @@
  *   already unused (a bare one included)
  *   moves to the shared module when the env module imports it, a
  *   declaration stays in the env module only.
- * - The names `main` shares (`RouteModule.shared`) and nothing else live in
- *   the shared module, as in `main`'s `?tsr-shared=1`: the env module and the
+ * - The names the Babel splitter shares (`RouteModule.shared`) and nothing else live in
+ *   the shared module, as in the Babel splitter's `?tsr-shared=1`: the env module and the
  *   chunks import them from it, and the env module re-exports the exported
- *   ones. One code outside the set assigns, or one reading a declaration
+ *   ones. A name code outside the set assigns, or one reading a declaration
  *   outside the set, leaves the set and is placed like any declaration.
  * - A split chunk takes what its option's value reads, transitively. What
- *   the env module also keeps, the chunk imports from it when `main`
+ *   the env module also keeps, the chunk imports from it when the Babel splitter
  *   imports it (the route binding, `export const|let|var`:
  *   `RouteModule.imported`) and copies otherwise, with the top-level code
  *   reaching what it copies through the names it references (the
  *   statements, classes, enums, namespaces and the declarations the
  *   source never read whose names reach it,
- *   transitively: `main`'s second instance, in `main`'s shapes); so it
+ *   transitively: the Babel splitter's second instance, in the Babel splitter's shapes); so it
  *   copies what the env module does not keep, also what another chunk
  *   copies too. Import specifiers are copied where they are read.
  * - A planner renders its text in split chunks with a `{ kinds }` scope
  *   (Start's caller copy of a server fn).
  * - A `<Hydrate>` chunk copies every declaration its children reach, by
  *   binding and transitively, exported or not, and no top-level statement
- *   (as `main` does). It imports only what cannot be a copy: a
+ *   (as the Babel compiler before this rewrite did). It imports only what cannot be a copy: a
  *   binding its planner names (`OutputDecl.imported`: a declaration leading
  *   back to the boundary, a recursive component) and the route binding
  *   (`RouteModule.route`), a name a statement declares and a declaration
@@ -50,15 +51,17 @@
  *   module assigning such an import, or its copy of a binding the env module
  *   keeps, falls back.
  * - Another planner's derived output (a server function's handler module)
- *   imports what the env module keeps; what it alone needs moves there; a
- *   provider output (another layer's instance of the module) copies what
- *   it reaches (one instance: the file is its home).
+ *   imports what the env module keeps (one instance: the file is its home);
+ *   what it alone needs moves there. A provider output (another layer's
+ *   instance of the module) copies what it reaches.
  * - A declaration a planner's lazy module (`custom`: Start's server-fn
  *   handler module) reaches stays in the env module when evaluating it
  *   reads, by name and transitively, something the env module keeps: it
- *   runs at load, as in the source; a declaration that is exactly a
- *   function evaluates nothing and moves (`pinned`).
- * - A derived output that would assign a binding it imports (`main` fails
+ *   runs at load, as in the source. Only a declaration of the source with
+ *   a runtime value counts as kept (`fileState`), never an import; a
+ *   declaration that is exactly a function evaluates nothing and moves
+ *   (`isFunction`).
+ * - A derived output that would assign a binding it imports (the Babel splitter fails
  *   such a build: a shared `let`, an `export let`) does not take the root
  *   bringing that code: the root falls back (`Placement.fallbacks`) and its
  *   planner keeps it in place.
@@ -136,7 +139,7 @@ export interface PlacementInput {
   code: string
   /** The module's file (ephemeral: the definitions below the units, `removal/`). */
   file: SourceFile
-  /** A route file (`PlanContext.setRouteModule`): placed as route splitting on `main` places it. */
+  /** A route file (`PlanContext.setRouteModule`): placed as the Babel splitter places it. */
   routeModule: RouteModule | null
 }
 
@@ -144,7 +147,7 @@ export interface PlacementInput {
 export interface RouteModule {
   /** The module bindings a split chunk imports from the route module when it reads them (it copies the others). */
   imported: ReadonlySet<SymbolId>
-  /** The names `main` shares (`computeSharedBindings`): an exported one only chunks read moves to the shared module, which the route module re-exports it from. */
+  /** The names the Babel splitter shares (`computeSharedBindings`): an exported one only chunks read moves to the shared module, which the route module re-exports it from. */
   shared: ReadonlySet<SymbolId>
   /** The route binding (`Route`): a `<Hydrate>` chunk imports it too, whatever encloses the boundary. */
   route?: SymbolId
@@ -161,13 +164,13 @@ export interface Placement {
   /** Symbols each output must export for other outputs. */
   exportsNeeded: Map<OutputId, Set<SymbolId>>
   fallbacks: Array<Fallback>
-  /** `main`'s shared module, which placement creates when a shared name is read: the env module and the chunks import those names from it. */
+  /** The Babel splitter's shared module, which placement creates when a shared name is read: the env module and the chunks import those names from it. */
   shared: OutputDecl | null
   /** The exported symbols the shared module holds (the env module re-exports them from it). */
   sharedExports: Array<SymbolId>
 }
 
-/** A plan that is no route file: no name a chunk imports, none `main` shares. */
+/** A plan that is no route file: no name a chunk imports, none the Babel splitter shares. */
 const NO_ROUTE: RouteModule = { imported: new Set(), shared: new Set() }
 
 export function computePlacement(input: PlacementInput): Placement {
@@ -245,7 +248,7 @@ export function computePlacement(input: PlacementInput): Placement {
   }
   findHomes()
   /**
-   * `main`'s removal rule applies to it: import specifiers, declarators,
+   * The Babel splitter's removal rule applies to it: import specifiers, declarators,
    * function, class, `enum` and `namespace` declarations (a `declare`
    * or type-only namespace is a type unit, filtered below), and the
    * declarations and imports planners generate without an effect, where
@@ -300,7 +303,7 @@ export function computePlacement(input: PlacementInput): Placement {
 
   /**
    * What a split chunk imports from the env module rather than copying it,
-   * as `main`'s router splitter does (`RouteModule.imported`).
+   * as the Babel splitter does (`RouteModule.imported`).
    */
   const importedFromEnv = (c: ClusterId) =>
     [...clusters[c]!.declares].some((s) => imported.has(s))
@@ -391,19 +394,19 @@ export function computePlacement(input: PlacementInput): Placement {
     }
   }
   /**
-   * The declarations of names `main` shares (`RouteModule.shared`): they, and
+   * The declarations of names the Babel splitter shares (`RouteModule.shared`): they, and
    * nothing else, live in the shared module, which the env module and the
-   * chunks import them from, as `main`'s `?tsr-shared=1`. (`main`'s step 5,
+   * chunks import them from, as the Babel splitter's `?tsr-shared=1`. (the Babel splitter's step 5,
    * no name whose declaration reads `Route`, transitively, is the
    * planner's.) One fixed point, removals only, keeps the set closed:
    * - a name leaves when code outside the set assigns it, wherever that code
    *   is (the env module, a chunk, another planner's output): that module
-   *   would assign an import, where `main` fails;
+   *   would assign an import, where the Babel splitter fails;
    * - a name leaves when its declaration reads a declaration outside the
    *   set (a `var` in a statement, a dropped name), so the shared module
    *   imports nothing of the file. This follows from top-level statements
-   *   staying in the env module, not from `main`'s closure, which only adds names;
-   *   `main` emits a missing name there;
+   *   staying in the env module, not from the Babel splitter's closure, which only adds names;
+   *   the Babel splitter emits a missing name there;
    * - a planner's generated declaration with no fixed home that the env
    *   module does not root (a `<Hydrate>` importer) is in the set while a
    *   member reads it.
@@ -445,7 +448,7 @@ export function computePlacement(input: PlacementInput): Placement {
      * own view (`reachFrom`'s `SHARED`) differs where a claim is scoped away
      * from the env module: start-env's hoist homed in an RSC provider output
      * (`except: ['env']`) applies there and not here. Read there, a route's
-     * server fn `main` shares leaves the set in the RSC env; this view keeps
+     * server fn the Babel splitter shares leaves the set in the RSC env; this view keeps
      * it in the shared module.
      */
     const readsOf = (c: ClusterId) => reads.successors(c, 'env', true)
@@ -498,16 +501,16 @@ export function computePlacement(input: PlacementInput): Placement {
   /** What the source reads from text the env module no longer holds: erased, or claimed by a chunk. */
   const { fromRemoved, erasedUse } = removal
   /**
-   * `main`'s removal rule never removes a class, an enum or a
+   * The Babel splitter's removal rule never removes a class, an enum or a
    * namespace, so its body runs when the route module loads. In a route
    * module splitting never removes one, whatever names it (by value or in a
    * type, in split or kept text); a chunk reading it copies it, as on
-   * `main`, and a name `main` shares lives in the shared module, as there.
+   * the Babel splitter, and a name the Babel splitter shares lives in the shared module, as there.
    * Only erasure removes one: when text the env module erases names it, by
    * value or in a type, or text another planner's output claims (a handler
    * module, a `<Hydrate>` chunk, which takes what it reads) reads it by value
    * (`erasedUse`), and no split chunk reads it by value (`keptBySplit`):
-   * leaks block whatever `main` does.
+   * leaks block whatever the Babel splitter does.
    */
   const keptBySplit = new Set<ClusterId>()
   /** A class, enum or namespace the env module of a route module keeps. */
@@ -700,16 +703,16 @@ export function computePlacement(input: PlacementInput): Placement {
   /**
    * The top-level code reaching each declaration the env module keeps
    * through the names it references, transitively: every statement,
-   * for a split chunk every class, `enum` and `namespace` (`main`'s
+   * for a split chunk every class, `enum` and `namespace` (the Babel splitter's
    * removal rule never removes one), and every declaration nothing in the
    * source reads by value but its own text (`sourceRead`; an export is a
-   * reference, as in `main`'s removal rule: `main`'s copy strips its exports
+   * reference, as in the Babel splitter's removal rule: the Babel splitter's copy strips its exports
    * and deletes what only they read; a declaration another output reads, a
    * server fn handler's, is read; a type names nothing), whose code names
    * the declaration, or names a declaration whose code names it, and so on. A chunk copying the
-   * declaration takes them, as `main`'s chunk keeps every statement reading
+   * declaration takes them, as the Babel splitter's chunk keeps every statement reading
    * a name it still declares, every class and every never-read declaration,
-   * and `main`'s provider runs the whole file. Names only: no value, call or
+   * and the Babel splitter's provider runs the whole file. Names only: no value, call or
    * write analysis.
    */
   const sourceRead = new Set<ClusterId>()
@@ -735,7 +738,7 @@ export function computePlacement(input: PlacementInput): Placement {
   /** A statement declaring a name (`if (…) { var x = … }`; `export default`'s own `default` is none). */
   const declaresInStatement = (st: ClusterId) =>
     [...clusters[st]!.declares].some((d) => t1.symbols.kind(d) !== 'synthetic')
-  /** A statement of the env module reading or writing `c`, a declaration it keeps, declares a name: a chunk imports `c`, not copies it (`main` deletes the declarator and runs the statement once). */
+  /** A statement of the env module reading or writing `c`, a declaration it keeps, declares a name: a chunk imports `c`, not copies it (the Babel splitter deletes the declarator and runs the statement once). */
   const readByDeclaringStatement = (c: ClusterId) =>
     !isImport(c) &&
     (readersInEnv.get(c) ?? []).some(
@@ -746,9 +749,9 @@ export function computePlacement(input: PlacementInput): Placement {
     )
   /**
    * What a chunk imports from the env module instead of copying it: what
-   * `main` imports (a split chunk: `importedFromEnv`; a `<Hydrate>` chunk:
+   * the Babel splitter imports (a split chunk: `importedFromEnv`; a `<Hydrate>` chunk:
    * its planner's set), a statement declaring a name, a declaration
-   * such a statement names (`main` deletes that declarator and runs the
+   * such a statement names (the Babel splitter deletes that declarator and runs the
    * statement once). A provider copy imports nothing.
    */
   const importsFromEnv = (c: ClusterId, o: OutputId) =>
@@ -805,8 +808,8 @@ export function computePlacement(input: PlacementInput): Placement {
   // ---- the derived outputs: what each needs ----------------------------------
   const copying = (o: OutputId) => outputs.get(o)?.kind === 'provider'
   /**
-   * A split chunk: it copies what the env module keeps but `main` would not
-   * import, with the top-level code reaching it, as `main`'s chunk does.
+   * A split chunk: it copies what the env module keeps but the Babel splitter would not
+   * import, with the top-level code reaching it, as the Babel splitter's chunk does.
    */
   const isChunk = (o: OutputId) => outputs.get(o)?.kind === 'split'
   /**
@@ -821,7 +824,7 @@ export function computePlacement(input: PlacementInput): Placement {
   /**
    * What a `<Hydrate>` chunk imports by binding: its planner's set
    * (what leads back to the boundary) and the route binding, as a split
-   * chunk imports it (`main`'s list), whatever encloses the boundary.
+   * chunk imports it (the Babel splitter's list), whatever encloses the boundary.
    */
   const hydrateImports = new Map<OutputId, ReadonlySet<SymbolId>>()
   const hydrateImported = (o: OutputId): ReadonlySet<SymbolId> => {
@@ -872,7 +875,7 @@ export function computePlacement(input: PlacementInput): Placement {
       }
       if (env.has(t) && !isImport(t)) {
         // (so is what a statement declaring a `var` names, `if (…) { var
-        // flag = … }`: `main` deletes that declarator from the route file,
+        // flag = … }`: the Babel splitter deletes that declarator from the route file,
         // which runs the rest of the statement; a copy of the statement
         // would run it twice)
         if (
@@ -920,7 +923,7 @@ export function computePlacement(input: PlacementInput): Placement {
    * The output of another planner (not copying, not a chunk: Start's
    * server-fn handler module, one per file) reaching each declaration the
    * env module does not keep: its home. A chunk copies what it reaches, as
-   * on `main`; a split chunk is a home only of what no other output needs.
+   * in the Babel splitter; a split chunk is a home only of what no other output needs.
    */
   const needer = new Map<ClusterId, OutputId>()
   const reached = new Map<OutputId, Set<ClusterId>>()
@@ -947,7 +950,7 @@ export function computePlacement(input: PlacementInput): Placement {
 
   // ---- homes ------------------------------------------------------------------
   const home = new Map<ClusterId, Home>()
-  // `main`'s shared module: the shared names the env module or a chunk reads
+  // the Babel splitter's shared module: the shared names the env module or a chunk reads
   let shared: OutputDecl | null = null
   {
     const used = reachFrom(
@@ -991,7 +994,7 @@ export function computePlacement(input: PlacementInput): Placement {
    * declaration reads still runs after a bare import written before it. They
    * then run before every import and re-export the env module keeps, those
    * the source wrote before them included (`export * from './a'; import
-   * './b'` runs `./b` first), as on main. Otherwise they stay in the env
+   * './b'` runs `./b` first), as in the Babel splitter. Otherwise they stay in the env
    * module. Chunks and
    * Start's derived outputs load after the env module has run and get none.
    * Only what the source wrote (not a planner's generated import, the route
@@ -1103,7 +1106,7 @@ export function computePlacement(input: PlacementInput): Placement {
         }
         const h = home.get(t)
         if (isImport(t) || h === undefined || h === 'removed' || h === o) {
-          // (a read of what no output holds: as `main`, the name stays unbound)
+          // (a read of what no output holds: as the Babel splitter, the name stays unbound)
           if (isImport(t)) {
             set.add(t)
             work.push(t)
@@ -1153,8 +1156,8 @@ export function computePlacement(input: PlacementInput): Placement {
   // a `<Hydrate>` chunk, the env module keeps, falls back alike (the copy
   // would be written, the other module's read); an output that holds the
   // writing code too (a helper both call) writes its own copy. A split chunk
-  // imports from the env module what `main` shares and copies the rest, as
-  // `main`'s chunk does. One check of the outcome, on the write table
+  // imports from the env module what the Babel splitter shares and copies the rest, as
+  // the Babel splitter's chunk does. One check of the outcome, on the write table
   // every placement shares.
   /** Another output holding `d` but not the code `c` assigning it: it reads its own `d`, which `h`'s copy of the code never writes. */
   const holdsUnwritten = (h: OutputId, d: ClusterId, c: ClusterId) =>

@@ -855,7 +855,7 @@ export class Generator {
    * an unused duplicate) is never edited. A symlinked route file keeps its
    * link, unless the file it names is another route file of the tree too, or
    * another one links to it: that file holds one route, so the link becomes
-   * a file of its own (as on main, which never kept a link).
+   * a file of its own.
    */
   private async writePending(model: TreeModel) {
     const upkeep = [...this.files].filter(
@@ -943,7 +943,7 @@ export class Generator {
       return published
     }
     if (onDisk !== content) {
-      // A file of its own, as on main: its imports are relative to where it
+      // A file of its own: its imports are relative to where it
       // is configured, and a link elsewhere would resolve them from there
       const written = await this.publisher.write(
         this.treeFile,
@@ -1176,7 +1176,7 @@ export class Generator {
    * A route file that does not parse. Nothing of this generator knows its
    * route (a cold run, a dev server's first generation, a file created
    * broken): the run fails naming it and leaves the route tree on disk as it
-   * is, as on main (a route never silently drops out of a build). Else it
+   * is (a route never silently drops out of a build). Else it
    * keeps the facts of its last good content and is reported; a build fails
    * on it (`build`).
    */

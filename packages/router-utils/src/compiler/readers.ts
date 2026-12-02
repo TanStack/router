@@ -1,5 +1,5 @@
 /**
- * A Vite dev server's freshness (arch-merged-v3 §4, M): the readers of each
+ * A Vite dev server's freshness: the readers of each
  * part of each file a compile reads, noted before the read, and one event
  * counter. A file event compares the parts that have readers once, for
  * every environment: a reader whose part reads as it did is not touched,
@@ -324,7 +324,6 @@ export class ReaderMap {
       )
       out.push(...this.evict(caches, stale))
     }
-    // the resolutions the event may move, asked again in one pass
     // the resolutions the event may move, of the readers of the rows
     // it may move, asked again in one pass
     const check = new ReadCheck(caches, hosts)

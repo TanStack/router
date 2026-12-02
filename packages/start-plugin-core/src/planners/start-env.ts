@@ -451,7 +451,7 @@ function planStartEnv(
       by,
     })
   const specs = runtimeSpecifiers(config.framework)
-  // main's `filename`: pathe's `relative` (forward slashes, drive letters upper-cased, another drive absolute)
+  // the Babel compiler's `filename`: pathe's `relative` (forward slashes, drive letters upper-cased, another drive absolute)
   const rootRel = relative(config.root, ctx.identity.path)
   // what the compile adds to an in-place provider's exports is tagged with the file (`fileTag`)
   let fileTag: string | undefined
@@ -847,7 +847,7 @@ function planStartEnv(
   // fn's handler: a Flight render serialises `<ClientOnly>`'s props for the
   // browser, so the children travel in the payload and the browser renders
   // them after hydration. Elsewhere that env only evaluates the module, and
-  // the children may read browser-only code, as on `main`
+  // the children may read browser-only code
   if (isServer) {
     const rendersComponents = ctx.env.isProvider && config.providerSeparate
     for (const el of analysis.clientOnlyElements) {
@@ -1121,7 +1121,7 @@ function planStartEnv(
       })
       // a split chunk's copy of a server fn is a caller (the
       // user's chain, its handler an RPC through the registry to the one
-      // executing instance), as the client's copy and `main`'s chunk
+      // executing instance), as the client's copy is
       const rpc = glueImport(specs.ssrRpc, 'createSsrRpc', 'tsrSsrRpc')
       rewrites.placeholder({
         range: site.handlerArgs,

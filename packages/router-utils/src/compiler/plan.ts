@@ -230,7 +230,7 @@ export interface PlanContext<TName extends string = string> {
   declareOutput: (spec: OutputSpec) => OutputId
   addRoot: (output: OutputId, root: RootRef) => void
   /**
-   * The module is a route file: placed as route splitting on `main` places
+   * The module is a route file: placed as the Babel splitter places
    * it (`placement.ts`). `imported`: the bindings a split chunk
    * imports from the route module when it reads them; it copies the rest.
    */

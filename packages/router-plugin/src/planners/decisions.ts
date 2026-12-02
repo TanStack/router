@@ -1,5 +1,5 @@
 /**
- * Split decisions of a route module for one planning round, as `main` makes
+ * Split decisions of a route module for one planning round, as the Babel splitter makes
  * them: which options move to which chunk, and
  * which `deleteNodes` erases. The router planner computes them once per round: its
  * split part applies them, its HMR part hoists only what stays.
@@ -71,7 +71,7 @@ export interface SplitPlan {
   shadowing: ReadonlySet<RouteOption>
   /** The module bindings chunks import from the route module (`chunkImportsOnMain`); empty when nothing is split. */
   imported: ReadonlySet<SymbolId>
-  /** The names `main` shares (`sharedNamesOnMain`), a subset of `imported`. */
+  /** The names the Babel splitter shares (`sharedNamesOnMain`), a subset of `imported`. */
   shared: ReadonlySet<SymbolId>
 }
 
@@ -281,7 +281,7 @@ export function splitPlanOf(
     }
   }
 
-  /** Exported bindings named as a split option's value: not split (`main`'s one warning). */
+  /** Exported bindings named as a split option's value: not split (the Babel splitter's one warning). */
   const exported: Array<string> = []
   let exportedAt: Range | undefined
   for (const group of groupings) {
@@ -292,7 +292,7 @@ export function splitPlanOf(
       }
       // a plain property (`key: value`, `{ key }`) or a method, split as
       // the function expression with its body would be (#8623); an
-      // accessor, a spread or a computed key stays as written, as on `main`
+      // accessor, a spread or a computed key stays as written, as in the Babel splitter
       const option = route.props.find(
         (p) =>
           p.key === key &&
@@ -319,7 +319,7 @@ export function splitPlanOf(
       const exportedBy = exportAsOnMain(ctx, value)
       if (exportedBy) {
         // the route file keeps exporting it: splitting it would only move a
-        // re-export (`main` leaves it, with a warning at what to edit: the
+        // re-export (the Babel splitter leaves it, with a warning at what to edit: the
         // first export)
         const name = (value as Node & { name: string }).name
         // (one binding two options name is listed once)
@@ -429,8 +429,8 @@ function objectLoaderOf(option: RouteOption): Node | null {
 }
 
 /**
- * The property of an object-form loader that splits in the loader's place
- * (an object-form loader is normal API use): its last `handler`, written as a plain property, a shorthand or a
+ * The property of an object-form loader that splits in the loader's place:
+ * its last `handler`, written as a plain property, a shorthand or a
  * method, when no spread or computed key of unknown name follows it (its
  * value could replace the handler). Null: the loader stays in the route
  * module as written. Its value then goes through every rule of a
@@ -453,7 +453,7 @@ function loaderHandlerOf(ctx: PlanContext, object: Node): RouteOption | null {
   return null
 }
 
-/** The value inside its parentheses (Babel, which `main` parses with, keeps none). */
+/** The value inside its parentheses (the Babel splitter's parser keeps none). */
 function withoutParens(value: Node): Node {
   let v = value
   while (v.type === 'ParenthesizedExpression') {
@@ -492,11 +492,11 @@ function listOf(
 }
 
 /**
- * `main`'s `hasExport(ast, value)`, called by `compileCodeSplitReferenceRoute`
+ * The Babel splitter's `hasExport(ast, value)`, called by `compileCodeSplitReferenceRoute`
  * on a value that is a bare identifier only (an `as any` around it is split):
  * a top-level `export const|let|var` declares the name (patterns included),
  * `export function name`, `export default function name` or `export default
- * name`. By name, as `main` compares them; not `export { name }`, not
+ * name`. By name, as the Babel splitter compares them; not `export { name }`, not
  * `export class`. The export statement that does, or undefined.
  */
 function exportAsOnMain(ctx: PlanContext, value: Node): Node | undefined {
@@ -529,7 +529,7 @@ function exportAsOnMain(ctx: PlanContext, value: Node): Node | undefined {
 }
 
 /**
- * Whether `main` gives the chunk this value: the cases of
+ * Whether the Babel splitter gives the chunk this value: the cases of
  * `compileCodeSplitVirtualRoute`'s switch on `splitNode`, which compiles
  * them; on every other case it throws (or exports a name the chunk does
  * not declare), so the option stays in the route module here, silently.
@@ -539,7 +539,7 @@ export function splitOnMain(ctx: PlanContext, value: Node): boolean {
   // `while (t.isIdentifier(splitNode)) splitNode = binding?.path.node`:
   // the declaration Babel binds the module-level name to (one step)
   const node = value.type === 'Identifier' ? babelBinding(ctx, value) : value
-  // the cases, in `main`'s order: `t.isFunctionDeclaration` (kept under its
+  // the cases, in the Babel splitter's order: `t.isFunctionDeclaration` (kept under its
   // name), `t.isFunctionExpression || t.isArrowFunctionExpression`,
   // `t.isImportSpecifier || t.isImportDefaultSpecifier`,
   // `t.isVariableDeclarator` (an identifier or an object pattern),
@@ -628,11 +628,11 @@ function babelBinding(ctx: PlanContext, id: Node): Node | null {
 }
 
 /**
- * The module bindings a chunk imports from the route file on `main`; it
+ * The module bindings a chunk imports from the route file in the Babel splitter; it
  * copies whatever else it reads: the route
  * binding, what `export const|let|var` declares (`compileCodeSplitVirtualRoute`
  * turns those statements into imports), and the shared names
- * (`computeSharedBindings`: `main` moves them to `?tsr-shared=1`; here they
+ * (`computeSharedBindings`: the Babel splitter moves them to `?tsr-shared=1`; here they
  * live in the shared module placement creates, which the route module and
  * the chunks import).
  */
@@ -661,14 +661,14 @@ export function chunkImportsOnMain(
 }
 
 /**
- * `main`'s `computeSharedBindings`: the module-level `const|let|var`,
+ * The Babel splitter's `computeSharedBindings`: the module-level `const|let|var`,
  * function and class bindings (not imports, not the route binding) that
  * the values of route options under two or more group numbers read,
  * transitively through these declarations (an option in no group is group
  * -1, kept or deleted alike); a destructuring declarator whose names are
  * read under two or more group numbers between them, or one of whose names
  * is shared, has all its names shared; a name whose declaration reads the
- * route binding, transitively, is not. An object-form loader (`main` fails
+ * route binding, transitively, is not. An object-form loader (the Babel splitter fails
  * to compile one) is read as what stays and what splits: its text is group
  * -1 but for its handler's value when that splits, which is the
  * loader's group.
@@ -764,10 +764,10 @@ function sharedNamesOnMain(
     }
   }
   /**
-   * The names `main` collects in a range (`collectModuleLevelRefsFromNode`,
+   * The names the Babel splitter collects in a range (`collectModuleLevelRefsFromNode`,
    * Babel's `t.isReferenced`): an assignment's target (`x = …`, `x += …`,
    * `[x] = …`) is none; an update (`x++`) and a member write's object are.
-   * `main` reads the text Start leaves in the route module: text an earlier
+   * the Babel splitter reads the text Start leaves in the route module: text an earlier
    * planner erased in this environment (a server fn's handler on the
    * client) or moved to another output (in its lazy module) reads
    * nothing here.
@@ -809,7 +809,7 @@ function sharedNamesOnMain(
     return seen
   }
   const groupsOf = new Map<SymbolId, Set<number>>()
-  // a method that stays is route-module code, as on `main` (which reads no
+  // a method that stays is route-module code, as in the Babel splitter (which reads no
   // method): it reads a name only when a split method reads it too, so the
   // staying ones come last
   const bySplitMethod = new Set<SymbolId>()
@@ -860,7 +860,7 @@ function sharedNamesOnMain(
  * Whether the core found that the chunk taking this value would assign a
  * binding it imports from another module of the file (a fallback of the
  * previous round at the value, or at the declaration of the binding it
- * names: a shared `let`, an `export let`, where `main`'s build fails): the
+ * names: a shared `let`, an `export let`, where the Babel splitter's build fails): the
  * option stays in the route module, as the values `splitOnMain` refuses do.
  */
 function assignsWhatItImports(

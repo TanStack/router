@@ -205,7 +205,7 @@ function callableNotProvided(
  * (that walk does not enter it, and Vite keeps the package external on the
  * server): the package must declare Start. A package that declares Start
  * is missing when its export conditions give the browser another file
- * than the server, each defining the function (node_modules policy).
+ * than the server, each defining the function (`compiler/scope.ts`).
  */
 function callableNotProvidedError(
   missing: Array<ServerFnEntry>,

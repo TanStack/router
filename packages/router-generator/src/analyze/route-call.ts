@@ -58,7 +58,7 @@ const fileConstructors: ReadonlySet<string> = new Set<RouteConstructorName>([
 export type ForeignRoute =
   /**
    * Nothing the router package exports makes it: an app's own helper, a
-   * re-export, an import, a stored route (out of scope: nothing to report).
+   * re-export, an import, a stored route (not recognised: no diagnostic).
    */
   | { kind: 'other' }
   /** `createFileRoute('/id')` without the call taking the options. */
@@ -288,7 +288,7 @@ function constructorUses(file: SourceFile, routerPackage: string): Array<Node> {
  * package, directly or through the file's own module-level bindings it
  * reads (a route factory of the file, `function make() { return
  * createFileRoute(…)(…) }`, a stored call, J2.10); an imported helper is
- * not followed (an app's own helper is out of scope).
+ * not followed (an app's own helper is not recognised: no diagnostic).
  */
 function usesConstructorIn(
   file: SourceFile,

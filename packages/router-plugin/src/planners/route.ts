@@ -284,7 +284,7 @@ export function recognizeRoute(
   const fileName = ctx.displayPath
   const call = routeCallOf(file, { routerPackage, kind: entry.kind })
   if (call.kind !== 'ours') {
-    // (a route made by the app's own helper is out of scope: it gets nothing)
+    // (a route made by the app's own helper is not recognised: no diagnostic)
     if (call.kind === 'foreign' && call.reason.kind !== 'other') {
       reportUnrecognizedRoute(ctx, entry, call.reason)
     }
@@ -399,8 +399,8 @@ export function recognizeRoute(
   let fileGroupings: CodeSplitGroupings | null = null
   // read only where this environment splits the route (with splitting off
   // nothing honours them, J2.8; a root route or a `.lazy` file is never
-  // split, so its groupings are not read, as on main); an accessor isn't
-  // read: the default groupings apply, as on main
+  // split, so its groupings are not read); an accessor isn't read: the
+  // default groupings apply
   const groupingsProp =
     ctx.config.split && entry.kind === 'file'
       ? props.find(

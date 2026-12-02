@@ -64,10 +64,10 @@ export function unreferencedWarning(entry: ServerFnEntry): string {
 
 /**
  * The dev lookup module of one id: a re-export of the provider wrapper. It
- * accepts its own hot updates: the registry's module (the lazy module)
- * accepts none, and an edit reaching the lookup through it ends
- * there instead of fully reloading the server (the resolver imports the
- * lookup again at the next call).
+ * accepts its own hot updates: the entry's provider module accepts none,
+ * and an edit reaching the lookup through it ends there instead of fully
+ * reloading the server (the resolver imports the lookup again at the next
+ * call).
  */
 export function devLookupModule(
   entry: ServerFnEntry,
@@ -201,7 +201,7 @@ function manifestResolverModule(opts: ManifestResolverOptions): string {
         opts.warnUnreferenced && !e.clientReferenced
           ? `,\n    unreferenced: ${JSON.stringify(unreferencedWarning(e))}`
           : ''
-      // main's entry (key, `functionName`, `importer`) stays a byte-identical prefix
+      // the Babel compiler's entry (key, `functionName`, `importer`) stays a byte-identical prefix
       return `${manifestLiteral(e.id)}: {
     functionName: ${manifestLiteral(e.functionName)},
     ${moduleAccess},

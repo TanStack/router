@@ -122,7 +122,7 @@ export function verifyPlan(
         }
       }
     }
-    // (g) no output reads a module binding of the source, or a generated
+    // (c) no output reads a module binding of the source, or a generated
     // binding, it neither declares nor imports (the read would fall through
     // to a global). An ambient declaration's text is erased: the heritage of
     // a `declare class` reads nothing
@@ -163,7 +163,7 @@ export function verifyPlan(
     const cluster = placement?.clusterOfRegion.get(u.region)
     const home =
       cluster === undefined ? undefined : placement?.home.get(cluster)
-    // (a route file's split chunk copying a statement holds it too, as on `main`)
+    // (a route file's split chunk copying a statement holds it too, as in the Babel splitter)
     const chunkCopies =
       cluster === undefined
         ? 0
@@ -200,7 +200,7 @@ export function verifyPlan(
       )
     }
   }
-  // (h) a declarator erasure orphans goes with its initialiser (SPEC G16):
+  // (e) a declarator erasure orphans goes with its initialiser (SPEC G16):
   // no output holds more declarators binding nothing (`var {} = f()`) than
   // the source, and the env module declares no `var` of a nested statement
   // (its declarator is no unit placement decides) all of whose readers it

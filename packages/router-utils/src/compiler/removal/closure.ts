@@ -358,7 +358,7 @@ export function closure(a: ClosureInput): Provenance {
   // `Unit.stripped`) and an exported erased declaration (`export interface
   // X`, the alias `export { X }` exports, `export default X` of a `declare`,
   // a type an exported namespace exports) render in no output's JavaScript
-  // (main's `stripTypeExports`): their text is removed text like an erased
+  // (the Babel splitter's `stripTypeExports`): their text is removed text like an erased
   // handler's, and a value or an import only it reads was used by the
   // source
   const erased = (r: Range) =>

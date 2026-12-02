@@ -38,6 +38,11 @@ export type EditScope =
   | { readonly except: ReadonlyArray<OutputId> }
   /** The outputs of these kinds (a planner's text for outputs another planner declares: Start's caller copy of a server fn in split chunks). */
   | { readonly kinds: ReadonlyArray<OutputKind> }
+/**
+ * What a reference rewrite renders: a name (`{a}` → `a: b`, an export
+ * specifier `b as a`), or a member, only for a Solid Hydrate capture
+ * (`p.x`, written `(0, p.x)` where it is called or tagged).
+ */
 export type RefTarget =
   | { sym: SymbolId }
   | { member: [SymbolId, ...Array<string>] }
@@ -89,8 +94,11 @@ export type PlaceFrag = Exclude<Frag, { k: 'slice' } | { k: 'ref' }>
 
 /**
  * A claimed region, whole: its text, rendered by its owner (a moved
- * value, bare). `head`: text the expression starts with before the region
- * (a method's `function`: the region starts at its parameters).
+ * value, bare: the value inside its parentheses and TypeScript wrappers, a
+ * sequence's parenthesised node, so it renders bare after `const X = `,
+ * where React Refresh registers a bare function). `head`: text the
+ * expression starts with before the region (a method's `function`: the
+ * region starts at its parameters).
  */
 export type RegionFrag = {
   k: 'region'

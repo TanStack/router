@@ -231,7 +231,7 @@ export interface Tier1 {
    * as a type), not an import's: only then can a type the module erases free
    * a value (`removal/closure.ts`, "a type never keeps a value"). False in a
    * module with decorators or a `React` of its own: types keep what they
-   * name there, as on main.
+   * name there, as the Babel splitter did.
    */
   typesNameValues: boolean
   names: ReadonlySet<string>
@@ -783,7 +783,7 @@ export class ModuleAnalysis {
     /** Solid `ref={x}` reads of reassignable bindings (`refAssigns`). */
     const refTargets: Array<{ ref: ClassifiedRef; binding: Binding }> = []
     const names = new Set<string>(symbols.names())
-    // a type keeps what it names, as on main, in a module with decorators
+    // a type keeps what it names, as the Babel splitter did, in a module with decorators
     // (what their metadata reads is the emitter's) or a `React` of its own
     // (a classic JSX runtime the bundler may be set to calls it): the rule's
     // gate stays closed there

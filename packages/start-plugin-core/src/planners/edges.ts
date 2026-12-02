@@ -640,7 +640,7 @@ export function importEdgesPlanner(
         // the edge's re-export declarations, each judged on its own (an edge
         // merges every declaration of the specifier: one reading a binding
         // does not make another one's evaluation go). An import of type
-        // names only is none, as on main: TypeScript erases it, and one a
+        // names only is none: TypeScript erases it, and one a
         // host keeps bare (`verbatimModuleSyntax`) imports the pure mock
         const declared = (start: number) =>
           j.edge.locations.some((l) => l.range.start === start)

@@ -1273,11 +1273,11 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
        * Ends a compilation's closure that cannot settle (`close`): its
        * modules are served as the last round built them. A build fails
        * (it exits non-zero: the output holds a module served otherwise
-       * than its source asks for; the invariant's warning is only for dev
-       * servers); a dev server warns, and the next edit starts a new
+       * than its source asks for; the self-checks' `internal-invariant`
+       * warning is only for dev servers); a dev server warns, and the next edit starts a new
        * closure. In our test runs it throws (`invariantViolated`). The one
        * place that decides it. Carried by one current compilation, as every warning of
-       * this host (the session's `warn`, rule 4): a compilation's last run
+       * this host (the session's `warn`, COMPILER_ARCHITECTURE.md rule 4): a compilation's last run
        * meets its first run's refusal again, with the same history, and a
        * report has it once.
        */

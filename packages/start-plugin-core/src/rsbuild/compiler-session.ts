@@ -915,7 +915,7 @@ export class StartRsbuildCompilerSession {
    * and at the check. Our virtual modules (Rspack's `VirtualModulesPlugin`
    * files, which no file system Start reads holds) are their own files for
    * the session's life: nothing removes one, no link leads there, and what
-   * each holds is rule 3's (`generated-module.ts`).
+   * each holds is COMPILER_ARCHITECTURE.md rule 3's (`generated-module.ts`).
    */
   private presentOf(file: string): string | null {
     return file.includes('/node_modules/.virtual/') ? file : this.realOf(file)

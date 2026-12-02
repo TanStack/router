@@ -90,7 +90,7 @@ const HOOK_RE = /^use[A-Z0-9]/
 /**
  * Props React (and Solid, for `ref`) keep for themselves: a capture of such a
  * name travels under another. `children` is an ordinary prop of the
- * self-closing placeholder (`<Lazy children={children}/>`), as on main.
+ * self-closing placeholder (`<Lazy children={children}/>`).
  */
 const RESERVED_PROPS = new Set(['key', 'ref'])
 

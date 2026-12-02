@@ -80,7 +80,7 @@ function counts(
  * explicitly (`h = …`, `h ??= …`, a destructuring target, in any function)
  * outside the module's server-only text (`PlanContext.serverText`, every
  * planner's): such a write is a statement, which the client output keeps
- * with what it reads (a top-level statement is never removed), so the server
+ * with what it reads (removal takes definitions only, never a statement), so the server
  * code it assigns can ship to the client. No read, guard or export of the
  * binding changes that: a planner refuses every argument it names, in every
  * compile (SPEC J4.5), and the fix is a `const`. A write wholly inside

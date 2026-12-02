@@ -397,7 +397,7 @@ export class StartCompilerSession {
       // every analysis of the session agrees on the marker specifiers
       markerSpecifiers: this.ip?.markerSpecifiers,
       // every other module an import resolution reaches gets a summary,
-      // whatever its package or text (main reads them on demand)
+      // whatever its package or text
       opaque: opts.opaque,
     })
     // a removed file's server functions and import protection's records go

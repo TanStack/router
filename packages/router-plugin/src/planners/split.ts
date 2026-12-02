@@ -6,7 +6,7 @@
  * value (claimed region) and, in the route module, a placeholder calling
  * `lazyRouteComponent` / `lazyFn` with the group's importer (written in the
  * placeholder, or one const for a group read more than once). The
- * core places everything else as route splitting on `main` does
+ * core places everything else as the Babel splitter does
  * (`setRouteModule`, the core's `placement.ts`). `deleteNodes` erases
  * properties in every output.
  */

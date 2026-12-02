@@ -393,7 +393,7 @@ export function analyzeRouteFile(
  * What the generator tells about a `Route` it does not keep up, when it is
  * the router's own constructor misused (SPEC J1.1) and its id is stale:
  * called without the options call, or imported as a type only. A route
- * made by the app's own helper is out of scope: it gets nothing.
+ * made by the app's own helper is not recognised: no diagnostic.
  */
 function foreignCallDiagnostics(
   file: SourceFile,

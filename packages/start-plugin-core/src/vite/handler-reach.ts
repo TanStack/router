@@ -40,7 +40,8 @@ const SERVER_FN_TEXT_RE = /createServerFn|\bhandler\b/
  * only), which failed the provider's build. What that gives up: a server fn
  * a client component imports lazily (`onClick={() =>
  * import('./fn').then((m) => m.fn())}`) is not in the manifest and answers
- * `Server function info not found`, as on main.
+ * `Server function info not found`, as with the Babel compiler before this
+ * rewrite.
  */
 export async function compileHandlerReach(
   s: Session,

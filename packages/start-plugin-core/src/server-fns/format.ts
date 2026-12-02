@@ -9,7 +9,7 @@
  * `functionName` is `handlerFunctionName`, as earlier versions printed it;
  * the resolver reaches the provider's wrapper by its own export name
  * (`providerExportBase`, unique per file), which the manifest lists after
- * main's fields.
+ * the fields earlier versions printed.
  *
  * Fixes of what earlier versions got wrong act only on the inputs they got
  * wrong: names that are no identifier (shapes they refused), collisions

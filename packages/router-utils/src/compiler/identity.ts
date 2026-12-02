@@ -92,9 +92,9 @@ function splitQuery(id: string): { base: string; query: string; hash: string } {
 }
 
 /**
- * The format of the owned `tsr-split` value, the Babel splitter's (main's)
+ * The format of the owned `tsr-split` value, the Babel splitter's
  * that apps' chunk naming reads (`/routes/<file>.tsx?tsr-split=<a>---<b>`):
- * a split group's options, sorted, joined by `---`. The modules main had no
+ * a split group's options, sorted, joined by `---`. The modules the Babel splitter had no
  * counterpart for are named in that style after a first key no route option
  * has (the options are a closed set of identifiers: `splitRouteIdentNodes`
  * of the router plugin): `shared---<keys>`. One owner: a
@@ -277,7 +277,7 @@ export function deriveId(canonicalId: string, q: DerivedQuery): string {
 /**
  * The specifier an output of a file imports another output of that file by
  * (`targetId`: a derived id, or the canonical id for the env module): its
- * absolute path, as main imported split modules, with the query verbatim.
+ * absolute path, as the Babel splitter imported split modules, with the query verbatim.
  * A `#` (`C#`, `project #2`) is escaped as `\0#`, the escape of
  * webpack-family requests (a `#` there starts a fragment). A `!` separates
  * loaders in such a request and has no escape: a path with one is imported

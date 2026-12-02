@@ -53,7 +53,7 @@ const CODE_SPLITTER_PLUGIN_NAME =
 
 /**
  * The text of a route file's own route (the route factories' calls, as
- * `main`'s transform filter read them, or the router package a route imports
+ * the Babel splitter's transform filter read them, or the router package a route imports
  * its constructor from, whatever local name it gives it): of the dependency
  * modules, only those holding it reach the hook that reports a route file
  * under `node_modules`.

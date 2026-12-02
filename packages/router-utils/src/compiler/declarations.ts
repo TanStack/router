@@ -335,9 +335,10 @@ export class Declarations {
   /**
    * Whether a reference stands in a named erased declaration: an alias's or
    * an interface's text, or an ambient declaration's (`declare const x:
-   * T`). Such text is read when its declaration is named or exported (a
-   * reference names the declarations of its own space); every other type in code that stays is erased text
-   * where it stands (`removal/closure.ts`).
+   * T`). Such text is read only when its declaration is named or exported
+   * (until then an alias's or an interface's body seeds nothing); every
+   * other type in code that stays is erased text where it stands
+   * (`removal/closure.ts`).
    */
   inNamedDeclaration(ref: Reference): boolean {
     for (
@@ -374,7 +375,7 @@ export class Declarations {
 
   /**
    * The names the module exports that have an erased declaration (it renders
-   * in no output's JavaScript, as main's `stripTypeExports` has it): a local
+   * in no output's JavaScript, as the Babel splitter's `stripTypeExports` has it): a local
    * of an export (`export interface X`, `export { X }`, `export default X`,
    * an `export declare`), or a member an exported namespace exports.
    */
