@@ -36,11 +36,16 @@ export function lazyRouteComponent<
             comp = res[exportName ?? 'default']
             loadPromise = promise
             resolved = true
+            // A competing import that failed earlier must not break this one.
+            error = undefined
           }
           return comp
         })
         .catch((err) => {
-          error = err
+          // Once a module resolved, a competing import failure is irrelevant.
+          if (!resolved) {
+            error = err
+          }
         })
       return promise
     }

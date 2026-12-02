@@ -45,13 +45,18 @@ export function lazyRouteComponent<
             comp = res[exportName ?? 'default']
             loadPromise = promise
             resolved = true
+            // A competing import that failed earlier must not break this one.
+            error = undefined
           }
         })
         .catch((err) => {
           // We don't want an error thrown from preload in this case, because
           // there's nothing we want to do about module not found during preload.
           // Record the error, the rest is handled during the render path.
-          error = err
+          // Once a module resolved, a competing import failure is irrelevant.
+          if (!resolved) {
+            error = err
+          }
         })
       return promise
     }
