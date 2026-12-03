@@ -75,6 +75,21 @@ export async function closeBrowser(): Promise<void> {
   await (await launched?.catch(() => undefined))?.close()
 }
 
+/** The page's requests in flight, from now on. */
+export function trackRequests(browser: Pick<BrowserPage, 'page'>) {
+  const inFlight = new Set<unknown>()
+  browser.page.on('request', (request) => inFlight.add(request))
+  browser.page.on('requestfinished', (request) => inFlight.delete(request))
+  browser.page.on('requestfailed', (request) => inFlight.delete(request))
+  // A new document (a reload) ends the old one's requests
+  browser.page.on('framenavigated', (frame) => {
+    if (frame === browser.page.mainFrame()) {
+      inFlight.clear()
+    }
+  })
+  return () => inFlight.size
+}
+
 /** A counting semaphore (first come, first served). */
 function semaphore(limit: number) {
   let held = 0
@@ -409,17 +424,7 @@ export async function openPage(
         errors.push(message.text())
       }
     })
-    // The page's requests not finished yet (a new document ends the old one's)
-    const inFlight = new Set<unknown>()
-    page.on('request', (request) => inFlight.add(request))
-    page.on('requestfinished', (request) => inFlight.delete(request))
-    page.on('requestfailed', (request) => inFlight.delete(request))
-    page.on('framenavigated', (frame) => {
-      if (frame === frame.page().mainFrame()) {
-        inFlight.clear()
-      }
-    })
-    await page.exposeFunction('__harnessInFlight', () => inFlight.size)
+    await page.exposeFunction('__harnessInFlight', trackRequests({ page }))
     await load(page, url)
   } catch (error) {
     await close().catch(() => {})

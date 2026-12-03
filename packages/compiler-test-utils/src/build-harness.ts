@@ -20,6 +20,7 @@ import { createServer } from 'node:http'
 import { SourceMap as NodeSourceMap } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { stripVTControlCharacters } from 'node:util'
 import { createLogger } from 'vite'
 import { TestRunner, vi } from 'vitest'
 import { createAppDirectory, linkDirectory } from './app-directory'
@@ -873,14 +874,15 @@ async function watchAndRebuild(
 }
 
 /**
- * Dates the app's files back past watchpack's 2 s accuracy before the first
- * watch build: otherwise the watcher's first scan reports them changed and
- * the bundler builds again by itself. A scan that lands after the edit is
+ * Dates the app's files (but `node_modules`) back past watchpack's 2 s
+ * accuracy before the first watch build or dev server compile: otherwise the
+ * watcher's first scan reports them changed and the bundler builds again by
+ * itself. A scan that lands after the edit is
  * written takes the edit into that build, which can start before the edit
  * is looked for, and the edit's own event (the same time) is then ignored:
  * no later build takes it.
  */
-async function predateFiles(root: string): Promise<void> {
+export async function predateFiles(root: string): Promise<void> {
   const past = new Date(Date.now() - 10_000)
   for (const entry of await readdir(root, {
     recursive: true,
@@ -1921,6 +1923,5 @@ export function pluginNames(
 }
 
 export function stripAnsi(text: string) {
-  // eslint-disable-next-line no-control-regex
-  return text.replace(/\u001b\[[0-9;]*m/g, '')
+  return stripVTControlCharacters(text)
 }
