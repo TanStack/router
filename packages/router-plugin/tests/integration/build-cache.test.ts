@@ -10,7 +10,12 @@ import { fileURLToPath } from 'node:url'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 import { describe, expect, test } from 'vitest'
 import { createApp } from '@tanstack/compiler-test-utils/build-harness'
-import { buildWithRsbuild, routeApp, routeHead } from '../build-harness'
+import {
+  buildWithRsbuild,
+  rootRoute,
+  routeApp,
+  routeHead,
+} from '../build-harness'
 import type { BuildResult } from '@tanstack/compiler-test-utils/build-harness'
 
 const appsDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -67,6 +72,7 @@ async function bundleWithCache(
   cacheDirectory: string,
   outDir: string,
   codeSplittingOptions: Record<string, unknown> = {},
+  configure: (options: Record<string, unknown>) => void = () => {},
 ) {
   const { tanstackRouter } = await import(`../../src/${bundler}`)
   return app.bundle({
@@ -89,6 +95,7 @@ async function bundleWithCache(
               type: 'persistent',
               storage: { type: 'filesystem', directory: cacheDirectory },
             }
+      configure(options)
     },
   })
 }
@@ -174,6 +181,96 @@ export const Route = createFileRoute('/')({
       result: 'MARK_LOADER',
     })
     expect(warm).toEqual(fresh)
+  })
+})
+
+/** Records the files of the modules each compilation builds (its `buildModule`), since the last `take`. */
+function builtModules() {
+  const built: Array<string> = []
+  const plugin = {
+    apply(compiler: {
+      hooks: {
+        thisCompilation: {
+          tap: (
+            name: string,
+            fn: (compilation: {
+              hooks: {
+                buildModule: {
+                  tap: (
+                    name: string,
+                    fn: (m: { resource?: string }) => void,
+                  ) => void
+                }
+              }
+            }) => void,
+          ) => void
+        }
+      }
+    }) {
+      compiler.hooks.thisCompilation.tap('test:built', (compilation) => {
+        compilation.hooks.buildModule.tap('test:built', (m) => {
+          if (m.resource) {
+            built.push(path.basename(m.resource))
+          }
+        })
+      })
+    },
+  }
+  return { plugin, take: () => built.splice(0) }
+}
+
+describe.each(['rspack', 'webpack'] as const)('%s', (bundler) => {
+  // (each instance's loader runs on the other's modules too)
+  test('two instances on a persistent filesystem cache: a build on the cache builds no route module again', async () => {
+    const page = (mark: string) =>
+      `${routeHead()}function Page() {\n  return <p>${mark}</p>\n}\nexport const Route = createFileRoute('/')({ component: Page })\n`
+    const initial = routeApp(page('MARK_APP'), { env: 'client' })
+    const app = await closeAtEnd(
+      () =>
+        createApp({
+          dir: appsDir,
+          prefix: `.build-cache-two-${bundler}-`,
+          files: {
+            ...initial,
+            'wroutes/__root.tsx': rootRoute,
+            'wroutes/index.tsx': page('MARK_WIDGET'),
+            'entry.ts': `export { routeTree as widgetTree } from './widgetTree.gen'\n${initial['entry.ts']}`,
+          },
+        }),
+      (opened) => opened.dispose(),
+    )
+    const { tanstackRouter } = await import(`../../src/${bundler}`)
+    const built = builtModules()
+    const cacheDirectory = path.join(app.root, '.bundler-cache')
+    const bundle = async (outDir: string) => {
+      const result = await bundleWithCache(
+        app,
+        bundler,
+        cacheDirectory,
+        outDir,
+        {},
+        (options) => {
+          ;(options.plugins as Array<unknown>).push(
+            tanstackRouter({
+              target: 'react',
+              autoCodeSplitting: true,
+              routesDirectory: path.join(app.root, 'wroutes'),
+              generatedRouteTree: path.join(app.root, 'widgetTree.gen.ts'),
+              codeSplittingOptions: { addHmr: false },
+            }),
+            built.plugin,
+          )
+        },
+      )
+      expect(result.where('MARK_APP')).toBe('lazy')
+      expect(result.where('MARK_WIDGET')).toBe('lazy')
+    }
+    await bundle('dist-cold')
+    expect(built.take()).toContain('__root.tsx')
+    await bundle('dist-cached')
+    expect(
+      built.take().filter((file) => /\.tsx$/.test(file)),
+    ).toEqual([])
   })
 })
 

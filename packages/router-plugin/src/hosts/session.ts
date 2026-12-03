@@ -144,7 +144,8 @@ export class RouterCompiler {
   readonly mode: 'dev' | 'build'
   private readonly configs: Record<'client' | 'server', EnvConfig>
   readonly registry: RouteRegistryView
-  private readonly routesDirectory: string
+  /** The routes directory, absolute and normalized. */
+  readonly routesDirectory: string
 
   constructor(opts: RouterCompilerOptions) {
     this.mode = opts.mode

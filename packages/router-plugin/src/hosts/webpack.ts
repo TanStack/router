@@ -20,6 +20,7 @@ import {
   normalizePath,
   pathOfId,
   reportingFailure,
+  rspackHolds,
   webpackResourceId,
 } from '@tanstack/router-utils/compiler'
 import { resolvePluginConfig } from '../core/config'
@@ -79,6 +80,8 @@ export interface CompilerLike extends IdleCompilerLike {
           compiler?: unknown
           errors: Array<Error>
           modules: Iterable<ModuleLike>
+          /** Rspack's (`rspackHolds`). */
+          moduleGraph?: unknown
         }) => Promise<void>,
       ) => void
     }
@@ -207,13 +210,15 @@ export function createRouterCompilerWebpackPlugin(
         ? 'server'
         : 'client'
       const envName = compiler.name ?? envType
+      // (made whether or not the planner applies: a compiler without one
+      // was given the loader rule without the plugin, which the loader says)
+      const registry = ((compiler as unknown as Record<string, unknown>)[
+        LOADER_REGISTRY
+      ] ??= new Map<string, LoaderImpl>()) as Map<string, LoaderImpl>
       if (!session.appliesTo(envType)) {
         return
       }
       const instance = `${bundler}-${++instances}`
-      const registry = ((compiler as unknown as Record<string, unknown>)[
-        LOADER_REGISTRY
-      ] ??= new Map<string, LoaderImpl>()) as Map<string, LoaderImpl>
       const isRouteFile = (resource: string) =>
         JS_FILE_RE.test(resource) &&
         session.routeEntry(normalizePath(resource)) !== null
@@ -232,14 +237,19 @@ export function createRouterCompilerWebpackPlugin(
         },
         compiler,
       )
+      /** The resources the loader compiled in the current compilation (the others the bundler kept or restored). */
+      const compiled = new Set<string>()
       const records: LoaderRecords = {
-        compiled: new Set(),
+        // (the instance's own field: another instance's loader passes this
+        // one's modules through)
+        field: persistent
+          ? `${RECORD_BUILD_INFO_FIELD} ${session.routesDirectory}`
+          : null,
         set: (resource, reads) => {
-          if (!checks()) {
-            return undefined
+          if (checks()) {
+            compiled.add(resource)
+            check.set(resource, reads)
           }
-          check.set(resource, reads)
-          return persistent && reads ? JSON.stringify(reads) : undefined
         },
       }
       registry.set(
@@ -298,7 +308,7 @@ export function createRouterCompilerWebpackPlugin(
       })
       const WebpackError = compiler.webpack?.WebpackError ?? Error
       compiler.hooks.thisCompilation?.tap(PLUGIN_NAME, (compilation) => {
-        records.compiled.clear()
+        compiled.clear()
         // the loader's diagnostics at their positions: the bundlers keep
         // none of a loader's warning or error
         compilation.hooks.afterSeal.tap(PLUGIN_NAME, () =>
@@ -308,6 +318,18 @@ export function createRouterCompilerWebpackPlugin(
         // per file (a routes package resolved without following symlinks,
         // a `physical()` mount of an installed package)
         compilation.hooks.finishModules.tap(PLUGIN_NAME, (modules) => {
+          // (the registry is smaller than the compilation: walk the modules
+          // only when it lists such a file)
+          let listed = false
+          for (const file of routerPluginContext.routesByFile.keys()) {
+            if (DEPENDENCY_ID_RE.test(file)) {
+              listed = true
+              break
+            }
+          }
+          if (!listed) {
+            return
+          }
           for (const m of modules) {
             const resource = m.resource
             if (!resource || !DEPENDENCY_ID_RE.test(resource)) {
@@ -342,6 +364,19 @@ export function createRouterCompilerWebpackPlugin(
           [...(compiler.modifiedFiles ?? [])].map(normalizePath),
         )
         const lists = new Map<string, PlanReads>()
+        // (Rspack's `compilation.modules` also lists modules nothing
+        // reaches any more, which a persistent cache written by a watching
+        // session restores: `rebuildModule` on one panics)
+        const holds =
+          bundler === 'rspack'
+            ? rspackHolds(compilation as Parameters<typeof rspackHolds>[0])
+            : null
+        const held = holds
+          ? [...compilation.modules].filter(holds)
+          : [...compilation.modules]
+        // the records of the modules the compilation no longer holds go
+        const keys = new Set(held.map((m) => m.resource))
+        check.retain((key) => keys.has(key))
         await reportingFailure(
           compiler,
           compilation.errors,
@@ -353,13 +388,16 @@ export function createRouterCompilerWebpackPlugin(
             check.check(
               compilation as unknown as RebuildCompilationLike<ModuleLike>,
               {
-                held: compilation.modules,
+                held,
                 keyOf: (m) => m.resource ?? null,
                 pathOf: (m) => (m.resource ? resourcePath(m.resource) : null),
                 built: (m) =>
-                  m.resource !== undefined && records.compiled.has(m.resource),
+                  m.resource !== undefined && compiled.has(m.resource),
                 restored: (m) => {
-                  const text = m.buildInfo?.[RECORD_BUILD_INFO_FIELD]
+                  const text =
+                    records.field !== null
+                      ? m.buildInfo?.[records.field]
+                      : undefined
                   if (typeof text !== 'string') {
                     return null
                   }

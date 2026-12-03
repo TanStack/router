@@ -24,10 +24,10 @@ import {
   normalizePath,
   rebuildModulesWhere,
   reportingFailure,
+  rspackHolds,
 } from '@tanstack/router-utils/compiler'
 import { NODE_MODULES_RE } from '../compiler/scope'
 import {
-  rspackHolds,
   rspackMocksInChunks,
   rspackNodeGraph,
 } from '../import-protection/chunk-lists'

@@ -49,21 +49,23 @@ export type LoaderImpl = (
 export const LOADER_REGISTRY = '__tanstackRouterCompilers'
 
 /**
- * The `buildInfo` field holding a route module's record (its plan's read
- * list, as JSON), which the host's restore asks again (`ModuleRecords`).
+ * The prefix of the `buildInfo` field holding a route module's record (its
+ * plan's read list, as JSON), which the host's restore asks again
+ * (`ModuleRecords`). Each instance's loader runs on every module: the field
+ * is the instance's own (`LoaderRecords.field`).
  */
 export const RECORD_BUILD_INFO_FIELD = 'tanstack.router.record'
 
 /**
- * What the loader tells its host of each compilation: the resources it
- * compiled (`compiled`: the others the bundler kept or restored), and what
- * each module's compile read (`set`: a route module's plan's read list,
- * null for none), which gives the list's JSON for `buildInfo` where the
- * cache outlives the process.
+ * What the loader tells its host of each compilation, in a compiler that
+ * checks its records (a watching one, or one whose cache outlives the
+ * process): what each module's compile read (`set`: a route module's plan's
+ * read list, null for none); and, where the cache outlives the process, the
+ * instance's `buildInfo` field holding the list's JSON (else null).
  */
 export interface LoaderRecords {
-  compiled: Set<string>
-  set: (resource: string, reads: PlanReads | null) => string | undefined
+  field: string | null
+  set: (resource: string, reads: PlanReads | null) => void
 }
 
 /**
@@ -94,7 +96,6 @@ export function createLoaderImpl(
   records: LoaderRecords,
 ): LoaderImpl {
   return async (ctx, bytes, inputMap) => {
-    records.compiled.add(ctx.resource)
     const id = webpackResourceId(ctx.resource)
     let source: string | undefined
     const result = await compiler.transform({
@@ -109,15 +110,15 @@ export function createLoaderImpl(
         ctx._module?.type?.startsWith('asset') ? 'asset' : 'js',
     })
     const buildInfo = ctx._module?.buildInfo
-    const record = records.set(
-      ctx.resource,
-      result.kind === 'compiled' ? result.output.reads : null,
-    )
-    if (record !== undefined && buildInfo) {
-      buildInfo[RECORD_BUILD_INFO_FIELD] = record
-    } else {
-      // (the bundler keeps a custom field of the module's previous build)
-      delete buildInfo?.[RECORD_BUILD_INFO_FIELD]
+    const reads = result.kind === 'compiled' ? result.output.reads : null
+    records.set(ctx.resource, reads)
+    if (records.field !== null && buildInfo) {
+      if (reads) {
+        buildInfo[records.field] = JSON.stringify(reads)
+      } else {
+        // (the bundler keeps a custom field of the module's previous build)
+        delete buildInfo[records.field]
+      }
     }
     if (result.kind === 'pass') {
       return { code: bytes, map: inputMap }
@@ -150,8 +151,14 @@ export function createLoaderImpl(
           ctx.emitWarning(locate(locatedDiagnostic('warning', d.message, at))),
       })
     }
-    if (located.length > 0 && buildInfo) {
-      buildInfo[LOCATED_DIAGNOSTICS.field] = located
+    if (buildInfo) {
+      // (the module's, as its compile is: the bundler keeps a custom field
+      // of the module's previous build)
+      if (located.length > 0) {
+        buildInfo[LOCATED_DIAGNOSTICS.field] = located
+      } else {
+        delete buildInfo[LOCATED_DIAGNOSTICS.field]
+      }
     }
     if (result.unchanged) {
       return { code: bytes, map: inputMap }

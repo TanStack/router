@@ -11,14 +11,29 @@
  * route goes on as the bytes it came as (`source` is a Buffer), with the
  * metadata an earlier loader handed on (`meta`).
  */
+/** The root compilers already told their rule has no implementation (once each). */
+const warned = new WeakSet()
+
 module.exports = function tanstackRouterLoader(source, inputMap, meta) {
   const callback = this.async()
   const compiler = this._compiler
-  const registry =
-    compiler && (compiler.root ?? compiler).__tanstackRouterCompilers
+  const root = compiler && (compiler.root ?? compiler)
+  const registry = root && root.__tanstackRouterCompilers
   const options = this.getOptions ? this.getOptions() : {}
   const impl = registry && registry.get(options.instance)
   if (!impl) {
+    // the rule in a compiler the plugin was not applied to (a configuration
+    // that copies another compiler's rules): nothing is compiled, so say it
+    // once (an instance of another compiler sharing this one's rules array
+    // is that compiler's, and this compiler has its own)
+    if (!registry && root && !warned.has(root)) {
+      warned.add(root)
+      this.emitWarning(
+        new Error(
+          '[tanstack-router] The router loader runs in a compiler the router plugin was not applied to (its rule was copied from another configuration): route modules are not code-split or hot-updated there. Add the router plugin to this compiler.',
+        ),
+      )
+    }
     callback(null, source, inputMap, meta)
     return
   }

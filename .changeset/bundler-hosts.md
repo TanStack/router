@@ -15,6 +15,8 @@ Bundler hosts: Vite, Rsbuild, Rspack and webpack.
 - Rsbuild and Rspack dev: a hot update holds only the outputs an edit changes. In a live session, browser DevTools keep a file's previous text after an edit that changes no output's code (a comment, a type) until a reload; a reload or a new tab shows the current text. Start's server environment puts the files' text into its maps only when Rsbuild writes them to disk (`dev.writeToDisk`): Rsbuild runs the server bundles from memory, and Node never reads those maps.
 - Development builds whose maps name a source by a `file:` URL of another host (`file://buildhost/x.ts`, from a dependency's map) no longer fail the compilation.
 - webpack and Rspack with a persistent cache: a build after a code-splitting configuration change the bundler's cache doesn't see (`tsr.config.json`, options computed from the environment, a bundler config outside `cache.buildDependencies`) splits routes as a build with a fresh cache does (on webpack, not after a change inside a `splitBehavior` callback whose source is unchanged); the cache restored route modules split under the earlier groupings.
+- webpack and Rspack with a persistent cache and two router plugins (two route trees): a build on the cache no longer builds every route module of both trees again.
+- A webpack or Rspack compiler that has the router plugin's loader rule but not the plugin (a configuration copying another compiler's rules) warns once that it compiles no route there; it passed every module through silently.
 
 **Start on Rsbuild:**
 

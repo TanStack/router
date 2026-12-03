@@ -8,6 +8,7 @@ import path from 'node:path'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 import { describe, expect, test } from 'vitest'
 import { createAppDirectory } from '@tanstack/compiler-test-utils/app-directory'
+import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { build, rootRoute, routeApp, routeHead } from '../build-harness'
 import { until } from '../generator-watch-session'
 
@@ -58,6 +59,44 @@ function workerPlugin(
   }
 }
 
+/**
+ * Builds `entry` in a separate compiler given the app's rules (the router
+ * plugin's loader rule among them) but not its plugins; its warnings are
+ * the app's.
+ */
+function separateCompilerPlugin(entry: string) {
+  return {
+    apply(compiler: any) {
+      compiler.hooks.make.tapPromise('app:separate', (compilation: any) => {
+        const separate = compiler.webpack({
+          context: compiler.context,
+          mode: 'development',
+          devtool: false,
+          target: 'webworker',
+          entry,
+          output: {
+            path: path.join(compiler.options.output.path, 'separate'),
+          },
+          resolve: { extensions: compiler.options.resolve.extensions },
+          module: { rules: compiler.options.module.rules },
+          infrastructureLogging: { level: 'none' },
+          stats: 'none',
+        })
+        return new Promise<void>((resolve, reject) => {
+          separate.run((error: Error | null, stats: any) => {
+            if (error) {
+              reject(error)
+              return
+            }
+            compilation.warnings.push(...stats.compilation.warnings)
+            separate.close(() => resolve())
+          })
+        })
+      })
+    },
+  }
+}
+
 /** The worker's assets holding `marker`: `entry` or `chunk`. */
 async function workerAssetsWith(outDir: string, marker: string) {
   const holding: Array<string> = []
@@ -93,6 +132,29 @@ self.onmessage = () => self.postMessage(Object.keys(routeTree.children ?? {}))
     expect(await workerAssetsWith(result.outDir, 'MARK_INDEX')).toEqual([
       'chunk',
     ])
+  })
+
+  test('a separate compiler given the loader rule without the plugin warns once that it compiles nothing', async () => {
+    const result = await build({
+      bundler,
+      files: routeApp(
+        `${routeHead()}export const Route = createFileRoute('/')({ component: () => <p>MARK_INDEX</p> })\n`,
+        {
+          files: {
+            'worker.ts': `import { routeTree } from './routeTree.gen'
+self.onmessage = () => self.postMessage(Object.keys(routeTree.children ?? {}))
+`,
+          },
+        },
+      ),
+      configure: (options) => {
+        ;(options.plugins as Array<unknown>).push(
+          separateCompilerPlugin('./worker.ts'),
+        )
+      },
+    })
+    // (Rspack's copied warning no longer names its module)
+    expectDiagnostic(result.warnings, { severity: 'warning', times: 1 })
   })
 
   test('in watch mode an edited route and a new route are split in the child compiler', async () => {
