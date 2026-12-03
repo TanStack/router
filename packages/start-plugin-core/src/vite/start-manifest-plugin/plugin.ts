@@ -41,21 +41,30 @@ export function startManifestPlugin(opts: {
   const outputOf = (
     environment: { config: { build: { cssCodeSplit?: boolean } } },
     bundle: Rollup.OutputBundle,
-  ): ClientOutput => ({
-    manifest: {
-      clientBuild: normalizeViteClientBuild(
-        bundle,
-        opts.getConfig().startConfig.server.build.inlineCss.enabled,
+  ): ClientOutput => {
+    const cssCodeSplitDisabledFileName =
+      environment.config.build.cssCodeSplit === false
+        ? getAssetFileNameByName(bundle, 'style.css')
+        : undefined
+    return {
+      manifest: {
+        clientBuild: normalizeViteClientBuild(
+          bundle,
+          opts.getConfig().startConfig.server.build.inlineCss.enabled
+            ? {
+                stylesheets: cssCodeSplitDisabledFileName
+                  ? [cssCodeSplitDisabledFileName]
+                  : [],
+              }
+            : undefined,
+        ),
+        cssCodeSplitDisabledFileName,
+      },
+      codes: Object.values(bundle).flatMap((output) =>
+        output.type === 'chunk' ? [output.code] : [],
       ),
-      cssCodeSplitDisabledFileName:
-        environment.config.build.cssCodeSplit === false
-          ? getAssetFileNameByName(bundle, 'style.css')
-          : undefined,
-    },
-    codes: Object.values(bundle).flatMap((output) =>
-      output.type === 'chunk' ? [output.code] : [],
-    ),
-  })
+    }
+  }
 
   return [
     {

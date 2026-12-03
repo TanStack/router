@@ -21,7 +21,10 @@ function normalizeTestBuild(
   bundle: Rollup.OutputBundle,
   inlineCssEnabled = false,
 ) {
-  return normalizeViteClientBuild(bundle, inlineCssEnabled)
+  return normalizeViteClientBuild(
+    bundle,
+    inlineCssEnabled ? { stylesheets: [] } : undefined,
+  )
 }
 
 function normalizeTestChunk(chunk: Rollup.OutputChunk) {

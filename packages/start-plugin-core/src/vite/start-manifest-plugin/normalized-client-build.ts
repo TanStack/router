@@ -57,23 +57,31 @@ export function clientEntryOf(clientBundle: Rollup.OutputBundle): string {
   return entryChunkFileName
 }
 
+/**
+ * `inlineCss`: the stylesheets whose text the manifest inlines are the ones
+ * the chunks import (`viteMetadata.importedCss`), plus `stylesheets` (the
+ * `cssCodeSplit: false` one, which no chunk lists). They are named by the
+ * output's `assetFileNames`, with any extension.
+ */
 export function normalizeViteClientBuild(
   clientBundle: Rollup.OutputBundle,
-  inlineCssEnabled = false,
+  inlineCss?: { stylesheets: ReadonlyArray<string> },
 ): NormalizedClientBuild {
   const entryChunkFileName = clientEntryOf(clientBundle)
   const chunksByFileName = normalizeViteClientChunks(clientBundle)
   let cssContentByFileName: Map<string, string> | undefined
 
-  if (inlineCssEnabled) {
+  if (inlineCss) {
     cssContentByFileName = new Map()
-    for (const fileName in clientBundle) {
-      if (!fileName.endsWith('.css')) {
-        continue
+    const stylesheets = new Set(inlineCss.stylesheets)
+    for (const chunk of chunksByFileName.values()) {
+      for (const fileName of chunk.css) {
+        stylesheets.add(fileName)
       }
-
-      const bundleEntry = clientBundle[fileName]!
-      if (bundleEntry.type !== 'asset') {
+    }
+    for (const fileName of stylesheets) {
+      const bundleEntry = clientBundle[fileName]
+      if (bundleEntry?.type !== 'asset') {
         continue
       }
 
