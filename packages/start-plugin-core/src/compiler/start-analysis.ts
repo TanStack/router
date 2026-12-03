@@ -811,6 +811,12 @@ export function startAnalysisOf(
         const mv = isKnownSpecifier(table, value.specifier)
           ? recognizeImport(table, value.specifier, p.property.name)
           : importResolverOf(prefetch)(value.specifier, p.property.name)
+        if (mv.t === 'namespace') {
+          // `<UI.Router.ClientOnly>`: a namespace read through a namespace
+          node = p
+          value = mv
+          continue
+        }
         if (mv.t === 'factory' && mv.kind === START_KINDS.clientOnlyJsx) {
           const opening = parentOf(p)
           if (

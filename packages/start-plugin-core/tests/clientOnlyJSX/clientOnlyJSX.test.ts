@@ -55,19 +55,22 @@ describe('<ClientOnly> children', () => {
   const rendersAsSource = async ({
     code,
     childModules,
+    files,
     ssr,
   }: {
     code: string
     childModules?: Array<string>
+    /** More project files. */
+    files?: Record<string, string>
     ssr: string
   }) => {
     const source = await renderSource(hosts, code, {
       render,
-      files: libraryFiles(),
+      files: { ...libraryFiles(), ...files },
     })
     const server = await renderServer(hosts, code, {
       render,
-      files: libraryFiles(childModules),
+      files: { ...libraryFiles(childModules), ...files },
     })
     expect(server.html).toBe(source.html)
     expect(server.html).toBe(ssr)
@@ -191,6 +194,23 @@ export function MyComponent() {
     </div>
   )
 }`,
+      childModules: ['./WindowSize'],
+      ssr: '<div><div>Loading...</div></div>',
+    },
+    {
+      name: 'a namespace a barrel re-exports',
+      code: `import * as UI from './ui'
+import { WindowSize } from './WindowSize'
+export function MyComponent() {
+  return (
+    <div>
+      <UI.Router.ClientOnly fallback={<div>Loading...</div>}>
+        <WindowSize />
+      </UI.Router.ClientOnly>
+    </div>
+  )
+}`,
+      files: { 'ui.ts': `export * as Router from '@tanstack/react-router'\n` },
       childModules: ['./WindowSize'],
       ssr: '<div><div>Loading...</div></div>',
     },
