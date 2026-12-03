@@ -48,7 +48,7 @@
     "vite": "catalog:",
     "vitest": "catalog:",
     "webpack": "^5.104.1",
-    "yuku": "0.29.0"
+    "yuku": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:"

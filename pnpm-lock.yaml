@@ -239,6 +239,9 @@ catalogs:
     vue:
       specifier: ^3.5.25
       version: 3.5.25
+    yuku:
+      specifier: 0.29.0
+      version: 0.29.0
     zod:
       specifier: ^4.5.4
       version: 4.5.4
@@ -14324,7 +14327,7 @@ importers:
         specifier: ^5.104.1
         version: 5.110.3(@swc/core@1.15.33(@swc/helpers@0.5.23))(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@6.1.0)(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.5(@types/node@25.0.9))(svgo@4.0.0)(webpack-cli@5.1.4)
       yuku:
-        specifier: 0.29.0
+        specifier: 'catalog:'
         version: 0.29.0
     devDependencies:
       '@types/node':
@@ -15106,7 +15109,7 @@ importers:
         specifier: ^3.9.6
         version: 3.9.6
       yuku:
-        specifier: 0.29.0
+        specifier: 'catalog:'
         version: 0.29.0
       zod:
         specifier: 'catalog:'
@@ -15191,7 +15194,7 @@ importers:
         specifier: ^8.4.0
         version: 8.4.0(@types/node@25.0.9)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.105.1)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0)
       yuku:
-        specifier: 0.29.0
+        specifier: 'catalog:'
         version: 0.29.0
       zod:
         specifier: 'catalog:'
@@ -15354,7 +15357,7 @@ importers:
         specifier: 'catalog:'
         version: 0.2.17
       yuku:
-        specifier: 0.29.0
+        specifier: 'catalog:'
         version: 0.29.0
     devDependencies:
       '@arethetypeswrong/cli':
@@ -37961,7 +37964,7 @@ snapshots:
 
   '@typescript/typescript6@6.0.2':
     dependencies:
-      '@typescript/old': typescript@6.0.2
+      '@typescript/old': typescript@6.0.3
 
   '@ungap/structured-clone@1.4.0': {}
 
