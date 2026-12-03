@@ -581,12 +581,11 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         if (opts.onDevCompileDone) {
           unprinted = { compilation: stats.compilation, reports }
         }
-        const changed = session.files.record(
-          environment.name,
-          stats.compilation.fileDependencies as Iterable<string>,
-        )
-        if (session.start.opts.mode === 'dev' && changed) {
+        if (session.start.opts.mode === 'dev' || compiler.watchMode) {
           session.retain(environment.name, stats.compilation as never)
+        } else {
+          // a build's compilation: its end (`compiled`)
+          session.files.record(environment.name, [])
         }
       })
 

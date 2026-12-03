@@ -1025,22 +1025,42 @@ export class StartRsbuildCompilerSession {
     return host
   }
 
-  /** What each compiler's last compilation depended on (its file events; dev: `retain`). */
+  /** What each compiler's last compilation depended on (its file events; a watching compiler's: `retain`). */
   readonly files = new CompilationFiles()
 
   /**
-   * After a compiler's dev compilation (`files` recorded its dependencies):
-   * forget what the session holds of files the compilation no longer
+   * After a watching compiler's compilation (dev, `build --watch`): the
+   * compiler's index and records keep the modules `compilation` holds
+   * (`identifier()`: Rspack hands another object for a module it built
+   * again; a query variant the app no longer imports leaves). When the
+   * files it depends on changed (not on an edit), `files` records them and
+   * the session forgets what it holds of files the compilation no longer
    * depends on (the plans of each of its environments, raw facts, import
-   * protection's scope cache; its importer records follow the modules each
-   * compilation holds, at `finishMake`). Rspack reports a deleted file only while a module depends on it,
-   * so a module the app stopped importing and then deleted never gets its
-   * `unlink`; without this its state stayed for the session (every cache
-   * must stay bounded by the live modules). The compiler's index and
-   * records keep the modules `compilation` holds (`identifier()`: Rspack hands another object for a module it built
-   * again). Called only when the files changed (not on an edit).
+   * protection's scope cache). Rspack reports a deleted file only while a
+   * module depends on it, so a module the app stopped importing and then
+   * deleted never gets its `unlink`; without this its state stayed for the
+   * session (every cache must stay bounded by the live modules).
    */
-  retain(compiler: string, compilation: CompilationModulesLike): void {
+  retain(
+    compiler: string,
+    compilation: CompilationModulesLike & {
+      fileDependencies: Iterable<string>
+    },
+  ): void {
+    const held = new Set<string>()
+    for (const m of compilation.modules) {
+      held.add(m.identifier())
+    }
+    const state = this.compiler(compiler)
+    state.records?.retain((key) => held.has(key))
+    for (const key of [...state.index.keys()]) {
+      if (!held.has(key)) {
+        indexModule(state, key, null)
+      }
+    }
+    if (!this.files.record(compiler, compilation.fileDependencies)) {
+      return
+    }
     const live = this.files.of(compiler)
     const isFile = (path: string) =>
       path.startsWith('/') || /^[A-Za-z]:\//.test(path)
@@ -1057,18 +1077,6 @@ export class StartRsbuildCompilerSession {
             plans.delete(key)
           }
         }
-      }
-    }
-    // the index and the records of modules the compilation no longer holds
-    const held = new Set<string>()
-    for (const m of compilation.modules) {
-      held.add(m.identifier())
-    }
-    const state = this.compiler(compiler)
-    state.records?.retain((key) => held.has(key))
-    for (const key of [...state.index.keys()]) {
-      if (!held.has(key)) {
-        indexModule(state, key, null)
       }
     }
     // (counted in compilers: the files are theirs)
