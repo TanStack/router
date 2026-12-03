@@ -8,18 +8,13 @@ import {
   RSBUILD_RSC_LAYERS,
   RSBUILD_RSC_LAYER_RESOLVE,
 } from './planning'
-import { tapManifestRebuild } from './manifest-rebuild'
 import { enableSwcReactServerComponents } from './swc-rsc'
-import type { registerClientBuildCapture } from './normalized-client-build'
 import type {
   ModifyRspackConfigFn,
   RsbuildDevServer,
   RsbuildPluginAPI,
-  Rspack,
   rspack as rspackNamespaceType,
 } from '@rsbuild/core'
-import type { VirtualModuleState } from './virtual-modules'
-import type { GeneratedTarget } from './generated-module'
 import type { StartConfigContext } from '../config-context'
 
 type RspackNamespace = typeof rspackNamespaceType
@@ -27,7 +22,6 @@ type RscPluginPair = ReturnType<
   NonNullable<RspackNamespace['experiments']['rsc']>['createPlugins']
 >
 type RspackConfig = Parameters<ModifyRspackConfigFn>[0]
-type RspackCompiler = Rspack.Compiler
 
 /** What the RSC steps keep for the plugin's life: the native plugin pair (created once) and the dev server. */
 export interface RscState {
@@ -43,15 +37,9 @@ export function registerRsc(
   state: RscState,
   opts: {
     resolvedStartConfig: StartConfigContext['resolvedStartConfig']
-    virtualModuleState: VirtualModuleState
-    getClientBuild: ReturnType<
-      typeof registerClientBuildCapture
-    >['getClientBuild']
-    /** The server compiler's generated module at a file (`generatedTarget`). */
-    serverGenerated: (file: string) => GeneratedTarget
   },
 ): void {
-  const { resolvedStartConfig, virtualModuleState, getClientBuild } = opts
+  const { resolvedStartConfig } = opts
   // ---------------------------------------------------------------
   // 7. RSC: rspack layer rules + native RSC plugins
   //    When RSC is enabled, we add:
@@ -122,21 +110,6 @@ export function registerRsc(
           },
         }),
       )
-
-      config.plugins.push({
-        apply(compiler: RspackCompiler) {
-          // The native RSC ServerPlugin completes the client-entry handoff
-          // during its finishMake hook; the manifest is rebuilt after it, from
-          // the client build, also when that completed while this compilation
-          // was already running (the client and server compile concurrently).
-          tapManifestRebuild(compiler, {
-            name: 'TanStackStartRscManifestRebuild',
-            virtualModuleState,
-            target: opts.serverGenerated,
-            clientBuild: getClientBuild,
-          })
-        },
-      })
     }
 
     if (isClientEnv) {

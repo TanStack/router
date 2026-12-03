@@ -112,9 +112,6 @@ export function tanStackStartRsbuild(
         corePluginOpts,
         startPluginOpts,
         environments: startCompilerEnvironments,
-        onServerFnsChange: () => {
-          virtualModuleState.updateServerFnResolver()
-        },
         serverFnResolver: {
           path: () => virtualModuleState.serverFnResolverPath,
           update: () => virtualModuleState.updateServerFnResolver(),
@@ -146,28 +143,31 @@ export function tanStackStartRsbuild(
         scriptFormat,
       })
 
-      if (!rscEnabled) {
-        api.modifyRspackConfig((config, utils) => {
-          if (utils.environment.name !== RSBUILD_ENVIRONMENT_NAMES.server) {
-            return
-          }
-
-          config.plugins.push({
-            apply(compiler: RspackCompiler) {
-              tapManifestRebuild(compiler, {
-                name: 'TanStackStartManifestRebuild',
-                virtualModuleState,
-                target: serverGenerated,
-              })
-            },
-          })
-        })
-      }
-
       // ---------------------------------------------------------------
       // 4. Client build stats capture via processAssets
       // ---------------------------------------------------------------
       const { getClientBuild } = registerClientBuildCapture(api, getConfig)
+
+      // The server's manifest module, built again from the client build
+      // (`manifest-rebuild.ts`). With RSC, after the native ServerPlugin's
+      // client-entry handoff, from the client build, also when that
+      // completed while this compilation was already running (the client
+      // and server compile concurrently)
+      api.modifyRspackConfig((config, utils) => {
+        if (utils.environment.name !== RSBUILD_ENVIRONMENT_NAMES.server) {
+          return
+        }
+        config.plugins.push({
+          apply(compiler: RspackCompiler) {
+            tapManifestRebuild(compiler, {
+              name: 'TanStackStartManifestRebuild',
+              virtualModuleState,
+              target: serverGenerated,
+              clientBuild: rscEnabled ? getClientBuild : undefined,
+            })
+          },
+        })
+      })
 
       // ---------------------------------------------------------------
       // 5. Dev SSR middleware — registered via server.setup in
@@ -212,9 +212,6 @@ export function tanStackStartRsbuild(
       if (rscEnabled) {
         registerRsc(api, rscState, {
           resolvedStartConfig,
-          virtualModuleState,
-          getClientBuild,
-          serverGenerated,
         })
       }
 

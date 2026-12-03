@@ -55,8 +55,6 @@ interface RegisterStartCompilerOptions {
   corePluginOpts: TanStackStartRsbuildPluginCoreOptions
   startPluginOpts: TanStackStartRsbuildInputConfig
   environments: Array<StartCompilerEnvironment>
-  /** The resolver virtual module content changed (after a `finishMake` replay). */
-  onServerFnsChange: () => void
   /** The server environment's server-fn resolver module, rebuilt in its compiler's `finishMake` closure. */
   serverFnResolver: ServerFnResolverModule
   /** The server environment's Start manifest module (`manifest-rebuild.ts`). */
@@ -301,7 +299,6 @@ export function registerStartCompiler(
           environment.name === RSBUILD_ENVIRONMENT_NAMES.server
             ? opts.manifestPath
             : undefined,
-        onServerFnsReplayed: opts.onServerFnsChange,
         serverFnResolver:
           environment.name === RSBUILD_ENVIRONMENT_NAMES.server
             ? opts.serverFnResolver

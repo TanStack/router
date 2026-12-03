@@ -94,8 +94,6 @@ interface StartHostPluginOptions {
   }
   /** The server environment's Start manifest module (`manifest-rebuild.ts`). */
   manifestPath?: () => string
-  /** After the `finishMake` replay rebuilt the registry (the resolver virtual module is rewritten). */
-  onServerFnsReplayed: () => void
   /** The server environment's server-fn resolver: rebuilt in the compilation's closure (`finishMake`). */
   serverFnResolver?: ServerFnResolverModule
   /**
@@ -1441,7 +1439,6 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                 await judgeRestored(compilation)
               }
               deriveServerFns(compilation)
-              opts.onServerFnsReplayed()
             },
           ),
       )
