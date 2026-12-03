@@ -263,6 +263,11 @@ import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without aski
   (arch-merged-v8 §4, limit 2; probes L2, U1: Rspack 2.3.3 reports neither, for its own imports either; chokidar has
   the same gap, DECISIONS 2391). The next start, cold or restored, follows the link: a restore asks every linked path
   a record names. No row.
+- **Dev and watch: a `package.json` `imports` entry retargeted to a file outside the manifest's directory leaves its
+  importers' plans on the old file** (user, 2026-12-03; a known limit like a tsconfig `paths` edit, R124). A manifest
+  edit asks again the resolutions that found a file under the manifest's directory; `#kit` mapped into another
+  workspace package resolves outside it, so import protection and the plans that read the target keep the old one.
+  Restart the dev server after such an edit. No row.
 - **Rsbuild, `resolve.symlinks: false`: a directory link retargeted offline to a file older than the cache leaves the
   restored bundle running the old target's code** (arch-merged-v8 §4, limit 3; probe S1). The record check sees the
   change and builds the reader again, but Rspack holds the target module under the linked path and reuses its cached
