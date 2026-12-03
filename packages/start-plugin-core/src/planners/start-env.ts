@@ -1513,9 +1513,12 @@ function returningFunction(
       continue
     }
     const p = file.parentOf(fn)
+    // (a property's function value is no method: `{ make: async () => … }`)
     const kind =
       p?.type === 'MethodDefinition' ||
-      (p?.type === 'Property' && p.value === fn)
+      (p?.type === 'Property' &&
+        p.value === fn &&
+        (p.method || p.kind !== 'init'))
         ? p.kind
         : null
     if (kind === 'get') {
