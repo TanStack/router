@@ -352,13 +352,21 @@ export function createRouterGeneratorPlugin(
         }
         // The files the generator wrote join this compilation's changes, so
         // it builds them from what it wrote, before it resolves anything (a
-        // compilation that stops at its first error included). This relies
-        // on Rspack reading `modifiedFiles`/`removedFiles` after the
-        // `watchRun` hooks, when it starts the rebuild (`Compiler.compile`:
-        // `instance.rebuild([...this.modifiedFiles], …)`; @rspack/core
-        // 2.3.1, 2.2.9 and 1.0.14 by source): replacing the sets there is
-        // not a documented contract (the hook's documentation only reads
-        // them). The watcher's own sets are not mutated.
+        // compilation that stops at its first error included). The watcher's
+        // own sets are not mutated.
+        // WORKAROUND(rspack): Rspack offers no documented way to add files to
+        // the compilation `watchRun` starts (`invalidate` queues another
+        // one). Replacing `modifiedFiles`/`removedFiles` works because Rspack
+        // reads them after the `watchRun` hooks, when it starts the rebuild
+        // (@rspack/core 2.3.3 `dist/index.js`: `Watching` sets them at
+        // :12805, runs `watchRun` at :12811, `Compiler.#build` passes them to
+        // `instance.rebuild` at :13241; 2.3.1, 2.2.9 and 1.0.14 the same by
+        // source). Should Rspack read them earlier, a route file's deletion
+        // fails one compilation, then the next recovers
+        // (`generator-watch-mode.test.ts`, rspack rows).
+        // upstream: not filed (draft rspack-04, an API or a documented
+        // contract for this). Remove once that API exists in the supported
+        // Rspack range: use it here instead of replacing the sets.
         c.modifiedFiles = new Set([...(c.modifiedFiles ?? []), ...written])
         if (c.removedFiles && c.removedFiles.size > 0) {
           c.removedFiles = new Set(
