@@ -162,6 +162,14 @@ interface RenderedAt {
   start: number
 }
 
+/** The edges whose specifier can be a module's marker: static imports and re-exports (`markerOf`'s). */
+const STATIC_FORMS = new Set<EdgeRecord['form']>([
+  'static',
+  'bare',
+  'reexport',
+  'star',
+])
+
 /** A member chain of identifiers that names a component as a JSX tag (`Chart`, `UI.Chart`; not `chart`). */
 const COMPONENT_TAG =
   /^(?:[A-Z_$][\w$]*|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+)$/
@@ -465,13 +473,16 @@ export function importEdgesPlanner(
         // entry): its marker import is the violating edge, located at the
         // marker. A marked non-entry module is judged through its importers
         // (an exempt importer gets it, J6.7). A marker is its specifier
-        // written plainly, as the analysis reads it: an escaped spelling is
-        // an ordinary import
-        const marker = e.locations.some(
-          ({ range }) => ctx.code.slice(range.start + 1, range.end - 1) === raw,
-        )
-          ? ownEntry(ip.markerSpecifiers, plain)
-          : undefined
+        // written plainly in a static import or re-export, as the analysis
+        // reads it: an escaped spelling or an `import()` is an ordinary import
+        const marker =
+          STATIC_FORMS.has(e.form) &&
+          e.locations.some(
+            ({ range }) =>
+              ctx.code.slice(range.start + 1, range.end - 1) === raw,
+          )
+            ? ownEntry(ip.markerSpecifiers, plain)
+            : undefined
         if (
           !family &&
           rule === null &&

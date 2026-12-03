@@ -228,6 +228,44 @@ console.log('client')
     expect(importersIn(built, 'client')).toEqual([])
   })
 
+  // (a dynamic import of the marker marks nothing, in an entry as in any
+  // other module: decision 11-26)
+  test('a client entry importing the marker dynamically builds', async () => {
+    const built = await buildStart({
+      bundler,
+      files: {
+        'src/client.ts': `export const load = () => import('@tanstack/react-start/server-only')
+console.log('client')
+`,
+        'src/entry.ts': `export const read = () => 'entry'\n`,
+      },
+      entry: 'src/entry.ts',
+    })
+    expect(importersIn(built, 'client')).toEqual([])
+  })
+
+  test('a module marked after an escaped spelling of the marker: the report names its marker import', async () => {
+    const error = await rejection(
+      buildStart({
+        bundler,
+        files: {
+          'src/marked.ts': `import '@tanstack/react-start/server\\u002donly'
+export const a = 1
+
+import '@tanstack/react-start/server-only'
+export const secret = () => 'MARK_SECRET'
+`,
+          'src/entry.ts': `import { secret } from './marked'\nexport const read = () => secret()\n`,
+        },
+        entry: 'src/entry.ts',
+      }),
+    )
+    const deniedBy = error.message
+      .split('\n')
+      .filter((line) => line.includes('Denied by marker'))
+    expect(deniedBy).toEqual([expect.stringContaining('src/marked.ts:4:8')])
+  })
+
   // S08 C9: the flag is the compiler's, written by hand it changes nothing
   test.each<{ name: string; files: Record<string, string> }>([
     {

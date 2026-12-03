@@ -194,8 +194,13 @@ function markerOf(
       const node = /^Import.*Specifier$/.test(record.node.type)
         ? parsed.file.parentOf(record.node)!
         : record.node
-      const offset =
-        'source' in node && node.source ? node.source.start : node.start
+      const literal = 'source' in node && node.source ? node.source : node
+      // (a marker is its specifier written plainly, as the analysis reads
+      // it: an escaped spelling is an ordinary import)
+      if (text.slice(literal.start + 1, literal.end - 1) !== s) {
+        continue
+      }
+      const offset = literal.start
       if (best === null || offset < best.offset) {
         best = { offset, value: s }
       }
