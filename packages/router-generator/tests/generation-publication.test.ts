@@ -3,10 +3,10 @@
  * the digests (`sourceDigest`) and `onRouteTreeChanged`, all of one generation,
  * after the route files' upkeep is written.
  */
-import { readFileSync, watch } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { describe, expect, onTestFinished } from 'vitest'
+import { describe, expect } from 'vitest'
 import {
   captureThrow,
   expectDiagnostic,
@@ -183,7 +183,7 @@ describe('the registry', () => {
   })
 })
 
-// Retired once the route tree's temporary file is written, before its rename.
+// Retired while the route tree's temporary file exists, before its rename.
 test('a generator retired while it writes the route tree has written it once its retirement settles', async ({
   createApp,
 }) => {
@@ -194,6 +194,7 @@ test('a generator retired while it writes the route tree has written it once its
   const config = configOf(root)
   await mkdir(config.tmpDir, { recursive: true })
   let handedOver = false
+  const written: Array<string> = []
   const late: Array<string> = []
   const generator = new Generator({
     config,
@@ -201,20 +202,33 @@ test('a generator retired while it writes the route tree has written it once its
     onWrite: ({ destination }) => {
       if (handedOver) {
         late.push(destination)
+      } else {
+        written.push(destination)
       }
     },
   })
   let retirement: Promise<void> | undefined
-  const temporaryFiles = watch(config.tmpDir, () => {
-    retirement ??= Promise.resolve(generator.retire()).then(() => {
+  let running = true
+  // (each file operation of the write completes in a turn of the event loop
+  // of its own: a check in every turn sees the temporary file)
+  const retireOnceWriting = () => {
+    if (!running) {
+      return
+    }
+    if (readdirSync(config.tmpDir).length === 0) {
+      setImmediate(retireOnceWriting)
+      return
+    }
+    retirement = generator.retire().then(() => {
       handedOver = true
     })
-  })
-  onTestFinished(() => temporaryFiles.close())
+  }
+  setImmediate(retireOnceWriting)
   await generator.run()
+  running = false
   await retirement
-  temporaryFiles.close()
   expect(handedOver).toBe(true)
+  expect(written).toEqual([config.generatedRouteTree])
   expect(late).toEqual([])
 })
 
