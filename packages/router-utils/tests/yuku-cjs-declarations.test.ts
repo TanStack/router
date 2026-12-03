@@ -31,6 +31,36 @@ describe('yukuTypesForCjs', () => {
     )
   })
 
+  it('names the types of a mixed re-export in import mode and declares its values', () => {
+    expect(
+      yukuTypesForCjs(CJS, "export { type Node, walk as visit } from 'yuku';"),
+    ).toBe(
+      [
+        `export type { Node } from 'yuku' with { 'resolution-mode': 'import' };`,
+        `export declare const visit: typeof import('yuku', { with: { 'resolution-mode': 'import' } }).walk;`,
+      ].join('\n'),
+    )
+    expect(
+      yukuTypesForCjs(CJS, "import { type Node, Program } from 'yuku';"),
+    ).toBe(
+      `import type { Node, Program } from 'yuku' with { 'resolution-mode': 'import' };`,
+    )
+  })
+
+  it('reads no comment as a reference', () => {
+    const text = `/** Nodes of 'yuku'. */\n// from "yuku"\nexport declare const x: 1;`
+    expect(yukuTypesForCjs(CJS, text)).toBe(text)
+  })
+
+  it('fails the build on a reference it cannot rewrite beside one in import mode', () => {
+    expect(() =>
+      yukuTypesForCjs(
+        CJS,
+        `export declare function f(a: import('yuku', { with: { 'resolution-mode': 'import' } }).Node, b: import('yuku').Node): void;`,
+      ),
+    ).toThrow(CJS)
+  })
+
   it('fails the build on a reference it cannot rewrite', () => {
     expect(() =>
       yukuTypesForCjs(
