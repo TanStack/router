@@ -27,7 +27,6 @@ export function createVirtualModule(opts: {
   apply?: Plugin['apply']
   applyToEnvironment?: Plugin['applyToEnvironment']
   enforce?: Plugin['enforce']
-  sharedDuringBuild?: boolean
 }): Plugin {
   const resolvedId = resolvedVirtualId(opts.moduleId)
 
@@ -36,7 +35,6 @@ export function createVirtualModule(opts: {
     apply: opts.apply,
     applyToEnvironment: opts.applyToEnvironment,
     enforce: opts.enforce,
-    sharedDuringBuild: opts.sharedDuringBuild,
     resolveId: {
       filter: { id: createIdFilter([opts.moduleId]) },
       handler(id) {

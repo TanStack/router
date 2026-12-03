@@ -294,7 +294,6 @@ export function tanStackStartVite(
         resolvedStartConfig,
       }),
       devServerPlugin({
-        getConfig,
         devSsrStylesEnabled:
           normalizedStartPluginOpts.dev?.ssrStyles?.enabled ?? true,
         installDevServerMiddleware:

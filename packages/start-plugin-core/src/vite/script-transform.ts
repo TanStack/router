@@ -83,8 +83,7 @@ export function scriptTransform(
         state.hostFor(
           s,
           environment,
-          (source, imp, resolveOptions) =>
-            this.resolve(source, imp, resolveOptions),
+          (source, imp) => this.resolve(source, imp),
           id,
         ),
     )

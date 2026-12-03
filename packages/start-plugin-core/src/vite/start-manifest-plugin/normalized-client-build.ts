@@ -16,7 +16,7 @@ export function normalizeViteClientChunk(
   }
 }
 
-export function normalizeViteClientChunks(
+function normalizeViteClientChunks(
   clientBundle: Rollup.OutputBundle,
 ): ReadonlyMap<string, NormalizedClientChunk> {
   const chunksByFileName = new Map<string, NormalizedClientChunk>()

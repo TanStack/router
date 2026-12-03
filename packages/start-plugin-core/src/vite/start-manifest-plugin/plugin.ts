@@ -152,15 +152,12 @@ export function startManifestPlugin(opts: {
 
         return opts.clientBuilds
           .embedClientBuild(this)
-          .then((record) => manifestModule(clientEntry, record?.manifest))
+          .then((record) => manifestModule(record?.manifest))
       },
     }),
   ]
 
-  function manifestModule(
-    clientEntry: string,
-    manifest: ClientManifest | undefined,
-  ) {
+  function manifestModule(manifest: ClientManifest | undefined) {
     const { resolvedStartConfig, startConfig } = opts.getConfig()
     const routeTreeRoutes = globalThis.TSS_ROUTES_MANIFEST
     // no client build on disk (none yet in the run, or the last one failed

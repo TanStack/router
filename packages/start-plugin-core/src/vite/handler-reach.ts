@@ -73,7 +73,12 @@ export async function compileHandlerReach(
       continue
     }
     const client = reachedClient || facts.targetFacts.useClient
-    if (before === undefined && !registry.definedIn(identity.canonicalId)) {
+    // (a module of no script language defines nothing the compile reads)
+    if (
+      before === undefined &&
+      identity.lang !== null &&
+      !registry.definedIn(identity.canonicalId)
+    ) {
       const code = await fs.readFile(identity.path, 'utf8').catch(() => null)
       // the cheap text gate of a module that may define a server function
       if (code !== null && SERVER_FN_TEXT_RE.test(code)) {

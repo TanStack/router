@@ -9,14 +9,11 @@ import {
   fetchCssFromModule,
 } from './dev-styles'
 import type { Connect, DevEnvironment, PluginOption } from 'vite'
-import type { GetConfigFn } from '../../types'
 
 export function devServerPlugin({
-  getConfig: _getConfig,
   devSsrStylesEnabled,
   installDevServerMiddleware,
 }: {
-  getConfig: GetConfigFn
   devSsrStylesEnabled: boolean
   installDevServerMiddleware: boolean | undefined
 }): PluginOption {

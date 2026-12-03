@@ -136,18 +136,22 @@ function unoptimizedDependency(environment: Environment, id: string): string {
     return id
   }
   const file = id.split('?')[0]!
+  return optimizedDeps(optimizer).find((info) => info.file === file)?.src ?? id
+}
+
+/**
+ * The dependencies the optimizer bundled or discovered (its metadata's
+ * `optimized` and `discovered` tables: the latter is not on Vite's public
+ * type).
+ */
+function optimizedDeps(
+  optimizer: NonNullable<DevEnvironment['depsOptimizer']>,
+): Array<OptimizedDepInfo> {
   const { optimized, discovered } = optimizer.metadata as {
-    optimized: Record<string, { file: string; src?: string }>
-    discovered?: Record<string, { file: string; src?: string }>
+    optimized: Record<string, OptimizedDepInfo>
+    discovered?: Record<string, OptimizedDepInfo>
   }
-  for (const table of [optimized, discovered ?? {}]) {
-    for (const info of Object.values(table)) {
-      if (info.file === file && info.src) {
-        return info.src
-      }
-    }
-  }
-  return id
+  return [...Object.values(optimized), ...Object.values(discovered ?? {})]
 }
 
 /**
@@ -205,21 +209,10 @@ export function optimizedDependency(
   src: string,
 ): string {
   const optimizer = (environment as DevEnvironment).depsOptimizer
-  if (!optimizer) {
-    return src
-  }
-  const { optimized, discovered } = optimizer.metadata as {
-    optimized: Record<string, OptimizedDepInfo>
-    discovered?: Record<string, OptimizedDepInfo>
-  }
-  for (const table of [optimized, discovered ?? {}]) {
-    for (const info of Object.values(table)) {
-      if (info.src === src) {
-        return optimizer.getOptimizedDepId(info)
-      }
-    }
-  }
-  return src
+  const info = optimizer
+    ? optimizedDeps(optimizer).find((one) => one.src === src)
+    : undefined
+  return info ? optimizer!.getOptimizedDepId(info) : src
 }
 
 /**
@@ -424,7 +417,7 @@ export interface ClientManifest {
  * references (J4.2). Immutable: a build sets another one, or none.
  */
 export interface ClientBuildRecord {
-  /** A digest of what the server embeds of the build. */
+  /** `build --watch`: a digest of what the server embeds of the build (else empty). */
   digest: string
   manifest: ClientManifest
   /**
@@ -477,8 +470,6 @@ export interface EmbeddingContext {
 export interface Session {
   start: StartCompilerSession
   bundledDev: boolean
-  /** The app's entry module ids (dev traces start there). */
-  entries: Set<string>
   /** The dev server of the session (null in a build). */
   server: ViteDevServer | null
   /**
@@ -499,7 +490,7 @@ export interface Session {
    * A build with a separate provider (RSC): the ids its resolver listed, as
    * the provider's output on disk holds them (null: none: withdrawn when its
    * written build starts rendering, committed at its `writeBundle` from the
-   * resolver module's `meta`, `providerListOf`). The caller environment,
+   * resolver module's `meta`, `providerListPlugin`). The caller environment,
    * built after the client,
    * fails the build for a function the client calls that is not among them
    * (`callableNotProvided`).
@@ -585,6 +576,8 @@ export class ViteCompilerState implements ClientBuilds {
   readonly ownExclude: Array<RegExp> = [SCRIPT_ASSET_QUERY_RE, DEPENDENCY_ID_RE]
   /** The environment whose plugin runs `watchChange` (bundled dev): one invalidation per change, applied to every environment. */
   readonly watchingEnv: string | undefined
+  /** The app's entry module ids of each session (`entriesOf`). */
+  private readonly entries = new WeakMap<Session, Set<string>>()
   /** The session of each environment's run (a builder's or a dev server's environments are its own objects). */
   private readonly runs = new ViteRunSessions<
     Session,
@@ -751,7 +744,6 @@ export class ViteCompilerState implements ClientBuilds {
         opaque: (p) => cached.test(normalizePath(p)),
       }),
       bundledDev: !!config.experimental.bundledDev,
-      entries: new Set(),
       server,
       virtualLoaders,
       virtualWaits: createVirtualWaits(),
@@ -778,9 +770,11 @@ export class ViteCompilerState implements ClientBuilds {
 
   /** The app's entry ids: traces of dev reports start at them (lazily: the entries are resolved after `config`). */
   entriesOf(s: Session): Set<string> {
-    if (s.entries.size === 0) {
+    let entries = this.entries.get(s)
+    if (!entries) {
       const { resolvedStartConfig } = this.opts.getConfig()
       const { entryPaths } = this.opts.resolveEntries()
+      entries = new Set([resolveViteId(DEV_CLIENT_ENTRY), DEV_CLIENT_ENTRY])
       for (const p of [
         resolvedStartConfig.routerFilePath,
         resolvedStartConfig.startFilePath,
@@ -790,13 +784,12 @@ export class ViteCompilerState implements ClientBuilds {
         entryPaths.start,
       ]) {
         if (p) {
-          s.entries.add(normalizePath(p))
+          entries.add(normalizePath(p))
         }
       }
-      s.entries.add(resolveViteId(DEV_CLIENT_ENTRY))
-      s.entries.add(DEV_CLIENT_ENTRY)
+      this.entries.set(s, entries)
     }
-    return s.entries
+    return entries
   }
 
   /**
@@ -810,7 +803,6 @@ export class ViteCompilerState implements ClientBuilds {
     resolve: (
       source: string,
       importer?: string,
-      options?: { skipSelf?: boolean },
     ) => Promise<{ id: string; external?: boolean | string } | null>,
     compiling?: string,
   ): HostServices {
@@ -819,9 +811,8 @@ export class ViteCompilerState implements ClientBuilds {
       // environment's conditions, e.g. only `node`) couldn't resolve the
       // specifier, as Rspack's resolver answers: the bundler decides on the
       // import, failing if it keeps it
-      const r = await resolve(specifier, importer, { skipSelf: true }).catch(
-        () => null,
-      )
+      // (Vite's resolve skips the calling plugin's own hook by default)
+      const r = await resolve(specifier, importer).catch(() => null)
       if (!r) {
         return null
       }
@@ -859,7 +850,11 @@ export class ViteCompilerState implements ClientBuilds {
       }
       const callable = s.start.clientCallable(output.codes)
       s.clientBuild = {
-        digest: clientBuildDigest(output.manifest, referenced, callable),
+        // (read by `build --watch` only)
+        digest:
+          s.watching.size > 0
+            ? clientBuildDigest(output.manifest, referenced, callable)
+            : '',
         manifest: output.manifest,
         referenced,
         callable,
@@ -1004,10 +999,7 @@ export class ViteCompilerState implements ClientBuilds {
   }
 
   /** The Start packages the host bundles, for a compile's package-use warnings (`StartCompilerSession.diagnose`'s `reach`). */
-  packageReach(
-    filePath: string,
-    code: string,
-  ): StartPackageReach | undefined {
+  packageReach(filePath: string, code: string): StartPackageReach | undefined {
     return this.startPackageRoots
       ? {
           roots: this.startPackageRoots,

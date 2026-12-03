@@ -1,6 +1,7 @@
 /**
  * Start's Vite host of the compiler core (see the core's README.md,
- * "Hosts"): one `enforce: 'pre'` plugin per Start env compiling every id it is
+ * "Hosts"): per Start env, `enforce: 'pre'` plugins (the env's own, and those
+ * of its dependency scripts) compiling every id they are
  * handed text for through ONE `compileModule` (env and derived ids alike)
  * with the planners in the core's fixed order — `start-env`, `hydrate`,
  * `router`, `import-edges` — the one
@@ -13,9 +14,11 @@
  * The plugins share one `ViteCompilerState` (`compiler-state.ts`: the
  * options, and the session of each build run or dev server with the hooks'
  * state). This file holds the run plugin and each environment's compiler
- * plugin; beside it: `invalidation.ts` (file events), `handler-reach.ts`
- * (the RSC provider's handler reach), `late-pass-plugin.ts` and
- * `server-fn-plugins.ts` (dev lookup, forward, resolver).
+ * plugins; beside it: `script-transform.ts` (the transforms' handler),
+ * `invalidation.ts` (file events), `handler-reach.ts` (the RSC provider's
+ * handler reach), `virtual-waits.ts` (a build's waits on virtual texts),
+ * `late-pass-plugin.ts` and `server-fn-plugins.ts` (dev lookup, forward,
+ * resolver).
  */
 import path from 'node:path'
 import {
@@ -41,7 +44,6 @@ import {
 } from '@tanstack/router-utils/compiler'
 import { VIRTUAL_MODULES } from '@tanstack/start-server-core/virtual-modules'
 import { resolveRegistrySpecifier } from '../server-fns/resolver'
-import { resolveViteId } from '../utils'
 import { SCRIPT_ID_RE } from '../compiler/scope'
 import { resolveViteEdgeModuleId } from '../import-protection/edge-modules'
 import { viteDevNodeGraph } from '../import-protection/graph-trace'
@@ -61,6 +63,7 @@ import {
   keptByVite,
 } from './invalidation'
 import { latePassPlugin } from './late-pass-plugin'
+import { resolvedVirtualId } from './createVirtualModule'
 import {
   devLookupPlugin,
   forwardPlugin,
@@ -78,9 +81,9 @@ import type { ViteCompilerState, ViteStartEnvironment } from './compiler-state'
 
 /** Specifiers of import protection's edge modules. */
 const IP_SPECIFIER_RE = /tanstack-start-ip:/
-/** The server-fn resolver module's id (`createVirtualModule`'s escape of its `#`). */
-const SERVER_FN_RESOLVER_ID = resolveViteId(
-  VIRTUAL_MODULES.serverFnResolver.replaceAll('#', '%23'),
+/** The server-fn resolver module's id. */
+const SERVER_FN_RESOLVER_ID = resolvedVirtualId(
+  VIRTUAL_MODULES.serverFnResolver,
 )
 
 /** The start of a Git LFS pointer file (Vite inlines none). */
@@ -177,17 +180,17 @@ function runPlugin(state: ViteCompilerState): Plugin {
   }
 }
 
-/** An environment's compiler plugin, and the one of its dependency scripts. */
+/** An environment's compiler plugin, and the two of its dependency scripts. */
 function envCompilerPlugins(
   state: ViteCompilerState,
   env: ViteStartEnvironment,
 ): Array<Plugin> {
+  // (Vite calls a dev server's `watchChange` in the client environment)
   const watches = env.name === state.watchingEnv
   const compileTransform = scriptTransform(state, env, 'main')
   const plugin: Plugin = {
     name: `tanstack-start:compiler:${env.name}`,
     enforce: 'pre',
-    perEnvironmentWatchChangeDuringDev: watches,
     applyToEnvironment(e) {
       return e.name === env.name
     },
@@ -262,8 +265,8 @@ function envCompilerPlugins(
         await compileHandlerReach(
           s,
           env,
-          state.hostFor(s, this.environment, (source, imp, options) =>
-            this.resolve(source, imp, options),
+          state.hostFor(s, this.environment, (source, imp) =>
+            this.resolve(source, imp),
           ),
         )
       }
@@ -382,8 +385,8 @@ function envCompilerPlugins(
           const answered = await s.start.transform(
             { moduleType: 'asset', id, env },
             () =>
-              state.hostFor(s, this.environment, (source, imp, options) =>
-                this.resolve(source, imp, options),
+              state.hostFor(s, this.environment, (source, imp) =>
+                this.resolve(source, imp),
               ),
           )
           await state.applyAnswer(s, env, id, null, answered, kept)
@@ -478,17 +481,25 @@ function envCompilerPlugins(
     outputOptions(options) {
       return withOwnSourcesNamedByFile(options)
     },
-    renderChunk(code, chunk, output) {
+    // a custom `generateFunctionId`: the environment's ids are allocated
+    // once per output, and each chunk's placeholders patched
+    renderStart() {
       const s = state.sessionOf(this.environment)
-      if (!s.start.allocator || !code.includes('__TSS_FN_ID_')) {
-        return null
+      if (!s.start.allocator) {
+        return
       }
-      const { allocator, errors, warnings } = s.start.allocateIds(env.type)
+      const { errors, warnings } = s.start.allocateIds(env.type)
       if (errors.length > 0) {
         this.error({ message: errors.join('\n') })
       }
       for (const warning of warnings) {
         this.warn(warning)
+      }
+    },
+    renderChunk(code, chunk, output) {
+      const { allocator } = state.sessionOf(this.environment).start
+      if (!allocator || !code.includes('__TSS_FN_ID_')) {
+        return null
       }
       const patched = allocator.patch(code)
       if (patched.missing.length > 0) {
@@ -496,10 +507,12 @@ function envCompilerPlugins(
           message: `Server function ids could not be resolved in ${chunk.fileName}: ${patched.missing.join(', ')}`,
         })
       }
-      const source = new SourceText(code)
       // a map only for an output that emits maps (the bundler asks for none otherwise)
-      const builder = new OutputBuilder(source, chunk.fileName, {
-        map: Boolean(output.sourcemap),
+      if (!output.sourcemap) {
+        return { code: patched.code, map: null }
+      }
+      const builder = new OutputBuilder(new SourceText(code), chunk.fileName, {
+        map: true,
       })
       let pos = 0
       for (const e of patched.edits) {

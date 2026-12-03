@@ -148,9 +148,9 @@ describe('vite dev: by-id requests', () => {
   })
 
   test('an id naming a file in src that fails to compile is refused naming the file', async () => {
-    expect(await callAt(server.url!, naming('src/broken.ts'), 'broken.ts')).toBe(
-      'refused',
-    )
+    expect(
+      await callAt(server.url!, naming('src/broken.ts'), 'broken.ts'),
+    ).toBe('refused')
   })
 
   test.each(outOfScope)('refuses %s', async (_, forged, reached) => {
