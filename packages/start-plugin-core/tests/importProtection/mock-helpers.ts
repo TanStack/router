@@ -121,13 +121,23 @@ export interface MockAccessExpectation {
   root?: string
 }
 
-/** The runtime diagnostics of a mock use (SPEC J6.3, `mockAccess`) of the expected severity, naming `file`. */
+/**
+ * The runtime diagnostics of a mock use (SPEC J6.3, `mockAccess`) of the expected severity, naming `file`, or the
+ * package `specifier` when there is no file.
+ */
 export function mockAccessDiagnostics(
   diagnostics: Array<Diagnostic>,
   expected: MockAccessExpectation,
 ): Array<Diagnostic> {
-  const { severity, file, root } = expected
-  return findDiagnostics(diagnostics, { severity, file, root })
+  const { severity, specifier, file, root } = expected
+  const found = findDiagnostics(diagnostics, { severity, file, root })
+  if (file !== undefined) {
+    return found
+  }
+  const named = new RegExp(
+    `(?<![\\w./@-])${specifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w/.-])`,
+  )
+  return found.filter(({ text }) => named.test(text))
 }
 
 export function expectMockAccess(
