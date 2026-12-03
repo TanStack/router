@@ -15,12 +15,16 @@ const isSwcLoader = (loader: RspackUseItem): boolean =>
 
 /** A rule's `use` with `rspackExperiments.reactServerComponents` on in its SWC loaders (copies). */
 function withReactServerComponents(use: RspackRule['use']): RspackRule['use'] {
-  const enable = (loader: RspackUseItem): RspackUseItem => {
-    if (!isSwcLoader(loader) || !loader || typeof loader === 'string') {
-      return loader
+  const enable = (item: RspackUseItem): RspackUseItem => {
+    if (!item || !isSwcLoader(item)) {
+      return item
     }
+    const loader = typeof item === 'string' ? { loader: item } : item
+    // Rspack's string form of the options is their JSON
     const options =
-      loader.options && typeof loader.options === 'object' ? loader.options : {}
+      typeof loader.options === 'string'
+        ? (JSON.parse(loader.options) as Record<string, any>)
+        : (loader.options ?? {})
     const experiments =
       options.rspackExperiments && typeof options.rspackExperiments === 'object'
         ? options.rspackExperiments
@@ -51,11 +55,11 @@ function withReactServerComponents(use: RspackRule['use']): RspackRule['use'] {
  * (`all`), or only for the RSC provider subtree (`rsc-subtree`: the server
  * fn provider modules and the modules the RSC layer imports).
  *
- * Recurses into `oneOf` arrays because rsbuild nests the main SWC loader
- * inside a `oneOf` rule (e.g. separate branches for asset/source vs
- * javascript/auto). Without recursion, only the mimetype-based fallback
- * SWC rule gets the flag, leaving most .js/.ts files without RSC
- * directive detection.
+ * Recurses into `rules` and `oneOf` arrays: rsbuild nests the main SWC
+ * loader inside a `oneOf` rule (e.g. separate branches for asset/source vs
+ * javascript/auto), and an app's rule may sit anywhere. A rule's
+ * `loader`/`options` shorthand and a string use item count as the loader
+ * they name; string options are Rspack's JSON form.
  *
  * A rule keeps its conditions and its other effects: its `use` and
  * `resolve` move into a nested rule whose `oneOf` picks them per module
@@ -71,7 +75,17 @@ export function enableSwcReactServerComponents(
       if (!isRspackRule(rule)) {
         continue
       }
-      processRules(Array.isArray(rule.oneOf) ? rule.oneOf : [])
+      processRules(rule.rules ?? [])
+      processRules(rule.oneOf ?? [])
+      if (rule.loader && isSwcLoader(rule.loader)) {
+        // the `loader`/`options` shorthand, as the `use` it stands for
+        const { loader, options } = rule
+        const shorthand: Partial<Record<'loader' | 'options' | 'use', unknown>> =
+          rule
+        delete shorthand.loader
+        delete shorthand.options
+        shorthand.use = [{ loader, options }]
+      }
       const { use, resolve } = rule
       if (
         !use ||

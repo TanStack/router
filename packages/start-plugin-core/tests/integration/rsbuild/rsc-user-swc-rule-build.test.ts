@@ -155,3 +155,71 @@ export const Route = createFileRoute('/')({
   const html = await (await fetch(url)).text()
   expect(html).toContain('ANSWER_42')
 })
+
+// An app SWC rule whose options are a JSON string (Rspack's string form):
+// Start's RSC flag keeps them.
+const stringOptionsRules: RsbuildPlugin = {
+  name: 'test:string-options-swc',
+  setup(api) {
+    api.modifyRspackConfig({
+      order: 'pre',
+      handler(config) {
+        config.module.rules!.push({
+          test: /channel\.ts$/,
+          use: [
+            {
+              loader: 'builtin:swc-loader',
+              options: JSON.stringify({
+                jsc: {
+                  parser: { syntax: 'typescript' },
+                  transform: {
+                    optimizer: { globals: { vars: { APP_CHANNEL: '"BETA"' } } },
+                  },
+                },
+              }),
+            },
+          ],
+        })
+      },
+    })
+  },
+}
+
+test('an app SWC rule with JSON string options keeps them in the client and the server fn provider', async () => {
+  const build = await buildStart({
+    bundler: 'rsbuild',
+    files: {
+      'src/router.tsx': routerFile('@tanstack/react-router'),
+      'src/routes/__root.tsx': documentRootFile,
+      'src/channel.ts': `declare const APP_CHANNEL: string | undefined
+export const channel = () =>
+  typeof APP_CHANNEL === 'undefined' ? 'NO_CHANNEL' : 'CHANNEL_' + APP_CHANNEL
+`,
+      'src/card.ts': `import { createServerFn } from '@tanstack/react-start'
+import { channel } from './channel'
+export const getCard = createServerFn().handler(() => channel())
+`,
+      'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
+import { getCard } from '../card'
+export const Route = createFileRoute('/')({
+  loader: () => getCard(),
+  component: () => <main data-testid="card">{Route.useLoaderData()}</main>,
+})
+`,
+      'src/entry.ts': `export { channel } from './channel'\n`,
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: { jsx: 'react-jsx' },
+      }),
+    },
+    entry: 'src/entry.ts',
+    symlinks: rsbuildRscLinks(),
+    start: { rsc: { enabled: true } } as never,
+    rsbuildConfig: { plugins: [stringOptionsRules] },
+  })
+  expect((await build.client.run('return entry.channel()')).result).toBe(
+    'CHANNEL_BETA',
+  )
+  const { url } = await build.preview()
+  const html = await (await fetch(url)).text()
+  expect(html).toContain('CHANNEL_BETA')
+})
