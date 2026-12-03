@@ -39,9 +39,17 @@ const expectations: Record<
       '## Comparison To Solid Streaming Hydration',
       '## Nested Boundaries',
       '## Extraction Limits',
-      '| A nested boundary assigning, through `ref`, a local declared outside both boundaries',
+      '- a nested boundary assigning, through `ref`, a local declared outside both',
     ],
     absent: [/React/, /useRef/, /useCallback/, /useThing/, /\[\/\/\]: #/],
+  },
+  'docs/start/framework/solid/guide/server-functions.md': {
+    present: ['## Parameters & Validation'],
+    absent: [/Server Components on Vite/],
+  },
+  'docs/start/framework/solid/guide/import-protection.md': {
+    present: ['## Behavior Modes'],
+    absent: [/server components render in the `rsc` environment/],
   },
 }
 

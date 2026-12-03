@@ -50,13 +50,14 @@ inside the marker and mounts the live Solid subtree in its place.
 
 These patterns cannot be split, and fail the build:
 
-| Pattern                                         | Why it is rejected                                                                          | What to do instead                                                                           |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Function-as-children                            | The compiler cannot move a render function and preserve the expected call pattern.          | Use `split={false}` or move the rendered UI into a child component.                          |
-| `await` or `yield` directly inside the boundary | The extracted children render in a synchronous component.                                   | Compute the value before the boundary, or use `split={false}`.                               |
-| `this` or `new.target` captures                 | Extracted function components cannot safely preserve class instance or constructor context. | Wrap the UI in a function component or use `split={false}`.                                  |
-| The enclosing function's `arguments`            | The extracted children render in another component, with arguments of their own.            | Read it into a local before the boundary (`const args = arguments`), or use `split={false}`. |
-| `super` captures                                | Extracted function components cannot preserve superclass access.                            | Wrap the UI in a function component or use `split={false}`.                                  |
+| Pattern                                                | Why it is rejected                                                                          | What to do instead                                                                           |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Function-as-children                                   | The compiler cannot move a render function and preserve the expected call pattern.          | Use `split={false}` or move the rendered UI into a child component.                          |
+| `await` or `yield` directly inside the boundary        | The extracted children render in a synchronous component.                                   | Compute the value before the boundary, or use `split={false}`.                               |
+| `this` or `new.target` captures                        | Extracted function components cannot safely preserve class instance or constructor context. | Wrap the UI in a function component or use `split={false}`.                                  |
+| The enclosing function's `arguments`                   | The extracted children render in another component, with arguments of their own.            | Read it into a local before the boundary (`const args = arguments`), or use `split={false}`. |
+| `super` captures                                       | Extracted function components cannot preserve superclass access.                            | Wrap the UI in a function component or use `split={false}`.                                  |
+| An enclosing class's private names (`o.#x`, `#x in o`) | The extracted children render outside the class body, where its private names do not exist. | Compute the value before the boundary, or use `split={false}`.                               |
 
 These children are not split: they render in place, as with `split={false}`,
 and the build warns once, naming why (write `split={false}` to keep them in

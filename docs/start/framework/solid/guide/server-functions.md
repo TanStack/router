@@ -7,3 +7,6 @@ replace:
     '@tanstack/react-router': '@tanstack/solid-router',
   }
 ---
+
+[//]: # 'ServerComponentsOnly'
+[//]: # 'ServerComponentsOnly'

@@ -194,7 +194,11 @@ A package that uses Start without declaring it is compiled only where a module n
 
 On Vite, Start bundles the packages that declare Start for the server and keeps them out of the dependency optimizer. It finds them from your app's `package.json`, through workspace packages and packages that declare Start (npm aliases included). A Start package that the app reaches only through an installed package that does not declare Start stays behind that package, which Vite keeps external on the server: add that package to `ssr.noExternal` and `optimizeDeps.exclude`. Restart the dev server after you install a package or edit a manifest.
 
+[//]: # 'ServerComponentsOnly'
+
 With React Server Components on Vite, a package whose export conditions give the browser and the server different files must re-export one module that defines its server functions from both: a server function defined in each file fails the production build, naming the browser's file (the development server answers each caller with its own file).
+
+[//]: # 'ServerComponentsOnly'
 
 ## Parameters & Validation
 
