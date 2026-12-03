@@ -439,19 +439,23 @@ async function viteApp(
       ],
     }),
   )
-  let settled = 0
+  // (the logs since the last edit: its errors)
+  let edited = 0
   return {
     root: server.root,
     url: server.url!,
-    write: server.write,
-    rename: server.rename,
-    settle: async () => {
-      await server.settle()
-      settled = server.logs.length
+    write: async (written) => {
+      edited = server.logs.length
+      await server.write(written)
     },
+    rename: async (from, to) => {
+      edited = server.logs.length
+      await server.rename(from, to)
+    },
+    settle: () => server.settle(),
     errors: () =>
       server.logs
-        .slice(settled)
+        .slice(edited)
         .filter((log) => log.startsWith('error:'))
         .map((log) => log.slice('error: '.length)),
     close: server.close,
