@@ -2,6 +2,7 @@
 // the last table are fixed (KNOWN-BUGS J6), and the two `?inline` forms are pinned. The stylesheet `url()` rows at the
 // end: Vite reports, Rsbuild's missing report is pinned.
 import { readdir } from 'node:fs/promises'
+import path from 'node:path'
 import { expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
 import { rejection } from '../../importProtection/start-apps'
@@ -226,6 +227,33 @@ test('vite build: a Git LFS pointer under a numeric inline limit is emitted as a
   const files = await readdir(result.client.outDir, { recursive: true })
   expect(files.filter((file) => file.endsWith('.png'))).toHaveLength(1)
   expect(await emitsCanary(result.client.outDir, 'data:image/png')).toBe(false)
+})
+// Without import protection, Start leaves the app's inline limit as it is.
+test("vite build with import protection off: the app's inline-limit function is asked for the asset with Vite's arguments, once per build, and inlines it", async () => {
+  const calls: Array<[string, string]> = []
+  const result = await buildStart({
+    bundler: 'vite',
+    files: {
+      'src/image.svg': `<svg xmlns="http://www.w3.org/2000/svg"></svg>`,
+      'src/entry.ts': `import u from './image.svg'\nexport const m = u\n`,
+      'src/router.ts': router,
+    },
+    entry: 'src/entry.ts',
+    viteConfig: {
+      build: {
+        assetsInlineLimit: (file: string, content: Buffer) => {
+          calls.push([path.basename(file), content.toString('utf8')])
+          return true
+        },
+      },
+    },
+    start: { importProtection: { enabled: false } },
+  })
+  // (the client's and the SSR build's)
+  const asked = ['image.svg', `<svg xmlns="http://www.w3.org/2000/svg"></svg>`]
+  expect(calls).toEqual([asked, asked])
+  const files = await readdir(result.client.outDir, { recursive: true })
+  expect(files.filter((file) => file.endsWith('.svg'))).toEqual([])
 })
 test.fails(
   "rsbuild build: a stylesheet's url() of a denied file is mocked and reported",
