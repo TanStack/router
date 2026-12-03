@@ -52,7 +52,8 @@ jobs:
             os: ubuntu-24.04-arm
           - name: Linux x64 musl
             os: ubuntu-latest
-            container: node:24.8.0-alpine3.22@sha256:3e843c608bb5232f39ecb2b25e41214b958b0795914707374c8acc28487dea17
+            # Keep the Node version in sync with .nvmrc
+            container: node:26.15.0-alpine3.25@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e
     steps:
       - name: Install system packages
         if: ${{ matrix.container }}
