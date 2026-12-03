@@ -10,7 +10,7 @@ import { getRouteNodes as virtualGetRouteNodes } from './virtual/getRouteNodes'
 import { rootPathId } from './physical/rootPathId'
 import type { Config } from '../config'
 import type { Logger } from '../logger'
-import type { RouteNode, ScanRoots } from '../types'
+import type { RouteNode, RoutePieceName, ScanRoots } from '../types'
 
 /** What one scan of the routes found. Immutable once returned. */
 export interface ScanResult {
@@ -66,10 +66,39 @@ export async function scanRoutes(
 }
 
 /**
+ * The piece each piece file of `nodes` supplies its route (file-less virtual
+ * routes aside): its kind, except a lazy `.vue` file (scanned as a
+ * `component` piece), which is its route's component unless a `.component`
+ * piece of the route is there, and then its lazy route (SPEC J1.17: its
+ * default export is a lazy route object, as earlier versions wired it).
+ */
+export function pieceSlotsOf(
+  nodes: Iterable<RouteNode>,
+): Map<RouteNode, RoutePieceName> {
+  const pieces = [...nodes].filter(
+    (node) =>
+      !node.isVirtual &&
+      (routePieces as ReadonlyArray<string>).includes(node._fsRouteType),
+  )
+  const componentPieceOf = new Set(
+    pieces
+      .filter((node) => node._fsRouteType === 'component' && !node._lazyVue)
+      .map((node) => node.routePath),
+  )
+  return new Map(
+    pieces.map((node) => [
+      node,
+      node._lazyVue && componentPieceOf.has(node.routePath)
+        ? 'lazy'
+        : (node._fsRouteType as RoutePieceName),
+    ]),
+  )
+}
+
+/**
  * Two files supplying one piece of one route (`a.lazy.tsx` and
- * `a/lazy.tsx`): the tree imports one of them, so edits of the other never
- * show. A lazy `.vue` file next to a `.component.vue` piece is that route's
- * lazy route, not a second component (SPEC J1.17).
+ * `a/lazy.tsx`, `a.lazy.vue` beside `a.component.vue` and `a/lazy.ts`): the
+ * tree imports one of them, so edits of the other never show.
  */
 function warnDuplicatePieces(
   nodes: ReadonlyArray<RouteNode>,
@@ -77,18 +106,12 @@ function warnDuplicatePieces(
   logger: Logger,
 ) {
   const filesBySlot = new Map<string, Array<string>>()
-  for (const node of nodes) {
-    if (
-      !node.isVirtual &&
-      (routePieces as ReadonlyArray<string>).includes(node._fsRouteType)
-    ) {
-      const piece = node._lazyVue ? 'lazy `.vue`' : node._fsRouteType
-      const slot = `${node.routePath ?? ''}\0${piece}`
-      filesBySlot.set(slot, [
-        ...(filesBySlot.get(slot) ?? []),
-        displayFile(node.fullPath, root),
-      ])
-    }
+  for (const [node, piece] of pieceSlotsOf(nodes)) {
+    const slot = `${node.routePath ?? ''}\0${piece}`
+    filesBySlot.set(slot, [
+      ...(filesBySlot.get(slot) ?? []),
+      displayFile(node.fullPath, root),
+    ])
   }
   for (const [slot, files] of filesBySlot) {
     if (files.length > 1) {

@@ -374,20 +374,28 @@ describe('empty files', () => {
 })
 
 // Only one of them can be the route's: the other's edits would never show.
+// (next to a `.component.vue` piece, a lazy `.vue` file is the route's lazy
+// route, as a `lazy.ts` file is)
 test.for([
-  ['a.lazy.tsx', 'a/lazy.tsx'],
-  ['a.component.vue', 'a/component.vue'],
+  { files: ['a.lazy.tsx', 'a/lazy.tsx'], target: 'react' },
+  { files: ['a.component.vue', 'a/component.vue'], target: 'vue' },
+  {
+    files: ['a.lazy.vue', 'a/lazy.ts'],
+    besides: ['a.component.vue'],
+    target: 'vue',
+  },
 ] as const)(
-  'two files supplying one piece of a route (%s, %s) get a warning naming both',
-  async (files, { createApp }) => {
-    const target = files[0].endsWith('.vue') ? 'vue' : 'react'
+  'two files supplying one piece of a route ($files) get a warning naming both',
+  async ({ files, target, ...rest }, { createApp }) => {
+    const besides: ReadonlyArray<string> =
+      'besides' in rest ? rest.besides : []
     const root = await createApp({
       'src/routes/__root.tsx': rootRoute(target),
       'src/routes/a.tsx': fileRoute('/a', '{}', target),
       ...Object.fromEntries(
-        files.map((file) => [
+        [...files, ...besides].map((file) => [
           `src/routes/${file}`,
-          file.endsWith('.vue') ? sfc(file) : lazyFileRoute('/a'),
+          file.endsWith('.vue') ? sfc(file) : lazyFileRoute('/a', '{}', target),
         ]),
       ),
     })

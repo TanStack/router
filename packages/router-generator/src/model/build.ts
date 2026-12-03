@@ -20,6 +20,7 @@ import {
   sortRouteNodes,
 } from '../utils'
 import { routePieces } from '../types'
+import { pieceSlotsOf } from '../filesystem/scan'
 import type { Config } from '../config'
 import type { ScanResult } from '../filesystem/scan'
 import type {
@@ -31,8 +32,6 @@ import type {
   RouteProps,
   TreeModel,
 } from '../types'
-
-const pieceTypes: ReadonlyArray<FsRouteType> = routePieces
 
 const componentPieceRegex = new RegExp(`[./](${routePieces.join('|')})[.]`)
 const routeGroupPatternRegex = /\(.+\)/
@@ -53,6 +52,8 @@ interface Accumulator {
   routeNodes: Array<RouteNode>
   routePiecesByPath: Record<string, RoutePieces>
   routeNodesByPath: Map<string, RouteNode>
+  /** The piece each piece file supplies its route (`pieceSlotsOf`). */
+  pieceSlots: ReadonlyMap<RouteNode, RoutePieceName>
 }
 
 function getRoutePathSegmentMetadataForPath(
@@ -175,24 +176,10 @@ function handleNode(node: RouteNode, acc: Accumulator) {
     node.cleanedPath = removeTrailingSlash(node.cleanedPath)
   }
 
-  if (!node.isVirtual && pieceTypes.includes(node._fsRouteType)) {
+  const piece = acc.pieceSlots.get(node)
+  if (piece) {
     const pieces = (acc.routePiecesByPath[node.routePath!] ??= {})
-    const piece = node._fsRouteType as RoutePieceName
-    const other = pieces[piece]
-    if (
-      piece === 'component' &&
-      other &&
-      (other._lazyVue === true) !== (node._lazyVue === true)
-    ) {
-      // A lazy `.vue` file is the route's component (SPEC J1.17), except
-      // next to a `.component.vue` piece: that one is, and the lazy `.vue`
-      // file is the route's lazy route (its default export), as earlier
-      // versions wired it
-      pieces.component = node._lazyVue ? other : node
-      pieces.lazy = node._lazyVue ? node : other
-    } else {
-      pieces[piece] = node
-    }
+    pieces[piece] = node
 
     const anchorRoute = acc.routeNodesByPath.get(node.routePath!)
 
@@ -366,6 +353,7 @@ export function buildTreeModel(input: TreeModelInput): TreeModel {
     routeNodes: [],
     routePiecesByPath: {},
     routeNodesByPath: new Map(),
+    pieceSlots: pieceSlotsOf(routeFileNodes),
   }
   for (const node of routeFileNodes) {
     handleNode(node, acc)
