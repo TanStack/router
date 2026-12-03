@@ -103,8 +103,13 @@ export function getConfig(
 
   // the inline options, over those of the file when there is one, over
   // `defaults` (parsed once, so a file's value is not overwritten by an
-  // inline default)
-  let raw: Record<string, unknown> = { ...defaults, ...inlineConfig }
+  // inline default); an inline `undefined` is the option left out
+  const inline = Object.fromEntries(
+    Object.entries<unknown>(inlineConfig).filter(
+      ([, value]) => value !== undefined,
+    ),
+  )
+  let raw: Record<string, unknown> = { ...defaults, ...inline }
   if (exists) {
     // (the file allows the JSON regex-object form)
     // (a file that cannot be read fails with its read error)
@@ -126,7 +131,7 @@ export function getConfig(
         `[tanstack-router] ${configFilePathJson} must hold an object of options.`,
       )
     }
-    raw = { ...defaults, ...fileConfigRaw, ...inlineConfig }
+    raw = { ...defaults, ...fileConfigRaw, ...inline }
   }
   const parsed = configSchema.safeParse(raw)
   if (!parsed.success) {
