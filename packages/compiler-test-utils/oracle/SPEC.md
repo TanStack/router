@@ -371,7 +371,10 @@ dir)` is not a conflict by itself.
   form), of `__virtual.ts` files and of route files under `physical()` mounts are delivered edits like route files
   (modules the virtual config imports: OQ17c; a native JavaScript config, `.js`/`.mjs`/`.cjs`, keeps its first
   evaluation for the process: Node's module cache, through jiti 2.7.0). A `tsr.config.json` edit may take effect only at the next route file
-  event. How unchanged writes are suppressed is free.
+  event. How unchanged writes are suppressed is free. A route file that does not parse (R86): before a session's first
+  good tree (cold runs, builds, a dev server's first generation) the run fails naming it; after it (dev, watch) a file
+  that parsed before keeps its last good route, one that never parsed is left out of the tree, both with a warning,
+  and other changes keep generating.
 - **J1.11** Withdrawn (the option was removed from the product, #8737). The id stays unused.
 - **J1.12** Honour `disableLogging` for the route-generation logs it controls. This does not forbid warnings or
   errors G5 allows or requires (e.g. a non-route file under the routes directory that exports no `Route`: warn,

@@ -105,6 +105,55 @@ test('a dev server starting with a route file that does not parse reports it and
   expect(await readFile(config.generatedRouteTree, 'utf8')).toBe(committed)
 })
 
+test('a route file created broken in a dev session is left out with a warning, and other changes keep generating', async ({
+  createApp,
+}) => {
+  const root = await createApp({
+    'src/routes/__root.tsx': rootRouteFile(),
+    'src/routes/index.tsx': fileRoute('/'),
+    'src/routes/posts.tsx': fileRoute('/posts'),
+  })
+  const config = configOf(root, { disableLogging: false })
+  const reports: Array<unknown> = []
+  const generator = new Generator({ config, root })
+  const session = createGeneratorSession({
+    generator: () => generator,
+    report: (error) => reports.push(error),
+  })
+  await session.run()
+
+  const draft = path.join(root, 'src/routes/draft.tsx')
+  await writeFile(draft, 'export const Route = (')
+  const { diagnostics } = await captureDiagnostics(() =>
+    session.run({ type: 'create', path: draft }),
+  )
+  const warning = expectDiagnostic(diagnostics, {
+    severity: 'warning',
+    file: draft,
+    root,
+    position: { line: 1 },
+  })
+  expect(warning.text).toContain(
+    'is left out of the route tree until it parses',
+  )
+  expect(routeFiles(generator)).not.toContain(replaceBackslash(draft))
+
+  const posts = path.join(root, 'src/routes/posts.tsx')
+  await rm(posts)
+  await captureDiagnostics(() => session.run({ type: 'delete', path: posts }))
+  expect(reports).toEqual([])
+  const tree = await readFile(config.generatedRouteTree, 'utf8')
+  expect(tree).not.toContain('posts')
+  expect(tree).not.toContain('draft')
+  expect(routeFiles(generator)).toContain(
+    replaceBackslash(path.join(root, 'src/routes/index.tsx')),
+  )
+
+  await writeFile(draft, fileRoute('/draft'))
+  await session.run({ type: 'update', path: draft })
+  expect(routeFiles(generator)).toContain(replaceBackslash(draft))
+})
+
 const brokenTrees: Array<[string, Record<string, string>, string]> = [
   [
     'two route files for one route',

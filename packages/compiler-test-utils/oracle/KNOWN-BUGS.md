@@ -235,6 +235,12 @@ import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without aski
   (`Can't resolve`) until then. Main behaves the same. Ruled as is (2026-12-03): pruning deletions from the kept tree
   would show a wrong route without a word after a rename made during the error. SPEC J1.10. No row (the outcome is
   the limit).
+- **Dev and watch: a route file renamed into a name whose file does not parse yet drops its route until it parses**
+  (R86 amended 2026-12-03): a file the session never parsed is left out of the tree with a warning naming it, so the
+  old URL is served by another route (a splat, a parent's not-found) until the file parses. Freezing the tree instead
+  would block every other change of the session; a cold start, a build and `tsr generate` still fail naming the file.
+  SPEC J1.10. `router-generator/tests/unparsable-route-file.test.ts`: "a route file created broken in a dev session is
+  left out with a warning, and other changes keep generating".
 - **A decorated anonymous default class in a split route (`@dec export default class {}`): the chunk doesn't
   parse.** Decorator splicing is not claimed as supported (splicing decision 4, 2026-11-21): decorators get the
   splicing rule, no row. Rare shape (detail review S02 #5). SPEC G1. No row.

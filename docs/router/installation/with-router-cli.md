@@ -73,7 +73,7 @@ Continuously watches the specified directories and regenerates routes as needed.
 tsr watch
 ```
 
-In watch mode, and in the dev servers of the bundler plugins, such an error is printed and the route tree keeps its last good version until the files are fixed.
+In watch mode, and in the dev servers of the bundler plugins, such an error is printed and the route tree keeps its last good version until the files are fixed. Once a first route tree has been generated, a route file that does not parse is reported with a warning instead: it keeps its last good route, or stays out of the route tree if it has never parsed, and other changes keep regenerating the tree.
 
 With file-based routing enabled, whenever you start your application in development mode, TanStack Router will watch your configured `routesDirectory` and generate your route tree whenever a file is added, removed, or changed.
 

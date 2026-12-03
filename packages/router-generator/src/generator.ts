@@ -1226,12 +1226,13 @@ export class Generator {
   }
 
   /**
-   * A route file that does not parse. Nothing of this generator knows its
-   * route (a cold run, a dev server's first generation, a file created
-   * broken): the run fails naming it and leaves the route tree on disk as it
-   * is (a route never silently drops out of a build). Else it
-   * keeps the facts of its last good content and is reported; a build fails
-   * on it (`build`).
+   * A route file that does not parse (SPEC R86). Before this generator's
+   * first good tree (a cold run, a build, a dev server's first generation)
+   * the run fails naming it and leaves the route tree on disk as it is: a
+   * route never silently drops out of a build. After it (dev or watch), a
+   * file never parsed is left out of the tree with a warning, so other
+   * changes keep generating, and a file that parsed before keeps the facts of
+   * its last good content. Either way a build fails on it (`readFiles`).
    */
   private unparsableFacts(
     file: string,
@@ -1240,15 +1241,17 @@ export class Generator {
   ): ContentFacts {
     const name = displayFile(file, this.root)
     const messages = diagnostics.map((d) => formatDiagnostic(name, d))
-    if (!previous) {
+    if (!previous && !this.generation.model) {
       throw new UnparsableRouteFileError(
         `Cannot generate the route of ${name}:\n${messages.join('\n')}`,
       )
     }
     // (a file the tree left out has no route to keep)
-    const kept = previous.facts.included
-      ? " The route tree keeps this file's last good route until it parses."
-      : ''
+    const kept = !previous
+      ? ' The file is left out of the route tree until it parses.'
+      : previous.facts.included
+        ? " The route tree keeps this file's last good route until it parses."
+        : ''
     for (const message of messages) {
       // (the parser's message may end without a period)
       this.logger.warn(
@@ -1256,7 +1259,7 @@ export class Generator {
       )
     }
     return {
-      facts: previous.facts.included ? previous.facts : { included: false },
+      facts: previous?.facts.included ? previous.facts : { included: false },
       unparsable: messages.join('\n'),
     }
   }
