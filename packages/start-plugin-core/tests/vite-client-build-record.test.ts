@@ -3,6 +3,8 @@
  * rendering, the written output at `writeBundle`, an unwritten build's at `generateBundle`, never a dev server's; the
  * RSC provider list likewise. Watch rows: `tests/integration/start-build-settlement-record.test.ts`.
  */
+import path from 'node:path'
+import { normalizePath } from 'vite'
 import { describe, expect, test, vi } from 'vitest'
 import { START_ENVIRONMENT_NAMES } from '../src/constants'
 import { startManifestPlugin } from '../src/vite/start-manifest-plugin/plugin'
@@ -21,6 +23,9 @@ vi.mock('@tanstack/start-server-core/virtual-modules', () => ({
     serverFnResolver: '#tanstack-start-server-fn-resolver',
   },
 }))
+
+// A resolved Vite root: absolute and normalized on every system (`/app` is not absolute on Windows).
+const root = normalizePath(path.resolve('/app'))
 
 const bundle = {
   'entry.js': {
@@ -122,7 +127,7 @@ describe('the Vite client-build record', () => {
         name: START_ENVIRONMENT_NAMES.client,
         mode,
         config: {
-          root: '/app',
+          root,
           build: {
             write,
             watch,
@@ -161,7 +166,7 @@ describe("a separate provider's list (RSC)", () => {
         name: 'rsc',
         mode: 'build',
         config: {
-          root: '/app',
+          root,
           build: { write, watch: watch ? {} : null, outDir: 'dist' },
         },
       },
