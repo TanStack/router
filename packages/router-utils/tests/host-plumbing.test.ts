@@ -4,6 +4,7 @@
  * coverage: no oracle app names a source by a `file:` URL of another host,
  * builds under a path with a `#` on Rsbuild, or reads a compile's read list.
  */
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { emittedMapTexts, locateDiagnostics } from '../src/compiler'
@@ -88,10 +89,15 @@ describe('a located diagnostic of a derived module', () => {
 
 describe('the fill of an emitted map', () => {
   it('skips a source named by a file URL of another host', () => {
+    // (absolute on this system: a drive letter on Windows)
+    const app = path.resolve('/app')
     let compilationHook!: (compilation: never) => void
     const compiler: EmittedMapsCompilerLike = {
-      context: '/app',
-      options: { devtool: 'source-map', output: { path: '/app/dist' } },
+      context: app,
+      options: {
+        devtool: 'source-map',
+        output: { path: path.join(app, 'dist') },
+      },
       webpack: {
         Compilation: { PROCESS_ASSETS_STAGE_DEV_TOOLING: 0 },
         sources: { RawSource: class {} as never },
@@ -102,13 +108,13 @@ describe('the fill of an emitted map', () => {
       },
     }
     const record = emittedMapTexts(compiler, 'dev', () => true)!
-    expect(record('/app/src/a.ts', 'A')).toBe(true)
+    expect(record(path.join(app, 'src/a.ts'), 'A')).toBe(true)
     let processAssets!: (
       assets: Record<string, { source: () => unknown }>,
     ) => void
     const updated: Array<string> = []
     compilationHook({
-      outputOptions: { path: '/app/dist' },
+      outputOptions: { path: path.join(app, 'dist') },
       chunks: [{ hash: 'h', files: ['main.js'], auxiliaryFiles: [] }],
       getAsset: (name: string) =>
         name === 'main.js'
