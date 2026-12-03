@@ -1,7 +1,7 @@
 /** Host contract (see README.md, "Hosts"). */
 import { stat } from 'node:fs/promises'
 import { isBuiltin } from 'node:module'
-import { OWNED_QUERY_KEYS, identify } from './identity'
+import { identify } from './identity'
 import { EXTERNAL_RESOLUTION, PlanCache, fileOfRead } from './cache'
 import { isVirtualId } from './facts'
 import { count } from './stats'
@@ -59,15 +59,12 @@ type PlannerDataOf<
 /** Planner `TName`'s configuration (`CompileConfig.perPlanner[TName]`, `ctx.config`). */
 export type PlannerConfig<TName extends string> = PlannerDataOf<TName, 'config'>
 /** Planner `TName`'s phase A result (`PrefetchContext.set`, `PlanContext.prefetched`). */
-export type PlannerPrefetch<TName extends string> = PlannerDataOf<
-  TName,
-  'prefetch'
->
+type PlannerPrefetch<TName extends string> = PlannerDataOf<TName, 'prefetch'>
 /** Planner `TName`'s facts (`PlanContext.setFacts`, `PlanFacts.planners[TName]`). */
 export type PlannerFacts<TName extends string> = PlannerDataOf<TName, 'facts'>
 
 /** `CompileConfig.perPlanner`: each planner's configuration under its name. */
-export type PlannerConfigs = {
+type PlannerConfigs = {
   [TName in keyof PlannerData & string]?: PlannerConfig<TName>
 } & Record<string, unknown>
 
@@ -228,7 +225,7 @@ export interface HostServices {
  * reaches another file only through its context's reads (`FileParts`, the
  * `ExportResolver`, `resolve`), which record what it read.
  */
-export type PlannerHost = Pick<HostServices, 'routes' | 'services'>
+type PlannerHost = Pick<HostServices, 'routes' | 'services'>
 
 /**
  * The parts of another file a planner reads (README.md, "Values and
@@ -246,7 +243,7 @@ export interface FileParts {
   names: (canonicalId: string) => Promise<ReadonlyArray<string>>
 }
 
-export interface GateContext<TName extends string = string> {
+interface GateContext<TName extends string = string> {
   identity: SourceIdentity
   config: PlannerConfig<TName>
 }
@@ -378,11 +375,6 @@ export function planCacheFor(caches: CompilerCaches, env: string): PlanCache {
 export function liveKey(caches: CompilerCaches, key: PlanKey): boolean {
   return caches.plans.get(key.env)?.live(key) ?? false
 }
-
-/** A query carrying one of the compiler-owned keys (`OWNED_QUERY_KEYS`: the derived module ids). */
-export const OWNED_QUERY_RE = new RegExp(
-  `(?:^|[?&])(?:${Object.values(OWNED_QUERY_KEYS).join('|')})(?:=|&|$)`,
-)
 
 /** A file event, as a host reports it. */
 export interface FileChange {

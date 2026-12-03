@@ -59,6 +59,14 @@ export const OWNED_QUERY_KEYS = {
 const OWNED_KEY_SET = new Set<string>(Object.values(OWNED_QUERY_KEYS))
 
 /**
+ * An id's query carrying one of the compiler-owned keys (a derived module
+ * id), as a host's hook filter tests it before `identify` reads the id.
+ */
+export const OWNED_QUERY_RE = new RegExp(
+  `(?:^|[?&])(?:${[...OWNED_KEY_SET].join('|')})(?:=|&|$)`,
+)
+
+/**
  * The query key of a denied file's module that an import vouched for
  * (import protection): `F?tss-real`, the file as written; `F?tss-real=file`,
  * the file with only its file rule lifted. Printed by a plan (`realId`,

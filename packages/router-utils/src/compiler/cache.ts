@@ -18,7 +18,7 @@ import type { CompilerCaches, HostServices } from './host'
 import type { Part } from './readers'
 
 /** What a compile read of one file: the key of each part it read (README.md, "Values and summaries"). */
-export interface PartsRead {
+interface PartsRead {
   /** Its marker (null: none). Absent: not read. */
   marker?: TargetFacts['marker']
   /** Whether it has a summary. */
@@ -53,7 +53,7 @@ export type Read =
     }
 
 /** The path an entry is about (null: none, an external or failed resolution). */
-export function readPath(r: Read): string | null {
+function readPath(r: Read): string | null {
   switch (r.kind) {
     case 'parts':
       return pathOfId(r.canonicalId)
@@ -96,7 +96,7 @@ export interface ReadSource {
 }
 
 /** Whether an entry gives the answer it recorded, asked again. */
-export async function readCurrent(r: Read, src: ReadSource): Promise<boolean> {
+async function readCurrent(r: Read, src: ReadSource): Promise<boolean> {
   switch (r.kind) {
     case 'parts':
       return partsCurrent(r, src)

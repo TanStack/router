@@ -53,7 +53,7 @@ export interface LocatedDiagnosticsOptions {
 }
 
 /** What the helpers use of a webpack / Rspack module. */
-export interface LocatedModuleLike {
+interface LocatedModuleLike {
   buildInfo?: Record<string, unknown>
   identifier: () => string
   resource?: string

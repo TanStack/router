@@ -76,7 +76,7 @@ export class ModuleRecords {
      * compiler whose compilations start this one's, Rspack's RSC
      * coordinator's server compiler).
      */
-    private readonly compiler: IdleCompilerLike,
+    compiler: IdleCompilerLike,
     private readonly starter: () => IdleCompilerLike = () => compiler,
   ) {}
 

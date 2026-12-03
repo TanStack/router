@@ -19,8 +19,8 @@ export {
   langFromId,
   normalizePath,
   OWNED_QUERY_KEYS,
+  OWNED_QUERY_RE,
   pathOfId,
-  planKeyString,
   plainId,
   REAL_QUERY_KEY,
   realId,
@@ -79,7 +79,6 @@ export type {
   GlueImport,
   OutputId,
   PlaceFrag,
-  PlannerRewrites,
   RefTarget,
   SymRef,
   TextFrag,
@@ -113,7 +112,6 @@ export {
   fileModifiedAt,
   isAnalyzableSpecifier,
   liveKey,
-  OWNED_QUERY_RE,
   rebuildStarts,
   releaseEnvironment,
 } from './host'
@@ -142,8 +140,7 @@ export type { Settlement } from './pipeline'
 export type { ServerOnlyText } from './server-code'
 export { invariantDiagnostic, invariantViolated } from './self-checks'
 export type { InvariantViolation } from './self-checks'
-export { compilerStats, count, counting } from './stats'
-export type { CompilerCounter } from './stats'
+export { compilerStats, count } from './stats'
 
 // bundler-shaped helpers of the hosts (Vite builds, webpack-family loaders and
 // compilations, emitted source maps); nothing of the
@@ -160,13 +157,11 @@ export {
   watchDependencies,
   withOwnSourcesNamedByFile,
 } from './hosts/vite'
-export type { ModuleGraphLike } from './hosts/vite'
 export { ReaderMap } from './readers'
 export { composeLoaderMap, loaderText, webpackResourceId } from './hosts/loader'
 export { rebuildModulesWhere, reportingFailure } from './hosts/rebuild'
 export type { IdleCompilerLike, RebuildCompilationLike } from './hosts/rebuild'
 export { ModuleRecords } from './hosts/records'
-export type { HeldModules, ModuleRecordsHost } from './hosts/records'
 export { emittedMapTexts } from './hosts/emitted-maps'
 export type {
   EmittedMapsCompilerLike,

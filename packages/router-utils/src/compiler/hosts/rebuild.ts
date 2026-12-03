@@ -16,12 +16,6 @@ export interface RebuildCompilationLike<
     module: TModule,
     callback: (error?: Error | null) => void,
   ) => void
-  /**
-   * The modules this compilation built (webpack: a `WeakSet`, without a
-   * module its snapshot found current; Rspack: a `Set`, which also lists
-   * modules it did not build again).
-   */
-  builtModules?: { has: (module: TModule) => boolean }
   /** Rspack's compiler namespace names its version; webpack's does not. */
   compiler?: { webpack?: { rspackVersion?: string } }
   entries?: ReadonlyMap<string, { dependencies: ReadonlyArray<TDependency> }>
@@ -75,8 +69,9 @@ export async function reportingFailure(
 /**
  * Rebuilds the modules of `compilation` that `wanted` takes, in place. A
  * failed rebuild rejects once every module was handed over (the first
- * failure): a handed module is the bundler's, which builds it again at its
- * next compilation.
+ * failure; under the Rspack workaround below, the lead module's only: the
+ * others' callbacks are not awaited): a handed module is the bundler's,
+ * which builds it again at its next compilation.
  */
 export async function rebuildModulesWhere<
   TModule extends { identifier: () => string; resource?: string },

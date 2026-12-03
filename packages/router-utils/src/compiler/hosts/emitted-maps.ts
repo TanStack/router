@@ -19,7 +19,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /** A source map as the devtool emits it (the fields read here). */
-export interface EmittedSourceMap {
+interface EmittedSourceMap {
   sources?: Array<string | null>
   sourcesContent?: Array<string | null>
   sourceRoot?: string
@@ -127,7 +127,7 @@ function namesRoundTrip(
  * Gives each source of `map` that has no text the text `textOf` gives for
  * its file (a normalized path), if any. Returns the files it gave a text.
  */
-export function fillSourcesContent(
+function fillSourcesContent(
   map: EmittedSourceMap,
   textOf: (file: string) => string | undefined,
   context: string,
@@ -142,6 +142,8 @@ export function fillSourcesContent(
   let content = map.sourcesContent
   for (let i = 0; i < sources.length; i++) {
     const source = sources[i]
+    // (an empty text is a missing one: Rspack, seen on 2.3.x, writes ""
+    // where a module map had no text)
     if (!source || content?.[i]) {
       continue
     }

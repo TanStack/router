@@ -61,11 +61,6 @@ export function count(counter: CompilerCounter, n = 1): void {
   }
 }
 
-/** Whether the counters count (a host computes a count only then). */
-export function counting(): boolean {
-  return active !== null
-}
-
 const collected = new FinalizationRegistry<number>(() => {
   count('liveCaches', -1)
 })

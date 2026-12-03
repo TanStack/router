@@ -282,7 +282,7 @@ Text never needs reading to be separated:
   `Route` when the route registry says the router package's constructor made it
   (`RouteRegistry.lookup().routerConstructor`, recorded as a `route-registry` dependency), so the route tree's imports
   read no route file.
-- `RawFactsCache` retains, per canonical id, the facts of one read and its revision, and serves summaries and
+- `RawFactsCache` retains, per canonical id, the facts of its last read (no revision: an event marks them stale), and serves summaries and
   import-protection _target facts_ from it (`facts.ts` states its invalidation contract).
 - **Parts.** A planner reaches another file only through its context's reads (`FileParts`, an `ExportResolver` lookup,
   `resolve`), never the raw facts. Each read returns one part of the file and records its key: the **marker**,

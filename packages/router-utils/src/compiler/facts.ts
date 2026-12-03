@@ -2,8 +2,8 @@
  * `RawFacts`: the one owner of raw module text per canonical id (see
  * README.md, "Caches and freshness"). Serves summaries (raw domain) and J6
  * target facts (marker, export names, imports) from the same
- * read. Content-addressed, lazily built, invalidated by the watcher through
- * `markStale`.
+ * read. Keyed by canonical id (not by text), lazily built, invalidated by
+ * the watcher through `markStale`.
  *
  * Identity and invalidation contract. An entry holds the facts of one text,
  * and is invalidated by what can change that text:
@@ -129,7 +129,7 @@ export const isVirtualId = (canonicalId: string): boolean =>
  * without an extension parses as TypeScript without JSX (which reads any
  * JavaScript but JSX), a file without a language is not parsed.
  */
-export function summaryParse(canonicalId: string): ParseModuleOptions | null {
+function summaryParse(canonicalId: string): ParseModuleOptions | null {
   const id = identify(canonicalId)
   if (id.lang === null && !isVirtualId(canonicalId)) {
     return null

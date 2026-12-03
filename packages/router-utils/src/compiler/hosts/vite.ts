@@ -11,7 +11,7 @@ import type { CompilerCaches, HostServices } from '../host'
 import type { PlanKey } from '../identity'
 
 /** A message as a Vite plugin log (`this.warn`, `this.error`). */
-export interface ViteLog {
+interface ViteLog {
   message: string
   id: string
   frame?: string
@@ -115,7 +115,7 @@ export function isFinalBuild(
 }
 
 /** What the reader map's hooks read of a Vite dev environment's module graph. */
-export interface ModuleGraphLike<TNode> {
+interface ModuleGraphLike<TNode> {
   getModulesByFile: (file: string) => Set<TNode> | undefined
   getModuleById: (id: string) => TNode | undefined
   invalidateModule: (mod: TNode) => void
@@ -191,6 +191,13 @@ export async function readersHotUpdate<
   hosts: (env: string) => HostServices,
 ): Promise<Array<T> | undefined> {
   const readers = caches.readers!
+  // (Vite runs each environment's `hotUpdate` of one file event in turn,
+  // client first, with one `timestamp`: `monotonicDateNow` in Vite 8.4,
+  // unique per event; Vite 6.4's `Date.now()` may repeat within a
+  // millisecond, but chokidar's 50 ms change throttle keeps one file's
+  // events of one kind apart. A newer event of the file may end the
+  // older one's hooks early (Vite 8.4's `isStale`): the environments left
+  // take their evicted keys at their next hook)
   await readers.event(
     caches,
     `${change.kind}\0${change.path}\0${event.timestamp}`,
@@ -451,7 +458,11 @@ export function watchLoadedFile(ctx: HookContext, file: string): void {
   }
 }
 
-/** Whether Rolldown builds the environment under a watcher: a watch build, Vite's bundled dev. */
+/**
+ * Whether Rolldown builds the environment under a watcher: a watch build,
+ * Vite's bundled dev (`config.isBundled`: the resolved field of Vite 8's
+ * experimental `experimental.bundledDev`, seen on 8.4.0; absent before 8).
+ */
 function rolldownWatches(ctx: HookContext): boolean {
   return ctx.environment.mode === 'build'
     ? ctx.meta.watchMode
@@ -475,7 +486,7 @@ export async function loadDerivedSource(
   if (
     (identity.derived === null && identity.real === null) ||
     identity.foreignQuery !== '' ||
-    identity.path.startsWith('\0')
+    isVirtualId(identity.path)
   ) {
     return null
   }
@@ -512,7 +523,7 @@ export async function loadDerivedSource(
  * refresh boundary, Start's server-function provider), and one imported by
  * nothing (a dead end) or by a module of another file.
  */
-export async function liveModules<
+async function liveModules<
   T extends {
     id: string | null
     url: string
