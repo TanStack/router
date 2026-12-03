@@ -24,7 +24,7 @@ export type AbstractValue =
   | { t: 'factory'; kind: Kind }
   | { t: 'startInstance' }
   | { t: 'builder'; kind: Kind; links: Array<Link> }
-  | { t: 'serverFn' | 'middleware'; links: Array<Link> }
+  | { t: 'serverFn'; links: Array<Link> }
   /** `returns`: what calling it gives, when an implementation returns a known value. */
   | { t: 'isoFn'; links: Array<Link>; returns?: AbstractValue }
   | { t: 'envOnlyResult'; kind: 'server' | 'client' }
@@ -45,7 +45,7 @@ export const UNKNOWN: AbstractValue = { t: 'unknown' }
 export interface RecognizerTable {
   /** specifier → exported name → factory kind. */
   factories: Record<string, Record<string, Kind>>
-  /** The kinds whose call yields a configurable builder, and the terminal value each reaches (`handler` → serverFn; `server`/`client` → isoFn; value use → middleware). */
+  /** The kinds whose call yields a configurable builder, and the terminal value each reaches (`handler` → serverFn; `server`/`client` → isoFn; `middleware`: none, a middleware stays a builder whatever its links). */
   terminal: Record<Kind, 'serverFn' | 'middleware' | 'isoFn'>
   /** Kinds whose call site is an env-only candidate. */
   envOnlyKinds: Record<Kind, 'server' | 'client'>
@@ -265,7 +265,6 @@ export function joinValues(a: AbstractValue, b: AbstractValue): AbstractValue {
         ? { t: 'builder', kind: a.kind, links: common(a.links, b.links) }
         : UNKNOWN
     case 'serverFn':
-    case 'middleware':
       return b.t === a.t ? { t: a.t, links: common(a.links, b.links) } : UNKNOWN
     case 'isoFn': {
       // what a call gives survives the join, or the join is no isomorphic

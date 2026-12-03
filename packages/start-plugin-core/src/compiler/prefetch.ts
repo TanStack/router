@@ -84,7 +84,6 @@ export function isStartValue(
     case 'startInstance':
     case 'builder':
     case 'serverFn':
-    case 'middleware':
     case 'isoFn':
     case 'envOnlyResult':
       return true
@@ -99,14 +98,13 @@ export function isStartValue(
 
 /**
  * Whether an import's value gives start-env something to plan: a Start
- * value but a finished one. A server fn, a middleware and an env-only result
- * are terminal (a call of them, a member, passing them on adds no chain,
- * candidate or escape), so a module that only uses them stays verbatim.
+ * value but a finished one. A server fn and an env-only result are terminal
+ * (a call of them, a member, passing them on adds no chain, candidate or
+ * escape), so a module that only uses them stays verbatim.
  */
 function startsCandidate(table: RecognizerTable, v: AbstractValue): boolean {
   switch (v.t) {
     case 'serverFn':
-    case 'middleware':
     case 'envOnlyResult':
       return false
     case 'function':
