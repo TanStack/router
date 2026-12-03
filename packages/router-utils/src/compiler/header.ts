@@ -105,17 +105,32 @@ export function itemStart(
       start = c.start
     }
   }
-  const c = next > from ? comments[next - 1]! : undefined
-  if (
-    start === at &&
-    c !== undefined &&
-    source.slice(c.end, at).trim() === '' &&
-    ANNOTATION_RE.test(c.value) &&
-    !FILE_RE.test(c.value)
-  ) {
-    start = c.start
+  if (start === at) {
+    start = annotationBefore(file, at)?.start ?? at
   }
   return { start, next }
+}
+
+/** The annotation comment directly before `at` (`ANNOTATION_RE`), the code's there. */
+export function annotationBefore(file: SourceFile, at: number): Range | null {
+  const comments = file.comments
+  let lo = 0
+  let hi = comments.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (comments[mid]!.end <= at) {
+      lo = mid + 1
+    } else {
+      hi = mid
+    }
+  }
+  const c = comments[lo - 1]
+  return c !== undefined &&
+    file.source.slice(c.end, at).trim() === '' &&
+    ANNOTATION_RE.test(c.value) &&
+    !FILE_RE.test(c.value)
+    ? { start: c.start, end: c.end }
+    : null
 }
 
 /** Where a statement's text starts: an exported class's decorators may precede `export`, where Yuku's node starts. */

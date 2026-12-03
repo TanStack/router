@@ -71,6 +71,31 @@ ${callByIdExports}`,
     },
   )
 
+  test('a pure-annotated client-only fn whose argument the client keeps still runs it', async () => {
+    const { client } = await buildStart({
+      bundler,
+      files: {
+        ...routeFiles,
+        'src/fns.ts': `import { createClientOnlyFn } from '@tanstack/react-start'
+function register() {
+  ;(globalThis as any).registered = 'MARK_REGISTERED'
+  return () => 1
+}
+const f = /* @__PURE__ */ createClientOnlyFn(register())
+`,
+        'src/client-entry.ts': `export { getRouter } from './router'
+import './fns'
+export const registered = () => (globalThis as any).registered
+`,
+        'src/ssr-entry.ts': `export { getRouter } from './router'\n`,
+      },
+      entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
+    })
+    expect((await client.run(`return entry.registered()`)).result).toBe(
+      'MARK_REGISTERED',
+    )
+  })
+
   test('a module whose only import the client erases stays a module', async () => {
     const { client } = await buildStart({
       bundler,

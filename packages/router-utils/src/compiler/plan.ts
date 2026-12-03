@@ -8,6 +8,7 @@
  * Yuku object is reachable (`freeze.ts`).
  */
 import { wrappedParent } from '../syntax'
+import { annotationBefore } from './header'
 import { deriveId, edgeKeyOf } from './identity'
 import { NameAllocator } from './names'
 import { computePlacement } from './placement'
@@ -499,6 +500,11 @@ export class AnalysisPlan implements PlanContext {
       body,
       by: r.by,
     })
+    // (the call's annotation goes with it: none for what stays)
+    const annotation = annotationBefore(file, site.start)
+    if (annotation !== null) {
+      this.rewrites.edit({ range: annotation, body: [], by: r.by })
+    }
     if (site !== r.node) {
       // (the wrappers leave with the call)
       this.rewrites.edit({
