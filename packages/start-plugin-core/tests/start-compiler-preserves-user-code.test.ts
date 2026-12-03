@@ -695,14 +695,17 @@ test('an import or re-export attribute written with assert keeps working in ever
 import config from './config.json' assert { type: 'json' }
 import secrets from './secrets.json' assert { type: 'json' }
 export { default as palette } from './palette.json' assert { type: 'json' }
+export { plain } from './plain' assert {}
 export const theme = config.theme
 export const fn = createServerFn().handler(async () => secrets.key)`,
+    'plain.ts': `export const plain = 'plain'\n`,
     'config.json': `{ "theme": "dark" }`,
     'palette.json': `{ "accent": "teal" }`,
     'secrets.json': `{ "key": "MARK_KEY" }`,
   })
   expect(await inPage(served, 'return module.theme')).toBe('dark')
   expect(await inPage(served, 'return module.palette.accent')).toBe('teal')
+  expect(await inPage(served, 'return module.plain')).toBe('plain')
   expect(await callServerFnThroughCallers(served, 'module.fn')).toBe('MARK_KEY')
 })
 

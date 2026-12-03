@@ -344,21 +344,20 @@ export class AnalysisPlan implements Omit<PlanContext, 'config'> {
       roots: [],
     })
     // J2.17: the deprecated `assert` keyword of import and re-export
-    // attributes is printed as `with` wherever the statement lands (browsers
-    // dropped `assert`)
+    // attributes (an empty clause too) is printed as `with` wherever the
+    // statement lands (browsers dropped `assert`)
     const code = analysis.source.code
     for (const stmt of analysis.file.program.body) {
       if (
         (stmt.type !== 'ImportDeclaration' &&
           stmt.type !== 'ExportNamedDeclaration' &&
           stmt.type !== 'ExportAllDeclaration') ||
-        !stmt.source ||
-        stmt.attributes.length === 0
+        !stmt.source
       ) {
         continue
       }
       const start = nextToken(code, stmt.source.end)
-      if (code.startsWith('assert', start)) {
+      if (start < stmt.end && code.startsWith('assert', start)) {
         this.rewrites.edit({
           range: { start, end: start + 'assert'.length },
           body: [{ k: 'text', parts: ['with'] }],
