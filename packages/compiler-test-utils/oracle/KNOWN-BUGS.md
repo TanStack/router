@@ -227,6 +227,34 @@ import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without aski
   window; landing-3 review, G1); `router-generator/tests/watch-session.test.ts` "a physical() mount moved away from a
   directory and back to its parent sees the files created under that directory" holds the settled case. Fix: the
   re-scan for the new targets reports what it finds against them, so an event filtered during it is not lost.
+- **The mock of a marked file of a custom compiled type exports only `default`** (main too; `import { view } from
+'./v.kit'`, `v.kit` with the server-only marker and a plugin compiling `.kit`): the mock describes the target as
+  bytes (a file that is no code), whose mock is a default, so the named import fails to link instead of getting a
+  mock. SPEC J6.8. No pin (start hunt S5b). Fix: a type another plugin compiles to JavaScript is described by its
+  compiled exports.
+- **Vite: an import with a `#fragment` whose edge module the import vouches for or mocks names no export of the file**
+  (main too; `import { secret } from './db.server.ts#x'` that `allowImport` allows, or mocked): `identify` reads the
+  id's extension as `ts#x`, so the file has no language and the importer's plan reads none of its exports; the edge
+  module re-exports `default`, and the build fails `MISSING_EXPORT` (a default import works). SPEC J6.6, J6.8.
+  `start-plugin-core/tests/integration/importProtection/fragment-specifier.test.ts` holds the default-import case. No
+  pin (start hunt S4). Fix: the facts of a `#fragment` id are read from the file before the fragment, as the rules
+  judge it (`idsOf`).
+- **Late pass: `export *` of a module is refused when its target exports a builder only as `default`, or a name the
+  barrel shadows** (main too; an MDX module with `export * from './t'`): `judgeLateExports` opens each star target's
+  exports instead of the barrel's, so it misses that a star passes on no `default` and that the barrel's own export
+  wins. SPEC J4.12. No pin (start hunt S10). Fix: open the barrel's exports (`openExport` on the barrel).
+- **Custom ids: app text holding a well-formed placeholder token is replaced or reported missing** (`__TSS_FN_ID_…__`
+  in a string, decoding to a two-string JSON array): the output patch takes any such token, not only the positions
+  the compiler printed. SPEC J4.4. No pin (start hunt S11; narrowed 12-03). Fix: the patch replaces the compiler's
+  own placeholder positions.
+- **A custom id of `__proto__` is never found** (`generateFunctionId` returning `__proto__`, which `customIdCheck`
+  accepts): the manifest's quoted key `'__proto__': {…}` sets the object's prototype, and the lookup (`Object.hasOwn`)
+  misses it, so client and server calls answer "Server function info not found". A computed key in the manifest
+  generator does not reach builds: their ids are placeholders until the output patch. SPEC J4.4. No pin (start hunt
+  S6; waits on a decision). Fix: the id calls its function, or `customIdCheck` refuses it.
+- **A map whose `sourceRoot` is an invalid `file:` URL throws while locating a report** (`resolveSource`:
+  `new URL` runs outside the `try`); no tool writes such a map. SPEC J6.5. No pin (start hunt S14, unreachable in
+  practice). Fix: the URL is parsed inside the `try`, and the source is not found.
 
 ## Known incorrect rejections (accepted, R89)
 
