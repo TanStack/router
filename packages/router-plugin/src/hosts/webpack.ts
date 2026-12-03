@@ -66,7 +66,7 @@ export interface CompilerLike extends IdleCompilerLike {
   /**
    * The target's platform, as the bundler resolved it (`browserslist`
    * queries, versioned Electron targets): webpack, Rspack 2. Set once the
-   * plugins applied, by `environment`.
+   * configuration's plugins applied, before `environment`.
    */
   platform?: { web?: boolean | null; webworker?: boolean | null } | false
   options: {
@@ -80,7 +80,6 @@ export interface CompilerLike extends IdleCompilerLike {
     thisCompilation?: {
       tap: (name: string, fn: (compilation: CompilationLike) => void) => void
     }
-    environment: { tap: (name: string, fn: () => void) => void }
     beforeRun: { tap: (name: string, fn: () => void) => void }
     finishMake: {
       tapPromise: (
@@ -206,10 +205,7 @@ export function createRouterCompilerWebpackPlugin(
   // a context the factory didn't make fails here, not in the build
   contextInternals(routerPluginContext)
   return {
-    apply(compiler) {
-      // (the target's platform is resolved once the plugins applied)
-      compiler.hooks.environment.tap(PLUGIN_NAME, () => applyCompiler(compiler))
-    },
+    apply: applyCompiler,
   }
 
   function applyCompiler(compiler: CompilerLike): void {
@@ -223,16 +219,25 @@ export function createRouterCompilerWebpackPlugin(
       bundler,
       mode,
     })
-    const envType: 'client' | 'server' = targetsServer(compiler)
-      ? 'server'
-      : 'client'
-    const envName = compiler.name ?? envType
+    // The compiler's side and name, read where first needed (in its
+    // compilations): its target's platform is resolved once the
+    // configuration's plugins applied, and a program may apply the plugin
+    // to a compiler it created
+    let env: { name: string; type: 'client' | 'server' } | undefined
+    const envOf = () => {
+      if (!env) {
+        const type = targetsServer(compiler) ? 'server' : 'client'
+        env = { name: compiler.name ?? type, type }
+      }
+      return env
+    }
     // (made whether or not the planner applies: a compiler without one
     // was given the loader rule without the plugin, which the loader says)
     const registry = ((compiler as unknown as Record<string, unknown>)[
       LOADER_REGISTRY
     ] ??= new Map<string, LoaderImpl>()) as Map<string, LoaderImpl>
-    if (!session.appliesTo(envType)) {
+    // (the planner's sides differ in route HMR only: a client's)
+    if (!session.appliesTo('client') && !session.appliesTo('server')) {
       return
     }
     const instance = `${bundler}-${++instances}`
@@ -249,7 +254,8 @@ export function createRouterCompilerWebpackPlugin(
         caches: session.caches,
         services: () => session.host,
         configured: (key) =>
-          key.env === envName && key.configKey === session.configKey(envType),
+          key.env === envOf().name &&
+          key.configKey === session.configKey(envOf().type),
         restores: persistent,
       },
       compiler,
@@ -279,7 +285,7 @@ export function createRouterCompilerWebpackPlugin(
       instance,
       createLoaderImpl(
         session,
-        { name: envName, type: envType },
+        envOf,
         emittedMapTexts(
           compiler as unknown as EmittedMapsCompilerLike,
           mode,

@@ -98,7 +98,8 @@ function diagnosticError(d: LocatedDiagnostic): Error {
 
 export function createLoaderImpl(
   compiler: RouterCompiler,
-  env: { name: string; type: 'client' | 'server' },
+  /** The compiler's environment (read at its first module). */
+  env: () => { name: string; type: 'client' | 'server' },
   recordMapText: RecordMapText | null,
   records: LoaderRecords,
 ): LoaderImpl {
@@ -108,7 +109,7 @@ export function createLoaderImpl(
     const result = await compiler.transform({
       id,
       code: () => (source ??= loaderText(bytes)),
-      env,
+      env: env(),
       wantMap: ctx.sourceMap !== false,
       // webpack-sources counts the map's lines at LF only
       lines: 'lf',
