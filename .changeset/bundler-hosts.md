@@ -33,6 +33,11 @@ Bundler hosts: Vite, Rsbuild, Rspack and webpack.
 - A server-only module of a file type Start does not compile (an app rule's `javascript/auto`) may import Start's runtime entry points (`@tanstack/react-start/server`); the build failed, saying its server code would ship to the client.
 - With RSC, an app's SWC rule keeps its own conditions (`issuerLayer`, `resourceQuery`): Start replaced its `issuerLayer` with the RSC layer, so a rule meant for another layer compiled the app's ordinary server code too.
 - Building the server environment without the client (`rsbuild build --environment ssr`) fails, as on Vite; it built a server that answered no client call and failed every page request.
+- One `tanstackStart()` plugin object in two Rsbuild instances builds each instance's app; the second built the first app's entries and routes.
+- A dev server whose first route generation fails (two files for one route) reports the generator's error and serves the app once the routes are fixed; the client compilation threw and hid the error.
+- With RSC, an app's SWC rule with `enforce: 'pre'` keeps its stage; it ran after the app's other loaders.
+- A file that is not code which an inline match resource names as a script (`./page.foo.js!=!./loader!./page.foo`) fails the build, naming the file, unless Start's late pass compiled it; it built, and a server function's handler in it shipped to the client.
+- With a `#` in the app's path, a route's page preloads the route's split chunks; the Start manifest linked none.
 - `server.build.staticNodeEnv: false` leaves the server's `process.env.NODE_ENV` to runtime, as on Vite, and Start resolves its output directories against the app's root, so SPA, prerender and sitemap builds started from another working directory find the server build.
 
 **Start on Vite:**
