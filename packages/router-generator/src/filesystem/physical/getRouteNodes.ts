@@ -93,7 +93,8 @@ export function listsPathUnder(
   return (
     isUnder(file, dir) &&
     file
-      .slice(dir.length + 1)
+      // (past the separator, which a volume root's path ends with)
+      .slice(dir.length + (dir.endsWith('/') ? 0 : 1))
       .split('/')
       .every(listed)
   )
