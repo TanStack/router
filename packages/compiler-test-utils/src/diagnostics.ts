@@ -60,7 +60,9 @@ export interface DiagnosticExpectation {
   root?: string
   /**
    * The position in the original source: 1-based line and optional column
-   * (1-based; webpack's and Rspack's 0-based columns meet it too). With `file`, it must come after the text names the file
+   * (1-based; webpack's and Rspack's 0-based `loc.start` columns meet it too,
+   * and so does a text's `line:column` one to the left: Vite and esbuild print
+   * 0-based columns). With `file`, it must come after the text names the file
    * and before it names another (a code frame's line anywhere).
    */
   position?: { line: number; column?: number }
@@ -369,12 +371,7 @@ function meets(
   return (
     expected.position === undefined ||
     atPosition ||
-    reportsPosition(
-      mentions,
-      lead,
-      expected.position,
-      locations.some(({ asGiven }) => asGiven),
-    )
+    reportsPosition(mentions, lead, expected.position)
   )
 }
 
@@ -851,18 +848,17 @@ function fileMentionsOfAll(text: string) {
 
 /**
  * Whether one of `mentions` reports `position` in its part of the text, or
- * `lead`'s frame line does; a column one to the left too when the tool gives
- * its columns as webpack and Rspack do (`asGiven`).
+ * `lead`'s frame line does; a column one to the left too (Vite's `File:` line
+ * and esbuild print 0-based columns, webpack and Rspack either).
  */
 function reportsPosition(
   mentions: Array<{ about: string; highlighted: Array<number> }>,
   lead: Array<number>,
   { line, column }: { line: number; column?: number },
-  asGiven: boolean,
 ) {
   if (column !== undefined) {
     const position = new RegExp(
-      `(?<!\\d)${line}:(?:${asGiven ? `${column}|${column - 1}` : column})(?!\\d)`,
+      `(?<!\\d)${line}:(?:${column}|${column - 1})(?!\\d)`,
     )
     return mentions.some(({ about }) => position.test(about))
   }
