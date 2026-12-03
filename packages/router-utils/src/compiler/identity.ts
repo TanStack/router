@@ -408,11 +408,24 @@ export function digestOf(value: unknown): string {
   return hash('sha1', canonicalJson(value), 'base64url').slice(0, 22)
 }
 
+/**
+ * JSON of plain data (strings, numbers, booleans, null, arrays and plain
+ * objects) with sorted keys; a key whose value is `undefined` is left out,
+ * as JSON does. Anything else throws: it has no faithful JSON, and two
+ * different values would read as one.
+ */
 export function canonicalJson(value: unknown): string {
-  if (value === undefined) {
+  if (value === undefined || value === null) {
     return 'null'
   }
-  if (value === null || typeof value !== 'object') {
+  if (typeof value !== 'object') {
+    if (
+      typeof value !== 'string' &&
+      typeof value !== 'number' &&
+      typeof value !== 'boolean'
+    ) {
+      throw new TypeError(`canonicalJson: not plain data (${typeof value})`)
+    }
     return JSON.stringify(value)
   }
   let out: string
@@ -426,17 +439,25 @@ export function canonicalJson(value: unknown): string {
     }
     return out + ']'
   }
+  const proto: unknown = Object.getPrototypeOf(value)
+  if (proto !== Object.prototype && proto !== null) {
+    throw new TypeError('canonicalJson: not plain data (an object of a class)')
+  }
   const record = value as Record<string, unknown>
   const keys = Object.keys(record)
   if (keys.length > 1) {
     keys.sort()
   }
   out = '{'
-  for (let i = 0; i < keys.length; i++) {
-    if (i > 0) {
-      out += ','
+  for (const key of keys) {
+    const v = record[key]
+    if (v !== undefined) {
+      out +=
+        (out.length > 1 ? ',' : '') +
+        JSON.stringify(key) +
+        ':' +
+        canonicalJson(v)
     }
-    out += JSON.stringify(keys[i]) + ':' + canonicalJson(record[keys[i]!])
   }
   return out + '}'
 }

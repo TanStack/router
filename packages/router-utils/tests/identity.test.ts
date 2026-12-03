@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  canonicalJson,
   deriveId,
   identify,
   isAssetId,
@@ -203,6 +204,22 @@ describe('identity', () => {
       const id = identify(`${dir}/src/a.tsx`)
       expect(id.path).toBe(`${dir}/src/a.tsx`)
       expect(id.lang).toBe('tsx')
+    }
+  })
+
+  it('writes plain data as JSON with sorted keys, and refuses anything else', () => {
+    expect(
+      canonicalJson({
+        b: [1, undefined, null],
+        a: undefined,
+        c: { y: 'x', x: true },
+      }),
+    ).toBe('{"b":[1,null,null],"c":{"x":true,"y":"x"}}')
+    expect(canonicalJson(Object.assign(Object.create(null), { a: 1 }))).toBe(
+      '{"a":1}',
+    )
+    for (const value of [() => 1, /a/, new Map(), new Date(0), 1n]) {
+      expect(() => canonicalJson({ value })).toThrow(TypeError)
     }
   })
 
