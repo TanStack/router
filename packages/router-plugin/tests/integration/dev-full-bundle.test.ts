@@ -130,3 +130,31 @@ export const Route = createFileRoute('/contact')({
     .poll(() => server.read('routeTree.gen.ts'), { timeout: 10_000 })
     .toContain("'/contact'")
 })
+
+// (the same watcher: `tsr.config.json` is watched for the generator too)
+test('a tsr.config.json edit in full-bundle dev applies to the route tree', async () => {
+  const server = await closeAtEnd(() =>
+    createDevServer({
+      dir: harnessDir,
+      prefix: '.dev-full-bundle-config-',
+      bundledDev: { entry: 'index.html' },
+      files: { ...files, 'tsr.config.json': '{}\n' },
+      plugins: ({ root }) => [
+        tanstackRouter({
+          target: 'react',
+          routesDirectory: path.join(root, 'routes'),
+          generatedRouteTree: path.join(root, 'routeTree.gen.ts'),
+          autoCodeSplitting: true,
+        }),
+        react(),
+      ],
+    }),
+  )
+  await server.clientBundle()
+  await server.write({
+    'tsr.config.json': `${JSON.stringify({ routeTreeFileHeader: ['// MARK_HEADER'] })}\n`,
+  })
+  await expect
+    .poll(() => server.read('routeTree.gen.ts'), { timeout: 10_000 })
+    .toContain('// MARK_HEADER')
+})

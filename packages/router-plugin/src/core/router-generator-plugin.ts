@@ -316,11 +316,12 @@ export function createRouterGeneratorPlugin(
       configureServer(server) {
         devServer = server
         // Vite's watcher reports the files it watches (watchChange): the
-        // generator's targets are added to it, since the routes may come
-        // from outside the root (`physical()` mounts, the virtual route
-        // config) and full-bundle dev (`experimental.bundledDev`) watches
-        // no root (Vite 8.4.0), only the bundle's files (SPEC J1.10).
-        // (chokidar ignores a path it already watches)
+        // generator's targets and `tsr.config.json` are added to it, since
+        // the routes may come from outside the root (`physical()` mounts,
+        // the virtual route config) and full-bundle dev
+        // (`experimental.bundledDev`) watches no root (Vite 8.4.0), only the
+        // bundle's files (SPEC J1.10). (chokidar ignores a path it already
+        // watches)
         let added: ReturnType<Generator['watchTargets']> | undefined
         const addTargets = () => {
           if (!generator || host.watch === false) {
@@ -332,7 +333,11 @@ export function createRouterGeneratorPlugin(
             return
           }
           added = targets
-          server.watcher.add([...targets.directories, ...targets.files])
+          server.watcher.add([
+            ...targets.directories,
+            ...targets.files,
+            resolveConfigPath({ configDirectory: ROOT }),
+          ])
         }
         addTargets()
         watchTargets = addTargets
