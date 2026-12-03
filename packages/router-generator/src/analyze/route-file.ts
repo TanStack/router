@@ -208,10 +208,10 @@ function isSuppression(
       )
 }
 
-/** A line break of the file (`lineEndingOf`'s). */
-const lineBreak = /\r\n?|\n/
+/** A line break of the file (`lineEndingOf`'s): a `\r\n` is one, never a `\r` and a `\n`. */
+const lineBreak = /\r\n|\r(?!\n)|\n/
 /** A blank line: two line breaks with only spaces between them. */
-const blankLine = /(?:\r\n?|\n)[^\S\r\n]*(?:\r\n?|\n)/
+const blankLine = /(?:\r\n|\r(?!\n)|\n)[^\S\r\n]*(?:\r\n|\r(?!\n)|\n)/
 
 /**
  * Where an added import goes: after the directive prologue and the

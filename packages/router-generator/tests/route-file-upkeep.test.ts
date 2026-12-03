@@ -718,6 +718,22 @@ export const Route = createFileRoute('/old')({})
       head: '',
       attached: `/* @ts-expect-error */\n\nexport const count`,
     },
+    ...(['\n', '\r\n'] as const).map((nl) => ({
+      name: `a suppression comment and its explanation, with ${nl === '\n' ? 'LF' : 'CRLF'} line endings`,
+      source: [
+        '// @ts-expect-error -- deliberately wrong',
+        '// an ordinary explanation',
+        "export const count: number = 'one'",
+        "export const Route = createFileRoute('/old')({})",
+        '',
+      ].join(nl),
+      head: '',
+      attached: [
+        '// @ts-expect-error -- deliberately wrong',
+        '// an ordinary explanation',
+        'export const count',
+      ].join(nl),
+    })),
     {
       name: 'a directive and a suppression comment, with CR line endings',
       source: `'use client'\r// @ts-expect-error\rexport const count: number = 'one'\rexport const Route = createFileRoute('/old')({})\r`,
