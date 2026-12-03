@@ -35,6 +35,7 @@ import {
   ASSET_FILE_RE,
   bytesRule,
   fileOrMarkerRule,
+  idsOf,
   importerInScope,
   isCode,
   judgesName,
@@ -376,6 +377,17 @@ export class ImportProtection {
       marker,
       real === null && this.judgesName(envType, path),
     )
+  }
+
+  /** The text of the file an id names (`idsOf`: the first of its paths that reads); null for none. @internal */
+  readBytes(id: string): string | null {
+    for (const name of idsOf(this.config, id)) {
+      const text = this.readSource(identify(name).path)
+      if (text !== null) {
+        return text
+      }
+    }
+    return null
   }
 
   /** `bytesRule` of this session's configuration (the scope cached). */
@@ -730,11 +742,12 @@ export class ImportProtectionEnv {
    * nothing denies it.
    */
   bytesViolation(id: string, text?: string): EdgeViolation | null {
-    const { path } = identify(id)
     const rule = this.ip.bytesRule(
       this.type,
       id,
-      ASSET_FILE_RE.test(path) ? null : (text ?? this.ip.readSource(path)),
+      ASSET_FILE_RE.test(identify(id).path)
+        ? null
+        : (text ?? this.ip.readBytes(id)),
     )
     return (
       rule &&

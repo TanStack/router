@@ -186,3 +186,35 @@ export const read = () => data.secret
     }).toEqual({ asked: 0, hasRealCode: false })
   })
 })
+
+// (Vite's own asset types: a file of one is no code, as `.png` is)
+test.each(['webmanifest', 'mov'])(
+  'vite build: allowImport is not asked about an import of a denied .server.%s asset',
+  async (extension) => {
+    const asked: Array<unknown> = []
+    const built = await buildStart({
+      bundler: 'vite',
+      files: {
+        [`src/poster.server.${extension}`]: `{ "name": "MARK_SECRET" }\n`,
+        'src/entry.ts': `import poster from './poster.server.${extension}'
+;(globalThis as any).poster = poster
+`,
+      },
+      entry: 'src/entry.ts',
+      start: {
+        importProtection: {
+          behavior: 'mock',
+          mockAccess: 'off',
+          allowImport: (info) => {
+            asked.push(info)
+            return true
+          },
+        },
+      },
+    })
+    expect({
+      asked: asked.length,
+      violations: built.violations.length,
+    }).toEqual({ asked: 0, violations: 1 })
+  },
+)

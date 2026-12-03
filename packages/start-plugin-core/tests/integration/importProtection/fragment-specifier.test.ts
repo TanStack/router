@@ -78,5 +78,56 @@ export const getSecret = createServerFn().handler(async () => 'MARK_HANDLER')
       })
       expect(client.where('MARK_HANDLER')).toBe('nowhere')
     })
+
+    // (the importer is outside the scope: the file's text is judged by
+    // itself; a webpack-family request reads `#x?raw` as a fragment)
+    test.runIf(bundler === 'vite')(
+      'of a marked file as ?raw text from an unchecked importer is reported, and the text is not in the client',
+      async () => {
+        const built = await build(
+          bundler,
+          {
+            'src/secrets.ts': `import '@tanstack/react-start/server-only'
+export const API_KEY = 'MARK_SECRET'
+`,
+            'lib/reader.ts': `import raw from '../src/secrets.ts#x?raw'
+export const text = raw
+`,
+            'src/entry.ts': `import { text } from '../lib/reader'
+;(globalThis as any).text = text
+`,
+          },
+          { behavior: 'mock', mockAccess: 'off' },
+        )
+        expect({
+          reported: built.violations.length > 0,
+          leaked: built.client.where('MARK_SECRET'),
+        }).toEqual({ reported: true, leaked: 'nowhere' })
+      },
+    )
+  },
+)
+
+describe.each(startBundlers)(
+  '%s build: an app under a directory named C#',
+  (bundler) => {
+    test('an import of a .server file fails the build, naming the importer', async () => {
+      const error = await failure(
+        buildStart({
+          bundler,
+          workspace: { app: 'C#/app', files: {} },
+          files: {
+            'src/db.server.ts': secretServerModule,
+            'src/entry.ts': `import { secret } from './db.server'
+;(globalThis as any).secret = secret
+`,
+          },
+          entry: 'src/entry.ts',
+        }),
+      )
+      expect(reportedViolations(error)).toEqual([
+        { environment: 'client', importer },
+      ])
+    })
   },
 )

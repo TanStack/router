@@ -86,19 +86,22 @@ function matchFile(
 }
 
 /**
- * The other id a target's file and marker rules judge, besides the id: when
- * its path holds a `#`, the path cut at its last `#`. A Vite id keeps a
- * specifier's `#fragment` (`./db.server.ts#x` loads `db.server.ts`), which no
- * id tells from a `#` of a path (`C#/src`): both are judged, and either one
- * denies. Null for an id without a `#`.
+ * The ids a target's file and marker rules judge: the id, and, when its
+ * path holds a `#` after the root, the path cut at its last `#`. A Vite id
+ * keeps a specifier's `#fragment` (`./db.server.ts#x` loads `db.server.ts`),
+ * which no id tells from a `#` of a file name: both are judged, and either
+ * one denies. A `#` of the root (`/work/C#/app`) is the path's.
  */
-function cutAtHash(id: string): string | null {
+export function idsOf(
+  config: ImportProtectionConfig,
+  id: string,
+): Array<string> {
   if (!id.includes('#')) {
-    return null
+    return [id]
   }
   const { path } = identify(id)
   const hash = path.lastIndexOf('#')
-  return hash === -1 ? null : path.slice(0, hash)
+  return hash < config.root.length ? [id] : [id, path.slice(0, hash)]
 }
 
 /** The file rule denying a module's own path in an environment of `envType` (`excludeFiles` skips it). */
@@ -108,11 +111,13 @@ export function ownFileRule(
   path: string,
 ): RuleRef | null {
   const rules = rulesFor(config, envType)
-  const cut = cutAtHash(path)
-  return (
-    unexcludedFileRule(config, rules, path) ??
-    (cut === null ? null : unexcludedFileRule(config, rules, cut))
-  )
+  for (const id of idsOf(config, path)) {
+    const rule = unexcludedFileRule(config, rules, id)
+    if (rule !== null) {
+      return rule
+    }
+  }
+  return null
 }
 
 function unexcludedFileRule(
@@ -131,13 +136,12 @@ type MarkerReader = (
 /**
  * The marker of a file (a statement of the file: honoured whatever
  * `excludeFiles` says, in every package), else the file rule on its
- * root-relative path (`excludeFiles` skips it), for the id and the id
- * `cutAtHash` gives (`marker` reads the marker of the one it is given). The
- * marker first: when both deny, the marker is the reason, and the file's
- * importers are judged by it (`allowImport` answering for a file rule never
- * lifts it). `files` false: the marker only (a module outside the scope that
- * is not the app's source on a client: file names are a convention of the
- * app's scope).
+ * root-relative path (`excludeFiles` skips it), for each of its ids
+ * (`idsOf`; `marker` reads the marker of the one it is given). The marker
+ * first: when both deny, the marker is the reason, and the file's importers
+ * are judged by it (`allowImport` answering for a file rule never lifts it).
+ * `files` false: the marker only (a module outside the scope that is not the
+ * app's source on a client: file names are a convention of the app's scope).
  */
 export async function fileOrMarkerRule(
   config: ImportProtectionConfig,
@@ -147,18 +151,17 @@ export async function fileOrMarkerRule(
   files: boolean,
 ): Promise<RuleRef | null> {
   const rules = rulesFor(config, envType)
-  let id: string | null = file
-  while (id !== null) {
-    const rel = relativeTargetPath(config, id)
-    const byFile =
-      files && !targetExcluded(rules, rel) ? matchFile(rules, rel) : null
+  for (const id of idsOf(config, file)) {
     if (markerViolates(envType, await marker(id))) {
       return { type: 'marker' }
     }
-    if (byFile !== null) {
-      return byFile
+    const rel = relativeTargetPath(config, id)
+    if (files && !targetExcluded(rules, rel)) {
+      const byFile = matchFile(rules, rel)
+      if (byFile !== null) {
+        return byFile
+      }
     }
-    id = id === file ? cutAtHash(file) : null
   }
   return null
 }
@@ -192,9 +195,14 @@ export function liftOf(rule: RuleRef | null): RealLift | null {
   return rule === null ? null : rule.type === 'marker' ? 'all' : 'file'
 }
 
-/** Files that are no code: a pattern can reach them, and nothing compiles them (their name is all a rule reads). */
+/**
+ * Files that are no code: a pattern can reach them, and nothing compiles
+ * them (their name is all a rule reads): styles, data, markup, and the
+ * asset types Vite (`KNOWN_ASSET_TYPES`) and Rsbuild build in. A type a
+ * user adds (`assetsInclude`) is not known here.
+ */
 export const ASSET_FILE_RE =
-  /\.(?:css|scss|sass|less|styl|stylus|pcss|postcss|json|json5|yaml|yml|toml|html|svg|png|jpe?g|gif|webp|avif|ico|bmp|woff2?|ttf|otf|eot|mp[34]|webm|ogg|wav|flac|aac|pdf|txt|wasm|zip)(?:\?|$)/i
+  /\.(?:css|scss|sass|less|styl|stylus|pcss|postcss|sss|json|json5|yaml|yml|toml|html|wasm|zip|a?png|bmp|jpe?g|jfif|pjpeg|pjp|gif|svg|ico|webp|avif|cur|jxl|tiff?|mp4|webm|ogg|mp3|wav|flac|aac|opus|mov|m4a|vtt|woff2?|eot|ttf|ttc|otf|webmanifest|pdf|txt)(?:\?|$)/i
 
 /**
  * Whether an id is a file's code, which a compile reads (a script, an SFC,
