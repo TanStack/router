@@ -516,9 +516,10 @@ dir)` is not a conflict by itself.
 - **J2.16 JSX runtime.** A chunk compiles its JSX under the same runtime and pragma semantics as its source module:
   the project's real JSX transform selects the same runtime for the chunk as for the untouched file. For a
   non-leading pragma comment (`/** @jsxImportSource … */` after the imports), the compiler keeps the original file's
-  effective decision: a pragma the transform ignores in the untouched file (Oxc and esbuild honour leading comments
-  only; Babel any) must not become effective in a chunk. Warning and leaving the file unsplit is also acceptable
-  (J2.8). Tests assert the rendered outcome only, compiling the untouched and the compiled module with the project's
+  effective decision: a pragma the transform ignores in the untouched file (Oxc and TypeScript honour leading
+  comments only, SWC one above any top-level statement, esbuild and Babel one anywhere) must not become effective in
+  a chunk. Warning and leaving the file unsplit is also acceptable (J2.8). Tests assert the rendered outcome only,
+  compiling the untouched and the compiled module with the project's
   real JSX transform and defaults, never comment placement or the runtime import's spelling. In development, a chunk
   holding components carries the file's `@refresh` comments (solid-refresh's `granular`, `skip`, `reload`; React
   Refresh's `reset`), which the refresh plugins read per module, each by a rule of its own: its components refresh as

@@ -415,6 +415,12 @@ const read = createServerOnlyFn(h); var h = b }`): the rule sees a redeclared `v
   module without that comment above it compiles with the default one. Oxc (Vite) and TypeScript read leading
   comments only and agree (the C5-03 rows run there). Write the pragma at the file's top. SPEC J2.16. No test (the
   outcome is the limit).
+- **A JSX pragma comment inside an import the router splits is lost on esbuild hosts** (detail review S02 #10):
+  `import { a, /** @jsxImportSource preact */ b } from './dep'`, with `b` read only by a split component. The route
+  module keeps the import of `a`, rebuilt from its specifiers, without the comment between them. esbuild (Vite 6 and
+  7, or an app's own esbuild JSX transform) reads a pragma anywhere: it compiles the file with preact and both the
+  route module and the split module with the default runtime. Oxc (Vite 8), SWC and TypeScript read no pragma there
+  and agree. Write the pragma at the file's top. SPEC J2.16. No test (the outcome is the limit).
 - **A route file read as text by a loader rule (`raw-loader`) still gets the router's output** (settlement step 5
   review, Fable). webpack and Rspack: a rule that makes the module JS (`use: 'raw-loader'` on `?raw`, no `type`) runs
   after the router plugin's `enforce: 'pre'` loader, so the text it exports is the compiled route module. The host
@@ -621,6 +627,14 @@ static made = … }` off the client also when the kept loader, the split compone
   refuses the position. Workaround: declare what the field reads above the statement. Control:
   `start-plugin-core/tests/createServerFn/load-positions.test.ts`: "is a compile error when it reads a declaration of
   its own statement, in an instance field of a class constructed while it is defined".
+
+- **A hoisted chain holding an async function called in place is refused when the function reads a binding declared
+  later after an `await`** (detail review S02 #11; a known incorrect rejection, contrived):
+  `createServerFn({ method: ((async () => { await 0; console.log(later) })(), 'GET') })` with `const later` in the
+  next statement reads `later` only once the module has run, yet the order refusal counts every read of a function
+  called in place as made when the chain is created; telling reads after a suspension apart needs a proof of every
+  path through the body, which the shared walk does not give. `main` refuses the position. Workaround: declare what
+  the function reads above the statement. No test (the outcome is the refusal).
 
 - **Code the client erases inside `<Hydrate>` children is still validated** (hotspot 5, §4; a known incorrect
   rejection): `createIsomorphicFn().server(() => this.x).client(…)` or `createServerOnlyFn(() => this.x)` in the
