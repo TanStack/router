@@ -26,18 +26,29 @@ export function resolvePackageEntryPath(packageName: string): string {
 /**
  * React Server Components need React 19: with RSC on, the app's React (as
  * its root resolves it) of an earlier major fails the config. The packages'
- * peer ranges admit React 18, which an app without RSC may use.
+ * peer ranges admit React 18, which an app without RSC may use. Major 0 is
+ * React's experimental channel (`0.0.0-experimental-…`), ahead of the latest
+ * major.
  */
 export function assertRscReact(root: string): void {
-  const manifest = createRequire(path.join(root, 'package.json')).resolve(
-    'react/package.json',
-  )
+  const required = `[tanstack-start] React Server Components (\`rsc.enabled\`) need React 19 or later`
+  let manifest: string
+  try {
+    manifest = createRequire(path.join(root, 'package.json')).resolve(
+      'react/package.json',
+    )
+  } catch {
+    throw new Error(
+      `${required}, and react does not resolve from ${root}. Install react and react-dom 19, or turn RSC off.`,
+    )
+  }
   const { version } = JSON.parse(readFileSync(manifest, 'utf8')) as {
     version: string
   }
-  if (Number(version.split('.')[0]) < 19) {
+  const major = Number(version.split('.')[0])
+  if (major !== 0 && major < 19) {
     throw new Error(
-      `[tanstack-start] React Server Components (\`rsc.enabled\`) need React 19 or later, and this app has react@${version}. Install react and react-dom 19, or turn RSC off.`,
+      `${required}, and this app has react@${version}. Install react and react-dom 19, or turn RSC off.`,
     )
   }
 }

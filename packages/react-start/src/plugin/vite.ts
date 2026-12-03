@@ -52,14 +52,18 @@ export function tanstackStart(
     }
   }
   return [
+    rscEnabled
+      ? {
+          name: 'tanstack-react-start:rsc-react',
+          // (before Start's own `pre` config; Vite's own default root)
+          enforce: 'pre',
+          config(config) {
+            assertRscReact(path.resolve(config.root ?? process.cwd()))
+          },
+        }
+      : null,
     {
       name: 'tanstack-react-start:config',
-      config(config) {
-        if (rscEnabled) {
-          // (before any plugin starts work: Vite's own default root)
-          assertRscReact(path.resolve(config.root ?? process.cwd()))
-        }
-      },
       configEnvironment(environmentName, options) {
         const needsOptimizeDeps =
           environmentName === START_ENVIRONMENT_NAMES.client ||

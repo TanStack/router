@@ -24,6 +24,18 @@ export const startPackages: Record<StartFramework, string> = {
 type ViteFactory = (options?: StartPluginOptions) => Array<PluginOption>
 type RsbuildFactory = (options?: StartPluginOptions) => RsbuildPlugin
 
+/** The built module an app imports Start's plugin of `bundler` from (`@tanstack/<framework>-start/plugin/<bundler>`). */
+export function startPluginFile(
+  framework: StartFramework,
+  bundler: 'vite' | 'rsbuild',
+): string {
+  const pkg = startPackages[framework]
+  return resolveModulePath(`${pkg}/plugin/${bundler}`, {
+    from: `${workspacePackage(pkg)}/`,
+    conditions: ['import', 'node', 'default'],
+  })
+}
+
 const factories = new Map<string, Promise<unknown>>()
 
 function factory(
@@ -33,14 +45,8 @@ function factory(
   const key = `${framework}/${bundler}`
   let loaded = factories.get(key)
   if (!loaded) {
-    const pkg = startPackages[framework]
     loaded = import(
-      pathToFileURL(
-        resolveModulePath(`${pkg}/plugin/${bundler}`, {
-          from: `${workspacePackage(pkg)}/`,
-          conditions: ['import', 'node', 'default'],
-        }),
-      ).href
+      pathToFileURL(startPluginFile(framework, bundler)).href
     ).then((module: { tanstackStart: unknown }) => module.tanstackStart)
     factories.set(key, loaded)
   }
