@@ -69,8 +69,6 @@ export interface Def {
   pattern: Node | null
   /** The default of its target (`a = d`, `{ x } = d`). */
   dflt: Node | null
-  /** The bindings under it. */
-  names: number
   /** The candidate bindings under it (`count`). */
   cand: number
   /** Not a plain name: it holds code of its own (a default, a computed key, a pattern, a declarator). */
@@ -177,7 +175,6 @@ export class Definitions {
       target: null,
       pattern: null,
       dflt: null,
-      names: 0,
       cand: 0,
       code: kind === 'key' || kind === 'declarator' || kind === 'statement',
       unit: false,
@@ -652,11 +649,9 @@ export class Definitions {
    */
   index(candidates: (sym: SymbolId) => boolean): void {
     const count = (d: Def): void => {
-      d.names = d.sym !== null ? 1 : 0
       d.cand = d.sym !== null && candidates(d.sym) ? 1 : 0
       for (const c of d.children) {
         count(c)
-        d.names += c.names
         d.cand += c.cand
         d.code ||= c.code
       }

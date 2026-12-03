@@ -129,7 +129,6 @@ export interface Fallback {
 export interface SharedWrite {
   sym: SymbolId
   at: number
-  imported: boolean
 }
 
 export interface PlacementInput {
@@ -633,18 +632,6 @@ export function computePlacement(input: PlacementInput): Placement {
       )
     })
   /**
-   * One fixed point: a declaration a planner's lazy module
-   * (`custom`: Start's server-fn handler module, which imports what the env
-   * module keeps) would hold, that is not exactly a function, stays in the
-   * env module when evaluating it reads, by name and transitively through
-   * what the lazy module would hold, a declaration the env module keeps: it
-   * runs at load, where the source runs it (`const snapshot = cfg.url;
-   * set(cfg)`). Names only: no value, timing or write analysis. What it
-   * reads stays with it (`closeEnv`), which can pin more. Only declarations
-   * of the source are state of the file (`fileState`: source code cannot
-   * name a generated one).
-   */
-  /**
    * A declaration of the source the env module keeps, or the shared module
    * the env module imports from holds (`sharedRoots`): state of the file,
    * set up at load. A declaration a planner generates (Start's lazy-handler
@@ -656,6 +643,18 @@ export function computePlacement(input: PlacementInput): Placement {
     !isType(t) &&
     !isImport(t) &&
     clusters[t]!.units.length > 0
+  /**
+   * One fixed point: a declaration a planner's lazy module
+   * (`custom`: Start's server-fn handler module, which imports what the env
+   * module keeps) would hold, that is not exactly a function, stays in the
+   * env module when evaluating it reads, by name and transitively through
+   * what the lazy module would hold, a declaration the env module keeps: it
+   * runs at load, where the source runs it (`const snapshot = cfg.url;
+   * set(cfg)`). Names only: no value, timing or write analysis. What it
+   * reads stays with it (`closeEnv`), which can pin more. Only declarations
+   * of the source are state of the file (`fileState`: source code cannot
+   * name a generated one).
+   */
   for (const o of derived) {
     if (o.kind !== 'custom') {
       continue
@@ -727,21 +726,6 @@ export function computePlacement(input: PlacementInput): Placement {
   const isStatement = (c: ClusterId): boolean =>
     clusters[c]!.kind === 'effect' ||
     clusters[c]!.units.some((u) => units[u]!.kind === 'export-default')
-  /**
-   * The top-level code reaching each declaration the env module keeps
-   * through the names it references, transitively: every statement,
-   * for a split chunk every class, `enum` and `namespace` (the Babel splitter's
-   * removal rule never removes one), and every declaration nothing in the
-   * source reads by value but its own text (`sourceRead`; an export is a
-   * reference, as in the Babel splitter's removal rule: the Babel splitter's copy strips its exports
-   * and deletes what only they read; a declaration another output reads, a
-   * server fn handler's, is read; a type names nothing), whose code names
-   * the declaration, or names a declaration whose code names it, and so on. A chunk copying the
-   * declaration takes them, as the Babel splitter's chunk keeps every statement reading
-   * a name it still declares, every class and every never-read declaration,
-   * and the Babel splitter's provider runs the whole file. Names only: no value, call or
-   * write analysis.
-   */
   const sourceRead = new Set<ClusterId>()
   for (const cl of clusters) {
     for (const t of reads.successors(cl.id, 'env', false)) {
@@ -791,6 +775,20 @@ export function computePlacement(input: PlacementInput): Placement {
       readByDeclaringStatement(c))
   const reachingCode = new Map<string, Array<ClusterId>>()
   /**
+   * The top-level code reaching each declaration the env module keeps
+   * through the names it references, transitively: every statement,
+   * for a split chunk every class, `enum` and `namespace` (the Babel splitter's
+   * removal rule never removes one), and every declaration nothing in the
+   * source reads by value but its own text (`sourceRead`; an export is a
+   * reference, as in the Babel splitter's removal rule: the Babel splitter's copy strips its exports
+   * and deletes what only they read; a declaration another output reads, a
+   * server fn handler's, is read; a type names nothing), whose code names
+   * the declaration, or names a declaration whose code names it, and so on. A chunk copying the
+   * declaration takes them, as the Babel splitter's chunk keeps every statement reading
+   * a name it still declares, every class and every never-read declaration,
+   * and the Babel splitter's provider runs the whole file. Names only: no value, call or
+   * write analysis.
+   *
    * (The walk stops at what output `o` imports (O1): that binding is the
    * env module's one instance, already set up there; code reaching a copy
    * only through it would act on the import, not on the copy.)
@@ -1216,7 +1214,7 @@ export function computePlacement(input: PlacementInput): Placement {
         }
         const first = inOutput.get(c)
         if (first === undefined || w.at < first.at) {
-          inOutput.set(c, { sym: w.sym, at: w.at, imported: !set.has(d) })
+          inOutput.set(c, { sym: w.sym, at: w.at })
         }
       }
     }
