@@ -1,6 +1,6 @@
 import { getCssAssetSource } from '../start-manifest-plugin/inlineCss'
 import { routeMetadataOfModules } from '../start-manifest-plugin/routeChunks'
-import { assetType } from './compiler-session'
+import { chunkJsFiles, isCssFile } from './compiler-session'
 import { RSBUILD_ENVIRONMENT_NAMES } from './planning'
 import { canonicalResource } from './resource'
 import type { RsbuildPluginAPI, Rspack } from '@rsbuild/core'
@@ -27,22 +27,12 @@ function isHotUpdateAsset(file: string): boolean {
   return file.includes('.hot-update.')
 }
 
-/** A JavaScript asset the manifest lists: not an HMR runtime patch. */
-function isManifestJsAsset(file: string): boolean {
-  return assetType(file) === 'js' && !isHotUpdateAsset(file)
-}
-
 /**
- * Get all JS file names from a chunk.
+ * The JavaScript files of a chunk the manifest lists: not an HMR runtime
+ * patch.
  */
 function getChunkJsFiles(chunk: RspackCompilationChunk): Array<string> {
-  const jsFiles: Array<string> = []
-  for (const file of chunk.files) {
-    if (isManifestJsAsset(file)) {
-      jsFiles.push(file)
-    }
-  }
-  return jsFiles
+  return [...chunkJsFiles([chunk])].filter((file) => !isHotUpdateAsset(file))
 }
 
 /**
@@ -53,7 +43,7 @@ function getChunkCssFiles(chunk: RspackCompilationChunk): Array<string> {
   const seen = new Set<string>()
 
   for (const file of [...chunk.auxiliaryFiles, ...chunk.files]) {
-    if (assetType(file) === 'css' && !seen.has(file)) {
+    if (isCssFile(file) && !seen.has(file)) {
       seen.add(file)
       cssFiles.push(file)
     }
@@ -109,8 +99,8 @@ function computeDynamicImports(
         continue
       }
       for (const childChunk of group.chunks) {
-        for (const file of childChunk.files) {
-          if (isManifestJsAsset(file) && !seen.has(file)) {
+        for (const file of getChunkJsFiles(childChunk)) {
+          if (!seen.has(file)) {
             seen.add(file)
             dynamicImportFiles.push(file)
           }
@@ -331,11 +321,7 @@ export function normalizeRspackClientBuild(
   if (entrypoint) {
     for (const chunk of entrypoint.chunks) {
       entryChunkSet.add(chunk)
-      for (const file of chunk.files) {
-        if (isManifestJsAsset(file)) {
-          initialJsFileNames.push(file)
-        }
-      }
+      initialJsFileNames.push(...getChunkJsFiles(chunk))
     }
   }
 
@@ -415,7 +401,7 @@ export function normalizeRspackClientBuild(
   if (inlineCssEnabled) {
     cssContentByFileName = new Map()
     for (const asset of compilation.getAssets()) {
-      if (assetType(asset.name) !== 'css') {
+      if (!isCssFile(asset.name)) {
         continue
       }
 
@@ -440,7 +426,7 @@ export function normalizeRspackClientBuild(
       for (const rscChunk of rscEntrypoint.chunks) {
         const allFiles = [...rscChunk.files, ...rscChunk.auxiliaryFiles]
         for (const file of allFiles) {
-          if (assetType(file) === 'css' && !mainEntryChunk.css.includes(file)) {
+          if (isCssFile(file) && !mainEntryChunk.css.includes(file)) {
             mainEntryChunk.css.push(file)
           }
         }

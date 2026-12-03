@@ -2,7 +2,8 @@
  * Rsbuild client chunks named with a query (`[name].js?v=[contenthash]`):
  * Rspack writes `name.js` and serves it under the full name. The server fns
  * the client's lazy chunk calls answer over HTTP, and a split route's
- * document links its stylesheet.
+ * document links its stylesheet. So do those of a chunk named without a
+ * JavaScript extension (`[id].bundle`).
  */
 import { expect, test } from 'vitest'
 import { callByIdExports, callByIdPrelude } from '../build-harness'
@@ -15,44 +16,45 @@ import {
   startPageEntries,
 } from './start-compose-app'
 
-const rsbuildConfig = {
+const clientChunks = (chunkFilename: string) => ({
   environments: {
-    client: {
-      tools: {
-        rspack: { output: { chunkFilename: '[name].js?v=[contenthash:8]' } },
-      },
-    },
+    client: { tools: { rspack: { output: { chunkFilename } } } },
   },
-}
+})
 
-test('SSR: a server fn with a custom id that only a lazily loaded client chunk calls answers over HTTP', async () => {
-  const { ssr } = await buildStart({
-    bundler: 'rsbuild',
-    rsbuildConfig,
-    start: {
-      serverFns: {
-        generateFunctionId: ({ functionName }: { functionName: string }) =>
-          functionName.startsWith('lazyFn_') ? 'lazy-fn' : undefined,
+const rsbuildConfig = clientChunks('[name].js?v=[contenthash:8]')
+
+test.each(['[name].js?v=[contenthash:8]', '[id].bundle'])(
+  'SSR (%s): a server fn with a custom id that only a lazily loaded client chunk calls answers over HTTP',
+  async (chunkFilename) => {
+    const { ssr } = await buildStart({
+      bundler: 'rsbuild',
+      rsbuildConfig: clientChunks(chunkFilename),
+      start: {
+        serverFns: {
+          generateFunctionId: ({ functionName }: { functionName: string }) =>
+            functionName.startsWith('lazyFn_') ? 'lazy-fn' : undefined,
+        },
       },
-    },
-    files: {
-      'fns.ts': `import { createServerFn } from '@tanstack/react-start'
+      files: {
+        'fns.ts': `import { createServerFn } from '@tanstack/react-start'
 export const lazyFn = createServerFn().handler(async () => 'lazy fn')
 `,
-      'lazy.ts': `import { lazyFn } from './fns'
+        'lazy.ts': `import { lazyFn } from './fns'
 export const callLazy = () => lazyFn()
 `,
-      'client-entry.ts': `export const load = () => import('./lazy').then((m) => typeof m.callLazy)
+        'client-entry.ts': `export const load = () => import('./lazy').then((m) => typeof m.callLazy)
 `,
-      'ssr-entry.ts': callByIdExports,
-    },
-    entry: { client: 'client-entry.ts', ssr: 'ssr-entry.ts' },
-  })
-  const { result } = await ssr.run(
-    `${callByIdPrelude}try { return await callById('lazy-fn') } catch (error) { return String(error) }`,
-  )
-  expect(result).toBe('lazy fn')
-})
+        'ssr-entry.ts': callByIdExports,
+      },
+      entry: { client: 'client-entry.ts', ssr: 'ssr-entry.ts' },
+    })
+    const { result } = await ssr.run(
+      `${callByIdPrelude}try { return await callById('lazy-fn') } catch (error) { return String(error) }`,
+    )
+    expect(result).toBe('lazy fn')
+  },
+)
 
 test('served: the document of a split route links its stylesheet', async () => {
   const build = await buildStart({

@@ -37,7 +37,7 @@ import {
   LOCATED_DIAGNOSTICS,
   PACKAGE_USE_BIT,
   WARNINGS_BIT,
-  assetType,
+  chunkJsFiles,
   checksRecords,
   heldBy,
   holding,
@@ -776,10 +776,9 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
             },
             () => {
               session.start.publishClientOutput(
-                compilation
-                  .getAssets()
-                  .filter((asset) => assetType(asset.name) === 'js')
-                  .map((asset) => asset.source.source().toString()),
+                [...chunkJsFiles(compilation.chunks)].map((file) =>
+                  compilation.getAsset(file)!.source.source().toString(),
+                ),
               )
             },
           )
@@ -1319,10 +1318,8 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
             compilation.warnings.push(new WebpackError(warning)),
           )
         }
-        for (const asset of compilation.getAssets()) {
-          if (assetType(asset.name) !== 'js') {
-            continue
-          }
+        for (const file of chunkJsFiles(compilation.chunks)) {
+          const asset = compilation.getAsset(file)!
           const code = asset.source.source().toString()
           if (!code.includes('__TSS_FN_ID_')) {
             continue
