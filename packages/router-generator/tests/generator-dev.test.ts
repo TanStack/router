@@ -2,7 +2,7 @@
  * A generator kept across file events, as in dev and watch mode, writes the
  * route tree a fresh generator writes for the app at that point (SPEC J1.5).
  */
-import { existsSync } from 'node:fs'
+import { existsSync, rmSync } from 'node:fs'
 import { chmod, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect } from 'vitest'
@@ -164,6 +164,38 @@ describe('route edits', () => {
   })
 
   // A failed run or a warning, naming the place, are both fine (SPEC G5, §5.7).
+  // The directory goes between the read of its empty file and the scaffold's
+  // write: from the warning about its parameter name, told in between.
+  test('a directory deleted while its empty route file is scaffolded stays deleted', async ({
+    createApp,
+    routesOf,
+  }) => {
+    const root = await createApp({
+      'src/routes/__root.tsx': rootRoute(),
+      'src/routes/gone/$1bad.tsx': '',
+    })
+    const config = configOf(root)
+    const gone = path.join(root, 'src/routes/gone')
+    const quiet = () => {}
+    const generator = new Generator({
+      config,
+      root,
+      logger: {
+        log: quiet,
+        debug: quiet,
+        info: quiet,
+        error: quiet,
+        warn: () => rmSync(gone, { recursive: true, force: true }),
+      },
+    })
+    await generator.run()
+
+    expect(existsSync(gone)).toBe(false)
+    expect(await routesOf(config.generatedRouteTree)).toEqual({
+      __root__: 'routes/__root.tsx',
+    })
+  })
+
   test('a route file broken by an edit is reported with its location, and fixing it is processed', async ({
     createApp,
     routesOf,

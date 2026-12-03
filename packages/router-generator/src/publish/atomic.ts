@@ -85,10 +85,12 @@ export class AtomicPublisher {
   /**
    * Replaces `destination` with `content`. With `expected`, the file must still
    * hold exactly that (null: must not exist) right before the rename, or a
-   * `ConcurrentEditError` is thrown and nothing changes. With `ownFile`, a
-   * link at `destination` is replaced by a file of its own instead. Returns
-   * the file replaced: `destination` as the caller named it, `file` the path
-   * renamed over (its real path when a link was kept).
+   * `ConcurrentEditError` is thrown and nothing changes; without it, the
+   * destination's directory is created when missing (a guarded write never
+   * creates one: a directory deleted since the read stays deleted). With
+   * `ownFile`, a link at `destination` is replaced by a file of its own
+   * instead. Returns the file replaced: `destination` as the caller named
+   * it, `file` the path renamed over (its real path when a link was kept).
    */
   async write(
     destination: string,
@@ -96,7 +98,9 @@ export class AtomicPublisher {
     expected?: string | null,
     ownFile = false,
   ): Promise<WrittenFile> {
-    await fsp.mkdir(path.dirname(destination), { recursive: true })
+    if (expected === undefined) {
+      await fsp.mkdir(path.dirname(destination), { recursive: true })
+    }
     const file = ownFile ? destination : await realPathOf(destination)
     await this.replace(file, content, expected)
     return { destination, file }
