@@ -11,8 +11,6 @@ import type { Lang } from './identity'
 import type { Diagnostic } from './diagnostics'
 import type { Range } from './header'
 
-export { SourceText } from './output-builder'
-export { langFromId } from './identity'
 export { isExpressionWrapper, unwrapExpression } from '../syntax'
 
 /** Whether a node is a function: declaring or evaluating it runs none of its code (a signature included). */

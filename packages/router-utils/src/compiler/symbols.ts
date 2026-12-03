@@ -9,8 +9,6 @@ import { hasRuntimeValue, isAmbient } from './declarations'
 import { SELF_CHECKS, internalError } from './self-checks'
 import type { Binding, Scope, SourceFile } from 'yuku'
 
-export { hasRuntimeValue }
-
 export type SymbolId = number & { __sym: true }
 
 /**
@@ -39,7 +37,7 @@ type SymbolKind = 'source' | 'generated' | 'ambient' | 'synthetic'
  * - `declaration`: a `let`, a `const` and a class are uninitialised until
  *   their declaration runs (reading one before it throws).
  */
-export type Initialisation = 'start' | 'undefined' | 'declaration'
+type Initialisation = 'start' | 'undefined' | 'declaration'
 
 function initialisationOf(b: Binding): Initialisation {
   if (b.has(BindingFlags.Import) || b.has(BindingFlags.Function)) {

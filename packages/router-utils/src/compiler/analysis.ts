@@ -11,7 +11,8 @@ import { BindingFlags, walk } from 'yuku'
 import { propertyKeyName, staticMemberName, wrappedParent } from '../syntax'
 import { analyzeHeader } from './header'
 import { declaredNames, unwrapExpression } from './source'
-import { SymbolTable, hasRuntimeValue, valueBinding } from './symbols'
+import { hasRuntimeValue } from './declarations'
+import { SymbolTable, valueBinding } from './symbols'
 import { buildItems, buildUnits } from './units'
 import {
   classify as classifyDeclaration,
@@ -24,8 +25,6 @@ import type { SymbolId } from './symbols'
 import type { TopLevelItem, Unit, UnitId } from './units'
 import type { Binding, Node, Scope, SourceFile } from 'yuku'
 import type { SourceText } from './output-builder'
-
-export type { Range } from './header'
 
 interface ImportSpecifierEntry {
   local: SymbolId

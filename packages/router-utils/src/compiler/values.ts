@@ -301,14 +301,14 @@ interface ValueAnalysisOptions {
   /** Cross-module lookups (phase A results); default keeps imports symbolic. */
   resolveImport?: ImportResolver
   /** The module's top-level declarations by name offset (`ModuleAnalysis.declarations`): read before `parentOf`. */
-  declarations?: ReadonlyMap<number, Node>
+  declarations: ReadonlyMap<number, Node>
 }
 
 /**
  * The declaration (declarator or function declaration) a top-level name
  * belongs to, from a module's `declarations`; null for a nested name.
  */
-export function declaredIn(
+function declaredIn(
   declarations: ReadonlyMap<number, Node>,
   name: Node,
 ): Node | null {
@@ -367,8 +367,7 @@ export class ValueAnalysis {
 
   private valueOfDeclaration(decl: Node): AbstractValue | null {
     const parent =
-      (this.opts.declarations && declaredIn(this.opts.declarations, decl)) ??
-      this.file.parentOf(decl)
+      declaredIn(this.opts.declarations, decl) ?? this.file.parentOf(decl)
     if (!parent) {
       return null
     }
@@ -449,8 +448,7 @@ export class ValueAnalysis {
     }
     for (const decl of b.declarations) {
       const parent =
-        (this.opts.declarations && declaredIn(this.opts.declarations, decl)) ??
-        this.file.parentOf(decl)
+        declaredIn(this.opts.declarations, decl) ?? this.file.parentOf(decl)
       if (parent?.type !== 'VariableDeclarator' || parent.id !== decl) {
         return null
       }
