@@ -283,7 +283,8 @@ import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without aski
   it opens next registers on whichever test is current: it is closed when the next test ends, and at the end of the
   file the registration throws. A timed-out `restart()` of an Rsbuild dev server resumes the body too (its server is
   closed with the first). Source: the chunk 4 reviews of react-start-rsc (Astra, Gemini, 11-28). No test.
-  Workaround: none needed; a concurrent file's fixtures check the test's signal and open nothing after a timeout.
+  Workaround: none needed; a concurrent file's fixtures (compiler-test-utils' `context` and `page`, router-plugin's
+  `openRouteHmrPage` and `openWebpackHmrPage`) check the test's signal and open nothing after a timeout.
 - **A timed-out test's body runs on, and what it opens after the timeout is cleaned at the end of the next test**
   (router-plugin's serial files, whose openers register their close with Vitest's global `onTestFinished` when they
   are called): Vitest 5.1.2 does not stop the body of a test that ran out of time, so an opener it calls afterwards

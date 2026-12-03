@@ -16,8 +16,10 @@ export const test = base.extend<{
     options: WebpackHmrPageOptions,
   ) => Promise<WebpackHmrPage>
 }>({
-  openRouteHmrPage: ({ appRoot, task, onTestFinished }, provide) =>
+  openRouteHmrPage: ({ appRoot, task, signal, onTestFinished }, provide) =>
     provide(async (options) => {
+      // (a timed-out test's body runs on: it opens nothing more)
+      signal.throwIfAborted()
       const { openRouteHmrPageAt } = await import('./route-hmr-page')
       const opening = openRouteHmrPageAt(
         { parent: appRoot, expect: task.context.expect },
@@ -31,8 +33,10 @@ export const test = base.extend<{
       )
       return opening
     }),
-  openWebpackHmrPage: ({ appRoot, task, onTestFinished }, provide) =>
+  openWebpackHmrPage: ({ appRoot, task, signal, onTestFinished }, provide) =>
     provide(async (options) => {
+      // (a timed-out test's body runs on: it opens nothing more)
+      signal.throwIfAborted()
       const { openWebpackHmrPageAt } = await import('./webpack-hmr-page')
       const opening = openWebpackHmrPageAt(
         { parent: appRoot, expect: task.context.expect },
