@@ -6,7 +6,11 @@ import { fileURLToPath } from 'node:url'
 import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
-import { rejection, violationRecorder } from '../../importProtection/start-apps'
+import {
+  rejection,
+  reportedViolations,
+  violationRecorder,
+} from '../../importProtection/start-apps'
 import {
   clientResult,
   runViteClient,
@@ -18,6 +22,7 @@ import {
   CANARY,
   app,
   buildApp,
+  canaryOf,
   clientViolations,
   eagerGlob,
   emittedCanaries,
@@ -31,6 +36,7 @@ import {
 } from './asset-query-app'
 import type { Files } from './asset-query-app'
 import type { StartBundler } from '../../build-harness'
+import type { Plugin } from 'vite'
 
 const secretsIn = (dir: string) => ({
   [`${dir}/s.server.ts`]: `export const s = '${CANARY}'\n`,
@@ -253,6 +259,39 @@ test.each(['model.server.glb', 'picture.server.png'])(
   },
 )
 
+// Start mocks the denied file at its load; the late pass then compiles what a
+// plugin makes of the mock, and must not judge the file again.
+const yamlPlugin: Plugin = {
+  name: 'yaml-text',
+  transform(code, id) {
+    if (id.endsWith('.yaml')) {
+      return { code: `export default ${JSON.stringify(code)}\n`, map: null }
+    }
+    return undefined
+  },
+}
+
+test.each([
+  ['', []],
+  [' made JavaScript by a plugin', [yamlPlugin]],
+])(
+  'vite build: a denied YAML file%s, plain glob, is mocked and reported once',
+  async (_name, plugins) => {
+    const result = await buildStart({
+      bundler: 'vite',
+      files: app(plainGlob('./*.server.yaml'), {
+        'src/a.server.yaml': `a: ${CANARY}\n`,
+      }),
+      entry: 'src/entry.ts',
+      start: { importProtection },
+      viteConfig: { plugins },
+    })
+    expect(await emittedCanaries(result.client.outDir)).toEqual([])
+    expect(clientViolations(result)).toBe(1)
+    expect(reportedViolations(result)).toHaveLength(1)
+  },
+)
+
 describe.each<StartBundler>(['vite', 'rsbuild'])('%s build', (bundler) => {
   const lib = {
     ...secretsIn('lib'),
@@ -295,6 +334,28 @@ import { s } from '../lib/s.server'
       { 'src/plain.json': `{"a":"${CANARY}"}`, 'src/plain.txt': CANARY },
     )
     expect(await emittedCanaries(result.client.outDir)).not.toEqual([])
+    expect(clientViolations(result)).toBe(0)
+  })
+
+  // Not code: its bytes are never read for a marker, in the output pass too (SPEC J6.7).
+  test('a data file whose bytes name the marker keeps them, unreported', async () => {
+    const marked = (canary: string) =>
+      `import '@tanstack/react-start/server-only'\n${canary}\n`
+    const result = await buildApp(
+      bundler,
+      exposing(
+        `[new URL('./query.sql', import.meta.url).href, new URL('./blob.bin', import.meta.url).href]`,
+      ),
+      {
+        'src/query.sql': marked(canaryOf(1)),
+        'src/blob.bin': marked(canaryOf(2)),
+      },
+    )
+    for (const canary of [canaryOf(1), canaryOf(2)]) {
+      expect(await emittedCanaries(result.client.outDir, canary)).not.toEqual(
+        [],
+      )
+    }
     expect(clientViolations(result)).toBe(0)
   })
 })
