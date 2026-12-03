@@ -327,15 +327,21 @@ function describeServerFn(
           const b = file.bindingOf(p.id)
           if (b && direct && b.scope === file.rootScope) {
             const sym = symbols.ofBinding(b)
-            const units = t1.declaringUnits.get(sym)
-            // (the RPC reads the fn from this binding: a written one holds another fn)
-            if (
-              units &&
-              units.length > 0 &&
-              !b.references.some((r) => r.isWrite)
-            ) {
+            // the RPC reads the fn from this binding: only its own top-level
+            // declarator (not a `var` a block or loop holds), and only when
+            // nothing writes it (a `var` declared again included)
+            const declarator = p
+            const own = (t1.declaringUnits.get(sym) ?? [])
+              .map((u) => t1.units[u]!)
+              .find(
+                (u) =>
+                  u.kind === 'declaration' &&
+                  u.range.start <= declarator.start &&
+                  declarator.end <= u.range.end,
+              )
+            if (own && !t1.mutation.isReassigned(sym)) {
               topLevelSym = sym
-              topLevelUnit = t1.units[units[0]!]!
+              topLevelUnit = own
             }
           }
         } else if (direct) {

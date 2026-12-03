@@ -515,6 +515,14 @@ const reg = { add: <T,>(f: T) => f }
     },
     { name: 'a block', code: `{\n  api.b = ${fn}\n}` },
     {
+      name: "an if branch's var",
+      code: `if (flag) {\n  var inIf = ${fn}\n}\nexport { inIf }`,
+    },
+    {
+      name: "a for loop's var",
+      code: `for (const k of ['a']) {\n  var inLoop = ${fn}\n}\nexport { inLoop }`,
+    },
+    {
       name: "a block's const",
       code: `{\n  const inner = ${fn}\n  api.b = inner\n}`,
     },

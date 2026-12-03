@@ -296,6 +296,36 @@ export const quoted = { 'get-it': createServerFn().handler(async () => 'SITE_quo
   expect(results).toEqual(reads)
 })
 
+// a `var` declared again holds another value once the module has loaded: each server fn keeps its own
+test.each([
+  {
+    name: 'a second server fn',
+    code: `var task = createServerFn().handler(async () => 'first')
+export const first = task
+var task = createServerFn().handler(async () => 'second')
+export const second = task`,
+    reads: { 'module.first': 'first', 'module.second': 'second' },
+  },
+  {
+    name: 'a plain function',
+    code: `var task = createServerFn().handler(async () => 'a')
+export const kept = task
+var task = () => 'b'
+export const plain = task`,
+    reads: { 'module.kept': 'a' },
+  },
+])(
+  'a server fn in a top-level var declared again as $name runs its own handler',
+  async ({ code, reads }) => {
+    const served = await serveCase(host, { 'module.tsx': `${head}${code}\n` })
+    const results: Record<string, unknown> = {}
+    for (const read of Object.keys(reads)) {
+      results[read] = await callServerFnThroughCallers(served, read)
+    }
+    expect(results).toEqual(reads)
+  },
+)
+
 // the second `x` and a property named `'x#1'` are distinct server fns
 test("a property named 'x#1' beside two server fns named x: each runs its own handler", async () => {
   const served = await serveCase(host, {
