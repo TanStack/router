@@ -765,6 +765,15 @@ export function statementRecipe(
         }
       }
       out.push(slice(lastOfAll.range.end, item.range.end))
+      // (a statement ended by a line break, not `;`, ends with a token the
+      // next one may continue once its last declarator is gone: the
+      // terminator it had at its end)
+      if (
+        kept[kept.length - 1] !== item.units[item.units.length - 1] &&
+        code[item.nodeRange.end - 1] !== ';'
+      ) {
+        out.push(text(';'))
+      }
       return out
     }
     case 'import': {

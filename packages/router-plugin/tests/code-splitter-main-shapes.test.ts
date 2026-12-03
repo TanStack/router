@@ -302,6 +302,22 @@ return [before, html, seen()]`),
     ).toEqual([[], '<p>label</p>', ['label']])
   })
 
+  it('keeps the statement after a declaration that loses a declarator and has no semicolon its own', async () => {
+    const route = await loadRoute(
+      `${head}let rows: Array<number> = [], label: string | undefined
+[1, 2].forEach((n) => rows.push(n))
+export const getRows = () => rows
+export const Route = createFileRoute('/')({
+  component: () => <p>{typeof label}</p>,
+})
+`,
+    )
+    await expectValidModules(route)
+    expect(
+      await route.run(`return [exports.getRows(), await render('component')]`),
+    ).toEqual([[1, 2], '<p>undefined</p>'])
+  })
+
   // code already unused stays in the route module only (main's chunks each
   // run a copy again)
   it('keeps a declaration nothing reads in the route module only (better than `main`: runs once)', async () => {
