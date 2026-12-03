@@ -21,7 +21,7 @@ import {
   route as virtualRoute,
 } from '@tanstack/virtual-file-routes'
 import { Generator, createGeneratorSession, replaceBackslash } from '../src'
-import { configOf, fileRoute, rootRoute, save } from './app'
+import { configOf, fileRoute, rootRoute, save, saveByRename } from './app'
 import { test } from './test'
 import type { Config, GetRoutesByFileMapResult } from '../src'
 
@@ -625,9 +625,11 @@ export const routes = rootRoute('__root.tsx', [route('/a', 'a.tsx'), physical('/
   const session = await watchApp(root, config)
   await until(() => session.routeFiles().includes('src/outside/child/c.tsx'))
 
-  await save(root, 'routes.ts', routeConfig('../elsewhere'))
+  // The runs of the files the mount reports as created read `routes.ts`
+  // while it is saved.
+  await saveByRename(root, 'routes.ts', routeConfig('../elsewhere'))
   await until(() => session.routeFiles().includes('src/elsewhere/e.tsx'))
-  await save(root, 'routes.ts', routeConfig('../outside'))
+  await saveByRename(root, 'routes.ts', routeConfig('../outside'))
   await until(() => session.routeFiles().includes('src/outside/top.tsx'))
 
   await save(root, 'src/outside/child/new.tsx', fileRoute('/shared/child/new'))

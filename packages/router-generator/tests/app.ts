@@ -3,6 +3,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  rename,
   symlink,
   utimes,
   writeFile,
@@ -58,6 +59,22 @@ export async function save(root: string, file: string, content: string) {
   await writeFile(filePath, content)
   const savedAt = new Date(Date.now() + 10_000 + ++saves * 1000)
   await utimes(filePath, savedAt, savedAt)
+  recordInputs(root, { [file]: content })
+  return filePath
+}
+
+/**
+ * `save` through a temporary file renamed over `file`, as editors save: a
+ * run that other events start meanwhile reads the old or the new content,
+ * never a half-written file.
+ */
+export async function saveByRename(
+  root: string,
+  file: string,
+  content: string,
+) {
+  const filePath = path.join(root, file)
+  await rename(await save(root, `${file}.saving`, content), filePath)
   recordInputs(root, { [file]: content })
   return filePath
 }
