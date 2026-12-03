@@ -1,7 +1,8 @@
 /**
  * Two calls of a route file's route constructor (SPEC J2.11, R172) fail the
  * build at the call not bound to `Route`, also through the router package's
- * namespace (`Router.createFileRoute`).
+ * namespace (`Router.createFileRoute`, with parentheses or a non-null
+ * assertion around it).
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -36,6 +37,25 @@ describe.each(['vite', 'webpack', 'rspack'] as const)('%s', (bundler) => {
         head: namespaceHead,
         call: `Router.${other}`,
         body: `export const Route = Router.${route.slice('export const Route = '.length)}\nexport const Other = Router.${other}\n`,
+      },
+      // (wrappers around the namespace or the member are the same call)
+      {
+        name: 'after, through the namespace in parentheses,',
+        head: namespaceHead,
+        call: `(Router).${other}`,
+        body: `export const Route = Router.${route.slice('export const Route = '.length)}\nexport const Other = (Router).${other}\n`,
+      },
+      {
+        name: 'after, through the parenthesized member,',
+        head: namespaceHead,
+        call: `Router.createFileRoute)('/' as any)`,
+        body: `export const Route = Router.${route.slice('export const Route = '.length)}\nexport const Other = (Router.createFileRoute)('/' as any)({ component: () => <p>other</p> })\n`,
+      },
+      {
+        name: 'after, through the namespace asserted non-null,',
+        head: namespaceHead,
+        call: `Router!.${other}`,
+        body: `export const Route = Router.${route.slice('export const Route = '.length)}\nexport const Other = Router!.${other}\n`,
       },
       // Where the second call is, is recognition: the other hosts only forward the error.
     ].filter((row) => bundler === 'vite' || row.name === 'after'),

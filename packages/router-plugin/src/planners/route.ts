@@ -10,6 +10,7 @@ import {
   propertyKeyName,
   staticMemberName,
   unwrapExpression,
+  wrappedParent,
 } from '@tanstack/router-utils/compiler'
 import { routeCallOf } from '@tanstack/router-generator'
 import { GROUPINGS_SHAPE, groupingsProblem } from '../core/config'
@@ -327,15 +328,20 @@ export function recognizeRoute(
       }
       continue
     }
-    const access = file.parentOf(file.nodeAt(r.range.start)!)
-    const parent = access ? file.parentOf(access) : null
+    // (through the wrappers around the namespace and the member:
+    // `(Router).createFileRoute`, `Router!.createFileRoute`,
+    // `(Router.createFileRoute)(…)`)
+    const [object, access] = wrappedParent(file, file.nodeAt(r.range.start)!)
+    if (access?.type !== 'MemberExpression') {
+      continue
+    }
+    const [callee, parent] = wrappedParent(file, access)
     if (
-      access?.type === 'MemberExpression' &&
-      access.object.start === r.range.start &&
+      access.object.start === object.start &&
       staticMemberName(access) === member.name &&
       parent?.type === 'CallExpression' &&
-      parent.callee.start === access.start &&
-      parent.callee.end === access.end
+      parent.callee.start === callee.start &&
+      parent.callee.end === callee.end
     ) {
       calls.push({ start: access.start, end: access.end })
     }
