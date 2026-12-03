@@ -1,6 +1,6 @@
 ---
 '@tanstack/router-utils': patch
-'@tanstack/start-client-core': patch
+'@tanstack/start-client-core': minor
 '@tanstack/start-plugin-core': minor
 '@tanstack/react-start': patch
 '@tanstack/solid-start': patch

@@ -2,9 +2,9 @@
 '@tanstack/router-core': minor
 '@tanstack/router-utils': patch
 '@tanstack/router-plugin': patch
-'@tanstack/react-router': patch
-'@tanstack/solid-router': patch
-'@tanstack/vue-router': patch
+'@tanstack/react-router': minor
+'@tanstack/solid-router': minor
+'@tanstack/vue-router': minor
 '@tanstack/start-plugin-core': patch
 '@tanstack/solid-start': patch
 ---
