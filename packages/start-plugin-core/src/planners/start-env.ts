@@ -1172,15 +1172,24 @@ function planStartEnv(
   if (role === 'client') {
     for (const e of analysis.escapes) {
       const inputValidator = inputValidatorRead(e)
-      // one in a server-only implementation ships through the stub replacing its outermost call
-      const stub = analysis.envOnlyCalls
-        .filter(
-          ({ kind, call }) =>
-            kind === 'server' &&
-            call.start <= e.node.start &&
-            e.node.end <= call.end,
+      // what a server-only implementation hands its callers (itself, what
+      // it returns) ships through the stub replacing its outermost call;
+      // what it only uses inside is erased with it
+      const handed =
+        e.returnedFrom === 'serverOnlyFn' ||
+        analysis.envOnlyCalls.some(
+          ({ kind, arg }) => kind === 'server' && arg === e.node,
         )
-        .sort((a, b) => a.call.start - b.call.start)[0]
+      const stub =
+        handed &&
+        analysis.envOnlyCalls
+          .filter(
+            ({ kind, call }) =>
+              kind === 'server' &&
+              call.start <= e.node.start &&
+              e.node.end <= call.end,
+          )
+          .sort((a, b) => a.call.start - b.call.start)[0]
       ctx.liveDiagnostic(
         {
           severity: 'error',
@@ -1191,7 +1200,7 @@ function planStartEnv(
           by,
           code: `start-escape:${e.reason}`,
         },
-        stub && { at: rangeOf(stub.call) },
+        stub ? { at: rangeOf(stub.call) } : undefined,
       )
     }
     const prefetched = ctx.prefetched.get(START_ENV)
