@@ -640,6 +640,11 @@ const reg = { add: <T,>(f: T) => f }
       code: `export const v = (d: unknown) => d,\n  o = { foo: createServerFn().validator((() => v)()).handler(async () => db.inner()) }`,
       at: 'v)())',
     },
+    {
+      name: 'a declaration of its own statement, in a function run in place as a template tag',
+      code: `export const method = 'POST' as const,\n  api = { get: createServerFn({ method: (() => method)\`method\` }).handler(async () => db.inner()) }`,
+      at: 'method)`',
+    },
     // a generator called in place, or a parameter decorator
     {
       name: 'a declaration of its own statement, in a default parameter of a generator called in place',

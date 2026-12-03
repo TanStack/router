@@ -43,7 +43,8 @@ export interface ContextUse {
 /**
  * When a node of the moved code is evaluated, relative to the moved code:
  * - `now`: with it (outside every callable; or in a non-generator function
- *   that is the callee of the call or `new` holding it: an async one runs
+ *   that is the callee of the call or `new` holding it, or the tag of the
+ *   tagged template holding it: an async one runs
  *   with it up to its first `await`; or in the parameters of a generator
  *   called so, whose body waits for `.next()`);
  * - `maybe`: in an instance field's initialiser, when the class is
@@ -161,8 +162,8 @@ export function walkMoved(
     return freeArguments.has(node.start)
   }
   /**
-   * Functions called or constructed where they are written: what runs at
-   * the call (`all`; a generator's `params` only).
+   * Functions called, constructed or run as a template tag where they are
+   * written: what runs at the call (`all`; a generator's `params` only).
    */
   const inPlace = new Map<Node, 'all' | 'params'>()
 
@@ -193,8 +194,11 @@ export function walkMoved(
     }
     switch (node.type) {
       case 'CallExpression':
-      case 'NewExpression': {
-        const callee = unwrapExpression(node.callee)
+      case 'NewExpression':
+      case 'TaggedTemplateExpression': {
+        const callee = unwrapExpression(
+          node.type === 'TaggedTemplateExpression' ? node.tag : node.callee,
+        )
         if (
           callee.type === 'FunctionExpression' ||
           callee.type === 'ArrowFunctionExpression'
