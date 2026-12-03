@@ -105,13 +105,14 @@ export function definedBelow(
   }
   // a `var` hoisted out of a statement; a leaf of a top-level pattern; a
   // declarator of a cluster placement never removes; a `var` a nested
-  // statement declares again (that declaration is a definition here)
+  // statement declares again (that declaration is a definition here); a
+  // type merged with the name is TypeScript's: it decides nothing
   return us.every((u) => {
     const unit = units[u]!
     if (unit.exported.length > 0) {
       return false
     }
-    if (unit.kind === 'effect') {
+    if (unit.kind === 'effect' || unit.kind === 'type') {
       return true
     }
     if (

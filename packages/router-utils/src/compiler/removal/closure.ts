@@ -461,35 +461,37 @@ export function closure(a: ClosureInput): Provenance {
     if (ns.type !== 'TSModuleDeclaration') {
       return false
     }
-    // (a dotted declaration, `namespace A.B {}`, names more than one: those
-    // after the name it was reached by)
-    let i = 0
+    if (rest.length === 0) {
+      follow(ns, b, imports)
+      return true
+    }
+    // the member of the next name, with every declaration it has, across
+    // reopened namespaces: in a dotted declaration (`namespace A.B {}`) the
+    // name after the one it was reached by, else the one the namespace's
+    // block exports (explicitly, or implicitly in an ambient one)
     const dotted: Array<Node> = []
     for (let id: Node = ns.id; id.type === 'TSQualifiedName'; id = id.left) {
       dotted.unshift(id.right)
     }
-    for (const name of dotted.slice(dotted.indexOf(d.id) + 1)) {
-      if (i < rest.length && rest[i] !== (name as { name: string }).name) {
-        return false
+    const next = dotted[dotted.indexOf(d.id) + 1]
+    let member: Binding | null
+    if (next !== undefined) {
+      member =
+        (next as { name: string }).name === rest[0]
+          ? file.bindingOf(next)
+          : null
+    } else if (ns.body?.type === 'TSModuleBlock') {
+      member = file.scopeOf(ns.body).find(rest[0]!)
+      if (member !== null && !member.has(BindingFlags.Exported)) {
+        member = null
       }
-      i++
-    }
-    if (i >= rest.length) {
-      follow(ns, b, imports)
-      return true
-    }
-    if (ns.body?.type !== 'TSModuleBlock') {
-      return false
-    }
-    // the member of that name the namespace exports (explicitly, or
-    // implicitly in an ambient one), with every declaration it has, across
-    // reopened namespaces
-    const member = file.scopeOf(ns.body).find(rest[i]!)
-    if (member === null || !member.has(BindingFlags.Exported)) {
-      return false
+    } else {
+      member = null
     }
     // (what the member is there, a type or a namespace, is the table's)
-    return name(table.member(member, rest.slice(i + 1)), b, imports)
+    return (
+      member !== null && name(table.member(member, rest.slice(1)), b, imports)
+    )
   }
   /** Follows the type declarations named; false: there are none. */
   const name = (

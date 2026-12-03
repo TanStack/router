@@ -130,6 +130,18 @@ export const run = () => configure()
 describe('destructuring patterns', () => {
   test.each<Row>([
     {
+      name: 'a top-level leaf merged with a type-only namespace leaves',
+      code: `${SO}import { getServerObj } from './db.server'
+namespace x { export type T = number }
+const { x = getServerObj(), y } = { y: 1 } as { x?: unknown; y: number }
+export const keep = y
+export const fn = createServerOnlyFn(() => x)
+export const run = () => keep
+`,
+      expected: { value: 1 },
+      gone: true,
+    },
+    {
       name: 'a never-read sibling leaves with its declarator',
       code: `${SO}import { getServerObj } from './db.server'
 export function run() {

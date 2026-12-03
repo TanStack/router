@@ -482,29 +482,40 @@ export class Declarations {
   }
 
   /**
-   * The bindings a top-level `declare` of a value declares. Beside a
-   * definition of the same name (`declare var x` + `var x`) the parser's
-   * ambient flag is not set, and nothing else says the name has such a row.
+   * The bindings a `declare` of a value declares, at the top level or in a
+   * namespace's block. Beside a definition of the same name (`declare var
+   * x` + `var x`) the parser's ambient flag is not set, and nothing else
+   * says the name has such a row.
    */
   private declares(): Set<number> {
     if (this.declared === null) {
-      this.declared = new Set()
-      for (const statement of this.file.program.body) {
-        const decl =
-          statement.type === 'ExportNamedDeclaration' &&
-          statement.declaration !== null
-            ? statement.declaration
-            : statement
-        const row = classify(this.file, decl)
-        if (row?.kind === 'erased' && (row.spaces & VALUE) !== 0) {
-          for (const id of declaredNames(decl)) {
-            const b = this.file.bindingOf(id)
-            if (b !== null) {
-              this.declared.add(b.id)
+      const declared = new Set<number>()
+      const scan = (body: ReadonlyArray<Node>) => {
+        for (const statement of body) {
+          const decl =
+            statement.type === 'ExportNamedDeclaration' &&
+            statement.declaration !== null
+              ? statement.declaration
+              : statement
+          const row = classify(this.file, decl)
+          if (row?.kind === 'erased' && (row.spaces & VALUE) !== 0) {
+            for (const id of declaredNames(decl)) {
+              const b = this.file.bindingOf(id)
+              if (b !== null) {
+                declared.add(b.id)
+              }
             }
+          }
+          if (
+            decl.type === 'TSModuleDeclaration' &&
+            decl.body?.type === 'TSModuleBlock'
+          ) {
+            scan(decl.body.body)
           }
         }
       }
+      scan(this.file.program.body)
+      this.declared = declared
     }
     return this.declared
   }
@@ -545,14 +556,20 @@ export class Declarations {
         // value declared beside `N`'s namespace was not used
         const alias = this.alias(b)
         if (alias !== null && !chain.includes(b)) {
-          const through = this.at(
-            alias.target,
-            NAMESPACE,
-            [...alias.names, ...(path ?? [])],
-            [...chain, b],
-          )
+          // (`import A = N` without a path names `N` in the spaces asked)
+          const through =
+            alias.names.length > 0 || path !== null
+              ? this.at(
+                  alias.target,
+                  NAMESPACE,
+                  [...alias.names, ...(path ?? [])],
+                  [...chain, b],
+                )
+              : this.at(alias.target, asked, null, [...chain, b])
           return through.types === null
-            ? THE_VALUE
+            ? through.value
+              ? THE_VALUE
+              : NOTHING
             : through.value
               ? through
               : { ...through, aliases: [b, ...(through.aliases ?? [])] }
@@ -687,8 +704,12 @@ function isEnumWith(decl: Node, name: string): boolean {
     decl.type === 'TSEnumDeclaration' &&
     decl.body.members.some(
       (m) =>
-        m.id.type !== 'TemplateLiteral' &&
-        (m.id.type === 'Identifier' ? m.id.name : m.id.value) === name,
+        (m.id.type === 'Identifier'
+          ? m.id.name
+          : m.id.type === 'TemplateLiteral'
+            ? // (`` [`A`] ``: a key without substitutions is its cooked text)
+              m.id.expressions.length === 0 && m.id.quasis[0]!.value.cooked
+            : m.id.value) === name,
     )
   )
 }

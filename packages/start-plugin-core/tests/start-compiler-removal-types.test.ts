@@ -662,6 +662,29 @@ export const run = () => seen.length
       gone: true,
     },
     {
+      name: 'a dotted namespace beside a reopened one names the member by its space',
+      code: `${SO}const seen: Array<string> = []
+const marker = seen.push('ready')
+const dep = seen.push('orphan')
+namespace A.B { export type Spare = typeof marker }
+namespace A { export type B = typeof dep }
+export const fn = createServerOnlyFn((arg: A.B) => arg)
+export const run = () => seen
+`,
+      expected: { value: ['ready'] },
+    },
+    {
+      name: 'an enum member written as a template key names the enum',
+      code: `${SO}const seen: Array<string> = []
+const marker = seen.push('ready')
+enum E { [\`Hi\`] = 1 }
+namespace E { export type Extra = typeof marker }
+export const fn = createServerOnlyFn((e: E.Hi) => e)
+export const run = () => seen
+`,
+      expected: { value: ['ready'] },
+    },
+    {
       name: 'a reopened type-only namespace',
       code: `${DB}const seen: Array<string> = []
 const db = getServerDb()
@@ -897,6 +920,17 @@ export const run = () => seen.length
       gone: true,
     },
     {
+      name: 'a declare var beside a var in a namespace, nobody names',
+      code: `${DB}const seen: Array<string> = []
+const db = (seen.push('db'), getServerDb())
+const registered = seen.push('ready')
+namespace N { export declare var x: { db: typeof db }; export var x = {} }
+export const fn = createServerOnlyFn(() => 1)
+export const run = () => seen.length
+`,
+      expected: { value: 2 },
+    },
+    {
       name: 'a declare const nobody names',
       code: `${DB}const seen: Array<string> = []
 const db = (seen.push('db'), getServerDb())
@@ -974,6 +1008,19 @@ export const fn = createServerOnlyFn((x: A.Options) => x)
 export const run = () => seen.length
 `,
       expected: { value: 2 },
+      gone: true,
+    },
+    {
+      name: 'an alias of a const, a type and a namespace of one name, named as a type',
+      code: `${READY}const other = seen.push('other')
+const Kit = seen.push('client')
+type Kit = typeof db
+namespace Kit { export type T = typeof other }
+import A = Kit
+export const fn = createServerOnlyFn(() => { const x: A = null as any; return x })
+export const run = () => seen.length
+`,
+      expected: { value: 3 },
       gone: true,
     },
     {
