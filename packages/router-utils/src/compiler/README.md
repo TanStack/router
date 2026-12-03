@@ -303,21 +303,23 @@ Text never needs reading to be separated:
   - **A Vite dev server** keeps a reader map (`readers.ts`, whose header states its rules): each read notes its reader
     first, and reads a file's part as the file is then (the compile keeps no answer of a file's facts across its reads:
     a part noted after an event would publish the old one unwatched); a file event (`hotUpdate`, or `watchChange` where Vite calls none) compares the parts that have readers
-    once for every environment, and a reader whose part changed loses its plan and is invalidated. Every event asks
+    once for every environment and every module at the file's path (`dep.ts`, `dep.ts?x`), and a reader whose part
+    changed loses its plan and is queued for its environment, whose hook invalidates it (`take`). Every event asks
     again, in one pass (`ReadCheck`), the resolutions it may move: failed ones, ones that found a file added or
     removed, ones a new file of their name may take, externals after a `package.json` or `tsconfig` change; a file's
     change asks none of its own importers. A removal drops the file's own rows and plans and evicts its readers. The
     route registry is a file of the map (its parts: its entries by path, `digestFor`), each publication its event. A
-    compile across an event that evicted a reader or may move a resolution (any but a virtual module's change: a change
-    may be a removal and a re-creation reported as one) runs again before it returns (`epoch`), while it is its key's
-    compile in flight.
+    compile across a file event (each may move a resolution: a change may be a removal and a re-creation reported as
+    one) runs again before it returns (`epoch`), while it is its key's compile in flight; a request whose text a newer
+    one superseded while it waited compiles for itself, without taking the key's rows.
   - **The webpack family** checks its modules' records ("Hosts"). Start's Rsbuild host also drops every plan at a file
     event: Rspack rebuilds a reader of its own, and the same text would take its plan.
   - **A Vite watch build** drops an environment's plans at each rebuild's `buildStart` (`rebuildStarts`): Rolldown
     runs every `load` and `transform` again (`start-build-watch.test.ts` fails if a rebuild stops doing so).
 - **Virtual modules** (`isVirtualId`) have one raw-facts entry per environment (each environment's bundler loads the
   id itself), and no file event names one: a Vite dev host evicts the readers of each virtual module its hot update
-  lists, and a Vite watch rebuild expires the ones it read.
+  lists (without HMR: each environment's virtual importers of the event's file; a bundled environment, which has no
+  module graph, every virtual module it read), and a Vite watch rebuild expires the ones it read.
 - **Raw facts** change only through `markStale`, `forget`, `retain`, `expireVirtual` and `releaseVirtual`. A read of a
   module that held text and finds it empty reads it again for a moment (an in-place save reported between truncation
   and write). A removal is told to the session (`createCompilerCaches`' `removed`).

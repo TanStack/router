@@ -31,13 +31,9 @@ export async function evictedBy(
   change: FileChange,
   host: HostServices,
 ): Promise<Array<string>> {
-  const keys = await caches.readers!.event(
-    caches,
-    `test\0${++events}`,
-    change,
-    'client',
-    () => host,
-  )
+  const readers = caches.readers!
+  await readers.event(caches, `test\0${++events}`, change, 'client', () => host)
+  const keys = [...caches.plans.keys()].flatMap((env) => readers.take(env))
   return [...new Set(keys.map((k) => k.canonicalId.split('?')[0]!))].sort()
 }
 

@@ -127,6 +127,12 @@ interface ReaderEnvironment<TNode> {
   moduleGraph: ModuleGraphLike<TNode>
 }
 
+/** A module of a Vite dev environment's graph, as the hooks read it. */
+interface GraphNode {
+  id: string | null
+  importers: ReadonlySet<unknown>
+}
+
 /**
  * The modules of environment `environment`'s readers among `keys` (each
  * reader's file, its derived modules with it; a virtual module by id),
@@ -163,16 +169,15 @@ function invalidateReaders<TNode>(
  * compared once for every environment (`ReaderMap.event`, with the text
  * Vite read: its `read` waits out an in-place save's empty moment; `hosts`:
  * each environment's resolver, for the resolutions the event may move),
- * and the virtual modules the update names; the readers whose answers
- * changed are invalidated and handed to Vite with the event's own modules
- * that the file's current plan still produces (`liveModules`).
- * `undefined`: Vite's own update.
+ * and the virtual modules the update names; this environment's readers
+ * whose answers changed (`ReaderMap.take`: evicted by this event or one
+ * whose hook here has not run yet) are invalidated and handed to Vite with
+ * the event's own modules that the file's current plan still produces
+ * (`liveModules`). `undefined`: Vite's own update.
  */
 export async function readersHotUpdate<
-  T extends {
-    id: string | null
+  T extends GraphNode & {
     url: string
-    importers: ReadonlySet<unknown>
     isSelfAccepting?: boolean | undefined
   },
 >(
@@ -186,17 +191,16 @@ export async function readersHotUpdate<
   hosts: (env: string) => HostServices,
 ): Promise<Array<T> | undefined> {
   const readers = caches.readers!
-  const nodes = invalidateReaders(environment, [
-    ...(await readers.event(
-      caches,
-      `${change.kind}\0${change.path}\0${event.timestamp}`,
-      change,
-      environment.name,
-      hosts,
-      () => Promise.resolve(event.read()).catch(() => null),
-    )),
-    ...readers.virtualChanged(caches, updatedVirtualIds(modules, change.path)),
-  ])
+  await readers.event(
+    caches,
+    `${change.kind}\0${change.path}\0${event.timestamp}`,
+    change,
+    environment.name,
+    hosts,
+    () => Promise.resolve(event.read()).catch(() => null),
+  )
+  readers.virtualChanged(caches, updatedVirtualIds(modules, change.path))
+  const nodes = invalidateReaders(environment, readers.take(environment.name))
   const live =
     (await liveModules(environment, caches, change.path, modules)) ?? modules
   const extra = nodes.filter((node) => !live.includes(node))
@@ -207,16 +211,22 @@ let watchEvents = 0
 
 /**
  * Where Vite calls no `hotUpdate` (bundled dev, a dev server without HMR):
- * the file event compared once, the file read as a compile reads it, and
- * each environment's readers whose answers changed invalidated.
+ * the file event compared once, the file read as a compile reads it, the
+ * virtual modules that changed with it (each environment's importers of
+ * the file, as a hot update lists them; a bundled environment has no
+ * module graph: every virtual module it read), and each environment's
+ * readers whose answers changed invalidated.
  */
-export async function readersWatchChange<TNode>(
-  environments: ReadonlyArray<ReaderEnvironment<TNode>>,
+export async function readersWatchChange<TNode extends GraphNode>(
+  environments: ReadonlyArray<
+    ReaderEnvironment<TNode> & { config: { isBundled?: boolean } }
+  >,
   caches: CompilerCaches,
   change: { path: string; kind: 'change' | 'add' | 'unlink' },
   hosts: (env: string) => HostServices,
 ): Promise<void> {
-  const keys = await caches.readers!.event(
+  const readers = caches.readers!
+  await readers.event(
     caches,
     `watch\0${++watchEvents}`,
     change,
@@ -224,7 +234,18 @@ export async function readersWatchChange<TNode>(
     hosts,
   )
   for (const environment of environments) {
-    invalidateReaders(environment, keys)
+    readers.virtualChanged(
+      caches,
+      environment.config.isBundled === true
+        ? caches.rawFacts.expireVirtual(environment.name)
+        : updatedVirtualIds(
+            [...(environment.moduleGraph.getModulesByFile(change.path) ?? [])],
+            change.path,
+          ),
+    )
+  }
+  for (const environment of environments) {
+    invalidateReaders(environment, readers.take(environment.name))
   }
 }
 
@@ -279,10 +300,7 @@ export function reloadFiles<TNode extends { file: string | null }>(
  * the same, so no dependent is stale).
  */
 function updatedVirtualIds(
-  modules: ReadonlyArray<{
-    id: string | null
-    importers: ReadonlySet<unknown>
-  }>,
+  modules: ReadonlyArray<GraphNode>,
   file: string,
 ): Set<string> {
   const out = new Set<string>()

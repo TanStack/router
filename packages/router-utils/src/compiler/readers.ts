@@ -1,13 +1,14 @@
 /**
  * A Vite dev server's freshness: the readers of each
- * part of each file a compile reads, noted before the read, and one event
+ * part of each module a compile reads, noted before the read, and one event
  * counter. A file event compares the parts that have readers once, for
- * every environment: a reader whose part reads as it did is not touched,
- * one whose part changed has its plan evicted and its key handed to the
- * host. A compile across an event that evicted a reader or may move a
- * resolution (`movesResolutions`) runs again before it returns (`epoch`),
- * unless its text is no longer its key's latest or a later compile of its
- * key runs.
+ * every environment and every module at the file's path (`dep.ts`,
+ * `dep.ts?x`): a reader whose part reads as it did is not touched, one
+ * whose part changed has its plan evicted and its key queued for its
+ * environment, whose hook takes it (`take`) to hand it to the host. A
+ * compile across a file event (each may move a resolution) runs again
+ * before it returns (`epoch`), unless its text is no longer its key's
+ * latest or a later compile of its key runs.
  *
  * The map keeps one direction: what a reader read, and the key of each
  * part, is its read list: the running attempt's, which owns each row from
@@ -21,7 +22,7 @@
  * resolutions of the readers of the rows it may move.
  */
 import { exportKeyOf } from './summary'
-import { isVirtualId, namesKey, shapeKey } from './facts'
+import { namesKey, shapeKey } from './facts'
 import { pathOfId, planKeyString } from './identity'
 import { RESOLVER_CONFIG, planCacheFor } from './host'
 import {
@@ -89,18 +90,26 @@ function keyIn(
 }
 
 export class ReaderMap {
-  /** Moves at each event that evicted a reader or may move a resolution (`movesResolutions`). */
+  /** Moves at each file event and each eviction. */
   epoch = 0
   /** The live readers' keys: a running attempt's, or a published plan's. */
   private readonly keys = new Map<string, PlanKey>()
   /** Canonical id → part → readers. */
   private readonly byId = new Map<string, Map<Part, Set<string>>>()
+  /** Path → the canonical ids of `byId` at it (`dep.ts`, `dep.ts?x`). */
+  private readonly byPath = new Map<string, Set<string>>()
+  /**
+   * Environment → the keys evicted that its hook has not taken yet
+   * (`take`): an event's hooks run one environment after another, each
+   * after the comparison, which evicts the readers of every environment.
+   */
+  private readonly pending = new Map<string, Map<string, PlanKey>>()
   /** Reader → the read list of its running attempt, which owns its rows until it ends. */
   private readonly attempts = new Map<string, ReadList>()
   /** The comparisons running: a compile waits for them before it reads `epoch`. */
   private readonly running = new Set<Promise<unknown>>()
-  /** One comparison per file event, for every environment's hook (by the event's key). */
-  private readonly events = new Map<string, Promise<Array<PlanKey>>>()
+  /** One comparison per file event, for every environment's hook (by the event's key): it only saves work. */
+  private readonly events = new Map<string, Promise<void>>()
 
   /**
    * An attempt of `key` begins with `list`: the reader's rows go, and its
@@ -125,6 +134,13 @@ export class ReaderMap {
       if (!parts) {
         parts = new Map()
         this.byId.set(id, parts)
+        const path = pathOfId(id)
+        let ids = this.byPath.get(path)
+        if (!ids) {
+          ids = new Set()
+          this.byPath.set(path, ids)
+        }
+        ids.add(id)
       }
       let readers = parts.get(part)
       if (!readers) {
@@ -202,6 +218,12 @@ export class ReaderMap {
       all.delete(part)
       if (all.size === 0) {
         this.byId.delete(id)
+        const path = pathOfId(id)
+        const ids = this.byPath.get(path)!
+        ids.delete(id)
+        if (ids.size === 0) {
+          this.byPath.delete(path)
+        }
       }
     }
   }
@@ -246,6 +268,38 @@ export class ReaderMap {
     return out
   }
 
+  /** Evicts the readers (`evict`) and queues their keys for their environments' hooks. */
+  private evictQueued(caches: CompilerCaches, readers: Iterable<string>): void {
+    for (const key of this.evict(caches, readers)) {
+      let keys = this.pending.get(key.env)
+      if (!keys) {
+        keys = new Map()
+        this.pending.set(key.env, keys)
+      }
+      keys.set(planKeyString(key), key)
+    }
+  }
+
+  /** The keys of environment `env` evicted by file events and virtual updates since its last `take`. */
+  take(env: string): Array<PlanKey> {
+    const keys = this.pending.get(env)
+    this.pending.delete(env)
+    return keys ? [...keys.values()] : []
+  }
+
+  /** The readers of every part of the modules at `path`. */
+  private readersAt(path: string): Set<string> {
+    const out = new Set<string>()
+    for (const id of this.byPath.get(path) ?? []) {
+      for (const readers of this.byId.get(id)!.values()) {
+        for (const ks of readers) {
+          out.add(ks)
+        }
+      }
+    }
+    return out
+  }
+
   /** The readers of `id` whose key of a part differs from what `now` gives. */
   private async changed(
     caches: CompilerCaches,
@@ -273,8 +327,8 @@ export class ReaderMap {
   /**
    * A file event (`event`: its key, the same in each environment's hook of
    * the event; `read`: its text as the host read it, if it did; `hosts`:
-   * the resolver of each environment): the comparison runs once, and every
-   * call gives the readers it evicted, of every environment.
+   * the resolver of each environment): the comparison runs once, and
+   * queues the readers it evicted for their environments (`take`).
    */
   event(
     caches: CompilerCaches,
@@ -283,7 +337,7 @@ export class ReaderMap {
     env: string,
     hosts: (env: string) => HostServices,
     read?: () => Promise<string | null>,
-  ): Promise<Array<PlanKey>> {
+  ): Promise<void> {
     let run = this.events.get(event)
     if (!run) {
       run = this.compare(caches, change, env, hosts, read)
@@ -304,103 +358,103 @@ export class ReaderMap {
     env: string,
     hosts: (env: string) => HostServices,
     read: (() => Promise<string | null>) | undefined,
-  ): Promise<Array<PlanKey>> {
-    const id = change.path
-    // (an event that may move a resolution moves the counter: a resolution
-    // in flight across it has no row yet)
-    if (movesResolutions(change)) {
-      this.epoch++
-    }
-    const out: Array<PlanKey> = []
+  ): Promise<void> {
+    const path = change.path
+    // (every file event may move a resolution: one in flight across it has
+    // no row yet)
+    this.epoch++
     if (change.kind === 'unlink') {
       // its own rows go, then its plans: only a compile of a key's latest
       // text publishes, and a removed file has none (`removed`)
       for (const cache of caches.plans.values()) {
-        for (const key of cache.keysAt(id)) {
+        for (const key of cache.keysAt(path)) {
           this.drop(caches, planKeyString(key), key)
           cache.removed(key)
         }
       }
-      caches.rawFacts.forget(id)
-      caches.removed?.(id)
-      const readers = [...(this.byId.get(id)?.values() ?? [])]
-      out.push(...this.evict(caches, new Set(readers.flatMap((r) => [...r]))))
+      caches.rawFacts.forget(path)
+      caches.removed?.(path)
+      this.evictQueued(caches, this.readersAt(path))
     } else {
       // (every read from now on reads the file as it is, or the event's text)
-      caches.rawFacts.markStale(id, this.byId.has(id) ? read?.() : undefined)
-      const stale = await this.changed(caches, id, (part) =>
-        partKey(caches, id, part, env),
+      caches.rawFacts.markStale(
+        path,
+        this.byPath.has(path) ? read?.() : undefined,
       )
-      out.push(...this.evict(caches, stale))
+      const stale = new Set<string>()
+      for (const id of [...(this.byPath.get(path) ?? [])]) {
+        for (const ks of await this.changed(caches, id, (part) =>
+          partKey(caches, id, part, env),
+        )) {
+          stale.add(ks)
+        }
+      }
+      this.evictQueued(caches, stale)
     }
     // the resolutions the event may move, of the readers of the rows
     // it may move, asked again in one pass
     const check = new ReadCheck(caches, hosts)
     const asks = resolutionAsks(change, check)
-    if (asks) {
-      const readers = new Set<string>()
-      const add = (row: string) => {
-        for (const ks of this.byId.get(row)?.get('resolution') ?? []) {
-          readers.add(ks)
-        }
+    const readers = new Set<string>()
+    const add = (row: string) => {
+      for (const ks of this.byId.get(row)?.get('resolution') ?? []) {
+        readers.add(ks)
       }
-      add(FAILED_ROW)
-      if (
-        change.kind === 'change' &&
-        (id.endsWith('/package.json') || RESOLVER_CONFIG.test(id))
-      ) {
-        add(EXTERNAL_ROW)
-      }
-      // (every file the event may move is under its directory)
-      const moves = fileMoves(change)
-      const under = FOUND_ROW + id.slice(0, id.lastIndexOf('/') + 1)
-      for (const row of this.byId.keys()) {
-        if (row.startsWith(under) && moves(row.slice(FOUND_ROW.length))) {
-          add(row)
-        }
-      }
-      const moved: Array<Promise<void>> = []
-      for (const ks of readers) {
-        const key = this.keys.get(ks)!
-        const cache = planCacheFor(caches, key.env)
-        const plan = cache.get(key)
-        const list = this.listOf(caches, ks)
-        const answer = check.moved(key.env, list, asks(list))
-        if (answer === false) {
-          continue
-        }
-        // (still the reader's plan: what replaced it read the files as they are)
-        const evict = (m: boolean) => {
-          if (m && cache.get(key) === plan) {
-            out.push(...this.evict(caches, [ks]))
-          }
-        }
-        if (answer === true) {
-          evict(true)
-        } else {
-          moved.push(answer.then(evict))
-        }
-      }
-      await Promise.all(moved)
     }
-    return out
+    add(FAILED_ROW)
+    if (
+      change.kind === 'change' &&
+      (path.endsWith('/package.json') || RESOLVER_CONFIG.test(path))
+    ) {
+      add(EXTERNAL_ROW)
+    }
+    // (every file the event may move is under its directory)
+    const moves = fileMoves(change)
+    const under = FOUND_ROW + path.slice(0, path.lastIndexOf('/') + 1)
+    for (const row of this.byId.keys()) {
+      if (row.startsWith(under) && moves(row.slice(FOUND_ROW.length))) {
+        add(row)
+      }
+    }
+    const moved: Array<Promise<void>> = []
+    for (const ks of readers) {
+      const key = this.keys.get(ks)!
+      const cache = planCacheFor(caches, key.env)
+      const plan = cache.get(key)
+      const list = this.listOf(caches, ks)
+      const answer = check.moved(key.env, list, asks(list))
+      if (answer === false) {
+        continue
+      }
+      // (still the reader's plan: what replaced it read the files as they are)
+      const evict = (m: boolean) => {
+        if (m && cache.get(key) === plan) {
+          this.evictQueued(caches, [ks])
+        }
+      }
+      if (answer === true) {
+        evict(true)
+      } else {
+        moved.push(answer.then(evict))
+      }
+    }
+    await Promise.all(moved)
   }
 
-  /** Virtual modules a hot update names (their text is a plugin's `load`): their readers go, unasked. */
-  virtualChanged(
-    caches: CompilerCaches,
-    ids: Iterable<string>,
-  ): Array<PlanKey> {
+  /**
+   * Virtual modules that changed, by path (their text is a plugin's
+   * `load`): their readers go, unasked, queued for their environments'
+   * hooks (`take`).
+   */
+  virtualChanged(caches: CompilerCaches, paths: Iterable<string>): void {
     const stale = new Set<string>()
-    for (const id of ids) {
-      caches.rawFacts.markStale(id)
-      for (const readers of this.byId.get(id)?.values() ?? []) {
-        for (const ks of readers) {
-          stale.add(ks)
-        }
+    for (const path of paths) {
+      caches.rawFacts.markStale(path)
+      for (const ks of this.readersAt(path)) {
+        stale.add(ks)
       }
     }
-    return this.evict(caches, stale)
+    this.evictQueued(caches, stale)
   }
 
   /**
@@ -473,17 +527,12 @@ async function partKey(
  * reported as one; every resolution of a list with one under a
  * `package.json`'s directory, whose `imports` and `exports` decide more than
  * the files beside it), and externals once a resolver's config changed.
- * Null when none (a virtual module's change moves no file).
  */
 function resolutionAsks(
   change: FileChange,
   check: ReadCheck,
-): ((list: ReadonlyArray<Read>) => (r: Read) => boolean) | null {
-  if (!movesResolutions(change)) {
-    return null
-  }
+): (list: ReadonlyArray<Read>) => (r: Read) => boolean {
   const { path, kind } = change
-  const virtual = isVirtualId(path)
   const manifestAt = path.endsWith('/package.json')
   const resolverConfig =
     kind === 'change' && (manifestAt || RESOLVER_CONFIG.test(path))
@@ -495,7 +544,7 @@ function resolutionAsks(
   const own = (r: Read): boolean =>
     r.kind === 'resolution' &&
     (r.resolved === null
-      ? !virtual && isFailed(r)
+      ? isFailed(r)
       : r.resolved === EXTERNAL_RESOLUTION
         ? resolverConfig
         : found(r))
@@ -507,22 +556,13 @@ function resolutionAsks(
 }
 
 /**
- * Whether a file event may move a resolution: any but a virtual module's
- * change (a file's change may be its removal and re-creation reported as
- * one, an editor's atomic save).
- */
-function movesResolutions({ path, kind }: FileChange): boolean {
-  return kind !== 'change' || !isVirtualId(path)
-}
-
-/**
  * Whether a file event may move a resolution that found `file`: the file
  * itself when it was added or removed, or a file a new one may take.
  */
 function fileMoves(change: FileChange): (file: string) => boolean {
   const { path, kind } = change
   const taken =
-    !isVirtualId(path) && (kind !== 'unlink' || path.endsWith('/package.json'))
+    kind !== 'unlink' || path.endsWith('/package.json')
       ? shadowedBy(path)
       : null
   return (file) =>

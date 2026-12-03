@@ -255,6 +255,8 @@ async function answer(
       // it threw: its request reports the error, this one compiles on its own
       continue
     }
+    // (a request whose text was superseded while it waited compiles for
+    // itself: only the latest text's compile is the key's, `settle`)
     const record: InFlight = {
       revision: rev,
       settled: settle(
@@ -268,7 +270,9 @@ async function answer(
         () => cache.flight(key) === record,
       ),
     }
-    cache.fly(key, record)
+    if (cache.latestRevision(key) === rev) {
+      cache.fly(key, record)
+    }
     try {
       return noted(emitSettled(await record.settled, requested, input, caches))
     } finally {
@@ -334,7 +338,9 @@ async function textDiffers(
  * (`epoch`), its text is its key's latest and it is the key's compile in
  * flight (`current`: a later compile of the key runs instead), and
  * publishes only while it owns the key's rows (a later attempt of the key
- * began: that one publishes).
+ * began: that one publishes). An attempt of a text that is not its key's
+ * latest takes no rows (they are the latest text's compile's) and
+ * publishes nothing: it answers its own request.
  */
 async function settle(
   input: CompileInput,
@@ -353,7 +359,10 @@ async function settle(
   for (;;) {
     const epoch = readers?.epoch
     const reads = new ReadList()
-    reads.reads = readers?.begin(caches, key, reads)
+    reads.reads =
+      cache.latestRevision(key) === rev
+        ? readers?.begin(caches, key, reads)
+        : undefined
     let published = false
     try {
       const result = await runAttempt(
