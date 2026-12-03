@@ -52,8 +52,7 @@
       "build": {
         "outputs": [
           "...",
-          "{projectRoot}/dist-vite-ssr",
-          "{projectRoot}/dist-rsbuild-ssr"
+          "{projectRoot}/dist-rsbuild-default"
         ]
       },
       "test:e2e--vite-ssr": {
