@@ -470,5 +470,5 @@ export function edgeKeyOf(
 }
 
 export function planKeyString(key: PlanKey): string {
-  return `${key.env}\u0000${key.canonicalId}\u0000${key.configKey}`
+  return `${key.env}\0${key.canonicalId}\0${key.configKey}`
 }

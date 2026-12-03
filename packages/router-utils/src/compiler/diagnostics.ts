@@ -1,3 +1,4 @@
+import { normalizePath } from './identity'
 import { SourceText } from './output-builder'
 
 type DiagnosticSeverity = 'error' | 'warning'
@@ -49,11 +50,11 @@ export interface DiagnosticPosition {
  * (`src/routes/a.tsx`); a file outside the root by its absolute path.
  */
 export function displayPath(path: string, root: string | undefined): string {
+  const file = normalizePath(path)
   if (root === undefined || root === '') {
-    return path
+    return file
   }
-  const base = root.replace(/\\/g, '/').replace(/\/+$/, '')
-  const file = path.replace(/\\/g, '/')
+  const base = normalizePath(root).replace(/\/+$/, '')
   return file.startsWith(`${base}/`) ? file.slice(base.length + 1) : file
 }
 
@@ -126,9 +127,10 @@ export function reportCompileDiagnostics(
     if (d.severity === 'error') {
       continue
     }
-    sink.found?.(d, at(d))
+    const position = at(d)
+    sink.found?.(d, position)
     if (sink.warn && ledger.once(file, d)) {
-      sink.warn(d, at(d))
+      sink.warn(d, position)
     }
   }
 }

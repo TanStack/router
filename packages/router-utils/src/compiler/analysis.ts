@@ -259,7 +259,6 @@ interface ModuleAnalysisOptions {
   path: string
   /** Bare import specifiers that mark a module (default: 'server-only' / 'client-only'). */
   markerSpecifiers?: Record<string, 'server-only' | 'client-only'>
-  /**
   /** The JSX dialect the module's framework compiles (`refAssigns`), one per session; default React's. */
   jsx?: JsxDialect
 }

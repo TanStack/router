@@ -93,7 +93,7 @@ export function isKnownSpecifier(
   table: RecognizerTable,
   specifier: string,
 ): boolean {
-  return Object.prototype.hasOwnProperty.call(table.factories, specifier)
+  return Object.hasOwn(table.factories, specifier)
 }
 
 function isSymbolicValue(v: AbstractValue): boolean {
@@ -186,7 +186,7 @@ export function applyCall(
           return UNKNOWN
         }
         const links = [...recv.links, method]
-        const terminal = table.terminal[recv.kind]
+        const terminal = ownEntry(table.terminal, recv.kind)
         if (terminal === 'isoFn') {
           return isoFnLink(links, undefined, method, args()[0])
         }
@@ -214,7 +214,7 @@ export function applyCall(
       if (isBuilderKind(table, fn.kind)) {
         return { t: 'builder', kind: fn.kind, links: [] }
       }
-      const envOnly = table.envOnlyKinds[fn.kind]
+      const envOnly = ownEntry(table.envOnlyKinds, fn.kind)
       if (envOnly) {
         return { t: 'envOnlyResult', kind: envOnly }
       }
