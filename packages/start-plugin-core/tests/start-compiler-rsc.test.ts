@@ -52,6 +52,20 @@ export const greet = createServerFn().handler(() => 'MARK_GREET_HANDLER')
     )
   })
 
+  // the provider's statement is the server fn: what it reads stays its own
+  test.each([';', ''])(
+    "a bare server fn statement ending with '%s' evaluates in the provider",
+    async (end) => {
+      const c = await host.case({
+        'module.ts': `import { createServerFn } from '@tanstack/react-start'
+createServerFn().handler(() => 'MARK_BARE')${end}
+export const ready = 'MARK_READY'
+`,
+      })
+      expect((await c.rsc('module.ts')).ready).toBe('MARK_READY')
+    },
+  )
+
   // SPEC J4.1, J4.2, J4.12: SSR's caller and the browser reach the provider's handler by id
   test(
     'a server fn called from SSR and from the browser runs the handler of the provider',

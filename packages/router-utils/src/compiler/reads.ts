@@ -58,7 +58,7 @@ type MemberReads = Array<SymbolId>
  * regions nested in it).
  */
 interface RegionIndex {
-  /** Per unit region: the node on exactly its range (none: undefined). */
+  /** Per unit region: the node on exactly its range, a sub-region's excepted (none: undefined). */
   ownNode: Array<RangeNode | undefined>
   /** Per unit region: the first marked node holding it whole (none: undefined, the module). */
   aroundNode: Array<RangeNode | undefined>
@@ -129,9 +129,14 @@ export function readIndex(
       }
       const c = top[k]
       if (c !== undefined && c.start <= start && c.end >= end) {
+        // (a sub-region on exactly the unit's range is not the unit: the
+        // unit holds its place, the node around it its text)
         const n = regions.nodeOn(r.range)
-        ownNode[r.id] = n ?? undefined
-        aroundNode[r.id] = n ?? regions.nodeAround(r.range)
+        const mine =
+          n !== null && (n.region === null || n.region === r.id) ? n : null
+        ownNode[r.id] = mine ?? undefined
+        aroundNode[r.id] =
+          mine ?? (n !== null ? n.parent! : regions.nodeAround(r.range))
       }
     }
     index = { text, ownNode, aroundNode }
