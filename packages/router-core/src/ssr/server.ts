@@ -17,6 +17,7 @@ export type {
   SsrResponse,
 } from './handlerCallback'
 export {
+  DEFAULT_STREAM_LIFETIME_MS,
   transformPipeableStreamWithRouter,
   transformHtmlStringWithRouter,
   transformReadableStreamWithRouter,

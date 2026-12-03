@@ -2,6 +2,7 @@ import { PassThrough, Readable } from 'node:stream'
 import ReactDOMServer from 'react-dom/server'
 import { isbot } from 'isbot'
 import {
+  DEFAULT_STREAM_LIFETIME_MS,
   createSsrStreamResponse,
   getSsrStatus,
   transformReadableStreamWithRouter,
@@ -9,6 +10,91 @@ import {
 } from '@tanstack/router-core/ssr/server'
 import type { AnyRouter } from '@tanstack/router-core'
 import type { ReactNode } from 'react'
+
+async function waitForReadableStreamAllReady(
+  serverSsr: AnyRouter['serverSsr'],
+  stream: ReactDOMServer.ReactDOMServerReadableStream,
+  signal: AbortSignal,
+  onTeardown: () => void,
+) {
+  const waitAbort = new AbortController()
+  let settled = false
+  let lifetimeTimer: ReturnType<typeof setTimeout> | undefined
+  let activeStream: ReactDOMServer.ReactDOMServerReadableStream | undefined =
+    stream
+
+  const disarm = () => {
+    if (lifetimeTimer !== undefined) {
+      clearTimeout(lifetimeTimer)
+      lifetimeTimer = undefined
+    }
+    signal.removeEventListener('abort', onSignalAbort)
+    activeStream = undefined
+  }
+
+  const teardown = (reason: unknown) => {
+    if (settled) {
+      return
+    }
+    settled = true
+    const streamToCancel = activeStream
+    disarm()
+    onTeardown()
+    // Fire-and-forget cancellation so a stuck underlying source cannot block
+    // abort or lifetime teardown; stream.cancel() leaves stream.locked false.
+    if (streamToCancel) {
+      void streamToCancel.cancel(reason).catch(() => {})
+    }
+    waitAbort.abort(reason)
+    serverSsr?.cleanup()
+  }
+
+  const onSignalAbort = () => teardown(signal.reason)
+
+  if (signal.aborted) {
+    void stream.allReady.catch(() => {})
+    teardown(signal.reason)
+    throw signal.reason
+  }
+
+  serverSsr?.onCleanup(() => {
+    if (!settled) {
+      const error = new Error(
+        'SSR stream transform aborted by router SSR cleanup',
+      )
+      error.name = 'AbortError'
+      teardown(error)
+    }
+  })
+  if (settled) {
+    void stream.allReady.catch(() => {})
+    throw waitAbort.signal.reason
+  }
+
+  signal.addEventListener('abort', onSignalAbort, { once: true })
+  const timer = setTimeout(() => {
+    if (settled) {
+      return
+    }
+    const error = new Error('Stream lifetime exceeded')
+    console.warn(
+      `SSR stream transform exceeded maximum lifetime (${DEFAULT_STREAM_LIFETIME_MS}ms), forcing cleanup`,
+    )
+    teardown(error)
+  }, DEFAULT_STREAM_LIFETIME_MS)
+  ;(timer as typeof timer & { unref?: () => void }).unref?.()
+  lifetimeTimer = timer
+
+  try {
+    await waitForRequest(stream.allReady, waitAbort.signal)
+  } catch (error) {
+    teardown(error)
+    throw error
+  } finally {
+    settled = true
+    disarm()
+  }
+}
 
 export const renderRouterToStream = async ({
   request,
@@ -26,6 +112,7 @@ export const renderRouterToStream = async ({
     router.serverSsr?.cleanup()
     throw signal.reason
   }
+  const initialServerSsr = router.serverSsr
   let rendererTeardown = false
   const bot = isbot(request.headers.get('User-Agent'))
   const onError =
@@ -46,19 +133,27 @@ export const renderRouterToStream = async ({
         progressiveChunkSize: Number.POSITIVE_INFINITY,
         onError: onError('renderToReadableStream'),
       })
-      // The transform owns the reader and bounds bot readiness by its lifetime.
-      const rendererAbort = bot ? new AbortController() : undefined
+      // Await stream.allReady before creating the router transform for bots:
+      // transformReadableStreamWithRouter eagerly pulls from the readable
+      // stream, which starts React flowing and flushes Suspense fallbacks plus
+      // $RC patch scripts instead of inlined HTML.
+      if (bot) {
+        await waitForReadableStreamAllReady(
+          router.serverSsr ?? initialServerSsr,
+          stream,
+          signal,
+          () => {
+            rendererTeardown = true
+          },
+        )
+      }
       const responseStream = transformReadableStreamWithRouter(router, stream, {
         rendererSafePoint: 'script-close',
         signal,
-        onAbort: (reason) => {
+        onAbort: () => {
           rendererTeardown = true
-          rendererAbort?.abort(reason)
         },
       })
-      if (rendererAbort) {
-        await waitForRequest(stream.allReady, rendererAbort.signal)
-      }
       return createSsrStreamResponse(
         router,
         new Response(responseStream, {

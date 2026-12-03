@@ -598,9 +598,9 @@ Neither renderer provides a disposal handle for unresolved component work.
 The adapters stop outgoing bytes and release router-owned state.
 An unresolved Solid or Vue resource can retain its renderer closure until that resource settles.
 
-React and Solid bot-readiness waits observe an adapter signal that the transform aborts on failure or cancellation, including request abort, lifetime expiry, and external SSR cleanup.
-These waits cannot keep the response promise pending after the transform terminates.
-The extra controller is allocated only for bot waits on the readable-stream paths.
+On React's `renderToReadableStream` path, bot requests await `stream.allReady` before creating the transform so eager transform pulling cannot start React flowing early and flush `<Suspense>` fallback templates or `$RC` patch scripts; that pre-transform wait observes request abort, the default stream lifetime timeout, and external SSR cleanup, cancels `stream`, and disarms its timer and listeners once `stream.allReady` settles.
+React's pipeable path and Solid's bot-readiness waits observe an adapter signal that the transform aborts on failure or cancellation, including request abort, lifetime expiry, and external SSR cleanup.
+These waits cannot keep the response promise pending after teardown.
 Each wait removes its listener when the wait ends.
 
 ## Test coverage
