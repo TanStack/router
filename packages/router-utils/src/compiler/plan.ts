@@ -493,8 +493,17 @@ export class AnalysisPlan implements Omit<PlanContext, 'config'> {
       body,
       by: r.by,
     })
-    // (the call's annotation goes with it: none for what stays)
-    const annotation = annotationBefore(file, site.start)
+    // (the call's annotation goes with it, but for a call that stays, `site`
+    // the head of its callee)
+    let [head, above] = [site, parent]
+    while (above?.type === 'MemberExpression' && above.object === head) {
+      ;[head, above] = wrappedParent(file, above)
+    }
+    const annotation =
+      (above?.type === 'CallExpression' || above?.type === 'NewExpression') &&
+      above.callee === head
+        ? null
+        : annotationBefore(file, site.start)
     if (annotation !== null) {
       this.rewrites.edit({ range: annotation, body: [], by: r.by })
     }

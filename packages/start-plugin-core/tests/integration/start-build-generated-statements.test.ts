@@ -71,30 +71,110 @@ ${callByIdExports}`,
     },
   )
 
-  test('a pure-annotated client-only fn whose argument the client keeps still runs it', async () => {
-    const { client } = await buildStart({
-      bundler,
-      files: {
-        ...routeFiles,
-        'src/fns.ts': `import { createClientOnlyFn } from '@tanstack/react-start'
+  test.each([
+    { shape: 'its annotation', annotation: '/* @__PURE__ */' },
+    {
+      shape: 'a comment after its annotation',
+      annotation: '/*#__PURE__*/ /* note */',
+    },
+  ])(
+    'a pure-annotated client-only fn whose argument the client keeps still runs it, with $shape',
+    async ({ annotation }) => {
+      const { client } = await buildStart({
+        bundler,
+        files: {
+          ...routeFiles,
+          'src/fns.ts': `import { createClientOnlyFn } from '@tanstack/react-start'
 function register() {
   ;(globalThis as any).registered = 'MARK_REGISTERED'
   return () => 1
 }
-const f = /* @__PURE__ */ createClientOnlyFn(register())
+const f = ${annotation} createClientOnlyFn(register())
 `,
-        'src/client-entry.ts': `export { getRouter } from './router'
+          'src/client-entry.ts': `export { getRouter } from './router'
 import './fns'
 export const registered = () => (globalThis as any).registered
+`,
+          'src/ssr-entry.ts': `export { getRouter } from './router'\n`,
+        },
+        entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
+      })
+      expect((await client.run(`return entry.registered()`)).result).toBe(
+        'MARK_REGISTERED',
+      )
+    },
+  )
+
+  test('a pure-annotated call of the function an isomorphic fn gives stays pure: unused, it goes', async () => {
+    const { client } = await buildStart({
+      bundler,
+      files: {
+        ...routeFiles,
+        'src/fns.ts': `import { createIsomorphicFn } from '@tanstack/react-start'
+const unused = /* @__PURE__ */ createIsomorphicFn()
+  .server(() => 1)
+  .client(() => {
+    ;(globalThis as any).called = 'MARK_CALLED'
+  })()
+export const used = 'MARK_USED'
+`,
+        'src/client-entry.ts': `export { getRouter } from './router'
+export { used } from './fns'
+export const called = () => (globalThis as any).called ?? null
 `,
         'src/ssr-entry.ts': `export { getRouter } from './router'\n`,
       },
       entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
     })
-    expect((await client.run(`return entry.registered()`)).result).toBe(
-      'MARK_REGISTERED',
-    )
+    expect(
+      (await client.run(`return [entry.used, entry.called()]`)).result,
+    ).toEqual(['MARK_USED', null])
   })
+
+  test.each([
+    {
+      shape: 'at the top level',
+      fns: `export const a = 1
+/* @__PURE__ */createIsomorphicFn().server(() => 2).client(() => 2)()
+export const read = () => a
+`,
+    },
+    {
+      shape: 'in a function',
+      fns: `export function read() {
+  const a = 1
+  /*#__PURE__*/createIsomorphicFn().server(() => 2).client(() => 2)()
+  return a
+}
+`,
+    },
+    {
+      shape: 'whose member it reads',
+      fns: `export const a = 1
+/* @__PURE__ */createIsomorphicFn().server(() => 2).client(() => 2).name
+export const read = () => a
+`,
+    },
+  ])(
+    'a statement starting with a pure-annotated isomorphic fn stays a statement after a line without a semicolon, $shape',
+    async ({ fns }) => {
+      const entry = `export { getRouter } from './router'
+export { read } from './fns'
+`
+      const { client, ssr } = await buildStart({
+        bundler,
+        files: {
+          ...routeFiles,
+          'src/fns.ts': `import { createIsomorphicFn } from '@tanstack/react-start'\n${fns}`,
+          'src/client-entry.ts': entry,
+          'src/ssr-entry.ts': entry,
+        },
+        entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
+      })
+      expect((await client.run(`return entry.read()`)).result).toBe(1)
+      expect((await ssr.run(`return entry.read()`)).result).toBe(1)
+    },
+  )
 
   test('a module whose only import the client erases stays a module', async () => {
     const { client } = await buildStart({

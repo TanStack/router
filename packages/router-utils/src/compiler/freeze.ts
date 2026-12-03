@@ -13,6 +13,7 @@ import { sameFileSpecifier } from './identity'
 import { dedupeEdges, sourceEdges } from './edges'
 import { specifierLiteral, specifierName } from './strings'
 import { statementRecipe } from './units'
+import { nextToken } from './source'
 import { VALUE } from './declarations'
 import { RecipeWriter, SEAM } from './output-builder'
 import { erases } from './rewrite'
@@ -1057,9 +1058,10 @@ class Renderer {
    * `(`, at `offset`, the start of a statement of a statement list, gets
    * `SEAM` before it: what precedes may be a statement it would continue
    * (`a = b` + `(0, x)()` calls `b`). The statement starts there in the
-   * output only where the source before it renders just before it: not in
-   * a region its owner renders (`const x = ` precedes), a slice an edit
-   * body leads with text, or after a seam.
+   * output only where the source before it renders just before it, but for
+   * trivia in between (a removed annotation): not in a region its owner
+   * renders (`const x = ` precedes), a slice an edit body leads with text,
+   * or after a seam.
    */
   private guardParen(offset: number, from: number): void {
     const out = this.out
@@ -1075,7 +1077,7 @@ class Renderer {
     const before = segs[out.lastRendered(0, i)]
     if (
       before?.k === 'slice' &&
-      before.end === offset &&
+      nextToken(this.code, before.end) === offset &&
       this.startsListStatement(offset)
     ) {
       out.insert(i, SEAM)
