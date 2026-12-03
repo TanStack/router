@@ -720,6 +720,11 @@ export class Generator {
         // disk is no longer the one published (below)
         continue
       }
+      if (event.type === 'delete' && kind === 'new') {
+        // A file the last scan did not list removes no route (a second
+        // watcher's report of a delete a scan already saw)
+        continue
+      }
       if (event.type !== 'update' || kind !== 'known') {
         // A file added or removed, a virtual route config edited, or a file
         // the last scan did not see: the routes are scanned again.

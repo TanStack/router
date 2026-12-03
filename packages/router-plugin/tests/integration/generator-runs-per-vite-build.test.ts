@@ -5,7 +5,7 @@
  * files added since. Vite 6 and 7 are aliased packages
  * (`@tanstack/compiler-vite-versions`).
  */
-import { readFile, readdir, writeFile } from 'node:fs/promises'
+import { readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
@@ -293,6 +293,30 @@ describe.each(versions)('Vite $major', ({ major, load }) => {
       expect(await treeRoutes(app.root)).toEqual(['/', '/later'])
     },
   )
+
+  // The bundler's watcher reports the delete as the generator's own does: its
+  // rebuild waits for the generation, and both events are one generation.
+  test('a watch build follows a route file deleted while it watches, in one generation and without a failed rebuild', async () => {
+    const { createBuilder } = await vite()
+    const app = await routerApp(major)
+    const about = path.join(app.root, 'routes/about.tsx')
+    await writeFile(about, route('/about'))
+    const { ended } = await watchBuild(
+      await createBuilder(
+        app.buildConfig({
+          build: { watch: {}, rollupOptions: { external: [/^@tanstack\//] } },
+        }),
+      ),
+    )
+    expect(await treeRoutes(app.root)).toEqual(['/', '/about'])
+    const generations = app.generations()
+
+    const rebuilt = Promise.all([ended('client'), ended('ssr')])
+    await rm(about)
+    await rebuilt
+    expect(await treeRoutes(app.root)).toEqual(['/'])
+    expect(app.generations()).toBe(generations + 1)
+  })
 
   // The route set decides a module's compile: a module the build already
   // holds, unchanged, is compiled again when a virtual route config edit makes

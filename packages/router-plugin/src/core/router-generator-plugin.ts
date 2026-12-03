@@ -107,9 +107,11 @@ export function createRouterGeneratorPlugin(
   /** Vite dev: adds the generator's watch targets to Vite's watcher. */
   let watchTargets: (() => void) | undefined
   /**
-   * The generator's own watcher reports every route file event
-   * (Rspack/webpack watch mode, `vite build --watch`): the bundler's events
-   * are not handed to it again.
+   * Rspack/webpack watch mode: the generator's own watcher reports every
+   * route file event, and `watchRun` hands it the compilation's: the
+   * bundler's events are not handed to it again. (`vite build --watch`
+   * hands them, so the rebuild they start waits for their generation: the
+   * own watcher's event of the same save joins it.)
    */
   let watching = false
   /** Vite: the config resolution under way was given this plugin (its `config` ran). */
@@ -274,7 +276,6 @@ export function createRouterGeneratorPlugin(
         }
         submitted = false
         forgetDevServer()
-        watching = false
         if (config.command === 'build') {
           printed ??= new Set()
         }
@@ -299,7 +300,6 @@ export function createRouterGeneratorPlugin(
           // first run generates the tree. (A plugin object passed inline
           // generates in each resolution: the new generator gets a new
           // watcher.)
-          watching = true
           await session.close()
           await session.watch()
         } else {
