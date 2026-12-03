@@ -126,6 +126,7 @@ async function readUtf8Stream(stream: ReadableStream<Uint8Array>) {
 }
 
 const DEFAULT_SERIALIZATION_TIMEOUT_MS = 60_000
+export const DEFAULT_STREAM_LIFETIME_MS = DEFAULT_SERIALIZATION_TIMEOUT_MS * 2
 const MAX_APPLICATION_STRING_CHUNK_BYTES = 64 * 1024
 // Every UTF-16 code unit encodes to at most 3 UTF-8 bytes, so up to 21,845
 // code units fits inside one 64 KiB application string chunk directly.
@@ -214,7 +215,9 @@ function finalizeSsrStream(
 function getLifetimeMs(opts?: TransformStreamWithRouterOptions) {
   return (
     opts?.lifetimeMs ??
-    (opts?.timeoutMs ?? DEFAULT_SERIALIZATION_TIMEOUT_MS) * 2
+    (opts?.timeoutMs !== undefined
+      ? opts.timeoutMs * 2
+      : DEFAULT_STREAM_LIFETIME_MS)
   )
 }
 
