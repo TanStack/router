@@ -387,8 +387,7 @@ test.for([
 ] as const)(
   'two files supplying one piece of a route ($files) get a warning naming both',
   async ({ files, target, ...rest }, { createApp }) => {
-    const besides: ReadonlyArray<string> =
-      'besides' in rest ? rest.besides : []
+    const besides: ReadonlyArray<string> = 'besides' in rest ? rest.besides : []
     const root = await createApp({
       'src/routes/__root.tsx': rootRoute(target),
       'src/routes/a.tsx': fileRoute('/a', '{}', target),

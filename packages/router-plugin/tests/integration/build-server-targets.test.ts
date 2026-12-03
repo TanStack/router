@@ -51,9 +51,7 @@ describe.each(['webpack', 'rspack'] as const)('%s', (bundler) => {
         options.target = ['web', 'node']
       },
     })
-    expect(
-      result.chunks.some((chunk) => routeHmr.test(chunk.code)),
-    ).toBe(true)
+    expect(result.chunks.some((chunk) => routeHmr.test(chunk.code))).toBe(true)
   })
 
   // (a program applying the plugin to a compiler it created: `initialize`
@@ -67,7 +65,9 @@ describe.each(['webpack', 'rspack'] as const)('%s', (bundler) => {
       routerPlugins: (config) => [
         {
           apply(compiler: {
-            hooks: { initialize: { tap: (name: string, fn: () => void) => void } }
+            hooks: {
+              initialize: { tap: (name: string, fn: () => void) => void }
+            }
           }) {
             compiler.hooks.initialize.tap('test:late', () =>
               tanstackRouter(config).apply(compiler),

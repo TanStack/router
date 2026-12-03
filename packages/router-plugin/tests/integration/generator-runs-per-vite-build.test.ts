@@ -503,10 +503,7 @@ console.log(routeTree, stamp, other)
     )
     stamp = 'MARK_STAMP_2'
     const rebuilt = ended('client')
-    await writeFile(
-      path.join(app.root, 'other.ts'),
-      'export const other = 2\n',
-    )
+    await writeFile(path.join(app.root, 'other.ts'), 'export const other = 2\n')
     await rebuilt
     expect(await output(path.join(app.root, 'dist/client'))).toContain(
       'MARK_STAMP_2',

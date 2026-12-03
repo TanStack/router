@@ -9,7 +9,9 @@ import { startWatchSession, until } from '../generator-watch-session'
 import type { Build } from '../generator-watch-session'
 
 // (an option whose value is an exported binding stays, with a warning)
-const route = (mark: string) => `import { createFileRoute } from '@tanstack/react-router'
+const route = (
+  mark: string,
+) => `import { createFileRoute } from '@tanstack/react-router'
 export function Page() {
   return '${mark}'
 }
