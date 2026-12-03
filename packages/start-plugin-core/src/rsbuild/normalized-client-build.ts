@@ -2,6 +2,7 @@ import { getCssAssetSource } from '../start-manifest-plugin/inlineCss'
 import { routeMetadataOfModules } from '../start-manifest-plugin/routeChunks'
 import { assetType } from './compiler-session'
 import { RSBUILD_ENVIRONMENT_NAMES } from './planning'
+import { canonicalResource } from './resource'
 import type { RsbuildPluginAPI, Rspack } from '@rsbuild/core'
 import type {
   GetConfigFn,
@@ -15,15 +16,6 @@ type ProcessAssetsContext = Parameters<
 type RspackCompilation = Rspack.Compilation
 type RspackCompilationChunk = Rspack.Chunk
 type RspackModule = Rspack.Module
-
-const backslashRegex = /\\/g
-
-/**
- * Convert an OS native path to the POSIX form used by the generated route tree.
- */
-function toPosixPath(filePath: string): string {
-  return filePath.replace(backslashRegex, '/')
-}
 
 /**
  * Returns true for Rspack/webpack HMR runtime chunks that should never be
@@ -355,16 +347,14 @@ export function normalizeRspackClientBuild(
     const modules = getModulesIncludingConcatenated(
       compilation.chunkGraph.getChunkModules(chunk),
     )
-    // (a module's loader prefixes end at the last `!`; Rspack reports paths
-    // with the OS separator, the route tree's are POSIX: else no route
-    // matches its chunk on Windows)
+    // (a module's resource as a compiler id: POSIX, as the route tree's
+    // paths are, and with a `#` of its path unescaped)
     const { routeFilePaths, hydrationIds } = routeMetadataOfModules(
       modules,
       (mod) => {
-        const identifier = mod.identifier()
-        return identifier.slice(identifier.lastIndexOf('!') + 1)
+        const { resource } = mod as { resource?: string }
+        return resource ? canonicalResource(resource) : ''
       },
-      (mod, path) => toPosixPath(mod.nameForCondition() ?? path),
     )
     const cssFiles = getChunkCssFiles(chunk)
 

@@ -29,12 +29,10 @@ function isRouteSplitQuery(query: string): boolean {
  * The route files of a chunk's modules of a route's split groups
  * (`isRouteSplitQuery`) and the hydration ids of its modules, each once, in
  * first-seen order, from each module's resource with its query.
- * `routeFileOf`: a split module's route file (default: its resource's path).
  */
 export function routeMetadataOfModules<T>(
   modules: Iterable<T>,
   resourceOf: (module: T) => string,
-  routeFileOf: (module: T, path: string) => string = (_, path) => path,
 ) {
   const routeFilePaths = new Set<string>()
   const hydrationIds = new Set<string>()
@@ -46,7 +44,7 @@ export function routeMetadataOfModules<T>(
     }
     const query = resource.slice(queryIndex + 1)
     if (isRouteSplitQuery(query)) {
-      routeFilePaths.add(routeFileOf(module, resource.slice(0, queryIndex)))
+      routeFilePaths.add(resource.slice(0, queryIndex))
     }
     const hydrationId =
       query.includes(hydrateKey) && new URLSearchParams(query).get(hydrateKey)
