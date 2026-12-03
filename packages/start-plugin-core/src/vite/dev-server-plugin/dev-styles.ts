@@ -3,6 +3,7 @@
  * Crawls the Vite module graph to collect CSS from the router entry and all its dependencies.
  */
 import path from 'node:path'
+import { addSafeModule } from '../safe-module'
 import type { DevEnvironment, EnvironmentModuleNode, Rollup } from 'vite'
 
 // CSS file extensions supported by Vite
@@ -60,13 +61,22 @@ function resolveDevUrl(rootDirectory: string, filePath: string): string {
 
 export type DevStylesEnvironment = Pick<DevEnvironment, 'transformRequest'> & {
   moduleGraph: Pick<DevEnvironment['moduleGraph'], 'getModuleByUrl'>
+  addSafeModule?: (id: string) => void
 }
 
 export interface CollectDevStylesOptions {
   serverEnvironment: DevStylesEnvironment
   rootDirectory: string
   entries: Array<string>
-  loadCssContents: (url: string) => Promise<string | undefined>
+  loadCssContents: (
+    url: string,
+    moduleId?: string,
+  ) => Promise<string | undefined>
+}
+
+interface DevStyleEntry {
+  entryPath: string
+  entryUrl: string
 }
 
 /**
@@ -79,12 +89,17 @@ export async function collectDevStyles(
 
   const orderedCssNodes = await collectCssNodes(
     serverEnvironment,
-    entries.map((entry) => resolveDevUrl(rootDirectory, entry)),
+    entries.map((entryPath) => ({
+      entryPath,
+      entryUrl: resolveDevUrl(rootDirectory, entryPath),
+    })),
   )
 
   // Promise.all keeps graph order while loading the CSS concurrently.
   const cssResults = await Promise.all(
-    orderedCssNodes.map((node) => loadCssContents(node.url)),
+    orderedCssNodes.map((node) =>
+      loadCssContents(node.url, node.id ?? node.file ?? undefined),
+    ),
   )
 
   return formatCss(
@@ -100,10 +115,10 @@ export async function collectDevStyles(
  */
 async function collectCssNodes(
   environment: DevStylesEnvironment,
-  entryUrls: Array<string>,
+  entries: Array<DevStyleEntry>,
 ): Promise<Array<EnvironmentModuleNode>> {
   const entryNodes = await Promise.all(
-    entryUrls.map((entryUrl) => resolveEntry(environment, entryUrl)),
+    entries.map((entry) => resolveEntry(environment, entry)),
   )
   const dependencies = new Map<
     EnvironmentModuleNode,
@@ -179,18 +194,19 @@ function orderCssNodes<T>(
 
 async function resolveEntry(
   environment: DevStylesEnvironment,
-  entryUrl: string,
+  entry: DevStyleEntry,
 ): Promise<EnvironmentModuleNode | undefined> {
-  let node = await environment.moduleGraph.getModuleByUrl(entryUrl)
+  let node = await environment.moduleGraph.getModuleByUrl(entry.entryUrl)
 
   // Only transform if needed so transformResult.deps is available for crawling.
   if (!node?.transformResult) {
     try {
-      await environment.transformRequest(entryUrl)
+      addSafeModule(environment, node?.id ?? entry.entryPath)
+      await environment.transformRequest(entry.entryUrl)
     } catch {
       // ignore - module might not exist yet
     }
-    node = await environment.moduleGraph.getModuleByUrl(entryUrl)
+    node = await environment.moduleGraph.getModuleByUrl(entry.entryUrl)
   }
 
   return node
@@ -251,6 +267,7 @@ async function resolveModuleDeps(
 export async function fetchCssFromModule(
   environment: DevStylesEnvironment,
   url: string,
+  moduleId?: string,
 ): Promise<string | undefined> {
   // Vite embeds the CSS text in the client environment's transform result.
   // The SSR environment is only used for dependency discovery.
@@ -262,6 +279,7 @@ export async function fetchCssFromModule(
 
   // Otherwise request a fresh transform
   try {
+    addSafeModule(environment, node?.id ?? node?.file ?? moduleId)
     const transformResult = await environment.transformRequest(url)
     if (!transformResult?.code) {
       return undefined

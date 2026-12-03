@@ -641,4 +641,166 @@ describe('collectDevStyles', () => {
     expect(css).toContain('.root {}')
     expect(css).not.toContain('.client-only {}')
   })
+
+  test('registers entry and CSS modules as safe under Vite 8.4 allow-list mode', async () => {
+    const serverSafeModules = new Set<string>()
+    const clientSafeModules = new Set<string>()
+    const addSafe = (set: Set<string>, id: string) => {
+      set.add(id)
+      set.add(id.split('?')[0]!)
+    }
+    const assertAllowed = (set: Set<string>, id: string) => {
+      const clean = id.split('?')[0]!
+      if (!set.has(id) || !set.has(clean)) {
+        throw Object.assign(new Error(`Denied ID ${id}`), {
+          code: 'ERR_DENIED_ID',
+          id,
+        })
+      }
+    }
+
+    const serverModules = new Map<string, EnvironmentModuleNode>()
+    const serverEnvironment = {
+      addSafeModule(id: string) {
+        addSafe(serverSafeModules, id)
+      },
+      moduleGraph: {
+        async getModuleByUrl(url: string) {
+          return serverModules.get(url)
+        },
+      },
+      async transformRequest(url: string) {
+        if (url === '/src/routes/index.tsx') {
+          const id = '/app/src/routes/index.tsx'
+          assertAllowed(serverSafeModules, id)
+          const cssNode = createCssNode('/src/styles/home.css', '')
+          cssNode.id = '/app/src/styles/home.css'
+          const entryNode = createEntryNode(
+            '/src/routes/index.tsx',
+            '/src/styles/home.css',
+          )
+          entryNode.id = id
+          serverModules.set(entryNode.url, entryNode)
+          serverModules.set(cssNode.url, cssNode)
+          return entryNode.transformResult
+        }
+        return null
+      },
+    }
+
+    const clientEnvironment = {
+      addSafeModule(id: string) {
+        addSafe(clientSafeModules, id)
+      },
+      moduleGraph: {
+        async getModuleByUrl() {
+          return undefined
+        },
+      },
+      async transformRequest(url: string) {
+        if (url === '/src/styles/home.css') {
+          const id = '/app/src/styles/home.css'
+          assertAllowed(clientSafeModules, id)
+          return {
+            code: `const __vite__css = ${JSON.stringify('.home-marker { color: rebeccapurple; }')}`,
+            map: null,
+          }
+        }
+        return null
+      },
+    }
+
+    const css = await collectDevStyles({
+      serverEnvironment,
+      rootDirectory: '/app',
+      entries: ['/app/src/routes/index.tsx'],
+      loadCssContents: (url, moduleId) =>
+        fetchCssFromModule(clientEnvironment, url, moduleId),
+    })
+
+    expect(serverSafeModules.has('/app/src/routes/index.tsx')).toBe(true)
+    expect(clientSafeModules.has('/app/src/styles/home.css')).toBe(true)
+    expect(css).toContain('/* /src/styles/home.css */')
+    expect(css).toContain('.home-marker { color: rebeccapurple; }')
+  })
+
+  test('registers query-bearing CSS module IDs and normalized out-of-root paths', async () => {
+    const serverSafeModules = new Set<string>()
+    const clientSafeModules = new Set<string>()
+    const addSafe = (set: Set<string>, id: string) => {
+      set.add(id)
+      set.add(id.split('?')[0]!)
+    }
+    const assertAllowed = (set: Set<string>, id: string) => {
+      const clean = id.split('?')[0]!
+      if (!set.has(id) || !set.has(clean)) {
+        throw Object.assign(new Error(`Denied ID ${id}`), {
+          code: 'ERR_DENIED_ID',
+          id,
+        })
+      }
+    }
+
+    const styleUrl = '/@fs/shared/App.vue?vue&type=style&index=0&lang.css'
+    const styleId = '/shared/App.vue?vue&type=style&index=0&lang.css'
+    const serverModules = new Map<string, EnvironmentModuleNode>()
+    const serverEnvironment = {
+      addSafeModule(id: string) {
+        addSafe(serverSafeModules, id)
+      },
+      moduleGraph: {
+        async getModuleByUrl(url: string) {
+          return serverModules.get(url)
+        },
+      },
+      async transformRequest(url: string) {
+        if (url === '/@fs/shared/route.tsx') {
+          const id = '/shared/route.tsx'
+          assertAllowed(serverSafeModules, id)
+          const cssNode = createCssNode(styleUrl, '')
+          cssNode.id = styleId
+          cssNode.file = '/shared/App.vue'
+          const entryNode = createEntryNode('/@fs/shared/route.tsx', styleUrl)
+          entryNode.id = id
+          serverModules.set(entryNode.url, entryNode)
+          serverModules.set(cssNode.url, cssNode)
+          return entryNode.transformResult
+        }
+        return null
+      },
+    }
+
+    const clientEnvironment = {
+      addSafeModule(id: string) {
+        addSafe(clientSafeModules, id)
+      },
+      moduleGraph: {
+        async getModuleByUrl() {
+          return undefined
+        },
+      },
+      async transformRequest(url: string) {
+        if (url === styleUrl) {
+          assertAllowed(clientSafeModules, styleId)
+          return {
+            code: `const __vite__css = ${JSON.stringify('.vue-allowlist {}')}`,
+            map: null,
+          }
+        }
+        return null
+      },
+    }
+
+    const css = await collectDevStyles({
+      serverEnvironment,
+      rootDirectory: '/app',
+      entries: ['/shared/route.tsx'],
+      loadCssContents: (url, moduleId) =>
+        fetchCssFromModule(clientEnvironment, url, moduleId),
+    })
+
+    expect(serverSafeModules.has('/shared/route.tsx')).toBe(true)
+    expect(clientSafeModules.has(styleId)).toBe(true)
+    expect(css).toContain('.vue-allowlist {}')
+  })
 })
