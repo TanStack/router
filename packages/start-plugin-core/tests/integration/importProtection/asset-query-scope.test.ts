@@ -144,6 +144,33 @@ describe('vite', () => {
   )
 })
 
+// A denied file Vite loads in its own language (a stylesheet, JSON) gets an
+// empty module of that language, and its violation is the load's: a glob
+// that leaves the file unused still loaded it.
+describe('vite build of a denied stylesheet or JSON file', () => {
+  const css = { 'src/a.server.css': `.a{content:"${CANARY}"}\n` }
+  const cssGlob = `import.meta.glob('./*.server.css', { eager: true })\n${exposing('[]')}`
+
+  test('a stylesheet glob is mocked and reported', async () => {
+    await expectMockedAndReported('vite', cssGlob, css)
+  })
+
+  test('a stylesheet glob fails the error behaviour naming the file', async () => {
+    const error = await rejection(
+      buildApp('vite', cssGlob, css, { behavior: 'error' }),
+    )
+    expect(importersIn(error, 'client')).toEqual(['src/a.server.css'])
+  })
+
+  test('an eager JSON glob whose modules go unused is reported', async () => {
+    await expectMockedAndReported(
+      'vite',
+      `import.meta.glob('./*.server.json', { eager: true })\n${exposing('[]')}`,
+      { 'src/a.server.json': `{"a":"${CANARY}"}` },
+    )
+  })
+})
+
 describe('rsbuild', () => {
   test.each(rsbuildRows)(
     'build: %s is mocked and reported',

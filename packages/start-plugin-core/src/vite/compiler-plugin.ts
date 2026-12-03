@@ -22,6 +22,7 @@ import {
   ASSET_QUERY_RE,
   OutputBuilder,
   SAME_FILE_SPECIFIER_RE,
+  SCRIPT_ASSET_QUERY_RE,
   SourceText,
   fileChanged,
   identify,
@@ -81,6 +82,29 @@ const IP_SPECIFIER_RE = /tanstack-start-ip:/
 const SERVER_FN_RESOLVER_ID = resolveViteId(
   VIRTUAL_MODULES.serverFnResolver.replaceAll('#', '%23'),
 )
+
+/** Whether an id is a file's bytes, never compiled: an asset query, or a file of an asset type (by its path). */
+function isAssetLoad(id: string): boolean {
+  return isAssetId(id) || ASSET_FILE_RE.test(identify(id).path)
+}
+
+/**
+ * The module a denied asset id loads as, in the language Vite loads it
+ * in (its CSS and JSON plugins: case-sensitive, as theirs): an empty
+ * stylesheet or object, else the mock (a query that makes the file a
+ * script's value, `?raw`, `?url`, `?worker`: the mock too).
+ */
+function assetMock(id: string, mock: string): string {
+  if (SCRIPT_ASSET_QUERY_RE.test(id)) {
+    return mock
+  }
+  const { path } = identify(id)
+  return /\.(?:css|less|sass|scss|styl|stylus|pcss|postcss|sss)$/.test(path)
+    ? ''
+    : path.endsWith('.json')
+      ? '{}'
+      : mock
+}
 
 export function startCompilerPlugin(state: ViteCompilerState): PluginOption {
   return [
@@ -321,12 +345,12 @@ function envCompilerPlugins(
     },
     load: {
       filter: {
-        // (a vouched id too: Vite's own load cuts a `#` of its path)
+        // (a vouched id too: Vite's own load cuts a `#` of its path; the
+        // assets only on a client: a server denies no file's bytes)
         id: [
           IP_SPECIFIER_RE,
           SAME_FILE_SPECIFIER_RE,
-          ASSET_QUERY_RE,
-          ASSET_FILE_RE,
+          ...(env.type === 'client' ? [ASSET_QUERY_RE, ASSET_FILE_RE] : []),
         ],
       },
       async handler(id) {
@@ -337,7 +361,7 @@ function envCompilerPlugins(
             ? { code: load.code, moduleSideEffects: load.moduleSideEffects }
             : null
         }
-        if (isAssetId(id) || ASSET_FILE_RE.test(id)) {
+        if (isAssetLoad(id)) {
           // never compiled (the transform filters exclude it), and an
           // import the compiler does not read may have brought it here:
           // a denied file's text is served as its mock
@@ -358,8 +382,7 @@ function envCompilerPlugins(
             return null
           }
           watchLoadedFile(this, identify(id).path)
-          // (Vite's JSON plugin parses what a `.json` loads as)
-          return { code: id.endsWith('.json') ? '{}' : outcome.code }
+          return { code: assetMock(id, outcome.code) }
         }
         return loadDerivedSource(this, id)
       },
@@ -493,9 +516,17 @@ function envCompilerPlugins(
         return
       }
       const ipEnv = s.start.ip.env(env.name)
-      const live = ipEnv.hasMocks()
-        ? rolldownMocksInChunks(bundle as never, ipEnv.mocks())
-        : []
+      const mocks = ipEnv.hasMocks() ? ipEnv.mocks() : null
+      const live = mocks ? rolldownMocksInChunks(bundle as never, mocks) : []
+      // a denied asset the build loaded is reported, whatever its chunk
+      // kept of it (a stylesheet's or JSON's module is no mock a chunk
+      // list can tell kept)
+      for (const id of mocks ? this.getModuleIds() : []) {
+        const key = isAssetLoad(id) ? mocks!(id) : null
+        if (key !== null && !live.includes(key)) {
+          live.push(key)
+        }
+      }
       // no file import protection denies is in the output with its bytes,
       // however it got there (an asset another plugin read from disk: `new
       // URL(…, import.meta.url)`): a URL is never opened (SPEC J6.7)
