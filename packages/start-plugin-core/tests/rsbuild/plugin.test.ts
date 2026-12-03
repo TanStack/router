@@ -31,12 +31,12 @@ describe('enableSwcReactServerComponents', () => {
 
     const rule = config.module.rules[0]
     const oneOf = rule.rules[0].oneOf
-    expect(oneOf).toHaveLength(4)
+    expect(oneOf).toHaveLength(3)
     expect(rule.issuer).toBe(ruleFn)
     expect(oneOf[0].use[0].options.optionFn).toBe(optionFn)
     expect(
       oneOf[0].use[0].options.rspackExperiments.reactServerComponents,
     ).toEqual({})
-    expect(oneOf[3].use[0].options.rspackExperiments).toBeUndefined()
+    expect(oneOf[2].use[0].options.rspackExperiments).toBeUndefined()
   })
 })

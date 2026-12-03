@@ -40,6 +40,9 @@ export const RSBUILD_RSC_LAYER_RESOLVE: NonNullable<
   conditionNames: ['react-server', '...'],
 }
 
+/** The query of a server-fn provider module (`identify`'s `provider`): the RSC layer's boundary. */
+export const RSBUILD_PROVIDER_QUERY_RE = /(?:^|[?&])tss-serverfn-split(?:&|$)/
+
 export const RSBUILD_CLIENT_ASSETS_DIR = 'assets'
 
 export type RsbuildEnvironmentName =

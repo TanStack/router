@@ -1,4 +1,4 @@
-import { RSBUILD_RSC_LAYERS } from './planning'
+import { RSBUILD_PROVIDER_QUERY_RE, RSBUILD_RSC_LAYERS } from './planning'
 import type { ModifyRspackConfigFn, Rspack } from '@rsbuild/core'
 
 type RspackConfig = Parameters<ModifyRspackConfigFn>[0]
@@ -49,8 +49,7 @@ function withReactServerComponents(use: RspackRule['use']): RspackRule['use'] {
  * Walk the rspack config's module.rules and turn on
  * `rspackExperiments.reactServerComponents` in SWC loaders: in every one
  * (`all`), or only for the RSC provider subtree (`rsc-subtree`: the server
- * fn provider modules and the modules the RSC layer imports; route-split
- * modules resolve with the default conditions).
+ * fn provider modules and the modules the RSC layer imports).
  *
  * Recurses into `oneOf` arrays because rsbuild nests the main SWC loader
  * inside a `oneOf` rule (e.g. separate branches for asset/source vs
@@ -86,7 +85,6 @@ export function enableSwcReactServerComponents(
         continue
       }
       const rscUse = withReactServerComponents(use)
-      const conditionNames = resolve?.conditionNames
       // (a nested rule's `use` runs at its own stage: the rule's)
       const stage = rule.enforce && { enforce: rule.enforce }
       delete rule.use
@@ -95,23 +93,10 @@ export function enableSwcReactServerComponents(
         {
           oneOf: [
             {
-              resourceQuery: /(?:^|[?&])tss-serverfn-split(?:&|$)/,
+              resourceQuery: RSBUILD_PROVIDER_QUERY_RE,
               use: rscUse,
               ...stage,
               ...(resolve && { resolve }),
-            },
-            {
-              resourceQuery: /(?:^|[?&])tsr-split(?:=|&|$)/,
-              use,
-              ...stage,
-              resolve: {
-                ...resolve,
-                conditionNames: Array.isArray(conditionNames)
-                  ? conditionNames.includes('...')
-                    ? conditionNames
-                    : ['...', ...conditionNames]
-                  : ['...'],
-              },
             },
             {
               issuerLayer: RSBUILD_RSC_LAYERS.rsc,

@@ -4,6 +4,7 @@
  */
 import {
   RSBUILD_ENVIRONMENT_NAMES,
+  RSBUILD_PROVIDER_QUERY_RE,
   RSBUILD_RSC_LAYERS,
   RSBUILD_RSC_LAYER_RESOLVE,
 } from './planning'
@@ -82,23 +83,17 @@ export function registerRsc(
       // react-server exports without forcing the whole SSR graph into
       // react-server conditions.
       moduleRules.push({
-        resourceQuery: /(?:^|[?&])tss-serverfn-split(?:&|$)/,
+        resourceQuery: RSBUILD_PROVIDER_QUERY_RE,
         layer: RSBUILD_RSC_LAYERS.rsc,
         resolve: RSBUILD_RSC_LAYER_RESOLVE,
       })
 
-      // All modules imported from the RSC layer inherit
-      // the react-server condition (transitive propagation), except
-      // route split virtual modules. Those remain ordinary SSR/client
-      // route code, split and shared alike: no provider module imports
-      // them (and the layer's route modules are never split: the router
-      // planner does not run there), so the compiler resolves every module
-      // of the layer with these options.
+      // All modules imported from the RSC layer inherit the react-server
+      // condition (transitive propagation): the compiler resolves every
+      // module of the layer with these options. (No route-split module is
+      // among them: the router planner does not run in the layer.)
       moduleRules.push({
         issuerLayer: RSBUILD_RSC_LAYERS.rsc,
-        resourceQuery: {
-          not: [/(?:^|[?&])tsr-split(?:=|&|$)/],
-        },
         resolve: RSBUILD_RSC_LAYER_RESOLVE,
       })
 
@@ -152,9 +147,8 @@ export function registerRsc(
 
     // --- SWC reactServerComponents ---
     // Enable RSC directive detection where the native RSC plugins need it.
-    // In the server build, scope it to the actual RSC provider subtree so
-    // ordinary route-split modules (e.g. ?tsr-split=component) stay out of
-    // RSC validation unless they are really imported by a provider module.
+    // In the server build, scope it to the actual RSC provider subtree:
+    // ordinary SSR modules stay out of RSC validation.
     if (isServerEnv) {
       enableSwcReactServerComponents(config, 'rsc-subtree')
     } else if (isClientEnv) {
