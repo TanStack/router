@@ -33,7 +33,47 @@ describe("a module's marker", () => {
   })
 })
 
+describe("a module's imports", () => {
+  it.each([
+    {
+      shape: 'a marker with a query the compiler adds',
+      text: `import 'server-only?tss-real'\nimport './a'\n`,
+      marker: 'server-only',
+      imports: ['./a'],
+    },
+    {
+      shape: 'an escaped spelling of a marker',
+      text: `import '\\x73erver-only'\nimport './a'\n`,
+      marker: null,
+      imports: ['server-only', './a'],
+    },
+  ])(
+    'hold every import but the one its marker is read from: $shape',
+    async ({ text, marker, imports }) => {
+      const cache = cacheOf({ '/m.ts': text })
+      const { targetFacts } = await cache.get('/m.ts', 'client')
+      expect({
+        marker: targetFacts.marker,
+        imports: targetFacts.imports,
+      }).toEqual({ marker, imports })
+    },
+  )
+})
+
 describe('an opaque module', () => {
+  it('keeps its last marker after a save that stops parsing', async () => {
+    const path = '/node_modules/.vite/deps/x.js'
+    const files = { [path]: `import 'server-only'\nexport const x = 1\n` }
+    const cache = cacheOf(files, () => true)
+    expect(await cache.marker(path, 'client')).toBe('server-only')
+    files[path] = `import 'server-only'\nexport const x =`
+    cache.markStale(path)
+    expect(await cache.marker(path, 'client')).toBe('server-only')
+    expect((await cache.get(path, 'client')).targetFacts.marker).toBe(
+      'server-only',
+    )
+  })
+
   it('has no summary when its text mentions a marker', async () => {
     const path = '/node_modules/.vite/deps/x.js'
     const cache = cacheOf(

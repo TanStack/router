@@ -38,6 +38,7 @@ import { ownEntry } from './strings'
 import { EMPTY_RECOGNIZER, isKnownSpecifier } from './values'
 import { count, countFromEnv } from './stats'
 import type { JsxDialect } from './analysis'
+import type { Range } from './header'
 import type { ModuleSummary } from './summary'
 import type { ParseModuleOptions } from './source'
 import type { AbstractValue, RecognizerTable } from './values'
@@ -175,6 +176,12 @@ const UNREADABLE_TARGET: TargetFacts = {
   esm: false,
   useClient: false,
 }
+
+/** Whether facts were built from a parse of the module's text (not a missing, unparsed or unreadable module's). */
+const isParsed = (f: RawFacts): boolean =>
+  f.targetFacts !== MISSING_TARGET &&
+  f.targetFacts !== OPAQUE_TARGET &&
+  f.targetFacts !== UNREADABLE_TARGET
 
 /**
  * `read` again for a moment while it finds the file empty: an in-place save
@@ -404,9 +411,9 @@ export class RawFactsCache {
       // `readSaved`'s retries is empty.
       const facts =
         text != null &&
-        !built.opaque &&
-        prior?.summary &&
-        built.summary === null
+        built.targetFacts === UNREADABLE_TARGET &&
+        prior !== null &&
+        isParsed(prior)
           ? prior
           : built
       // a newer read may have superseded this one
@@ -725,24 +732,29 @@ export class RawFactsCache {
     )
     const exportNames = Object.keys(summary.exports).sort()
     // a marker import (`import '@tanstack/react-start/server-only'`) declares
-    // the module's environment: it evaluates nothing
-    const markers = this.opts.markerSpecifiers ?? DEFAULT_MARKERS
-    const isMarker = (spec: string) => ownEntry(markers, spec) !== undefined
+    // the module's environment: it evaluates nothing (`markerOf`, the
+    // analysis' reading)
+    const ordinary = (e: { specifier: string; specifierRange: Range }) =>
+      analysis.markerOf(e.specifier, e.specifierRange) === null
     const evaluated = new Set<string>()
     for (const i of analysis.imports) {
-      if (!i.typeOnly && (i.bare || i.specifiers.some((s) => !s.typeOnly))) {
+      if (
+        !i.typeOnly &&
+        (i.bare || i.specifiers.some((s) => !s.typeOnly)) &&
+        ordinary(i)
+      ) {
         evaluated.add(i.specifier)
       }
     }
     for (const r of analysis.reexports) {
-      if (!r.typeOnly) {
+      if (!r.typeOnly && ordinary(r)) {
         evaluated.add(r.specifier)
       }
     }
-    const imports = [...evaluated].filter((spec) => !isMarker(spec))
+    const imports = [...evaluated]
     const lazyImports = [
-      ...new Set(analysis.dynamicEdges.map((e) => e.specifier)),
-    ].filter((spec) => !isMarker(spec))
+      ...new Set(analysis.dynamicEdges.filter(ordinary).map((e) => e.specifier)),
+    ]
     const targetFacts: TargetFacts = {
       exists: true,
       marker: analysis.markers,

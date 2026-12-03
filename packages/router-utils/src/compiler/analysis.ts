@@ -300,6 +300,7 @@ export class ModuleAnalysis {
   readonly sourceType: 'module' | 'script' | 'commonjs'
   readonly hasImportOrExport: boolean
   private readonly jsx: JsxDialect
+  private readonly markerTable: Record<string, 'server-only' | 'client-only'>
   private tier1: Tier1 | null = null
   private jsxReads: ReadonlyArray<{ binding: Binding; at: Node }> | null = null
   private readonly importByStatement = new Map<number, number>()
@@ -320,24 +321,16 @@ export class ModuleAnalysis {
     this.path = opts.path
     this.header = analyzeHeader(file)
     this.jsx = opts.jsx ?? 'react'
-    const markers = opts.markerSpecifiers ?? DEFAULT_MARKERS
+    this.markerTable = opts.markerSpecifiers ?? DEFAULT_MARKERS
     const imports: Array<ImportEntry> = []
     const exportEntries: Array<ExportEntry> = []
     const reexports: Array<ReexportEntry> = []
     let marker: Marker = null
     let first: MarkerImport | null = null
     let markerConflict: [MarkerImport, MarkerImport] | null = null
-    // (a flag a source wrote is no exemption: the plan prints the edge
-    // again. A marker is its specifier written plainly: an escaped spelling
-    // is an ordinary import, as the text shortcut of `RawFactsStore.marker`
-    // and the byte rules read it)
     const noteMarker = (specifier: string, specifierRange: Range) => {
-      const m = ownEntry(markers, plainId(specifier))
-      if (
-        !m ||
-        source.code.slice(specifierRange.start + 1, specifierRange.end - 1) !==
-          specifier
-      ) {
+      const m = this.markerOf(specifier, specifierRange)
+      if (m === null) {
         return
       }
       if (marker === null) {
@@ -626,6 +619,27 @@ export class ModuleAnalysis {
     this.sourceType =
       file.sourceType === 'commonjs' ? 'commonjs' : file.program.sourceType
     this.hasImportOrExport = imports.length > 0 || exportEntries.length > 0
+  }
+
+  /**
+   * The marker an import of `specifier`, written at `specifierRange`,
+   * declares, null for none. (A flag a source wrote is no exemption: the
+   * plan prints the edge again. A marker is its specifier written plainly:
+   * an escaped spelling is an ordinary import, as the text shortcut of
+   * `RawFactsStore.marker` and the byte rules read it.)
+   */
+  markerOf(
+    specifier: string,
+    specifierRange: Range,
+  ): 'server-only' | 'client-only' | null {
+    const m = ownEntry(this.markerTable, plainId(specifier))
+    return m !== undefined &&
+      this.source.code.slice(
+        specifierRange.start + 1,
+        specifierRange.end - 1,
+      ) === specifier
+      ? m
+      : null
   }
 
   importIndexOfStatement(stmtStart: number): number | null {
