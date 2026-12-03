@@ -636,8 +636,8 @@ export class ModuleAnalysis {
    * The names a `require` edge reads of its result (J6 edge names; a
    * dynamic `import()` reads none: a promise of the namespace): `const { a,
    * b } = require(…)` its pattern keys, `const m = require(…)` and `import m
-   * = require(…)` the static member reads of `m` (opaque when `m` is
-   * exported or used otherwise), `require(…).a` the member; any other use is
+   * = require(…)` the static member reads of `m` (opaque besides when `m` is
+   * exported, or used otherwise), `require(…).a` the member; any other use is
    * opaque. A mock of a denied CommonJS or unknown target then owns the
    * names the importer reads (J6.3).
    */
@@ -677,9 +677,13 @@ export class ModuleAnalysis {
       }
     }
     const binding = holder && this.file.bindingOf(holder)
-    if (!binding || binding.has(BindingFlags.Exported)) {
+    if (!binding) {
       add(null)
       return { names, opaque }
+    }
+    if (binding.has(BindingFlags.Exported)) {
+      // (an importer may read any name; the module's own reads are names)
+      add(null)
     }
     for (const ref of binding.references) {
       if (ref.node !== holder && !ref.isWrite && !ref.inTypePosition) {
