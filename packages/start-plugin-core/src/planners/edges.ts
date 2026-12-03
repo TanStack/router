@@ -128,6 +128,8 @@ interface Judged {
   plain: string
   /** Where `raw` names its module: after a loader request's loaders (Rspack, `loader!`), else 0. */
   bang: number
+  /** `plain` is a marker import: the module's own marker (its edge module is empty). */
+  ownMarker: boolean
   importerPath: string
   resolved: string | null
   rule: RuleRef | null
@@ -395,7 +397,8 @@ export function importEdgesPlanner(
         // in whatever package
         t0.markers !== null ||
         writesFlag(t0.imports) ||
-        writesFlag(t0.reexports)
+        writesFlag(t0.reexports) ||
+        writesFlag(t0.dynamicEdges)
       )
     },
     async policy(plan, output, edges, ctx) {
@@ -476,12 +479,12 @@ export function importEdgesPlanner(
         // entry): its marker import is the violating edge, located at the
         // marker. A marked non-entry module is judged through its importers
         // (an exempt importer gets it, J6.7).
-        const ownMarker = ownEntry(ip.markerSpecifiers, plain)
+        const marker = ownEntry(ip.markerSpecifiers, plain)
         if (
           !family &&
           rule === null &&
-          ownMarker !== undefined &&
-          markerViolates(envType, ownMarker) &&
+          marker !== undefined &&
+          markerViolates(envType, marker) &&
           ip.isEntry(importerPath)
         ) {
           rule = { type: 'marker' }
@@ -567,6 +570,7 @@ export function importEdgesPlanner(
           raw,
           plain,
           bang,
+          ownMarker: marker !== undefined,
           importerPath,
           resolved,
           rule,
@@ -731,9 +735,7 @@ export function importEdgesPlanner(
           }),
           ...(j.edge.form === 'reexport' && { reexport: true }),
           ...(typeSpecifiers && { typeSpecifiers: true }),
-          ...(ownEntry(ip.markerSpecifiers, j.raw) !== undefined && {
-            ownMarker: true,
-          }),
+          ...(j.ownMarker && { ownMarker: true }),
         })
       }
       // the module's own violation
@@ -800,7 +802,7 @@ export function importEdgesPlanner(
     evaluates: boolean,
   ): Promise<EdgeModuleContent> {
     // the module's own marker: the marker module is empty
-    const ownMarker = ownEntry(ip.markerSpecifiers, j.raw) !== undefined
+    const { ownMarker } = j
     // an import that evaluates the module whatever it reads of it (bare,
     // `import()`, `require()`, `export {} from`, a marker): its mock runs, so the bundler keeps it wherever the import
     // runs; an asset query of a file (its text or URL) runs nothing

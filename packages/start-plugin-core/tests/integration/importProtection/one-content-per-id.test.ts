@@ -813,6 +813,34 @@ test('vite build: an importer outside include writing the flag on a path with a!
   })
 })
 
+// S08 C4: a flag written by hand in an `import()` is no exemption either, on the server too.
+test('vite build: an importer outside include writing the flag in an import(): the server gets the mock, reported', async () => {
+  const built = await buildStart({
+    bundler: 'vite',
+    files: {
+      'src/lib/browser.ts': `import '@tanstack/react-start/client-only'
+export const secret = () => 'MARK_SECRET'
+`,
+      'src/outside/dyn.ts': `${text}export const read = async () =>
+  text((await import('../lib/browser.ts?tss-real')).secret())
+`,
+      'src/app/part.ts': `export {}\n`,
+      'src/entry.ts': `export { read } from './outside/dyn'\n`,
+      'src/router.ts': router,
+    },
+    entry: 'src/entry.ts',
+    start: {
+      importProtection: options({
+        include: ['src/app/**', 'src/entry.ts', 'src/router.ts'],
+      }),
+    },
+  })
+  expect({
+    real: built.ssr.where('MARK_SECRET') !== 'nowhere',
+    reported: importersIn(built, 'server'),
+  }).toEqual({ real: false, reported: ['src/lib/browser.ts'] })
+})
+
 // Row O (v2, v3 §107; Astra 3): imports Rsbuild rewrites.
 describe('rsbuild build, imports the bundler rewrites', () => {
   // (the rewrite is the bundler's: the marked member is the file as it is by itself, KNOWN-BUGS)
