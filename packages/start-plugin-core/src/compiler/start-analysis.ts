@@ -153,10 +153,19 @@ export function isFunctionNode(n: Node): n is Extract<
  * list of them: start-env's checks, its part of the module's server-only
  * text, and the server-code net's recorder.
  */
+/** Where server code is passed: a builder kind and its method, or `createServerOnlyFn` (`serverOnly`). */
+export type ServerCodePosition =
+  | 'serverFn.handler'
+  | 'serverFn.validator'
+  | 'middleware.server'
+  | 'middleware.validator'
+  | 'isoFn.server'
+  | 'serverOnly'
+
 export interface ServerCodeArg {
   arg: Node
   /** The builder kind and method (`serverFn.handler`), or `serverOnly`. */
-  position: string
+  position: ServerCodePosition
   /** The API as written: `.handler`, `.server`, `createServerOnlyFn`. */
   api: string
   /** start-env compiles the site: its chain is followed whole, or it is an isomorphic fn's (`compilesIsoFn`). */
@@ -176,7 +185,8 @@ export function serverCodeArgs(
       if (arg !== null && links && ownEntry(links, method) === 'server') {
         args.push({
           arg,
-          position: `${kind}.${method}`,
+          // (the recognizer table's server links)
+          position: `${kind}.${method}` as ServerCodePosition,
           api: `.${method}`,
           compiled: !chain.unsupported || compilesIsoFn(chain),
         })

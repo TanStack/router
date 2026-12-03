@@ -7,16 +7,16 @@
  * A redundancy net: `start-env` does not read it, and it goes with the
  * check in one deletion (this module and its hook in `startEnvPlanner`).
  */
-import { ownEntry } from '@tanstack/router-utils/compiler'
 import { serverCodeArgs, startAnalysisOf } from '../compiler/start-analysis'
 import type {
   PlanContext,
   RecognizerTable,
   ServerOnlyText,
 } from '@tanstack/router-utils/compiler'
+import type { ServerCodePosition } from '../compiler/start-analysis'
 
 /** What each server-only argument is, by position (`ServerCodeArg.position`). */
-const SUBJECTS: Readonly<Record<string, string>> = {
+const SUBJECTS: Readonly<Record<ServerCodePosition, string>> = {
   'serverFn.handler': "the server function's handler",
   'serverFn.validator': "the server function's validator",
   'middleware.server': "the middleware's server implementation",
@@ -34,9 +34,9 @@ export function startServerCode(
   table: RecognizerTable,
 ): Array<ServerOnlyText> {
   return serverCodeArgs(startAnalysisOf(ctx, table), table).map(
-    ({ arg, position, api }) => ({
+    ({ arg, position }) => ({
       range: { start: arg.start, end: arg.end },
-      subject: ownEntry(SUBJECTS, position) ?? `the argument of \`${api}()\``,
+      subject: SUBJECTS[position],
     }),
   )
 }

@@ -20,7 +20,6 @@ import {
   derivedIdOf,
   identifierBase,
   isExpressionWrapper,
-  ownEntry,
   patternIdentifiers,
   propertyKeyName,
   reassignedServerCode,
@@ -69,6 +68,7 @@ import type {
   Escape,
   EscapeReason,
   ServerCodeArg,
+  ServerCodePosition,
 } from '../compiler/start-analysis'
 import type { ProviderModule, ServerFnFact } from '../server-fns/registry'
 import type {
@@ -439,6 +439,8 @@ function planStartEnv(
   const file = ma.file
   const role = roleOf(ctx, config)
   const isServer = role !== 'client'
+  /** The env renders server components (RSC): the provider env of a separate provider. */
+  const rendersServerComponents = ctx.env.isProvider && config.providerSeparate
   const by = START_ENV
   /** A provider module accepts its own hot updates in development (J4.15): the handlers are read at the next call. */
   const acceptHotUpdates = (home: OutputId | 'auto', leading: string) =>
@@ -481,21 +483,16 @@ function planStartEnv(
   const serverFnChains = analysis.chains.filter(
     (c) => c.terminalValue.t === 'serverFn' && !c.unsupported,
   )
-  const derivesProvider = config.providerSeparate
   /** The registry's module of the file's server fns: by configuration and path only. */
   const provider: ProviderModule = late
     ? 'file'
-    : derivesProvider
+    : config.providerSeparate
       ? 'derived'
       : 'lazy'
-  if (late && derivesProvider && serverFnChains.length > 0) {
+  if (late && config.providerSeparate && serverFnChains.length > 0) {
     // the provider module is derived from the file, which is no JavaScript
     diag(LATE_MESSAGE, rangeOf(serverFnChains[0]!.head))
-  } else if (
-    role === 'provider' &&
-    derivesProvider &&
-    serverFnChains.length > 0
-  ) {
+  } else if (rendersServerComponents && serverFnChains.length > 0) {
     providerOut = ctx.declareOutput({
       kind: 'provider',
       key: 'provider',
@@ -817,9 +814,11 @@ function planStartEnv(
   // implementation or the stub: `(pick(), fn)`)
   for (const c of analysis.envOnlyCalls) {
     const own = (c.kind === 'server') === isServer
+    const factory =
+      c.kind === 'server' ? 'createServerOnlyFn' : 'createClientOnlyFn'
     if (own && (c.arg === null || c.arg.type === 'SpreadElement')) {
       diag(
-        `create${c.kind === 'server' ? 'Server' : 'Client'}OnlyFn() must be called with a function: \`create${c.kind === 'server' ? 'Server' : 'Client'}OnlyFn(() => …)\`.`,
+        `${factory}() must be called with a function: \`${factory}(() => …)\`.`,
         rangeOf(c.call),
       )
       continue
@@ -834,7 +833,7 @@ function planStartEnv(
     const stub = own
       ? null
       : text(
-          `() => { throw new Error(${stringLiteral(`create${c.kind === 'server' ? 'Server' : 'Client'}OnlyFn() functions can only be called on the ${c.kind}!`, '"')}) }`,
+          `() => { throw new Error(${stringLiteral(`${factory}() functions can only be called on the ${c.kind}!`, '"')}) }`,
         )
     ctx.replaceExpression({
       node: c.call,
@@ -853,10 +852,9 @@ function planStartEnv(
   // them after hydration. Elsewhere that env only evaluates the module, and
   // the children may read browser-only code
   if (isServer) {
-    const rendersComponents = ctx.env.isProvider && config.providerSeparate
     for (const el of analysis.clientOnlyElements) {
       if (
-        rendersComponents &&
+        rendersServerComponents &&
         sites.some(
           (site) =>
             site.handler.start <= el.start && el.end <= site.handler.end,
@@ -908,6 +906,8 @@ function planStartEnv(
   // the isomorphic and env-only implementations of steps 3-4, the
   // `<ClientOnly>` children of step 5.
   let devRevision: string | undefined
+  // (each rpc's `(opts) => …` is its own scope: one name serves them all)
+  let opts: SymbolId | undefined
   for (const site of sites) {
     const key = { rootRel, stableKey: site.stableKey }
     // a nested server fn is checked for hoistability in every env (J4.6: every env refuses
@@ -1024,7 +1024,7 @@ function planStartEnv(
       'createServerRpc',
       'tsrServerRpc',
     )
-    const opts = names.alloc('opts')
+    opts ??= names.alloc('opts').sym
     let fnSym: SymbolId
     let anchor: { k: 'before-unit'; unit: number }
     const home: 'auto' | OutputId = providerOut ?? 'auto'
@@ -1082,11 +1082,11 @@ function planStartEnv(
           ' = ',
           { sym: serverRpc, ctx: 'callee' },
           `({ id: ${moduleLiteral(id)}, name: ${moduleLiteral(name)}, filename: ${moduleLiteral(rootRel)} }, (`,
-          { sym: opts.sym },
+          { sym: opts },
           ') => ',
           { sym: fnSym },
           '.__executeServer(',
-          { sym: opts.sym },
+          { sym: opts },
           '))\n',
         ),
         // (the registry's module exports it: the lazy module re-exports it under this name)
@@ -1227,16 +1227,17 @@ function planStartEnv(
       if (!compiled || position === 'serverFn.handler') {
         continue
       }
-      const text = rangeOf(arg)
-      for (const { kind, sym, range } of t1.refs.refsIn(text)) {
+      const argRange = rangeOf(arg)
+      // (`h as any` passes `h` all the same)
+      const code = unwrapExpression(arg)
+      for (const { kind, sym, range } of t1.refs.refsIn(argRange)) {
         const param =
           kind === 'value' &&
           !ctx.symbols.isModuleLevel(sym) &&
-          parameterOf(ctx, sym, text)
+          parameterOf(ctx, sym, argRange)
         if (!param) {
           continue
         }
-        const code = unwrapExpression(nodeOn(ctx, text)!)
         const direct =
           code.type === 'Identifier' && code.start === range.start ? code : null
         if (!params.get(sym)?.direct) {
@@ -1280,7 +1281,7 @@ function planStartEnv(
 }
 
 /** Each server-only argument written in place, by position (`ServerCodeArg.position`). */
-const SERVER_CODE_VALUES: Readonly<Record<string, string>> = {
+const SERVER_CODE_VALUES: Readonly<Record<ServerCodePosition, string>> = {
   'serverFn.handler': 'async () => …',
   'serverFn.validator': '(data) => …',
   'middleware.server': 'async ({ next }) => next()',
@@ -1296,25 +1297,8 @@ function reassignedServerCodeMessage(
   written: string,
   at: ServerCodeArg,
 ): string {
-  const value = ownEntry(SERVER_CODE_VALUES, at.position) ?? '…'
+  const value = SERVER_CODE_VALUES[at.position]
   return `\`${binding}\` is assigned elsewhere in this module (at ${written}), so the server code it holds can ship to the client: the client output can keep the assignments of \`${binding}\` and the code they reference. Pass it written in place (\`${at.api}(${value})\`), or define it once with a \`const\` (\`const ${binding} = wrap(${value})\`, \`const ${binding} = condition ? a : b\`).`
-}
-
-/** The node on exactly `range`. */
-function nodeOn(ctx: PlanContext, range: Range): Node | null {
-  for (
-    let n = ctx.t1.nodeAt(range.start);
-    n;
-    n = ctx.analysis.file.parentOf(n)
-  ) {
-    if (n.start === range.start && n.end === range.end) {
-      return n
-    }
-    if (n.start < range.start || n.end > range.end) {
-      return null
-    }
-  }
-  return null
 }
 
 /**
@@ -1389,7 +1373,7 @@ const KEEPS_SERVER_BEHAVIOUR =
   '`.server(() => undefined)` keeps what it does on the server now (without one, it returns `undefined` there).'
 
 const ESCAPE_MESSAGES: Record<EscapeReason, string> = {
-  flow: 'A TanStack Start builder or factory is used where the compiler cannot follow it (passed to a function, stored in an object, an array, a class field or another variable, awaited, rendered…), so server code attached to it there would ship to the client. Call its factories directly where you need them, and finish each builder (`.handler(…)`, `.server(…)`) on its chain or on the `const` holding it.',
+  flow: `A TanStack Start builder or factory is used where the compiler cannot follow it (${FLOW_PLACES}), so server code attached to it there would ship to the client. Call its factories directly where you need them, and finish each builder (\`.handler(…)\`, \`.server(…)\`) on its chain or on the \`const\` holding it.`,
   computed:
     "A TanStack Start builder's method is read through a computed key (`b['handler']`), which the compiler cannot compile, so server code attached through it would ship to the client. Call it directly: `.handler(…)`, `.server(…)`.",
   member:
@@ -1738,11 +1722,13 @@ function chainExpression(terminal: Node): Node {
   }
 }
 
-/** Why a server fn's position is refused (`loadPosition`), as the message says it. */
-/** The cause of a refusal of a server fn in a function, whatever it reads; what it reads decides the fix. */
-const NESTED =
-  'A server function must be created exactly once, when its module loads: this one is inside a function'
+const CREATED_ONCE =
+  'A server function must be created exactly once, when its module loads: this one is'
 
+/** The cause of a refusal of a server fn in a function, whatever it reads; what it reads decides the fix. */
+const NESTED = `${CREATED_ONCE} inside a function`
+
+/** Why a server fn's position is refused (`loadPosition`), as the message says it. */
 const REFUSED_POSITION = {
   function:
     'inside a function, so it would be created each time the function runs',
@@ -2003,7 +1989,7 @@ function hoist(
       )
     }
     return refuse(
-      `A server function must be created exactly once, when its module loads: this one is ${REFUSED_POSITION[position.why]}. Define it at the module top level (\`export const fn = createServerFn()…\`) and pass what it needs as its input.`,
+      `${CREATED_ONCE} ${REFUSED_POSITION[position.why]}. Define it at the module top level (\`export const fn = createServerFn()…\`) and pass what it needs as its input.`,
       xRange,
     )
   }
