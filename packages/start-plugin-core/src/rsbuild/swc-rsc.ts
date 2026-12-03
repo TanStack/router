@@ -9,9 +9,11 @@ const isRspackRule = (
   rule: NonNullable<RspackConfig['module']['rules']>[number],
 ): rule is RspackRule => !!rule && rule !== '...'
 
+// Rspack's builtin SWC loader: `rspackExperiments` is its own option (the npm
+// `swc-loader` hands its options to `@swc/core`, which rejects the field)
 const isSwcLoader = (loader: RspackUseItem): boolean =>
   !!loader &&
-  (typeof loader === 'string' ? loader : loader.loader).includes('swc-loader')
+  (typeof loader === 'string' ? loader : loader.loader) === 'builtin:swc-loader'
 
 /** A rule's `use` with `rspackExperiments.reactServerComponents` on in its SWC loaders (copies). */
 function withReactServerComponents(use: RspackRule['use']): RspackRule['use'] {

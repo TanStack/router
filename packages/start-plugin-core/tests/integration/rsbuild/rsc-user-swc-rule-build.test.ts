@@ -269,3 +269,70 @@ test('an app rule whose use is a function: one warning names the rule', async ()
     expect.stringContaining('Start cannot turn on React Server Components'),
   ])
 })
+
+// An app rule of the npm `swc-loader` (not Rspack's builtin one): it hands its
+// options to `@swc/core`, which rejects a field it doesn't know
+// (`rspackExperiments`). Start's RSC options leave it as written.
+const npmSwcLoaderRules: RsbuildPlugin = {
+  name: 'test:npm-swc-loader',
+  setup(api) {
+    api.modifyRspackConfig({
+      order: 'pre',
+      handler(config) {
+        config.module.rules!.push({
+          test: /legacy\.js$/,
+          use: [{ loader: 'swc-loader', options: { jsc: {} } }],
+        })
+      },
+    })
+  },
+}
+
+test('an app rule of the npm swc-loader gets its options as written', async () => {
+  const build = await buildStart({
+    bundler: 'rsbuild',
+    files: {
+      'src/router.tsx': routerFile('@tanstack/react-router'),
+      'src/routes/__root.tsx': documentRootFile,
+      'node_modules/swc-loader/package.json': JSON.stringify({
+        name: 'swc-loader',
+        main: 'index.js',
+      }),
+      'node_modules/swc-loader/index.js': `module.exports = function (source) {
+  for (const field of Object.keys(this.getOptions())) {
+    if (field !== 'jsc') {
+      throw new Error('unknown field \`' + field + '\`')
+    }
+  }
+  return source.replace('MARK_SOURCE', 'MARK_LOADED')
+}
+`,
+      'src/legacy.js': `export const label = () => 'MARK_SOURCE'\n`,
+      'src/card.ts': `import { createServerFn } from '@tanstack/react-start'
+import { label } from './legacy'
+export const getCard = createServerFn().handler(() => label())
+`,
+      'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
+import { getCard } from '../card'
+export const Route = createFileRoute('/')({
+  loader: () => getCard(),
+  component: () => <main data-testid="card">{Route.useLoaderData()}</main>,
+})
+`,
+      'src/entry.ts': `export { label } from './legacy'\n`,
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: { jsx: 'react-jsx' },
+      }),
+    },
+    entry: 'src/entry.ts',
+    symlinks: rsbuildRscLinks(),
+    start: { rsc: { enabled: true } } as never,
+    rsbuildConfig: { plugins: [npmSwcLoaderRules] },
+  })
+  expect((await build.client.run('return entry.label()')).result).toBe(
+    'MARK_LOADED',
+  )
+  const { url } = await build.preview()
+  const html = await (await fetch(url)).text()
+  expect(html).toContain('MARK_LOADED')
+})
