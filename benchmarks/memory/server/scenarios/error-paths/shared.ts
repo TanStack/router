@@ -1,6 +1,7 @@
 import {
   createDeterministicRandom,
   randomSegment,
+  runConcurrentRequestBatch,
   runSequentialRequestLoop,
 } from '#memory-server/bench-utils'
 import type { StartRequestHandler } from '#memory-server/bench-utils'
@@ -136,8 +137,10 @@ export function createWorkloadGroup(
   framework: Framework,
   handler: StartRequestHandler,
 ) {
+  // Sequential redirects put this ~13 KiB peak on one of two levels 10% apart
+  // from run to run; the concurrent batch measures the same peak every run.
   const runRedirect = async () =>
-    runSequentialRequestLoop(handler, {
+    runConcurrentRequestBatch(handler, {
       random: redirectRandom,
       iterations: errorPathsIterations,
       buildRequest: buildRedirectRequest,
