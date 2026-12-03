@@ -629,37 +629,45 @@ export function isAlreadyLazy(
  * (`findInnerComponents` of react-refresh/babel; oxc and SWC follow it, on
  * code without casts or parentheses, around a call's argument too): a
  * function (not one returning a function), or a call of a higher-order
- * component (`memo(() => …)`, `withAuth(Page)`, `memo(Page as any)`).
- * Route HMR hoists an inline component option into such a `const` when it
- * registers (a family keeps its state across edits); a conditional, a
- * member or another call is no family and stays inline (an edit remounts
- * it).
+ * component (`memo(() => …)`, `withAuth(Page)`, `memo(Page as any)`) whose
+ * own callee is no `require…`/`import…` name (react-refresh checks the
+ * declarator's call only). Route HMR hoists an inline component option into
+ * such a `const` when it registers (a family keeps its state across edits); a
+ * conditional, a member or another call is no family and stays inline (an
+ * edit remounts it).
  */
 export function refreshRegisters(init: Node): boolean {
   const v = unwrapExpression(init)
+  if (v.type === 'CallExpression' && v.callee.type === 'Identifier') {
+    const name = v.callee.name
+    if (name.startsWith('require') || name.startsWith('import')) {
+      return false
+    }
+  }
+  return refreshFamily(v)
+}
+
+/** `findInnerComponents` below the declarator. */
+function refreshFamily(node: Node): boolean {
+  const v = unwrapExpression(node)
   switch (v.type) {
     case 'ArrowFunctionExpression':
       return v.body.type !== 'ArrowFunctionExpression'
     case 'FunctionExpression':
       return true
     case 'CallExpression': {
-      const callee = v.callee
       const [arg] = v.arguments
       if (
         arg === undefined ||
-        !(
-          callee.type === 'MemberExpression' ||
-          (callee.type === 'Identifier' &&
-            !callee.name.startsWith('require') &&
-            !callee.name.startsWith('import'))
-        )
+        (v.callee.type !== 'MemberExpression' &&
+          v.callee.type !== 'Identifier')
       ) {
         return false
       }
       const first = unwrapExpression(arg)
       return first.type === 'Identifier'
         ? /^[A-Z]/.test(first.name)
-        : refreshRegisters(first)
+        : refreshFamily(first)
     }
     default:
       return false

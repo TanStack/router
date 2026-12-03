@@ -126,6 +126,36 @@ export const Route = createFileRoute('/')({
     )
   })
 
+  // React Refresh checks the `require`/`import` prefix on the declarator's own
+  // call only (react-refresh 0.18.0 `findInnerComponents`)
+  test.for([false, true])(
+    'written inline as memo(importWidget(Page)): an edit shows in place without mounting it again (autoCodeSplitting: %s)',
+    async (autoCodeSplitting, { expect, openRouteHmrPage }) => {
+      await expectEditInPlace(
+        { expect, openRouteHmrPage },
+        {
+          file: 'routes/index.tsx',
+          route: (version) =>
+            `import { createFileRoute } from '@tanstack/react-router'
+import { memo, useState } from 'react'
+import type { ComponentType } from 'react'
+const importWidget = (C: ComponentType) => C
+function Page() {
+  ${countMounts('page')}
+  return <p>widget ${version}</p>
+}
+export const Route = createFileRoute('/')({
+  component: memo(importWidget(Page)),
+})
+`,
+          shows: (version) => `widget ${version}`,
+          autoCodeSplitting,
+          splits: autoCodeSplitting,
+        },
+      )
+    },
+  )
+
   // #8623
   test.for([false, true])(
     'written as a method: an edit shows in place without mounting it again (autoCodeSplitting: %s)',
