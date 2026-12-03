@@ -59,11 +59,27 @@ export function mark(a: MarkInput): Marked {
   // ['env']`), text of what holds it: read with its holder's cluster, as
   // placement reads it (`reads.ts`).
   const holderOf = new Map<RegionId, RegionId>()
+  // A region claimed in the view renders at its owner: the definition
+  // around its place owns none of its text.
+  const claimed = new Set<RegionId>()
   for (const [claim, node] of rewrites.claimNodes) {
     const parent = regions.parentOf(claim.region)
-    if (parent !== null && !view.isClaimed(node)) {
-      holderOf.set(claim.region, parent)
+    if (!view.isClaimed(node)) {
+      if (parent !== null) {
+        holderOf.set(claim.region, parent)
+      }
+    } else {
+      claimed.add(claim.region)
     }
+  }
+  /** The definition whose text holds `at` in region `r`'s text (null: the region's own). */
+  const ownerIn = (at: number, r: RegionId): Def | null => {
+    const d = defs.ownerAt(at)
+    if (d === null || !claimed.has(r)) {
+      return d
+    }
+    const { start, end } = regions.get(r).range
+    return d.start <= start && d.end >= end ? null : d
   }
   /** The cluster whose text a region is in this view. */
   const clusterIn = (r: RegionId): ClusterId | undefined => {
@@ -155,18 +171,18 @@ export function mark(a: MarkInput): Marked {
       }
     }
   }
-  /** A reference at `at`: read when the text that owns it stays. */
-  const own = (at: number, s: SymbolId) => {
-    const d = defs.ownerAt(at)
+  /** A reference at `at` of region `r`: read when the text that owns it stays. */
+  const own = (at: number, r: RegionId, s: SymbolId) => {
+    const d = ownerIn(at, r)
     if (d === null || stays[d.id] === 1) {
       read(s)
     } else {
       ;(heldSyms[d.id] ??= []).push(s)
     }
   }
-  /** A claim's owner, its place at `at`: reached when the text that holds the place stays. */
-  const ownOwner = (at: number, c: ClusterId | undefined) => {
-    const d = defs.ownerAt(at)
+  /** A claim's owner, its place at `at` of region `r`: reached when the text that holds the place stays. */
+  const ownOwner = (at: number, r: RegionId, c: ClusterId | undefined) => {
+    const d = ownerIn(at, r)
     if (d === null || stays[d.id] === 1) {
       visit(c)
     } else if (c !== undefined) {
@@ -210,7 +226,7 @@ export function mark(a: MarkInput): Marked {
         !settled(ref.sym) &&
         !view.isErasedAt(ref.range.start)
       ) {
-        own(ref.range.start, ref.sym)
+        own(ref.range.start, r, ref.sym)
       }
     }
     for (const n of a.namedOf.get(r) ?? []) {
@@ -219,10 +235,10 @@ export function mark(a: MarkInput): Marked {
         !view.isErasedAround({ start: n.at, end: n.end })
       ) {
         for (const s of n.syms) {
-          own(n.at, s)
+          own(n.at, r, s)
         }
         if (n.node.claim !== null && n.scope === null) {
-          ownOwner(n.at, graph.clusterOfGen.get(n.node.claim.owner))
+          ownOwner(n.at, r, graph.clusterOfGen.get(n.node.claim.owner))
         }
       }
     }
