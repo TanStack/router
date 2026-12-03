@@ -32,7 +32,10 @@ import {
 import { StartCompilerSession } from '../compiler/session'
 import { isVueSfc } from '../compiler/vue'
 import { resolverManifest } from '../server-fns/resolver'
-import { rspackEdgeModuleIds } from '../import-protection/edge-modules'
+import {
+  MOCK_TEXT,
+  rspackEdgeModuleIds,
+} from '../import-protection/edge-modules'
 import { runReports } from '../import-protection/session'
 import {
   RSBUILD_ENVIRONMENT_NAMES,
@@ -1210,17 +1213,7 @@ export class StartRsbuildCompilerSession {
           () => this.hostFor(env),
         ),
       )
-      const mock = this.served(ctx, outcome)
-      const type = ctx._module?.type ?? ''
-      // (Rspack parses what a `json` module loads as, as Vite's JSON plugin;
-      // a file it emits or inlines as a URL is empty)
-      return !mock
-        ? passthrough
-        : type === 'json'
-          ? { code: '{}', map: null }
-          : /^asset(?:\/resource|\/inline)?$/.test(type)
-            ? { code: '', map: null }
-            : mock
+      return this.served(ctx, outcome) ?? passthrough
     }
     const late = options.pass === 'late'
     if (
@@ -1532,9 +1525,9 @@ export class StartRsbuildCompilerSession {
   /**
    * A module's outcome as the loader serves it: the mock of a module that
    * is its own violation (its virtual file a dependency: a verdict rewrites
-   * it, and the module is built again as it is), or its failure, thrown
-   * (located: the host replaces the error with the module's records); null
-   * otherwise.
+   * it, and the module is built again as it is) as Rspack's type of the
+   * module takes it (`mockAs`), or its failure, thrown (located: the host
+   * replaces the error with the module's records); null otherwise.
    */
   private served(
     ctx: LoaderContextLike,
@@ -1558,7 +1551,7 @@ export class StartRsbuildCompilerSession {
     if (outcome.kind !== 'mock') {
       return null
     }
-    return { code: outcome.code, map: null }
+    return { code: mockAs(ctx._module?.type, outcome.code), map: null }
   }
 
   /** The key of a module's record: its compile environment and resource, in what its Rspack compiler holds (`heldBy`). */
@@ -1702,7 +1695,23 @@ function moduleTypeOf(type: string | undefined): 'js' | 'asset' | 'other' {
   return type.startsWith('asset') ? 'asset' : 'other'
 }
 
-/** A file event of a compilation: an edit, a creation, a removal. */
+/**
+ * A denied module's mock as Rspack's type of the module takes it, never the
+ * JS mock where Rspack does not run it as code (it imports the mock runtime
+ * by the build machine's path): a script's is the JS mock; Rspack parses
+ * what a `json` module loads as (as Vite's JSON plugin); an `asset/source`
+ * module's text is the mock's text (Vite's `?raw` mock, as text); a file it
+ * emits or inlines as a URL is empty.
+ */
+function mockAs(type: string | undefined, mock: string): string {
+  return type === 'json'
+    ? '{}'
+    : type === 'asset/source'
+      ? MOCK_TEXT
+      : type?.startsWith('asset')
+        ? ''
+        : mock
+}
 
 const camelToDash = (name: string): string =>
   name

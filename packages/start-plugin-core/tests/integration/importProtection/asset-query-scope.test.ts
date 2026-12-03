@@ -2,6 +2,7 @@
  * The file rule judges the denied file wherever it lives; the scope is about
  * importers (SPEC J6.7). `excludeFiles` skips the file rule and the marker.
  */
+import { fileURLToPath } from 'node:url'
 import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { describe, expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
@@ -332,5 +333,42 @@ describe.each([
       'return (await globalThis.texts()).length',
     )
     expect(result).toBe(1)
+  })
+})
+
+// An unread import of a denied file's bytes (a module outside the source
+// directory): the module the client gets is its mock as that type of module
+// takes it, which names no file of the build machine.
+describe('rsbuild build, a denied file an unread import reaches as an asset', () => {
+  /** Start's directory on the build machine (the harness links it). */
+  const startDirectory = fileURLToPath(new URL('../../../', import.meta.url))
+  test.each([
+    {
+      name: 'its text (`?raw`)',
+      file: 'src/s.server.ts',
+      reader: `// @ts-expect-error (an asset)
+import value from '../src/s.server.ts?raw'
+export { value }
+`,
+    },
+    {
+      name: 'its emitted file (an MDX file’s `new URL`)',
+      file: 'src/notes.server.mdx',
+      reader: `export const value = new URL('../src/notes.server.mdx', import.meta.url).href\n`,
+    },
+  ])('$name holds no path of the build machine', async ({ file, reader }) => {
+    const result = await buildStart({
+      bundler: 'rsbuild',
+      files: app(
+        `import { value } from '../lib/reader'\n${exposing('[value]')}`,
+        { [file]: `export const s = '${CANARY}'\n`, 'lib/reader.ts': reader },
+      ),
+      entry: 'src/entry.ts',
+      start: { importProtection },
+    })
+    expect(await emittedCanaries(result.client.outDir)).toEqual([])
+    expect(await emittedCanaries(result.client.outDir, startDirectory)).toEqual(
+      [],
+    )
   })
 })

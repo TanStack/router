@@ -40,6 +40,9 @@ import type { CompileStartFrameworkOptions } from '../types'
 
 const EDGE_MODULE_PREFIX = 'tanstack-start-ip:'
 
+/** A mock's value as text (its `toString()`, `toJSON()`, `${mock}`); a host's text asset of a denied file too. */
+export const MOCK_TEXT = '[import-protection mock]'
+
 /** One of our modules: a per-edge module (by its content's digest, `edgeModuleKey`) or an environment's runtime. */
 type EdgeModuleRef =
   | { env: string; kind: 'edge'; key: string }
@@ -419,9 +422,9 @@ function create(meta, name, settled) {
       if (prop === "then") return settled ? undefined : (resolve, reject) => Promise.resolve(create(meta, name, true)).then(resolve, reject);
       if (prop === "catch") return () => Promise.resolve(create(meta, name, true));
       if (prop === "finally") return (f) => { if (f) f(); return Promise.resolve(create(meta, name, true)); };
-      if (prop === Symbol.toPrimitive) return () => { report(meta, "toPrimitive", name); return "[import-protection mock]"; };
+      if (prop === Symbol.toPrimitive) return () => { report(meta, "toPrimitive", name); return ${JSON.stringify(MOCK_TEXT)}; };
       if (prop === "toString" || prop === "valueOf" || prop === "toJSON")
-        return () => { report(meta, String(prop), name); return "[import-protection mock]"; };
+        return () => { report(meta, String(prop), name); return ${JSON.stringify(MOCK_TEXT)}; };
       if (typeof prop === "symbol") return undefined;
       if (!(prop in children)) children[prop] = create(meta, name + "." + prop);
       return children[prop];
