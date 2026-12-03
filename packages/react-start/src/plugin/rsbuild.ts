@@ -1,5 +1,9 @@
 import { tanStackStartRsbuild } from '@tanstack/start-plugin-core/rsbuild'
-import { assertRscReact, reactStartDefaultEntryPaths } from './shared'
+import {
+  assertRscReact,
+  nodeResolvedReact,
+  reactStartDefaultEntryPaths,
+} from './shared'
 import type {
   TanStackStartRsbuildInputConfig,
   TanStackStartRsbuildPluginCoreOptions,
@@ -30,7 +34,13 @@ export function tanstackStart(
     ? {
         ...plugin,
         setup(api) {
-          assertRscReact(api.context.rootPath)
+          // (Node's resolution from the root, not Rspack's: no compiler
+          // exists yet, and its RSC plugins need React first. KNOWN-BUGS:
+          // an alias of react is not followed)
+          assertRscReact(
+            api.context.rootPath,
+            nodeResolvedReact(api.context.rootPath),
+          )
           return plugin.setup(api)
         },
       }

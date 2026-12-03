@@ -52,13 +52,22 @@ export function tanstackStart(
     }
   }
   return [
-    rscEnabled
+    rscConfig
       ? {
           name: 'tanstack-react-start:rsc-react',
-          // (before Start's own `pre` config; Vite's own default root)
-          enforce: 'pre',
-          config(config) {
-            assertRscReact(path.resolve(config.root ?? process.cwd()))
+          // the React each environment resolves, before it builds or serves
+          // a module (the first environment to build fails)
+          async buildStart() {
+            const { root } = this.environment.config
+            const resolved = await this.resolve(
+              'react/package.json',
+              path.join(root, 'package.json'),
+              { skipSelf: true },
+            )
+            assertRscReact(
+              root,
+              resolved && path.isAbsolute(resolved.id) ? resolved.id : null,
+            )
           },
         }
       : null,

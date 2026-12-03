@@ -220,6 +220,11 @@ import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without aski
   module's own compile drops it (`canonicalResource`: Rspack types the module as a script). The client gets a mock that
   is not the evaluated module's (never server code). SPEC J6.8. No pin (edge; landing-3 review, P1). Fix: the
   importer's plan and the module's compile agree on the target's kind, from the module type.
+- **Rsbuild: the RSC React check resolves `react` with Node from the root, not with Rspack** (`resolve.alias` of
+  `react` not followed): an app with React 18 installed at the root and `react` aliased to a React 19 copy is refused,
+  one with React 19 at the root and an alias to React 18 passes the check (and fails later). Rspack's resolver exists
+  only once the compiler does, after Start's RSC plugins need React (hole hunt 12-03, H6; Vite checks the React each
+  environment's resolver gives, `rsc-react-version.test.ts`). No pin. Fix: install React 19 at the root.
 - **A server gets the mock of a client-only file read as its bytes** (`import t from './a.client.ts?raw'` in SSR
   code, Vite and Rsbuild, on the head; Rsbuild's `with { type: 'text' }` too, head and base): the importer's plan judges
   the edge by the target's file rule, before any load of the bytes, and prints the mock (reported). Vite's server load
