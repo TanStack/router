@@ -17,13 +17,8 @@
  * (a server fn must be evaluated once, at load): told so, with what the module top level is in an SFC.
  */
 import { START_ENV } from '../planners'
-import { originalText } from './reprinted'
 import type { LateEscape, VueHoist } from '../planners'
-import type {
-  CompileOutput,
-  Diagnostic,
-  InputSourceMap,
-} from '@tanstack/router-utils/compiler'
+import type { CompileOutput, Diagnostic } from '@tanstack/router-utils/compiler'
 
 export function isVueSfc(file: string): boolean {
   return file.endsWith('.vue')
@@ -66,8 +61,7 @@ const HOIST_HINT =
  */
 export function vueReport(
   out: CompileOutput,
-  file: string,
-  inputMap: () => InputSourceMap | null,
+  sfc: () => string,
   locate: SfcLocate,
 ): {
   diagnostics: Array<Diagnostic>
@@ -88,7 +82,7 @@ export function vueReport(
     if (at === null) {
       return false
     }
-    setupLines ??= scriptSetupLines(originalText(file, inputMap))
+    setupLines ??= scriptSetupLines(sfc())
     return setupLines.some(([from, to]) => from <= at.line && at.line <= to)
   }
   const moved = new Map<Diagnostic, number>()

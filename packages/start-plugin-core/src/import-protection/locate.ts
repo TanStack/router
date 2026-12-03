@@ -71,6 +71,19 @@ function resolveSource(
   return normalizePath(path.resolve(path.dirname(mapFile), joined))
 }
 
+/** The text map `map` (of `mapFile`'s input) holds of `file`, a source it resolves to that file, or null. */
+export function sourceContentOf(
+  map: InputSourceMap,
+  mapFile: string,
+  file: string,
+): string | null {
+  const root = map.sourceRoot ?? ''
+  const index = map.sources.findIndex(
+    (s) => typeof s === 'string' && resolveSource(mapFile, root, s) === file,
+  )
+  return index < 0 ? null : (map.sourcesContent?.[index] ?? null)
+}
+
 /**
  * Locates offsets of one input text: `at(offset)` is the original position
  * (through `inputMap` when there is one; `file` is the importer when there
@@ -106,18 +119,12 @@ export class Locator {
   /** The code frame of an original location `at` gave (null without the original text). */
   frame(loc: OriginalLocation): CodeFrame | null {
     const map = this.inputMap()
-    let text: string | null = null
-    if (map === null) {
-      text = loc.file === this.file ? this.code : null
-    } else {
-      const root = map.sourceRoot ?? ''
-      const index = map.sources.findIndex(
-        (s) =>
-          typeof s === 'string' &&
-          resolveSource(this.file, root, s) === loc.file,
-      )
-      text = index < 0 ? null : (map.sourcesContent?.[index] ?? null)
-    }
+    const text =
+      map === null
+        ? loc.file === this.file
+          ? this.code
+          : null
+        : sourceContentOf(map, this.file, loc.file)
     // (lines counted like `at` counts them: the input by every ECMAScript
     // terminator, a map's sources by LF)
     return text === null

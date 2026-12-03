@@ -12,7 +12,11 @@
  * original file (SPEC J6.5).
  */
 import { readFileSync } from 'node:fs'
-import { Locator, codeFrame } from '../import-protection/locate'
+import {
+  Locator,
+  codeFrame,
+  sourceContentOf,
+} from '../import-protection/locate'
 import type { CodeFrame, OriginalLocation } from '../import-protection/locate'
 import type { InputSourceMap } from '@tanstack/router-utils/compiler'
 
@@ -22,6 +26,8 @@ export interface OriginalPositions {
   at: (offset: number) => OriginalLocation | null
   /** The code frame of a position `at` gave (null without the original text). */
   frame: (loc: OriginalLocation) => CodeFrame | null
+  /** The original file's text (the map's, else the file's on disk; empty when there is none), read once. */
+  text: () => string
 }
 
 /**
@@ -48,22 +54,18 @@ export function originalPositions(
     return map !== null && (segments ??= /[^;]/.test(map.mappings)) ? map : null
   }
   const locator = new Locator(code, file, inputMap)
-  let text: string | undefined
-  const original = () => (text ??= originalText(file, readMap))
+  let read: string | null | undefined
+  const readOnce = () =>
+    read === undefined ? (read = readOriginal(file, readMap)) : read
+  const original = () => readOnce() ?? ''
   const reprinted = reprintedLocator(code, original)
   /**
    * Without a map, whether `code` is the file's text (else its positions
    * are no file's). A module with no text to read (a virtual module) is its
    * code; an SFC never is.
    */
-  let ownText: boolean | undefined
-  const own = () => {
-    if (ownText === undefined) {
-      const read = file.endsWith('.vue') ? '' : readOriginal(file, readMap)
-      ownText = read === null || read === code
-    }
-    return ownText
-  }
+  const own = () =>
+    !file.endsWith('.vue') && (readOnce() === null || readOnce() === code)
   const inFile = (loc: { line: number; column: number } | null) =>
     loc && { file, ...loc }
   return {
@@ -87,6 +89,7 @@ export function originalPositions(
         (loc.file === file ? codeFrame(original(), loc, /\r?\n/) : null)
       )
     },
+    text: original,
   }
 }
 
@@ -191,30 +194,14 @@ export function reprintedLocator(
   }
 }
 
-/**
- * The text of `file` the input map was made from (its source whose path
- * ends with the file's name), else the file's on disk.
- */
-export function originalText(
-  file: string,
-  inputMap: () => InputSourceMap | null,
-): string {
-  return readOriginal(file, inputMap) ?? ''
-}
-
-/** `originalText`, or null when there is none to read (a virtual module, a file gone). */
+/** The text of `file` the input map holds (a source it resolves to the file), else the file's on disk; null when there is none to read (a virtual module, a file gone). */
 function readOriginal(
   file: string,
   inputMap: () => InputSourceMap | null,
 ): string | null {
   const map = inputMap()
-  const name = file.slice(file.lastIndexOf('/') + 1)
-  const index = map?.sources.findIndex(
-    (s) => typeof s === 'string' && s.split('?')[0]!.endsWith(name),
-  )
-  const content =
-    index === undefined || index < 0 ? null : map?.sourcesContent?.[index]
-  if (typeof content === 'string') {
+  const content = map && sourceContentOf(map, file, file)
+  if (content !== null) {
     return content
   }
   try {

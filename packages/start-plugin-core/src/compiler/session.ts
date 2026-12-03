@@ -884,8 +884,8 @@ export class StartCompilerSession {
         return at && at.file === file ? at : null
       })
     const vue =
-      inputMap && locate && isVueSfc(file)
-        ? vueReport(out, file, inputMap, locate)
+      positions && locate && isVueSfc(file)
+        ? vueReport(out, positions.text, locate)
         : null
     // an installed package's module, or a bundle (whose diagnostic is of
     // the module its offset is from: installed code, unless that is the
