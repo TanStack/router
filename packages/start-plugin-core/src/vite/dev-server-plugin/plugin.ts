@@ -119,13 +119,16 @@ export function devServerPlugin({
                   // Wait for the bundled client's completed graph without
                   // starting Vite's separate normal client container.
                   await ensureLatestClientBuild(clientEnv)
-                  // (the bundle's graph has a linked route file's target)
+                  // (the bundle's graph keys a linked route file by its
+                  // target, or by the link under `preserveSymlinks`: the
+                  // file's key is whichever of the two the graph holds)
                   css =
                     collectBundledDevStyles(
                       bundledStyles,
-                      routes.map(
-                        (route) => route.realFilePath ?? route.filePath,
-                      ),
+                      routes.flatMap((route) => [
+                        route.filePath,
+                        route.realFilePath,
+                      ]),
                     ) ?? ''
                 } else {
                   css =

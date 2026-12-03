@@ -1,7 +1,8 @@
 /**
  * Full-bundle dev (`bundledDev`): the dev styles endpoint gives a route's
  * stylesheet, read from the bundled client's graph, also for a route file
- * that is a symlink (the graph has the link's target).
+ * that is a symlink (the graph has the link's target, or the link itself
+ * under `resolve.preserveSymlinks`).
  */
 import react from '@vitejs/plugin-react'
 import { expect, test } from 'vitest'
@@ -13,11 +14,16 @@ import { Page } from '../Page'
 export const Route = createFileRoute('/alpha')({ component: Page })
 `
 
-test.for([false, true])(
-  'the dev styles of a route hold its stylesheet (route file symlinked: %s)',
-  async (linked: boolean) => {
+test.for([
+  { linked: false, preserveSymlinks: false },
+  { linked: true, preserveSymlinks: false },
+  { linked: true, preserveSymlinks: true },
+])(
+  'the dev styles of a route hold its stylesheet (route file symlinked: $linked, preserveSymlinks: $preserveSymlinks)',
+  async ({ linked, preserveSymlinks }) => {
     const server = await startDevServer({
       start: {},
+      config: { resolve: { preserveSymlinks } },
       plugins: [react()],
       listen: true,
       bundledDev: { entry: 'harness/client-entry.ts' },
