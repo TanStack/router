@@ -230,6 +230,12 @@ import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without aski
 
 ## Accepted limits
 
+- **A `codeSplitGroupings` const the route file changes after its initializer is read as initialized**
+  (`const gs = [['loader']]; gs[0][0] = 'component'`): the compiler reads groupings from the const's literal and has
+  no facts of writes through a member, so it splits the loader where the router reads the component's grouping. The
+  app works (groupings decide only what is split); main fails the build. Timeboxed edge case (detail review S06 B7):
+  a fix waits for member-write facts. Write the groupings as a literal, or a const nothing changes. SPEC J2.2. No
+  row (the outcome is the limit).
 - **Unsupported usage: an isomorphic fn whose implementations return different factories, SSR follows the client's**
   (`createIsomorphicFn().server(() => identity).client(() => createClientOnlyFn)`, then `policy()(() => 'ok')`): the
   analysis takes the client implementation's return value for the call in every environment, so the SSR compile
