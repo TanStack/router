@@ -1115,93 +1115,70 @@ export class Generator {
       node._fsRouteType,
     )
     const routeId = node.routePath ?? ''
+    const root = node._fsRouteType === '__root'
+    const lazy = node._fsRouteType === 'lazy'
 
-    if (node._fsRouteType === '__root') {
-      const source =
-        content === ''
-          ? scaffoldRouteFile({
-              target: this.config.target,
-              kind: 'root',
-              routeId: rootPathId,
-              noJsx: noJsxFile.test(file),
-              style: this.style,
-            })
-          : content
+    if (!root) {
+      if (content === '' && (isVue || isPiece)) {
+        // Empty pieces stay empty and unused (SPEC J1.3, J1.17)
+        return { facts: { included: false } }
+      }
       if (isVue) {
-        // (a single-file component is never parsed: its script is not its text)
+        // Single-file components are pieces the generator never edits
         return {
-          pending: source !== content ? source : undefined,
           facts: { included: true, props: undefined, routerConstructor: false },
         }
       }
-      const analysis = analyzeRouteFile(source, file, {
-        routeId: rootPathId,
-        kind: 'root',
-        routerPackage: this.routerPackage,
-        style: this.style,
-      })
-      if (analysis.kind === 'error') {
-        return this.unparsableFacts(file, analysis.diagnostics, previous)
-      }
-      const output =
-        analysis.kind === 'route' ? (analysis.output ?? source) : source
-      return {
-        pending: output !== content ? output : undefined,
-        facts: {
-          included: true,
-          props: undefined,
-          routerConstructor: analysis.kind === 'route' && !analysis.foreign,
-        },
+      if (node.routePath) {
+        validateRouteParams(node.routePath, node.filePath, this.logger)
       }
     }
 
-    if (content === '' && (isVue || isPiece)) {
-      // Empty pieces stay empty and unused (SPEC J1.3, J1.17)
-      return { facts: { included: false } }
-    }
-    if (isVue) {
-      // Single-file components are pieces the generator never edits
-      return {
-        facts: { included: true, props: undefined, routerConstructor: false },
-      }
-    }
-
-    if (node.routePath) {
-      validateRouteParams(node.routePath, node.filePath, this.logger)
-    }
-
-    const lazy = node._fsRouteType === 'lazy'
     let source = content
     if (content === '') {
       const custom = this.config.customScaffolding
       source = scaffoldRouteFile({
         target: this.config.target,
-        kind: lazy ? 'lazy' : 'route',
-        routeId,
+        kind: root ? 'root' : lazy ? 'lazy' : 'route',
+        routeId: root ? rootPathId : routeId,
         noJsx: noJsxFile.test(file),
         style: this.style,
-        template: lazy
-          ? (custom?.lazyRouteTemplate ?? custom?.routeTemplate)
-          : custom?.routeTemplate,
+        template: root
+          ? undefined
+          : lazy
+            ? (custom?.lazyRouteTemplate ?? custom?.routeTemplate)
+            : custom?.routeTemplate,
       })
+    }
+    if (isVue) {
+      // (a root single-file component is never parsed: its script is not its text)
+      return {
+        pending: source !== content ? source : undefined,
+        facts: { included: true, props: undefined, routerConstructor: false },
+      }
     }
 
     const analysis = analyzeRouteFile(source, file, {
-      routeId,
-      kind: lazy ? 'lazy' : 'file',
+      routeId: root ? rootPathId : routeId,
+      kind: root ? 'root' : lazy ? 'lazy' : 'file',
       routerPackage: this.routerPackage,
       style: this.style,
     })
 
     if (analysis.kind === 'error') {
-      return this.unparsableFacts(file, analysis.diagnostics, previous)
+      return this.unparsableFacts(file, analysis.diagnostics, previous, root)
     }
 
     if (analysis.kind === 'no-route') {
-      this.warnNoRouteExport(file)
+      // (a root route file is the tree's root whatever it exports)
+      if (!root) {
+        this.warnNoRouteExport(file)
+      }
       return {
         pending: source !== content ? source : undefined,
-        facts: { included: false },
+        facts: root
+          ? { included: true, props: undefined, routerConstructor: false }
+          : { included: false },
       }
     }
 
@@ -1215,7 +1192,7 @@ export class Generator {
       pending: output !== content ? output : undefined,
       facts: {
         included: true,
-        props: analysis.props,
+        props: root ? undefined : analysis.props,
         routerConstructor: !analysis.foreign,
       },
     }
@@ -1229,15 +1206,18 @@ export class Generator {
    * file never parsed is left out of the tree with a warning, so other
    * changes keep generating, and a file that parsed before keeps the facts of
    * its last good content. Either way a build fails on it (`readFiles`).
+   * A root route file has no route to leave out: one never parsed fails the
+   * run, whenever it comes.
    */
   private unparsableFacts(
     file: string,
     diagnostics: ReadonlyArray<FileDiagnostic>,
     previous: FileState | undefined,
+    root: boolean,
   ): ContentFacts {
     const name = displayFile(file, this.root)
     const messages = diagnostics.map((d) => formatDiagnostic(name, d))
-    if (!previous && !this.generation.model) {
+    if (!previous && (root || !this.generation.model)) {
       throw new UnparsableRouteFileError(
         `Cannot generate the route of ${name}:\n${messages.join('\n')}`,
       )

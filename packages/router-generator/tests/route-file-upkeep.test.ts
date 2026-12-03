@@ -343,6 +343,26 @@ export { Route }
   )
 })
 
+describe('root route files: diagnostics', () => {
+  test('a root route file whose constructor has no options call is reported at the call', async ({
+    createApp,
+  }) => {
+    const source = `import { createFileRoute } from ${router}
+export const Route = createFileRoute('/')
+`
+    const root = await createApp({ 'src/routes/__root.tsx': source })
+    const { diagnostics } = await captureDiagnostics(() =>
+      generate(root, { disableLogging: false }),
+    )
+    expectDiagnostic(diagnostics, {
+      severity: 'warning',
+      file: path.join(root, 'src/routes/__root.tsx'),
+      root,
+      position: diagnosticPosition(source, "'/'"),
+    })
+  })
+})
+
 describe('route constructors', () => {
   test.for([
     {

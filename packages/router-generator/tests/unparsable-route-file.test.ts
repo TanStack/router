@@ -276,6 +276,34 @@ test('a root route file an edit breaks in a running generator keeps the tree and
   expect(await readFile(config.generatedRouteTree, 'utf8')).toBe(tree)
 })
 
+// A root has no route to leave out: one that never parsed fails the run as a
+// cold one does.
+test('a new root route file that does not parse, named by a virtual route config edit in a running generator, fails the run naming it and keeps the tree', async ({
+  createApp,
+}) => {
+  const routesConfig = (rootFile: string) =>
+    `import { rootRoute, route } from '@tanstack/virtual-file-routes'
+export const routes = rootRoute('${rootFile}', [route('/posts', 'posts.tsx')])
+`
+  const root = await createApp({
+    'src/routes.ts': routesConfig('root.tsx'),
+    'src/routes/root.tsx': rootRouteFile(),
+    'src/routes/root2.tsx': 'export const Route = (',
+    'src/routes/posts.tsx': postsRoute,
+  })
+  const config = configOf(root, { virtualRouteConfig: './src/routes.ts' })
+  const generator = new Generator({ config, root })
+  await generator.run()
+  const tree = await readFile(config.generatedRouteTree, 'utf8')
+
+  const routesFile = path.join(root, 'src/routes.ts')
+  await writeFile(routesFile, routesConfig('root2.tsx'))
+  await expect(
+    generator.run({ type: 'update', path: routesFile }),
+  ).rejects.toThrow('root2.tsx')
+  expect(await readFile(config.generatedRouteTree, 'utf8')).toBe(tree)
+})
+
 test('a build of a generator that built before fails when a route file no longer parses, naming the file', async ({
   postsRoot: root,
 }) => {
