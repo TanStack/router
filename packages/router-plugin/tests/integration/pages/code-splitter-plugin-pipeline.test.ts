@@ -206,22 +206,26 @@ export const Route = createFileRoute('/')({
   })
 
   // `use:tip` names `tip` in a JSX attribute only; Solid's JSX transform
-  // calls it in the module the JSX ends up in (SPEC J2.3, G1).
-  it('a split Solid component runs the module-level directive it uses', async () => {
-    const route = await loadRoute(
-      `import { createFileRoute } from '@tanstack/solid-router'
+  // calls it in the module the JSX ends up in (SPEC J2.3, G1). JSX allows
+  // whitespace around the colon.
+  it.each(['use:tip', 'use : tip'])(
+    'a split Solid component runs the module-level directive it uses (%s)',
+    async (directive) => {
+      const route = await loadRoute(
+        `import { createFileRoute } from '@tanstack/solid-router'
 function tip(el: HTMLElement) {
   el.dataset.tip = 'on'
 }
-export const Route = createFileRoute('/')({ component: () => <p use:tip>tip</p> })
+export const Route = createFileRoute('/')({ component: () => <p ${directive}>tip</p> })
 `,
-      { targetFramework: 'solid' },
-    )
-    expect(await route.renderLazy('component')).toEqual({
-      lazy: true,
-      html: '<p data-tip="on">tip</p>',
-    })
-  })
+        { targetFramework: 'solid' },
+      )
+      expect(await route.renderLazy('component')).toEqual({
+        lazy: true,
+        html: '<p data-tip="on">tip</p>',
+      })
+    },
+  )
 
   // No module the page loads is another framework's router
   describe.each(['solid', 'vue'] as const)('a %s route', (framework) => {

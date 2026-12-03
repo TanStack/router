@@ -888,37 +888,14 @@ export class ModuleAnalysis {
       })
     }
 
-    // Solid directives (`<p use:tip>`) name their function in a JSX
-    // attribute only: a value read of the binding where the JSX is
-    if (this.source.code.includes('use:')) {
-      walk(file.program, {
-        JSXAttribute: (n) => {
-          const name = n.name
-          if (
-            name.type !== 'JSXNamespacedName' ||
-            name.namespace.name !== 'use'
-          ) {
-            return
-          }
-          const b = valueBinding(file.scopeOf(n), name.name.name)
-          if (!b || symbols.kind(symbols.ofBinding(b)) === 'ambient') {
-            return
-          }
-          refs.push({
-            sym: symbols.ofBinding(b),
-            range: { start: name.name.start, end: name.name.end },
-            kind: 'value',
-            ctx: 'implicit',
-          })
-        },
-      })
-    }
-    // a classic JSX transform calls the factories its pragmas name (`@jsx
-    // h`, `@jsxFrag Fragment`, React's by default) where JSX is: a read of
-    // each by value there
+    // reads no identifier spells, by value where the JSX is: Solid's
+    // directives (`<p use:tip>`) name their function in a JSX attribute only,
+    // and a classic JSX transform calls the factories its pragmas name (`@jsx
+    // h`, `@jsxFrag Fragment`, React's by default)
+    const solid = this.jsx === 'solid'
     const factories = jsxFactories(this.header, this.source.code)
-    if (factories !== null) {
-      const factory = (name: string, at: Node) => {
+    if (solid || factories !== null) {
+      const read = (name: string, at: Node) => {
         const b = valueBinding(file.scopeOf(at), name)
         if (b !== null && symbols.kind(symbols.ofBinding(b)) !== 'ambient') {
           refs.push({
@@ -930,10 +907,27 @@ export class ModuleAnalysis {
         }
       }
       walk(file.program, {
-        JSXOpeningElement: (n) => factory(factories.element, n.name),
+        JSXAttribute: (n) => {
+          if (
+            solid &&
+            n.name.type === 'JSXNamespacedName' &&
+            n.name.namespace.name === 'use'
+          ) {
+            read(n.name.name.name, n.name.name)
+          }
+        },
+        JSXOpeningElement: (n) => {
+          if (factories !== null) {
+            read(factories.element, n.name)
+          }
+        },
         JSXOpeningFragment: (n) => {
-          factory(factories.element, n)
-          factory(factories.fragment, n)
+          if (factories !== null) {
+            read(factories.element, n)
+            if (factories.fragment !== factories.element) {
+              read(factories.fragment, n)
+            }
+          }
         },
       })
     }
