@@ -44,27 +44,6 @@ export interface StartPrefetch {
   namespaceEscapes: Array<NamespaceEscape>
   /** A late-pass module's exports of an open builder: an importer reads the file, not this output, so it can't follow them. */
   lateExports: Array<LateExport>
-  /** This module's uses of imports built through a method of a builder the compiler does not know (`UnknownMethod`). */
-  unknownMethodUses: Array<UnknownMethodUse>
-}
-
-/**
- * Where an unknown value comes from a call of a builder's method the
- * compiler does not know (`base.withInput(…)`): the module the call is in
- * and the method. The chain walk refuses that call in a module the compiler
- * compiles; an importer refuses its use of the result, which it reads
- * through the summaries of modules it may not compile (a dependency).
- */
-export interface UnknownMethod {
-  owner: string
-  method: string
-}
-
-/** An import this module uses whose value an unknown method made (`UnknownMethod`), at its first use. */
-export interface UnknownMethodUse extends UnknownMethod {
-  range: Range
-  /** The name the module reads. */
-  name: string
 }
 
 /** An export of an open builder from a late-pass module (`StartPrefetch.lateExports`). */
@@ -107,6 +86,7 @@ export function isStartValue(
     case 'serverFn':
     case 'isoFn':
     case 'envOnlyResult':
+    case 'untracked':
       return true
     case 'namespace':
       return isKnownSpecifier(table, v.specifier)
@@ -156,6 +136,7 @@ export function takesServerCode(
         v.kind.startsWith('rsc:')
       )
     case 'startInstance':
+    case 'untracked':
       return true
     case 'builder':
       return !(
@@ -254,8 +235,6 @@ export interface StartValueReader {
   ) => Promise<AbstractValue>
   /** Resolves `specifier` from `importer`, within the modules the reader enters. */
   resolveFrom: (specifier: string, importer: string) => Promise<string | null>
-  /** Where a value the reader gave came from an unknown method of a builder, if it did. */
-  unknownMethodOf: (v: AbstractValue) => UnknownMethod | undefined
 }
 
 /**
@@ -279,8 +258,6 @@ export function startValueReader(
     : ctx.resolveFrom
   // settled values only: two of this module's imports may lead to one export at once
   const memo = new Map<string, AbstractValue>()
-  // (each such value is an unknown of its own, which the memos hand on)
-  const unknownMethods = new WeakMap<AbstractValue, UnknownMethod>()
 
   const exportValue = async (
     canonicalId: string,
@@ -392,19 +369,15 @@ export function startValueReader(
           args.push(a === null ? null : await reduce(a))
         }
         const value = applyCall(table, callee, () => args)
-        if (
-          value.t === 'unknown' &&
+        // a method the compiler does not know of a builder that still takes
+        // server code (the chain walk's `member` escape in `owner`, which
+        // the importer may not compile: a dependency)
+        return value.t === 'unknown' &&
           callee.t === 'member' &&
           (callee.object.t === 'builder' || callee.object.t === 'isoFn') &&
           takesServerCode(table, callee.object)
-        ) {
-          // a method the compiler does not know of a builder that still
-          // takes server code (the chain walk's `member` escape)
-          const unknown: AbstractValue = { t: 'unknown' }
-          unknownMethods.set(unknown, { owner, method: callee.name })
-          return unknown
-        }
-        return value
+          ? { t: 'untracked', owner, method: callee.name }
+          : value
       }
       case 'join':
         return joinValues(await reduce(v.a), await reduce(v.b))
@@ -420,13 +393,7 @@ export function startValueReader(
     }
   }
 
-  return {
-    exportValue,
-    importedValue,
-    reduce,
-    resolveFrom,
-    unknownMethodOf: (v) => unknownMethods.get(v),
-  }
+  return { exportValue, importedValue, reduce, resolveFrom }
 }
 
 interface PrefetchOptions {
@@ -452,26 +419,16 @@ export async function prefetchStartValues(
   const values = new Map<string, AbstractValue>()
   const namespaceEscapes: Array<NamespaceEscape> = []
   const lateExports: Array<LateExport> = []
-  const unknownMethodUses: Array<UnknownMethodUse> = []
   let relevant = false
   const file = t0.file
-  const { exportValue, importedValue, reduce, unknownMethodOf } =
-    startValueReader(ctx, {
-      table,
-      answerFromRegistry: opts.answerFromRegistry,
-    })
-  /** Records the value `v` of `name` this module reads at `at`, and whether it starts a candidate. */
-  const read = (key: string, name: string, v: AbstractValue, at: Node) => {
+  const { exportValue, importedValue, reduce } = startValueReader(ctx, {
+    table,
+    answerFromRegistry: opts.answerFromRegistry,
+  })
+  /** Records the value `v` this module reads as `key`, and whether it starts a candidate. */
+  const read = (key: string, v: AbstractValue) => {
     values.set(key, v)
-    const via = unknownMethodOf(v)
-    if (via) {
-      unknownMethodUses.push({
-        ...via,
-        name,
-        range: { start: at.start, end: at.end },
-      })
-      relevant = true
-    } else if (startsCandidate(table, v)) {
+    if (startsCandidate(table, v)) {
       relevant = true
     }
   }
@@ -559,7 +516,7 @@ export async function prefetchStartValues(
     }
     const member = async (name: string, at: Node) => {
       const v = await exportValue(id, name, LookupPath.start())
-      read(importKey(specifier, name), name, v, at)
+      read(importKey(specifier, name), v)
       if (v.t === 'namespace' && !startsCandidate(table, v)) {
         await (at.type === 'Property'
           ? escapes(v.specifier, at)
@@ -687,7 +644,7 @@ export async function prefetchStartValues(
       name,
       LookupPath.start(),
     )
-    read(importKey(specifier, name), name, v, refs[0]!.node)
+    read(importKey(specifier, name), v)
     if (v.t === 'namespace' && !startsCandidate(table, v)) {
       await followNamespace(
         v.specifier,
@@ -755,8 +712,7 @@ export async function prefetchStartValues(
   await Promise.all(work)
   // (their order is the order the lookups settled in)
   namespaceEscapes.sort((a, b) => a.range.start - b.range.start)
-  unknownMethodUses.sort((a, b) => a.range.start - b.range.start)
-  return { values, relevant, namespaceEscapes, lateExports, unknownMethodUses }
+  return { values, relevant, namespaceEscapes, lateExports }
 }
 
 /** The `resolveImport` callback of the local value analysis over a prefetch result. */

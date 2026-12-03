@@ -300,24 +300,130 @@ return called`)
     // follow `legacy` back to `createServerFn`, and `legacy.handler(...)`
     // would otherwise ship the handler's text to the client. The library
     // module isn't compiled (its text names no Start API): the build fails
-    // at the app's use instead, naming the library's module and the method.
-    test('a builder chain through a method the compiler does not recognise fails the client build at the use instead of shipping the handler', async () => {
-      const legacy = `import { base } from './base.js'
-export const legacy = base.withInput((data) => data)
-`
-      const app = `import { legacy } from 'lib-kit'
+    // at the app's use instead, naming the library's module and the method,
+    // whatever carries the value there (a further link, a join, a factory),
+    // and whatever other use comes first (in erased server code).
+    test.each([
+      {
+        name: 'a handler on it',
+        lib: `export const legacy = base.withInput((data) => data)`,
+        app: `import { legacy } from 'lib-kit'
 export const fn = legacy.handler(async () => 'MARK_KIT_LEGACY_SECRET')
-`
-      const error: unknown = await buildStart({
+`,
+        at: 'legacy.handler',
+      },
+      {
+        name: 'a handler on it, after a use in a handler',
+        lib: `export const legacy = base.withInput((data) => data)`,
+        app: `import { createServerFn } from '@tanstack/react-start'
+import { legacy } from 'lib-kit'
+export const a = createServerFn().handler(async () => { void legacy; return 1 })
+export const fn = legacy.handler(async () => 'MARK_KIT_LEGACY_SECRET')
+`,
+        at: 'legacy.handler',
+      },
+      {
+        name: 'a handler on it, after a use in a server-only fn',
+        lib: `export const legacy = base.withInput((data) => data)`,
+        app: `import { createServerOnlyFn } from '@tanstack/react-start'
+import { legacy } from 'lib-kit'
+export const a = createServerOnlyFn(() => legacy)
+export const fn = legacy.handler(async () => 'MARK_KIT_LEGACY_SECRET')
+`,
+        at: 'legacy.handler',
+      },
+      {
+        name: 'a link after the method',
+        lib: `import { auth } from './auth.js'
+export const legacy = base.withInput((data) => data).middleware([auth])`,
+        app: `import { legacy } from 'lib-kit'
+export const fn = legacy.handler(async () => 'MARK_KIT_LEGACY_SECRET')
+`,
+        at: 'legacy.handler',
+      },
+      {
+        name: 'a join of two',
+        lib: `export const legacy = Math.random() > 0.5 ? base.withInput((d) => d) : base.withInput((d) => d)`,
+        app: `import { legacy } from 'lib-kit'
+export const fn = legacy.handler(async () => 'MARK_KIT_LEGACY_SECRET')
+`,
+        at: 'legacy.handler',
+      },
+      {
+        name: 'a factory returning it',
+        lib: `export const legacy = () => base.withInput((data) => data)`,
+        app: `import { legacy } from 'lib-kit'
+export const fn = legacy().handler(async () => 'MARK_KIT_LEGACY_SECRET')
+`,
+        at: 'legacy().handler',
+      },
+    ])(
+      'a builder chain through a method the compiler does not recognise fails the client build at the use instead of shipping the handler: $name',
+      async ({ lib, app, at }) => {
+        const error: unknown = await buildStart({
+          bundler,
+          files: {
+            'node_modules/lib-kit/package.json':
+              kitFiles['node_modules/lib-kit/package.json'],
+            'node_modules/lib-kit/base.js':
+              kitFiles['node_modules/lib-kit/base.js'],
+            'node_modules/lib-kit/auth.js':
+              kitFiles['node_modules/lib-kit/auth.js'],
+            'node_modules/lib-kit/index.js': `import { base } from './base.js'\n${lib}\n`,
+            'src/app.ts': app,
+            // (the harness passes the entry's namespace on, which the
+            // compiler refuses while it exports such a builder)
+            'src/client-entry.ts': `import './app'\n`,
+          },
+          entry: 'src/client-entry.ts',
+          packageJson: {
+            name: 'app',
+            private: true,
+            type: 'module',
+            dependencies: { 'lib-kit': '*' },
+          },
+        }).then(
+          (build) =>
+            expect.fail(
+              `the build succeeded; the handler's text is ${build.client.where('MARK_KIT_LEGACY_SECRET')} in the client bundle`,
+            ),
+          (e: unknown) => e,
+        )
+        if (!(error instanceof StartBuildError)) {
+          throw error
+        }
+        const { text } = expectDiagnostic(error.diagnostics, {
+          severity: 'error',
+          file: 'src/app.ts',
+          root: error.root,
+          position: diagnosticPosition(app, at),
+        })
+        expect(text).toContain(
+          'made in node_modules/lib-kit/index.js by calling `.withInput()`',
+        )
+      },
+    )
+
+    // Nothing is attached to such a builder where it is only re-exported or
+    // tested: those compile, and the re-exporter's importers are judged at
+    // their own uses. (The runtime builder has no `withInput`: the client
+    // build is what this tests.)
+    test('a builder chain through a method the compiler does not recognise, re-exported or tested, builds', async () => {
+      const { client } = await buildStart({
         bundler,
         files: {
           'node_modules/lib-kit/package.json':
             kitFiles['node_modules/lib-kit/package.json'],
           'node_modules/lib-kit/base.js':
             kitFiles['node_modules/lib-kit/base.js'],
-          'node_modules/lib-kit/index.js': legacy,
-          'src/app.ts': app,
-          'src/client-entry.ts': `export { fn } from './app'\n`,
+          'node_modules/lib-kit/index.js': `import { base } from './base.js'
+export const legacy = base.withInput((data) => 'MARK_KIT_LEGACY_INPUT')
+`,
+          'src/app.ts': `import { legacy } from 'lib-kit'
+export { legacy }
+export const kind = typeof legacy
+`,
+          'src/client-entry.ts': `export { kind } from './app'\n`,
         },
         entry: 'src/client-entry.ts',
         packageJson: {
@@ -326,25 +432,8 @@ export const fn = legacy.handler(async () => 'MARK_KIT_LEGACY_SECRET')
           type: 'module',
           dependencies: { 'lib-kit': '*' },
         },
-      }).then(
-        (build) =>
-          expect.fail(
-            `the build succeeded; the handler's text is ${build.client.where('MARK_KIT_LEGACY_SECRET')} in the client bundle`,
-          ),
-        (e: unknown) => e,
-      )
-      if (!(error instanceof StartBuildError)) {
-        throw error
-      }
-      const { text } = expectDiagnostic(error.diagnostics, {
-        severity: 'error',
-        file: 'src/app.ts',
-        root: error.root,
-        position: diagnosticPosition(app, 'legacy.handler'),
       })
-      expect(text).toContain(
-        'made in node_modules/lib-kit/index.js by calling `.withInput()`',
-      )
+      expect(client.where('MARK_KIT_LEGACY_INPUT')).not.toBe('nowhere')
     })
 
     // A finished isomorphic fn or middleware takes no more server code, so a

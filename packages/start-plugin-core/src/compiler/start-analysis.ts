@@ -720,7 +720,11 @@ export function startAnalysisOf(
           value = v2
           continue
         }
-        if (value.t === 'builder' || value.t === 'function') {
+        if (
+          value.t === 'builder' ||
+          value.t === 'function' ||
+          value.t === 'untracked'
+        ) {
           const v2 = values.valueOf(call)
           if (v2.t === 'unknown' || !isStartValue(table, v2)) {
             escape(call, value, 'flow')
@@ -793,7 +797,8 @@ export function startAnalysisOf(
               return
             }
           }
-          // a method of a factory or of a finished value (`.call`, `.bind`)
+          // a method of a factory or of a finished value (`.call`, `.bind`),
+          // any method of an untracked builder
           escape(member, value, 'member')
           break
         }

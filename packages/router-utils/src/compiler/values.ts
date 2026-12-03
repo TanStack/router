@@ -29,6 +29,13 @@ export type AbstractValue =
   | { t: 'envOnlyResult'; kind: 'server' | 'client' }
   | { t: 'namespace'; specifier: string }
   | { t: 'function'; returns: AbstractValue }
+  /**
+   * A builder's chain through a method the compiler does not know
+   * (`base.withInput(fn)`), called in module `owner`: server code can still be
+   * attached to it, but the compiler cannot follow what the method gives.
+   * Links and calls of it, joins with it and functions returning it carry it.
+   */
+  | { t: 'untracked'; owner: string; method: string }
   /** Symbolic: an import nobody resolved yet (summaries; local analysis without `resolveImport`). */
   | { t: 'importRef'; specifier: string; name: string }
   /** Symbolic: a member of a value that is not reducible yet. */
@@ -133,6 +140,7 @@ export function applyMember(
       return name === 'call' && isBuilderKind(table, obj.kind) ? obj : UNKNOWN
     case 'builder':
     case 'isoFn':
+    case 'untracked':
     case 'importRef':
     case 'member':
     case 'call':
@@ -201,6 +209,9 @@ export function applyCall(
           args()[0],
         )
       }
+      if (recv.t === 'untracked') {
+        return recv
+      }
       if (isSymbolicValue(recv)) {
         return { t: 'call', callee: fn, args: args() }
       }
@@ -230,6 +241,8 @@ export function applyCall(
       return fn.returns
     case 'isoFn':
       return fn.returns ?? UNKNOWN
+    case 'untracked':
+      return fn
     case 'importRef':
     case 'call':
     case 'join':
@@ -245,12 +258,16 @@ export function applyCall(
  * kind of value. A link only one of them has is dropped (a middleware is
  * configured on both sides or on neither), what an isomorphic fn's call
  * gives never is (the join is unknown); two functions give the join of
- * what they return; a symbolic side keeps the join symbolic, so a summary
- * and the local analysis agree once it is reduced.
+ * what they return; an untracked builder on either side is the join; a
+ * symbolic side keeps the join symbolic, so a summary and the local
+ * analysis agree once it is reduced.
  */
 export function joinValues(a: AbstractValue, b: AbstractValue): AbstractValue {
   if (isSymbolicValue(a) || isSymbolicValue(b)) {
     return { t: 'join', a, b }
+  }
+  if (a.t === 'untracked' || b.t === 'untracked') {
+    return a.t === 'untracked' ? a : b
   }
   const common = (x: Array<Link>, y: Array<Link>) =>
     x.filter((l) => y.includes(l))

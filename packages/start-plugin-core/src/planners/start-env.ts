@@ -1199,7 +1199,9 @@ function planStartEnv(
           severity: 'error',
           message: inputValidator
             ? INPUT_VALIDATOR_MESSAGE
-            : escapeMessage(e, ma.file),
+            : e.value.t === 'untracked'
+              ? untrackedMessage(e.node, e.value, config.root)
+              : escapeMessage(e, ma.file),
           range: rangeOf(inputValidator ?? e.node),
           by,
           code: `start-escape:${e.reason}`,
@@ -1229,20 +1231,6 @@ function planStartEnv(
         range,
         by,
         code: 'start-escape:namespace',
-      })
-    }
-    for (const {
-      range,
-      name,
-      owner,
-      method,
-    } of prefetched?.unknownMethodUses ?? []) {
-      ctx.liveDiagnostic({
-        severity: 'error',
-        message: `\`${name}\` is made in ${relative(config.root, identify(owner).path)} by calling \`.${method}()\` on a TanStack Start builder, a method the compiler does not know, so it cannot follow \`${name}\` and server code attached to it here would ship to the client. Build it with the builder's own methods (\`.handler(…)\`, \`.server(…)\`, \`.validator(…)\`, \`.middleware([…])\`), or use a version of the library made for this version of TanStack Start.`,
-        range,
-        by,
-        code: 'start-escape:member',
       })
     }
     if (late) {
@@ -1470,6 +1458,19 @@ function lateEscapesOf(
 
 const INPUT_VALIDATOR_MESSAGE =
   "`.inputValidator()` was renamed to `.validator()` (same arguments) and is no longer supported: call `.validator(…)`. See the 'Migrate from the Release Candidate' guide."
+
+/** The escape of a builder made through a method the compiler does not know, in a module it may not compile (a dependency). */
+function untrackedMessage(
+  node: Node,
+  v: Extract<AbstractValue, { t: 'untracked' }>,
+  root: string,
+): string {
+  const used = unwrapExpression(
+    node.type === 'MemberExpression' ? node.object : node,
+  )
+  const it = used.type === 'Identifier' ? `\`${used.name}\`` : 'it'
+  return `${used.type === 'Identifier' ? it : 'This builder'} is made in ${relative(root, identify(v.owner).path)} by calling \`.${v.method}()\` on a TanStack Start builder, a method the compiler does not know, so it cannot follow ${it} and server code attached to it here would ship to the client. Build it with the builder's own methods (\`.handler(…)\`, \`.server(…)\`, \`.validator(…)\`, \`.middleware([…])\`), or use a version of the library made for this version of TanStack Start.`
+}
 
 function escapeMessage(
   e: Escape,

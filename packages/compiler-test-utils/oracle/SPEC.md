@@ -852,7 +852,9 @@ createServerFn().validator(s); export const f = base.handler(h)`), user factorie
   made in another module and called there, `base?.handler(fn)`), except through a module the host pre-bundles (Vite's
   dev optimizer). A value such a module makes by calling a builder method the compiler does not know
   (`base.withInput(fn)`) fails the client build at the compiled importer's use of it, naming that module and the method
-  (the module itself is not compiled when its text names no Start API).
+  (the module itself is not compiled when its text names no Start API), however the value reaches the use (a further
+  method, a join, a function returning it) and wherever it is used first: at a member of it, a call of what it is, or
+  where it goes on; a re-export or a test of it (`export { legacy }`, `typeof legacy`) compiles.
   A route file the generator registered from a package is compiled like the app's.
   Discovery uses the app's configured
   root, never an unrelated process cwd (`vite build <app>` from a monorepo root works). A CommonJS dependency the
