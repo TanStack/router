@@ -949,7 +949,9 @@ code.test.ts`: "a root route's components load with the route module" (Vite and 
   and a file's text or data (`?raw`, JSON). Each import shares the file's module, its mock, reported as the file's
   own violation. The safe direction; corpus 0 (no app sets `ignoreImporters`, `exclude` or `allowImport`). On Rsbuild, a vouched
   import of another file whose path holds a `!` does not resolve (Rspack reads `!` as a loader separator; head's
-  allowed import failed wherever the `!` was). No test.
+  allowed import failed wherever the `!` was). Text and URL reads (`?raw`, Vite `?url`):
+  `start-plugin-core/tests/integration/importProtection/asset-query-scope.test.ts` "vite build, an exempt importer" and "rsbuild build, …"
+  rows; the other forms have no test.
 - **Rsbuild `source.transformImport`: the module a rewrite loads is judged by itself** (R46 amended 12-03, SPEC J6.1,
   J6.7): Start does not predict SWC's rewrite. A specifier rule judges the import as written; each member module SWC
   loads is an import the compiler does not read, so a denied one is its own mock and its own violation, its sibling

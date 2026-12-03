@@ -459,3 +459,57 @@ export { value }
     )
   })
 })
+
+// An exempt importer's read of a denied file's text or URL is an import the
+// compiler does not read: the file gets its own verdict, the mock, reported as
+// its own violation, while the importer's code import stays real (SPEC J6.7).
+describe.each<StartBundler>(['vite', 'rsbuild'])(
+  '%s build, an exempt importer',
+  (bundler) => {
+    const rows: Array<[string, string, Record<string, unknown>, boolean]> = [
+      [
+        'ignoreImporters',
+        '?raw',
+        { ignoreImporters: ['**/exempt/*.ts'] },
+        true,
+      ],
+      ['exclude', '?raw', { exclude: ['src/exempt/**'] }, false],
+      // (Rspack reads a script's `?url` as the script)
+      ...(bundler === 'vite'
+        ? [
+            [
+              'ignoreImporters',
+              '?url',
+              { ignoreImporters: ['**/exempt/*.ts'] },
+              false,
+            ] as [string, string, Record<string, unknown>, boolean],
+          ]
+        : []),
+    ]
+    test.each(rows)(
+      '(%s): a %s of a denied file is mocked and reported',
+      async (_name, query, options, beside) => {
+        const result = await buildApp(
+          bundler,
+          `import { value, real } from './exempt/reader'\n${exposing('[value, real]')}`,
+          {
+            'src/s.server.ts': `export const s = '${CANARY}'\n`,
+            'src/exempt/reader.ts': `// @ts-expect-error (an asset)
+import value from '../s.server.ts${query}'
+${beside ? `import { s as real } from '../s.server'` : `const real = ''`}
+export { value, real }
+`,
+          },
+          { ...importProtection, ...options },
+        )
+        // (the file's text, as the real module never prints it)
+        const text = `export const s = '${CANARY}'`
+        expect(await emittedCanaries(result.client.outDir, text)).toEqual([])
+        expect((await emittedCanaries(result.client.outDir)).length > 0).toBe(
+          beside,
+        )
+        expect(importersIn(result, 'client')).toEqual(['src/s.server.ts'])
+      },
+    )
+  },
+)
