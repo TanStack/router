@@ -128,7 +128,9 @@ describe('the Vite client-build record', () => {
             watch,
             outDir: 'outDir' in row ? row.outDir : 'dist',
             emptyOutDir: 'emptyOutDir' in row ? row.emptyOutDir : null,
-            rolldownOptions: { output: 'output' in row ? row.output : undefined },
+            rolldownOptions: {
+              output: 'output' in row ? row.output : undefined,
+            },
           },
         },
       },
