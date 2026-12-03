@@ -846,7 +846,9 @@ createServerFn().validator(s); export const f = base.handler(h)`), user factorie
   (main's on-demand reading): a Start value is followed through any module of such a package too (`export … from`,
   `export *`, `import { t as base } from './chunk.js'; export { base }`, `export const authed = base`, a builder
   made in another module and called there, `base?.handler(fn)`), except through a module the host pre-bundles (Vite's
-  dev optimizer).
+  dev optimizer). A value such a module makes by calling a builder method the compiler does not know
+  (`base.withInput(fn)`) fails the client build at the compiled importer's use of it, naming that module and the method
+  (the module itself is not compiled when its text names no Start API).
   A route file the generator registered from a package is compiled like the app's.
   Discovery uses the app's configured
   root, never an unrelated process cwd (`vite build <app>` from a monorepo root works). A CommonJS dependency the

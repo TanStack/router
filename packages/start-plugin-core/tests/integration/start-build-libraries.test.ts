@@ -298,11 +298,15 @@ return called`)
 
     // `withInput` is no builder method the compiler recognises, so it cannot
     // follow `legacy` back to `createServerFn`, and `legacy.handler(...)`
-    // would otherwise ship the handler's text to the client. The build has to
-    // fail at the unrecognised use instead.
-    test('a builder chain through a method the compiler does not recognise fails the client build at the call instead of shipping the handler', async () => {
+    // would otherwise ship the handler's text to the client. The library
+    // module isn't compiled (its text names no Start API): the build fails
+    // at the app's use instead, naming the library's module and the method.
+    test('a builder chain through a method the compiler does not recognise fails the client build at the use instead of shipping the handler', async () => {
       const legacy = `import { base } from './base.js'
 export const legacy = base.withInput((data) => data)
+`
+      const app = `import { legacy } from 'lib-kit'
+export const fn = legacy.handler(async () => 'MARK_KIT_LEGACY_SECRET')
 `
       const error: unknown = await buildStart({
         bundler,
@@ -312,9 +316,7 @@ export const legacy = base.withInput((data) => data)
           'node_modules/lib-kit/base.js':
             kitFiles['node_modules/lib-kit/base.js'],
           'node_modules/lib-kit/index.js': legacy,
-          'src/app.ts': `import { legacy } from 'lib-kit'
-export const fn = legacy.handler(async () => 'MARK_KIT_LEGACY_SECRET')
-`,
+          'src/app.ts': app,
           'src/client-entry.ts': `export { fn } from './app'\n`,
         },
         entry: 'src/client-entry.ts',
@@ -334,12 +336,15 @@ export const fn = legacy.handler(async () => 'MARK_KIT_LEGACY_SECRET')
       if (!(error instanceof StartBuildError)) {
         throw error
       }
-      expectDiagnostic(error.diagnostics, {
+      const { text } = expectDiagnostic(error.diagnostics, {
         severity: 'error',
-        file: 'node_modules/lib-kit/index.js',
+        file: 'src/app.ts',
         root: error.root,
-        position: diagnosticPosition(legacy, 'base.withInput'),
+        position: diagnosticPosition(app, 'legacy.handler'),
       })
+      expect(text).toContain(
+        'made in node_modules/lib-kit/index.js by calling `.withInput()`',
+      )
     })
   },
 )

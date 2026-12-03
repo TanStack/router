@@ -19,6 +19,7 @@ import {
   contextOwner,
   derivedIdOf,
   identifierBase,
+  identify,
   isExpressionWrapper,
   patternIdentifiers,
   propertyKeyName,
@@ -1228,6 +1229,20 @@ function planStartEnv(
         range,
         by,
         code: 'start-escape:namespace',
+      })
+    }
+    for (const {
+      range,
+      name,
+      owner,
+      method,
+    } of prefetched?.unknownMethodUses ?? []) {
+      ctx.liveDiagnostic({
+        severity: 'error',
+        message: `\`${name}\` is made in ${relative(config.root, identify(owner).path)} by calling \`.${method}()\` on a TanStack Start builder, a method the compiler does not know, so it cannot follow \`${name}\` and server code attached to it here would ship to the client. Build it with the builder's own methods (\`.handler(…)\`, \`.server(…)\`, \`.validator(…)\`, \`.middleware([…])\`), or use a version of the library made for this version of TanStack Start.`,
+        range,
+        by,
+        code: 'start-escape:member',
       })
     }
     if (late) {
