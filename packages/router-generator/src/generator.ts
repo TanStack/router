@@ -333,10 +333,12 @@ export class Generator {
         build: boolean
       }
     | undefined
-  /** The drain in flight (it never rejects). */
+  /** The drain loop in flight. */
   private draining: Promise<void> | undefined
   /** `retire()`: another generator writes these files now. */
   private retired = false
+  /** Settles once every write started so far has landed and was told (`track`). */
+  private writes: Promise<void> = Promise.resolve()
 
   constructor(opts: {
     config: Config
@@ -425,15 +427,22 @@ export class Generator {
 
   /**
    * Another generator writes this one's files from now on (a host replaced
-   * it, e.g. for a changed config): a run in flight finishes the write it
-   * started but publishes to the plugins and fails nothing more, and later
-   * runs do nothing. Resolves once that run ended: its last write landed
-   * (the replacement's first one comes after it; `createGeneratorSession`
-   * waits for it).
+   * it, e.g. for a changed config): a run in flight starts no write,
+   * publishes to the plugins and fails nothing more, and later runs do
+   * nothing. Resolves once the writes it had started landed (and `onWrite`
+   * was told): the replacement's first write comes after them
+   * (`createGeneratorSession` waits for it). It does not wait for the rest
+   * of the run (a slow virtual route config).
    */
   public retire(): Promise<void> {
     this.retired = true
-    return this.draining ?? Promise.resolve()
+    return this.writes
+  }
+
+  /** A write and what follows it until `onWrite` is told: `retire()` waits for it (started only while not retired). */
+  private track<T>(write: Promise<T>): Promise<T> {
+    this.writes = Promise.allSettled([this.writes, write]).then(() => {})
+    return write
   }
 
   /** The route files of the tree and their route ids (`GetRoutesByFileMapResult`: the same object until an entry changes). */
@@ -927,34 +936,38 @@ export class Generator {
         if (this.retired) {
           return
         }
-        let written: WrittenFile
-        try {
-          written = await this.publisher.write(
-            file,
-            pending.content,
-            pending.over,
-            ownFile,
-          )
-        } catch (error) {
-          if (error instanceof ConcurrentEditError) {
-            // Edited while we kept it up: handled again with its new content
-            this.queue.push({ type: 'update', path: file })
-            return
-          }
-          throw error
-        }
-        this.files.set(file, {
-          ...state,
-          digest: contentDigest(pending.content),
-          pending: undefined,
-          // (the stamp of what it wrote)
-          stamp: (await stampOf(file)) ?? undefined,
-          // (a file of its own under a linked directory keeps a real path)
-          realPath: ownFile ? await linkedRealPath(file) : state.realPath,
-        })
-        // (told once the write is recorded: an observer that throws fails
-        // the run, and the generation is the one written)
-        this.onWrite?.(written)
+        await this.track(
+          (async () => {
+            let written: WrittenFile
+            try {
+              written = await this.publisher.write(
+                file,
+                pending.content,
+                pending.over,
+                ownFile,
+              )
+            } catch (error) {
+              if (error instanceof ConcurrentEditError) {
+                // Edited while we kept it up: handled again with its new content
+                this.queue.push({ type: 'update', path: file })
+                return
+              }
+              throw error
+            }
+            this.files.set(file, {
+              ...state,
+              digest: contentDigest(pending.content),
+              pending: undefined,
+              // (the stamp of what it wrote)
+              stamp: (await stampOf(file)) ?? undefined,
+              // (a file of its own under a linked directory keeps a real path)
+              realPath: ownFile ? await linkedRealPath(file) : state.realPath,
+            })
+            // (told once the write is recorded: an observer that throws fails
+            // the run, and the generation is the one written)
+            this.onWrite?.(written)
+          })(),
+        )
       }),
     )
     const failed = writes.find((write) => write.status === 'rejected')
@@ -985,13 +998,11 @@ export class Generator {
     if (onDisk !== content) {
       // A file of its own: its imports are relative to where it
       // is configured, and a link elsewhere would resolve them from there
-      const written = await this.publisher.write(
-        this.treeFile,
-        content,
-        undefined,
-        true,
+      await this.track(
+        this.publisher
+          .write(this.treeFile, content, undefined, true)
+          .then((written) => this.onWrite?.(written)),
       )
-      this.onWrite?.(written)
     }
     const stat = await fsp.stat(this.treeFile)
     return {

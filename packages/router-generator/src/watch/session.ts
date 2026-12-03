@@ -42,8 +42,8 @@ export interface GeneratorSession {
  * One generator session of a bundler plugin or the CLI: when the current
  * generator runs and what it hands over (the watcher's events go to the
  * current generator too). A generator that replaces another runs once the
- * replaced one, retired, settled (`Generator.retire`): its last write lands
- * before the new one's first. A run's failure and an error of the watcher
+ * writes the replaced one had started landed (`Generator.retire`): none of
+ * them lands after one of the new generator's. A run's failure and an error of the watcher
  * are reported (`report`, default `console.error`); `publish` gets the
  * current generator's registry after every run (its routes change only
  * when a batch published its route tree: a failed one leaves the previous
@@ -61,11 +61,11 @@ export function createGeneratorSession(opts: {
   const report = opts.report ?? ((error: unknown) => console.error(error))
   let watcher: Promise<RouteFileWatcher> | undefined
   let watching: Promise<void> | undefined
-  /** The generator the session ran last, and, while it settles after a replacement, the wait for it. */
+  /** The generator the session ran last, and, after a replacement, the wait for the replaced one's writes. */
   let current: Generator | undefined
   let handover: Promise<void> | undefined
 
-  /** Runs the current generator (once the one it replaced settled). */
+  /** Runs the current generator (once the writes of the one it replaced landed). */
   const runCurrent = (
     run: (generator: Generator) => Promise<void>,
   ): Promise<void> => {
