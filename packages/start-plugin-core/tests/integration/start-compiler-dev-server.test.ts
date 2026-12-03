@@ -704,6 +704,33 @@ export const label = () => 'MARK_CLIENT_LABEL'
     expect(server.logs.filter((log) => log.startsWith('error:'))).toEqual([])
   })
 
+  test('a custom generateFunctionId is not called in dev: an id it would refuse does not fail the client bundle', async () => {
+    const calls: Array<string> = []
+    const server = await startDevServer({
+      start: {
+        serverFns: {
+          generateFunctionId: ({ functionName }) => {
+            calls.push(functionName)
+            return 'a#b'
+          },
+        },
+      },
+      plugins: [react()],
+      bundledDev: { entry: 'src/entry.ts' },
+      files: {
+        ...bundledClientEntry,
+        'src/fns.ts': fns('V1'),
+        'src/entry.ts': entry,
+      },
+    })
+    const bundle = await server.clientBundle()
+    expect({
+      label: modulesContaining(bundle, 'MARK_CLIENT_LABEL').length > 0,
+      errors: server.logs.filter((log) => log.startsWith('error:')),
+      calls,
+    }).toEqual({ label: true, errors: [], calls: [] })
+  })
+
   // #7535
   test('SSR runs an edited handler, called directly and by id', async () => {
     const server = await startDevServer({

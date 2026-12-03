@@ -757,7 +757,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         compilation.hooks.finishModules.tap(PLUGIN_NAME, (modules) =>
           reportWarnings(compilation, modules as Iterable<ModuleLike>),
         )
-        if (session.start.allocator && session.start.opts.mode === 'build') {
+        if (session.start.allocator) {
           compilation.hooks.processAssets.tap(
             {
               name: PLUGIN_NAME,

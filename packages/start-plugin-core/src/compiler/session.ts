@@ -352,7 +352,10 @@ export class StartCompilerSession {
   readonly rawFacts: RawFactsCache
   readonly caches: CompilerCaches
   readonly registry: ServerFnRegistry
-  /** The custom-id allocator (with a custom `generateFunctionId`). */
+  /**
+   * The custom-id allocator (a build with a custom `generateFunctionId`:
+   * only a build's ids are placeholders; dev ids are its own).
+   */
   readonly allocator: FunctionIdAllocator | null
   readonly warnings = new WarningLedger()
   /** Rsbuild: the last production client build's publication (`publishClientOutput`); null before the run's first. */
@@ -366,9 +369,10 @@ export class StartCompilerSession {
 
   constructor(readonly opts: StartCompilerSessionOptions) {
     this.registry = new ServerFnRegistry(opts.mode)
-    this.allocator = opts.generateFunctionId
-      ? new FunctionIdAllocator(opts.generateFunctionId)
-      : null
+    this.allocator =
+      opts.generateFunctionId && opts.mode === 'build'
+        ? new FunctionIdAllocator(opts.generateFunctionId)
+        : null
     this.classes = new PackageClasses({
       framework: opts.framework,
       srcDirectory: opts.srcDirectory,
