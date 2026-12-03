@@ -270,7 +270,8 @@ export class RegionTable {
       region: null,
       marked: false,
     }
-    this.nodes.set(0, this.root)
+    // (the root is not indexed: an edit on the whole source gets a node of
+    // its own below it, which the walks dispatch)
     for (const u of units) {
       const r: Region = {
         id: this.regions.length,
@@ -296,7 +297,11 @@ export class RegionTable {
       }
       return existing
     }
-    const node = this.node(range, `a ${kind} region`)!
+    if (range.end <= range.start) {
+      throw internalError(
+        `conflict: a ${kind} region [${range.start}, ${range.end}) is empty`,
+      )
+    }
     // a region nests in one unit (on exactly its range at most): one holding
     // statements would own their references, which no unit would then read
     const k = this.lastUnitStartingBy(range.end - 1)
@@ -311,6 +316,7 @@ export class RegionTable {
         `conflict: a ${kind} region [${range.start}, ${range.end}) holds unit ${last.unit} [${last.range.start}, ${last.range.end}): a region stands inside one statement`,
       )
     }
+    const node = this.node(range, `a ${kind} region`)!
     const id = this.regions.length
     this.regions.push({ id, range, kind, unit: null })
     this.subRegionByKey.set(key, id)
