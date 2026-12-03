@@ -31,7 +31,7 @@ test('a duplicate route at the start is reported; the fixed app renders', async 
   await expect
     .poll(
       async () => {
-        const response = await fetch(new URL('/a', server.url!))
+        const response = await fetch(new URL('/a', server.url))
         return (await response.text()).replace(/<!-- -->/g, '')
       },
       { timeout: 20_000 },

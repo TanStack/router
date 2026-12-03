@@ -25,9 +25,9 @@ import {
   count,
   fileChanged,
   identify,
+  isResolverConfig,
   loaderText,
   locatedDiagnostic,
-  isResolverConfig,
   normalizePath,
   pathOfId,
 } from '@tanstack/router-utils/compiler'

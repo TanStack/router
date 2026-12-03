@@ -543,7 +543,11 @@ export function createFromReadableStream() { throw new Error('RSC SSR decode is 
     },
     updateManifest(newClientBuild: NormalizedClientBuild) {
       clientBuild = newClientBuild
-      if (globalThis.TSS_ROUTES_MANIFEST === undefined) {
+      // (the global's type says set: it is once a generation published)
+      const routes = globalThis.TSS_ROUTES_MANIFEST as
+        | typeof globalThis.TSS_ROUTES_MANIFEST
+        | undefined
+      if (routes === undefined) {
         // (no route set published yet: the first generation failed, and its
         // error is the compilation's; the module keeps what it has)
         return
