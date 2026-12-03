@@ -1226,7 +1226,7 @@ export class StartRsbuildCompilerSession {
       code: out.code,
       map: composeLoaderMap(
         out.map,
-        ctx.resourcePath,
+        ctx,
         source,
         inputMap,
         env.compiler.recordMapText,

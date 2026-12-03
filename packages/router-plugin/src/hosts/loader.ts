@@ -167,7 +167,7 @@ export function createLoaderImpl(
       code: out.code,
       map: composeLoaderMap(
         out.map,
-        ctx.resourcePath,
+        ctx,
         text,
         inputMap,
         recordMapText,

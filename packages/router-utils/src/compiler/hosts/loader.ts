@@ -37,17 +37,18 @@ export function loaderText(source: Uint8Array): string {
 /**
  * A loader's output map: the compiler's map naming the module's absolute
  * path (`resourcePath`), composed with the input map (an earlier loader's
- * map is not lost, an index map included); without one, the file's text is
- * in the map or, with a recorder, what the recorder gives in its place
+ * map is not lost, an index map included); without one, the module's text
+ * is in the map or, with a recorder, what the recorder gives in its place
  * (`emittedMapTexts`).
  */
 export function composeLoaderMap(
   map: RawSourceMap | null,
-  resourcePath: string,
+  module: { resourcePath: string; resource: string },
   source: string,
   inputMap: unknown,
   recordMapText: RecordMapText | null,
 ): unknown {
+  const { resourcePath } = module
   // (a map that maps nothing, the empty module's: no map, so that the
   // file's text never rides on a module whose code does not change with it)
   if (!map || map.mappings === '') {
@@ -58,7 +59,9 @@ export function composeLoaderMap(
     return {
       ...ours,
       sourcesContent: [
-        recordMapText ? recordMapText(resourcePath, source) : source,
+        recordMapText
+          ? recordMapText(resourcePath, module.resource, source)
+          : source,
       ],
     }
   }

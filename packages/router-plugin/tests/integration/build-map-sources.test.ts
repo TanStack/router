@@ -297,6 +297,50 @@ test.each(['rspack', 'webpack'] as const)(
   },
 )
 
+test.each(['rspack', 'webpack'] as const)(
+  'a %s development build holds the text an earlier loader gives each query variant of the route file',
+  async (bundler) => {
+    const variant = (query: string) =>
+      route.replace("'MARK_PAGE '", `'MARK_PAGE_${query} '`)
+    const app = await build({
+      bundler,
+      env: 'client',
+      mode: 'development',
+      minify: false,
+      sourcemap: true,
+      files: {
+        ...files,
+        'query-loader.cjs': `module.exports = function (source) {
+  return source.replace("'MARK_PAGE '", "'MARK_PAGE_" + this.resourceQuery.slice(1) + " '")
+}
+`,
+        // (a chunk each: one chunk's map names the file once)
+        'entry.ts': `${files['entry.ts']}export const one = () => import('./routes/index.tsx?one')
+export const two = () => import('./routes/index.tsx?two')
+`,
+      },
+      configure: (options) => {
+        ;(options.module as { rules: Array<unknown> }).rules.push({
+          test: /index\.tsx$/,
+          resourceQuery: /^\?(one|two)$/,
+          enforce: 'pre',
+          use: [path.join(options.context as string, 'query-loader.cjs')],
+        })
+      },
+    })
+    const texts = (await emittedMaps(app.outDir)).flatMap(({ map }) =>
+      map.sources.flatMap((source, i) =>
+        source && source.split('?')[0]!.endsWith('routes/index.tsx')
+          ? [map.sourcesContent?.[i] ?? null]
+          : [],
+      ),
+    )
+    expect(new Set(texts)).toEqual(
+      new Set([route, variant('one'), variant('two')]),
+    )
+  },
+)
+
 /** Builds the route with `vite` (any major), unminified, with maps. */
 async function viteBuild(
   vite: { build: (config: never) => Promise<unknown> },

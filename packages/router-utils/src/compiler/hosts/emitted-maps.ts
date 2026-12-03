@@ -24,17 +24,29 @@ interface EmittedSourceMap {
   sourcesContent?: Array<string | null>
 }
 
-/** What the module maps carry for a file's text: this, then its path (never the start of a text: a NUL). */
+/**
+ * What the module maps carry for a module's text: this, then its file's
+ * path, a NUL and its resource (never the start of a text: a NUL). A
+ * file's query variants (`a.ts?one`, `a.ts?two`) are modules of their own:
+ * an earlier loader may give each a text of its own.
+ */
 const TEXT_TOKEN = '\u0000tanstack-source-text:'
+
+/** The key of a module's text: its file's normalized path, a NUL, its resource. */
+const textKey = (file: string, resource: string) =>
+  `${path.normalize(file)}\u0000${resource}`
+
+/** The file of a text's key. */
+const fileOfKey = (key: string) => key.slice(0, key.indexOf('\u0000'))
 
 /**
  * Gives each source of `map` whose text is a token the text `textOf` gives
- * for its file (a normalized path), or none (a token never stays). Returns
- * the files it gave a text, or null when the map holds no token.
+ * for its key (`textKey`), or none (a token never stays). Returns the keys
+ * it gave a text, or null when the map holds no token.
  */
 function fillSourcesContent(
   map: EmittedSourceMap,
-  textOf: (file: string) => string | undefined,
+  textOf: (key: string) => string | undefined,
 ): Array<string> | null {
   const content = map.sourcesContent ?? []
   let filled: Array<string> | null = null
@@ -43,12 +55,14 @@ function fillSourcesContent(
     if (!token?.startsWith(TEXT_TOKEN)) {
       continue
     }
-    const file = path.normalize(token.slice(TEXT_TOKEN.length))
-    const text = textOf(file)
+    const named = token.slice(TEXT_TOKEN.length)
+    const nul = named.indexOf('\u0000')
+    const key = textKey(named.slice(0, nul), named.slice(nul + 1))
+    const text = textOf(key)
     content[i] = text ?? null
     filled ??= []
     if (text !== undefined) {
-      filled.push(file)
+      filled.push(key)
     }
   }
   return filled
@@ -109,11 +123,16 @@ interface EmittedMapsCompilationLike {
 }
 
 /**
- * Records the text of a compiled file (its absolute path) for the emitted
- * maps, and returns what its module map carries in its place: a token the
- * emitted maps replace with the text, or null (nothing reads the text).
+ * Records the text of a compiled module (its file's absolute path, and its
+ * resource: the path with its query) for the emitted maps, and returns what
+ * its module map carries in its place: a token the emitted maps replace with
+ * the text, or null (nothing reads the text).
  */
-export type RecordMapText = (file: string, text: string) => string | null
+export type RecordMapText = (
+  file: string,
+  resource: string,
+  text: string,
+) => string | null
 
 /** The fill of each compiler: what its instances compile, and the recorder they share. */
 const compilerFills = new WeakMap<
@@ -180,22 +199,29 @@ export function emittedMapTexts(
 /** Fills the map files `compiler` emits with the text of the files its instances compile. */
 function fillMaps(compiler: EmittedMapsCompilerLike) {
   const compiles: Array<(file: string, text: string) => boolean> = []
-  /** By normalized path; null: not a file the host compiles. A deleted file's goes. */
+  /** By key (`textKey`); null: not a file the host compiles. A deleted file's go. */
   const texts = new Map<string, string | null>()
   compiler.hooks.watchRun.tap('tanstack:emitted-maps', () => {
-    for (const file of compiler.removedFiles ?? []) {
-      texts.delete(path.normalize(file))
+    for (const removed of compiler.removedFiles ?? []) {
+      const file = path.normalize(removed)
+      for (const key of texts.keys()) {
+        if (fileOfKey(key) === file) {
+          texts.delete(key)
+        }
+      }
     }
   })
-  const textOf = (file: string): string | undefined => {
-    let text = texts.get(file)
+  // (a module the persistent cache restored: its file as it is)
+  const textOf = (key: string): string | undefined => {
+    let text = texts.get(key)
     if (text === undefined) {
+      const file = fileOfKey(key)
       const read = readText(file)
       text =
         read !== null && compiles.some((compiled) => compiled(file, read))
           ? read
           : null
-      texts.set(file, text)
+      texts.set(key, text)
     }
     return text ?? undefined
   }
@@ -283,7 +309,7 @@ function fillMaps(compiler: EmittedMapsCompilerLike) {
           if (
             chunkHash === undefined ||
             fill?.chunkHash !== chunkHash ||
-            [...fill.used].some(([file, text]) => textOf(file) !== text)
+            [...fill.used].some(([key, text]) => textOf(key) !== text)
           ) {
             const map = JSON.parse(
               String(assets[name]!.source()),
@@ -291,7 +317,7 @@ function fillMaps(compiler: EmittedMapsCompilerLike) {
             const files = fillSourcesContent(map, textOf)
             fill = {
               chunkHash,
-              used: new Map(files?.map((file) => [file, textOf(file)!])),
+              used: new Map(files?.map((key) => [key, textOf(key)!])),
               filled:
                 files !== null
                   ? new sources.RawSource(Buffer.from(JSON.stringify(map)))
@@ -319,9 +345,9 @@ function fillMaps(compiler: EmittedMapsCompilerLike) {
       },
     )
   })
-  const record: RecordMapText = (file, text) => {
-    texts.set(path.normalize(file), text)
-    return TEXT_TOKEN + file
+  const record: RecordMapText = (file, resource, text) => {
+    texts.set(textKey(file, resource), text)
+    return `${TEXT_TOKEN}${file}\u0000${resource}`
   }
   return { compiles, record }
 }
