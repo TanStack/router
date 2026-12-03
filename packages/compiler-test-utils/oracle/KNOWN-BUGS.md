@@ -883,11 +883,21 @@ code.test.ts`: "a root route's components load with the route module" (Vite and 
   violation", "a build with the error behaviour fails, reporting each of them".
 - **An exempt importer gets the mock where its own compile cannot see what denies the file** (ip-design-v2 §2,
   v3 §4; SPEC J6.7): a marker only the compiled module holds (an SFC's `<script>`, an MDX file, one a transform adds),
-  a marked member of an Rsbuild `source.transformImport` rewrite or inline-loader request, a marked virtual module,
+  a denied member of an Rsbuild `source.transformImport` rewrite, a marked inline-loader request, a marked virtual module,
   and a file's text or data (`?raw`, JSON). Each import shares the file's module, its mock, reported as the file's
   own violation. The safe direction; corpus 0 (no app sets `ignoreImporters`, `exclude` or `allowImport`). On Rsbuild, a vouched
   import of another file whose path holds a `!` does not resolve (Rspack reads `!` as a loader separator; head's
   allowed import failed wherever the `!` was). No test.
+- **Rsbuild `source.transformImport`: the module a rewrite loads is judged by itself** (R46 amended 12-03, SPEC J6.1,
+  J6.7): Start does not predict SWC's rewrite. A specifier rule judges the import as written; each member module SWC
+  loads is an import the compiler does not read, so a denied one is its own mock and its own violation, its sibling
+  members stay real. Lost: `allowImport`, `ignoreImporters` and `exclude` do not apply to a rewritten member (the
+  exempt importer gets its mock); the report names the member's file and the module reaching it, not the import line;
+  a member file in `node_modules` denied only by a custom `files` rule is not judged (packages' files are judged by
+  their markers). Corpus: 1 `transformImport` (lodash `customName`, no Start app). Fix: import the member's file
+  directly. `start-plugin-core/tests/integration/rsbuild/import-protection.test.ts` ("Rsbuild build: an import
+  source.transformImport rewrites"), `importProtection/one-content-per-id.test.ts` ("rsbuild build, imports the
+  bundler rewrites").
 - **A `?tss-real` an unread import writes names the real file** (ip-design-v4 §2): a flag in an edge no plan reads (a
   pattern's query, a module the compiler does not compile) bypasses the file's own denial, as `excludeFiles` would;
   a read edge's flag is removed and printed again by its plan. No test.
@@ -1520,7 +1530,7 @@ Paths under `start-plugin-core/tests/integration/`; `ip/` means `integration/imp
 - **The usage lookup misjudges uses** SPEC J6.5. `ip/reported-location.test.ts`.
 - **Rsbuild names the importer after the source map URL** SPEC J6.5, §5.7. `ip/reported-location.test.ts`.
 - **A violation through a vite-tsconfig-paths alias reports the mapped specifier, without a location.** SPEC J6.5, G11. `ip/alias.test.ts`.
-- **Rsbuild `source.transformImport` bypasses specifier denials, and its locations do not map back.** SPEC J6.1, J6.5. `rsbuild/import-protection.test.ts`.
+- **Rsbuild `source.transformImport` bypasses specifier denials.** SPEC J6.1. `rsbuild/import-protection.test.ts`.
 - **Rsbuild dev with RSC: an exempt importer's denied import was denied after a rebuild** SPEC J6.7. `react-start-rsc/tests/integration/rsc-dual-layer-dev-rsbuild.test.ts`.
 - **Rsbuild: a denied non-code file a pattern reached shipped to the client** SPEC J6.1. `ip/known-bugs-asset-forms.test.ts`.
 - **Vite: a denied file that `new URL('./x.server.ts', import.meta.url)` names shipped to the client** SPEC J6.1. `ip/known-bugs-asset-forms.test.ts`.

@@ -215,7 +215,7 @@ export interface HostServices {
   /**
    * What a host gives particular planners beyond the core's services
    * (`PlannerServices`, declared by the planner packages). Today one key:
-   * Start's `import-edges` planner reads the Rsbuild host's `importRewrite`.
+   * Start's `import-edges` planner reads the Rsbuild host's `inlineLoaders`.
    */
   services?: PlannerServices
 }

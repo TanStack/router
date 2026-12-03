@@ -935,7 +935,7 @@ createServerFn().validator(s); export const f = base.handler(h)`), user factorie
   `sideEffects` declares. Vite and Rsbuild; every Start env
   (client-type and server-type). A specifier rule matches the specifier **the user wrote**: a bundler rewrite of the
   import (e.g. Rsbuild `source.transformImport` turning `ui-lib` into `ui-lib/button`) does not bypass a denial of the
-  original; file and marker checks apply to the rewritten edge's resolved target. A resolved id whose path holds a `#` is
+  original; the module the rewrite loads is an import the compiler does not read, judged by itself (J6.7). A resolved id whose path holds a `#` is
   judged as itself and as the path cut at its last `#` (a Vite id keeps a `#fragment`, which no id tells from a `#` of a
   path): either denies. An import the env's resolver
   cannot resolve (it fails, e.g. a package with only a `node` export on the client) has no resolved target: file and

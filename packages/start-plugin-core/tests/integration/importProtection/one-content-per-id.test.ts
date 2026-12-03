@@ -893,6 +893,79 @@ export const read = () => [text(plain()), text(secret())]
     })
   })
 
+  /** `src/ui-lib` (aliased as `ui-lib`) with `files`, the app's `src/app/use.ts` importing `members` of it. */
+  const rewrittenBuild = (
+    files: Record<string, string>,
+    members: Array<string>,
+    customName: string,
+  ) =>
+    outcomeOf(() =>
+      buildStart({
+        bundler: 'rsbuild',
+        files: {
+          ...files,
+          'src/app/use.ts': `${text}import { ${members.join(', ')} } from 'ui-lib'
+export const read = () => [${members.map((m) => `text(${m}())`).join(', ')}]
+`,
+          'src/entry.ts': entryOf({ use: './app/use' }),
+          'src/router.ts': router,
+        },
+        entry: 'src/entry.ts',
+        rsbuildConfig: {
+          resolve: { alias: { 'ui-lib': './src/ui-lib' } },
+          source: {
+            transformImport: [
+              {
+                libraryName: 'ui-lib',
+                customName,
+                transformToDefaultImport: false,
+              },
+            ],
+          },
+        },
+        start: { importProtection: options() },
+      }),
+    )
+
+  test('source.transformImport with one marked member of two: the other member real, the marked one its mock, reported', async () => {
+    expect(
+      await rewrittenBuild(
+        {
+          'src/ui-lib/plain.js': `export const plain = () => 'MARK_PLAIN'\n`,
+          'src/ui-lib/secret.js': `import '@tanstack/react-start/server-only'
+export const secret = () => 'MARK_SECRET'
+`,
+        },
+        ['plain', 'secret'],
+        'ui-lib/{{ member }}',
+      ),
+    ).toMatchObject({
+      failed: false,
+      values: { use: ['MARK_PLAIN', 'mock'] },
+      reported: ['src/ui-lib/secret.js'],
+    })
+  })
+
+  // (SWC's `legacyKebabCase` spells `URLParser` `u-r-l-parser`: a marked file of another spelling is not loaded)
+  test('source.transformImport: the module SWC loads is judged, not another spelling of the member', async () => {
+    expect(
+      await rewrittenBuild(
+        {
+          'src/ui-lib/u-r-l-parser.js': `export const URLParser = () => 'MARK_PARSER'\n`,
+          'src/ui-lib/URLParser.js': `import '@tanstack/react-start/server-only'
+export const URLParser = () => 'MARK_SECRET'
+`,
+        },
+        ['URLParser'],
+        'ui-lib/{{ legacyKebabCase member }}',
+      ),
+    ).toMatchObject({
+      failed: false,
+      values: { use: ['MARK_PARSER'] },
+      reported: [],
+    })
+  })
+
   test('an inline loader of a marked module: the exempt and the allowed importer get its output', async () => {
     const via = `../loaders/upper.cjs!../lib/marked`
     expect(

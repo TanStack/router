@@ -31,7 +31,6 @@ import {
 } from './late-pass'
 import { RSBUILD_ENVIRONMENT_NAMES } from './planning'
 import type { RouteSetEvidence } from './router-generator'
-import type { TransformImportRule } from './compiler-session'
 import type { ServerFnResolverModule } from './server-fn-resolver-rebuild'
 import type { StartCompilerEnvironment } from '../compiler/session'
 import type { TanStackStartRsbuildInputConfig } from './schema'
@@ -181,9 +180,6 @@ export function registerStartCompiler(
       return
     }
     const s = configuredSession()
-    s.compiler(environment.name).transformImport = transformImportRules(
-      utils.environment.config.source.transformImport,
-    )
     const rules = (config.module.rules ??= [])
     const loaderRules: Array<Rspack.RuleSetRule> = [
       {
@@ -317,20 +313,6 @@ export function registerStartCompiler(
     session: () => session,
     resolverModule: () => (session ?? configuredSession()).resolverModule(),
   }
-}
-
-/** The array form of `source.transformImport` (a function form is applied to no imports). */
-function transformImportRules(value: unknown): Array<TransformImportRule> {
-  const list = typeof value === 'function' ? value([]) : value
-  if (!Array.isArray(list)) {
-    return []
-  }
-  return list.filter(
-    (rule): rule is TransformImportRule =>
-      !!rule &&
-      typeof rule === 'object' &&
-      typeof rule.libraryName === 'string',
-  )
 }
 
 /** The app's own `dev.liveReload` for the client environment (its own, else the top level's). */

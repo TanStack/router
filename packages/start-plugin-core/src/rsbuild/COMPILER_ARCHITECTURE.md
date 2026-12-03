@@ -225,8 +225,9 @@ rspack#16786).
 ## Import protection
 
 Edges are judged in the plan (per output, with the raw specifier the user wrote; file and marker rules on the resolved
-target), and as what Rspack loads: the rewritten specifier and its target, for Rsbuild's `source.transformImport` and
-for a request with inline loaders (`!!raw-loader!./x.ts` loads `./x.ts`). A violation substitutes the specifier with a
+target), a request with inline loaders also as the module it loads (`!!raw-loader!./x.ts` loads `./x.ts`). Rsbuild's
+`source.transformImport` is not predicted: the module SWC's rewrite loads is judged by its own compile, as any import
+the compiler does not read. A violation substitutes the specifier with a
 per-edge module: the shipped `EDGE_STUB` file (under a `package.json` that declares no `sideEffects`) with the edge's
 content as its query, which the loader's `edge` pass builds (the mock runtime is the same file with its environment as
 the query).

@@ -30,6 +30,7 @@ import {
   expectViolationsAt,
   isAt,
   locationIn,
+  locationParts,
   receivedViolations,
   rejection,
   relevantViolations,
@@ -42,7 +43,6 @@ import { startRsbuildStartDevServer } from '../../rsbuild-dev-server'
 import { originalLocation } from '../../importProtection/original-location'
 import type { Diagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import type { RsbuildDevServer } from '@tanstack/compiler-test-utils/rsbuild-dev-server'
-import type { StartBuildError } from '../../build-harness'
 import type { ExpectedViolation } from '../../importProtection/start-apps'
 import type {
   ImportProtectionOptions,
@@ -813,8 +813,8 @@ console.log(ctx.keys().map((key) => ctx(key)))
 })
 
 // `source.transformImport` rewrites `import { button } from 'ui-lib'` to
-// `ui-lib/button` first: specifier rules match what the user wrote, file and
-// marker rules the rewritten target (SPEC J6.1, J6.5).
+// `ui-lib/button`: specifier rules match what the user wrote; the module it
+// loads is judged itself, file and marker rules (SPEC J6.1, J6.7).
 describe('Rsbuild build: an import source.transformImport rewrites', () => {
   /** `ui-lib/button.js` starts with `head`; with `local`, `ui-lib` is a project directory. */
   const build = (
@@ -862,27 +862,20 @@ export const read = () => button()
     'the import of ui-lib or the use button() in src/entry.ts',
   )
 
-  let fileRuleError: Promise<StartBuildError> | undefined
-  const fileRuleDenied = () =>
-    // `excludeFiles: []`: the checks see dependencies (J6.10).
-    (fileRuleError ??= rejection(
-      build({ client: { files: ['**/ui-lib/button.js'], excludeFiles: [] } }),
-    ))
-
-  test('the file rule denies the module it resolves to: the build fails, naming the importer', async () => {
-    expect(reportedViolations(await fileRuleDenied())).toEqual([
-      {
-        environment: 'client',
-        importer: expect.stringMatching(/^src\/entry\.ts\b/),
-      },
-    ])
-  })
-
-  // Main bug: the code frame's caret points at the wrong column (KNOWN-BUGS.md).
-  test('the file rule denies the module it resolves to: the importer is reported at the import or the use', async () => {
-    expect(reportedViolations(await fileRuleDenied())).toEqual([
-      { environment: 'client', importer: atImportOrUse },
-    ])
+  test('the file rule denies the module it loads: the build fails, reporting it as its own violation reached from the importer', async () => {
+    const [report, ...others] = violationsOf(
+      await rejection(
+        build({ client: { files: ['**/ui-lib/button.js'] } }, { local: true }),
+      ),
+    )
+    expect(others).toEqual([])
+    expect(report).toMatchObject({
+      environment: 'client',
+      importer: expect.stringMatching(/^src\/ui-lib\/button\.js\b/),
+    })
+    expect(report!.trace.map((step) => locationParts(step.at).file)).toContain(
+      'src/entry.ts',
+    )
   })
 
   test('the module it resolves to is marked server-only: the build fails, naming the module and the importer', async () => {

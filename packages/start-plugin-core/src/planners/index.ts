@@ -13,7 +13,7 @@ export type { LateEscape, StartEnvConfig, VueHoist } from './start-env'
 export { HYDRATE_PLANNER, createHydratePlanner } from './hydrate'
 export type { HydratePlannerConfig } from './hydrate'
 export { importEdgesPlanner } from './edges'
-export type { ImportEdgesConfig, ImportRewrite } from './edges'
+export type { ImportEdgesConfig } from './edges'
 
 type StartPlannerSlots = {
   /** Whose modules' exports are followed (`PackageClasses.readsOnDemand`). */

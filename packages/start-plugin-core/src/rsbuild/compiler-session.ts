@@ -66,7 +66,6 @@ import type {
 import type { LoaderChainLike } from './vue'
 import type { DevViolationError } from '../import-protection/report'
 import type { RspackImportProtectionBuildInfo } from '../import-protection/violations'
-import type { ImportRewrite } from '../planners'
 import type { ServerFnFact } from '../server-fns/registry'
 import type { Rspack } from '@rsbuild/core'
 import type {
@@ -157,16 +156,6 @@ export function checksRecords(compiler: CompilerState): boolean {
 /** Whether a module's `buildInfo` holds a record of Start's (`StartRsbuildCompilerSession.record`). */
 export function holdsRecord(buildInfo: Record<string, unknown>): boolean {
   return LOCATED_DIAGNOSTICS.field in buildInfo || holdsParts(buildInfo)
-}
-
-/** Rsbuild `source.transformImport` entries (the array form) the host predicts, so the file and
- * marker rules judge the rewritten import's target. */
-export interface TransformImportRule {
-  libraryName: string
-  libraryDirectory?: string
-  customName?: string
-  camelToDashComponentName?: boolean
-  ignoreEsComponent?: Array<string>
 }
 
 /**
@@ -283,7 +272,6 @@ interface CompilerState extends Held {
   /** The Rsbuild environment. */
   name: string
   type: 'client' | 'server'
-  transformImport: Array<TransformImportRule>
   /** Where the file's text goes when the module map names it without it (host: `emittedMapTexts`). */
   recordMapText: RecordMapText | null
   /**
@@ -425,7 +413,6 @@ export class StartRsbuildCompilerSession {
       const compiler: CompilerState = {
         name,
         type,
-        transformImport: [],
         recordMapText: null,
         persistsModules: false,
         watcher: null,
@@ -918,38 +905,6 @@ export class StartRsbuildCompilerSession {
     return real
   }
 
-  /**
-   * The import rewrite of a compiler: the file a request with inline
-   * loaders loads (`!!raw-loader!./x.ts`, `-!./x.ts`: its last segment,
-   * whatever loaders run on it), and `source.transformImport`.
-   */
-  private importRewrite(compiler: CompilerState): ImportRewrite {
-    const rules = compiler.transformImport
-    return (specifier, { names, opaque }) => {
-      const bang = specifier.lastIndexOf('!')
-      if (bang !== -1) {
-        return [specifier.slice(bang + 1)]
-      }
-      const rule = rules.find((r) => r.libraryName === specifier)
-      if (!rule) {
-        return null
-      }
-      const members = names.filter((n) => n !== 'default')
-      if (members.length === 0 || opaque) {
-        return null
-      }
-      const out: Array<string> = []
-      for (const member of members) {
-        if (rule.ignoreEsComponent?.includes(member)) {
-          out.push(specifier)
-          continue
-        }
-        out.push(rewrittenSpecifier(rule, member))
-      }
-      return out
-    }
-  }
-
   private readonly hosts = new Map<string, HostServices>()
 
   /**
@@ -983,7 +938,7 @@ export class StartRsbuildCompilerSession {
           )
           return found && !checksRecords(state) ? { id: found.id } : found
         },
-        { importRewrite: this.importRewrite(env.compiler) },
+        { inlineLoaders: true },
       )
       this.hosts.set(env.name, host)
     }
@@ -1698,39 +1653,4 @@ function locatedFailure(message: string): Error {
   failure.name = LOCATED_DIAGNOSTICS.errorName
   failure.stack = `${failure.name}: ${message}`
   return failure
-}
-
-const camelToDash = (name: string): string =>
-  name
-    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
-    .replace(/([A-Z])([A-Z][a-z])/g, '$1-$2')
-    .toLowerCase()
-
-/** The specifier Rsbuild's `source.transformImport` turns a member import into (its documented defaults). */
-function rewrittenSpecifier(rule: TransformImportRule, member: string): string {
-  const transformed =
-    rule.camelToDashComponentName === false ? member : camelToDash(member)
-  if (typeof rule.customName === 'string') {
-    return rule.customName.replace(
-      /\{\{\s*(?:(\w+)\s+)?member\s*\}\}/g,
-      (_m, helper: string | undefined) => {
-        switch (helper) {
-          case 'kebabCase':
-            return camelToDash(member)
-          case 'camelCase':
-            return member.charAt(0).toLowerCase() + member.slice(1)
-          case 'snakeCase':
-            return camelToDash(member).replace(/-/g, '_')
-          case 'upperCase':
-            return member.toUpperCase()
-          case 'lowerCase':
-            return member.toLowerCase()
-          default:
-            return member
-        }
-      },
-    )
-  }
-  const dir = rule.libraryDirectory ?? 'lib'
-  return `${rule.libraryName}/${dir}/${transformed}`
 }

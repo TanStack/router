@@ -100,18 +100,6 @@ import type {
 } from '../import-protection/violations'
 
 /**
- * A host's import rewrite (`PlannerServices.importRewrite`): the
- * specifiers the bundler turns an import of `specifier` reading what `edge`
- * reads into (Rsbuild: `source.transformImport`, a request's inline
- * loaders), or null when it leaves it alone. The rules judge the raw
- * specifier, then the rewritten ones and their targets.
- */
-export type ImportRewrite = (
-  specifier: string,
-  edge: Pick<EdgeRecord, 'names' | 'opaque'>,
-) => Array<string> | null
-
-/**
  * The planner's configuration of a compile (`CompileConfig.perPlanner`):
  * its environment's type, and whether the compile renders server components
  * (RSC: Vite's `rsc` environment, Rsbuild's RSC layer). There the bundler
@@ -324,8 +312,8 @@ declare module '@tanstack/router-utils/compiler' {
     }
   }
   interface PlannerServices {
-    /** Rsbuild's `source.transformImport`, as the host applies it. */
-    importRewrite?: ImportRewrite | undefined
+    /** A request names its module after its last `!`, after its inline loaders (Rspack's `loader!./x.ts`). */
+    inlineLoaders?: boolean | undefined
   }
 }
 
@@ -450,7 +438,7 @@ export function importEdgesPlanner(
       const typescript =
         ctx.identity.lang === 'ts' || ctx.identity.lang === 'tsx'
 
-      const rewriter = ctx.host.services?.importRewrite
+      const inlineLoaders = ctx.host.services?.inlineLoaders === true
       const judge = async (e: EdgeRecord): Promise<Judged | null> => {
         if (e.provenance.origin === 'runtime') {
           return null
@@ -459,11 +447,11 @@ export function importEdgesPlanner(
         // (a flag the source wrote is no exemption: the plan prints the edge.
         // A loader request names its module last, after the loaders: Rspack's
         // `!`, a character of a path elsewhere)
-        const bang = rewriter ? raw.lastIndexOf('!') + 1 : 0
+        const bang = inlineLoaders ? raw.lastIndexOf('!') + 1 : 0
         const plain = raw.slice(0, bang) + plainId(raw.slice(bang))
         const from = e.importerId
         const importerPath = identify(from).path
-        let resolved = await ctx.resolve(plain.slice(bang), from)
+        const resolved = await ctx.resolve(plain.slice(bang), from)
         // the module's own file as code (an SFC's blocks, its derived
         // modules): its family, which lifts what the module itself lifts
         // (`realId`); its text or URL is the file as it is by itself
@@ -487,29 +475,13 @@ export function importEdgesPlanner(
           rule = { type: 'marker' }
         }
         if (rule === null && !outOfScope && !family) {
-          // a bundler rewrite of the import (Rsbuild `source.transformImport`,
-          // inline loaders) makes the rules judge what the bundler loads
-          const rewritten = rewriter?.(plain, e) ?? null
-          for (const spec of rewritten ?? [plain]) {
-            const target =
-              spec === plain ? resolved : await ctx.resolve(spec, from)
-            // (a loader's request of the module's own file: its family)
-            if (
-              target !== null &&
-              identify(target).path === importerPath &&
-              isCode(target)
-            ) {
-              continue
-            }
-            const specRule = spec === plain ? null : matchSpecifier(rules, spec)
-            if (specRule !== null) {
-              rule = specRule
-              resolved = target
-              break
-            }
-            if (target === null) {
-              continue
-            }
+          // a request with inline loaders: the module it loads, as written
+          // (no other rewrite of the import is read, Rsbuild's
+          // `source.transformImport`: the file it loads is judged itself)
+          if (bang > 0) {
+            rule = matchSpecifier(rules, plain.slice(bang))
+          }
+          if (rule === null && resolved !== null) {
             // the marker only: an edit of the target's imports or exports
             // does not re-plan its importers. The marker first, as the
             // target's own compile judges it: `allowImport` answering for
@@ -517,20 +489,16 @@ export function importEdgesPlanner(
             const targetRule = await fileOrMarkerRule(
               config,
               envType,
-              target,
+              resolved,
               (id) => ctx.parts.marker(markerIdOf(envType, id)),
               true,
             )
-            if (targetRule !== null) {
-              // a client reference: nothing of the module runs here, the
-              // bundler brings it to SSR, which judges its plain module by
-              // itself (read only for a denied target: other edges read
-              // the marker only)
-              if (!(await clientReference(target))) {
-                rule = targetRule
-                resolved = target
-              }
-              break
+            // a client reference: nothing of the module runs here, the
+            // bundler brings it to SSR, which judges its plain module by
+            // itself (read only for a denied target: other edges read
+            // the marker only)
+            if (targetRule !== null && !(await clientReference(resolved))) {
+              rule = targetRule
             }
           }
         }
