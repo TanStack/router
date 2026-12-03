@@ -107,7 +107,11 @@ export function createRouterGeneratorPlugin(
   let host: ReturnType<RouterGeneratorHostOptions> = {}
   /** Vite dev: watches the route roots outside Vite's root. */
   let watchOutsideRoot: (() => void) | undefined
-  /** Rspack/webpack watch mode: the generator's own watcher reports every route file event. */
+  /**
+   * The generator's own watcher reports every route file event
+   * (Rspack/webpack watch mode, `vite build --watch`): the bundler's events
+   * are not handed to it again.
+   */
   let watching = false
   /** Vite: the config resolution under way was given this plugin (its `config` ran). */
   let submitted = false
@@ -266,6 +270,7 @@ export function createRouterGeneratorPlugin(
         }
         submitted = false
         forgetDevServer()
+        watching = false
         if (config.command === 'build') {
           printed ??= new Set()
         }
@@ -290,6 +295,7 @@ export function createRouterGeneratorPlugin(
           // first run generates the tree. (A plugin object passed inline
           // generates in each resolution: the new generator gets a new
           // watcher.)
+          watching = true
           await session.close()
           await session.watch()
         } else {
@@ -308,11 +314,18 @@ export function createRouterGeneratorPlugin(
         // Vite's watcher reports the files under its root (watchChange);
         // the routes may also come from outside it (`physical()` mounts,
         // the virtual route config): those are watched too (SPEC J1.10).
+        let added: ReturnType<Generator['watchTargets']> | undefined
         const addOutsideRoot = () => {
           if (!generator || host.watch === false) {
             return
           }
-          const { directories, files } = generator.watchTargets()
+          const targets = generator.watchTargets()
+          // (the same object until the generator scans again)
+          if (targets === added) {
+            return
+          }
+          added = targets
+          const { directories, files } = targets
           const outside = [...directories, ...files].filter((target) => {
             const fromRoot = relative(server.config.root, target)
             return fromRoot.startsWith('..') || isAbsolute(fromRoot)

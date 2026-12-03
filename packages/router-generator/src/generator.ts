@@ -296,6 +296,8 @@ export class Generator {
   private scan: ScanResult | undefined
   /** The route files of the last scan (a file a failed read left out of `files` is still known). */
   private scanned = new Set<string>()
+  /** `watchTargets()` of the last scan (they change only with a scan). */
+  private targets: { directories: Array<string>; files: Array<string> } | undefined
   private readonly files = new Map<string, FileState>()
   private generation: Generation = {
     model: undefined,
@@ -484,14 +486,17 @@ export class Generator {
    * every `physical()` mount (for created, changed and deleted files), the
    * route tree and virtual route config files, and the route files of the
    * last scan outside those directories (a virtual route config can name
-   * any file).
+   * any file). The same object until the generator scans again.
    */
   public watchTargets(): { directories: Array<string>; files: Array<string> } {
+    if (this.targets) {
+      return this.targets
+    }
     const mounts = (this.scan?.physicalDirectories ?? []).filter(
       (dir) => !isUnder(dir, this.routesDirectory),
     )
     const directories = [this.routesDirectory, ...mounts]
-    return {
+    return (this.targets = {
       directories,
       files: [
         this.treeKey,
@@ -500,7 +505,7 @@ export class Generator {
           (file) => !directories.some((dir) => isUnder(file, dir)),
         ),
       ],
-    }
+    })
   }
 
   private footer(): Array<string> {
@@ -731,6 +736,7 @@ export class Generator {
       const nodes = filesOf(scan)
       const keys = new Set(nodes.map((node) => node.fullPath))
       this.scanned = keys
+      this.targets = undefined
       for (const key of [...this.files.keys()]) {
         if (!keys.has(key)) {
           this.files.delete(key)
