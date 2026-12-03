@@ -22,9 +22,8 @@
  */
 import { BindingFlags } from 'yuku'
 import { NEED_KINDS } from '../clusters'
-import { Declarations } from '../declarations'
+import { Declarations, hasRuntimeValue } from '../declarations'
 import { rangeCover } from '../header'
-import { hasRuntimeValue } from '../declarations'
 import type { Binding, Node, Reference, SourceFile } from 'yuku'
 import type { Declaration, Named } from '../declarations'
 import type { ClusterGraph, ClusterId } from '../clusters'

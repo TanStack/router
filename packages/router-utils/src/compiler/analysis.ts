@@ -11,11 +11,11 @@ import { BindingFlags, walk } from 'yuku'
 import { propertyKeyName, staticMemberName, wrappedParent } from '../syntax'
 import { analyzeHeader } from './header'
 import { declaredNames, unwrapExpression } from './source'
-import { hasRuntimeValue } from './declarations'
 import { SymbolTable, valueBinding } from './symbols'
 import { buildItems, buildUnits } from './units'
 import {
   classify as classifyDeclaration,
+  hasRuntimeValue,
   isTypeOnlyExport,
 } from './declarations'
 import { MutationModel } from './mutation'
