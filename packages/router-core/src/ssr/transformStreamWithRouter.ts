@@ -563,10 +563,13 @@ function makeMergeStream(
     const value = appBytes!
     if (!hydrationScripts.isInitialTaken()) {
       // The rendered boundary can only exist after the initial script take,
-      // so earlier renderer bytes pass through without scanning. This skips
-      // the barrier scan for the whole pre-<Scripts> document and prevents
-      // barrier-lookalike bytes in application content from lifting the
-      // barrier early.
+      // so earlier renderer bytes pass through without scanning. For renderers
+      // that flush pre-<Scripts> chunks before <Scripts> executes (such as
+      // Solid and Vue), this skips barrier scanning on those chunks and
+      // prevents barrier-lookalike bytes in earlier content from lifting the
+      // barrier early. Renderers like React Fizz execute <Scripts> during shell
+      // rendering before flushing byte 0, so scanning starts on the first chunk
+      // there.
       return emitAppRange(value.length, false)
     }
     const matchEnd = advanceByteMatcher(
@@ -866,12 +869,12 @@ function makeMergeStream(
     if (result.done) {
       appDone = true
       insertionBoundary = closeCarry === undefined
-      // The serialization deadline is a transport concern of this merge
-      // path; the lifecycle signal below stays a plain notification.
+      serverSsr.setRenderFinished()
+      // Arm the serialization deadline after notifying render-finished
+      // listeners so synchronous completion allocates no timer.
       hydrationScripts.startSerializationTimeout(
         opts?.timeoutMs ?? DEFAULT_SERIALIZATION_TIMEOUT_MS,
       )
-      serverSsr.setRenderFinished()
       return
     }
     const value = result.value

@@ -89,7 +89,9 @@ function takeInitialScriptHtml(
   router: Awaited<ReturnType<typeof buildRouter>>,
 ) {
   const scripts = router.serverSsr!.takeInitialHydrationScriptTags()!
-  return [...scripts.before, scripts.boundary].map(renderScript).join('')
+  return [...scripts.before, ...(scripts.boundary ? [scripts.boundary] : [])]
+    .map(renderScript)
+    .join('')
 }
 
 async function readWithTimeout(
