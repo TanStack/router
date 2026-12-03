@@ -154,7 +154,9 @@ export const fn = base.handler(async () => 'MARK_HANDLER')
     const before = await clientOutput(server)
     // Rspack may not rebuild for this file alone.
     await server.write({ 'packages/acme/package.json': linkedExports(then) })
-    await new Promise((resolve) => setTimeout(resolve, 1_500))
+    await server.settle({
+      accept: (relative) => relative === 'packages/acme/package.json',
+    })
     await server.edit({
       'src/a.ts': `${linked(first)['src/a.ts']}// edited\n`,
     })

@@ -164,12 +164,20 @@ export function overlappingFailuresSuite(bundler: 'vite' | 'rsbuild') {
         const shown = await app.evaluate<Array<string>>(`(async () => {
   const root = document.querySelector('#app')
   const texts = [root.textContent]
+  // (what the app shows until it shows the view, within a bound)
+  let shown = () => {}
+  const viewShown = new Promise((resolve) => {
+    shown = resolve
+    setTimeout(resolve, 10000)
+  })
   const observer = new MutationObserver(() => {
     if (texts.at(-1) !== root.textContent) texts.push(root.textContent)
+    if (root.textContent === 'the view') shown()
   })
   observer.observe(root, { subtree: true, childList: true, characterData: true })
   await window.__APP_ROUTER__.navigate({ to: '/item' })
-  await new Promise((resolve) => setTimeout(resolve, 50))
+  if (root.textContent === 'the view') shown()
+  await viewShown
   observer.disconnect()
   return texts
 })()`)
