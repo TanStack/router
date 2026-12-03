@@ -1013,7 +1013,8 @@ createServerFn().validator(s); export const f = base.handler(h)`), user factorie
   importers are (checked, exempt, outside the scope), with the trace from an entry to it (the importer and, for a
   pattern import, its call); `behavior: 'error'` fails on it (decision 12-01). A virtual module is no file:
   `exclude` and `ignoreImporters` never exempt one. A file's text, URL or data is denied by its name, or by a server-only marker its text
-  mentions (string escapes decoded). A URL of a denied file (`?url`, `?worker`, an image import, `new URL`, CSS
+  mentions, written plainly (a marker is its specifier as the source writes it: an escaped spelling marks nothing, in a
+  text or an import; decision 12-03). A URL of a denied file (`?url`, `?worker`, an image import, `new URL`, CSS
   `url()`) names an empty file, reported, and `allowImport` is not asked (Vite's forced `?inline` inside `new URL`
   and CSS `url()`: KNOWN-BUGS). Further, a denied target matched by `excludeFiles` is not checked at all; non-exempt
   importers of the same file are still mocked and reported.

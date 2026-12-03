@@ -390,7 +390,8 @@ export const secret = () => 'MARK_MARKED'
   })
 })
 
-// Row K: a file's text, URL or data is denied by its name, or by a server-only marker its text mentions.
+// Row K: a file's text, URL or data is denied by its name, or by a server-only marker its text mentions
+// (written plainly: an escaped spelling is no marker, decision 12-03).
 describe.each(startBundlers)('%s build, bytes', (bundler) => {
   const CANARY = 'CANARY_K_BYTES'
   const escaped = `import '@tanstack/react-start/server\\u002donly'
@@ -407,31 +408,43 @@ export const s = '${CANARY}'
       start: { importProtection },
     })
 
-  test.for([
-    ['a script naming the marker with an escape', 'src/esc.ts', escaped],
-    // (Rsbuild's late pass parses a `.md` file's `?raw` as JavaScript: a limit of its own)
-    ...(bundler === 'vite'
-      ? ([
-          [
-            'a document that only mentions the marker',
-            'src/notes.md',
-            `Never import "@tanstack/react-start/server-only" here.\n${CANARY}\n`,
-          ],
-        ] as const)
-      : []),
-  ] as const)(
-    '%s, ?raw: none of its bytes, reported',
-    async ([, file, code]) => {
+  // (Rsbuild's late pass parses a `.md` file's `?raw` as JavaScript: a limit of its own)
+  test.skipIf(bundler !== 'vite')(
+    'a document that only mentions the marker, ?raw: none of its bytes, reported',
+    async () => {
       const built = await textBuild({
-        [file]: code,
-        'src/entry.ts': `import t from './${file.slice(4)}?raw'\nexport const m = t\n`,
+        'src/notes.md': `Never import "@tanstack/react-start/server-only" here.\n${CANARY}\n`,
+        'src/entry.ts': `import t from './notes.md?raw'\nexport const m = t\n`,
       })
       expect({
         emits: await emitsCanary(built.client.outDir, CANARY),
         reported: importersIn(built, 'client'),
-      }).toEqual({ emits: false, reported: [file] })
+      }).toEqual({ emits: false, reported: ['src/notes.md'] })
     },
   )
+
+  test('a script naming the marker with an escape, ?raw: its text, not reported', async () => {
+    const built = await textBuild({
+      'src/esc.ts': escaped,
+      'src/entry.ts': `import t from './esc.ts?raw'\nexport const m = t\n`,
+    })
+    expect({
+      emits: await emitsCanary(built.client.outDir, CANARY),
+      reported: importersIn(built, 'client'),
+    }).toEqual({ emits: true, reported: [] })
+  })
+
+  test('a script naming the marker with an escape: its importer gets it, not reported', async () => {
+    const built = await textBuild({
+      'src/esc.ts': escaped,
+      'src/entry.ts': `import { s } from './esc'\n;(globalThis as any).uses = { s: () => s }\n`,
+    })
+    const { result } = await built.client.run(readScript)
+    expect({
+      values: (result as { values: unknown }).values,
+      reported: importersIn(built, 'client'),
+    }).toEqual({ values: { s: CANARY }, reported: [] })
+  })
 
   test('an unmarked file, ?raw: its text', async () => {
     const built = await textBuild({
@@ -442,14 +455,16 @@ export const s = '${CANARY}'
   })
 })
 
-test('vite build: a URL of a denied file is empty and reported, and allowImport is not asked', async () => {
+test('vite build: a URL of a denied file is empty and reported, and allowImport is not asked; a URL of a file naming the marker with an escape is the file', async () => {
   const CANARY = 'CANARY_K_URL'
+  const ESCAPED = 'ESCAPED_K_URL'
   const asked: Array<string> = []
   const built = await buildStart({
     bundler: 'vite',
     files: {
-      'src/esc.ts': `import '@tanstack/react-start/server\\u002donly'\nexport const s = '${CANARY}'\n`,
-      'src/entry.ts': `import u from './esc.ts?url'\nexport const m = u\n`,
+      'src/marked.ts': `import '@tanstack/react-start/server-only'\nexport const s = '${CANARY}'\n`,
+      'src/esc.ts': `import '@tanstack/react-start/server\\u002donly'\nexport const s = '${ESCAPED}'\n`,
+      'src/entry.ts': `import u from './marked.ts?url'\nimport v from './esc.ts?url'\nexport const m = [u, v]\n`,
       'src/router.ts': router,
     },
     entry: 'src/entry.ts',
@@ -464,9 +479,15 @@ test('vite build: a URL of a denied file is empty and reported, and allowImport 
   })
   expect({
     emits: await emitsCanary(built.client.outDir, CANARY),
+    emitsEscaped: await emitsCanary(built.client.outDir, ESCAPED),
     reported: importersIn(built, 'client'),
-    asked: asked.filter((a) => a.includes('esc.ts')),
-  }).toEqual({ emits: false, reported: ['src/esc.ts'], asked: [] })
+    asked: asked.filter((a) => /(?:marked|esc)\.ts/.test(a)),
+  }).toEqual({
+    emits: false,
+    emitsEscaped: true,
+    reported: ['src/entry.ts'],
+    asked: [],
+  })
 })
 
 // Row H: a denied SFC an exempt importer imports.

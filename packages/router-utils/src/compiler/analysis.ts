@@ -327,10 +327,17 @@ export class ModuleAnalysis {
     let marker: Marker = null
     let first: MarkerImport | null = null
     let markerConflict: [MarkerImport, MarkerImport] | null = null
-    // (a flag a source wrote is no exemption: the plan prints the edge again)
+    // (a flag a source wrote is no exemption: the plan prints the edge
+    // again. A marker is its specifier written plainly: an escaped spelling
+    // is an ordinary import, as the text shortcut of `RawFactsStore.marker`
+    // and the byte rules read it)
     const noteMarker = (specifier: string, specifierRange: Range) => {
       const m = ownEntry(markers, plainId(specifier))
-      if (!m) {
+      if (
+        !m ||
+        source.code.slice(specifierRange.start + 1, specifierRange.end - 1) !==
+          specifier
+      ) {
         return
       }
       if (marker === null) {

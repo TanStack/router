@@ -463,8 +463,14 @@ export function importEdgesPlanner(
         // an entry's own marker denies it here (a server-only-marked client
         // entry): its marker import is the violating edge, located at the
         // marker. A marked non-entry module is judged through its importers
-        // (an exempt importer gets it, J6.7).
-        const marker = ownEntry(ip.markerSpecifiers, plain)
+        // (an exempt importer gets it, J6.7). A marker is its specifier
+        // written plainly, as the analysis reads it: an escaped spelling is
+        // an ordinary import
+        const marker = e.locations.some(
+          ({ range }) => ctx.code.slice(range.start + 1, range.end - 1) === raw,
+        )
+          ? ownEntry(ip.markerSpecifiers, plain)
+          : undefined
         if (
           !family &&
           rule === null &&

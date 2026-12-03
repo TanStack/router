@@ -231,35 +231,10 @@ export function isCode(id: string): boolean {
   )
 }
 
-/** `text` with JavaScript's string escapes decoded and its line continuations removed. */
-function decodeEscapes(text: string): string {
-  if (!text.includes('\\')) {
-    return text
-  }
-  return text.replace(
-    /\\(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r\n|[\n\r\u2028\u2029])|([^]))/g,
-    (
-      _,
-      point?: string,
-      u4?: string,
-      x2?: string,
-      eol?: string,
-      other?: string,
-    ) => {
-      const hex = point ?? u4 ?? x2
-      if (hex !== undefined) {
-        const n = parseInt(hex, 16)
-        return n <= 0x10ffff ? String.fromCodePoint(n) : ''
-      }
-      return eol !== undefined ? '' : other!
-    },
-  )
-}
-
 /**
  * The marker a file's text mentions that denies it in an environment of
- * `envType`: its specifier anywhere in the text, string escapes decoded (a
- * file of a language no reader parses, an import a parse would miss). Only
+ * `envType`: its specifier written plainly anywhere in the text (a file of
+ * a language no reader parses, an import a parse would miss). Only
  * a compile knows what a module imports: a mention that is no import denies
  * too, reported (SPEC J6.7).
  */
@@ -268,9 +243,8 @@ function markerMentioned(
   markerSpecifiers: Record<string, MarkerKind>,
   envType: EnvType,
 ): MarkerKind | null {
-  const decoded = decodeEscapes(text)
   for (const [specifier, kind] of Object.entries(markerSpecifiers)) {
-    if (markerViolates(envType, kind) && decoded.includes(specifier)) {
+    if (markerViolates(envType, kind) && text.includes(specifier)) {
       return kind
     }
   }

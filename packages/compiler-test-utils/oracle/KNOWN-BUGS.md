@@ -160,7 +160,7 @@ import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without aski
   `start-plugin-core/tests/integration/importProtection/known-bugs-asset-forms.test.ts`: "rsbuild build: a
   stylesheet's url() of a denied file is mocked and reported".
 - **A file's bytes are judged by a mention, not by its imports** (SPEC J6.7): a text, URL or data of code (a script,
-  an SFC, MDX, Markdown) is denied when its text mentions a denying marker's specifier, string escapes decoded. Over:
+  an SFC, MDX, Markdown) is denied when its text mentions a denying marker's specifier, written plainly. Over:
   a mention that is no import (a comment, a doc) mocks the text and reports it; `excludeFiles` opens a file a name
   rule denies, nothing opens a marked one's text (corpus: 0 of 1,298 byte-read code files mention one). Under: a marker a transform adds, which the file does not
   spell, is not seen by any reader of bytes. No test of the over-denial (the outcome is the limit).

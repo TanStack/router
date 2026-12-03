@@ -21,7 +21,7 @@ import {
   traceFromEntry,
   violationsOf,
 } from '../../importProtection/start-apps'
-import { clientRead, deniedModules, everyChannel } from './hosts'
+import { clientRead, deniedModules, everyChannel, importersIn } from './hosts'
 import type { ViolationInfo } from '../../importProtection/public-types'
 
 describe.each(startBundlers)('%s build, server-only marker', (bundler) => {
@@ -211,6 +211,21 @@ console.log('client')
     expectViolationsAt(error, [
       { environment: 'client', use: 'src/client.ts:1' },
     ])
+  })
+
+  // (a marker is its specifier written plainly: an escaped spelling marks nothing, decision 12-03)
+  test('a client entry naming the marker with an escape builds', async () => {
+    const built = await buildStart({
+      bundler,
+      files: {
+        'src/client.ts': `import '@tanstack/react-start/server\\u002donly'
+console.log('client')
+`,
+        'src/entry.ts': `export const read = () => 'entry'\n`,
+      },
+      entry: 'src/entry.ts',
+    })
+    expect(importersIn(built, 'client')).toEqual([])
   })
 
   // S08 C9: the flag is the compiler's, written by hand it changes nothing
