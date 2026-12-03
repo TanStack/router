@@ -15,8 +15,6 @@ const tokenMatcherSchema = z.union([
   tokenJsonRegexSchema,
 ])
 
-export type TokenMatcherJson = string | z.infer<typeof tokenJsonRegexSchema>
-
 export type TokenMatcher = z.infer<typeof tokenMatcherSchema>
 
 export const baseConfigSchema = z.object({
@@ -218,7 +216,7 @@ export function configError(
   return error
 }
 
-function validateConfig(config: Config) {
+function validateConfig(config: Config): void {
   if (typeof config.experimental?.enableCodeSplitting !== 'undefined') {
     throw new Error(
       '[tanstack-router] The "experimental.enableCodeSplitting" flag has been made stable and is now "autoCodeSplitting". Please update your configuration file to use "autoCodeSplitting" instead of "experimental.enableCodeSplitting".',
@@ -241,8 +239,6 @@ function validateConfig(config: Config) {
       `[tanstack-router] The "routeFileIgnorePrefix" cannot be an underscore ("_"). This is a reserved character used to denote a pathless route. Please use a different prefix.`,
     )
   }
-
-  return config
 }
 
 /**

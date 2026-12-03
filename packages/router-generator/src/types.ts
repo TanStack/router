@@ -18,7 +18,6 @@ export type RouteNode = {
   cleanedPath?: string
   path?: string
   isNonPath?: boolean
-  isVirtualParentRoute?: boolean
   isVirtual?: boolean
   children?: Array<RouteNode>
   parent?: RouteNode

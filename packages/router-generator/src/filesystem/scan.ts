@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { createTokenRegex, routeModulePath } from '../utils'
+import { RouteGenerationError } from '../errors'
 import {
   isRootRouteFile,
   getRouteNodes as physicalGetRouteNodes,
@@ -43,10 +44,10 @@ export async function scanRoutes(
     : await physicalGetRouteNodes(config, root, tokenRegexes, logger, roots)
 
   if (result.rootRouteNode === undefined) {
-    throw new Error(
+    throw new RouteGenerationError(
       config.virtualRouteConfig
-        ? `[tanstack-router] The virtual route configuration has no root route. Make its root a \`rootRoute('${rootPathId}.${config.disableTypes ? 'js' : 'tsx'}', [ … ])\`.`
-        : `[tanstack-router] The routes have no root route. Add the file ${path.join(config.routesDirectory, `${rootPathId}.${config.disableTypes ? 'js' : 'tsx'}`)}.`,
+        ? `The virtual route configuration has no root route. Make its root a \`rootRoute('${rootPathId}.${config.disableTypes ? 'js' : 'tsx'}', [ … ])\`.`
+        : `The routes have no root route. Add the file ${path.join(config.routesDirectory, `${rootPathId}.${config.disableTypes ? 'js' : 'tsx'}`)}.`,
     )
   }
 
@@ -79,7 +80,7 @@ function checkRouteFilesUsedOnce(
 ) {
   const usesByModule = new Map<string, Array<{ file: string; route: string }>>()
   for (const node of nodes) {
-    if (node.isVirtual || node.isVirtualParentRoute) {
+    if (node.isVirtual) {
       continue
     }
     const module = routeModulePath(node.fullPath, addExtensions)
@@ -107,8 +108,8 @@ function checkRouteFilesUsedOnce(
           ` ${file}: ${routes.map((route) => `"${route}"`).join(', ')}`,
       )
     })
-    throw new Error(
-      `[tanstack-router] A route file can be used for one route only (files differing only by their extension are imported as one module). Files used for several routes:\n${lines.join('\n')}\n`,
+    throw new RouteGenerationError(
+      `A route file can be used for one route only (files differing only by their extension are imported as one module). Files used for several routes:\n${lines.join('\n')}\n`,
     )
   }
 }

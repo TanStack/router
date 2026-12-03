@@ -84,7 +84,7 @@ export class AtomicPublisher {
 
   /**
    * Replaces `destination` with `content`. With `expected`, the file must still
-   * hold exactly that (null: must not exist) right before the rename, or a
+   * hold exactly that right before the rename, or a
    * `ConcurrentEditError` is thrown and nothing changes; without it, the
    * destination's directory is created when missing (a guarded write never
    * creates one: a directory deleted since the read stays deleted). With
@@ -95,7 +95,7 @@ export class AtomicPublisher {
   async write(
     destination: string,
     content: string,
-    expected?: string | null,
+    expected?: string,
     ownFile = false,
   ): Promise<WrittenFile> {
     if (expected === undefined) {
@@ -109,7 +109,7 @@ export class AtomicPublisher {
   private async replace(
     file: string,
     content: string,
-    expected: string | null | undefined,
+    expected: string | undefined,
   ) {
     const dir = path.dirname(file)
     if (this.besideDestination.has(dir)) {
@@ -145,7 +145,7 @@ export class AtomicPublisher {
   private async writeViaTmpDir(
     file: string,
     content: string,
-    expected: string | null | undefined,
+    expected: string | undefined,
   ) {
     const temporary = () =>
       path.join(this.tmpDir, `${this.session}-${this.writes++}`)
@@ -171,7 +171,7 @@ export class AtomicPublisher {
     temporary: string,
     file: string,
     content: string,
-    expected: string | null | undefined,
+    expected: string | undefined,
   ) {
     try {
       await fsp.writeFile(temporary, content)

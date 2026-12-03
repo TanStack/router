@@ -17,6 +17,7 @@ import {
   rootRoute as virtualRootRoute,
   route as virtualRoute,
 } from '@tanstack/virtual-file-routes'
+import { Generator } from '../src'
 import {
   configOf,
   fileRoute,
@@ -34,7 +35,6 @@ import {
 } from './real-router-cases'
 import { test } from './test'
 import type { Fixtures } from './test'
-import { Generator } from '../src'
 import type { Config } from '../src'
 
 /** The full path of each route of the tree at `treeFile`, by its file. */

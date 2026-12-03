@@ -5,6 +5,7 @@ import { logging } from './logger'
 import {
   isVirtualConfigFile,
   listsEntryNamed,
+  routeFileExtension,
 } from './filesystem/physical/getRouteNodes'
 import { rootPathId } from './filesystem/physical/rootPathId'
 import { scanRoutes } from './filesystem/scan'
@@ -80,8 +81,6 @@ interface FileStamp {
 export function contentDigest(content: string): string {
   return crypto.hash('sha1', content, 'base64')
 }
-
-const digestOf = contentDigest
 
 interface FileState {
   /** The digest of the content last read (or written by the generator); `''` when the file was missing. */
@@ -219,17 +218,14 @@ async function linkedRealPath(file: string): Promise<string | undefined> {
   return real === file ? undefined : real
 }
 
-const pieceTypes: ReadonlyArray<FsRouteType> = routeOptionPieces
-
-const routeFileExtension = /\.(tsx|ts|jsx|js|vue)$/
+/** A file whose scaffold has no JSX. */
+const noJsxFile = /\.[mc]?ts$/
 
 /** The files of a scan: the root route's and every route file's, once each. */
 function filesOf(scan: ScanResult) {
   return [
     scan.rootRouteNode,
-    ...scan.routeNodes.filter(
-      (node) => !node.isVirtual && !node.isVirtualParentRoute,
-    ),
+    ...scan.routeNodes.filter((node) => !node.isVirtual),
   ]
 }
 
@@ -238,10 +234,10 @@ function normalize(file: string) {
   return replaceBackslash(path.resolve(file))
 }
 
-
 /** A scan's roots as the scan spells paths, each once, in order. */
 function normalizeRoots(roots: ScanRoots): ScanRoots {
-  const spelled = (dirs: Array<string>) => [...new Set(dirs.map(normalize))].sort()
+  const spelled = (dirs: Array<string>) =>
+    [...new Set(dirs.map(normalize))].sort()
   return {
     physicalDirectories: spelled(roots.physicalDirectories),
     subtreeDirectories: spelled(roots.subtreeDirectories),
@@ -461,7 +457,7 @@ export class Generator {
    * `onRouteTreeChanged`, it is that generation's).
    */
   public realPathOf(file: string): string | undefined {
-    return this.files.get(file)?.realPath
+    return this.files.get(normalize(file))?.realPath
   }
 
   /**
@@ -755,7 +751,10 @@ export class Generator {
     }
 
     if (structural) {
-      const roots: ScanRoots = { physicalDirectories: [], subtreeDirectories: [] }
+      const roots: ScanRoots = {
+        physicalDirectories: [],
+        subtreeDirectories: [],
+      }
       let scan: ScanResult
       try {
         scan = await scanRoutes(this.config, this.root, this.logger, roots)
@@ -846,7 +845,7 @@ export class Generator {
           continue
         }
         const content = await readIfExists(file).catch(() => null)
-        if (content !== null && digestOf(content) === state.digest) {
+        if (content !== null && contentDigest(content) === state.digest) {
           unparsable.push(
             `Cannot generate the route of ${displayFile(file, this.root)}:\n${state.unparsable}`,
           )
@@ -946,7 +945,7 @@ export class Generator {
         }
         this.files.set(file, {
           ...state,
-          digest: digestOf(pending.content),
+          digest: contentDigest(pending.content),
           pending: undefined,
           // (the stamp of what it wrote)
           stamp: (await stampOf(file)) ?? undefined,
@@ -997,7 +996,7 @@ export class Generator {
     const stat = await fsp.stat(this.treeFile)
     return {
       content,
-      digest: digestOf(content),
+      digest: contentDigest(content),
       mtimeMs: stat.mtimeMs,
       size: stat.size,
       printed: formatting ? printed : undefined,
@@ -1064,7 +1063,7 @@ export class Generator {
       return
     }
     const realPath = await linkedRealPath(file)
-    const digest = digestOf(content)
+    const digest = contentDigest(content)
     if (previous && previous.digest === digest) {
       this.files.set(key, { ...previous, stamp: stamp!, realPath })
       return
@@ -1105,7 +1104,9 @@ export class Generator {
   ): ContentFacts {
     const file = node.fullPath
     const isVue = file.endsWith('.vue')
-    const isPiece = pieceTypes.includes(node._fsRouteType)
+    const isPiece = (routeOptionPieces as ReadonlyArray<FsRouteType>).includes(
+      node._fsRouteType,
+    )
     const routeId = node.routePath ?? ''
 
     if (node._fsRouteType === '__root') {
@@ -1115,7 +1116,7 @@ export class Generator {
               target: this.config.target,
               kind: 'root',
               routeId: rootPathId,
-              noJsx: /\.[mc]?ts$/.test(file),
+              noJsx: noJsxFile.test(file),
               style: this.style,
             })
           : content
@@ -1170,7 +1171,7 @@ export class Generator {
         target: this.config.target,
         kind: lazy ? 'lazy' : 'route',
         routeId,
-        noJsx: /\.[mc]?ts$/.test(file),
+        noJsx: noJsxFile.test(file),
         style: this.style,
         template: lazy
           ? (custom?.lazyRouteTemplate ?? custom?.routeTemplate)

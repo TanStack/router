@@ -286,10 +286,7 @@ const reservedNames = new Set([
   'rootRouteImport',
   'rootRouteChildren',
   'RootRouteChildren',
-  'routeTree',
   'createFileRoute',
-  'lazyRouteComponent',
-  'lazyFn',
 ])
 
 /** The identifiers a route's variable name gives in the printed tree. */
@@ -356,11 +353,7 @@ export function buildTreeModel(input: TreeModelInput): TreeModel {
   const source = new Map<RouteNode, RouteNode>()
   const routeFileNodes: Array<RouteNode> = []
   for (const node of preRouteNodes) {
-    if (
-      node.isVirtualParentRoute ||
-      node.isVirtual ||
-      !input.isIncluded(node)
-    ) {
+    if (node.isVirtual || !input.isIncluded(node)) {
       continue
     }
     const copy: RouteNode = { ...node, children: undefined, parent: undefined }
@@ -502,10 +495,7 @@ export function checkRouteFullPathUniqueness(model: TreeModel, root: string) {
   checkRouteIdUniqueness(model, root)
 
   const routes = model.routes.filter(
-    (route) =>
-      route.children.length === 0 &&
-      route.kind !== 'lazy' &&
-      route.pathOption !== undefined,
+    (route) => route.children.length === 0 && route.pathOption !== undefined,
   )
   const fileOf = (route: ModelRoute) =>
     displayFile(

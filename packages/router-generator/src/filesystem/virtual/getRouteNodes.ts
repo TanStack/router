@@ -14,6 +14,8 @@ import {
 import { getRouteNodes as getRouteNodesPhysical } from '../physical/getRouteNodes'
 import { rootPathId } from '../physical/rootPathId'
 import { logging } from '../../logger'
+import { RouteGenerationError } from '../../errors'
+import { configError } from '../../config'
 import { virtualRootRouteSchema } from './config'
 import { loadConfigFile } from './loadConfigFile'
 import type {
@@ -129,15 +131,22 @@ async function getVirtualRouteConfigFromFileExport(
   )
 
   if (!('routes' in exports) && !('default' in exports)) {
-    throw new Error(
-      `[tanstack-router] routes not found in ${tsrConfig.virtualRouteConfig}. The routes export must be named like 'export const routes = ...' or done using 'export default ...'`,
+    throw new RouteGenerationError(
+      `routes not found in ${tsrConfig.virtualRouteConfig}. The routes export must be named like 'export const routes = ...' or done using 'export default ...'`,
     )
   }
 
   const virtualRouteConfig =
     'routes' in exports ? exports.routes : exports.default
 
-  return virtualRootRouteSchema.parse(virtualRouteConfig)
+  const parsed = virtualRootRouteSchema.safeParse(virtualRouteConfig)
+  if (!parsed.success) {
+    throw configError(
+      parsed.error.issues,
+      `virtual route config (${tsrConfig.virtualRouteConfig})`,
+    )
+  }
+  return parsed.data
 }
 
 async function getRouteNodesRecursive(

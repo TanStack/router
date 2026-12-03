@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/prefer-for-of */
+import { cleanPath, trimPathLeft } from '@tanstack/router-core/tooling'
 import { rootPathId } from './filesystem/physical/rootPathId'
+import { RouteGenerationError } from './errors'
 import type { TokenMatcher } from './config'
 import type { RouteNode, RoutePathSegmentMetadata } from './types'
 
@@ -78,14 +80,7 @@ export function isUnder(file: string, dir: string) {
   return file.startsWith(dir.endsWith('/') ? dir : `${dir}/`)
 }
 
-export function cleanPath(path: string) {
-  // remove double slashes
-  return path.replace(/\/{2,}/g, '/')
-}
-
-export function trimPathLeft(path: string) {
-  return path === '/' ? path : path.replace(/^\/{1,}/, '')
-}
+export { cleanPath, trimPathLeft }
 
 export function removeLeadingSlash(path: string): string {
   return path.replace(/^\//, '')
@@ -131,8 +126,8 @@ function determineInitialRoutePathFromParts(
 
     for (const [, character] of part.matchAll(BRACKET_CONTENT_RE)) {
       if (character !== undefined && DISALLOWED_ESCAPE_CHARS.has(character)) {
-        throw new Error(
-          `[tanstack-router] Disallowed character "${character}" found in square brackets in route path "${routePath}".\nYou cannot use any of the following characters in square brackets: ${Array.from(
+        throw new RouteGenerationError(
+          `Disallowed character "${character}" found in square brackets in route path "${routePath}".\nYou cannot use any of the following characters in square brackets: ${Array.from(
             DISALLOWED_ESCAPE_CHARS,
           ).join(', ')}\nPlease remove and/or replace them.`,
         )

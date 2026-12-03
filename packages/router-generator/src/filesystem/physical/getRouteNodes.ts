@@ -16,6 +16,7 @@ import { getRouteNodes as getRouteNodesVirtual } from '../virtual/getRouteNodes'
 import { loadConfigFile } from '../virtual/loadConfigFile'
 import { logging } from '../../logger'
 import { routeOptionPieces, routePieces } from '../../types'
+import { RouteGenerationError } from '../../errors'
 import { rootPathId } from './rootPathId'
 import type { Logger } from '../../logger'
 import type {
@@ -41,6 +42,9 @@ export interface TokenRegexBundle {
 }
 
 const disallowedRouteGroupConfiguration = /\(([^)]+)\).(ts|js|tsx|jsx|vue)/
+
+/** The file extensions of route files. */
+export const routeFileExtension = /\.(tsx|ts|jsx|js|vue)$/
 
 const virtualConfigFileRegExp = /__virtual\.[mc]?[jt]s$/
 export function isVirtualConfigFile(fileName: string): boolean {
@@ -184,7 +188,7 @@ export async function getRouteNodes(
 
         if (dirent.isDirectory()) {
           return recurse(relativePath)
-        } else if (fullPath.match(/\.(tsx|ts|jsx|js|vue)$/)) {
+        } else if (routeFileExtension.test(fullPath)) {
           const filePath = replaceBackslash(path.join(dir, dirent.name))
           const filePathNoExt = removeExt(filePath)
           const {
@@ -204,8 +208,8 @@ export async function getRouteNodes(
           }
 
           if (disallowedRouteGroupConfiguration.test(dirent.name)) {
-            throw new Error(
-              `[tanstack-router] A route configuration for a route group was found at \`${fullPath}\`. This is not supported. Did you mean to use a layout/pathless route instead?`,
+            throw new RouteGenerationError(
+              `A route configuration for a route group was found at \`${fullPath}\`. This is not supported. Did you mean to use a layout/pathless route instead?`,
             )
           }
 
@@ -430,7 +434,6 @@ function getRouteMeta(
     FsRouteType,
     | 'static'
     | 'layout'
-    | 'api'
     | 'lazy'
     | 'loader'
     | 'component'

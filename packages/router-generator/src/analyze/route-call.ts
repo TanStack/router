@@ -198,7 +198,7 @@ function constructorOf(
  * assertions (`('/x')`, `'/x' as const`): the route id as the generator
  * keeps it up, or null.
  */
-export function stringLiteralOf(
+function stringLiteralOf(
   node: Node | undefined,
 ): (Node & { type: 'Literal'; value: string }) | null {
   const inner = node ? unwrapExpression(node) : null
