@@ -995,13 +995,15 @@ properties of undefined (reading 'id')`, page 500 (build and dev). `main` resolv
   `detect()` runs once, `main` runs it again in its copy). With `let cfg` assigned in the children, the children stay
   in place with a warning (decision 12), where `main`'s chunk assigns its copy. Rare (a
   top-level statement declaring a `var` and reading module state the children use). No test.
-- **Rsbuild: an app installed under a path with `#` doesn't build** (upstream Rspack, `main` too; issue to be linked):
-  Rspack cuts a loader path at its `#` when the loader has `options` (`Can't resolve loader '…/C??ruleSet[…]# main/…'`),
-  so Start's loaders in the app's `node_modules` fail, and so does Rsbuild's own CSS loader in any Rsbuild app with
-  CSS. Rsbuild prints Rspack's error (Start no longer replaces it with `No entry file found`). The repo's `#` harness
-  links Start from outside the path and misses it. Once Rspack is fixed, Start's own derived ids under a `#` path
-  (`?tsr-split=`, `?tss-serverfn-split`, import-protection edge ids) still need checking. Move the app to a path without
-  `#`. No row (upstream).
+- **Rsbuild: an app installed under a path with `#` doesn't build** (upstream Rspack,
+  https://github.com/web-infra-dev/rspack/issues/17066; `main` too): Rspack cuts a loader path at its `#` when the
+  loader has `options` (`Can't resolve loader '…/C??ruleSet[…]# main/…'`), so Start's loaders in the app's
+  `node_modules` fail, and so does Rsbuild's own CSS loader in any Rsbuild app with CSS. Rsbuild prints Rspack's error
+  (Start no longer replaces it with `No entry file found`). The repo's `#` harness links Start from outside the path and
+  misses it. Start itself also needs work once Rspack is fixed (`main` too): with Rspack patched, its own ids under a
+  `#` path still fail (`?tsr-split=` and `?tss-serverfn-split` imports with an unescaped `#` before the query; a runtime
+  module not found when `resolveId` takes the directory from an escaped id). Move the app to a path without `#`. No row
+  (upstream).
 - **RSC: the server-fn provider module runs every top-level effect of its file** (R151/R154, as `main`): a route
   module that defines server fns and sets `Theme.displayName = 'Theme'` beside `const Theme = createContext(…)`
   brings `Theme` and `createContext` into the provider, which runs under `react-server`, and the server fn answers
