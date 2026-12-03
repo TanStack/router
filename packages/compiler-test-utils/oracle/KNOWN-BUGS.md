@@ -891,6 +891,17 @@ code.test.ts`: "a root route's components load with the route module" (Vite and 
   the loader returns `'initial'`. Every split option behaves alike: an arrow, a method or an object-form `handler`.
   Workaround: declare the binding in a module of its own and import it (a chunk imports what the route file imports),
   or keep the option in the route module (`codeSplitGroupings`). No test (the outcome is the limit).
+- **A top-level statement naming an `enum` or an exported function a split chunk copies runs again in the chunk**
+  (R153 exceptions, fuzz double runs 2026-12-04; `main` runs it once). `log('x', E)` with `enum E` read by the split
+  component, or `Page.displayName = log()` with `export function Page` the chunk copies: the statement runs when the
+  route module loads and again when the chunk loads. `main` never counts an enum as a chunk binding and imports an
+  exported function; matching it would be one more case each. Workaround: keep the effect out of such statements
+  (assign `displayName` without a call), or keep the option in the route module (`codeSplitGroupings`). SPEC J2.0.
+  No test (the outcome is the limit).
+- **On SSR, a top-level effect a split option and a server fn handler both read runs in each** (as on `main`, whose
+  provider copy runs it again; R156): `const c1 = log('x')` read by the component and by a handler runs when the chunk
+  loads and when the handler module loads. Workaround: read it from code that stays in the route file. SPEC J2.0.
+  No test (the outcome is the limit).
 - **Pattern imports are not covered by import protection** (R142, SPEC J6.7): `import.meta.glob`, a template-literal
   `import()`, Rsbuild's `import.meta.webpackContext` / `require.context`. A pattern importer, exempt or outside the
   scope, gets the denied file's shared module, its mock (`allowImport` is not asked: SPEC J6.6), and the file is
