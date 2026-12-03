@@ -356,3 +356,66 @@ export const Route = createRootRoute()
     expect((await bundle('dist-warm', listed)).where('MARK_ABOUT')).toBe('lazy')
   })
 })
+
+// A route of the cache's build that is no route of a later build's routes
+// directory (the plugin's options changed between the processes)
+describe.each(['rspack', 'webpack'] as const)('%s', (bundler) => {
+  test('with a persistent filesystem cache, a route module of another routes directory builds as with a fresh cache', async () => {
+    const app = await closeAtEnd(
+      () =>
+        createApp({
+          dir: appsDir,
+          prefix: `.build-cache-moved-routes-${bundler}-`,
+          files: {
+            'routes/__root.tsx': rootRoute,
+            'routes/about.tsx': `${routeHead()}export const Route = createFileRoute('/about')({
+  component: () => <p>MARK_ABOUT</p>,
+})
+`,
+            'app/__root.tsx': `import { createRootRoute } from '@tanstack/react-router'
+import '../routes/about'
+export const Route = createRootRoute()
+`,
+            'entry.ts': `export { routeTree } from './routeTree.gen'\n`,
+          },
+        }),
+      (opened) => opened.dispose(),
+    )
+    const { tanstackRouter } = await import(`../../src/${bundler}`)
+    const bundle = (outDir: string, routes: string, cacheDirectory: string) =>
+      app.bundle({
+        bundler,
+        env: 'client',
+        outDir,
+        plugin: ({ root }) =>
+          tanstackRouter({
+            target: 'react',
+            autoCodeSplitting: true,
+            routesDirectory: path.join(root, routes),
+            generatedRouteTree: path.join(root, 'routeTree.gen.ts'),
+            codeSplittingOptions: { addHmr: false },
+          }),
+        configure: (options) => {
+          options.cache =
+            bundler === 'webpack'
+              ? { type: 'filesystem', cacheDirectory }
+              : {
+                  type: 'persistent',
+                  storage: { type: 'filesystem', directory: cacheDirectory },
+                }
+        },
+      })
+    const cacheDirectory = path.join(app.root, '.bundler-cache')
+    expect(
+      (await bundle('dist-cold', 'routes', cacheDirectory)).where('MARK_ABOUT'),
+    ).toBe('lazy')
+    const warm = (await bundle('dist-warm', 'app', cacheDirectory)).where(
+      'MARK_ABOUT',
+    )
+    const fresh = (
+      await bundle('dist-fresh', 'app', path.join(app.root, '.cache-fresh'))
+    ).where('MARK_ABOUT')
+    expect(fresh).toBe('eager')
+    expect(warm).toBe(fresh)
+  })
+})

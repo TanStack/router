@@ -38,6 +38,7 @@ import {
 import {
   LOADER_REGISTRY,
   LOCATED_DIAGNOSTICS,
+  NO_READS_RECORD,
   RECORD_BUILD_INFO_FIELD,
   createLoaderImpl,
 } from './loader'
@@ -268,6 +269,12 @@ export function createRouterCompilerWebpackPlugin(
         }
       },
     }
+    /** A restored module's record of this instance (`LoaderRecords.field`), undefined for none. */
+    const recordOf = (m: ModuleLike): string | undefined => {
+      const text =
+        records.field !== null ? m.buildInfo?.[records.field] : undefined
+      return typeof text === 'string' ? text : undefined
+    }
     registry.set(
       instance,
       createLoaderImpl(
@@ -405,11 +412,8 @@ export function createRouterCompilerWebpackPlugin(
               built: (m) =>
                 m.resource !== undefined && compiled.has(m.resource),
               restored: (m) => {
-                const text =
-                  records.field !== null
-                    ? m.buildInfo?.[records.field]
-                    : undefined
-                if (typeof text !== 'string') {
+                const text = recordOf(m)
+                if (text === undefined || text === NO_READS_RECORD) {
                   return null
                 }
                 let list = lists.get(text)
@@ -419,9 +423,21 @@ export function createRouterCompilerWebpackPlugin(
                 }
                 return list
               },
-              unrecorded: (m) =>
-                m.resource !== undefined &&
-                isRouteFile(resourcePath(m.resource)),
+              // a module the rule covers that this instance's loader did
+              // not run on (the cache's build had another configuration),
+              // or a route now whose compile read nothing then
+              unrecorded: (m) => {
+                if (m.resource === undefined) {
+                  return false
+                }
+                const file = resourcePath(m.resource)
+                return (
+                  isRouteFile(file) ||
+                  (recordOf(m) === undefined &&
+                    SCRIPT_ID_RE.test(file) &&
+                    !DEPENDENCY_ID_RE.test(file))
+                )
+              },
             },
             [
               ...modified,

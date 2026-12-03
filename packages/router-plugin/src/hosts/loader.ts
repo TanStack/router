@@ -57,6 +57,13 @@ export const LOADER_REGISTRY = '__tanstackRouterCompilers'
 export const RECORD_BUILD_INFO_FIELD = 'tanstack.router.record'
 
 /**
+ * The record of a module whose compile read nothing (no plan): the instance's
+ * loader ran on it. A restored module the rule covers without the
+ * instance's record was built by another configuration (`ModuleRecords`).
+ */
+export const NO_READS_RECORD = ''
+
+/**
  * What the loader tells its host of each compilation, in a compiler that
  * checks its records (a watching one, or one whose cache outlives the
  * process): what each module's compile read (`set`: a route module's plan's
@@ -113,12 +120,8 @@ export function createLoaderImpl(
     const reads = result.kind === 'compiled' ? result.output.reads : null
     records.set(ctx.resource, reads)
     if (records.field !== null && buildInfo) {
-      if (reads) {
-        buildInfo[records.field] = JSON.stringify(reads)
-      } else {
-        // (the bundler keeps a custom field of the module's previous build)
-        delete buildInfo[records.field]
-      }
+      // (the bundler keeps a custom field of the module's previous build)
+      buildInfo[records.field] = reads ? JSON.stringify(reads) : NO_READS_RECORD
     }
     if (result.kind === 'pass') {
       return { code: bytes, map: inputMap }
