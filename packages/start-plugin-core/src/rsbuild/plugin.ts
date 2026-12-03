@@ -44,26 +44,24 @@ export function tanStackStartRsbuild(
   corePluginOpts: TanStackStartRsbuildPluginCoreOptions,
   startPluginOpts: TanStackStartRsbuildInputConfig = {},
 ): RsbuildPlugin {
-  const rscOpts = corePluginOpts.rsc
-  const rscEnabled = Boolean(rscOpts)
-
-  const configContext = createStartConfigContext({
-    corePluginOpts,
-    startPluginOpts,
-    parseConfig: parseStartConfig,
-  })
-  const { getConfig, resolvedStartConfig } = configContext
+  const rscEnabled = Boolean(corePluginOpts.rsc)
   const scriptFormat = rsbuildClientOutputSchema.parse(
     startPluginOpts.rsbuild?.client?.output ?? 'module',
   ) satisfies ScriptFormat
 
-  const rscState: RscState = { plugins: undefined, devServer: null }
-
-  let updateServerFnResolver: (() => void) | undefined
-
   return {
     name: 'tanstack-start-rsbuild',
     setup(api: RsbuildPluginAPI) {
+      // (per Rsbuild instance: the plugin object may configure several, each
+      // its own app; R126)
+      const configContext = createStartConfigContext({
+        corePluginOpts,
+        startPluginOpts,
+        parseConfig: parseStartConfig,
+      })
+      const { getConfig, resolvedStartConfig } = configContext
+      const rscState: RscState = { plugins: undefined, devServer: null }
+
       const startCompilerEnvironments = [
         { name: RSBUILD_ENVIRONMENT_NAMES.client, type: 'client' as const },
         { name: RSBUILD_ENVIRONMENT_NAMES.server, type: 'server' as const },
@@ -115,7 +113,7 @@ export function tanStackStartRsbuild(
         startPluginOpts,
         environments: startCompilerEnvironments,
         onServerFnsChange: () => {
-          updateServerFnResolver?.()
+          virtualModuleState.updateServerFnResolver()
         },
         serverFnResolver: {
           path: () => virtualModuleState.serverFnResolverPath,
@@ -147,7 +145,6 @@ export function tanStackStartRsbuild(
         rscEnabled,
         scriptFormat,
       })
-      updateServerFnResolver = virtualModuleState.updateServerFnResolver
 
       if (!rscEnabled) {
         api.modifyRspackConfig((config, utils) => {
