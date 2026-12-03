@@ -161,9 +161,7 @@ export interface LateEscape {
 type Role = 'client' | 'ssr-caller' | 'provider'
 
 const text = (
-  ...parts: Array<
-    string | { sym: SymbolId; ctx?: 'expr' | 'callee' | 'jsxTag' }
-  >
+  ...parts: Array<string | { sym: SymbolId; ctx?: 'expr' | 'callee' }>
 ): TextFrag => ({
   k: 'text',
   parts,

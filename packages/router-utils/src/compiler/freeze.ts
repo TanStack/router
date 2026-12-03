@@ -521,6 +521,7 @@ function reexportGlue(
       k: 'spec',
       specifier,
       edgeKey: plan.edgeKey(specifier, 'reexport', 'runtime'),
+      form: 'reexport',
     },
     { k: 'text', parts: ['\n'] },
   ]
@@ -554,15 +555,11 @@ function exportGlue(
   }
   if (output === 'env') {
     const sharedSyms = new Set(placement.sharedExports)
-    for (const [sym, to] of plan.exportedRenames) {
+    for (const sym of plan.exportedRenames) {
       if (sharedSyms.has(sym)) {
         continue // re-exported from the shared module under its public names
       }
-      const local = 'sym' in to ? plan.symbols.name(to.sym) : null
-      if (local === null) {
-        continue
-      }
-      parts.push(`${local} as ${plan.symbols.name(sym)}`)
+      parts.push(`${plan.nameOf(sym)} as ${plan.symbols.name(sym)}`)
     }
   }
   if (parts.length === 0) {
@@ -1026,7 +1023,11 @@ class Renderer {
             importerId: this.importerId,
             edgeKey: f.edgeKey,
             form: f.form ?? 'static',
-            kind: f.form === 'dynamic' ? 'evaluation' : 'binding',
+            // (as a source re-export's: `edges.ts`)
+            kind:
+              f.form === undefined || f.form === 'static'
+                ? 'binding'
+                : 'evaluation',
             specifier: f.specifier,
             locations: [],
             names: [],
@@ -1247,7 +1248,8 @@ function mergeEnv(
   outer: SubstEnv | null,
   inner: SubstEnv | undefined,
 ): SubstEnv | null {
-  if (!inner || inner.size === 0) {
+  // (a nested edit of an owner's region passes the owner's own map)
+  if (!inner || inner.size === 0 || inner === outer) {
     return outer
   }
   if (!outer || outer.size === 0) {

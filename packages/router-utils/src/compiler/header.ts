@@ -60,12 +60,15 @@ export function rangeCover(ranges: Iterable<Range>): (at: number) => boolean {
  */
 const ANNOTATION_RE = /[#@]__(?:PURE|NO_SIDE_EFFECTS)__/
 
+/** A JSX pragma's name. */
+const PRAGMA = String.raw`@jsx(?:ImportSource|Runtime|Frag)?(?![\w$])`
+const PRAGMA_RE = new RegExp(PRAGMA)
+
 /**
  * A file comment: a tool reads it for the module, not for the statement
  * after it (a license, G12; a JSX pragma). It is no statement's.
  */
-const FILE_RE =
-  /^!|@(?:license|preserve|jsx(?:ImportSource|Runtime|Frag)?(?![\w$]))/
+const FILE_RE = new RegExp(String.raw`^!|@(?:license|preserve)|${PRAGMA}`)
 
 /**
  * Where the item of the statement `node` starts. A comment between it
@@ -89,15 +92,15 @@ export function itemStart(
   const at = statementStart(node)
   let next = from
   let start = at
-  let line = prevEnd ?? 0
+  let scan = prevEnd ?? 0
   let later = false
   for (; next < comments.length && comments[next]!.end <= at; next++) {
     const c = comments[next]!
     if (prevEnd === null || c.start < prevEnd) {
       continue
     }
-    for (; !later && line < c.start; line++) {
-      later = isLineTerminator(source.charCodeAt(line))
+    for (; !later && scan < c.start; scan++) {
+      later = isLineTerminator(source.charCodeAt(scan))
     }
     if (!later || FILE_RE.test(c.value)) {
       start = at
@@ -145,9 +148,6 @@ function statementStart(node: Node): number {
     ? first.start
     : node.start
 }
-
-/** A JSX pragma's name. */
-const PRAGMA_RE = /@jsx(?:ImportSource|Runtime|Frag)?(?![\w$])/
 
 export function analyzeHeader(file: SourceFile): Header {
   const body = file.program.body

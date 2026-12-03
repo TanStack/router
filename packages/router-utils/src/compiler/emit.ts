@@ -93,7 +93,7 @@ export function substituteSpecifier(
       )
       if (partly || !generated) {
         throw internalError(
-          `the import "${edge.specifier}" of ${edge.importerId}:${lineColumn(code, start)} could not be replaced, because an edit of the module covers part of it`,
+          `the import "${edge.specifier}" of ${edge.importerId}:${new SourceText(code).position(start)} could not be replaced, because ${partly ? 'an edit of the module covers part of it' : 'this output renders it nowhere'}`,
         )
       }
       continue
@@ -114,10 +114,4 @@ export function substituteSpecifier(
     }
     segments.splice(i, 1, ...parts)
   }
-}
-
-/** The 1-based `line:column` of an offset of `code` (ECMAScript lines). */
-function lineColumn(code: string, offset: number): string {
-  const { line, column } = new SourceText(code).locate(offset)
-  return `${line + 1}:${column + 1}`
 }

@@ -1255,7 +1255,7 @@ function extract(
 
   // ---- the placeholder at the original occurrence
   const placeholderSyms: Array<SymbolId> = []
-  const parts: Array<string | SymRef> = ['<', { sym: lazy, ctx: 'jsxTag' }]
+  const parts: Array<string | SymRef> = ['<', { sym: lazy }]
   for (const c of captures) {
     if (
       solid &&

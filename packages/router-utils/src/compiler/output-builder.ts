@@ -152,6 +152,12 @@ export class SourceText {
     const line = this.lineOf(offset)
     return { line, column: offset - this.lineStarts[line]! }
   }
+
+  /** The 1-based `line:column` of an offset, as a message names a position. */
+  position(offset: number): string {
+    const { line, column } = this.locate(offset)
+    return `${line + 1}:${column + 1}`
+  }
 }
 
 /** Whether `text` holds a line terminator other than LF (CR, U+2028, U+2029). */

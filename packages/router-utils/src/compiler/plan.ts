@@ -37,12 +37,10 @@ import type {
   EdgeProvenance,
   EditScope,
   Frag,
-  GlueImport,
   LivenessView,
   OutputId,
   PlaceFrag,
   PlannerRewrites,
-  RefTarget,
   RegionKind,
 } from './rewrite'
 import type { Read } from './cache'
@@ -52,14 +50,6 @@ import type {
   PlannerFactsByName,
   PlannerPrefetches,
 } from './host'
-
-export type {
-  OutputDecl,
-  OutputKind,
-  RootRef,
-  HeaderPolicy,
-  Fallback,
-} from './placement'
 
 export interface EnvInfo {
   name: string
@@ -92,7 +82,7 @@ export interface EdgeRecord {
 }
 
 export type Segment =
-  | { k: 'slice'; start: number; end: number; edgeKey?: string }
+  | { k: 'slice'; start: number; end: number }
   | {
       k: 'text'
       text: string
@@ -257,7 +247,7 @@ export interface PlanContext<TName extends string = string> {
   tagGlueExports: (tag: string) => void
   renameRefs: (
     sym: SymbolId,
-    to: RefTarget,
+    to: { sym: SymbolId },
     by: string,
     /** References inside these ranges are left to their owner (another planner rewrites them). */
     except?: ReadonlyArray<Range>,
@@ -296,7 +286,7 @@ export interface PlanContext<TName extends string = string> {
   serverText: () => ReadonlyArray<Range>
 }
 
-export class AnalysisPlan implements PlanContext {
+export class AnalysisPlan implements Omit<PlanContext, 'config'> {
   readonly t1: Tier1
   /** The plan's regions and region tree (each plan its own: a fallback round starts with the units'). */
   readonly regions: RegionTable
@@ -320,12 +310,11 @@ export class AnalysisPlan implements PlanContext {
   placement: Placement | null = null
   /**
    * Renamed directly-exported declarations (`export const a = …`, exported
-   * under the binding's own name): sym → the new binding.
+   * under the binding's own name; the new binding: `renames`).
    */
-  readonly exportedRenames = new Map<SymbolId, RefTarget>()
+  readonly exportedRenames = new Set<SymbolId>()
   /** Module-wide renames (`renameRefs`): the symbol glue and generated text name instead. */
   readonly renames = new Map<SymbolId, SymbolId>()
-  config: unknown = undefined
 
   constructor(
     readonly analysis: ModuleAnalysis,
@@ -625,14 +614,12 @@ export class AnalysisPlan implements PlanContext {
   /** Renames every reference and declaration of `sym` (context-aware; exports keep their public names). */
   renameRefs(
     sym: SymbolId,
-    to: RefTarget,
+    to: { sym: SymbolId },
     by: string,
     except: ReadonlyArray<Range> = [],
   ): void {
     const { refs, units, declaringUnits } = this.t1
-    if ('sym' in to) {
-      this.renames.set(sym, to.sym)
-    }
+    this.renames.set(sym, to.sym)
     const declared = (declaringUnits.get(sym) ?? []).flatMap(
       (u) => units[u]!.declNameRanges,
     )
@@ -678,7 +665,7 @@ export class AnalysisPlan implements PlanContext {
         this.t1.items[u.item]!.exportKeyword !== null &&
         u.exported.includes(name)
       ) {
-        this.exportedRenames.set(sym, to)
+        this.exportedRenames.add(sym)
       }
     }
   }
@@ -761,8 +748,6 @@ export class AnalysisPlan implements PlanContext {
     return freezePlan(this, revision)
   }
 }
-
-export type { GlueImport }
 
 /** `replaceExpression`'s slots: where a site's kept text stands bare. */
 function isSlot(

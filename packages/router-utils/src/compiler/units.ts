@@ -48,7 +48,7 @@ type ItemShape =
 
 export interface TopLevelItem {
   index: number
-  /** The statement's range, from an annotation comment directly before it (`itemStart`). */
+  /** The statement's range, from the first comment before it that is its own (`itemStart`). */
   range: Range
   /** The statement node's range. */
   nodeRange: Range
@@ -121,8 +121,8 @@ export function buildItems(
   const body = file.program.body
   const items: Array<TopLevelItem> = []
   const comments = file.comments
-  // (an item is its statement, from an annotation directly before it: the
-  // comments between items are in none)
+  // (an item is its statement, from the comments before it that are its
+  // own: `itemStart`)
   let firstComment = 0
   for (let i = header.directiveCount; i < body.length; i++) {
     const node = body[i]!
@@ -154,19 +154,12 @@ export function buildItems(
         shape = 'reexport-list'
       }
     } else if (node.type === 'ExportDefaultDeclaration') {
-      const d = node.declaration
       exportKeyword = {
         start: node.start,
         end: pastSpaces(
           code,
           nextToken(code, node.start + 'export'.length) + 'default'.length,
         ),
-      }
-      if (
-        (d.type === 'FunctionDeclaration' || d.type === 'ClassDeclaration') &&
-        d.id !== null
-      ) {
-        decl = d
       }
     }
     let between: Array<Range> | null = null
@@ -415,11 +408,6 @@ export function buildUnits(
         add(item, u)
         break
       }
-      case 'TSExportAssignment': {
-        const u = base(node, 'effect', itemRange)
-        add(item, u)
-        break
-      }
       case 'TSNamespaceExportDeclaration':
         add(item, base(node, 'type', itemRange))
         break
@@ -434,18 +422,9 @@ export function buildUnits(
       case 'TSImportEqualsDeclaration':
         declarationUnits(item, node, false)
         break
-      case 'ExpressionStatement': {
+      default:
+        // (an expression statement, `export =`, any other statement)
         add(item, base(node, 'effect', itemRange))
-        break
-      }
-      case 'EmptyStatement': {
-        add(item, base(node, 'effect', itemRange))
-        break
-      }
-      default: {
-        const u = base(node, 'effect', itemRange)
-        add(item, u)
-      }
     }
   }
 
@@ -504,7 +483,10 @@ export function buildUnits(
         break
       }
       case 'FunctionDeclaration':
-      case 'TSDeclareFunction': {
+      case 'TSDeclareFunction':
+      case 'ClassDeclaration':
+      case 'TSEnumDeclaration':
+      case 'TSImportEqualsDeclaration': {
         const u = declared(decl, itemRange)
         if (decl.id) {
           const s = symOf(decl.id)
@@ -516,34 +498,6 @@ export function buildUnits(
           }
           u.declNameRanges.push({ start: decl.id.start, end: decl.id.end })
         }
-        out.push(add(item, u))
-        break
-      }
-      case 'ClassDeclaration': {
-        const u = declared(decl, itemRange)
-        if (decl.id) {
-          const s = symOf(decl.id)
-          if (s !== null) {
-            u.declares.push(s)
-            if (exported && u.kind === 'declaration') {
-              u.exported.push(decl.id.name)
-            }
-          }
-          u.declNameRanges.push({ start: decl.id.start, end: decl.id.end })
-        }
-        out.push(add(item, u))
-        break
-      }
-      case 'TSEnumDeclaration': {
-        const u = declared(decl, itemRange)
-        const s = symOf(decl.id)
-        if (s !== null) {
-          u.declares.push(s)
-          if (exported && u.kind === 'declaration') {
-            u.exported.push(decl.id.name)
-          }
-        }
-        u.declNameRanges.push({ start: decl.id.start, end: decl.id.end })
         out.push(add(item, u))
         break
       }
@@ -558,19 +512,6 @@ export function buildUnits(
           }
           u.declNameRanges.push({ start: id!.start, end: id!.end })
         }
-        out.push(add(item, u))
-        break
-      }
-      case 'TSImportEqualsDeclaration': {
-        const u = declared(decl, itemRange)
-        const s = symOf(decl.id)
-        if (s !== null) {
-          u.declares.push(s)
-          if (exported && u.kind === 'declaration') {
-            u.exported.push(decl.id.name)
-          }
-        }
-        u.declNameRanges.push({ start: decl.id.start, end: decl.id.end })
         out.push(add(item, u))
         break
       }

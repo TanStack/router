@@ -159,8 +159,7 @@ function declaredByHead(t1: PlanContext['t1'], id: Node): boolean {
 
 /** The 1-based `line:column` of an offset of the module, as a refusal names a write there. */
 export function writePosition(ctx: PlanContext, at: Range): string {
-  const { line, column } = ctx.analysis.source.locate(at.start)
-  return `${line + 1}:${column + 1}`
+  return ctx.analysis.source.position(at.start)
 }
 
 function within(range: Range, texts: ReadonlyArray<Range>): boolean {

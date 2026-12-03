@@ -46,8 +46,8 @@ export type EditScope =
 export type RefTarget =
   | { sym: SymbolId }
   | { member: [SymbolId, ...Array<string>] }
-/** How a `SymRef` renders the binding's name: as an expression, a callee or a JSX tag. */
-export type SymRefContext = 'expr' | 'callee' | 'jsxTag'
+/** How a `SymRef` renders the binding's name: as an expression or a callee. */
+export type SymRefContext = 'expr' | 'callee'
 export interface SymRef {
   sym: SymbolId
   ctx?: SymRefContext
@@ -69,7 +69,7 @@ export type Frag =
       specifier: string
       edgeKey: string
       /** Edge form of the glue literal (default 'static'). */
-      form?: 'static' | 'dynamic'
+      form?: 'static' | 'dynamic' | 'reexport'
     }
   | {
       k: 'ref'
@@ -980,7 +980,7 @@ export function erases(
  * a body never keeps part of one (a self-check; otherwise the whole range
  * counts as kept: its reads are too many, never too few).
  */
-function keeps(body: ReadonlyArray<Frag>, range: Range): boolean {
+function bodyKeeps(body: ReadonlyArray<Frag>, range: Range): boolean {
   let any = false
   for (const f of body) {
     if (f.k !== 'slice' && f.k !== 'ref') {
@@ -1013,9 +1013,9 @@ function keeps(body: ReadonlyArray<Frag>, range: Range): boolean {
  * whose owner other generated code reads (`readOwners`: the provider's
  * hoisted server fn its RPC wrapper calls) is a declaration in its own right
  * and stays then, without its placeholder (read elsewhere). A region claimed
- * for other outputs is claimed in this one too when a placeholder of this
- * output stands at its place (its text renders in its owner, if read), and
- * otherwise its text stands at its place, as unclaimed text.
+ * for other outputs only is not claimed in this one: a placeholder of this
+ * output at its place erases its text there, and otherwise its text stands
+ * at its place, as unclaimed text.
  *
  * Source text enters the output through one walk (`walk`): the renderer,
  * placement's reads and the erased parts are its visitors. The point
@@ -1180,11 +1180,11 @@ export class OutputView {
       ci++
     ) {
       const n = children[ci]!
-      if (n.end <= a || !n.marked) {
-        continue
-      }
       if (n.start >= b) {
         return
+      }
+      if (n.end <= a || !n.marked) {
+        continue
       }
       if (n.start < a || n.end > b) {
         if (this.active(n) || n.appends !== null) {
@@ -1345,7 +1345,7 @@ export class OutputView {
     }
     for (let x = around; x !== null; x = x.parent) {
       const e = this.editOf(x)
-      if (e !== null && !keeps(e.body, range)) {
+      if (e !== null && !bodyKeeps(e.body, range)) {
         return false
       }
       const d = this.decides(x)
@@ -1493,15 +1493,15 @@ export class OutputView {
    * unclaimed node; a kept claim's text renders where its occurrence does).
    */
   private decides(x: RangeNode): 'owner' | 'erased' | null {
-    const p = this.placeholderOf(x)
     const claim = x.claim
     if (claim !== null && this.applies(claim)) {
+      // (a placeholder in scope there too conflicts: `placeholderOf`, in the walk)
       return this.occurrenceErased(claim) &&
         this.set.readOwners().has(claim.owner)
         ? 'owner'
         : null
     }
-    return p !== null ? 'erased' : null
+    return this.ownPlaceholder(x) !== null ? 'erased' : null
   }
 
   /**
