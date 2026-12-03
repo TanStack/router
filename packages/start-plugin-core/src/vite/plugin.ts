@@ -93,6 +93,13 @@ export function tanStackStartVite(
   ) {
     environments.push({ name: serverFnProviderEnv, type: 'server' })
   }
+  const router = tanStackStartRouter(
+    normalizedStartPluginOpts,
+    getConfig,
+    corePluginOpts,
+    routerPluginContext,
+    isTestRun,
+  )
   // the compiler's state of each run (its sessions), shared with the start
   // manifest: the client build the server embeds
   const compiler = new ViteCompilerState({
@@ -104,6 +111,7 @@ export function tanStackStartVite(
     providerEnvName: serverFnProviderEnv,
     getConfig,
     routerPluginContext,
+    isClientRouteTree: router.isClientRouteTree,
     resolveEntries: () => configContext.resolveEntries(),
   })
   return [
@@ -265,13 +273,7 @@ export function tanStackStartVite(
     // environment separation, server functions, <Hydrate>, RSC CSS, the
     // router's splitting and HMR, and import protection
     startCompilerPlugin(compiler),
-    tanStackStartRouter(
-      normalizedStartPluginOpts,
-      getConfig,
-      corePluginOpts,
-      routerPluginContext,
-      isTestRun,
-    ),
+    router.plugins,
     loadEnvPlugin(),
     testRunRouterEntryPlugin(),
     createDevClientEntryPlugin({

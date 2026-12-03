@@ -40,7 +40,6 @@ import { isVitestRun } from '../test-mode'
 import {
   DEPENDENCY_SCRIPT_RE,
   NODE_MODULES_RE,
-  SCRIPT_ID_RE,
   dependencyTextFilter,
   untestedDependencyIds,
 } from '../compiler/scope'
@@ -100,6 +99,8 @@ export interface StartCompilerPluginOptions {
   getConfig: GetConfigFn
   /** The generator's registry (route modules by file), shared with the generator plugin. */
   routerPluginContext: RouterPluginContext
+  /** Whether a client module id is the client's route tree (`tanStackStartRouter`). */
+  isClientRouteTree: (id: string) => boolean
   /** The app's resolved entries (import protection's trace roots). */
   resolveEntries: () => {
     entryPaths: {
@@ -675,14 +676,11 @@ export class ViteCompilerState implements ClientBuilds {
   }
 
   /**
-   * Whether the compiler compiles the script module `id` of `environment`,
-   * whose text is `code` (its session's compile scope); without a known
-   * run, any script of a compiler environment.
+   * Whether the compiler compiles the script module `id` of a compiler
+   * environment, whose text is `code` (its session's compile scope); without
+   * a known run, any script.
    */
   compiles(environment: Environment, id: string, code: string): boolean {
-    if (!this.envNames.has(environment.name) || !SCRIPT_ID_RE.test(id)) {
-      return false
-    }
     const s = this.runs.peek(environment)
     return !s || s.start.compiles(identify(id).path, code)
   }

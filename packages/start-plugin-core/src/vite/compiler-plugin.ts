@@ -42,6 +42,7 @@ import {
   withOwnSourcesNamedByFile,
 } from '@tanstack/router-utils/compiler'
 import { VIRTUAL_MODULES } from '@tanstack/start-server-core/virtual-modules'
+import { VITE_ENVIRONMENT_NAMES } from '../constants'
 import { resolveRegistrySpecifier } from '../server-fns/resolver'
 import { NO_CODE_FILE_RE, SCRIPT_ID_RE } from '../compiler/scope'
 import { resolveViteEdgeModuleId } from '../import-protection/edge-modules'
@@ -61,7 +62,7 @@ import {
   invalidateRemoved,
   keptByVite,
 } from './invalidation'
-import { latePassPlugin } from './late-pass-plugin'
+import { latePassPlugin, latePassTakes } from './late-pass-plugin'
 import { resolvedVirtualId } from './createVirtualModule'
 import {
   devLookupPlugin,
@@ -165,9 +166,9 @@ function runPlugin(state: ViteCompilerState): Plugin {
       state.configure(config)
     },
     // Vitest's disk cache keys a module by its own text and the config; a
-    // module the compiler compiles depends on the modules it reads too (the
-    // imports it follows), so it isn't cached: Vitest runs its compile again
-    // (a key of the files a transform read: vitest-dev/vitest#12205).
+    // module whose output Start derives from other modules isn't cached:
+    // Vitest runs its compile again (a key of the files a transform read:
+    // vitest-dev/vitest#12205).
     // Vitest 4.1 names the hook `experimental_defineCacheKeyGenerator`
     configureVitest(context) {
       const vitest: Partial<typeof context> = context
@@ -175,7 +176,9 @@ function runPlugin(state: ViteCompilerState): Plugin {
         vitest.defineCacheKeyGenerator ??
         vitest.experimental_defineCacheKeyGenerator
       defineCacheKeyGenerator?.(({ environment, id, sourceCode }) =>
-        state.compiles(environment, id, sourceCode) ? false : undefined,
+        derivesFromOthers(state, environment, id, sourceCode)
+          ? false
+          : undefined,
       )
     },
     buildApp: {
@@ -186,6 +189,32 @@ function runPlugin(state: ViteCompilerState): Plugin {
       },
     },
   }
+}
+
+/**
+ * Whether Start derives the output of the module `id` of `environment`, whose
+ * text is `code`, from other modules: a script the compiler compiles (it reads
+ * the modules it imports), a module the late pass takes (likewise), the
+ * client's route tree (it reads the route files).
+ */
+function derivesFromOthers(
+  state: ViteCompilerState,
+  environment: Environment,
+  id: string,
+  code: string,
+): boolean {
+  if (!state.envNames.has(environment.name)) {
+    return false
+  }
+  if (
+    environment.name === VITE_ENVIRONMENT_NAMES.client &&
+    state.opts.isClientRouteTree(id)
+  ) {
+    return true
+  }
+  return SCRIPT_ID_RE.test(id)
+    ? state.compiles(environment, id, code)
+    : latePassTakes(environment, id)
 }
 
 /** An environment's compiler plugin, and the two of its dependency scripts. */

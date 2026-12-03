@@ -19,7 +19,8 @@ import type { TanStackStartInputConfig } from '../../schema'
 /**
  * The route generator (and the client's route tree); route splitting and
  * HMR run inside Start's compiler plugin, on the registry the generator
- * publishes through `routerPluginContext`.
+ * publishes through `routerPluginContext`. `isClientRouteTree`: whether a
+ * client module id is the route tree module the client gets.
  */
 export function tanStackStartRouter(
   startPluginOpts: TanStackStartInputConfig,
@@ -32,7 +33,10 @@ export function tanStackStartRouter(
    * files are never written.
    */
   isTestRun: () => boolean,
-): Array<PluginOption> {
+): {
+  plugins: Array<PluginOption>
+  isClientRouteTree: (id: string) => boolean
+} {
   let clientEnvironment: DevEnvironment | null = null
   function invalidate() {
     if (!clientEnvironment) {
@@ -106,7 +110,7 @@ export function tanStackStartRouter(
       },
     },
   }
-  return [
+  const plugins = [
     clientTreePlugin,
     tanstackRouterGenerator(
       () =>
@@ -132,4 +136,5 @@ export function tanStackStartRouter(
           : {},
     ),
   ]
+  return { plugins, isClientRouteTree: isGeneratedRouteTree }
 }

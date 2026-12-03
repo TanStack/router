@@ -231,6 +231,8 @@ describe('Vitest with its module cache', () => {
   async function createVitestApp(
     files: Record<string, string>,
     start: Record<string, unknown> = {},
+    // (the config's code: more plugins, more `test` options)
+    config: { plugins?: string; test?: string } = {},
   ) {
     const app = await closeAtEnd(
       () =>
@@ -238,14 +240,15 @@ describe('Vitest with its module cache', () => {
           dir: testsDir,
           prefix: '.start-vitest-run-',
           files: {
-            'vitest.config.ts': `import { defineConfig } from 'vitest/config'
+            'vitest.config.ts': `import { readFileSync } from 'node:fs'
+import { defineConfig } from 'vitest/config'
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 export default defineConfig({
-  plugins: [tanstackStart(${JSON.stringify(start)})],
+  plugins: [tanstackStart(${JSON.stringify(start)}), ${config.plugins ?? ''}],
   test: {
     environment: 'jsdom',
     include: ['tests/**/*.test.ts'],
-    fsModuleCache: true,
+    fsModuleCache: true,${config.test ?? ''}
   },
 })
 `,
@@ -333,6 +336,30 @@ import { routeTree } from '../src/routeTree.gen'`,
     expect(await app.read('src/routeTree.gen.ts')).toBe(routeTree)
   })
 
+  test('a client test gets the route tree of the current route files with the tree outside the source directory', async () => {
+    const tree = 'node_modules/.tree/routeTree.gen.js'
+    const app = await createVitestApp(
+      {
+        'src/routes/api/health.ts': healthRoute(),
+        'tests/route-ids.test.ts': recordingTest(
+          `import { createRouter } from '${RP}'
+import { routeTree } from '../${tree}'`,
+          'Object.keys(createRouter({ routeTree }).routesById).sort()',
+        ),
+      },
+      { router: { generatedRouteTree: `../${tree}`, disableTypes: true } },
+      { test: `\n    server: { deps: { inline: [/\\/\\.tree\\//] } },` },
+    )
+
+    expect(await app.run()).toEqual(['__root__'])
+
+    await app.write({
+      'src/routes/api/health.ts': healthRoute('\n  component: () => null,'),
+    })
+
+    expect(await app.run()).toEqual(['/api/health', '__root__'])
+  })
+
   test('a file the generator starts listing gets the client code of a route, not the one of an earlier run', async () => {
     const virtualRoutes = (children: string) =>
       `import { rootRoute, route } from '@tanstack/virtual-file-routes'
@@ -374,6 +401,40 @@ export const value = wrap(() => 'original')()
         'value',
       ),
     })
+
+    expect(await app.run()).toBe('original')
+
+    await app.write({
+      'src/helper.ts': `export const wrap = (f: () => string) => () => 'edited'\n`,
+    })
+
+    expect(await app.run()).toBe('edited')
+  })
+
+  test('a test gets a module another plugin serves as JavaScript whose imported helper stopped being a Start factory since an earlier run, with the edit', async () => {
+    const app = await createVitestApp(
+      {
+        'src/helper.ts': `export { createClientOnlyFn as wrap } from '@tanstack/react-start'\n`,
+        'src/consumer.custom': `import { wrap } from './helper'
+export const value = wrap(() => 'original')()
+`,
+        'tests/consumer.test.ts': recordingTest(
+          `import { value } from '../src/consumer.custom'`,
+          'value',
+        ),
+      },
+      {},
+      {
+        plugins: `{
+    name: 'custom-modules',
+    load(id) {
+      if (id.endsWith('.custom')) {
+        return { code: readFileSync(id, 'utf8'), moduleType: 'js' }
+      }
+    },
+  }`,
+      },
+    )
 
     expect(await app.run()).toBe('original')
 
