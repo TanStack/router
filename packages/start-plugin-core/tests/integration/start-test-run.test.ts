@@ -27,6 +27,7 @@ import {
 } from '../dev-server'
 import { rootRouteFile, routerFile } from '../request-probe'
 import type { InlineConfig } from 'vite'
+import type { Plugin } from 'vitest/config'
 
 const testsDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -210,6 +211,23 @@ describe('the dev server in the `test` mode, outside a test runner', () => {
 })
 
 describe('Vitest with its module cache', () => {
+  // Vitest 4.1 names the hook `experimental_defineCacheKeyGenerator`; 5
+  // renames it (and keeps the old name, deprecated)
+  test.for(['defineCacheKeyGenerator', 'experimental_defineCacheKeyGenerator'])(
+    'Start keys its compiled modules through the Vitest hook named %s',
+    async (name) => {
+      const generators: Array<unknown> = []
+      const plugins = (await startPlugin(testsDir, {})).flat(Infinity as 1)
+      for (const plugin of plugins as Array<Plugin | null>) {
+        plugin?.configureVitest?.({
+          [name]: (generator: unknown) => generators.push(generator),
+        } as never)
+      }
+
+      expect(generators).toEqual([expect.any(Function)])
+    },
+  )
+
   async function createVitestApp(
     files: Record<string, string>,
     start: Record<string, unknown> = {},

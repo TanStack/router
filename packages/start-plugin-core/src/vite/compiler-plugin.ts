@@ -167,9 +167,14 @@ function runPlugin(state: ViteCompilerState): Plugin {
     // Vitest's disk cache keys a module by its own text and the config; a
     // module the compiler compiles depends on the modules it reads too (the
     // imports it follows), so it isn't cached: Vitest runs its compile again
-    // (a key of the files a transform read: vitest-dev/vitest#12205)
-    configureVitest({ defineCacheKeyGenerator }) {
-      defineCacheKeyGenerator(({ environment, id, sourceCode }) =>
+    // (a key of the files a transform read: vitest-dev/vitest#12205).
+    // Vitest 4.1 names the hook `experimental_defineCacheKeyGenerator`
+    configureVitest(context) {
+      const vitest: Partial<typeof context> = context
+      const defineCacheKeyGenerator =
+        vitest.defineCacheKeyGenerator ??
+        vitest.experimental_defineCacheKeyGenerator
+      defineCacheKeyGenerator?.(({ environment, id, sourceCode }) =>
         state.compiles(environment, id, sourceCode) ? false : undefined,
       )
     },
