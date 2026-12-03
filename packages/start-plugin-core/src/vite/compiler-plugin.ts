@@ -549,12 +549,18 @@ function envCompilerPlugins(
         if (asset.type !== 'asset') {
           continue
         }
-        // (its name is the original file's, its text what it emits)
-        const text = Buffer.from(asset.source).toString('utf8')
+        // (its name is the original file's, its text what it emits: decoded
+        // only for a file of no asset type, whose rules read its name only)
+        let text: string | undefined
         for (const file of asset.originalFileNames) {
+          const id = normalizePath(
+            path.resolve(this.environment.config.root, file),
+          )
           const self = ipEnv.bytesViolation(
-            normalizePath(path.resolve(this.environment.config.root, file)),
-            text,
+            id,
+            ASSET_FILE_RE.test(id)
+              ? undefined
+              : (text ??= Buffer.from(asset.source).toString('utf8')),
           )
           if (self) {
             const name = path.posix.basename(asset.fileName)
