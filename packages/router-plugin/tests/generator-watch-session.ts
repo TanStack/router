@@ -19,6 +19,7 @@ export type WatchBundler = 'webpack' | 'rspack'
 export interface Build {
   error: string | undefined
   errors: Array<string>
+  warnings: Array<string>
   /** The bundle's exports, loaded right after a build without errors. */
   exports?: Record<string, any>
 }
@@ -191,6 +192,11 @@ export const Route = createRootRoute({ component: () => createElement('main', nu
           .toJson({ all: false, errors: true })
           .errors.map((entry: { message: string }) => entry.message)
       : []
+    const warnings: Array<string> = stats?.hasWarnings()
+      ? stats
+          .toJson({ all: false, warnings: true })
+          .warnings.map((entry: { message: string }) => entry.message)
+      : []
     let exports: Record<string, any> | undefined
     if (!error && errors.length === 0) {
       try {
@@ -199,7 +205,12 @@ export const Route = createRootRoute({ component: () => createElement('main', nu
         errors.push(`the bundle threw: ${String(cause)}`)
       }
     }
-    builds.push({ error: error ? String(error) : undefined, errors, exports })
+    builds.push({
+      error: error ? String(error) : undefined,
+      errors,
+      warnings,
+      exports,
+    })
   }
   let watching = compiler.watch({ aggregateTimeout: 50 }, onBuild)
   let closed = false
