@@ -139,6 +139,9 @@ function makeWindowsCompilation(readCss: () => string | Uint8Array) {
           : [],
     },
     getAssets,
+    getAsset: (name: string) => ({
+      info: { assetType: name.endsWith('.css') ? 'css' : 'javascript' },
+    }),
   } as unknown as Rspack.Compilation
   return compilation
 }

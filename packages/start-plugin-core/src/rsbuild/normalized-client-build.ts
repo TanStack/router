@@ -16,27 +16,48 @@ type RspackCompilation = Rspack.Compilation
 type RspackCompilationChunk = Rspack.Chunk
 type RspackModule = Rspack.Module
 
-/**
- * Whether an emitted file is a stylesheet, read from its path before any
- * query (`[name].css?v=[contenthash]`): the full name stays its key and URL.
- */
-function isCssFile(name: string): boolean {
-  return name.split('?', 1)[0]!.endsWith('.css')
+/** What reads an emitted file's asset info: a compilation. */
+interface AssetsOf {
+  getAsset: (
+    name: string,
+  ) => { info: { assetType?: string } } | undefined | void
 }
 
 /**
- * The JavaScript files of a compilation: its chunks' files but their
- * stylesheets, whatever `chunkFilename` names them (`[id].bundle`). The
+ * Rspack's type of an emitted file, whatever its name (`[id].bundle`,
+ * `output.filename.css: '[name].style'`): `javascript`, a stylesheet (`css`
+ * of Rspack's CSS, `extract-css` of its `CssExtractRspackPlugin`), `unknown`
+ * (a source map).
+ *
+ * WORKAROUND(rspack): the asset info's `assetType` is typed but
+ * undocumented (seen on 2.2.9, 2.3.3), and nothing public tells a chunk's
+ * JavaScript from its stylesheets. Upstream: none filed. It can go when
+ * Rspack documents a chunk file's type: read that here;
+ * `start-build-query-chunk-names.test.ts` must pass unchanged.
+ */
+function assetTypeOf(compilation: AssetsOf, file: string): string | undefined {
+  return compilation.getAsset(file)?.info.assetType
+}
+
+/** Whether an emitted file is a stylesheet (`assetTypeOf`). */
+function isCssFile(compilation: AssetsOf, file: string): boolean {
+  const type = assetTypeOf(compilation, file)
+  return type === 'css' || type === 'extract-css'
+}
+
+/**
+ * The JavaScript files of a compilation's `chunks` (`assetTypeOf`). The
  * assets whose server-fn ids the host patches, whose code decides the
  * callable set, and that the manifest lists.
  */
-export function chunkJsFiles(
+function chunkJsFiles(
+  compilation: AssetsOf,
   chunks: Iterable<{ files: Iterable<string> }>,
 ): Set<string> {
   const files = new Set<string>()
   for (const chunk of chunks) {
     for (const file of chunk.files) {
-      if (!isCssFile(file)) {
+      if (assetTypeOf(compilation, file) === 'javascript') {
         files.add(file)
       }
     }
@@ -48,7 +69,9 @@ export function chunkJsFiles(
  * The JavaScript assets a compilation emits: its chunks' files and those of
  * its child compilations (a worker's) that it emits too.
  */
-export function emittedJsAssets<TAsset>(compilation: {
+export function emittedJsAssets<
+  TAsset extends { info: { assetType?: string } },
+>(compilation: {
   chunks: Iterable<{ files: Iterable<string> }>
   children: ReadonlyArray<unknown>
   getAsset: (name: string) => TAsset | undefined | void
@@ -60,7 +83,7 @@ export function emittedJsAssets<TAsset>(compilation: {
     compilations.push(...(each.children as Array<typeof compilation>))
   }
   const assets: Array<TAsset> = []
-  for (const file of chunkJsFiles(chunks)) {
+  for (const file of chunkJsFiles(compilation, chunks)) {
     const asset = compilation.getAsset(file)
     if (asset) {
       assets.push(asset)
@@ -83,19 +106,27 @@ function isHotUpdateAsset(file: string): boolean {
  * The JavaScript files of a chunk the manifest lists: not an HMR runtime
  * patch.
  */
-function getChunkJsFiles(chunk: RspackCompilationChunk): Array<string> {
-  return [...chunkJsFiles([chunk])].filter((file) => !isHotUpdateAsset(file))
+function getChunkJsFiles(
+  compilation: AssetsOf,
+  chunk: RspackCompilationChunk,
+): Array<string> {
+  return [...chunkJsFiles(compilation, [chunk])].filter(
+    (file) => !isHotUpdateAsset(file),
+  )
 }
 
 /**
  * Get unique CSS file names from both primary and auxiliary chunk assets.
  */
-function getChunkCssFiles(chunk: RspackCompilationChunk): Array<string> {
+function getChunkCssFiles(
+  compilation: AssetsOf,
+  chunk: RspackCompilationChunk,
+): Array<string> {
   const cssFiles: Array<string> = []
   const seen = new Set<string>()
 
   for (const file of [...chunk.auxiliaryFiles, ...chunk.files]) {
-    if (isCssFile(file) && !seen.has(file)) {
+    if (isCssFile(compilation, file) && !seen.has(file)) {
       seen.add(file)
       cssFiles.push(file)
     }
@@ -151,7 +182,7 @@ function computeDynamicImports(
         continue
       }
       for (const childChunk of group.chunks) {
-        for (const file of getChunkJsFiles(childChunk)) {
+        for (const file of getChunkJsFiles(compilation, childChunk)) {
           if (!seen.has(file)) {
             seen.add(file)
             dynamicImportFiles.push(file)
@@ -319,6 +350,7 @@ function createStaticDependencyChunkResolver(
  * own, preserving dependency-before-importer order across nested CSS chunks.
  */
 function computeCssOnlyDependencyFiles(
+  compilation: AssetsOf,
   getStaticDependencyChunks: GetStaticDependencyChunks,
   chunks: Array<RspackCompilationChunk>,
 ): Array<string> {
@@ -327,7 +359,10 @@ function computeCssOnlyDependencyFiles(
   const seenFiles = new Set<string>()
 
   const visit = (chunk: RspackCompilationChunk) => {
-    if (seenChunks.has(chunk) || getChunkJsFiles(chunk).length > 0) {
+    if (
+      seenChunks.has(chunk) ||
+      getChunkJsFiles(compilation, chunk).length > 0
+    ) {
       return
     }
     seenChunks.add(chunk)
@@ -336,7 +371,7 @@ function computeCssOnlyDependencyFiles(
       visit(importedChunk)
     }
 
-    for (const cssFile of getChunkCssFiles(chunk)) {
+    for (const cssFile of getChunkCssFiles(compilation, chunk)) {
       if (!seenFiles.has(cssFile)) {
         seenFiles.add(cssFile)
         cssFiles.push(cssFile)
@@ -373,7 +408,7 @@ export function normalizeRspackClientBuild(
   if (entrypoint) {
     for (const chunk of entrypoint.chunks) {
       entryChunkSet.add(chunk)
-      initialJsFileNames.push(...getChunkJsFiles(chunk))
+      initialJsFileNames.push(...getChunkJsFiles(compilation, chunk))
     }
   }
 
@@ -394,17 +429,18 @@ export function normalizeRspackClientBuild(
         return resource ? canonicalResource(resource, type) : ''
       },
     )
-    const cssFiles = getChunkCssFiles(chunk)
+    const cssFiles = getChunkCssFiles(compilation, chunk)
 
     // The entry chunk is the one named 'index' in the 'index' entrypoint
     const isEntryChunk = chunk.name === 'index' && entryChunkSet.has(chunk)
 
-    const jsFiles = getChunkJsFiles(chunk)
+    const jsFiles = getChunkJsFiles(compilation, chunk)
     if (jsFiles.length === 0) continue
 
     const dynamicImports = computeDynamicImports(compilation, modules)
     const staticDependencyChunks = getStaticDependencyChunks(chunk)
     const dependencyCssFiles = computeCssOnlyDependencyFiles(
+      compilation,
       getStaticDependencyChunks,
       staticDependencyChunks,
     ).filter((cssFile) => !cssFiles.includes(cssFile))
@@ -418,7 +454,7 @@ export function normalizeRspackClientBuild(
       // reached through active static module dependencies.
       const imports = isEntryChunk
         ? initialJsFileNames.filter((f) => f !== file)
-        : staticDependencyChunks.flatMap(getChunkJsFiles)
+        : staticDependencyChunks.flatMap((c) => getChunkJsFiles(compilation, c))
 
       const normalizedChunk: NormalizedClientChunk = {
         fileName: file,
@@ -453,7 +489,7 @@ export function normalizeRspackClientBuild(
   if (inlineCssEnabled) {
     cssContentByFileName = new Map()
     for (const asset of compilation.getAssets()) {
-      if (!isCssFile(asset.name)) {
+      if (!isCssFile(compilation, asset.name)) {
         continue
       }
 
@@ -478,7 +514,10 @@ export function normalizeRspackClientBuild(
       for (const rscChunk of rscEntrypoint.chunks) {
         const allFiles = [...rscChunk.files, ...rscChunk.auxiliaryFiles]
         for (const file of allFiles) {
-          if (isCssFile(file) && !mainEntryChunk.css.includes(file)) {
+          if (
+            isCssFile(compilation, file) &&
+            !mainEntryChunk.css.includes(file)
+          ) {
             mainEntryChunk.css.push(file)
           }
         }
