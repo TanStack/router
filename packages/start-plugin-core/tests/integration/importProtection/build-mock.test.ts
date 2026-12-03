@@ -28,6 +28,7 @@ import {
   secretServerModule,
 } from './hosts'
 import type { Diagnostic } from '@tanstack/compiler-test-utils/diagnostics'
+import type { ImportProtectionOptions } from '../../importProtection/public-types'
 
 /** `files` with each module recording that it ran (`globalThis.secretLoaded`), after its marker import. */
 function recording(files: Record<string, string>): Record<string, string> {
@@ -295,6 +296,34 @@ return logged`)
       })
     },
   )
+
+  test('a production client mock of an absolute specifier a specifier rule denies: no absolute path in the client', async () => {
+    const importProtection: ImportProtectionOptions = {
+      behavior: 'mock',
+      mockAccess: 'warn',
+      client: { specifiers: [/label\.ts$/] },
+    }
+    const first = await buildStart({
+      bundler,
+      files: {
+        'src/label.ts': `export const label = () => 'MARK_LABEL'\n`,
+        'src/entry.ts': `export const run = () => 'none'\n`,
+      },
+      entry: 'src/entry.ts',
+      start: { importProtection },
+    })
+    // (the app's absolute path is known once it is written)
+    const built = await first.rebuild({
+      'src/entry.ts': `import { label } from '${path.join(first.root, 'src/label.ts')}'
+export const run = () => label()
+`,
+    })
+    expect({
+      violations: built.violations.length,
+      mocked: built.client.where('MARK_LABEL'),
+      absolute: built.client.where(first.root),
+    }).toEqual({ violations: 1, mocked: 'nowhere', absolute: 'nowhere' })
+  })
 
   test('re-exports from a denied specifier are mocked; other re-exports keep their values', async () => {
     const { client } = await buildStart({

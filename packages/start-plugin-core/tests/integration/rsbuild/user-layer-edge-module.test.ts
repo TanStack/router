@@ -79,4 +79,32 @@ export function read() {
     ])
     expect(built.ssr.where(/MARK_DENIED/)).toBe('nowhere')
   })
+
+  test('a client rule putting the app in a layer: a mock used in the client reports the client environment', async () => {
+    const built = await buildStart({
+      bundler: 'rsbuild',
+      entry: 'src/entry.ts',
+      files: {
+        'src/entry.ts': `import { denied } from './private.server'
+export const read = () => denied()
+`,
+        'src/private.server.ts': `export const denied = () => 'MARK_DENIED'\n`,
+      },
+      rsbuildConfig: {
+        environments: {
+          client: {
+            tools: {
+              rspack: { module: { rules: [{ test: /\.ts$/, layer: 'ui' }] } },
+            },
+          },
+        },
+      },
+      start: { importProtection: { behavior: 'mock' } } as never,
+    })
+    const { result } = await built.client.run(`const logged = []
+console.error = (...args) => logged.push(String(args[0]?.message ?? args[0]))
+entry.read()
+return logged`)
+    expect(result).toEqual([expect.stringMatching(/ the client environment/)])
+  })
 })

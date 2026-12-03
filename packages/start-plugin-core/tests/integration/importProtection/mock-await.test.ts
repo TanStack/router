@@ -81,3 +81,33 @@ export const read = () => secret
     },
   )
 })
+
+// A denied module exporting `then`: `import()` resolves with its namespace, a
+// thenable, so the mock's `then` export settles it (a real non-function `then`
+// does; a mock function that never resolves would hang the caller).
+describe.each(startBundlers)(
+  '%s build, an import() of a denied module exporting then',
+  (bundler) => {
+    test('settles to a safe mock', async () => {
+      const built = await buildStart({
+        bundler,
+        files: {
+          'src/x.server.ts': `export function then(resolve: (value: string) => void) {
+  resolve('MARK_SECRET')
+}
+export const secret = 'MARK_SECRET'
+`,
+          'src/entry.ts': `export const load = () => import('./x.server')\n`,
+        },
+        entry: 'src/entry.ts',
+        start: { importProtection: { behavior: 'mock', mockAccess: 'off' } },
+      })
+      const { result } = await built.client.run(`${describeValuePrelude}
+return await Promise.race([
+  entry.load().then((value) => describeValue(value, 'MARK_SECRET')),
+  new Promise((resolve) => setTimeout(() => resolve('pending'), 2000)),
+])`)
+      expect(result).toBe(safe)
+    })
+  },
+)

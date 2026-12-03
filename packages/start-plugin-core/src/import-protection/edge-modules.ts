@@ -34,12 +34,12 @@ import {
 } from './trace'
 import type { RealLift } from '@tanstack/router-utils/compiler'
 import type { ImportProtectionConfig, MockAccess } from './config'
-import type { RuleRef } from './rules'
+import type { EnvType, RuleRef } from './rules'
 import type { CompileStartFrameworkOptions } from '../types'
 
 const EDGE_MODULE_PREFIX = 'tanstack-start-ip:'
 
-/** One of our modules: a per-edge module (by edge key and content hash) or an environment's runtime. */
+/** One of our modules: a per-edge module (by its content's digest, `edgeModuleKey`) or an environment's runtime. */
 export type EdgeModuleRef =
   | { env: string; kind: 'edge'; key: string }
   | { env: string; kind: 'runtime' }
@@ -79,7 +79,7 @@ function parseEdgeModuleName(name: string): EdgeModuleRef | null {
   if (rest === 'runtime') {
     return { env, kind: 'runtime' }
   }
-  if (rest.startsWith('edge.') && /^[\w.-]+$/.test(rest)) {
+  if (/^edge\.[\w-]+$/.test(rest)) {
     return { env, kind: 'edge', key: rest.slice('edge.'.length) }
   }
   return null
@@ -297,16 +297,17 @@ function productionLabel(
   if (mockAccess === 'off') {
     return ''
   }
-  const file = content.file
-  if (file === null) {
-    return content.specifier
+  const name = content.file ?? content.specifier
+  // (`file` is root-relative, or absolute outside the root; a specifier is
+  // as written, absolute only for a file)
+  if (!path.isAbsolute(name)) {
+    return name
   }
-  // (`file` is root-relative, or absolute outside the root)
-  if (!path.isAbsolute(file)) {
-    return file
-  }
-  const relative = path.relative(root, file).replace(/\\/g, '/')
-  return path.isAbsolute(relative) ? path.basename(file) : relative
+  const relative = path.relative(root, name).replace(/\\/g, '/')
+  return path.isAbsolute(relative) ||
+    (content.file === null && relative.startsWith('../'))
+    ? path.basename(name)
+    : relative
 }
 
 /**
@@ -330,15 +331,19 @@ export function mockModuleCode(
         i: content.importer,
         ...(content.file !== null && { f: content.file }),
       })
+  const names = [...new Set(content.names)].filter(exportable).sort()
   const lines = [
-    `import { __mk } from ${stringLiteral(runtimeSpecifier, '"')};`,
+    `import { __mk${names.includes('then') ? ', __mkThen' : ''} } from ${stringLiteral(runtimeSpecifier, '"')};`,
     `const m = ${stringLiteral(meta, '"')};`,
   ]
   const exported: Array<string> = []
-  const names = [...new Set(content.names)].filter(exportable).sort()
   names.forEach((name, i) => {
     const literal = stringLiteral(name, '"')
-    lines.push(`const e${i} = /* @__PURE__ */ __mk(m, ${literal});`)
+    // (a `then` export makes the namespace a thenable: `import()` and
+    // `await` call it, and it settles them with a mock that is none)
+    lines.push(
+      `const e${i} = /* @__PURE__ */ ${name === 'then' ? '__mkThen(m)' : `__mk(m, ${literal})`};`,
+    )
     exported.push(
       isValidIdentifier(name) ? `e${i} as ${name}` : `e${i} as ${literal}`,
     )
@@ -379,8 +384,8 @@ export function allowedModuleCode(
  * (reads, calls, `new`, conversions never throw; `mockAccess` reports the
  * first call, construction, conversion or write of each mocked import: a
  * renderer probing a mock, as React does a component, makes many). In
- * production (`production`: a build) the report is one line naming
- * `environment` and the denied import (a mock's metadata is that name:
+ * production (`production`: a build) the report is one line naming the
+ * environment's type and the denied import (a mock's metadata is that name:
  * `mockModuleCode`), so the mocks of one denied file report once; the
  * runtime holds none of the longer text and reads no `process`.
  * `mock.foo().then(…)` runs its callback, with a mock that is not itself
@@ -391,10 +396,10 @@ export function mockRuntimeCode(
   mockAccess: MockAccess,
   framework: CompileStartFrameworkOptions,
   production: boolean,
-  environment: string,
+  envType: EnvType,
 ): string {
   const messageCode = production
-    ? `const message = ${stringLiteral(`[import-protection] Mocked import used in the ${environment === 'client' ? 'client' : 'server'} environment: `, '"')} + meta;`
+    ? `const message = ${stringLiteral(`[import-protection] Mocked import used in the ${envType} environment: `, '"')} + meta;`
     : developmentMessageCode(framework)
   return `const MODE = ${stringLiteral(mockAccess, '"')};
 const seen = new Set();
@@ -442,6 +447,10 @@ function create(meta, name, settled) {
 /* @__NO_SIDE_EFFECTS__ */
 export function __mk(meta, name) {
   return create(meta, name);
+}
+/* @__NO_SIDE_EFFECTS__ */
+export function __mkThen(meta) {
+  return (resolve, reject) => Promise.resolve(create(meta, "then", true)).then(resolve, reject);
 }
 `
 }

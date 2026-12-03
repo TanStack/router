@@ -442,12 +442,16 @@ export class ImportProtection {
 
   /** The mock runtime of the environment `env`. @internal */
   runtimeLoad(env: string): EdgeModuleLoad {
+    const type = this.types.get(env)
+    if (!type) {
+      throw new Error(`[import-protection] unknown environment "${env}"`)
+    }
     return {
       code: mockRuntimeCode(
         this.config.mockAccess,
         this.framework,
         this.production,
-        env,
+        type,
       ),
       moduleSideEffects: false,
     }
@@ -462,13 +466,12 @@ function unknownEdgeLoad(
   production: ProductionMock | null,
   publicName: string,
 ): EdgeModuleLoad {
-  const edgeKey = key.split('.')[0] ?? key
   return {
     code: mockModuleCode(
       {
         env,
-        edgeKey,
-        specifier: edgeKey,
+        edgeKey: key,
+        specifier: 'an import of an earlier session (reload the page)',
         importer: '',
         file: null,
         names: [],
