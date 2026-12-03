@@ -67,9 +67,9 @@
  *   bringing that code: the root falls back (`Placement.fallbacks`) and its
  *   planner keeps it in place.
  */
+import { unwrapExpression } from '../syntax'
 import { deriveId } from './identity'
 import { buildClusters, writeAssigns } from './clusters'
-import { unwrapExpression } from '../syntax'
 import { isFunction } from './source'
 import { readIndex } from './reads'
 import { NAMESPACE, TYPE } from './declarations'
