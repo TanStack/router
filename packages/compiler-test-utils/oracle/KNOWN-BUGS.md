@@ -268,6 +268,12 @@ import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without aski
   edit asks again the resolutions that found a file under the manifest's directory; `#kit` mapped into another
   workspace package resolves outside it, so import protection and the plans that read the target keep the old one.
   Restart the dev server after such an edit. No row.
+- **Rsbuild: an import whose importer has a rule-level `resolve` (`module.rules[].resolve`) is judged at the file
+  Start's resolver finds, not the file Rspack bundles** (prediction review R3, user 2026-12-03). Start resolves an
+  import with the environment's resolver (and the RSC layer's options) when it plans the importer; a rule's own
+  `resolve` (`extensions: ['.alt.ts', '...']` on `entry.ts`) is Rspack's alone. When the two files differ and Start's
+  is denied, the clean file Rspack picks is mocked and reported (`error` fails the build). A denied file Rspack picks
+  is still judged by itself (its marker or file rule). Name the file in the import (`./s.alt`). No row.
 - **Rsbuild, `resolve.symlinks: false`: a directory link retargeted offline to a file older than the cache leaves the
   restored bundle running the old target's code** (arch-merged-v8 §4, limit 3; probe S1). The record check sees the
   change and builds the reader again, but Rspack holds the target module under the linked path and reuses its cached
