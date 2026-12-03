@@ -630,7 +630,7 @@ function envCompilerPlugins(
       load: {
         filter: { id: SAME_FILE_SPECIFIER_RE },
         handler(id) {
-          return IP_SPECIFIER_RE.test(id) || isAssetLoad(id)
+          return IP_SPECIFIER_RE.test(id) || isBytesId(id)
             ? null
             : loadDerivedSource(this, id)
         },
