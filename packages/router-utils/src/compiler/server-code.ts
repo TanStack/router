@@ -129,7 +129,8 @@ export function checkServerCode(
       if (seg.k === 'slice') {
         start = seg.start
         end = seg.end
-      } else if (seg.mapTo !== undefined) {
+      } else if (seg.mapTo !== undefined && seg.gen !== true) {
+        // (a generated unit's own text maps where its debugger points: no source text)
         start = seg.mapTo
         end = start + 1
       } else {
@@ -138,42 +139,32 @@ export function checkServerCode(
       if (end <= start || !overlaps(start, end)) {
         continue
       }
-      const text = sorted.find(
-        (t) => t.range.start < end && t.range.end > start,
-      )!
-      if (reported.has(text)) {
-        continue
-      }
-      reported.add(text)
-      const id = recipe.derivedId ?? canonicalId
-      if (SELF_CHECKS) {
-        throw internalError(
-          `server code in a client output: ${id} holds ${text.subject} [${text.range.start}, ${text.range.end}) at [${start}, ${end})`,
+      for (const text of sorted) {
+        if (
+          text.range.start >= end ||
+          text.range.end <= start ||
+          reported.has(text)
+        ) {
+          continue
+        }
+        reported.add(text)
+        if (SELF_CHECKS) {
+          throw internalError(
+            `server code in a client output: ${recipe.derivedId ?? canonicalId} holds ${text.subject} [${text.range.start}, ${text.range.end}) at [${start}, ${end})`,
+          )
+        }
+        plan.diagnostics.push(
+          serverCodeDiagnostic(tag, file, outputName(recipe, file), text),
         )
       }
-      plan.diagnostics.push(
-        serverCodeDiagnostic(
-          tag,
-          file,
-          outputName(recipe, canonicalId, file),
-          text,
-        ),
-      )
     }
   }
 }
 
 /** An output as messages name it: the file, with a derived output's query. */
-function outputName(
-  recipe: OutputRecipe,
-  canonicalId: string,
-  file: string,
-): string {
+function outputName(recipe: OutputRecipe, file: string): string {
   const id = recipe.derivedId
-  if (id === null) {
-    return file
-  }
-  return id.startsWith(canonicalId) ? file + id.slice(canonicalId.length) : id
+  return id === null ? file : file + id.slice(id.indexOf('?'))
 }
 
 function serverCodeDiagnostic(

@@ -10,6 +10,7 @@ import {
   findRouteOptions,
   toySplitPlanner,
 } from './helpers'
+import type * as Helpers from './helpers'
 import type { PlanContext, Planner } from '../src/compiler'
 
 /** The range of the first `needle` in `code`. */
@@ -150,11 +151,65 @@ describe('the server-code check', () => {
     }
   })
 
-  it("fails the module in users' runs, naming the file (absolute: the host has no root), the place and the output", async () => {
-    vi.stubEnv('TSR_COMPILER_VERIFY', undefined)
+  // a generated unit's own text maps where its debugger points: no source text
+  it('passes a generated unit whose text maps inside a recorded text', async () => {
+    const code = 'export const a = [12345, 67890]\n'
+    const planner = recorder(code, ['12345'], (ctx) => {
+      const at = code.indexOf('12345')
+      ctx.replace({
+        node: ctx.t1.nodeAt(at)!,
+        body: [{ k: 'text', parts: ['null'] }],
+        by: 'toy-server-only',
+      })
+      ctx.rewrites.addGenerated({
+        body: [
+          { k: 'text', parts: ['console.log("client stub")\n'], mapTo: at },
+        ],
+        declares: [],
+        effectful: true,
+        anchor: { k: 'end' },
+        home: 'env',
+        by: 'toy-server-only',
+      })
+    })
+    const host = new MemoryHost({ files: { '/app/mod.ts': code } })
+    const out = await host.compile('/app/mod.ts', [planner], {
+      env: envInfo({ mode: 'build' }),
+    })
+    expect(out!.code).not.toContain('12345')
+    expect(out!.diagnostics).toEqual([])
+  })
+})
+
+/** A planner recording each of `needles` in `code` as server-only text. */
+const recorder = (
+  code: string,
+  needles: Array<string>,
+  plan: (ctx: PlanContext) => void = () => {},
+): Planner => ({
+  name: 'toy-server-only',
+  tier: 1,
+  gate: () => true,
+  plan,
+  serverCode: () =>
+    needles.map((n) => ({ range: rangeOf(code, n), subject: SUBJECT })),
+})
+
+/** Runs `test` against the helpers of users' runs (self-checks off). */
+async function inUsersRuns(test: (users: typeof Helpers) => Promise<void>) {
+  vi.stubEnv('TSR_COMPILER_VERIFY', undefined)
+  vi.resetModules()
+  try {
+    await test(await import('./helpers'))
+  } finally {
+    vi.unstubAllEnvs()
     vi.resetModules()
-    try {
-      const users = await import('./helpers')
+  }
+}
+
+describe("the server-code check in users' runs", () => {
+  it('fails the module, naming the file (absolute: the host has no root), the place and the output', () =>
+    inUsersRuns(async (users) => {
       const host = new users.MemoryHost({ files: { [PATH]: CODE } })
       const env = { env: users.envInfo({ mode: 'build' }) }
       const out = await host.compile(
@@ -172,9 +227,39 @@ describe('the server-code check', () => {
             'Internal compiler error in /app/src/route.tsx: the toy handler would be included in the client output /app/src/route.tsx?tsr-split=component, so the build stops. Please report it at https://github.com/TanStack/router/issues with this file.',
         },
       ])
-    } finally {
-      vi.unstubAllEnvs()
-      vi.resetModules()
-    }
-  })
+    }))
+
+  it('reports each recorded text a segment holds', () =>
+    inUsersRuns(async (users) => {
+      const code = 'export const a = [12345, 67890]\n'
+      const host = new users.MemoryHost({ files: { '/app/mod.ts': code } })
+      const out = await host.compile(
+        '/app/mod.ts',
+        [recorder(code, ['12345', '67890'])],
+        { env: users.envInfo({ mode: 'build' }) },
+      )
+      expect(out!.diagnostics.map((d) => d.range)).toEqual([
+        rangeOf(code, '12345'),
+        rangeOf(code, '67890'),
+      ])
+    }))
+
+  // a derived id keeps a trailing language key last (`deriveId`)
+  it('names a derived output by the file and its query', () =>
+    inUsersRuns(async (users) => {
+      class RootedHost extends users.MemoryHost {
+        readonly root = '/app'
+      }
+      const host = new RootedHost({ files: { '/app/src/Page.vue': CODE } })
+      const out = await host.compile(
+        '/app/src/Page.vue?vue&type=script&lang.tsx',
+        [users.toySplitPlanner(), recording(() => {})],
+        { env: users.envInfo({ mode: 'build' }) },
+      )
+      expect(out!.diagnostics.map((d) => d.message)).toEqual([
+        expect.stringContaining(
+          'Internal compiler error in src/Page.vue: the toy handler would be included in the client output src/Page.vue?vue&type=script&tsr-split=component&lang.tsx,',
+        ),
+      ])
+    }))
 })
