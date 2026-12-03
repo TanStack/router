@@ -16,6 +16,7 @@ import { freezePlan } from './freeze'
 import { RegionTable, RewriteSet } from './rewrite'
 import { internalError } from './self-checks'
 import { removeItems } from './removal/lists'
+import { nextToken } from './source'
 import type { Node } from 'yuku'
 import type {
   HeaderPolicy,
@@ -353,18 +354,21 @@ export class AnalysisPlan implements PlanContext {
       derivedId: null,
       roots: [],
     })
-    // J2.17: the deprecated `assert` keyword of import attributes is printed
-    // as `with` wherever the import lands (browsers dropped `assert`)
+    // J2.17: the deprecated `assert` keyword of import and re-export
+    // attributes is printed as `with` wherever the statement lands (browsers
+    // dropped `assert`)
     const code = analysis.source.code
-    for (const imp of analysis.imports) {
-      if (!imp.attributesRange) {
+    for (const stmt of analysis.file.program.body) {
+      if (
+        (stmt.type !== 'ImportDeclaration' &&
+          stmt.type !== 'ExportNamedDeclaration' &&
+          stmt.type !== 'ExportAllDeclaration') ||
+        !stmt.source ||
+        stmt.attributes.length === 0
+      ) {
         continue
       }
-      const start = attributesKeywordStart(
-        code,
-        imp.specifierRange.end,
-        imp.attributesRange.start,
-      )
+      const start = nextToken(code, stmt.source.end)
       if (code.startsWith('assert', start)) {
         this.rewrites.edit({
           range: { start, end: start + 'assert'.length },
@@ -759,30 +763,6 @@ export class AnalysisPlan implements PlanContext {
 }
 
 export type { GlueImport }
-
-/** The start of the first word between `from` and `to`, skipping whitespace and comments. */
-function attributesKeywordStart(
-  code: string,
-  from: number,
-  to: number,
-): number {
-  let i = from
-  while (i < to) {
-    const c = code.charCodeAt(i)
-    if (c === 47 /* / */ && code.charCodeAt(i + 1) === 42 /* * */) {
-      const end = code.indexOf('*/', i + 2)
-      i = end === -1 ? to : end + 2
-    } else if (c === 47 && code.charCodeAt(i + 1) === 47) {
-      const end = code.indexOf('\n', i + 2)
-      i = end === -1 ? to : end + 1
-    } else if (/\s/.test(code[i]!)) {
-      i++
-    } else {
-      return i
-    }
-  }
-  return to
-}
 
 /** `replaceExpression`'s slots: where a site's kept text stands bare. */
 function isSlot(

@@ -689,17 +689,20 @@ return { type: element.type, children: element.props.children }`,
 })
 
 // SPEC J2.17: the deprecated `assert` keyword keeps working
-test('an import attribute written with assert keeps working in every output', async () => {
+test('an import or re-export attribute written with assert keeps working in every output', async () => {
   const served = await serveCase(host, {
     'module.tsx': `import { createServerFn } from '@tanstack/react-start'
 import config from './config.json' assert { type: 'json' }
 import secrets from './secrets.json' assert { type: 'json' }
+export { default as palette } from './palette.json' assert { type: 'json' }
 export const theme = config.theme
 export const fn = createServerFn().handler(async () => secrets.key)`,
     'config.json': `{ "theme": "dark" }`,
+    'palette.json': `{ "accent": "teal" }`,
     'secrets.json': `{ "key": "MARK_KEY" }`,
   })
   expect(await inPage(served, 'return module.theme')).toBe('dark')
+  expect(await inPage(served, 'return module.palette.accent')).toBe('teal')
   expect(await callServerFnThroughCallers(served, 'module.fn')).toBe('MARK_KEY')
 })
 

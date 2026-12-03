@@ -41,7 +41,6 @@ export interface ImportEntry {
   specifier: string
   /** The specifier literal (quotes included). */
   specifierRange: Range
-  attributesRange: Range | null
   bare: boolean
   /** `import type …` (the whole declaration). */
   typeOnly: boolean
@@ -349,13 +348,6 @@ export class ModuleAnalysis {
             index: imports.length,
             specifier: stmt.source.value,
             specifierRange: { start: stmt.source.start, end: stmt.source.end },
-            attributesRange:
-              stmt.attributes.length > 0
-                ? {
-                    start: stmt.attributes[0]!.start,
-                    end: stmt.attributes[stmt.attributes.length - 1]!.end,
-                  }
-                : null,
             bare: stmt.specifiers.length === 0,
             typeOnly: stmt.importKind === 'type',
             specifiers: stmt.specifiers.map((spec) => {
