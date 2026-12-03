@@ -521,7 +521,7 @@ export function importEdgesPlanner(
             : rule !== null)
         let lift = family
           ? identify(from).real
-          : vouches && resolved !== null
+          : vouches
             ? liftOf(
                 await ip.deniedItself(envType, resolved, (id) =>
                   outOfScope && !liftsMarkers
