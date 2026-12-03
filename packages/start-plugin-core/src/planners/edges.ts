@@ -733,7 +733,9 @@ export function importEdgesPlanner(
           ...(spec && {
             binding: { name: spec.localName, imported: spec.imported },
           }),
-          ...(j.edge.form === 'reexport' && { reexport: true }),
+          ...((j.edge.form === 'reexport' || j.edge.form === 'star') && {
+            reexport: true,
+          }),
           ...(typeSpecifiers && { typeSpecifiers: true }),
           ...(j.ownMarker && { ownMarker: true }),
         })

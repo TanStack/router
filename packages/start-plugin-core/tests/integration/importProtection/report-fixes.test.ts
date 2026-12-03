@@ -237,6 +237,33 @@ export const both = 1
     },
   )
 
+  // S08 C10: a star re-export is a barrel too
+  test.each([
+    {
+      name: 'a named re-export',
+      reexport: `export { db } from './lib/db.server'`,
+    },
+    { name: 'a star re-export', reexport: `export * from './lib/db.server'` },
+  ])(
+    'a barrel re-exporting a denied file: the report suggests splitting it ($name)',
+    async ({ reexport }) => {
+      const error = await rejection(
+        buildStart({
+          bundler,
+          files: {
+            'src/lib/db.server.ts': db,
+            'src/barrel.ts': `${reexport}\nexport const safe = () => 'safe'\n`,
+            'src/entry.ts': `import { db } from './barrel'\nexport const read = () => db()\n`,
+          },
+          entry: 'src/entry.ts',
+        }),
+      )
+      expect(error.diagnostics.map(({ text }) => text).join('\n')).toContain(
+        '"Mixed Barrels"',
+      )
+    },
+  )
+
   test('a marker violation reports the marker import of the marked module, not a mention in a comment', async () => {
     const marked = `// a file that imports '@tanstack/react-start/client-only' is client-only
 import { useState } from 'react'
