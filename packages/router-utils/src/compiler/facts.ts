@@ -33,7 +33,7 @@
 import { identify, isCommonJsPath } from './identity'
 import { parseModule } from './source'
 import { DEFAULT_MARKERS, ModuleAnalysis } from './analysis'
-import { buildSummary, exportKeysOf } from './summary'
+import { buildSummary, exportKeysOf, ownString } from './summary'
 import { ownEntry } from './strings'
 import { EMPTY_RECOGNIZER, isKnownSpecifier } from './values'
 import { count, countFromEnv } from './stats'
@@ -612,8 +612,6 @@ export class RawFactsCache {
     return {
       summary: {
         exports: exportFacts,
-        stars: [],
-        marker: null,
         exportKeyMemo: exportKeysOf(exportFacts),
       },
       targetFacts,
@@ -762,7 +760,9 @@ export class RawFactsCache {
       exists: true,
       marker: analysis.markers,
       exportNames,
-      stars: [...summary.stars],
+      stars: analysis.exports.flatMap((e) =>
+        e.kind === 'star' && !e.typeOnly ? [ownString(e.specifier)] : [],
+      ),
       imports,
       lazyImports,
       esm: analysis.sourceType === 'module' && !commonJs(analysis),

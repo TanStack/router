@@ -21,8 +21,6 @@ export type ExportFact =
 
 export interface ModuleSummary {
   exports: Record<string, ExportFact>
-  stars: Array<string>
-  marker: ModuleAnalysis['markers']
   /**
    * Per export, the digest of what an importer reading it observes (the
    * fact): an importer depends on the exports it reads
@@ -118,7 +116,6 @@ export function buildSummary(
   const values = new ValueAnalysis(file, { table, declarations })
   // (an export may be named `__proto__`)
   const exportFacts: Record<string, ExportFact> = Object.create(null)
-  const stars: Array<string> = []
   for (const e of analysis.exports) {
     switch (e.kind) {
       case 'local': {
@@ -185,28 +182,31 @@ export function buildSummary(
           exportFacts[e.name] = { kind: 'namespace', specifier: e.specifier }
         }
         break
-      case 'star':
-        if (!e.typeOnly) {
-          stars.push(e.specifier)
-        }
-        break
     }
   }
-  ownStrings([exportFacts, stars])
-  return {
-    exports: exportFacts,
-    stars,
-    marker: analysis.markers,
-    exportKeyMemo: Object.create(null),
-  }
+  ownStrings(exportFacts)
+  return { exports: exportFacts, exportKeyMemo: Object.create(null) }
 }
 
 /**
- * Replaces, in place, each string of the facts with a flat copy. V8 keeps a
- * substring of 13 or more characters (the parser's names, specifiers read
- * through bindings) as a slice of its whole text, and a summary outlives
- * its compile: one such name would keep the module's text alive.
+ * `s`, flat when the parser gave it: V8 keeps a substring of 13 or more
+ * characters (the parser's names and specifiers) as a slice of the whole
+ * text, and a fact outlives its compile: one such name would keep the
+ * module's text alive.
  */
+export function ownString(s: string): string {
+  return s.length >= 13 ? (JSON.parse(JSON.stringify(s)) as string) : s
+}
+
+/** The fields of export facts and values that hold the parser's names and specifiers. */
+const PARSER_FIELDS: ReadonlySet<string> = new Set([
+  'local',
+  'specifier',
+  'fromName',
+  'name',
+])
+
+/** Replaces, in place, each parser string of the facts with its own copy (`ownString`). */
 function ownStrings(root: object): void {
   const seen = new Set<object>()
   const stack: Array<Record<string, unknown>> = [
@@ -217,8 +217,8 @@ function ownStrings(root: object): void {
     for (const k of Object.keys(o)) {
       const v = o[k]
       if (typeof v === 'string') {
-        if (v.length >= 13) {
-          o[k] = JSON.parse(JSON.stringify(v))
+        if (PARSER_FIELDS.has(k)) {
+          o[k] = ownString(v)
         }
       } else if (typeof v === 'object' && v !== null && !seen.has(v)) {
         seen.add(v)
