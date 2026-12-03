@@ -235,7 +235,7 @@ const manifest = {
 }${gate}
 
 export async function getServerFnById(id, access) {
-  const serverFnInfo = manifest[id]
+  const serverFnInfo = Object.hasOwn(manifest, id) ? manifest[id] : undefined
   if (!serverFnInfo${gated}) {
     ${THROW_UNKNOWN_ID}
   }

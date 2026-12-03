@@ -14,7 +14,7 @@ import { buildStart } from '../build-start'
 import { probeRoutePath } from '../request-probe'
 
 describe.each(startBundlers)('%s', (bundler) => {
-  test("a server fn is Start's RPC on the client: calling it fetches its URL, which carries its id; the SSR build runs the handler, directly and for a request of that id, and rejects an unknown id", async () => {
+  test("a server fn is Start's RPC on the client: calling it fetches its URL, which carries its id; the SSR build runs the handler, directly and for a request of that id, and rejects an unknown id, an inherited object key included", async () => {
     const { client, ssr } = await buildStart({
       bundler,
       files: {
@@ -23,6 +23,7 @@ export const greet = createServerFn().handler(async () => 'hello')
 `,
         'src/client-entry.ts': `export { greet } from './fns'\n`,
         'src/ssr-entry.ts': `export { greet } from './fns'
+export { createSsrRpc } from '@tanstack/react-start/ssr-rpc'
 ${callByIdExports}`,
       },
       entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
@@ -46,7 +47,7 @@ const settle = async (run) => {
   try {
     return { value: await run() }
   } catch (error) {
-    return { rejected: true }
+    return { rejected: String(error?.message ?? error) }
   }
 }
 const id = serverFnId(${JSON.stringify(clientRpc.url)})
@@ -55,12 +56,28 @@ return {
   called: await settle(() => entry.greet()),
   byId: await settle(() => callById(id)),
   unknown: await settle(() => callById('unknown-id')),
+  inherited: await settle(() => callById('toString')),
+  inheritedOnServer: await settle(() => entry.createSsrRpc('toString')()),
 }`)
     expect(result).toEqual({
       sameId: true,
       called: { value: 'hello' },
       byId: { value: 'hello' },
-      unknown: { rejected: true },
+      unknown: {
+        rejected: expect.stringContaining(
+          'Server function info not found for unknown-id',
+        ),
+      },
+      inherited: {
+        rejected: expect.stringContaining(
+          'Server function info not found for toString',
+        ),
+      },
+      inheritedOnServer: {
+        rejected: expect.stringContaining(
+          'Server function info not found for toString',
+        ),
+      },
     })
   })
 
