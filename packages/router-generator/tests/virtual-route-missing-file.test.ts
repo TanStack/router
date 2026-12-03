@@ -62,6 +62,30 @@ export default defineVirtualSubtreeConfig([route('/users', 'users.tsx')])
   })
 })
 
+// (`defineVirtualSubtreeConfig` takes the routes, a function returning them,
+// or a promise of them)
+test('a __virtual.ts subtree exporting a promise of its routes generates them', async ({
+  createApp,
+  routesOf,
+}) => {
+  const root = await createApp({
+    'src/routes/__root.tsx': rootRoute(),
+    'src/routes/admin/__virtual.ts': `import { defineVirtualSubtreeConfig, route } from '@tanstack/virtual-file-routes'
+
+export default defineVirtualSubtreeConfig(
+  Promise.resolve([route('/users', 'users.tsx')]),
+)
+`,
+    'src/routes/admin/users.tsx': fileRoute('/admin/users'),
+  })
+  const config = configOf(root)
+  await new Generator({ config, root }).run()
+  expect(await routesOf(config.generatedRouteTree)).toEqual({
+    __root__: 'routes/__root.tsx',
+    '/admin/users': 'routes/admin/users.tsx',
+  })
+})
+
 test('in a running session, deleting a file the virtual route config names fails the batch and keeps the tree', async ({
   createApp,
 }) => {

@@ -163,10 +163,12 @@ export async function getRouteNodes(
       roots.subtreeDirectories.push(fullDir)
       const subtreeFile = path.resolve(fullDir, virtualConfigFile.name)
       const virtualRouteConfigExport = await loadConfigFile(subtreeFile)
+      // (`defineVirtualSubtreeConfig`: the routes, a promise of them, or a
+      // function returning either)
       const subtree = virtualRouteSubtreeSchema.safeParse(
-        typeof virtualRouteConfigExport.default === 'function'
-          ? await virtualRouteConfigExport.default()
-          : virtualRouteConfigExport.default,
+        await (typeof virtualRouteConfigExport.default === 'function'
+          ? virtualRouteConfigExport.default()
+          : virtualRouteConfigExport.default),
       )
       if (!subtree.success) {
         throw configError(
