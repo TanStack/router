@@ -107,7 +107,14 @@ export function builtFrom(
   target: GeneratedTarget,
   content: string,
 ): boolean {
-  const digest = contentDigest(content)
+  return builtFromDigest(compilation, target, contentDigest(content))
+}
+
+function builtFromDigest(
+  compilation: Rspack.Compilation,
+  target: GeneratedTarget,
+  digest: string,
+): boolean {
   const own = compilation.compiler.isChild() === false
   if (own && target.index.knows(target.compiler, target.files, digest)) {
     return true
@@ -143,10 +150,10 @@ export async function buildGenerated(
   target: GeneratedTarget,
   content: string,
 ): Promise<boolean> {
-  if (builtFrom(compilation, target, content)) {
+  const digest = contentDigest(content)
+  if (builtFromDigest(compilation, target, digest)) {
     return false
   }
-  const digest = contentDigest(content)
   await rebuildModulesWhere(
     compilation as never,
     (m: ModuleLike) =>

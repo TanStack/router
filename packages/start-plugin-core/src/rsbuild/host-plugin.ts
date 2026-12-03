@@ -249,19 +249,26 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
        * still fails for its plugin, and whatever the plugin hands over of
        * it repeats none of them.
        */
+      /**
+       * A child compilation's diagnostic, for its owner's compilation, which
+       * may not hold its module: located by `file`, which Rsbuild prints.
+       */
+      const forOwner = (
+        error: Error & { module?: { resource?: string }; file?: string },
+      ): void => {
+        if (error.module?.resource !== undefined) {
+          error.file ??= resourcePath(error.module.resource)
+        }
+        delete error.module
+      }
       const moveToOwner = (child: Rspack.Compilation, errors: Array<Error>) => {
         if (errors.length === 0) {
           return
         }
         const owner = ownerOf(child)
         const files = new Set<string>()
-        for (const error of errors as Array<
-          Error & { module?: { resource?: string }; file?: string }
-        >) {
-          if (error.module?.resource !== undefined) {
-            error.file ??= resourcePath(error.module.resource)
-          }
-          delete error.module
+        for (const error of errors as Array<Error & { file?: string }>) {
+          forOwner(error)
           if (error.file !== undefined) {
             files.add(path.relative(session.start.opts.root, error.file))
           }
@@ -638,7 +645,11 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
             for (const m of modules) {
               const module = m as unknown as ModuleLike
               const buildInfo = module.buildInfo
-              if (buildInfo && holdsRecord(buildInfo)) {
+              if (
+                buildInfo &&
+                holdsRecord(buildInfo) &&
+                !compiledHere(module, compilation)
+              ) {
                 session.noteRestored(
                   heldBy(own, compilation.compiler),
                   module.identifier(),
@@ -879,11 +890,9 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
             module,
             { severity: 'warning', ...warning },
             LOCATED_DIAGNOSTICS,
-          ) as Error & { file?: string }
+          )
           if (target !== compilation) {
-            // (the owner's compilation may not hold the module: Rsbuild
-            // prints the warning's `file` then)
-            error.file ??= resourcePath(module.resource)
+            forOwner(error)
           }
           target.warnings.push(error as never)
         }
@@ -1329,6 +1338,9 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
                 `Server function ids could not be resolved in ${asset.name}: ${patched.missing.join(', ')}`,
               ),
             )
+          }
+          if (patched.edits.length === 0) {
+            continue
           }
           const source = new rspack.sources.ReplaceSource(asset.source)
           for (const edit of patched.edits) {
