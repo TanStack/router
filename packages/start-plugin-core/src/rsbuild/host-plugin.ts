@@ -1439,13 +1439,14 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
       /**
        * A compiler's first compilation on a persistent cache (or a child
        * compiler's, whose one compilation is its first) judges what
-       * it restored: its modules' import-protection records are replayed
-       * (each in its environment), and the modules to judge again are
-       * rebuilt (before the server-fn snapshot), and so are the
-       * import-protection modules it restored (their code follows this
-       * session's `allowImport` and configuration, and their pending
-       * violations are this session's to confirm). A module compiled in
-       * this process wrote its own records.
+       * it restored and holds (`rspackHolds`: a cache a watch session wrote
+       * restores the modules it dropped, and `rebuildModule` on one panics):
+       * their import-protection records are replayed (each in its
+       * environment), and the modules to judge again are rebuilt (before
+       * the server-fn snapshot), and so are the import-protection modules it
+       * restored (their code follows this session's `allowImport` and
+       * configuration, and their pending violations are this session's to
+       * confirm). A module compiled in this process wrote its own records.
        */
       async function judgeRestored(
         compilation: Rspack.Compilation,
@@ -1453,14 +1454,15 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         if (ipEnvs().length === 0) {
           return
         }
-        const restored = (module: ModuleLike) =>
-          !compiledHere(module, compilation)
+        const held = rspackHolds(compilation as never, { clientReferences })
         /** The modules to build again, by `identifier()` (one environment's module of a file, not every one). */
         const unjudged = new Set<string>()
         const edges = new Set<string>()
         const modules = [...compilation.modules].flatMap((m) => {
           const module = m as unknown as ModuleLike
-          return module.resource
+          return module.resource &&
+            !compiledHere(module, compilation) &&
+            held(module)
             ? [module as ModuleLike & { resource: string }]
             : []
         })
@@ -1468,7 +1470,6 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
           const record = partOf(module.buildInfo, IMPORT_PROTECTION_PART)
           if (
             record &&
-            restored(module) &&
             ipEnvOf(envOf(module), compilation)!.unjudged(
               canonicalResource(module.resource),
               record,
@@ -1487,10 +1488,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
           }
         }
         for (const module of modules) {
-          if (
-            restored(module) &&
-            session.start.ip!.ids.parse(module.resource)
-          ) {
+          if (session.start.ip!.ids.parse(module.resource)) {
             edges.add(module.identifier())
           }
         }

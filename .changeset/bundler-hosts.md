@@ -38,6 +38,7 @@ Bundler hosts: Vite, Rsbuild, Rspack and webpack.
 - With RSC, an app's SWC rule with `enforce: 'pre'` keeps its stage; it ran after the app's other loaders.
 - A file that is not code which an inline match resource names as a script (`./page.foo.js!=!./loader!./page.foo`) fails the build, naming the file, unless Start's late pass compiled it; it built, and a server function's handler in it shipped to the client.
 - With a `#` in the app's path, a route's page preloads the route's split chunks; the Start manifest linked none.
+- With `performance.buildCache`, a build after a `build --watch` session whose rebuild removed the last import of a file import protection denies no longer crashes Rspack (`should have connection`): the cache keeps the dropped mock, and Start built it again.
 - `server.build.staticNodeEnv: false` leaves the server's `process.env.NODE_ENV` to runtime, as on Vite, and Start resolves its output directories against the app's root, so SPA, prerender and sitemap builds started from another working directory find the server build.
 
 **Start on Vite:**
