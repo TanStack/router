@@ -1200,10 +1200,14 @@ export class Generator {
         `Cannot generate the route of ${name}:\n${messages.join('\n')}`,
       )
     }
+    // (a file the tree left out has no route to keep)
+    const kept = previous.facts.included
+      ? " The route tree keeps this file's last good route until it parses."
+      : ''
     for (const message of messages) {
       // (the parser's message may end without a period)
       this.logger.warn(
-        `[tanstack-router] ${message}${/[.!?]$/.test(message) ? '' : '.'} The route tree keeps this file's last good route until it parses.`,
+        `[tanstack-router] ${message}${/[.!?]$/.test(message) ? '' : '.'}${kept}`,
       )
     }
     return {
