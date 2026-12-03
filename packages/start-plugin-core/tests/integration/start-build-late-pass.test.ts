@@ -707,6 +707,37 @@ export { handler } from './response.es6'
     })
   })
 
+  test('fails the build naming the file when an inline match resource names a script for it', async () => {
+    const error = await buildStart({
+      bundler: 'rsbuild',
+      files: {
+        'src/page.foo': fooPage,
+        'src/pass.cjs': `module.exports = function (source) {
+  return source
+}
+`,
+        'src/entry.ts': `// @ts-expect-error (a module of an inline match resource)
+export { fn } from './page.foo.js!=!./pass.cjs!./page.foo'
+`,
+      },
+      entry: 'src/entry.ts',
+    }).then(
+      (build) =>
+        expect.fail(
+          `the build succeeded; the handler's text is ${build.client.where('MARK_FOO_HANDLER')} in the client bundle`,
+        ),
+      (e: unknown) => e,
+    )
+    if (!(error instanceof StartBuildError)) {
+      throw error
+    }
+    expectDiagnostic(error.diagnostics, {
+      severity: 'error',
+      file: 'src/page.foo',
+      root: error.root,
+    })
+  })
+
   test('fails the build when another module of the same file is clean', async () => {
     const error = await buildStart({
       bundler: 'rsbuild',

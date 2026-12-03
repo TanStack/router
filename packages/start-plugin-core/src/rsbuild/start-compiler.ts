@@ -19,11 +19,16 @@ import {
   RUNTIME_EDGE_QUERY,
 } from '../import-protection/edge-modules'
 import { ASSET_FILE_RE, ownFileRule } from '../import-protection/rules'
+import { SCRIPT_ID_RE } from '../compiler/scope'
 import { StartRsbuildCompilerSession } from './compiler-session'
 import { createStartHostPlugin } from './host-plugin'
 import { createRsbuildRouteGenerator } from './router-generator'
 import { vueScriptBlockRule } from './vue'
-import { COMPILER_LOADER_PATH, LATE_PASS_RE } from './late-pass'
+import {
+  COMPILER_LOADER_PATH,
+  LATE_PASS_IDENT,
+  LATE_PASS_RE,
+} from './late-pass'
 import { RSBUILD_ENVIRONMENT_NAMES } from './planning'
 import type { RouteSetEvidence } from './router-generator'
 import type { TransformImportRule } from './compiler-session'
@@ -46,9 +51,6 @@ if (import.meta.webpackHot) {
   import.meta.webpackHot.accept()
 }
 `
-
-/** JS/TS module paths (the query is not part of a rule's `test`). */
-const JS_FILE_RE = /\.[cm]?[jt]sx?$/
 
 interface RegisterStartCompilerOptions {
   getConfig: GetConfigFn
@@ -172,7 +174,8 @@ export function registerStartCompiler(
     const rules = (config.module.rules ??= [])
     const loaderRules: Array<Rspack.RuleSetRule> = [
       {
-        test: JS_FILE_RE,
+        // (the query is not part of a rule's `test`: the script's extension)
+        test: SCRIPT_ID_RE,
         // (an edge module's code is the edge pass's, whatever its file is)
         exclude: EDGE_STUB_RE,
         enforce: 'pre',
@@ -188,6 +191,8 @@ export function registerStartCompiler(
     const lateUse = {
       loader: COMPILER_LOADER_PATH,
       options: { environment: environment.name, pass: 'late' },
+      // (named in the module's request: the late check's)
+      ident: LATE_PASS_IDENT,
     }
     loaderRules.push(
       { test: LATE_PASS_RE, enforce: 'post', use: [lateUse] },

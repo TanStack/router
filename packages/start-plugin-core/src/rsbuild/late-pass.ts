@@ -12,6 +12,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { displayPath } from '@tanstack/router-utils/compiler'
 import { startRecognizer } from '../compiler/recognizer'
+import { SCRIPT_ID_RE } from '../compiler/scope'
+import { resourcePath } from './resource'
 import type { Rspack } from '@rsbuild/core'
 
 /** The loader of Start's compiler (every pass's). */
@@ -36,8 +38,17 @@ export const LATE_PASS_RE = new RegExp(
   'i',
 )
 
-/** A JS/TS resource path (the main pass's). */
-const JS_FILE_RE = /\.[cm]?[jt]sx?$/
+/**
+ * The ident of the late pass's loader (`use` item): a module's request names
+ * it (`compiler-loader.js??tanstack-start-late!…`) when the late pass reads
+ * the module's JavaScript, the one pass that compiles a resource that is no
+ * script (the main pass passes one through: its rule may match the resource
+ * an inline match resource names, `x.foo.js!=!loader!./x.foo`).
+ */
+export const LATE_PASS_IDENT = 'tanstack-start-late'
+
+/** In the request of a module the late pass reads (`LATE_PASS_IDENT`). */
+const LATE_PASS_REQUEST = `${COMPILER_LOADER_PATH}??${LATE_PASS_IDENT}!`
 
 /**
  * The Start packages a module may import (the recognizer's packages, not
@@ -94,19 +105,19 @@ function startImportOf(
 }
 
 /**
- * The file of a module the late pass does not read, which the check reads:
- * one Rspack parses as JavaScript, of a resource that is no JS/TS file, with
- * no loader of Start's compiler in its request. `null` for any other module
- * (the same for every build of a module: its identifier holds its request).
+ * The file of a module no pass compiled, which the check reads: one Rspack
+ * parses as JavaScript, of a resource that is no script (the main pass's
+ * `SCRIPT_ID_RE`), that the late pass does not read. `null` for any other
+ * module (the same for every build of a module: its identifier holds its
+ * request).
  */
 function uncompiledFile(module: CheckedModule): string | null {
   const resource = module.resource
   if (!resource || !module.type?.startsWith('javascript')) {
     return null
   }
-  const q = resource.indexOf('?')
-  const file = q === -1 ? resource : resource.slice(0, q)
-  return JS_FILE_RE.test(file) || module.request?.includes(COMPILER_LOADER_PATH)
+  const file = resourcePath(resource)
+  return SCRIPT_ID_RE.test(file) || module.request?.includes(LATE_PASS_REQUEST)
     ? null
     : file
 }
