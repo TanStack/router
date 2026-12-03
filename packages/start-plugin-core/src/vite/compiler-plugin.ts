@@ -83,6 +83,9 @@ const SERVER_FN_RESOLVER_ID = resolveViteId(
   VIRTUAL_MODULES.serverFnResolver.replaceAll('#', '%23'),
 )
 
+/** The start of a Git LFS pointer file (Vite inlines none). */
+const GIT_LFS_PREFIX = Buffer.from('version https://git-lfs.github.com')
+
 /** Whether an id is a file's bytes, never compiled: an asset query, or a file of an asset type (by its path). */
 function isAssetLoad(id: string): boolean {
   return isAssetId(id) || ASSET_FILE_RE.test(identify(id).path)
@@ -126,29 +129,40 @@ export function startCompilerPlugin(state: ViteCompilerState): PluginOption {
 function runPlugin(state: ViteCompilerState): Plugin {
   return {
     name: 'tanstack-start:compiler:run',
-    // `build --watch`: a server environment watches the sentinel; the client
-    // inlines no file import protection may deny (the user's limit for the
-    // others)
-    configEnvironment(name, config) {
-      const type = state.envOf(name)?.type
-      if (type === 'server') {
-        return watchesSentinel(config.build?.watch) ?? undefined
-      }
-      const limit = config.build?.assetsInlineLimit
-      return type === 'client'
-        ? {
-            build: {
-              assetsInlineLimit: (file: string, content: Buffer) =>
-                state.keepsAssetFile(file, content)
-                  ? false
-                  : typeof limit === 'function'
-                    ? limit(file, content)
-                    : limit === undefined
-                      ? undefined
-                      : content.length < Number(limit),
-            },
-          }
-        : undefined
+    // after the other plugins' (it reads what they set): `build --watch`: a
+    // server environment watches the sentinel; with import protection on,
+    // the client inlines no file it may deny (else the app's limit, by
+    // Vite's rule: a number's limit skips a Git LFS pointer)
+    configEnvironment: {
+      order: 'post',
+      handler(name, config) {
+        const type = state.envOf(name)?.type
+        if (type === 'server') {
+          return watchesSentinel(config.build?.watch) ?? undefined
+        }
+        if (
+          type !== 'client' ||
+          state.opts.getConfig().startConfig.importProtection?.enabled === false
+        ) {
+          return undefined
+        }
+        const limit = config.build?.assetsInlineLimit
+        return {
+          build: {
+            assetsInlineLimit: (file: string, content: Buffer) =>
+              state.keepsAssetFile(file, content)
+                ? false
+                : typeof limit === 'function'
+                  ? limit(file, content)
+                  : limit === undefined
+                    ? undefined
+                    : content.length < Number(limit) &&
+                      !content
+                        .subarray(0, GIT_LFS_PREFIX.length)
+                        .equals(GIT_LFS_PREFIX),
+          },
+        }
+      },
     },
     configResolved(config) {
       state.configure(config)

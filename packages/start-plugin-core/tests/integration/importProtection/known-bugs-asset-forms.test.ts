@@ -1,6 +1,7 @@
 // Main bug: these forms emit a denied file's text in a mock-mode client build, unreported (KNOWN-BUGS.md); the rows of
 // the last table are fixed (KNOWN-BUGS J6), and the two `?inline` forms are pinned. The stylesheet `url()` rows at the
 // end: Vite reports, Rsbuild's missing report is pinned.
+import { readdir } from 'node:fs/promises'
 import { expect, test } from 'vitest'
 import { buildStart } from '../../build-start'
 import { rejection } from '../../importProtection/start-apps'
@@ -176,7 +177,10 @@ test('vite build: a denied file, new URL, fails an error-mode build at its impor
 // A stylesheet's `url()` of a denied file: the file is its own violation (SPEC J6.6). Rsbuild's CSS loader runs the
 // file's module at build time (`importModule`), in no chunk, and the build reports the mocks of its chunks: the mock
 // is inlined unreported (KNOWN-BUGS.md).
-const stylesheetUrl = async (bundler: 'vite' | 'rsbuild') => {
+const stylesheetUrl = async (
+  bundler: 'vite' | 'rsbuild',
+  viteConfig?: Record<string, unknown>,
+) => {
   const result = await buildStart({
     bundler,
     files: {
@@ -186,6 +190,7 @@ const stylesheetUrl = async (bundler: 'vite' | 'rsbuild') => {
       'src/router.ts': router,
     },
     entry: 'src/entry.ts',
+    viteConfig,
     start: { importProtection: { behavior: 'mock', mockAccess: 'off' } },
   })
   expect(await emitsCanary(result.client.outDir)).toBe(false)
@@ -193,6 +198,35 @@ const stylesheetUrl = async (bundler: 'vite' | 'rsbuild') => {
 }
 test("vite build: a stylesheet's url() of a denied file is mocked and reported", () =>
   stylesheetUrl('vite'))
+test("vite build: a stylesheet's url() of a denied file is mocked and reported when a later plugin sets the inline limit", () =>
+  stylesheetUrl('vite', {
+    plugins: [
+      {
+        name: 'later-inline-limit',
+        configEnvironment: (name: string) =>
+          name === 'client'
+            ? { build: { assetsInlineLimit: 100_000 } }
+            : undefined,
+      },
+    ],
+  }))
+
+// Start's inline rule keeps Vite's own: a Git LFS pointer is never inlined, whatever the app's limit.
+test('vite build: a Git LFS pointer under a numeric inline limit is emitted as a file', async () => {
+  const result = await buildStart({
+    bundler: 'vite',
+    files: {
+      'src/image.png': `version https://git-lfs.github.com/spec/v1\noid sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393\nsize 12345\n`,
+      'src/entry.ts': `import u from './image.png'\nexport const m = u\n`,
+      'src/router.ts': router,
+    },
+    entry: 'src/entry.ts',
+    viteConfig: { build: { assetsInlineLimit: 2048 } },
+  })
+  const files = await readdir(result.client.outDir, { recursive: true })
+  expect(files.filter((file) => file.endsWith('.png'))).toHaveLength(1)
+  expect(await emitsCanary(result.client.outDir, 'data:image/png')).toBe(false)
+})
 test.fails(
   "rsbuild build: a stylesheet's url() of a denied file is mocked and reported",
   () => stylesheetUrl('rsbuild'),
