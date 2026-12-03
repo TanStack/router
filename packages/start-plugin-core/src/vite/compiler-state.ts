@@ -1051,7 +1051,7 @@ export class ViteCompilerState implements ClientBuilds {
       script &&
       (derived === undefined || derived === 'provider' || derived === 'handler')
     ) {
-      s.start.registry.set(env, script.canonicalId, record.fns)
+      s.start.registry.set(env, registryId(script.canonicalId), record.fns)
     }
     const ipEnv = s.start.ip?.env(env.name)
     if (outcome.kind === 'passthrough') {
@@ -1070,6 +1070,26 @@ export class ViteCompilerState implements ClientBuilds {
     ipEnv?.reporter?.flush()
   }
 }
+
+/**
+ * A module's key in the server-fn registry: its canonical id without the
+ * version query Vite's dev server gives the client's ids of an installed
+ * package it does not pre-bundle (`?v=<hash>`, renewed by a
+ * re-optimization), which SSR's ids lack: one module (D-19 refuses two).
+ */
+export function registryId(canonicalId: string): string {
+  const q = canonicalId.indexOf('?')
+  // (a canonical query never ends in `?` or `&`: only the removal leaves one)
+  return q === -1
+    ? canonicalId
+    : canonicalId.slice(0, q) +
+        canonicalId
+          .slice(q)
+          .replace(VERSION_QUERY_RE, '$1')
+          .replace(/[?&](?=#|$)/, '')
+}
+
+const VERSION_QUERY_RE = /([?&])v=[^&#]*&?/
 
 /** A hook context that reports a compile's diagnostics (`ctx.error` throws). */
 interface DiagnosticContext {

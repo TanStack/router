@@ -13,7 +13,7 @@ import {
   watchDependencies,
 } from '@tanstack/router-utils/compiler'
 import { isVueSfc } from '../compiler/vue'
-import { inputMapOf } from './compiler-state'
+import { inputMapOf, registryId } from './compiler-state'
 import { keptByVite } from './invalidation'
 import type { InputSourceMap } from '@tanstack/router-utils/compiler'
 import type { Plugin } from 'vite'
@@ -64,7 +64,7 @@ export function scriptTransform(
         id,
         identity,
         recorded: () =>
-          s.start.registry.definedIn(identity.canonicalId) ||
+          s.start.registry.definedIn(registryId(identity.canonicalId)) ||
           (s.start.ip?.liveEnv(env.name)?.recorded(id) ?? false),
         code,
         env,

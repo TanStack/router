@@ -12,11 +12,13 @@ import { describe, expect, onTestFinished, test } from 'vitest'
 import { describeHmr } from '@tanstack/compiler-test-utils/dev-server'
 import { openTestPage } from '../test-page'
 import { requestsOfPrelude } from '../build-harness'
+import { appManifest, installPackage } from '../package-layouts'
 import {
   callServerFn,
   inDevRequest,
   startDevServer,
   startRequestFiles,
+  startServerEntryFiles,
 } from '../dev-server'
 import { modulesContaining } from './importProtection/hosts'
 import {
@@ -150,6 +152,49 @@ export const later = createServerFn().handler(() => 'MARK_LATER')
     expect(await callById('/src/first.ts', 'first')).toBe('MARK_FIRST')
     expect(await callById('/src/later.ts', 'later')).toBe('MARK_LATER')
   })
+
+  // Vite serves the client an installed package Start excludes from
+  // pre-bundling with its version query (`?v=<hash>`), SSR without one: one
+  // module either way (D-19 refuses two)
+  test.each(['client', 'ssr'] as const)(
+    'a client call of an installed package server fn runs, as does an app one, after both environments compiled them (%s first)',
+    async (first) => {
+      const lib = installPackage('npm', {
+        name: 'start-fns-lib',
+        declaration: 'peer',
+        files: {
+          'index.js': `import { createServerFn } from '@tanstack/react-start'
+export const libFn = createServerFn().handler(() => 'MARK_LIB')
+`,
+        },
+      })
+      const server = await startBrowserStartDevServer({
+        files: {
+          ...startServerEntryFiles,
+          ...lib.files,
+          'package.json': JSON.stringify(appManifest([lib])),
+          'src/app.ts': `import { createServerFn } from '@tanstack/react-start'
+export const appFn = createServerFn().handler(() => 'MARK_APP')
+`,
+          'src/main.ts': `export { libFn } from '${lib.importAs}'
+export { appFn } from './app'
+`,
+        },
+        symlinks: lib.symlinks,
+      })
+      const inClient = async (script: string) =>
+        (await runViteClient(server, '/src/main.ts', script)).result
+      const compile = {
+        client: () => inClient('return Object.keys(entry)'),
+        ssr: () => server.import('/src/main.ts'),
+      }
+      await compile[first]()
+      await compile[first === 'client' ? 'ssr' : 'client']()
+      expect(
+        await inClient('return [await entry.libFn(), await entry.appFn()]'),
+      ).toEqual(['MARK_LIB', 'MARK_APP'])
+    },
+  )
 })
 
 describe('Vite dev: virtual modules of other plugins', () => {
