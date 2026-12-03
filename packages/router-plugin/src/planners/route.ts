@@ -23,7 +23,7 @@ import type {
   SymbolId,
   Unit,
 } from '@tanstack/router-utils/compiler'
-import type { Node } from 'yuku'
+import type { Node, ObjectExpression } from 'yuku'
 import type { ForeignRoute } from '@tanstack/router-generator'
 import type { CodeSplitGroupings } from '../core/constants'
 import type { RouterPlannerConfig } from './config'
@@ -51,7 +51,7 @@ export interface RouteOption {
 }
 
 type OptionsResolution =
-  | { kind: 'object'; node: Node }
+  | { kind: 'object'; node: ObjectExpression }
   | {
       kind: 'opaque'
       reason: 'imported' | 'call' | 'shared' | 'reassigned' | 'other'
@@ -92,14 +92,11 @@ export interface RouteEntryFacts {
 /** The properties of an object literal (the route options, an object-form loader), each with its kind and source ranges. */
 export function describeOptions(
   ctx: PlanContext,
-  options: Node,
+  options: ObjectExpression,
 ): Array<RouteOption> {
   const code = ctx.analysis.source.code
   const out: Array<RouteOption> = []
-  if (options.type !== 'ObjectExpression') {
-    return out
-  }
-  for (const prop of options.properties as Array<Node>) {
+  for (const prop of options.properties) {
     if (prop.type === 'SpreadElement') {
       out.push({
         key: null,
@@ -108,9 +105,6 @@ export function describeOptions(
         value: prop.argument,
         keyText: '',
       })
-      continue
-    }
-    if (prop.type !== 'Property') {
       continue
     }
     const key = propertyKeyName(prop)
@@ -414,11 +408,10 @@ export function recognizeRoute(
           (p) =>
             p.key === 'codeSplitGroupings' &&
             p.value !== null &&
-            p.kind !== 'spread' &&
             p.kind !== 'accessor',
         )
       : undefined
-  if (groupingsProp && groupingsProp.value) {
+  if (groupingsProp?.value) {
     const read = readGroupings(ctx, groupingsProp.value)
     if ('problem' in read) {
       // the module fails, positioned at the value (J2.8: what the user wrote

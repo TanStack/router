@@ -1,3 +1,4 @@
+import { routeEntryDigest } from '../planners/route'
 import type { GetRoutesByFileMapResult } from '@tanstack/router-generator'
 
 export type RouterPluginContext = {
@@ -130,12 +131,10 @@ export function changedRoutePaths(
   previous: GetRoutesByFileMapResult,
 ): Array<string> {
   const out: Array<string> = []
+  // (an entry changed where its digest, which plans validate, moved)
   for (const [path, entry] of next) {
-    const before = previous.get(path)
     if (
-      before?.routeId !== entry.routeId ||
-      before.kind !== entry.kind ||
-      before.routerConstructor !== entry.routerConstructor
+      routeEntryDigest(previous.get(path) ?? null) !== routeEntryDigest(entry)
     ) {
       out.push(path)
     }

@@ -33,7 +33,7 @@ import type {
   SymbolId,
   Unit,
 } from '@tanstack/router-utils/compiler'
-import type { Node } from 'yuku'
+import type { Node, ObjectExpression } from 'yuku'
 
 type SplitShape = 'init' | 'shorthand' | 'method'
 
@@ -83,8 +83,9 @@ export const COMPONENT_KEYS: ReadonlyArray<string> = SPLITTABLE_KEYS.filter(
   (key) => key !== 'loader',
 )
 
+/** A group's key: its options sorted (every grouping is checked: each option once, a splittable one, `groupingsProblem`). */
 function groupKeyOf(group: ReadonlyArray<string>): string {
-  return [...new Set(group)].sort().join('~')
+  return [...group].sort().join('~')
 }
 
 function effectiveGroupings(
@@ -201,8 +202,19 @@ export function splitPlanOf(
               : route.options.reason === 'reassigned'
                 ? 'in a variable that is reassigned'
                 : 'not an object literal'
+      // (the call of the file's kind; a root or lazy route file is never
+      // split, so its report says only what applies)
       const call =
-        route.kind === 'root' ? 'createRootRoute' : 'createFileRoute(path)'
+        route.kind === 'root'
+          ? 'createRootRoute'
+          : route.kind === 'lazy'
+            ? 'createLazyFileRoute(path)'
+            : 'createFileRoute(path)'
+      const lost = [
+        splitting && 'they are not code-split',
+        deleteNodes.size > 0 &&
+          `${deletedNames()} in them ${are()} not removed, so any server code in them ships to the client`,
+      ].filter(Boolean)
       const fix =
         route.options.reason === 'reassigned'
           ? `Declare them with \`const\` and never reassign them (\`const options = { component${deleteNodes.size > 0 ? ', server' : ', …'} }\`).`
@@ -215,10 +227,7 @@ export function splitPlanOf(
         severity: 'warning',
         code: 'options-opaque',
         by: ROUTER_PLANNER,
-        message:
-          deleteNodes.size > 0
-            ? `[tanstack-router] The route options of ${file} are ${how}, so the compiler cannot read them: they are not code-split, and ${deletedNames()} in them ${are()} not removed, so any server code in them ships to the client. ${fix}`
-            : `[tanstack-router] The route options of ${file} are ${how}, so the compiler cannot read them and the route is not code-split. ${fix}`,
+        message: `[tanstack-router] The route options of ${file} are ${how}, so the compiler cannot read them: ${lost.join(', and ')}. ${fix}`,
         range: {
           start: route.optionsCall.start,
           end: route.optionsCall.end,
@@ -284,8 +293,8 @@ export function splitPlanOf(
   let exportedAt: Range | undefined
   for (const group of groupings) {
     const groupKey = groupKeyOf(group)
-    for (const key of new Set(group)) {
-      if (!SPLITTABLE_KEYS.includes(key) || deleteNodes.has(key)) {
+    for (const key of group) {
+      if (deleteNodes.has(key)) {
         continue
       }
       // a plain property (`key: value`, `{ key }`) or a method, split as
@@ -419,7 +428,7 @@ export function splitPlanOf(
  * handler, staleReloadMode }`, #8753), parentheses and TypeScript wrappers
  * around it (`{ … } as const`) included; null for any other option or value.
  */
-function objectLoaderOf(option: RouteOption): Node | null {
+function objectLoaderOf(option: RouteOption): ObjectExpression | null {
   if (option.key !== 'loader' || option.kind !== 'init' || !option.value) {
     return null
   }
@@ -436,7 +445,10 @@ function objectLoaderOf(option: RouteOption): Node | null {
  * function-valued loader; the object and its other keys stay in the route
  * module, where the router reads them when the route loads.
  */
-function loaderHandlerOf(ctx: PlanContext, object: Node): RouteOption | null {
+function loaderHandlerOf(
+  ctx: PlanContext,
+  object: ObjectExpression,
+): RouteOption | null {
   const props = describeOptions(ctx, object)
   for (let i = props.length - 1; i >= 0; i--) {
     const p = props[i]!
@@ -789,13 +801,20 @@ function sharedNamesOnMain(
           !env.isErasedAt(r.range.start),
       )
       .map((r) => r.sym)
-  /** `buildDependencyGraph`: what each declaration reads (with the route binding: `fullDepGraph`). */
-  const readsOf = (s: SymbolId): Array<SymbolId> =>
-    (declarators.get(s) ?? []).flatMap((u) =>
-      namesIn(u.range).filter(
-        (r) => r !== s && (declarators.has(r) || r === route.routeSym),
-      ),
-    )
+  /** `buildDependencyGraph`: what each declaration reads (with the route binding: `fullDepGraph`), once per declaration (every closure walks it). */
+  const reads = new Map<SymbolId, Array<SymbolId>>()
+  const readsOf = (s: SymbolId): Array<SymbolId> => {
+    let out = reads.get(s)
+    if (out === undefined) {
+      out = (declarators.get(s) ?? []).flatMap((u) =>
+        namesIn(u.range).filter(
+          (r) => r !== s && (declarators.has(r) || r === route.routeSym),
+        ),
+      )
+      reads.set(s, out)
+    }
+    return out
+  }
   const closure = (from: Iterable<SymbolId>): Set<SymbolId> => {
     const seen = new Set<SymbolId>()
     const work = [...from]

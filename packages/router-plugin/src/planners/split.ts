@@ -53,11 +53,7 @@ export function planSplit(ctx: PlanContext, round: RouterRound): SplitGroups {
   // syntax). Only the env module renders the options, but what only the
   // properties read is orphaned in every output: a declaration a chunk
   // takes leaves their reads behind too (`const { a, b = server() } = …`)
-  if (
-    plan.deleted.length > 0 &&
-    route.options.kind === 'object' &&
-    route.options.node.type === 'ObjectExpression'
-  ) {
+  if (plan.deleted.length > 0 && route.options.kind === 'object') {
     const deleted: Array<Node> = []
     for (const option of plan.deleted) {
       if (plan.shadowing.has(option)) {
