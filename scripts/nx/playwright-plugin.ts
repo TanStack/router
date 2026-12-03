@@ -111,7 +111,12 @@ type PlaywrightToolchain = (typeof PLAYWRIGHT_TOOLCHAINS)[number]
 type PlaywrightMode = (typeof PLAYWRIGHT_MODES)[number]
 
 const PLAYWRIGHT_BUILD_COMMANDS: Record<PlaywrightToolchain, string> = {
-  vite: 'vite build && tsc --noEmit',
+  // Each mode builds into its own `E2E_DIST_DIR`, but Vite's command lock
+  // (8.4+) keys on root, config file and mode, so it rejects a mode build that
+  // overlaps the project's plain `build` or another mode on one CI agent.
+  // Vite's CLI docs: "To run another instance, pass `--bypass-lock`."
+  // Drop the flag if vitejs/vite#24238 (lock per outDir) lands.
+  vite: 'vite build --bypass-lock && tsc --noEmit',
   rsbuild: 'rsbuild build && tsc --noEmit',
 }
 
