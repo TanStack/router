@@ -138,8 +138,7 @@ export function takesServerCode(
       return true
     case 'builder':
       return !(
-        table.terminal[v.kind] === 'middleware' &&
-        v.links.includes('server')
+        table.terminal[v.kind] === 'middleware' && v.links.includes('server')
       )
     case 'isoFn':
       return (
