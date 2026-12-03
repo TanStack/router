@@ -34,7 +34,7 @@
     "test:types:ts60": "tsc6",
     "test:types:ts70": "tsc",
     "test:unit": "vitest",
-    "test:build": "publint --strict && attw --ignore-rules no-resolution --pack .",
+    "test:build": "publint --strict && attw --ignore-rules no-resolution --pack . && node ../../node_modules/typescript56/lib/tsc.js -p cjs-types",
     "build": "vite build"
   },
   "type": "module",

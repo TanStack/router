@@ -1,5 +1,6 @@
 import { configDefaults, defineConfig, mergeConfig } from 'vitest/config'
 import { tanstackViteConfig } from '@tanstack/vite-config'
+import { yukuTypesForCjs } from '@tanstack/router-utils'
 import packageJson from './package.json'
 
 // Under Vitest: no file cache of jiti, which loads the route configuration
@@ -67,5 +68,6 @@ export default mergeConfig(
     tsconfigPath: './tsconfig.build.json',
     entry: './src/index.ts',
     srcDir: './src',
+    beforeWriteDeclarationFile: yukuTypesForCjs,
   }),
 )

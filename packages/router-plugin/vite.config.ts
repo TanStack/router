@@ -4,6 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { configDefaults, defineConfig, mergeConfig } from 'vitest/config'
 import { tanstackViteConfig } from '@tanstack/vite-config'
+import { yukuTypesForCjs } from '@tanstack/router-utils'
 import packageJson from './package.json'
 import {
   concurrentTests,
@@ -180,5 +181,6 @@ export default mergeConfig(
       './src/planners/index.ts',
     ],
     srcDir: './src',
+    beforeWriteDeclarationFile: yukuTypesForCjs,
   }),
 )
