@@ -87,6 +87,11 @@ function groupKeyOf(group: ReadonlyArray<string>): string {
   return [...group].sort().join('~')
 }
 
+/** The options of a group key (`groupKeyOf`): what a split output (its derived value) holds. */
+export function groupOptionsOf(groupKey: string): Array<string> {
+  return groupKey.split('~')
+}
+
 function effectiveGroupings(
   ctx: PlanContext,
   cfg: RouterPlannerConfig,

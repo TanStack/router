@@ -76,8 +76,6 @@ export interface EdgeViolation {
   binding?: { name: string; imported: string }
   /** The edge is a re-export (`export … from`): a barrel passes the module on. */
   reexport?: true
-  /** A re-export of the edge has only `type` specifiers (a host's TypeScript may keep it bare: its mock runs; the suggestion is `export type`). */
-  typeSpecifiers?: true
   /** The import of a marker by the module it marks (an entry's: its own violation, whatever its form or the host's transform makes of it). */
   ownMarker?: true
 }

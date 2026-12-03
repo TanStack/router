@@ -16,7 +16,7 @@ import {
   stringLiteral,
 } from '@tanstack/router-utils/compiler'
 import { identifierSymbol, pascal } from './route'
-import { COMPONENT_KEYS, methodPrefixOf } from './decisions'
+import { COMPONENT_KEYS, groupOptionsOf, methodPrefixOf } from './decisions'
 import { ROUTER_PLANNER } from './config'
 import type { SplitDecision } from './decisions'
 import type { RouterRound } from './router'
@@ -155,7 +155,7 @@ export function planSplit(ctx: PlanContext, round: RouterRound): SplitGroups {
     let importer = importFrags
     if (readers.get(d.groupKey)! > 1 || open.length > 0) {
       const named = names.alloc(
-        `tsrImport${d.groupKey.split('~').map(pascal).join('')}`,
+        `tsrImport${groupOptionsOf(d.groupKey).map(pascal).join('')}`,
       )
       ctx.rewrites.addGenerated({
         body: [

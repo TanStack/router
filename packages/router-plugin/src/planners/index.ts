@@ -7,6 +7,7 @@
  */
 export { routerPlanner } from './router'
 export { ROUTE_COMPONENT_KEYS } from './hmr'
+export { groupOptionsOf } from './decisions'
 export {
   ROUTER_PLANNER,
   routerPlannerApplies,

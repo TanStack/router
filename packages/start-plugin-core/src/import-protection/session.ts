@@ -340,6 +340,11 @@ export class ImportProtection {
     return importerInScope(this.config, importerPath, this.scopeCache)
   }
 
+  /** `judgesName` of this session's configuration (the scope cached). */
+  judgesName(envType: EnvType, path: string): boolean {
+    return judgesName(this.config, envType, path, this.scopeCache)
+  }
+
   /**
    * The rule by which an environment of `envType` denies a file by itself,
    * whoever imports it (SPEC J6.7): its marker (`marker` reads the module's),
@@ -364,12 +369,13 @@ export class ImportProtection {
     if (real === 'all') {
       return Promise.resolve(null)
     }
-    return fileOrMarkerRule(this.config, envType, plainId(id), marker, {
-      markerFirst: true,
-      files:
-        real === null &&
-        judgesName(this.config, envType, path, this.scopeCache),
-    })
+    return fileOrMarkerRule(
+      this.config,
+      envType,
+      plainId(id),
+      marker,
+      real === null && this.judgesName(envType, path),
+    )
   }
 
   /** `bytesRule` of this session's configuration (the scope cached). */

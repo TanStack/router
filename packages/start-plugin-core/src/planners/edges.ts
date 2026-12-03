@@ -1,10 +1,11 @@
 /**
  * The `import-edges` planner (J6): phase C policy over every output's surviving
  * edges (the core extracts them per output, with provenance). Per edge:
- * importer scope → specifier rule on the raw specifier → resolution with the
- * env's resolver → `excludeFiles` → file rule → the target's marker (raw-domain
- * target facts). A violation is substituted by its edge module (the specifier
- * literal only):
+ * resolution with the env's resolver (the importer's own file is its family,
+ * never judged) → specifier rule on the specifier as written → for an
+ * importer in the scope, the target's marker (raw-domain target facts), then
+ * its file rule (`excludeFiles` skips it). A violation is substituted by its
+ * edge module (the specifier literal only):
  *
  * - dev: every violation gets its edge module, in both behaviours, and the
  *   host decides after the compile (`ImportProtectionEnv.judge`:
@@ -45,7 +46,7 @@
  * Violations are recorded in the plan's facts (`ImportEdgesFacts`), so a
  * cached plan reports and registers them again without re-judging.
  */
-import path from 'node:path'
+import { posix } from 'node:path'
 import {
   REAL_QUERY_KEY,
   identify,
@@ -56,10 +57,12 @@ import {
   realSpecifier,
   wrappedParent,
 } from '@tanstack/router-utils/compiler'
-import { ROUTE_COMPONENT_KEYS } from '@tanstack/router-plugin/planners'
+import {
+  ROUTE_COMPONENT_KEYS,
+  groupOptionsOf,
+} from '@tanstack/router-plugin/planners'
 import { originalPositions } from '../compiler/reprinted'
 import { clientOnlyElementsOf } from '../compiler/start-analysis'
-import { NODE_MODULES_RE } from '../compiler/scope'
 import { edgeModuleKey } from '../import-protection/edge-modules'
 import {
   fileOrMarkerRule,
@@ -330,9 +333,6 @@ export function importEdgesPlanner(
   ip: ImportProtection,
 ): Planner<typeof IMPORT_EDGES_PLANNER> {
   const { config } = ip
-  /** A module of no package and not virtual. */
-  const isSourceModule = (path: string) =>
-    !NODE_MODULES_RE.test(path) && !path.startsWith('\0')
   /** A flag written in the module's source (`REAL_QUERY_KEY`): read edges have it removed. */
   const writesFlag = (specifiers: Iterable<{ specifier: string }>) => {
     for (const { specifier } of specifiers) {
@@ -378,21 +378,21 @@ export function importEdgesPlanner(
       if (t0.markers === 'conflict') {
         return true
       }
-      const path = ctx.identity.path
+      const file = ctx.identity.path
       // a module importing nothing can still be its own violation there
       const envType = ctx.config?.type
       if (
         t0.imports.length === 0 &&
         t0.reexports.length === 0 &&
         t0.dynamicEdges.length === 0 &&
-        (envType === undefined || ownFileRule(config, envType, path) === null)
+        (envType === undefined || ownFileRule(config, envType, file) === null)
       ) {
         return false
       }
       return (
-        ip.inScope(path) ||
-        ip.exempt(path) ||
-        (envType === 'client' && isSourceModule(path)) ||
+        ip.inScope(file) ||
+        ip.exempt(file) ||
+        (envType !== undefined && ip.judgesName(envType, file)) ||
         // a marked module is its own violation where its marker denies it,
         // in whatever package
         t0.markers !== null ||
@@ -410,43 +410,40 @@ export function importEdgesPlanner(
       // resolved (a resolution is a request of the environment: plugin-rsc
       // fails the build on `client-only`) nor judged. Its derived provider
       // output runs here, and is judged.
-      if (clientReferences && output === 'env' && isUseClient(ctx)) {
-        plan.facts.planners[IMPORT_EDGES_PLANNER] = {
-          violations: {},
-          edges: { [output]: [] },
-          revision: plan.revision,
-        }
-        return
-      }
       const facts = (plan.facts.planners[IMPORT_EDGES_PLANNER] ??= {
         violations: {},
       })
+      if (clientReferences && output === 'env' && isUseClient(ctx)) {
+        ;(facts.edges ??= {})[output] = []
+        facts.revision = plan.revision
+        return
+      }
       if (output === 'env' && plan.facts.marker === 'conflict') {
         ctx.diagnostic(markerConflict(ctx))
       }
       // an importer outside the scope vouches for its imports: one of a file
       // denied by itself names the file's real module (`lift`), its own
       // compile judging what the vouch does not lift
-      const exempt = !ip.inScope(ctx.identity.path)
+      const envType = ctx.env.type
+      const outOfScope = !ip.inScope(ctx.identity.path)
       // `exclude` and `ignoreImporters` lift a marker too; an importer merely
       // outside `include`, a file rule only
-      const liftsMarkers = exempt && ip.exempt(ctx.identity.path)
+      const liftsMarkers = ip.exempt(ctx.identity.path)
       // the scope is about importers: on a client an app file outside it is
       // judged itself as a denied file; a marked module is judged itself
       // wherever it is
       const judgedOwn =
-        exempt &&
-        ((ctx.env.type === 'client' && isSourceModule(ctx.identity.path)) ||
+        outOfScope &&
+        (ip.judgesName(envType, ctx.identity.path) ||
           plan.facts.marker !== null)
       if (
-        exempt &&
+        outOfScope &&
         !judgedOwn &&
         !liftsMarkers &&
         !writesFlag(edges[output] ?? [])
       ) {
         return
       }
-      const envType = ctx.env.type
       const rules = rulesFor(config, envType)
       const recipe = plan.outputs[output]
       const importerId = recipe?.derivedId ?? ctx.identity.canonicalId
@@ -489,7 +486,7 @@ export function importEdgesPlanner(
         ) {
           rule = { type: 'marker' }
         }
-        if (rule === null && !exempt && !family) {
+        if (rule === null && !outOfScope && !family) {
           // a bundler rewrite of the import (Rsbuild `source.transformImport`,
           // inline loaders) makes the rules judge what the bundler loads
           const rewritten = rewriter?.(plain, e) ?? null
@@ -522,7 +519,7 @@ export function importEdgesPlanner(
               envType,
               target,
               (id) => ctx.parts.marker(markerIdOf(envType, id)),
-              { markerFirst: true, files: true },
+              true,
             )
             if (targetRule !== null) {
               // a client reference: nothing of the module runs here, the
@@ -545,7 +542,7 @@ export function importEdgesPlanner(
         const vouches =
           resolved !== null &&
           isCode(resolved) &&
-          (exempt
+          (outOfScope
             ? liftsMarkers || !ip.inScope(identify(resolved).path)
             : rule !== null)
         let lift = family
@@ -553,7 +550,7 @@ export function importEdgesPlanner(
           : vouches && resolved !== null
             ? liftOf(
                 await ip.deniedItself(envType, resolved, (id) =>
-                  exempt && !liftsMarkers
+                  outOfScope && !liftsMarkers
                     ? null
                     : ctx.parts.marker(markerIdOf(envType, id)),
                 ),
@@ -587,18 +584,12 @@ export function importEdgesPlanner(
         .filter((j) => j.resolved !== null)
         .map(
           (j): IndexedEdge => ({
-            resolved: exempt ? realId(j.resolved!, j.lift) : j.resolved!,
+            resolved: outOfScope ? realId(j.resolved!, j.lift) : j.resolved!,
             specifier: j.raw,
             ...(j.offset !== undefined && { offset: j.offset }),
           }),
         )
       facts.revision = plan.revision
-      if (judgedOwn && output === 'env') {
-        const own = await ownViolation(ctx, plan)
-        if (own) {
-          facts.violations[output] = [own]
-        }
-      }
       // each vouched import names the module it lifts (a loader's request of
       // a family that names it already stays); a flag the source wrote goes
       const print = (j: Judged) => {
@@ -613,25 +604,19 @@ export function importEdgesPlanner(
           ctx.substitute(j.edge.edgeKey, printed)
         }
       }
-      if (exempt) {
-        judged.forEach(print)
-        return
-      }
-
-      // (positions in the original file: an SFC's, never the compiled code's)
-      const locator = originalPositions(
-        ctx.identity.path,
-        ctx.code,
-        ctx.inputMap,
-      )
+      // (positions in the original file: an SFC's, never the compiled code's;
+      // built for the first violation)
+      let locator: ReturnType<typeof originalPositions> | undefined
       const violations: Array<EdgeViolation> = []
       for (const j of judged) {
-        if (j.rule === null) {
+        // (an importer outside the scope vouches for its imports)
+        if (outOfScope || j.rule === null) {
           print(j)
           continue
         }
         // located now, through the input map (only a violation is located:
         // the map is the bundler's to combine, and only while the hook runs)
+        locator ??= originalPositions(ctx.identity.path, ctx.code, ctx.inputMap)
         const loc: OriginalLocation | null =
           j.offset === undefined ? null : locator.at(j.offset)
         const behavior = config.behavior
@@ -654,40 +639,26 @@ export function importEdgesPlanner(
                 declared(r.specifierRange.start),
               )
             : []
-        // a named re-export of no value: `export {} from` evaluates the
-        // module in either language, and `export { type T } from` is erased
-        // or kept as one
-        const emptyReexport = (r: (typeof reexports)[number]) =>
-          r.kind === 'named' && !r.typeOnly && r.names.length === 0
-        // (one with type specifiers: its statement's re-exported names)
-        const typeOnlyReexport = (r: (typeof reexports)[number]) =>
-          emptyReexport(r) &&
-          ctx.analysis.exports.some(
-            (e) =>
-              e.kind === 'reExport' &&
-              e.range.start >= r.statementRange.start &&
-              e.range.end <= r.statementRange.end,
-          )
-        // a re-export of the edge whose every specifier is a type (its
-        // suggestion: `export type`, which no host keeps)
-        const typeSpecifiers = reexports.some(typeOnlyReexport)
         // a re-export of the edge that evaluates the module whatever it
-        // reads of it, as a host may keep it: its mock is evaluated
-        const evaluates = reexports.some(emptyReexport)
+        // reads of it, as a host may keep it (a named re-export of no value,
+        // `export {} from`, in either language): its mock is evaluated
+        const evaluates = reexports.some(
+          (r) => r.kind === 'named' && !r.typeOnly && r.names.length === 0,
+        )
         // a server rendering client-only code: whether it renders it as a component
         const ownStatic = envType === 'server' && j.offset !== undefined
         const offsets = j.edge.locations.map((l) => l.range.start)
-        const split =
-          recipe?.kind === 'split' && recipe.derivedId !== null
-            ? identify(recipe.derivedId).derived
-            : null
+        const derived =
+          recipe?.derivedId != null ? identify(recipe.derivedId).derived : null
         const rendered = ownStatic
           ? renderedUse(
               ctx.analysis,
               ctx.code,
               offsets,
               recipe?.segments,
-              split?.kind === 'split' ? new Set(split.value.split('~')) : null,
+              derived?.kind === 'split'
+                ? new Set(groupOptionsOf(derived.value))
+                : null,
             )
           : null
         // a Vue template renders a component through no JSX: its binding and
@@ -736,12 +707,11 @@ export function importEdgesPlanner(
           ...((j.edge.form === 'reexport' || j.edge.form === 'star') && {
             reexport: true,
           }),
-          ...(typeSpecifiers && { typeSpecifiers: true }),
           ...(j.ownMarker && { ownMarker: true }),
         })
       }
-      // the module's own violation
-      if (output === 'env') {
+      // the module's own violation (outside the scope: where it is judged itself)
+      if (output === 'env' && (!outOfScope || judgedOwn)) {
         const own = await ownViolation(ctx, plan)
         if (own) {
           violations.push(own)
@@ -848,35 +818,34 @@ export function importEdgesPlanner(
       return { names: [], hasDefault: true }
     }
     const names = new Set<string>()
-    const top = {
-      names: await ctx.parts.names(resolved),
-      shape: await ctx.parts.shape(resolved),
-    }
-    const visitedStars = new Set<string>()
-    const collect = async (id: string, isTop: boolean): Promise<void> => {
-      if (visitedStars.has(id)) {
+    const visited = new Set<string>()
+    const collect = async (id: string): Promise<void> => {
+      if (visited.has(id)) {
         return
       }
-      visitedStars.add(id)
-      for (const n of isTop ? top.names : await ctx.parts.names(id)) {
-        if (!isTop && n === 'default') {
-          continue
-        }
+      visited.add(id)
+      const [own, { stars }] = await Promise.all([
+        ctx.parts.names(id),
+        ctx.parts.shape(id),
+      ])
+      for (const n of own) {
         names.add(n)
       }
-      const { stars } = isTop ? top.shape : await ctx.parts.shape(id)
       for (const star of stars) {
         const r = await ctx.resolve(star, id)
         if (r !== null) {
-          await collect(r, false)
+          await collect(r)
         }
       }
     }
-    await collect(resolved, true)
-    return {
-      names: [...names].filter((n) => n !== 'default'),
-      hasDefault: top.names.includes('default') || !top.shape.esm,
-    }
+    await collect(resolved)
+    // (`export *` passes on no `default`: the target's own is its)
+    const [own, { esm }] = await Promise.all([
+      ctx.parts.names(resolved),
+      ctx.parts.shape(resolved),
+    ])
+    names.delete('default')
+    return { names: [...names], hasDefault: own.includes('default') || !esm }
   }
 }
 
@@ -890,6 +859,6 @@ function loadersOf(j: Judged): string {
     .slice(0, j.bang)
     .replace(
       /(^|!)(\.\.?\/[^!?]*)/g,
-      (_, sep: string, rel: string) => `${sep}${path.posix.join(dir, rel)}`,
+      (_, sep: string, rel: string) => `${sep}${posix.join(dir, rel)}`,
     )
 }

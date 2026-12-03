@@ -129,34 +129,29 @@ type MarkerReader = (
 ) => MarkerKind | 'conflict' | null | Promise<MarkerKind | 'conflict' | null>
 
 /**
- * The file rule on a file's root-relative path (`excludeFiles` skips it),
- * and its marker (a statement of the file: honoured whatever `excludeFiles`
- * says, in every package), for the id and the id `cutAtHash` gives
- * (`marker` reads the marker of the one it is given). The file rule first,
- * unless `own.markerFirst` (a module's own violation: when both deny, the
- * marker is the reason, and its importers are judged by it). `own.files`
- * false: the marker only (a module outside the scope that is not the app's
- * source on a client: file names are a convention of the app's scope).
+ * The marker of a file (a statement of the file: honoured whatever
+ * `excludeFiles` says, in every package), else the file rule on its
+ * root-relative path (`excludeFiles` skips it), for the id and the id
+ * `cutAtHash` gives (`marker` reads the marker of the one it is given). The
+ * marker first: when both deny, the marker is the reason, and the file's
+ * importers are judged by it (`allowImport` answering for a file rule never
+ * lifts it). `files` false: the marker only (a module outside the scope that
+ * is not the app's source on a client: file names are a convention of the
+ * app's scope).
  */
 export async function fileOrMarkerRule(
   config: ImportProtectionConfig,
   envType: EnvType,
   file: string,
   marker: MarkerReader,
-  own: { markerFirst: boolean; files: boolean } = {
-    markerFirst: false,
-    files: true,
-  },
+  files: boolean,
 ): Promise<RuleRef | null> {
   const rules = rulesFor(config, envType)
   let id: string | null = file
   while (id !== null) {
     const rel = relativeTargetPath(config, id)
     const byFile =
-      own.files && !targetExcluded(rules, rel) ? matchFile(rules, rel) : null
-    if (byFile !== null && !own.markerFirst) {
-      return byFile
-    }
+      files && !targetExcluded(rules, rel) ? matchFile(rules, rel) : null
     if (markerViolates(envType, await marker(id))) {
       return { type: 'marker' }
     }
