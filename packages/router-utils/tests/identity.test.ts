@@ -95,10 +95,6 @@ describe('identity', () => {
       kind: 'provider',
       value: '',
     })
-    expect(identify('/app/page.tsx?tsr-split=%').derived).toEqual({
-      kind: 'split',
-      value: '%',
-    })
   })
 
   it("names a file's shared module 'shared'", () => {

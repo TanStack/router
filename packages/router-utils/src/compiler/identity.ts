@@ -158,15 +158,6 @@ export function normalizePath(path: string): string {
   return path.replace(/\\/g, '/')
 }
 
-/** The value of an owned key; a hand-written one with a bad escape stays as written (no output has that name). */
-function decodeOwnedValue(value: string): string {
-  try {
-    return decodeURIComponent(value)
-  } catch {
-    return value
-  }
-}
-
 /**
  * `identify(id).path` without parsing the query (a path ends at the first
  * `?`: `splitQuery`): what the caches index keys and read lists by, read
@@ -194,7 +185,7 @@ export function identify(hostId: string): SourceIdentity {
       const value = eq === -1 ? '' : part.slice(eq + 1)
       if (OWNED_KEY_SET.has(key)) {
         // Several owned keys on one id: the last one wins; earlier ones are dropped.
-        derived = parseDerived(key, decodeOwnedValue(value))
+        derived = parseDerived(key, value)
       } else if (key === REAL_QUERY_KEY) {
         real = value === 'file' ? 'file' : 'all'
         kept.push(part)
