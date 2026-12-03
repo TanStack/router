@@ -1,6 +1,7 @@
 /**
  * A server fn's id is one path segment of its URL (SPEC J4.4): an id the URL
- * cannot carry whole fails the build naming the file, one with other reserved
+ * cannot carry whole (or `__proto__`, the manifest's object literal's
+ * prototype) fails the build naming the file, one with other reserved
  * ASCII characters builds with a deprecation warning, and one of unreserved
  * characters and `$` builds silently.
  */
@@ -29,6 +30,7 @@ const refused: Record<string, string> = {
   'src/control.ts': 'users\u0007get',
   'src/non-ascii.ts': 'utilisateurs-é',
   'src/dot.ts': '..',
+  'src/proto.ts': '__proto__',
   'src/decoded.ts': 'users%41get',
   'src/lowercase.ts': 'x%c3%a9',
   'src/encoded-dot.ts': '%2E',
@@ -77,7 +79,7 @@ function app(ids: Record<string, string>) {
 }
 
 describe.each(startBundlers)('%s build', (bundler) => {
-  test('an id the URL never carried whole fails the build, naming the file', async () => {
+  test('an id the URL never carried whole, or __proto__, fails the build, naming the file', async () => {
     const ids = { ...refused, ...deprecated, ...fine }
     const outcome = await buildStart({ bundler, ...app(ids) }).then(
       () => ({ built: true as const }),

@@ -667,7 +667,8 @@ dir)` is not a conflict by itself.
   ones too) except in a numbered name (only `[A-Za-z0-9_$]`, no leading or trailing `_`, as earlier versions), and a
   name that is no identifier (a string property key) holds only `[A-Za-z0-9_$]`. An id the
   generator returns is one URL path segment: one with a character that never reached the server whole (whitespace,
-  control and non-ASCII characters, ``" # / < > ? \ ^ ` { }``), that is `.` or `..`, or whose percent-encoding the
+  control and non-ASCII characters, ``" # / < > ? \ ^ ` { }``), that is `.` or `..`, that is `__proto__` (the
+  manifest's object literal reads it as its prototype), or whose percent-encoding the
   server reads as another id or rejects (`%41`, `%2E`, `%3c`, `%zz`) fails the build, naming the file; other characters outside RFC 3986's unreserved set and `$` build with a deprecation warning naming the file,
   and reach their handler. An empty id is the default id. Edits change the input, so ids need not survive edits.
   _Output formats_ (a compatibility requirement until the next major, owned by `server-fns/format.ts`: tooling reads

@@ -247,11 +247,6 @@ import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without aski
   in a string, decoding to a two-string JSON array): the output patch takes any such token, not only the positions
   the compiler printed. SPEC J4.4. No pin (start hunt S11; narrowed 12-03). Fix: the patch replaces the compiler's
   own placeholder positions.
-- **A custom id of `__proto__` is never found** (`generateFunctionId` returning `__proto__`, which `customIdCheck`
-  accepts): the manifest's quoted key `'__proto__': {…}` sets the object's prototype, and the lookup (`Object.hasOwn`)
-  misses it, so client and server calls answer "Server function info not found". A computed key in the manifest
-  generator does not reach builds: their ids are placeholders until the output patch. SPEC J4.4. No pin (start hunt
-  S6; waits on a decision). Fix: the id calls its function, or `customIdCheck` refuses it.
 - **A map whose `sourceRoot` is an invalid `file:` URL throws while locating a report** (`resolveSource`:
   `new URL` runs outside the `try`); no tool writes such a map. SPEC J6.5. No pin (start hunt S14, unreachable in
   practice). Fix: the URL is parsed inside the `try`, and the source is not found.

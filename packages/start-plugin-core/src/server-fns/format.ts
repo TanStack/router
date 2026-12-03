@@ -153,7 +153,8 @@ export function collisionOrder(
  * `error`: it never reached its handler: a character that splits or ends
  * the path or that a client percent-encodes, a dot segment, which URL
  * parsing removes, or a percent-encoding the server decodes to another id
- * or rejects (`readBack`). `deprecated`: an ASCII character outside RFC
+ * or rejects (`readBack`), or `__proto__`, which the manifest's object
+ * literal reads as its prototype. `deprecated`: an ASCII character outside RFC
  * 3986's unreserved set and `$`, which reaches the server but which proxies
  * and servers may encode or normalise.
  */
@@ -161,6 +162,7 @@ export function customIdCheck(id: string): 'ok' | 'deprecated' | 'error' {
   if (
     id === '.' ||
     id === '..' ||
+    id === '__proto__' ||
     /[^\x21-\x7e]|["#/<>?\\^`{}]/.test(id) ||
     (id.includes('%') && readBack(id) !== id)
   ) {
@@ -202,7 +204,7 @@ function readBack(id: string): string | undefined {
 
 /** The build error of a custom id `customIdCheck` refuses. */
 export function customIdError(fn: CustomIdSubject, id: string): string {
-  return `[tanstack-start] serverFns.generateFunctionId returned ${JSON.stringify(id)} for the server function ${fn.name} (functionName "${fn.functionName}") of ${fn.rootRel}. A server function id is one path segment of its URL: it cannot hold whitespace, control or non-ASCII characters or any of " # / < > ? \\ ^ \` { }, cannot be "." or "..", and cannot hold a percent-encoding the server reads as another id ("%41") or rejects. Use ASCII letters, digits, "-", ".", "_", "~" and "$".${id.includes('/') ? ` If the "/" comes from \`filename\`, hash it, e.g. \`createHash('sha1').update(\`\${filename}--\${functionName}\`).digest('hex')\` (\`node:crypto\`).` : ''}`
+  return `[tanstack-start] serverFns.generateFunctionId returned ${JSON.stringify(id)} for the server function ${fn.name} (functionName "${fn.functionName}") of ${fn.rootRel}. A server function id is one path segment of its URL: it cannot hold whitespace, control or non-ASCII characters or any of " # / < > ? \\ ^ \` { }, cannot be ".", ".." or "__proto__", and cannot hold a percent-encoding the server reads as another id ("%41") or rejects. Use ASCII letters, digits, "-", ".", "_", "~" and "$".${id.includes('/') ? ` If the "/" comes from \`filename\`, hash it, e.g. \`createHash('sha1').update(\`\${filename}--\${functionName}\`).digest('hex')\` (\`node:crypto\`).` : ''}`
 }
 
 /** The build warning of a custom id `customIdCheck` deprecates. */
