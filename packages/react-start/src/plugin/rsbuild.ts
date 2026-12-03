@@ -1,5 +1,5 @@
 import { tanStackStartRsbuild } from '@tanstack/start-plugin-core/rsbuild'
-import { reactStartDefaultEntryPaths } from './shared'
+import { assertRscReact, reactStartDefaultEntryPaths } from './shared'
 import type {
   TanStackStartRsbuildInputConfig,
   TanStackStartRsbuildPluginCoreOptions,
@@ -25,7 +25,16 @@ export function tanstackStart(
     }
   }
 
-  return tanStackStartRsbuild(corePluginOpts, options)
+  const plugin = tanStackStartRsbuild(corePluginOpts, options)
+  return rscEnabled
+    ? {
+        ...plugin,
+        setup(api) {
+          assertRscReact(api.context.rootPath)
+          return plugin.setup(api)
+        },
+      }
+    : plugin
 }
 
 /**

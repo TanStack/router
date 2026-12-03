@@ -11,7 +11,11 @@ import {
   reactStartRscVitePlugin,
 } from '@tanstack/react-start-rsc/plugin/vite'
 import path from 'pathe'
-import { reactStartDefaultEntryPaths, reactStartPluginDir } from './shared'
+import {
+  assertRscReact,
+  reactStartDefaultEntryPaths,
+  reactStartPluginDir,
+} from './shared'
 import type { PluginOption } from 'vite'
 
 const isInsideRouterMonoRepo =
@@ -50,6 +54,12 @@ export function tanstackStart(
   return [
     {
       name: 'tanstack-react-start:config',
+      config(config) {
+        if (rscEnabled) {
+          // (before any plugin starts work: Vite's own default root)
+          assertRscReact(path.resolve(config.root ?? process.cwd()))
+        }
+      },
       configEnvironment(environmentName, options) {
         const needsOptimizeDeps =
           environmentName === START_ENVIRONMENT_NAMES.client ||
