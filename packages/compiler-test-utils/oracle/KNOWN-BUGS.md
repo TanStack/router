@@ -220,6 +220,12 @@ import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without aski
   module's own compile drops it (`canonicalResource`: Rspack types the module as a script). The client gets a mock that
   is not the evaluated module's (never server code). SPEC J6.8. No pin (edge; landing-3 review, P1). Fix: the
   importer's plan and the module's compile agree on the target's kind, from the module type.
+- **A server gets the mock of a client-only file read as its bytes** (`import t from './a.client.ts?raw'` in SSR
+  code, Vite and Rsbuild, on the head; Rsbuild's `with { type: 'text' }` too, head and base): the importer's plan judges
+  the edge by the target's file rule, before any load of the bytes, and prints the mock (reported). Vite's server load
+  leaves bytes alone; its plan does not. A server runs nothing of those bytes: the safe direction. No pin (hole hunt
+  12-03, H12). Fix: one rule in the core, the importer's plan and the asset load alike: a server skips a target's own
+  denial for a bytes edge (an asset query; an import attribute, which the plan does not read yet).
 - **A `physical()` mount moved from directory A to B and back to A can miss a file created in A meanwhile**: the
   generator's watcher never unwatches (chokidar keeps an unwatched path ignored), and filters events by its current
   targets; a file created in A while the re-scan for the move back still runs is filtered against B's targets and not
