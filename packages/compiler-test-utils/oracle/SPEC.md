@@ -1007,7 +1007,7 @@ createServerFn().validator(s); export const f = base.handler(h)`), user factorie
   module, its mock (J6.6: `allowImport` is not asked; `excludeFiles` or the rules open the file). That is:
   a pattern import (`import.meta.glob`, a template-literal `import()`, `require.context` /
   `import.meta.webpackContext`; R142); an import a plugin or the bundler adds or rewrites
-  (`source.transformImport`); an importer the compiler does not compile; a file's text or data (`?raw`, JSON, CSS);
+  (`source.transformImport`, a Module Federation container's `exposes`); an importer the compiler does not compile; a file's text or data (`?raw`, JSON, CSS);
   a virtual module; a marker only the compiled module holds; the SSR module of a `'use client'` file a server
   component imports (J6.1). In dev and in builds it is reported as the denied file's own violation, whoever its
   importers are (checked, exempt, outside the scope), with the trace from an entry to it (the importer and, for a

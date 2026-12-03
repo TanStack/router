@@ -4,6 +4,7 @@ import path from 'node:path'
 import { beforeAll, describe, expect, test } from 'vitest'
 import {
   diagnosticsOf,
+  expectDiagnostic,
   expectNoDiagnostic,
   findDiagnostics,
 } from '@tanstack/compiler-test-utils/diagnostics'
@@ -306,6 +307,47 @@ console.log(secret())
       })
     },
   )
+})
+
+// A container's `exposes` is an import the compiler does not read: the denied
+// file is its own violation, and `'error'` fails on it in dev as in builds (SPEC J6.7).
+describe('Rsbuild dev: a denied file a Module Federation container exposes', () => {
+  test("behavior 'error': the compile fails, naming the file", async () => {
+    const recorder = violationRecorder({ behavior: 'error' })
+    const server = await startRsbuildStartDevServer({
+      compileTimeout,
+      start: { importProtection: recorder.importProtection },
+      config: {
+        environments: {
+          client: {
+            tools: {
+              rspack: (config: any, { rspack }: any) => {
+                config.plugins.push(
+                  new rspack.container.ContainerPlugin({
+                    name: 'holder',
+                    filename: 'container.js',
+                    exposes: { './d': './src/d.server.ts' },
+                  }),
+                )
+              },
+            },
+          },
+        },
+      } as never,
+      files: {
+        'src/d.server.ts': secretServerModule,
+        'src/entry.ts': `export {}\n`,
+      },
+    })
+    expect(reportedViolations({ root: server.root, ...recorder })).toEqual([
+      { environment: 'client', importer: 'src/d.server.ts' },
+    ])
+    expectDiagnostic(server.diagnostics, {
+      severity: 'error',
+      file: 'src/d.server.ts',
+      root: server.root,
+    })
+  })
 })
 
 describe('Rsbuild dev: reports across rebuilds', () => {

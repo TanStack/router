@@ -674,14 +674,18 @@ export class ImportProtectionEnv {
     }
   }
 
-  /** Whether the graph knows how `importerId` is reached. */
+  /**
+   * Whether the graph knows how `importerId` is reached: an entry, an
+   * importer, or a module with no file holding it (a Module Federation
+   * container exposing it: an import the compiler does not read).
+   */
   reachable(importerId: string): boolean {
     const g = this.graph
     if (!g) {
       return false
     }
     const node = { env: this.name, id: importerId }
-    if (g.isEntry(node)) {
+    if (g.isEntry(node) || g.imported?.(node)) {
       return true
     }
     for (const _ of (g.walkImporters ?? g.importers)(node) ??
