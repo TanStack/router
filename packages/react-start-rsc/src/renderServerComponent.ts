@@ -44,7 +44,7 @@ export function isRenderableRscHandle(
  *
  * @example
  * ```tsx
- * // In a loader or server function
+ * // In a server function's handler
  * const data = await renderServerComponent(<MyServerComponent foo="bar" />)
  *
  * // In the route component
