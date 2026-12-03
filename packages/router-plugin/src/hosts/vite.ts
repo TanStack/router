@@ -120,6 +120,11 @@ interface Session {
   unsubscribe: () => void
 }
 
+/** A compiled module's `meta`: the route registry digest of its file it was compiled against (`shouldTransformCachedModule`). */
+interface RouteMeta {
+  tanstackRouter?: { routeDigest: string | null }
+}
+
 /**
  * The router compiler as Vite plugins: route splitting (`autoCodeSplitting`)
  * and route HMR (`codeSplittingOptions.addHmr`, dev client envs only), and
@@ -280,6 +285,26 @@ export function createRouterCompilerVitePlugin(
     },
 
     /**
+     * A watch rebuild on Rollup (Vite 6/7) reuses the transform of a module
+     * whose text is unchanged. What the route registry says of its file
+     * decides its compile too (a virtual route config edit makes an
+     * imported module a route, to split, or no route again): a module whose
+     * file's registry digest moved since its compile is transformed again.
+     * Rolldown (Vite 8) transforms every module again and never calls it.
+     */
+    shouldTransformCachedModule({ id, meta }) {
+      const { compiler } = sessions.of(this.environment)
+      if (!compiler.wants(id)) {
+        return false
+      }
+      const compiled = (meta as RouteMeta).tanstackRouter?.routeDigest ?? null
+      return (
+        compiled !==
+        compiler.registry.digestFor(normalizePath(identify(id).path))
+      )
+    },
+
+    /**
      * A dev server calls it when it closes (or restarts): its session stops
      * listening. A build's environment is finished: its plans go before the
      * next environment builds.
@@ -322,6 +347,11 @@ export function createRouterCompilerVitePlugin(
       async handler(code, id) {
         const { compiler, bundledDev } = sessions.of(this.environment)
         const environment = this.environment
+        // (read before the compile, which reads the registry)
+        const routeDigest = compiler.registry.digestFor(
+          normalizePath(identify(id).path),
+        )
+        const meta: RouteMeta = { tanstackRouter: { routeDigest } }
         const result = await compiler.transform({
           id,
           code,
@@ -331,10 +361,11 @@ export function createRouterCompilerVitePlugin(
             environment.config.build.sourcemap !== false,
         })
         if (result.kind === 'pass') {
-          return null
+          // (a module without the record reads as compiled against null)
+          return routeDigest === null ? null : { meta }
         }
         if (result.kind === 'empty') {
-          return { code: result.code, map: result.map }
+          return { code: result.code, map: result.map, meta }
         }
         const { output: out, file, path } = result
         watchDependencies(this, out, file)
@@ -348,9 +379,9 @@ export function createRouterCompilerVitePlugin(
             this.warn(viteLog(d.message, at, code, name, path, dev)),
         })
         if (result.unchanged) {
-          return null
+          return { meta }
         }
-        return { code: out.code, map: out.map }
+        return { code: out.code, map: out.map, meta }
       },
     },
 

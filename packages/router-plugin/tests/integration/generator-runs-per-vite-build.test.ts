@@ -12,6 +12,7 @@ import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { viteVersions } from '@tanstack/compiler-vite-versions'
 import { createApp } from '@tanstack/compiler-test-utils/build-harness'
+import { workspacePackageLinks } from '@tanstack/compiler-test-utils/workspace-packages'
 import { tanstackRouter } from '../../src/vite'
 import { head, rootRoute } from '../build-harness'
 import type { GeneratorPlugin } from '@tanstack/router-generator'
@@ -290,6 +291,103 @@ describe.each(versions)('Vite $major', ({ major, load }) => {
         setTimeout(resolve, Math.max(1_000, 3 * reaction)),
       )
       expect(await treeRoutes(app.root)).toEqual(['/', '/later'])
+    },
+  )
+
+  // The route set decides a module's compile: a module the build already
+  // holds, unchanged, is compiled again when a virtual route config edit makes
+  // it a route (split) or no longer one (whole again). Rollup's watch cache
+  // (Vite 6/7) reused an unchanged module's transform.
+  test.each([
+    { edit: 'makes it a route', before: false },
+    { edit: 'makes it no route', before: true },
+  ])(
+    'a watch build compiles a module the build holds again when the virtual route config $edit',
+    async ({ before }) => {
+      const { createBuilder } = await vite()
+      const routeConfig = (about: boolean) =>
+        `import { index, rootRoute, route } from '@tanstack/virtual-file-routes'
+export const routes = rootRoute('__root.tsx', [index('index.tsx')${about ? `, route('/about', 'about.tsx')` : ''}])
+`
+      const app = await closeAtEnd(
+        () =>
+          createApp({
+            dir: harnessDir,
+            prefix: `.generator-runs-vite${major}-route-config-`,
+            packageJson: { type: 'module' },
+            symlinks: workspacePackageLinks(['@tanstack/virtual-file-routes']),
+            files: {
+              'routes.ts': routeConfig(before),
+              'routes/__root.tsx': rootRoute,
+              'routes/index.tsx': route('/'),
+              'routes/about.tsx': `${head}export const Route = createFileRoute('/about')({
+  component: About,
+})
+function About() {
+  return 'MARK_ABOUT'
+}
+`,
+              'entry.ts': `import { routeTree } from './routeTree.gen'
+import { Route as about } from './routes/about'
+console.log('MARK_ENTRY', routeTree, about)
+`,
+            },
+          }),
+        (opened) => opened.dispose(),
+      )
+      const builder = await createBuilder({
+        root: app.root,
+        configFile: false,
+        logLevel: 'silent',
+        plugins: [
+          tanstackRouter({
+            target: 'react',
+            routesDirectory: path.join(app.root, 'routes'),
+            generatedRouteTree: path.join(app.root, 'routeTree.gen.ts'),
+            virtualRouteConfig: path.join(app.root, 'routes.ts'),
+            autoCodeSplitting: true,
+          }),
+        ],
+        environments: {
+          client: {
+            build: {
+              outDir: 'dist/client',
+              watch: {},
+              minify: false,
+              rollupOptions: {
+                input: path.join(app.root, 'entry.ts'),
+                external: [/^@tanstack\//],
+              },
+            },
+          },
+        },
+      })
+      const { ended } = await watchBuild(builder)
+      /** Whether the client output holds About in a chunk of its own. */
+      const split = async () => {
+        const dir = path.join(app.root, 'dist/client')
+        const entries = await readdir(dir, {
+          recursive: true,
+          withFileTypes: true,
+        })
+        const texts = await Promise.all(
+          entries
+            .filter((entry) => entry.isFile() && entry.name.endsWith('.js'))
+            .map((entry) =>
+              readFile(path.join(entry.parentPath, entry.name), 'utf8'),
+            ),
+        )
+        const holding = texts.filter((text) => text.includes('MARK_ABOUT'))
+        return (
+          holding.length > 0 &&
+          holding.every((text) => !text.includes('MARK_ENTRY'))
+        )
+      }
+      expect(await split()).toBe(before)
+      const rebuilt = ended('client')
+      await writeFile(path.join(app.root, 'routes.ts'), routeConfig(!before))
+      await rebuilt
+      expect(await split()).toBe(!before)
     },
   )
 
