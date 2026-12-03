@@ -37,7 +37,7 @@ The route generator is rebuilt without Babel.
 
 **Start:**
 
-- `tanstackStart()` takes the router options of `tsr.config.json` that its own `router` options leave out (`routesDirectory` and `generatedRouteTree` included) instead of overwriting them with its defaults, and `router.disableTypes: true` builds: the JavaScript route tree gets no TypeScript footer.
+- `tanstackStart()` takes the router options of `tsr.config.json` that its own `router` options leave out (`routesDirectory` and `generatedRouteTree` included; an option set to `undefined` counts as left out) instead of overwriting them with its defaults, and `router.disableTypes: true` builds: the JavaScript route tree gets no TypeScript footer. A relative `routesDirectory` or `generatedRouteTree` resolves against `srcDirectory` in the plugin's `router` options and against the project root in `tsr.config.json`.
 - The client's route tree leaves out server-only routes on Rsbuild too (#8545), and orders each sibling list after leaving them out: a pathless layout whose only route below it is server-only no longer takes `/` from the index route. A route whose `server` handlers are in its route file and whose page is in its `.lazy` file (or a piece file) stays in it on Vite and Rsbuild (Vite pruned it, so client-side navigation to it failed), and so does a route whose `Route` export is reassigned after its declaration. The client's tree is found when `generatedRouteTree` is in a linked directory, one the generator creates included.
 - Prerender discovery includes a static route whose component is in its lazy file or a component piece (`about.lazy.tsx`, `about.component.vue`).
 
