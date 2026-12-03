@@ -667,6 +667,10 @@ export function statementRecipe(
   keepExport: boolean,
   code: string,
 ): StatementRecipe {
+  if (item.units.length === 0) {
+    // `export {}`: no unit, yet it makes the env module a module
+    return 'keep'
+  }
   const kept = item.units.filter((u) => retained.has(u))
   if (kept.length === 0) {
     // (only the env module renders a statement it keeps nothing of: the

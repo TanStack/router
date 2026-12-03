@@ -71,6 +71,29 @@ ${callByIdExports}`,
     },
   )
 
+  test('a module whose only import the client erases stays a module', async () => {
+    const { client } = await buildStart({
+      bundler,
+      files: {
+        ...routeFiles,
+        'src/fns.ts': `import { createServerOnlyFn } from '@tanstack/react-start'
+const ready = await Promise.resolve('MARK_MODULE')
+;(globalThis as any).fns = { ready, only: createServerOnlyFn(() => 1) }
+export {}
+`,
+        'src/client-entry.ts': `export { getRouter } from './router'
+import './fns'
+export const ready = () => (globalThis as any).fns.ready
+`,
+        'src/ssr-entry.ts': `export { getRouter } from './router'\n`,
+      },
+      entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
+    })
+    expect((await client.run(`return entry.ready()`)).result).toBe(
+      'MARK_MODULE',
+    )
+  })
+
   test('a hoisted server fn reads a const a type of its name precedes', async () => {
     const { client, ssr } = await buildStart({
       bundler,
