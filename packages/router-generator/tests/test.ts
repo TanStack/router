@@ -3,6 +3,7 @@
  * evaluate route trees (`routeTreeHost`) and serve them to a browser
  * (`clientHost`), and the helpers bound to `appRoot` and `routeTreeHost`.
  */
+import { closeViteServer } from '@tanstack/compiler-test-utils/dev-server'
 import { test as base } from '@tanstack/compiler-test-utils/test'
 import * as app from './app'
 import { createClientServer } from './consumer-client'
@@ -24,7 +25,7 @@ export const test = base
         await Promise.all(
           [...hosts.values()].map((host) =>
             host.then(
-              ({ server }) => server.close(),
+              ({ server }) => closeViteServer(server),
               () => {},
             ),
           ),
@@ -47,7 +48,7 @@ export const test = base
         await Promise.all(
           [...servers.values()].map((server) =>
             server.then(
-              (started) => started.close(),
+              (started) => closeViteServer(started),
               () => {},
             ),
           ),

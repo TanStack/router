@@ -68,9 +68,10 @@ export async function createClientServer(dir: string, framework: string) {
     appType: 'custom',
     plugins,
     customLogger: createLogger('silent'),
+    // (Vite's own port: `port: 0` would probe a free port, close it and bind
+    // it later, and another process can take it meanwhile)
     server: {
       host: '127.0.0.1',
-      port: 0,
       watch: null,
       fs: { strict: false },
     },
