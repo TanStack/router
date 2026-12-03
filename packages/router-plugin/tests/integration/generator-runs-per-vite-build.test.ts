@@ -298,12 +298,18 @@ describe.each(versions)('Vite $major', ({ major, load }) => {
   // holds, unchanged, is compiled again when a virtual route config edit makes
   // it a route (split) or no longer one (whole again). Rollup's watch cache
   // (Vite 6/7) reused an unchanged module's transform.
+  // (behind another router plugin: Rollup takes the first plugin's answer)
   test.each([
-    { edit: 'makes it a route', before: false },
-    { edit: 'makes it no route', before: true },
+    { edit: 'makes it a route', before: false, behind: false },
+    { edit: 'makes it no route', before: true, behind: false },
+    {
+      edit: 'makes it a route, behind another router plugin',
+      before: false,
+      behind: true,
+    },
   ])(
     'a watch build compiles a module the build holds again when the virtual route config $edit',
-    async ({ before }) => {
+    async ({ before, behind }) => {
       const { createBuilder } = await vite()
       const routeConfig = (about: boolean) =>
         `import { index, rootRoute, route } from '@tanstack/virtual-file-routes'
@@ -320,6 +326,8 @@ export const routes = rootRoute('__root.tsx', [index('index.tsx')${about ? `, ro
               'routes.ts': routeConfig(before),
               'routes/__root.tsx': rootRoute,
               'routes/index.tsx': route('/'),
+              'widget/__root.tsx': rootRoute,
+              'widget/index.tsx': route('/'),
               'routes/about.tsx': `${head}export const Route = createFileRoute('/about')({
   component: About,
 })
@@ -340,6 +348,16 @@ console.log('MARK_ENTRY', routeTree, about)
         configFile: false,
         logLevel: 'silent',
         plugins: [
+          ...(behind
+            ? [
+                tanstackRouter({
+                  target: 'react',
+                  routesDirectory: path.join(app.root, 'widget'),
+                  generatedRouteTree: path.join(app.root, 'widgetTree.gen.ts'),
+                  autoCodeSplitting: true,
+                }),
+              ]
+            : []),
           tanstackRouter({
             target: 'react',
             routesDirectory: path.join(app.root, 'routes'),
@@ -390,6 +408,86 @@ console.log('MARK_ENTRY', routeTree, about)
       expect(await split()).toBe(!before)
     },
   )
+
+  // Rollup (Vite 6/7) asks the plugins in order whether to transform an
+  // unchanged module again, and takes the first answer: a plugin of the app
+  // after the router decides for a module that is no route.
+  test('a watch build lets a later plugin transform an unchanged module again', async () => {
+    const { createBuilder } = await vite()
+    const app = await closeAtEnd(
+      () =>
+        createApp({
+          dir: harnessDir,
+          prefix: `.generator-runs-vite${major}-later-plugin-`,
+          packageJson: { type: 'module' },
+          files: {
+            'routes/__root.tsx': rootRoute,
+            'routes/index.tsx': route('/'),
+            'stamp.ts': 'export const stamp = __STAMP__\n',
+            'other.ts': 'export const other = 1\n',
+            'entry.ts': `import { routeTree } from './routeTree.gen'
+import { stamp } from './stamp'
+import { other } from './other'
+console.log(routeTree, stamp, other)
+`,
+          },
+        }),
+      (opened) => opened.dispose(),
+    )
+    let stamp = 'MARK_STAMP_1'
+    const stamping: ViteModule.Plugin = {
+      name: 'test:stamp',
+      transform(code, id) {
+        return id.endsWith('/stamp.ts')
+          ? code.replace('__STAMP__', JSON.stringify(stamp))
+          : null
+      },
+      shouldTransformCachedModule({ id }) {
+        return id.endsWith('/stamp.ts') || null
+      },
+    }
+    const builder = await createBuilder({
+      root: app.root,
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [
+        tanstackRouter({
+          target: 'react',
+          routesDirectory: path.join(app.root, 'routes'),
+          generatedRouteTree: path.join(app.root, 'routeTree.gen.ts'),
+          autoCodeSplitting: true,
+        }),
+        stamping,
+      ],
+      environments: {
+        client: {
+          build: {
+            outDir: 'dist/client',
+            watch: {},
+            minify: false,
+            rollupOptions: {
+              input: path.join(app.root, 'entry.ts'),
+              external: [/^@tanstack\//],
+            },
+          },
+        },
+      },
+    })
+    const { ended } = await watchBuild(builder)
+    expect(await output(path.join(app.root, 'dist/client'))).toContain(
+      'MARK_STAMP_1',
+    )
+    stamp = 'MARK_STAMP_2'
+    const rebuilt = ended('client')
+    await writeFile(
+      path.join(app.root, 'other.ts'),
+      'export const other = 2\n',
+    )
+    await rebuilt
+    expect(await output(path.join(app.root, 'dist/client'))).toContain(
+      'MARK_STAMP_2',
+    )
+  })
 
   test('a dev server generates the route tree once', async () => {
     const { createServer } = await vite()

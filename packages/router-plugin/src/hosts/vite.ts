@@ -120,10 +120,16 @@ interface Session {
   unsubscribe: () => void
 }
 
-/** A compiled module's `meta`: the route registry digest of its file it was compiled against (`shouldTransformCachedModule`). */
-interface RouteMeta {
-  tanstackRouter?: { routeDigest: string | null }
-}
+/**
+ * A compiled module's `meta`: the route registry digest of its file it was
+ * compiled against (`shouldTransformCachedModule`), under a key of each
+ * instance's own (Rollup merges a transform's `meta` into the module's
+ * shallowly: another instance's entry stays).
+ */
+type RouteMeta = Record<string, string | null | undefined>
+
+const routeMetaKey = (compiler: RouterCompiler) =>
+  `tanstackRouter:${compiler.routesDirectory}`
 
 /**
  * The router compiler as Vite plugins: route splitting (`autoCodeSplitting`)
@@ -290,17 +296,19 @@ export function createRouterCompilerVitePlugin(
      * decides its compile too (a virtual route config edit makes an
      * imported module a route, to split, or no route again): a module whose
      * file's registry digest moved since its compile is transformed again.
+     * Otherwise it answers nothing: Rollup takes the first plugin's answer,
+     * and a later plugin (another instance, Vite's own) decides too.
      * Rolldown (Vite 8) transforms every module again and never calls it.
      */
     shouldTransformCachedModule({ id, meta }) {
       const { compiler } = sessions.of(this.environment)
       if (!compiler.wants(id)) {
-        return false
+        return null
       }
-      const compiled = (meta as RouteMeta).tanstackRouter?.routeDigest ?? null
+      const compiled = (meta as RouteMeta)[routeMetaKey(compiler)] ?? null
       return (
         compiled !==
-        compiler.registry.digestFor(normalizePath(identify(id).path))
+          compiler.registry.digestFor(normalizePath(identify(id).path)) || null
       )
     },
 
@@ -351,7 +359,7 @@ export function createRouterCompilerVitePlugin(
         const routeDigest = compiler.registry.digestFor(
           normalizePath(identify(id).path),
         )
-        const meta: RouteMeta = { tanstackRouter: { routeDigest } }
+        const meta: RouteMeta = { [routeMetaKey(compiler)]: routeDigest }
         const result = await compiler.transform({
           id,
           code,
