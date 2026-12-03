@@ -29,7 +29,8 @@ interface EmittedSourceMap {
  * The file a source of an emitted map names: `webpack://<namespace>/` names
  * (the bundler's `output.devtoolNamespace`) resolve from the compiler's
  * context, other relative names from the map's directory. Null: a `file:`
- * URL no path of this system stands for (`file://buildhost/x.ts`).
+ * URL no path of this system stands for: one of another host
+ * (`file://buildhost/x.ts`, which Windows would read as a network path).
  */
 function fileOf(
   source: string,
@@ -45,6 +46,10 @@ function fileOf(
   }
   if (name.startsWith('file:')) {
     try {
+      const host = new URL(name).hostname
+      if (host !== '' && host !== 'localhost') {
+        return null
+      }
       return fileURLToPath(name)
     } catch {
       return null

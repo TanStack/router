@@ -4,8 +4,10 @@
  * coverage: no oracle app names a source by a `file:` URL of another host,
  * builds under a path with a `#` on Rsbuild, or reads a compile's read list.
  */
+import fs from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { pathToFileURL } from 'node:url'
+import { describe, expect, it, vi } from 'vitest'
 
 import { emittedMapTexts, locateDiagnostics } from '../src/compiler'
 import { MemoryHost } from './helpers'
@@ -89,6 +91,12 @@ describe('a located diagnostic of a derived module', () => {
 
 describe('the fill of an emitted map', () => {
   it('skips a source named by a file URL of another host', () => {
+    // (the reads the fill makes; none reaches a disk or a network)
+    const reads: Array<string> = []
+    const read = vi.spyOn(fs, 'readFileSync').mockImplementation((file) => {
+      reads.push(String(file))
+      throw new Error('ENOENT')
+    })
     // (absolute on this system: a drive letter on Windows)
     const app = path.resolve('/app')
     let compilationHook!: (compilation: never) => void
@@ -129,13 +137,23 @@ describe('the fill of an emitted map', () => {
     } as never)
     const map = {
       version: 3,
-      sources: ['file://buildhost/x.ts', 'webpack:///./src/a.ts'],
+      sources: [
+        'file://buildhost/x.ts',
+        pathToFileURL(path.join(app, 'src/b.ts')).href.replace(
+          'file:///',
+          'file://localhost/',
+        ),
+        'webpack:///./src/a.ts',
+      ],
       mappings: '',
     }
     processAssets({
       'main.js': { source: () => '' },
       'main.js.map': { source: () => JSON.stringify(map) },
     })
+    read.mockRestore()
     expect(updated).toEqual(['main.js.map'])
+    // (`localhost` is this system)
+    expect(reads).toEqual([path.join(app, 'src/b.ts')])
   })
 })
