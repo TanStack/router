@@ -452,7 +452,9 @@ async function viteApp(
       edited = server.logs.length
       await server.rename(from, to)
     },
-    settle: () => server.settle(),
+    settle: async () => {
+      await server.settle()
+    },
     errors: () =>
       server.logs
         .slice(edited)
