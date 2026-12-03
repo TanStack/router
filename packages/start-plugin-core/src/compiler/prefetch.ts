@@ -415,38 +415,60 @@ export async function prefetchStartValues(
     answerFromRegistry: opts.answerFromRegistry,
   })
 
-  /** An export of `id` (or of a namespace it exports) that server code can still be attached to. An ordinary package's are not followed (the package class, not the summaries). */
+  /** The names `id` may export: its own and its stars' (an ordinary package's are not followed: the package class, not the summaries). */
+  const exportNames = async (
+    id: string,
+    names: Set<string>,
+    seen: Set<string>,
+  ) => {
+    if (seen.has(id) || !opts.classes.readsOnDemand(id)) {
+      return
+    }
+    seen.add(id)
+    if (isKnownSpecifier(table, id)) {
+      for (const name of Object.keys(ownEntry(table.factories, id) ?? {})) {
+        names.add(name)
+      }
+      return
+    }
+    // (a module without a summary exports nothing to follow)
+    if (!(await ctx.parts.readable(id))) {
+      return
+    }
+    for (const name of await ctx.parts.names(id)) {
+      names.add(name)
+    }
+    for (const star of (await ctx.parts.shape(id)).stars) {
+      const target = await ctx.resolveFrom(star, id)
+      if (target !== null) {
+        await exportNames(target, names, seen)
+      }
+    }
+  }
+
+  /**
+   * An export of `id` that server code can still be attached to, or a
+   * namespace with one. Each name is read off `id` itself, so ESM's rules
+   * apply: a star carries no `default`, the module's own names shadow its
+   * stars', and a name two stars export differently is none.
+   */
   const openExport = async (
     id: string,
     seen: Set<string>,
   ): Promise<string | null> => {
-    if (seen.has(id) || !opts.classes.readsOnDemand(id)) {
+    if (seen.has(id)) {
       return null
     }
     seen.add(id)
-    if (isKnownSpecifier(table, id)) {
-      return takesServerCode(table, { t: 'namespace', specifier: id })
-        ? id
-        : null
-    }
-    // (a module without a summary exports nothing to follow)
-    if (!(await ctx.parts.readable(id))) {
-      return null
-    }
-    for (const name of await ctx.parts.names(id)) {
+    const names = new Set<string>()
+    await exportNames(id, names, new Set())
+    for (const name of names) {
       const v = await exportValue(id, name, LookupPath.start())
-      const open = takesServerCode(table, v)
-        ? name
-        : v.t === 'namespace' && (await openExport(v.specifier, seen))
-      if (open) {
-        return open
-      }
-    }
-    for (const star of (await ctx.parts.shape(id)).stars) {
-      const target = await ctx.resolveFrom(star, id)
-      const open = target !== null && (await openExport(target, seen))
-      if (open) {
-        return open
+      if (
+        takesServerCode(table, v) ||
+        (v.t === 'namespace' && (await openExport(v.specifier, seen)) !== null)
+      ) {
+        return name
       }
     }
     return null
@@ -544,29 +566,31 @@ export async function prefetchStartValues(
     for (const e of t0.exports) {
       const fact = 'name' in e ? ownEntry(summary.exports, e.name) : undefined
       const start = LookupPath.start()
+      const namespace =
+        fact?.kind === 'namespace'
+          ? fact.specifier
+          : e.kind === 'star'
+            ? e.specifier
+            : null
       const v =
         fact?.kind === 'local'
           ? await reduce(fact.value, self, start)
           : fact?.kind === 'reExport'
             ? await importedValue(self, fact.specifier, fact.fromName, start)
-            : e.kind === 'star' || e.kind === 'namespace'
+            : namespace !== null
               ? await reduce(
-                  { t: 'namespace', specifier: e.specifier },
+                  { t: 'namespace', specifier: namespace },
                   self,
                   start,
                 )
               : UNKNOWN
-      // the value itself is open, or a namespace with an open export (its
-      // name; null: a Start package's)
-      const isNamespace = !takesServerCode(table, v)
-      let inNamespace: string | null = null
-      if (isNamespace) {
-        const open =
-          v.t === 'namespace' ? await openExport(v.specifier, new Set()) : null
-        if (open === null) {
-          continue
-        }
-        inNamespace = isKnownSpecifier(table, open) ? null : open
+      // the value itself is open, or a namespace with an open export
+      const whole = v.t === 'namespace'
+      const inNamespace = whole
+        ? await openExport(v.specifier, new Set())
+        : null
+      if (whole ? inNamespace === null : !takesServerCode(table, v)) {
+        continue
       }
       relevant = true
       const imported = e.kind === 'local' ? importOf(e.local) : null
@@ -576,15 +600,18 @@ export async function prefetchStartValues(
           : e.kind === 'expression'
             ? undefined
             : e.specifier
-      const name = isNamespace
-        ? inNamespace
+      // (null: a Start package's own exports)
+      const name = whole
+        ? isKnownSpecifier(table, v.specifier)
+          ? null
+          : inNamespace
         : e.kind === 'reExport'
           ? e.fromName
           : (imported?.imported ?? null)
       lateExports.push(
         from === undefined
           ? { range: e.range }
-          : { range: e.range, reExport: { from, whole: isNamespace, name } },
+          : { range: e.range, reExport: { from, whole, name } },
       )
     }
   }

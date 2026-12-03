@@ -75,6 +75,21 @@ console.log(m, count)`,
     },
   )
 
+  // SPEC J4.12: an importer reads the SFC's file, not this output, so it cannot follow the namespace
+  test('a <script> block re-exporting the package namespace is refused at the export', async () => {
+    const source = `<script lang="ts">
+import * as Start from '@tanstack/vue-start'
+export { Start }
+export default {}
+</script>
+
+<template>
+  <p>page</p>
+</template>
+`
+    expectCompileError(await refusalOf(source), { source, at: 'Start }' })
+  })
+
   test('an escape the author wrote in a <script setup lang="ts"> block is refused', async () => {
     const source = sfc(
       `import { base } from './b'

@@ -111,6 +111,15 @@ const supported: Array<Shape> = [
     code: `import * as F from './f'\nimport { db } from './db.server'\nexport const fn = F.createServerFn().handler(async () => db.x())`,
   },
   {
+    // (`export *` carries no `default`)
+    name: 'an app namespace passed on, whose star target exports the factory as `default`',
+    files: {
+      'helpers.ts': `import { createServerFn } from '@tanstack/react-start'\nexport default createServerFn\nexport const title = 'title'\n`,
+      'barrel.ts': `export * from './helpers'\n`,
+    },
+    code: `${P}import * as barrel from './barrel'\nexport const titles = Object.values(barrel)\nexport const fn = createServerFn().handler(async () => db.x())`,
+  },
+  {
     name: 'a const alias',
     code: `${P}const csf = createServerFn\nexport const fn = csf().handler(async () => db.x())`,
   },
@@ -671,6 +680,12 @@ const refused: Array<Refused> = [
     name: 'the package namespace passed to a function',
     code: `import * as S from '@tanstack/react-start'\nimport { db } from './db.server'\nconst pick = (s: any) => s.createServerFn\nexport const fn = pick(S)().handler(async () => db.x())`,
     at: 'S)()',
+  },
+  {
+    name: 'an app namespace starring the package, passed to a function',
+    files: { 'f.ts': `export * from '@tanstack/react-start'\n` },
+    code: `import * as F from './f'\nimport { db } from './db.server'\nconst attach = (f: any) => f.createServerFn().handler(async () => db.x())\nexport const fn = attach(F)`,
+    at: 'F)',
   },
   {
     name: "a `\\0` virtual module's namespace passed to a function",

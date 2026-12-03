@@ -161,15 +161,29 @@ export * from './b'
 `,
       at: 'export *',
     },
+    {
+      name: 'the package namespace it imports',
+      mdx: `# Page
+
+import * as Start from '@tanstack/react-start'
+export { Start }
+`,
+      at: 'Start }',
+      entry: `import { Start } from './page.mdx'
+export const fn = Start.createServerFn().handler(async () => 'MARK_MDX_FINISHED')
+`,
+    },
   ])(
     'a module exporting $name fails the client build at the export: an importer cannot follow it',
-    async ({ mdx: source, at }) => {
+    async ({ mdx: source, at, entry }) => {
       const error: unknown = await buildStart({
         bundler,
         files: {
           'src/b.ts': files['src/b.ts'],
           'src/page.mdx': source,
-          'src/entry.ts': `import { base } from './page.mdx'
+          'src/entry.ts':
+            entry ??
+            `import { base } from './page.mdx'
 export const fn = base.handler(async () => 'MARK_MDX_FINISHED')
 `,
         },
