@@ -58,7 +58,7 @@ interface SymbolInfo {
   isImport: boolean
   /** The scope's node range for source bindings (module scope → null). */
   scopeRange: { start: number; end: number } | null
-  /** Whether a source binding is a `let`/`var`/parameter (reassignable). */
+  /** Whether code may assign a source binding: anything but a `const` or an import (a function or class declaration too). */
   reassignable: boolean
   initialisation: Initialisation
 }
@@ -106,11 +106,7 @@ export class SymbolTable {
         moduleLevel,
         isImport: b.has(BindingFlags.Import),
         scopeRange,
-        reassignable:
-          !b.has(BindingFlags.Const) &&
-          !b.has(BindingFlags.Function) &&
-          !b.has(BindingFlags.Class) &&
-          !b.has(BindingFlags.Import),
+        reassignable: !b.has(BindingFlags.Const) && !b.has(BindingFlags.Import),
         initialisation: initialisationOf(b),
       })
     }

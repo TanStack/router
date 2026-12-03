@@ -294,4 +294,30 @@ function Form() {
 return options.beforeLoad()`),
     ).toBe('DIV')
   })
+
+  // a function declaration the module reassigns is a binding like a `let`
+  it.each(['function', 'export function'])(
+    'keeps beforeLoad reading the element when the binding is a reassigned `%s`',
+    async (declaration) => {
+      const route = await loadRoute(
+        `import { createFileRoute } from '@tanstack/solid-router'
+${declaration} box(el: HTMLElement) {}
+;(box as any) = undefined
+export const Route = createFileRoute('/')({
+  beforeLoad: () => (box as any)?.tagName ?? 'none',
+  component: Form,
+})
+function Form() {
+  return <div ref={box}>form</div>
+}
+`,
+        { targetFramework: 'solid' },
+      )
+      await expectValidModules(route)
+      expect(
+        await route.run(`await render('component')
+return options.beforeLoad()`),
+      ).toBe('DIV')
+    },
+  )
 })

@@ -1254,8 +1254,9 @@ function isRefAttributeValue(file: SourceFile, node: Node): boolean {
 
 /**
  * Marks the Solid `ref={x}` reads that may assign `x` (`ClassifiedRef.assigns`):
- * `callback` when the binding's one declaration initialises it with a
- * function (Solid calls it, unless other code assigned it), else `value`.
+ * `callback` when the binding's one declaration gives it a function (a
+ * function declaration, an initialiser; Solid calls it, unless other code
+ * assigned it), else `value`.
  */
 function refAssigns(
   file: SourceFile,
@@ -1263,16 +1264,20 @@ function refAssigns(
 ): void {
   for (const { ref, binding } of targets) {
     const decl = binding.declarations[0]
-    const declarator = decl ? file.parentOf(decl) : null
-    const init =
-      binding.declarations.length === 1 &&
-      declarator?.type === 'VariableDeclarator' &&
-      declarator.id === decl &&
-      declarator.init !== null
-        ? unwrapExpression(declarator.init).type
-        : null
+    const declarator =
+      decl && binding.declarations.length === 1 ? file.parentOf(decl) : null
+    const value =
+      declarator?.type === 'FunctionDeclaration' && declarator.id === decl
+        ? declarator.type
+        : declarator?.type === 'VariableDeclarator' &&
+            declarator.id === decl &&
+            declarator.init !== null
+          ? unwrapExpression(declarator.init).type
+          : null
     ref.assigns =
-      init === 'ArrowFunctionExpression' || init === 'FunctionExpression'
+      value === 'FunctionDeclaration' ||
+      value === 'ArrowFunctionExpression' ||
+      value === 'FunctionExpression'
         ? 'callback'
         : 'value'
   }

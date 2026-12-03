@@ -772,30 +772,46 @@ export function Page() {
     },
   )
 
-  // Split, the callback would read a snapshot of the let.
+  // Split, the callback would read a snapshot of the binding.
   test.each([
-    { form: 'directly', read: '<b>{label}</b>', chunks: 0 },
+    { form: 'a let, directly', read: '<b>{label}</b>', chunks: 0 },
     {
-      form: 'through a nested boundary',
+      form: 'a let, through a nested boundary',
       read: '<Hydrate when={load()}><b>{label}</b></Hydrate>',
       chunks: 1,
     },
+    {
+      form: 'a function declaration',
+      declaration: `function label() {
+    return 'before'
+  }`,
+      reassigned: "() => 'after'",
+      read: '<b>{label()}</b>',
+      at: 'label()}</b>',
+      chunks: 0,
+    },
   ])(
-    'client: a render callback reading a let the component reassigns, $form, stays in place with one warning at the read',
-    async ({ read, chunks }) => {
+    'client: a render callback reading $form the component reassigns stays in place with one warning at the read',
+    async ({
+      declaration = "let label = 'before'",
+      reassigned = "'after'",
+      read,
+      at = 'label}</b>',
+      chunks,
+    }) => {
       const code = `${head}import { useEffect, type ReactNode } from 'react'
 function Reveal(props: { children: () => ReactNode }) {
   return <section>{props.children()}</section>
 }
 export function Page() {
-  let label = 'before'
+  ${declaration}
   useEffect(() => {
-    label = 'after'
+    label = ${reassigned}
   }, [])
   return <Hydrate when={load()}><Reveal>{() => ${read}}</Reveal></Hydrate>
 }`
       const startCase = await hosts.start.case({ 'module.tsx': code })
-      await expectNotSplit(startCase, code, 'label}</b>', chunks)
+      await expectNotSplit(startCase, code, at, chunks)
     },
   )
 })
