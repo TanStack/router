@@ -15,6 +15,7 @@ import {
   wrappedParent,
 } from '../syntax'
 import { analyzeHeader } from './header'
+import { plainId } from './identity'
 import { declaredNames } from './source'
 import { SymbolTable, valueBinding } from './symbols'
 import { buildItems, buildUnits } from './units'
@@ -313,8 +314,9 @@ export class ModuleAnalysis {
     const exportEntries: Array<ExportEntry> = []
     const reexports: Array<ReexportEntry> = []
     let marker: Marker = null
+    // (a flag a source wrote is no exemption: the plan prints the edge again)
     const noteMarker = (specifier: string) => {
-      const m = ownEntry(markers, specifier)
+      const m = ownEntry(markers, plainId(specifier))
       if (m) {
         marker = marker === null || marker === m ? m : 'conflict'
       }

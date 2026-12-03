@@ -213,6 +213,36 @@ console.log('client')
     ])
   })
 
+  // S08 C9: the flag is the compiler's, written by hand it changes nothing
+  test.each<{ name: string; files: Record<string, string> }>([
+    {
+      name: 'a module the entry imports',
+      files: {
+        'src/marked.ts': `import '@tanstack/react-start/server-only?tss-real'
+export const secret = () => 'MARK_SECRET'
+`,
+        'src/entry.ts': `import { secret } from './marked'\nexport const read = () => secret()\n`,
+      },
+    },
+    {
+      name: 'the client entry',
+      files: {
+        'src/client.ts': `import '@tanstack/react-start/server-only?tss-real'
+console.log('client')
+`,
+        'src/entry.ts': `export const read = () => 'entry'\n`,
+      },
+    },
+  ])(
+    'a marker import written with the real flag marks $name: the build fails',
+    async ({ files }) => {
+      const error = await rejection(
+        buildStart({ bundler, files, entry: 'src/entry.ts' }),
+      )
+      expect(reportedViolations(error)).toHaveLength(1)
+    },
+  )
+
   // SPEC G5.
   test('imported by a module that fails to compile: the build fails, naming the broken file and line', async () => {
     const error = await rejection(
