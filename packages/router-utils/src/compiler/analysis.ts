@@ -302,7 +302,7 @@ export class ModuleAnalysis {
   private readonly jsx: JsxDialect
   private readonly markerTable: Record<string, 'server-only' | 'client-only'>
   private tier1: Tier1 | null = null
-  private jsxReads: ReadonlyArray<{ binding: Binding; at: Node }> | null = null
+  private jsxReads: ReadonlyArray<ImplicitRead> | null = null
   private readonly importByStatement = new Map<number, number>()
   /**
    * The declaration (declarator or function) of each top-level declared
@@ -761,15 +761,19 @@ export class ModuleAnalysis {
         uses.members.push(member)
       }
     }
-    // (a namespace a pragma names is read for a member the read does not
-    // keep: any name)
+    // (a namespace a pragma names is read for the pragma's member, any name
+    // when it names the namespace itself)
     for (const r of this.implicitJsxReads()) {
       if (r.binding === b && keep(r.at.start)) {
         uses.live = true
         if (!namespace) {
           return uses
         }
-        uses.opaque = true
+        if (r.member === null) {
+          uses.opaque = true
+        } else if (!uses.members.includes(r.member)) {
+          uses.members.push(r.member)
+        }
       }
     }
     return uses
@@ -779,22 +783,24 @@ export class ModuleAnalysis {
    * The reads no identifier spells, by value where the JSX is: Solid's
    * directives (`<p use:tip>`) name their function in a JSX attribute only,
    * and a classic JSX transform calls the factories its pragmas name (`@jsx
-   * h`, `@jsxFrag Fragment`, React's by default). Placement (`t1`) and the
-   * edge names (`importUses`) both count them.
+   * h`, `@jsxFrag Fragment`, React's by default; `@jsx ui.h` reads member
+   * `h` of `ui`). Placement (`t1`) and the edge names (`importUses`) both
+   * count them.
    */
-  private implicitJsxReads(): ReadonlyArray<{ binding: Binding; at: Node }> {
+  private implicitJsxReads(): ReadonlyArray<ImplicitRead> {
     if (this.jsxReads !== null) {
       return this.jsxReads
     }
     const file = this.file
-    const reads: Array<{ binding: Binding; at: Node }> = []
+    const reads: Array<ImplicitRead> = []
     const solid = this.jsx === 'solid'
     const factories = jsxFactories(this.header, this.source.code)
     if (solid || factories !== null) {
       const read = (name: string, at: Node) => {
-        const binding = valueBinding(file.scopeOf(at), name)
+        const [root, member] = name.split('.')
+        const binding = valueBinding(file.scopeOf(at), root!)
         if (binding !== null) {
-          reads.push({ binding, at })
+          reads.push({ binding, at, member: member ?? null })
         }
       }
       walk(file.program, {
@@ -1087,6 +1093,13 @@ export class ModuleAnalysis {
   }
 }
 
+/** A read no identifier spells (`implicitJsxReads`): of `binding`, at `at`; `member`, the first member a dotted pragma reads of it. */
+interface ImplicitRead {
+  binding: Binding
+  at: Node
+  member: string | null
+}
+
 interface ImportUses {
   live: boolean
   /** Statically read member names (namespace bindings). */
@@ -1239,9 +1252,9 @@ const PRAGMA_NAMES = new RegExp(
 )
 
 /**
- * The names a classic JSX transform's calls start with (`h` of `@jsx h`,
- * `Preact` of `@jsx Preact.h`), where a JSX pragma of the header asks for
- * one; null: none does.
+ * The factories a classic JSX transform calls (`h` of `@jsx h`, `Preact.h`
+ * of `@jsx Preact.h`), where a JSX pragma of the header asks for one; null:
+ * none does.
  */
 function jsxFactories(
   header: Header,
@@ -1268,10 +1281,9 @@ function jsxFactories(
   if (element === null && fragment === null && !classic) {
     return null
   }
-  const root = (name: string) => name.split('.')[0]!
   return {
-    element: root(element ?? 'React'),
-    fragment: root(fragment ?? 'React'),
+    element: element ?? 'React.createElement',
+    fragment: fragment ?? 'React.Fragment',
   }
 }
 

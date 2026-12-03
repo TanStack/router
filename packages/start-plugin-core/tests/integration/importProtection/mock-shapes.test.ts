@@ -493,6 +493,25 @@ export const read = () => [Page(), List()]
     },
     expected: [mock, mock],
   },
+  'a denied CommonJS file read through its namespace by the classic JSX factories':
+    {
+      files: {
+        'jsx.server.cjs': `exports.h = () => 'MARK_SECRET'
+exports.Frag = 'MARK_SECRET'
+`,
+        'page.tsx': `/** @jsxRuntime classic */
+/** @jsx ui.h */
+/** @jsxFrag ui.Frag */
+import * as ui from './jsx.server.cjs'
+export const Page = () => <div />
+export const List = () => <></>
+`,
+        'entry.ts': `import { Page, List } from './page'
+export const read = () => [Page(), List()]
+`,
+      },
+      expected: [mock, mock],
+    },
   'a namespace member read in a function declared before the import': {
     files: {
       ...dbLib,
