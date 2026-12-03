@@ -995,6 +995,17 @@ properties of undefined (reading 'id')`, page 500 (build and dev). `main` resolv
   `detect()` runs once, `main` runs it again in its copy). With `let cfg` assigned in the children, the children stay
   in place with a warning (decision 12), where `main`'s chunk assigns its copy. Rare (a
   top-level statement declaring a `var` and reading module state the children use). No test.
+- **RSC: the server-fn provider module runs every top-level effect of its file** (R151/R154, as `main`): a route
+  module that defines server fns and sets `Theme.displayName = 'Theme'` beside `const Theme = createContext(…)`
+  brings `Theme` and `createContext` into the provider, which runs under `react-server`, and the server fn answers
+  500 (`createContext` is not available there). Main keeps the same statements and fails the same way. Ruled as is
+  (2026-12-03, open Q4): rooting only effects a server fn needs has too many edge cases. Workaround: define the context
+  in the UI module, or the server fns in a module of their own. SPEC J4.2. No row.
+- **Two Start projects in one process share the route manifest and the prerender paths** (`main` too; detail review
+  S13 rows 3/5, S14 B12): `globalThis.TSS_ROUTES_MANIFEST` and `globalThis.TSS_PRERENDABLE_PATHS` are process globals,
+  so a second project's build reads the last generator's manifest, and a page-only prerender the paths a previous
+  project's discovery wrote. Same class as the second-`buildApp()` entries below; moving them to run-scoped state
+  (R126) is a design-sized change. Build each project in a process of its own. No row.
 - **Vite: a second `buildApp()` in one process prerenders with the first build's server** (re-check 6 finding 2, the
   Vite half; seen on 0a261a0259 with `/var/tmp/rsc-p1-r10/vite-prerender/app/run.mjs`, `main` not run). A program that
   calls `createBuilder()` and `buildApp()` again after an edit writes the first build's page to

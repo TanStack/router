@@ -97,9 +97,12 @@ export interface StartEnvConfig {
   /**
    * Whether the server-fn provider is a different env than the SSR caller
    * (RSC: the `rsc` environment or layer). Every module defining server fns
-   * then gets a derived provider module (`?tss-serverfn-split`): the provider
-   * env evaluates only what the server fns need (a route module's client-only
-   * module-level code, e.g. `createContext`, fails under `react-server`).
+   * then gets a derived provider module (`?tss-serverfn-split`): it keeps the
+   * server fns, what they need and every top-level effect of the file with what
+   * that effect reads (R151/R154), and drops the rest (a route module's
+   * client-only declarations, e.g. an unused `createContext`, would fail under
+   * `react-server`). An effect reading such a declaration
+   * (`Theme.displayName = …`) brings it in: KNOWN-BUGS.
    */
   providerSeparate: boolean
   /** `dev`: opaque dev ids; `default`: hashed ids; `placeholder`: a custom generator decides at renderChunk. */
