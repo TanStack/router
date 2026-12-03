@@ -167,21 +167,19 @@ export async function createDevServer(
   const channel = openDiagnosticChannel()
   const releaseNodeEnv = holdDevNodeEnv()
   const stopPrinted = captureServerPrinted(channel)
-  try {
-    return await startServer(options, channel, stopPrinted, releaseNodeEnv)
-  } catch (error) {
+  // (`startServer` calls it once: when it fails, or when the server stops)
+  const release = () => {
     stopPrinted()
     channel.close()
     releaseNodeEnv()
-    throw error
   }
+  return startServer(options, channel, release)
 }
 
 async function startServer(
   options: DevServerOptions,
   channel: DiagnosticChannel,
-  stopPrinted: () => void,
-  releaseNodeEnv: () => void,
+  release: () => void,
 ): Promise<DevServer> {
   const { plugins = [], config = {}, bundledDev, browser = false } = options
   const listen = options.listen ?? browser
@@ -199,6 +197,9 @@ async function startServer(
       ...(watching &&
         Object.fromEntries(barrierFiles.map((file) => [file, '0']))),
     },
+  }).catch((error: unknown) => {
+    release()
+    throw error
   })
   const root = app.root
   const file = (relative: string) => path.join(root, relative)
@@ -563,15 +564,18 @@ async function startServer(
       ),
     )
   } catch (error) {
-    channel.close()
+    release()
     await app.dispose()
     throw error
   }
 
   /**
-   * Workaround (KNOWN-BUGS.md, "Upstream issues", vitejs/vite#22991): close
-   * after Vite's unawaited initial `getBundleState()`, or its rejection is
-   * unhandled. Remove once Vite handles it.
+   * WORKAROUND(vite): Vite 8's `experimental.bundledDev` leaves its initial
+   * `getBundleState()` unawaited, so closing during the initial build leaves
+   * a rejection unhandled (seen on 8.3, 8.4). upstream: vitejs/vite#22991
+   * (KNOWN-BUGS.md, "Upstream issues"). It can go when closing during the
+   * initial build no longer rejects unhandled: delete this function and its
+   * call in `stop()`.
    */
   const initialBuildFinished = async () => {
     const internals = (
@@ -584,8 +588,13 @@ async function startServer(
           }
         | undefined
     )?.bundledDev
+    if (!internals || !('_devEngine' in internals)) {
+      throw new Error(
+        "the harness waits on Vite's full-bundle dev engine (`_devEngine`) before closing, which this version of Vite does not have",
+      )
+    }
     // No dev engine: the initial build never started
-    if (!internals?._devEngine) {
+    if (!internals._devEngine) {
       return
     }
     if (typeof internals.initialBuildCompleted !== 'boolean') {
@@ -615,9 +624,7 @@ async function startServer(
         try {
           await closeViteServer(vite, eventTimeout)
         } finally {
-          stopPrinted()
-          channel.close()
-          releaseNodeEnv()
+          release()
         }
       }
     })()
@@ -899,13 +906,16 @@ async function startServer(
    * for them: `waitForRequestsIdle()` only covers the first requests.
    */
   const pendingTransforms = () =>
-    Object.values(vite.environments).flatMap((environment) => [
-      ...((
-        environment as unknown as {
-          _pendingRequests?: Map<string, { request: Promise<unknown> }>
-        }
-      )._pendingRequests?.values() ?? []),
-    ])
+    Object.values(vite.environments).flatMap((environment) => {
+      const pending = (environment as unknown as { _pendingRequests?: unknown })
+        ._pendingRequests
+      if (!(pending instanceof Map)) {
+        throw new Error(
+          "the harness waits on Vite's in-flight transforms (`_pendingRequests`), which this version of Vite does not have",
+        )
+      }
+      return [...(pending as Map<string, { request: Promise<unknown> }>).values()]
+    })
 
   async function idle() {
     const deadline = Date.now() + eventTimeout
@@ -1088,10 +1098,13 @@ export function describeHmr(messages: Array<HmrMessage>): Array<string> {
 
 /**
  * Closes a Vite dev server once its dependency optimizer has nothing in
- * flight (`initState`, `scanProcessing`, no `deps*_temp_*` directory left):
- * Vite 8.3.4 does not await that work on close, so removing the app fails
- * (`ENOTEMPTY`). Workaround, KNOWN-BUGS.md "Upstream issues"; remove once
- * Vite awaits it.
+ * flight (`initState`, `scanProcessing`, no `deps*_temp_*` directory left).
+ *
+ * WORKAROUND(vite): Vite (seen on 8.3.4) does not await its dependency
+ * optimizer on close, so removing the app fails (`ENOTEMPTY`) or a write
+ * lands in the removed app. upstream: not filed (KNOWN-BUGS.md, "Upstream
+ * issues"). It can go when `server.close()` awaits the optimizer: delete the
+ * wait and keep `server.close()`.
  */
 export async function closeViteServer(
   server: ViteDevServer,
