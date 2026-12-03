@@ -118,6 +118,23 @@ describe('codeSplitGroupings the compiler does not read', () => {
     expectNoProblems(await route.diagnostics())
   })
 
+  it('an accessor with a computed key: the route works with the default groupings', async () => {
+    const route = await loadRoute(
+      `${head}export const Route = createFileRoute('/')({
+  get ['codeSplitGroupings']() {
+    return [['loader', 'component']]
+  },
+  loader: () => 42,
+  component: () => <p>page</p>,
+})
+`,
+      { fresh: true },
+    )
+    expect(await route.run(`return options.loader()`)).toBe(42)
+    expect(await route.run(`return render('component')`)).toBe('<p>page</p>')
+    expectNoProblems(await route.diagnostics())
+  })
+
   it('a computed value with splitting off, compiled for route HMR (Astra R8)', async () => {
     const route = await loadRoute(
       `${head}const define = () => [['loader'], ['component']]

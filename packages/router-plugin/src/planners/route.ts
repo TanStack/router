@@ -116,10 +116,11 @@ export function describeOptions(
     const key = propertyKeyName(prop)
     const keyText = code.slice(prop.key.start, prop.key.end)
     let kind: OptionKind
-    if (prop.computed) {
-      kind = 'computed'
-    } else if (prop.kind === 'get' || prop.kind === 'set') {
+    // (an accessor whatever its key: `get ['codeSplitGroupings']()` too)
+    if (prop.kind === 'get' || prop.kind === 'set') {
       kind = 'accessor'
+    } else if (prop.computed) {
+      kind = 'computed'
     } else if (prop.method) {
       kind = 'method'
     } else if (prop.shorthand) {

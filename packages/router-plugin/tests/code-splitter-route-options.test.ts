@@ -66,31 +66,37 @@ export const Route = createFileRoute('/')({
   })
 
   it.each([
-    { option: 'errorComponent', value: false },
-    { option: 'errorComponent', value: null },
-    { option: 'pendingComponent', value: undefined },
-    { option: 'component', value: undefined },
-    { option: 'notFoundComponent', value: undefined },
-    { option: 'loader', value: undefined },
-  ])('keep $option: $value as written', async ({ option, value }) => {
-    const route = await loadRoute(
-      `${head}export const Route = createFileRoute('/')({
+    { option: 'errorComponent', value: false, cast: '' },
+    { option: 'errorComponent', value: null, cast: '' },
+    { option: 'pendingComponent', value: undefined, cast: '' },
+    { option: 'component', value: undefined, cast: '' },
+    { option: 'notFoundComponent', value: undefined, cast: '' },
+    { option: 'loader', value: undefined, cast: '' },
+    // (a TypeScript wrapper keeps it a fallback)
+    { option: 'component', value: undefined, cast: 'as any' },
+    { option: 'errorComponent', value: false, cast: 'as never' },
+  ])(
+    'keep $option: $value $cast as written',
+    async ({ option, value, cast }) => {
+      const route = await loadRoute(
+        `${head}export const Route = createFileRoute('/')({
   codeSplitGroupings: [['loader'], ['component'], ['errorComponent'], ['pendingComponent'], ['notFoundComponent']],
-  ${option}: ${String(value)},
+  ${option}: ${String(value)} ${cast},
   ${option === 'component' ? 'errorComponent' : 'component'}: () => <p>other</p>,
 })
 `,
-    )
-    await expectValidModules(route)
-    expect(
-      await route.run(`return {
+      )
+      await expectValidModules(route)
+      expect(
+        await route.run(`return {
   present: ${JSON.stringify(option)} in options,
   value: String(options[${JSON.stringify(option)}]),
   type: typeof options[${JSON.stringify(option)}],
 }`),
-    ).toEqual({ present: true, value: String(value), type: typeof value })
-    expect(await route.isLazy(option)).toBe(false)
-  })
+      ).toEqual({ present: true, value: String(value), type: typeof value })
+      expect(await route.isLazy(option)).toBe(false)
+    },
+  )
 
   it('keep working when literal and method options are grouped with a split option', async () => {
     const route =

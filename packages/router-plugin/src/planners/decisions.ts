@@ -238,10 +238,8 @@ export function splitPlanOf(
 
   let afterUnread = false
   for (const option of route.props) {
-    if (
-      option.kind === 'spread' ||
-      (option.kind === 'computed' && option.key === null)
-    ) {
+    // (a spread, or a computed key the compiler cannot read)
+    if (option.key === null) {
       if (
         deleteNodes.size > 0 &&
         !hidesNoDeletedOption(ctx, option, deleteNodes)
@@ -309,9 +307,10 @@ export function splitPlanOf(
         continue
       }
       const value = withoutParens(target.value)
-      // (the parent's option applies; a lazy wrapper the route wrote stays, OQ13)
+      // (the parent's option applies, through a TypeScript wrapper too; a
+      // lazy wrapper the route wrote stays)
       if (
-        isFallbackLiteral(value) ||
+        isFallbackLiteral(unwrapExpression(value)) ||
         isAlreadyLazy(ctx, route.routerPackage, value)
       ) {
         continue
@@ -441,7 +440,8 @@ function loaderHandlerOf(ctx: PlanContext, object: Node): RouteOption | null {
   const props = describeOptions(ctx, object)
   for (let i = props.length - 1; i >= 0; i--) {
     const p = props[i]!
-    if (p.kind === 'spread' || (p.kind === 'computed' && p.key === null)) {
+    // (a spread, or a computed key the compiler cannot read)
+    if (p.key === null) {
       return null
     }
     if (p.key === 'handler') {
