@@ -33,9 +33,9 @@ export interface BrowserPage {
 }
 
 /** Pages `runInPage` runs on in one test process, at most. */
-export const runPageLimit = 4
+const runPageLimit = 4
 /** Pages `openPage` keeps open in one test process at once, at most. */
-export const openPageLimit = 16
+const openPageLimit = 16
 
 /**
  * The Chromium executable to launch, when Playwright's own build cannot run
@@ -46,8 +46,11 @@ const chromiumExecutable = process.env.TANSTACK_COMPILER_TESTS_CHROMIUM
 
 let browser: Promise<Browser> | undefined
 
-/** The process's browser, launched on first use; a failed launch is retried on the next use. */
-function launch() {
+/**
+ * The process's browser (the `browser` fixture's too), launched on first
+ * use; a failed launch is retried on the next use.
+ */
+export function launch(): Promise<Browser> {
   if (!browser) {
     const launching = import('@playwright/test').then(({ chromium }) =>
       chromium.launch({
@@ -63,6 +66,13 @@ function launch() {
     })
   }
   return browser
+}
+
+/** Closes the process's browser, if one was launched (a later use launches another). */
+export async function closeBrowser(): Promise<void> {
+  const launched = browser
+  browser = undefined
+  await (await launched?.catch(() => undefined))?.close()
 }
 
 /** A counting semaphore (first come, first served). */
@@ -92,7 +102,7 @@ function semaphore(limit: number) {
 }
 
 /** The 404 of the browser's own `/favicon.ico` request (full Chromium only): not the page's error. */
-function faviconMiss(message: ConsoleMessage) {
+export function faviconMiss(message: ConsoleMessage) {
   try {
     return new URL(message.location().url).pathname === '/favicon.ico'
   } catch {

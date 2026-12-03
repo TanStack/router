@@ -71,7 +71,7 @@ export interface HostBuild {
 }
 
 /** A build that failed, with what it reported. A `SettleTimeout` is thrown as it is. */
-export class HostBuildError extends Error {
+class HostBuildError extends Error {
   constructor(
     readonly cause: unknown,
     readonly diagnostics: Array<ChannelDiagnostic>,

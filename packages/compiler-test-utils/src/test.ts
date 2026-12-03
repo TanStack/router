@@ -7,33 +7,19 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { test as base } from 'vitest'
+import { closeBrowser, faviconMiss, launch } from './browser'
 import { runDirectory } from './run-directory'
-import type { ConsoleMessage } from '@playwright/test'
 
 /** The page of the `page` fixture (for helpers that take it). */
 export type { Page } from '@playwright/test'
-
-/** The 404 of the browser's own `/favicon.ico` request: not the page's error. */
-function faviconMiss(message: ConsoleMessage) {
-  try {
-    return new URL(message.location().url).pathname === '/favicon.ico'
-  } catch {
-    return false
-  }
-}
 
 export const test = base
   // (Vitest reads what a fixture uses from its first parameter's pattern)
   // eslint-disable-next-line no-empty-pattern
   .extend('browser', { scope: 'worker' }, async ({}, { onCleanup }) => {
-    const executablePath = process.env.TANSTACK_COMPILER_TESTS_CHROMIUM
-    const { chromium } = await import('@playwright/test')
-    const browser = await chromium.launch({
-      headless: true,
-      ...(executablePath && { executablePath }),
-    })
-    onCleanup(() => browser.close())
-    return browser
+    // The process's one browser, `./browser`'s pages' too
+    onCleanup(closeBrowser)
+    return launch()
   })
   // eslint-disable-next-line no-empty-pattern
   .extend('workerRoot', { scope: 'worker' }, async ({}, { onCleanup }) => {
