@@ -560,7 +560,7 @@ ${aliasChain(2500)}export { v2500 as define }
 ]
 
 /** Open middleware (`b`: no `.server()`) and a closed one (`a`), with every factory imported. */
-const MWH = `import { createClientOnlyFn, createIsomorphicFn, createMiddleware, createServerFn, createStart } from '@tanstack/react-start'
+const MWH = `import { createClientOnlyFn, createIsomorphicFn, createMiddleware, createServerFn, createServerOnlyFn, createStart } from '@tanstack/react-start'
 const a = createMiddleware({ type: 'function' }).server(({ next }) => next())
 const b = createMiddleware({ type: 'function' }).client(({ next }) => next())
 `
@@ -593,6 +593,11 @@ const refused: Array<Refused> = [
   {
     name: 'an open middleware returned from a `createClientOnlyFn` implementation',
     code: `${MWH}const mws = createClientOnlyFn(() => [b])\nexport const startInstance = createStart(() => ({ functionMiddleware: mws() }))`,
+    at: 'b])\nexport',
+  },
+  {
+    name: 'an open middleware returned from a `createServerOnlyFn` implementation',
+    code: `${MWH}const mws = createServerOnlyFn(() => [b])\nexport const startInstance = createStart(() => ({ requestMiddleware: mws() }))`,
     at: 'b])\nexport',
   },
   {

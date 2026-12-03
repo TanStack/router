@@ -834,6 +834,23 @@ export const value = createServerOnlyFn(() => 'mine')`,
       expectCompileError(error, { source, at: undefined })
     },
   )
+
+  // SPEC §5.7 (R92, R100): the compiler does not follow an env-only fn's call, so a `.handler()` on the builder it
+  // returns would ship to the client
+  test.each(['createServerOnlyFn', 'createClientOnlyFn'])(
+    'a %s implementation returning a builder fails the client',
+    async (factory) => {
+      const source = `import { createServerFn, ${factory} } from '@tanstack/react-start'
+const getBuilder = ${factory}(() => createServerFn())
+export const fn = () => getBuilder().handler(async () => 'secret')`
+      const startCase = await host.case({ 'module.tsx': source })
+      expectCompileError(await compileError(startCase), {
+        source,
+        at: '() => createServerFn())',
+        column: true,
+      })
+    },
+  )
 })
 
 describe('factories resolved through project modules', () => {

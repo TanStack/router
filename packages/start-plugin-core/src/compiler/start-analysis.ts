@@ -101,8 +101,8 @@ export interface Escape {
   node: Node
   reason: EscapeReason
   value: AbstractValue
-  /** A `flow` escape inside what an isomorphic implementation or a `createClientOnlyFn` function returns (for its message). */
-  returnedFrom?: 'isoFn' | 'clientOnlyFn'
+  /** A `flow` escape inside what an isomorphic implementation or an env-only fn's function returns (for its message). */
+  returnedFrom?: 'isoFn' | 'clientOnlyFn' | 'serverOnlyFn'
 }
 
 export interface StartAnalysis {
@@ -380,15 +380,14 @@ export function startAnalysisOf(
     )
   }
 
-  /** A call whose arguments Start's runtime consumes as data: a factory's, or a builder's or start instance's method; not one handing back what its argument returns. */
+  /** A call whose arguments Start's runtime consumes as data: a factory's, or a builder's method; not one handing back what its argument returns (an isomorphic fn's link, an env-only fn). */
   const isStartSink = (call: CallNode): boolean => {
     const v = values.valueOf(call.callee)
     return (
       !isIsoFnLink(call) &&
       (v.t === 'factory'
-        ? isStartValue(table, v) && table.envOnlyKinds[v.kind] !== 'client'
-        : v.t === 'member' &&
-          (v.object.t === 'builder' || v.object.t === 'startInstance'))
+        ? isStartValue(table, v) && !table.envOnlyKinds[v.kind]
+        : v.t === 'member' && v.object.t === 'builder')
     )
   }
 
@@ -451,7 +450,7 @@ export function startAnalysisOf(
       : p.type === 'CallExpression' && p.callee !== n && isStartSink(p)
   }
 
-  /** The implementation whose return a value in literals ends in, when it is an isomorphic fn's or a `createClientOnlyFn` function's. */
+  /** The implementation whose return a value in literals ends in, when it is an isomorphic fn's or an env-only fn's. */
   const returnedFrom = (from: Node): Escape['returnedFrom'] => {
     const landing = landingOf(from)
     // (the implementation itself, `createClientOnlyFn(() => mw)`, is passed, not returned)
@@ -469,9 +468,8 @@ export function startAnalysisOf(
       return 'isoFn'
     }
     const v = values.valueOf(call.callee)
-    return v.t === 'factory' && table.envOnlyKinds[v.kind] === 'client'
-      ? 'clientOnlyFn'
-      : undefined
+    const envOnly = v.t === 'factory' ? table.envOnlyKinds[v.kind] : undefined
+    return envOnly && (`${envOnly}OnlyFn` as const)
   }
 
   /** Whether every read of the unexported `const` that `declarator` declares reaches a Start call's argument. */

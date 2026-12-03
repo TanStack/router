@@ -1172,15 +1172,27 @@ function planStartEnv(
   if (role === 'client') {
     for (const e of analysis.escapes) {
       const inputValidator = inputValidatorRead(e)
-      ctx.liveDiagnostic({
-        severity: 'error',
-        message: inputValidator
-          ? INPUT_VALIDATOR_MESSAGE
-          : escapeMessage(e, ma.file),
-        range: rangeOf(inputValidator ?? e.node),
-        by,
-        code: `start-escape:${e.reason}`,
-      })
+      // one in a server-only implementation ships through the stub replacing its outermost call
+      const stub = analysis.envOnlyCalls
+        .filter(
+          ({ kind, call }) =>
+            kind === 'server' &&
+            call.start <= e.node.start &&
+            e.node.end <= call.end,
+        )
+        .sort((a, b) => a.call.start - b.call.start)[0]
+      ctx.liveDiagnostic(
+        {
+          severity: 'error',
+          message: inputValidator
+            ? INPUT_VALIDATOR_MESSAGE
+            : escapeMessage(e, ma.file),
+          range: rangeOf(inputValidator ?? e.node),
+          by,
+          code: `start-escape:${e.reason}`,
+        },
+        stub && { at: rangeOf(stub.call) },
+      )
     }
     const prefetched = ctx.prefetched.get(START_ENV)
     for (const { range, reExport } of prefetched?.lateExports ?? []) {
@@ -1365,6 +1377,8 @@ const RETURNED_FROM: Record<NonNullable<Escape['returnedFrom']>, string> = {
     'returned from an isomorphic implementation, whose calls the compiler does not follow',
   clientOnlyFn:
     'returned from a `createClientOnlyFn` implementation, whose calls the compiler does not follow',
+  serverOnlyFn:
+    'returned from a `createServerOnlyFn` implementation, whose calls the compiler does not follow',
 }
 
 const FINISH_MIDDLEWARE = '`.server(({ next }) => next())`'
