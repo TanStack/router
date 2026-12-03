@@ -1,7 +1,8 @@
 /**
  * Server code passed by a name the module assigns elsewhere fails the build at
  * the argument, on each bundler (SPEC J4.5); the `const` and in-place forms
- * beside it build.
+ * beside it build. A `Route` export assigned again fails the client build at
+ * the write: which options it ends up with is not read.
  */
 import { describe, expect, test } from 'vitest'
 import {
@@ -92,6 +93,44 @@ describe.each(startBundlers)('%s build', (bundler) => {
       )
     },
   )
+
+  test('a reassigned Route export fails the client build at the write, and only there', async () => {
+    const route = `${routeHead}import { page } from '../page'
+export let Route = createFileRoute('/')({
+  server: { handlers: { GET: () => new Response('MARK_SERVER_FIRST') } },
+  component: () => <p>MARK_HOME</p>,
+})
+Route = page
+`
+    const error = await buildStart({
+      bundler,
+      files: {
+        ...appWith(route),
+        'src/page.tsx': `${routeHead}export const page = createFileRoute('/')({ component: () => <p>MARK_HOME</p> })\n`,
+      },
+      entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
+    }).then(
+      () => expect.fail('the build succeeded'),
+      (e: unknown) => e,
+    )
+    if (!(error instanceof StartBuildError)) {
+      throw error
+    }
+    const refusal = {
+      severity: 'error',
+      file: 'src/routes/index.tsx',
+      root: error.root,
+    } as const
+    const position = diagnosticPosition(route, 'Route = page')
+    expectDiagnostic(error.diagnostics, { ...refusal, position })
+    const atWrite = new Set(
+      findDiagnostics(error.diagnostics, { ...refusal, position }),
+    )
+    expectNoDiagnostic(
+      error.diagnostics.filter((d) => !atWrite.has(d)),
+      refusal,
+    )
+  })
 
   test('the same by one `const` builds, and no server code reaches the client', async () => {
     const build = await buildStart({

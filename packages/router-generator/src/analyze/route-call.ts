@@ -58,10 +58,15 @@ const fileConstructors: ReadonlySet<string> = new Set<RouteConstructorName>([
 export type ForeignRoute =
   /**
    * Nothing the router package exports makes it: an app's own helper, a
-   * re-export, an import, a stored route, a `Route` written after its
-   * declaration (not recognised: no diagnostic).
+   * re-export, an import, a stored route (not recognised: no diagnostic).
    */
   | { kind: 'other' }
+  /**
+   * The file assigns its `Route` binding (`Route = page`, in a function, by
+   * destructuring, after `let Route`): what it exports is the last write's,
+   * whatever its declaration makes.
+   */
+  | { kind: 'reassigned'; write: Node }
   /** `createFileRoute('/id')` without the call taking the options. */
   | {
       kind: 'no-options'
@@ -401,14 +406,14 @@ export function routeCallOf(
         ? 'wrapped'
         : 'other',
     })
+  const write = routeExport.local?.references.find((r) => r.isWrite)
+  if (write) {
+    return foreign({ kind: 'reassigned', write: write.node })
+  }
   const declarator = declarators.length === 1 ? declarators[0]! : null
   if (!declarator || declarator.id.type !== 'Identifier') {
     // re-exported, imported, destructured, declared twice...
     return notTheCall()
-  }
-  if (routeExport.local!.references.some((reference) => reference.isWrite)) {
-    // written after its declaration: what it exports is the last write's
-    return foreign({ kind: 'other' })
   }
   const init = declarator.init ? unwrapExpression(declarator.init) : null
   if (init?.type !== 'CallExpression') {

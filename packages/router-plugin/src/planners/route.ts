@@ -11,6 +11,7 @@ import {
   staticMemberName,
   unwrapExpression,
   wrappedParent,
+  writePosition,
 } from '@tanstack/router-utils/compiler'
 import { routeCallOf } from '@tanstack/router-generator'
 import { GROUPINGS_SHAPE, groupingsProblem } from '../core/config'
@@ -448,7 +449,9 @@ export function recognizeRoute(
  * J2.10: the route of a listed file misuses the router's route constructor
  * (`ForeignRoute`), so it is not the one call the compiler reads: it is not
  * split or hot-updated, and under `deleteNodes` its server options stay.
- * One text per cause, with the call of the file's kind to write.
+ * One text per cause, with the call of the file's kind to write. A `Route`
+ * the file assigns again is refused under `deleteNodes`, at the write: which
+ * options it ends up with is not read.
  */
 function reportUnrecognizedRoute(
   ctx: PlanContext<typeof ROUTER_PLANNER>,
@@ -507,6 +510,10 @@ function reportUnrecognizedRoute(
         'is not created by a route constructor call bound to its `Route` export (the call is wrapped, made in a function, stored in another const or in what `Route` is destructured from, or `Route` is declared more than once)'
       fix = `${writeIt}${entry.kind === 'root' ? ' (or `createRootRouteWithContext<Ctx>()({ … })`)' : ''}.`
       break
+    case 'reassigned':
+      cause = `is assigned to \`Route\` outside its declaration (at ${writePosition(ctx, reason.write)})`
+      fix = `${writeIt}, and do not assign \`Route\` elsewhere.`
+      break
   }
   // what the compiler would do to the route and does not: what applies to
   // this file in this environment (a root or lazy file is not split, a
@@ -517,6 +524,17 @@ function reportUnrecognizedRoute(
     hmr && 'hot-updated',
   ].filter(Boolean)
   const deleted = deleteNodes.map((k) => `\`${k}\``).join(', ')
+  if (reason.kind === 'reassigned' && deleteNodes.length > 0) {
+    // (refused: an error, so every environment erasing them reports it)
+    reportRouterDiagnostic(ctx, {
+      severity: 'error',
+      message: `[tanstack-router] The route of ${ctx.displayPath} ${cause}, so the compiler cannot remove ${deleted} from the options it ends up with: any server code in them would ship to the client. ${fix}`,
+      range: { start: reason.write.start, end: reason.write.end },
+      by: ROUTER_PLANNER,
+      code: 'route-reassigned',
+    })
+    return
+  }
   const consequences = [
     lost.length > 0 && `it is not ${lost.join(' or ')}`,
     deleteNodes.length === 1 &&
@@ -524,16 +542,18 @@ function reportUnrecognizedRoute(
     deleteNodes.length > 1 &&
       `${deleted} in its options are not removed (any server code in them ships to the client)`,
   ].filter(Boolean)
-  if (consequences.length === 0 && reason.kind === 'wrapped') {
-    // (a wrapped route works as written: nothing is lost here)
+  if (
+    consequences.length === 0 &&
+    (reason.kind === 'wrapped' || reason.kind === 'reassigned')
+  ) {
+    // (such a route works as written: nothing is lost here)
     return
   }
+  const range = reason.kind === 'reassigned' ? reason.write : declarator
   reportRouterDiagnostic(ctx, {
     severity: 'warning',
     message: `[tanstack-router] The route of ${ctx.displayPath} ${cause}${consequences.length > 0 ? `, so ${consequences.join(', and ')}` : ''}. ${fix}`,
-    range: declarator
-      ? { start: declarator.start, end: declarator.end }
-      : routeExport?.range,
+    range: range ? { start: range.start, end: range.end } : routeExport?.range,
     by: ROUTER_PLANNER,
     code: 'route-unrecognized',
   })

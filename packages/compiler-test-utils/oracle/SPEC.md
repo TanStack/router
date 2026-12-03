@@ -139,6 +139,7 @@ srcDirectory, … })`. Which clauses a switch turns on or off: J2.21, J3.7, J6.3
 | A second route object in a file route module (`export const extra = createRoute(...)`)                                                                                | unsupported; no HMR or split requirement                                                                                                |
 | Two `createFileRoute` calls in one module                                                                                                                             | unsupported; must never fail silently (J2.11)                                                                                           |
 | A route created inside a function of the same file (`function make() { return createFileRoute(...) }`)                                                                | unsupported but user-fixable: correct split, or unsplit plus a warning naming the file (J2.10)                                          |
+| A `Route` export the route file assigns outside its declaration (`export let Route = createFileRoute('/a')({ … }); Route = page`, `let Route; Route = …`)             | refused at the write where server options are erased (`deleteNodes`, Start's client), else unsplit plus a warning (J2.10)               |
 | Compiling Start output a second time (plugin registered twice, a dependency shipping Start-compiled output)                                                           | unsupported; even an internal error is fine; no test                                                                                    |
 | The router plugin registered more than once in one app                                                                                                                | unsupported; no test                                                                                                                    |
 | Import protection in environments the user adds outside Start                                                                                                         | undefined; no test; "left alone" if a choice is ever forced                                                                             |
@@ -500,7 +501,9 @@ dir)` is not a conflict by itself.
   spreads and computed option keys stay in the route module as written, as on main (J1.9). Initialiser timing of shared bindings is free: run once, same value
   everywhere.
 - **J2.10 Same-file route factory** (§2.2). A correct split (renders, hot-updates), or unsplit plus a warning naming
-  the file, in every mode; crashes or rendering the wrong component are bugs.
+  the file, in every mode; crashes or rendering the wrong component are bugs. A `Route` export the file assigns outside its
+  declaration, in any shape, is not read: a build or environment erasing server options (`deleteNodes`, Start's
+  client) fails at the write, so its options never ship unerased.
 - **J2.11 Two `createFileRoute` calls in one module.** Never silently swap components: each renders its own, or the
   compiler warns or errors naming the file. A second call of the route's constructor (its binding, or the same member
   of the router's namespace, `Router.createFileRoute`, called directly) fails the build at that call, whatever its
