@@ -87,6 +87,8 @@ export function enableSwcReactServerComponents(
       }
       const rscUse = withReactServerComponents(use)
       const conditionNames = resolve?.conditionNames
+      // (a nested rule's `use` runs at its own stage: the rule's)
+      const stage = rule.enforce && { enforce: rule.enforce }
       delete rule.use
       delete rule.resolve
       rule.rules = [
@@ -95,11 +97,13 @@ export function enableSwcReactServerComponents(
             {
               resourceQuery: /(?:^|[?&])tss-serverfn-split(?:&|$)/,
               use: rscUse,
+              ...stage,
               ...(resolve && { resolve }),
             },
             {
               resourceQuery: /(?:^|[?&])tsr-split(?:=|&|$)/,
               use,
+              ...stage,
               resolve: {
                 ...resolve,
                 conditionNames: Array.isArray(conditionNames)
@@ -112,9 +116,10 @@ export function enableSwcReactServerComponents(
             {
               issuerLayer: RSBUILD_RSC_LAYERS.rsc,
               use: rscUse,
+              ...stage,
               ...(resolve && { resolve }),
             },
-            { use, ...(resolve && { resolve }) },
+            { use, ...stage, ...(resolve && { resolve }) },
           ],
         },
         ...(rule.rules ?? []),
