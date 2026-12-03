@@ -5,9 +5,11 @@
  * The generator never writes to them.
  */
 import { describe, expect } from 'vitest'
+import { findDiagnostics } from '@tanstack/compiler-test-utils/diagnostics'
+import { captureDiagnostics } from '@tanstack/compiler-test-utils/diagnostic-channel'
 import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
-import { fileRoute, generate, read, rootRoute } from './app'
+import { fileRoute, generate, lazyFileRoute, read, rootRoute } from './app'
 import { routeIdOf } from './route-id'
 import { test } from './test'
 import type { Fixtures } from './test'
@@ -370,3 +372,33 @@ describe('empty files', () => {
     })
   })
 })
+
+// Only one of them can be the route's: the other's edits would never show.
+test.for([
+  ['a.lazy.tsx', 'a/lazy.tsx'],
+  ['a.component.vue', 'a/component.vue'],
+] as const)(
+  'two files supplying one piece of a route (%s, %s) get a warning naming both',
+  async (files, { createApp }) => {
+    const target = files[0].endsWith('.vue') ? 'vue' : 'react'
+    const root = await createApp({
+      'src/routes/__root.tsx': rootRoute(target),
+      'src/routes/a.tsx': fileRoute('/a', '{}', target),
+      ...Object.fromEntries(
+        files.map((file) => [
+          `src/routes/${file}`,
+          file.endsWith('.vue') ? sfc(file) : lazyFileRoute('/a'),
+        ]),
+      ),
+    })
+    const { diagnostics } = await captureDiagnostics(() =>
+      generate(root, { target, disableLogging: false }),
+    )
+    const warnings = findDiagnostics(diagnostics, { severity: 'warning' })
+    expect(
+      warnings.filter((warning) =>
+        files.every((file) => warning.text.includes(file)),
+      ),
+    ).toHaveLength(1)
+  },
+)

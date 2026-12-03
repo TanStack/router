@@ -38,6 +38,9 @@ const virtualRouteNodeSchema = z.union([
   physicalSubTreeSchema,
 ])
 
+/** The default export of a `__virtual.ts` file (or of the function it is). */
+export const virtualRouteSubtreeSchema = z.array(virtualRouteNodeSchema)
+
 export const virtualRootRouteSchema: z.ZodType<VirtualRootRoute> = z.object({
   type: z.literal('root'),
   file: z.string(),

@@ -84,4 +84,26 @@ describe('a run that fails', () => {
     expect(error!.message).toContain('route group')
     expect(printed).toEqual([])
   })
+
+  // An absent default export would be an empty subtree: the directory's
+  // routes would leave the tree without a word.
+  test.for([
+    ['without a default export', 'export const typo = []\n'],
+    ['whose default export is no array', 'export default {}\n'],
+  ] as const)(
+    'a __virtual.ts %s fails the run naming the file',
+    async ([_, content], { createApp }) => {
+      const root = await createApp({
+        'src/routes/__root.tsx': rootRoute(),
+        'src/routes/posts/__virtual.ts': content,
+        'src/routes/posts/p.tsx': fileRoute('/posts/p'),
+      })
+      const { error } = await failure(() =>
+        new Generator({ config: configOf(root), root }).run(),
+      )
+      expect(error!.message).toMatch(
+        /^\[tanstack-router\] Invalid default export of .*posts\/__virtual\.ts/,
+      )
+    },
+  )
 })

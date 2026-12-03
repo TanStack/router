@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { createTokenRegex, routeModulePath } from '../utils'
-import { RouteGenerationError } from '../errors'
+import { RouteGenerationError, displayFile } from '../errors'
+import { routePieces } from '../types'
 import {
   isRootRouteFile,
   getRouteNodes as physicalGetRouteNodes,
@@ -59,8 +60,44 @@ export async function scanRoutes(
     [result.rootRouteNode, ...routeNodes],
     config.addExtensions,
   )
+  warnDuplicatePieces(result.routeNodes, root, logger)
 
   return { rootRouteNode: result.rootRouteNode, routeNodes }
+}
+
+/**
+ * Two files supplying one piece of one route (`a.lazy.tsx` and
+ * `a/lazy.tsx`): the tree imports one of them, so edits of the other never
+ * show. A lazy `.vue` file next to a `.component.vue` piece is that route's
+ * lazy route, not a second component (SPEC J1.17).
+ */
+function warnDuplicatePieces(
+  nodes: ReadonlyArray<RouteNode>,
+  root: string,
+  logger: Logger,
+) {
+  const filesBySlot = new Map<string, Array<string>>()
+  for (const node of nodes) {
+    if (
+      !node.isVirtual &&
+      (routePieces as ReadonlyArray<string>).includes(node._fsRouteType)
+    ) {
+      const piece = node._lazyVue ? 'lazy `.vue`' : node._fsRouteType
+      const slot = `${node.routePath ?? ''}\0${piece}`
+      filesBySlot.set(slot, [
+        ...(filesBySlot.get(slot) ?? []),
+        displayFile(node.fullPath, root),
+      ])
+    }
+  }
+  for (const [slot, files] of filesBySlot) {
+    if (files.length > 1) {
+      const [routePath, piece] = slot.split('\0')
+      logger.warn(
+        `[tanstack-router] The route "${routePath}" has several ${piece} files: ${files.join(', ')}. The route tree imports one of them; keep one.`,
+      )
+    }
+  }
 }
 
 /**

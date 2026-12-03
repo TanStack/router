@@ -15,15 +15,14 @@ import {
 } from '../../utils'
 import { getRouteNodes as getRouteNodesVirtual } from '../virtual/getRouteNodes'
 import { loadConfigFile } from '../virtual/loadConfigFile'
+import { virtualRouteSubtreeSchema } from '../virtual/config'
+import { configError } from '../../config'
 import { logging } from '../../logger'
 import { routeOptionPieces, routePieces } from '../../types'
 import { RouteGenerationError } from '../../errors'
 import { rootPathId } from './rootPathId'
 import type { Logger } from '../../logger'
-import type {
-  VirtualRootRoute,
-  VirtualRouteSubtreeConfig,
-} from '@tanstack/virtual-file-routes'
+import type { VirtualRootRoute } from '@tanstack/virtual-file-routes'
 import type {
   FsRouteType,
   GetRouteNodesResult,
@@ -42,7 +41,8 @@ export interface TokenRegexBundle {
   routeTokenSegmentRegex: RegExp
 }
 
-const disallowedRouteGroupConfiguration = /\(([^)]+)\).(ts|js|tsx|jsx|vue)/
+/** A route file named as a route group (`(group).tsx`): its name ends there. */
+const disallowedRouteGroupConfiguration = /\([^)]+\)\.(ts|js|tsx|jsx|vue)$/
 
 /** The file extensions of route files. */
 export const routeFileExtension = /\.(tsx|ts|jsx|js|vue)$/
@@ -91,7 +91,11 @@ export function listsPathUnder(
   file: string,
 ): boolean {
   return (
-    isUnder(file, dir) && file.slice(dir.length + 1).split('/').every(listed)
+    isUnder(file, dir) &&
+    file
+      .slice(dir.length + 1)
+      .split('/')
+      .every(listed)
   )
 }
 
@@ -157,19 +161,23 @@ export async function getRouteNodes(
 
     if (virtualConfigFile !== undefined) {
       roots.subtreeDirectories.push(fullDir)
-      const virtualRouteConfigExport = await loadConfigFile(
-        path.resolve(fullDir, virtualConfigFile.name),
+      const subtreeFile = path.resolve(fullDir, virtualConfigFile.name)
+      const virtualRouteConfigExport = await loadConfigFile(subtreeFile)
+      const subtree = virtualRouteSubtreeSchema.safeParse(
+        typeof virtualRouteConfigExport.default === 'function'
+          ? await virtualRouteConfigExport.default()
+          : virtualRouteConfigExport.default,
       )
-      let virtualRouteSubtreeConfig: VirtualRouteSubtreeConfig
-      if (typeof virtualRouteConfigExport.default === 'function') {
-        virtualRouteSubtreeConfig = await virtualRouteConfigExport.default()
-      } else {
-        virtualRouteSubtreeConfig = virtualRouteConfigExport.default
+      if (!subtree.success) {
+        throw configError(
+          subtree.error.issues,
+          `default export of ${subtreeFile} (an array of routes)`,
+        )
       }
       const dummyRoot: VirtualRootRoute = {
         type: 'root',
         file: '',
-        children: virtualRouteSubtreeConfig,
+        children: subtree.data,
       }
       const { routeNodes: virtualRouteNodes } = await getRouteNodesVirtual(
         {

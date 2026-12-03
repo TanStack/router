@@ -70,6 +70,24 @@ describe.each(['react', 'solid', 'vue'] as const)(
       })
     }, 30_000)
 
+    test('an empty route file whose name holds a character JSX text cannot hold becomes a route that renders its path', async ({
+      createApp,
+      withRouteTree,
+    }) => {
+      const root = await createApp({
+        'src/routes/__root.tsx': '',
+        'src/routes/a}b.tsx': '',
+      })
+      const { generatedRouteTree } = await generate(root, { target })
+      await withRouteTree(generatedRouteTree, async (tree) => {
+        const route = tree.router.routesById['/a}b']!
+        await tree.router.loadRouteChunk(route)
+        expect(textOf(await tree.render(route.options.component))).toContain(
+          '/a}b',
+        )
+      })
+    }, 30_000)
+
     // The route id argument's quote is free (SPEC J1.2).
     test.for([
       { quoteStyle: 'single', semicolons: false },

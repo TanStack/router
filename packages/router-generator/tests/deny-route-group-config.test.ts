@@ -106,6 +106,21 @@ describe('route files named like a route group', () => {
     },
   )
 
+  test.for(['(app)-json.tsx', '(docs)_ts.tsx'])(
+    'a route file named %s, a group followed by more than an extension, generates',
+    async (name, { createApp }) => {
+      const { root, config, error } = await generateApp(createApp, {
+        [name]: fileRoute(`/${name.replace(/\.tsx$/, '')}`),
+      })
+      expect(error).toBeUndefined()
+      const generator = new Generator({ config, root })
+      await generator.run()
+      expect([...generator.getRoutesByFileMap().keys()]).toContain(
+        path.join(root, 'src/routes', name).replaceAll('\\', '/'),
+      )
+    },
+  )
+
   test('a route group directory routes correctly', async ({
     createApp,
     withRouteTree,

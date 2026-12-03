@@ -48,7 +48,7 @@ export function scaffoldRouteFile(options: ScaffoldOptions): string {
   const routerImports =
     kind === 'root' ? ['Outlet', constructor] : [constructor]
   // The path as shown by the page (braces of optional params read badly in
-  // text, and are not valid in JSX text)
+  // text)
   const shownPath = routeId.replace(/\{(.+?)\}/g, '$1')
   const tags: Record<string, string | undefined> & Record<TemplateTag, string> =
     {
@@ -138,6 +138,9 @@ function componentOf(
         : [`  return ${q(text)}${semi}`],
     }
   }
+  // (JSX text holds no `{`, `}`, `<` or `>`, and reads `&` as an entity:
+  // such a path is written as a string expression)
+  const jsxText = /[{}<>&]/.test(text) ? `{${q(text)}}` : text
   if (target === 'react') {
     return {
       imports: isRoot ? [`import * as React from ${q('react')}`] : [],
@@ -145,12 +148,12 @@ function componentOf(
         ? [
             '  return (',
             '    <React.Fragment>',
-            `      <div>${text}</div>`,
+            `      <div>${jsxText}</div>`,
             '      <Outlet />',
             '    </React.Fragment>',
             `  )${semi}`,
           ]
-        : [`  return <div>${text}</div>${semi}`],
+        : [`  return <div>${jsxText}</div>${semi}`],
     }
   }
   return {
@@ -159,11 +162,11 @@ function componentOf(
       ? [
           '  return (',
           '    <>',
-          `      <div>${text}</div>`,
+          `      <div>${jsxText}</div>`,
           '      <Outlet />',
           '    </>',
           `  )${semi}`,
         ]
-      : [`  return <div>${text}</div>${semi}`],
+      : [`  return <div>${jsxText}</div>${semi}`],
   }
 }
