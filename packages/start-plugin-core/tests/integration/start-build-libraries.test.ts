@@ -296,13 +296,13 @@ return called`)
       )
     })
 
-    // `inputValidator` is no builder method the compiler recognises, so it
-    // cannot follow `legacy` back to `createServerFn`, and `legacy.handler(...)`
+    // `withInput` is no builder method the compiler recognises, so it cannot
+    // follow `legacy` back to `createServerFn`, and `legacy.handler(...)`
     // would otherwise ship the handler's text to the client. The build has to
-    // fail at the unrecognised call instead.
+    // fail at the unrecognised use instead.
     test('a builder chain through a method the compiler does not recognise fails the client build at the call instead of shipping the handler', async () => {
       const legacy = `import { base } from './base.js'
-export const legacy = base.inputValidator((data) => data)
+export const legacy = base.withInput((data) => data)
 `
       const error: unknown = await buildStart({
         bundler,
@@ -338,7 +338,7 @@ export const fn = legacy.handler(async () => 'MARK_KIT_LEGACY_SECRET')
         severity: 'error',
         file: 'node_modules/lib-kit/index.js',
         root: error.root,
-        position: diagnosticPosition(legacy, 'inputValidator'),
+        position: diagnosticPosition(legacy, 'base.withInput'),
       })
     })
   },
