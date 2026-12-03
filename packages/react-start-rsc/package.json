@@ -119,7 +119,6 @@
   "dependencies": {
     "@tanstack/react-router": "workspace:*",
     "@tanstack/router-core": "workspace:*",
-    "@tanstack/router-utils": "workspace:*",
     "@tanstack/start-client-core": "workspace:*",
     "@tanstack/start-fn-stubs": "workspace:*",
     "@tanstack/start-plugin-core": "workspace:*",
@@ -134,6 +133,7 @@
     "@vitejs/plugin-rsc": "^0.5.39",
     "react-server-dom-rspack": "^0.1.1",
     "@tanstack/compiler-test-utils": "workspace:*",
+    "@tanstack/router-utils": "workspace:*",
     "@tanstack/vite-config": "catalog:",
     "vitest": "catalog:",
     "jsdom": "catalog:",
