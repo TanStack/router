@@ -9,6 +9,7 @@ import {
   callByIdExports,
   callByIdPrelude,
 } from '../../build-harness'
+import { buildStart } from '../../build-start'
 import { workerPlugin } from './worker-plugin'
 import type { StartBuild } from '../../build-harness'
 
@@ -47,6 +48,14 @@ describe('Rsbuild build: modules of a child compiler of the client', () => {
     )
   }, 60_000)
 
+  const workerUrl = (built: StartBuild) =>
+    built.client.run(`const worker = new Worker('/worker.js')
+return await new Promise((resolve, reject) => {
+  worker.onmessage = (event) => resolve(event.data)
+  worker.onerror = (event) => reject(new Error(event.message))
+  worker.postMessage(null)
+})`)
+
   const workerCode = () =>
     fs.readFileSync(path.join(build.client.outDir, 'worker.js'), 'utf8')
 
@@ -57,17 +66,32 @@ describe('Rsbuild build: modules of a child compiler of the client', () => {
   })
 
   test('the worker calls the server function, which runs on the server', async () => {
-    const url = (
-      await build.client.run(`const worker = new Worker('/worker.js')
-return await new Promise((resolve, reject) => {
-  worker.onmessage = (event) => resolve(event.data)
-  worker.onerror = (event) => reject(new Error(event.message))
-  worker.postMessage(null)
-})`)
-    ).result
+    const url = (await workerUrl(build)).result
     const { result } = await build.ssr.run(
       `${callByIdPrelude}return await callById(serverFnId(${JSON.stringify(url)}))`,
     )
     expect(result).toBe('MARK_HANDLER:MARK_DB_SECRET')
+  })
+
+  test('with a custom generateFunctionId, the worker calls the server function by its custom id', async () => {
+    const built = await buildStart({
+      bundler: 'rsbuild',
+      files,
+      entry: { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' },
+      rsbuildConfig: {
+        environments: {
+          client: { tools: { rspack: { plugins: [workerPlugin] } } },
+        },
+      },
+      start: { serverFns: { generateFunctionId: () => 'worker-fn' } },
+    })
+    const url = (await workerUrl(built)).result as string
+    const { result } = await built.ssr.run(
+      `${callByIdPrelude}return await callById('worker-fn')`,
+    )
+    expect({ url: url.endsWith('/worker-fn'), result }).toEqual({
+      url: true,
+      result: 'MARK_HANDLER:MARK_DB_SECRET',
+    })
   })
 })
