@@ -159,7 +159,12 @@ export { composeLoaderMap, loaderText, webpackResourceId } from './hosts/loader'
 export { rebuildModulesWhere, reportingFailure } from './hosts/rebuild'
 export type { IdleCompilerLike, RebuildCompilationLike } from './hosts/rebuild'
 export { ModuleRecords } from './hosts/records'
-export { isClientReference, rspackHolds } from './hosts/rspack-holds'
+export { rspackHolds } from './hosts/rspack-holds'
+export {
+  RSPACK_RSC_HANDOFF_STAGE,
+  RSPACK_RSC_PROXY_QUERY,
+  isClientReference,
+} from './hosts/rspack-rsc'
 export { emittedMapTexts } from './hosts/emitted-maps'
 export type {
   EmittedMapsCompilerLike,

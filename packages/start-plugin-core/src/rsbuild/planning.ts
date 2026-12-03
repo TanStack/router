@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module'
 import { join } from 'pathe'
-import { mergeRsbuildConfig } from '@rsbuild/core'
+import { mergeRsbuildConfig, rspack } from '@rsbuild/core'
 import { VIRTUAL_MODULES } from '@tanstack/start-server-core/virtual-modules'
 import { ENTRY_POINTS } from '../constants'
 import { resourceAtFiles } from './resource'
@@ -17,15 +17,10 @@ export const RSBUILD_ENVIRONMENT_NAMES = {
 } as const
 
 /**
- * Rspack layer names for the rsbuild RSC layered model.
- * These match the canonical names from `rspack.experiments.rsc.Layers`.
+ * Rspack's layers of the rsbuild RSC layered model (`rsc`: the
+ * `react-server` resolve condition; `ssr`: standard Node resolve).
  */
-export const RSBUILD_RSC_LAYERS = {
-  /** React Server Components layer — uses `react-server` resolve condition */
-  rsc: 'react-server-components',
-  /** Server-Side Rendering layer — standard Node resolve */
-  ssr: 'server-side-rendering',
-} as const
+export const RSBUILD_RSC_LAYERS = rspack.experiments.rsc.Layers
 
 /**
  * The resolve options of the RSC layer's modules: the rules of `rsc.ts`

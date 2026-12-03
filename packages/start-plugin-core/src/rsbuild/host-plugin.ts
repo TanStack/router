@@ -14,6 +14,7 @@
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import {
+  RSPACK_RSC_HANDOFF_STAGE,
   compilerCacheKey,
   emittedMapTexts,
   identify,
@@ -1184,7 +1185,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
        * child compiler's (a worker plugin's, which runs this compiler's
        * `finishMake` taps on its own compilation, at any depth). Every
        * compilation settles the modules it builds: run at stage −10 (before
-       * the RSC plugin's client handoff at stage 0) and again at the last
+       * the RSC plugin's client handoff, `RSPACK_RSC_HANDOFF_STAGE`) and again at the last
        * stage (`last`: a module a plugin adds after −10, a provide-shared
        * module's, is judged; once the last tap returns the compilation's
        * modules are final, Rspack refuses a rebuild later). Rounds until one
@@ -1558,7 +1559,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
 
       // each compilation's closure (`close`, a child compiler's too: it runs these taps
       // on its own compilation): after the replay and the registry's refresh (stage -20)
-      // and before the RSC plugin's client handoff (stage 0: the native ServerPlugin
+      // and before the RSC plugin's client handoff (`RSPACK_RSC_HANDOFF_STAGE`: the native ServerPlugin
       // starts the client's make there and hands off once, and a module built real in
       // `rsc` can bring client references), then again at the last stage: what a
       // plugin added since is judged, and the resolver of an RSC server compiler is
@@ -1570,7 +1571,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
           )
         : null
       compiler.hooks.finishMake.tapPromise(
-        { name: `${PLUGIN_NAME}:close`, stage: -10 },
+        { name: `${PLUGIN_NAME}:close`, stage: RSPACK_RSC_HANDOFF_STAGE - 10 },
         (compilation) =>
           reporting(
             compilation.errors,

@@ -44,6 +44,7 @@ export function tanstackStart(
       ssrResolverStrategy: rscConfig.ssrResolverStrategy,
       serializationAdapters: rscConfig.serializationAdapters,
       rsc: rscConfig.rsc,
+      isRscScanBuild: rscConfig.isRscScanBuild,
     }
   }
   return [

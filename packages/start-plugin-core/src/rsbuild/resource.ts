@@ -1,4 +1,5 @@
 import {
+  RSPACK_RSC_PROXY_QUERY,
   SCRIPT_ASSET_QUERY_RE,
   langFromId,
   normalizePath,
@@ -37,7 +38,7 @@ export function canonicalResource(resource: string, type?: string): string {
     .filter(
       (part) =>
         part !== '' &&
-        !part.startsWith(RSC_PROXY_QUERY) &&
+        !part.startsWith(RSPACK_RSC_PROXY_QUERY) &&
         !(code && SCRIPT_ASSET_QUERY_RE.test(`?${part}`)),
     )
     .join('&')
@@ -55,9 +56,6 @@ export function canonicalResource(resource: string, type?: string): string {
 export function resourcePath(resource: string): string {
   return pathOfId(webpackResourceId(resource))
 }
-
-/** Rspack's RSC plugin's query on a server entry's original module. */
-const RSC_PROXY_QUERY = 'rsc-server-entry-proxy'
 
 /**
  * Whether a module (by its resource, or its `nameForCondition()`) is at one

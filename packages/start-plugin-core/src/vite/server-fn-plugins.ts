@@ -331,9 +331,9 @@ export function resolverPlugin(state: ViteCompilerState): Plugin {
       if (
         this.environment.mode === 'build' &&
         this.environment.name === VITE_ENVIRONMENT_NAMES.server &&
-        // (not a scan: plugin-rsc analyses the ssr environment first)
-        this.environment.config.build.write !== false &&
         clientBuild === null &&
+        // (not a scan: plugin-rsc analyses the ssr environment first)
+        !(await state.isScanBuild(this.environment)) &&
         // (`build --watch`: the client's first build failed; its first
         // build rebuilds the server, which answers no client call meanwhile)
         !this.meta.watchMode

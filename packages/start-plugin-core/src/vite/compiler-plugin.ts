@@ -29,7 +29,6 @@ import {
   SourceText,
   fileChanged,
   identify,
-  isFinalBuild,
   loadDerivedSource,
   normalizePath,
   plainId,
@@ -262,8 +261,8 @@ function envCompilerPlugins(
       }
       if (
         this.environment.mode === 'build' &&
-        this.environment.config.build.write !== false &&
-        state.isSeparateProvider(env)
+        state.isSeparateProvider(env) &&
+        !(await state.isScanBuild(this.environment))
       ) {
         await compileHandlerReach(
           s,
@@ -298,18 +297,21 @@ function envCompilerPlugins(
       }
     },
     /**
-     * A build that writes its bundle (not a scan: plugin-rsc analyses the
-     * rsc and ssr environments with `write: false` first and builds them
-     * again) outside watch mode is the environment's last: its compiler
+     * A build outside watch mode that is no scan (plugin-rsc analyses the
+     * rsc and ssr environments first and builds them again) is the
+     * environment's last: its compiler
      * state is released before the next environment builds. What later
      * environments read stays in the session: the server-fn registry and id
      * allocator, the raw facts, the warnings ledger. A dev server calls it
      * when it closes (or restarts).
      */
-    closeBundle() {
+    async closeBundle() {
       if (this.environment.mode !== 'build') {
         state.closeServer(this.environment)
-      } else if (isFinalBuild(this.environment.config.build)) {
+      } else if (
+        !this.environment.config.build.watch &&
+        !(await state.isScanBuild(this.environment))
+      ) {
         state.sessionOf(this.environment).start.release(env.name)
       }
     },

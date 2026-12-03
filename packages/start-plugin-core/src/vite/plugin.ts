@@ -100,6 +100,7 @@ export function tanStackStartVite(
     environments,
     generateFunctionId: normalizedStartPluginOpts.serverFns?.generateFunctionId,
     rsc: corePluginOpts.rsc,
+    isRscScanBuild: corePluginOpts.isRscScanBuild,
     providerEnvName: serverFnProviderEnv,
     getConfig,
     routerPluginContext,

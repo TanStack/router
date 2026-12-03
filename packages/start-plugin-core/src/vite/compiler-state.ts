@@ -95,6 +95,8 @@ export interface StartCompilerPluginOptions {
   /** The Vite environment name of the server function provider. */
   providerEnvName: string
   rsc?: StartRscOptions | undefined
+  /** `TanStackStartVitePluginCoreOptions.isRscScanBuild`. */
+  isRscScanBuild?: (config: ResolvedConfig) => Promise<boolean>
   getConfig: GetConfigFn
   /** The generator's registry (route modules by file), shared with the generator plugin. */
   routerPluginContext: RouterPluginContext
@@ -964,6 +966,11 @@ export class ViteCompilerState implements ClientBuilds {
   }
 
   /** Whether `env` is a server-fn provider of its own (RSC), not the SSR environment. */
+  /** Whether an environment's build is the RSC plugin's scan, which builds it again (`isRscScanBuild`). */
+  async isScanBuild(environment: { config: ResolvedConfig }): Promise<boolean> {
+    return (await this.opts.isRscScanBuild?.(environment.config)) === true
+  }
+
   isSeparateProvider(env: ViteStartEnvironment): boolean {
     return !this.ssrIsProvider && env.name === this.opts.providerEnvName
   }

@@ -7,25 +7,12 @@
  * records' check) go over the held ones.
  */
 
+import { isClientReference } from './rspack-rsc'
+
 /** What the walk reads of a connection. */
 interface RspackConnectionLike {
   originModule: { identifier: () => string } | null
   dependency?: unknown
-}
-
-/**
- * Whether a connection is Rspack's RSC client reference: the module that
- * lists a server component's `'use client'` imports for the client (no file
- * of its own) imports each of them through one. A component it holds is in
- * the app as an entry's module is: the server component that renders it
- * is. Other file-less holders (a container's exposes, a shared provide)
- * stay outside the app on purpose: the dependency's type tells them apart, not their shape.
- */
-export function isClientReference(c: { dependency?: unknown }): boolean {
-  return (
-    (c.dependency as { type?: unknown } | undefined)?.type ===
-    'rsc client reference'
-  )
 }
 
 /**

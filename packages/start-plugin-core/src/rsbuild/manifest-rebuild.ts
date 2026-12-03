@@ -1,4 +1,7 @@
-import { reportingFailure } from '@tanstack/router-utils/compiler'
+import {
+  RSPACK_RSC_HANDOFF_STAGE,
+  reportingFailure,
+} from '@tanstack/router-utils/compiler'
 import { buildGenerated } from './generated-module'
 import type { Rspack } from '@rsbuild/core'
 import type { NormalizedClientBuild } from '../types'
@@ -46,8 +49,8 @@ export function tapManifestRebuild(
     {
       name: options.name,
       // After RSC's ServerPlugin completes the client-entry handoff in its
-      // own finishMake tap (stage 0)
-      stage: 10,
+      // own finishMake tap
+      stage: RSPACK_RSC_HANDOFF_STAGE + 10,
     },
     (compilation) =>
       reportingFailure(
