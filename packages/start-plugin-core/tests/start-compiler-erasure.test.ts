@@ -60,7 +60,7 @@ export const Route = createFileRoute('/schema-once')({ component: Page })
 ${page('check')}`,
     // a handler-only initialiser naming a declaration the route module keeps
     ...Object.fromEntries(
-      ['class', 'const'].map((key) => [
+      ['class', 'const', 'shared', 'kept'].map((key) => [
         `src/inits-${key}.ts`,
         `export const inits: Array<string> = []
 export const track = (name: string, ..._rest: Array<unknown>) => {
@@ -85,6 +85,24 @@ const k = (track('k-init'), [cfg])
 const getK = createServerFn({ method: 'POST' }).handler(() => Response.json([k[0]!.v, count('k-init')]))
 function Page() { return <p data-url={getK.url}>{cfg.v}</p> }
 export const Route = createFileRoute('/handler-init-const')({ component: Page })
+`,
+    // the same initialiser, also read by the split component: one instance,
+    // set up at load (the state it names: the shared module's, or the route
+    // module's)
+    'src/routes/handler-init-shared.tsx': `${head}import { count, track } from '../inits-shared'
+const cfg = { v: 'k' }
+const k = (track('k-init'), [cfg])
+const getK = createServerFn({ method: 'POST' }).handler(() => Response.json([k[0]!.v, count('k-init')]))
+function Page() { return <p data-url={getK.url}>{k[0]!.v}</p> }
+export const Route = createFileRoute('/handler-init-shared')({ loader: () => cfg.v, component: Page })
+`,
+    'src/routes/handler-init-kept.tsx': `${head}import { count, track } from '../inits-kept'
+const cfg = { v: 'k' }
+track('stmt', cfg.v)
+const k = (track('k-init'), [cfg])
+const getK = createServerFn({ method: 'POST' }).handler(() => Response.json([k[0]!.v, count('k-init')]))
+function Page() { return <p data-url={getK.url}>{k[0]!.v}</p> }
+export const Route = createFileRoute('/handler-init-kept')({ component: Page })
 `,
     // a helper the split component and a handler both call writes a `let`
     // the route module keeps: the handler module imports the binding, the
@@ -1041,6 +1059,13 @@ describe('a server fn has one instance on the server', () => {
 
   test.each(['class', 'const'])(
     'a handler-only initialiser naming a %s the component reads runs once on the server',
+    async (key) => {
+      expect(await renderThenCall(`/handler-init-${key}`, 1)).toEqual(['k', 1])
+    },
+  )
+
+  test.each(['shared', 'kept'])(
+    'a handler-only initialiser naming %s state, also read by the split component, runs once on the server',
     async (key) => {
       expect(await renderThenCall(`/handler-init-${key}`, 1)).toEqual(['k', 1])
     },

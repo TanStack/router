@@ -37,7 +37,12 @@
  *   source never read whose names reach it,
  *   transitively: the Babel splitter's second instance, in the Babel splitter's shapes); so it
  *   copies what the env module does not keep, also what another chunk
- *   copies too. Import specifiers are copied where they are read.
+ *   copies too. A dead store (an expression statement assigning a
+ *   name nothing reads by value: `let b = a; b = log()`) is not copied,
+ *   as the Babel splitter's chunk drops it. What the env module keeps only for a lazy module's
+ *   declaration that runs at load (below), and that is not exactly a
+ *   function, a chunk imports: one instance.
+ *   Import specifiers are copied where they are read.
  * - A planner renders its text in split chunks with a `{ kinds }` scope
  *   (Start's caller copy of a server fn).
  * - A `<Hydrate>` chunk copies every declaration its children reach, by
@@ -654,8 +659,12 @@ export function computePlacement(input: PlacementInput): Placement {
    * set(cfg)`). Names only: no value, timing or write analysis. What it
    * reads stays with it (`closeEnv`), which can pin more. Only declarations
    * of the source are state of the file (`fileState`: source code cannot
-   * name a generated one).
+   * name a generated one). What this keeps that evaluates code
+   * (`keptForLazy`) has one instance: a chunk imports it rather than
+   * copying it, which would run it again; a function a chunk copies as
+   * the Babel splitter's chunk does.
    */
+  const keptByEnv = new Set(env)
   for (const o of derived) {
     if (o.kind !== 'custom') {
       continue
@@ -718,6 +727,9 @@ export function computePlacement(input: PlacementInput): Placement {
       closeEnv()
     }
   }
+  /** Kept in the env module for a lazy module's declaration that runs at load (above), not for the env module's own code, and not exactly a function. */
+  const keptForLazy = (c: ClusterId) =>
+    env.has(c) && !keptByEnv.has(c) && !isFunctionCluster(c)
 
   /**
    * A top-level statement: an effect, or `export default <expression>`
@@ -764,7 +776,10 @@ export function computePlacement(input: PlacementInput): Placement {
    * the Babel splitter imports (a split chunk: `importedFromEnv`; a `<Hydrate>` chunk:
    * its planner's set), a statement declaring a name, a declaration
    * such a statement names (the Babel splitter deletes that declarator and runs the
-   * statement once). A provider copy imports nothing.
+   * statement once), what the env module keeps only for a lazy module
+   * (`keptForLazy`: the Babel splitter's route module, a caller there, does
+   * not hold it; one instance, set up at load). A provider copy imports
+   * nothing.
    */
   const importsFromEnv = (c: ClusterId, o: OutputId) =>
     !copying(o) &&
@@ -773,7 +788,48 @@ export function computePlacement(input: PlacementInput): Placement {
       ? [...clusters[c]!.declares].some((s) => hydrateImported(o).has(s))
       : importedFromEnv(c)) ||
       (clusters[c]!.kind === 'effect' && declaresInStatement(c)) ||
-      readByDeclaringStatement(c))
+      readByDeclaringStatement(c) ||
+      keptForLazy(c))
+  /** The module bindings some code reads by value (not only assigns). */
+  let valueRead: Set<SymbolId> | undefined
+  const readByValue = (s: SymbolId) => {
+    if (valueRead === undefined) {
+      valueRead = new Set()
+      for (const ref of t1.refs.all) {
+        if (ref.kind !== 'write') {
+          valueRead.add(ref.sym)
+        }
+      }
+    }
+    return valueRead.has(s)
+  }
+  /**
+   * Whether `st`, an expression statement, names `t` only to assign it, and
+   * nothing reads `t` by value (a dead store: `let b = a; b = log()`): no
+   * copy needs what it writes.
+   */
+  const deadStore = (st: ClusterId, t: ClusterId): boolean => {
+    const cl = clusters[st]!
+    if (
+      cl.kind !== 'effect' ||
+      [...clusters[t]!.declares].some(readByValue) ||
+      !cl.units.every((u) => units[u]!.node.type === 'ExpressionStatement')
+    ) {
+      return false
+    }
+    let assigns = false
+    for (const r of cl.regions) {
+      for (const ref of graph.ownedRefs.get(r) ?? []) {
+        if (clusterOfSym.get(ref.sym) === t) {
+          if (ref.kind !== 'write') {
+            return false
+          }
+          assigns = true
+        }
+      }
+    }
+    return assigns
+  }
   const reachingCode = new Map<string, Array<ClusterId>>()
   /**
    * The top-level code reaching each declaration the env module keeps
@@ -792,7 +848,10 @@ export function computePlacement(input: PlacementInput): Placement {
    *
    * (The walk stops at what output `o` imports (O1): that binding is the
    * env module's one instance, already set up there; code reaching a copy
-   * only through it would act on the import, not on the copy.)
+   * only through it would act on the import, not on the copy. For a split
+   * chunk it does not follow a dead store (`deadStore`): the Babel splitter's chunk
+   * drops an expression statement that only assigns its names, and no copy
+   * here needs what it writes.)
    */
   const codeReaching = (t: ClusterId, o: OutputId): Array<ClusterId> => {
     const key = `${o}\u0000${t}`
@@ -804,8 +863,10 @@ export function computePlacement(input: PlacementInput): Placement {
     const seenReaders = new Set<ClusterId>([t])
     const work = [t]
     while (work.length > 0) {
-      for (const r of readersInEnv.get(work.pop()!) ?? []) {
-        if (seenReaders.has(r)) {
+      const x = work.pop()!
+      for (const r of readersInEnv.get(x) ?? []) {
+        // (not seen: it may reference another name of the walk)
+        if (seenReaders.has(r) || (isChunk(o) && deadStore(r, x))) {
           continue
         }
         seenReaders.add(r)

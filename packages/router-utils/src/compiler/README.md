@@ -187,7 +187,8 @@ The rules, per output:
   declaration nothing else in the source reads by value whose names reach it, transitively. An export is a reference,
   as is a read by another output's text (a server fn handler's); its own text and a type are none. A copy drops only
   the `export` (`default`) keywords (comments and annotations stay with it); `export default <expression>` renders as
-  `void (<expression>)`; a binding a statement declares (`if (…) { var x }`) is imported.
+  `void (<expression>)`; a binding a statement declares (`if (…) { var x }`) is imported. A dead store (an expression statement only
+  assigning names nothing reads by value: `let b = a; b = log()`) is not copied, as the Babel splitter's chunk drops it.
 - **The shared module** holds the names the Babel splitter shares (`RouteModule.shared`: two option groups read them,
   a staying option counting as one) and nothing else: the env module and the chunks import them, the env module
   re-exports the exported ones. A name code outside the set assigns, or one reading a declaration outside the set,
@@ -200,7 +201,8 @@ The rules, per output:
 - **The server-fn handler module** imports what the env module keeps (one instance) and takes what it alone needs. A
   declaration it reaches stays in the env module when evaluating it reads, by name and transitively, a declaration of
   this module the env module keeps, or the shared module it imports from holds (`const snapshot = cfg.url; set(cfg)`,
-  with `cfg` declared here): it runs at load, as in the source. Only the source's declarations with a runtime value
+  with `cfg` declared here): it runs at load, as in the source, once: what the env module keeps only for this (and
+  that is not exactly a function) a split chunk imports rather than copies. Only the source's declarations with a runtime value
   count; an import never pins. A declaration that is exactly a function (in parentheses or a TypeScript wrapper too)
   moves. A **provider output** copies what it reaches.
 - **Code already unused**: an import nothing in the source references (a bare `import './polyfill'` included) moves to

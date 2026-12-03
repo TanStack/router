@@ -302,6 +302,45 @@ return [before, html, seen()]`),
     ).toEqual([[], '<p>label</p>', ['label']])
   })
 
+  // a dead store (`b = …` with nothing reading `b`) stays in the route module
+  // only, as main's chunk drops it; a write to what the component reads goes
+  // with the chunk's copy
+  it.each([
+    {
+      name: 'runs an assignment of a `let` nothing reads once',
+      source: `let a = 'a'
+let b = a
+b = track('b').name`,
+      value: 'a',
+      seen: [['b'], ['b']],
+    },
+    {
+      name: 'runs an increment of a `let` the component reads in its chunk too',
+      source: `let a = 0
+a++`,
+      value: '1',
+      seen: [[], []],
+    },
+  ])('$name', async ({ source, value, seen }) => {
+    const route = await loadRoute(
+      `${head}import { track } from './track'
+${source}
+export const Route = createFileRoute('/')({
+  component: () => <p>{a}</p>,
+})
+`,
+      { files: { 'track.ts': trackFile } },
+    )
+    await expectValidModules(route)
+    expect(await route.isLazy('component')).toBe(true)
+    expect(
+      await route.run(`const { seen } = await app('track.ts')
+const atLoad = [...seen()]
+const html = await render('component')
+return [atLoad, html, seen()]`),
+    ).toEqual([seen[0], `<p>${value}</p>`, seen[1]])
+  })
+
   it('keeps the statement after a declaration that loses a declarator and has no semicolon its own', async () => {
     const route = await loadRoute(
       `${head}let rows: Array<number> = [], label: string | undefined
