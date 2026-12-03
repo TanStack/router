@@ -349,3 +349,47 @@ test('vite build: an import another plugin generated where its source map maps n
   )
   expect(importer).toBe('src/example.widget')
 })
+
+// (Vite resolves the sources of the maps it combines; Rsbuild hands a
+// loader's map to the next loader as the loader wrote it)
+test("rsbuild build: an importer whose input map's sourceRoot is a file URL is located in its file", async () => {
+  const error = await rejection(
+    buildStart({
+      bundler: 'rsbuild',
+      files: {
+        ...secretServer,
+        // a loader before Start's late pass maps each line to itself, its
+        // sources named relative to a file URL root
+        'md-loader.cjs': `const path = require('node:path')
+const { pathToFileURL } = require('node:url')
+module.exports = function (source) {
+  this.callback(null, source, {
+    version: 3,
+    sourceRoot: pathToFileURL(path.dirname(this.resourcePath)).href + '/',
+    sources: [path.basename(this.resourcePath)],
+    sourcesContent: [source],
+    names: [],
+    mappings: 'AAAA;AACA;AACA',
+  })
+}
+`,
+        'src/example.md': `console.log('widget')
+import { secret } from './secret.server'
+console.log(secret)
+`,
+        'src/entry.ts': `import './example.md'\n`,
+      },
+      entry: 'src/entry.ts',
+      rsbuildConfig: {
+        tools: {
+          rspack: {
+            module: {
+              rules: [{ test: /\.md$/, use: [{ loader: './md-loader.cjs' }] }],
+            },
+          },
+        },
+      },
+    }),
+  )
+  expect(reportOf(error).importer).toMatch(/^src\/example\.md:2:/)
+})

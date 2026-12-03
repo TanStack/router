@@ -156,17 +156,20 @@ function locateIn<T>(
   return { loc, frame: loc && locator.frame(loc), value: found.value }
 }
 
+/** The static records of a marker import (`markerOf`): an import declaration or a re-export, not an `import()` or `require()`. */
+const STATIC_IMPORT_KINDS = new Set(['named', 'namespace', 'sideEffect'])
+
 /**
  * The marker import that restricts `file` (the kind a violation in
  * `envType` is denied by), located at its specifier: the first import or
- * re-export of the file's parsed module records naming it (a report's
+ * re-export declaration of the file's parsed module naming it (a report's
  * rare path; a file that is no JavaScript or does not parse: no position).
  */
 function markerOf(
   ctx: ReportContext,
   file: string,
   envType: 'client' | 'server',
-): { specifier: string; loc: OriginalLocation | null } | null {
+): MarkerSite | null {
   const kind = envType === 'client' ? 'server-only' : 'client-only'
   const specifiers = Object.entries(ctx.config.markerSpecifiers)
     .filter(([, k]) => k === kind)
@@ -179,7 +182,11 @@ function markerOf(
       return null
     }
     let best: { offset: number; value: string } | null = null
-    for (const record of [...parsed.file.imports, ...parsed.file.exports]) {
+    const records = [
+      ...parsed.file.imports.filter((r) => STATIC_IMPORT_KINDS.has(r.kind)),
+      ...parsed.file.exports,
+    ]
+    for (const record of records) {
       const s = record.specifier
       if (s === null || record.typeOnly || !specifiers.includes(s)) {
         continue
@@ -188,13 +195,8 @@ function markerOf(
       const node = /^Import.*Specifier$/.test(record.node.type)
         ? parsed.file.parentOf(record.node)!
         : record.node
-      const literal =
-        'source' in node && node.source
-          ? node.source
-          : node.type === 'CallExpression'
-            ? node.arguments[0]
-            : undefined
-      const offset = literal?.start ?? node.start
+      const offset =
+        'source' in node && node.source ? node.source.start : node.start
       if (best === null || offset < best.offset) {
         best = { offset, value: s }
       }
@@ -204,17 +206,31 @@ function markerOf(
   return site && { specifier: site.value, loc: site.loc }
 }
 
-function deniedBy(info: ViolationInfo, ctx: ReportContext): string {
+/** A marker import (`markerOf`): its specifier, and where it is. */
+interface MarkerSite {
+  specifier: string
+  loc: OriginalLocation | null
+}
+
+/** The marked module of a marker violation: the import's target, or the module whose own marker import it is (an entry's). */
+function markedOf(v: EdgeViolation, info: ViolationInfo): string {
+  return v.ownMarker ? info.importer : (info.resolved ?? info.importer)
+}
+
+function deniedBy(
+  v: EdgeViolation,
+  info: ViolationInfo,
+  marker: MarkerSite | null,
+  root: string,
+): string {
   if (info.type !== 'marker') {
     return `  Denied by ${info.type} pattern: ${String(info.pattern)}`
   }
-  // the marked module: the import's target, or an entry whose own marker denies it
-  const marked = info.resolved ?? info.importer
-  const marker = markerOf(ctx, identify(marked).path, info.envType)
+  const marked = relativizePath(markedOf(v, info), root)
   const restricted = info.envType === 'client' ? 'the server' : 'the client'
   return marker
-    ? `  Denied by marker: ${relativizePath(marked, ctx.config.root)}${marker.loc ? `:${marker.loc.line}:${marker.loc.column}` : ''} imports "${marker.specifier}", which restricts it to ${restricted}`
-    : `  Denied by marker: ${relativizePath(marked, ctx.config.root)} is restricted to ${restricted}`
+    ? `  Denied by marker: ${marked}${marker.loc ? `:${marker.loc.line}:${marker.loc.column}` : ''} imports "${marker.specifier}", which restricts it to ${restricted}`
+    : `  Denied by marker: ${marked} is restricted to ${restricted}`
 }
 
 /** The importer of a module that is its own violation (`formatViolation`). */
@@ -322,6 +338,7 @@ function selfSuggestions(
 function clientComponentSuggestions(
   info: ViolationInfo,
   ctx: ReportContext,
+  marker: MarkerSite | null,
 ): Array<string> {
   const { root } = ctx.config
   const denied = identify(info.resolved ?? info.importer).path
@@ -330,8 +347,6 @@ function clientComponentSuggestions(
     path.posix.dirname(denied),
     path.posix.basename(denied).replace('.client.', '.'),
   )
-  const marker =
-    info.type === 'marker' ? markerOf(ctx, denied, info.envType) : null
   const allow =
     info.type === 'marker'
       ? marker
@@ -376,12 +391,13 @@ function suggestionsOf(
   info: ViolationInfo,
   ctx: ReportContext,
   site: SelfSite | null,
+  marker: MarkerSite | null,
 ): Array<string> {
   // (a denied `'use client'` module in an RSC app's server environment, a
   // component SSR renders: `useClient` is the planner's read of the parsed
   // prologue, on that environment only)
   if (v.useClient === true) {
-    return clientComponentSuggestions(info, ctx)
+    return clientComponentSuggestions(info, ctx, marker)
   }
   // (a package's module imports a marked file: the app cannot edit it)
   if (
@@ -411,7 +427,8 @@ function suggestionsOf(
             ...SERVER_FN_SUGGESTIONS,
           ]
         : serverEnvSuggestions(ctx.framework).map((s) =>
-            s.replace(quoted(SPECIFIER_SLOT), quoted(specifier)),
+            // (a function: a `$` of the specifier is no replacement pattern)
+            s.replace(quoted(SPECIFIER_SLOT), () => quoted(specifier)),
           )
   }
   if (v.self) {
@@ -491,6 +508,10 @@ export function formatViolation(
     loc ? `${rel(file)}:${loc.line}:${loc.column}` : rel(file)
   const trace = info.freezeTrace()
   const site = selfSiteOf(v, info, trace, ctx)
+  const marker =
+    info.type === 'marker'
+      ? markerOf(ctx, identify(markedOf(v, info)).path, info.envType)
+      : null
 
   const lines: Array<string> = []
   lines.push(``)
@@ -498,7 +519,7 @@ export function formatViolation(
     `[import-protection] Import ${info.behavior === 'mock' ? 'mocked' : 'denied'} in ${info.envType} environment`,
   )
   lines.push(``)
-  lines.push(deniedBy(info, ctx))
+  lines.push(deniedBy(v, info, marker, root))
 
   if (v.self) {
     lines.push(`  Denied file: ${rel(info.resolved ?? info.importer)}`)
@@ -565,7 +586,7 @@ export function formatViolation(
 
   lines.push(``)
   lines.push(`  Suggestions:`)
-  for (const s of suggestionsOf(v, info, ctx, site)) {
+  for (const s of suggestionsOf(v, info, ctx, site, marker)) {
     lines.push(`    - ${s}`)
   }
   lines.push(``)

@@ -15,9 +15,11 @@ import type { YukuNode as Node } from '@tanstack/router-utils/compiler'
 /**
  * Whether `specifier`, imported from `importer`, may be `file`: a relative
  * path naming it (with or without its extension, or its directory's index);
- * another (an alias, a package) naming its file name.
+ * another (an alias, a package) naming its file name. Its query and
+ * fragment name no file.
  */
 function mayName(specifier: string, importer: string, file: string) {
+  const request = specifier.replace(/\?[^]*$/, '').replace(/(?<=.)#[^/]*$/, '')
   const names = (base: string) => {
     const rest = file.slice(base.length)
     return (
@@ -25,10 +27,10 @@ function mayName(specifier: string, importer: string, file: string) {
       (rest === '' || /^(?:\/index)?\.[^./]+$/.test(rest))
     )
   }
-  return /^\.\.?\//.test(specifier)
-    ? names(path.posix.resolve(path.posix.dirname(importer), specifier))
-    : names(`${path.posix.dirname(file)}/${path.posix.basename(specifier)}`) &&
-        !specifier.endsWith('/')
+  return /^\.\.?\//.test(request)
+    ? names(path.posix.join(path.posix.dirname(importer), request))
+    : names(`${path.posix.dirname(file)}/${path.posix.basename(request)}`) &&
+        !request.endsWith('/')
 }
 
 type Literals = Array<{ offset: number; specifier: string }>
@@ -56,7 +58,32 @@ function scriptsOf(
   )
 }
 
-/** The string literals of `importer`'s JavaScript, by offset (none when it does not parse); the last text's are kept. */
+/** The string literal a module request node names (none: a template, a variable). */
+function requestOf(n: Node): Node | undefined {
+  switch (n.type) {
+    case 'ImportDeclaration':
+    case 'ExportNamedDeclaration':
+    case 'ExportAllDeclaration':
+    case 'ImportExpression':
+      return n.source ?? undefined
+    case 'CallExpression':
+      return n.callee.type === 'Identifier' && n.callee.name === 'require'
+        ? n.arguments[0]
+        : undefined
+    case 'NewExpression':
+      return n.callee.type === 'Identifier' && n.callee.name === 'URL'
+        ? n.arguments[0]
+        : undefined
+    default:
+      return undefined
+  }
+}
+
+/**
+ * The module requests of `importer`'s JavaScript (a declaration's source,
+ * the first argument of `import()`, `require()`, `new URL()`), by offset
+ * (none when it does not parse); the last text's are kept.
+ */
 function literalsOf(text: string, importer: string): Literals {
   if (last?.text === text && last.importer === importer) {
     return last.literals
@@ -68,8 +95,9 @@ function literalsOf(text: string, importer: string): Literals {
       continue
     }
     const visit = (n: Node) => {
-      if (n.type === 'Literal' && typeof n.value === 'string') {
-        literals.push({ offset: at + n.start, specifier: n.value })
+      const request = requestOf(n)
+      if (request?.type === 'Literal' && typeof request.value === 'string') {
+        literals.push({ offset: at + request.start, specifier: request.value })
       }
       forEachChild(n, visit)
     }
@@ -80,7 +108,7 @@ function literalsOf(text: string, importer: string): Literals {
 }
 
 /**
- * The first string literal of `text` that names `file` as `importer` would
+ * The first module request of `text` that names `file` as `importer` would
  * import it (a path, relative or through an alias: `'./Chart.vue'`,
  * `'@/components/Chart.vue'`), and its offset.
  */

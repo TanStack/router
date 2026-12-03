@@ -4,6 +4,7 @@
  * dev server and build.
  */
 import { describe, expect, test } from 'vitest'
+import { buildStart } from '../../build-start'
 import { locationParts } from '../../importProtection/start-apps'
 import {
   at,
@@ -236,4 +237,24 @@ describe('the reported importer is a file of the app, whatever source maps it ha
   ])('$channel ($name): a JSX element', async ({ channel, sourcemap }) => {
     expect(await reportedFiles(channel, { sourcemap })).toEqual(['src/a.tsx'])
   })
+})
+
+// A denied file another plugin reads past every import (`new URL`) is located
+// at the literal requesting it, not at an earlier literal of the same name.
+test('vite build: a denied image named by new URL is reported at that literal', async () => {
+  const built = await buildStart({
+    bundler: 'vite',
+    files: {
+      'src/secret.server.png': Buffer.from([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      ]) as unknown as string,
+      'src/entry.ts': `export const ping = () => fetch('/api/secret.server')
+export const url = new URL('./secret.server.png', import.meta.url).href
+`,
+    },
+    entry: 'src/entry.ts',
+    viteConfig: { build: { assetsInlineLimit: 0 } },
+    start: { importProtection: { behavior: 'mock', mockAccess: 'off' } },
+  })
+  expect(built.violations.map((v) => v.importerLoc?.line)).toEqual([2])
 })

@@ -51,20 +51,30 @@ export function originalPositionFor(
   }
 }
 
-/** A map `sources` entry, absolute (relative entries resolve against the map's file, never taken as a file name). */
+/**
+ * A map `sources` entry, absolute: a URL or path joined to `sourceRoot`
+ * unless it is absolute itself, then resolved against the map's file (a
+ * relative entry is never taken as a file name). A `file:` URL is its path.
+ */
 function resolveSource(
   mapFile: string,
   sourceRoot: string,
   source: string,
 ): string {
-  if (source.startsWith('file://')) {
+  const absolute = source.startsWith('file://') || path.isAbsolute(source)
+  const joined =
+    absolute || !sourceRoot
+      ? source
+      : sourceRoot.startsWith('file://')
+        ? new URL(source, sourceRoot.replace(/\/?$/, '/')).href
+        : path.posix.join(sourceRoot, source)
+  if (joined.startsWith('file://')) {
     try {
-      return normalizePath(fileURLToPath(source))
+      return normalizePath(fileURLToPath(joined))
     } catch {
-      return source
+      return joined
     }
   }
-  const joined = sourceRoot ? path.posix.join(sourceRoot, source) : source
   if (path.isAbsolute(joined)) {
     return normalizePath(joined)
   }

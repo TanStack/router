@@ -243,6 +243,26 @@ console.log('client')
     },
   )
 
+  test("marking the client entry: the report blames the entry's marker import, not the marker module", async () => {
+    const error = await rejection(
+      buildStart({
+        bundler,
+        files: {
+          'src/client.ts': `import '@tanstack/react-start/server-only'
+console.log('client')
+`,
+          'src/entry.ts': `export const read = () => 'entry'\n`,
+        },
+        entry: 'src/entry.ts',
+      }),
+    )
+    // (the line naming what the marker denies: the entry, at its marker import)
+    const deniedBy = error.message
+      .split('\n')
+      .filter((line) => line.includes('Denied by marker'))
+    expect(deniedBy).toEqual([expect.stringContaining('src/client.ts:1:8')])
+  })
+
   // SPEC G5.
   test('imported by a module that fails to compile: the build fails, naming the broken file and line', async () => {
     const error = await rejection(
