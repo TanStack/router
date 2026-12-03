@@ -59,9 +59,7 @@ describe('enableSwcReactServerComponents', () => {
         (loader) => loader.options?.rspackExperiments?.reactServerComponents,
       )
       // `rsc-subtree`: the RSC branches flagged, the last branch as written
-      expect(flagged).toEqual(
-        scope === 'all' ? [{}] : [{}, {}, undefined],
-      )
+      expect(flagged).toEqual(scope === 'all' ? [{}] : [{}, {}, undefined])
     }
   })
 })

@@ -102,7 +102,9 @@ describe('startManifestPlugin', () => {
   test.each(['/', "/it's/"])(
     'uses the virtual client entry during unbundled dev under %s',
     (basePath) => {
-      const manifest = evaluate(loadDevManifest({ bundledDev: false, basePath }))
+      const manifest = evaluate(
+        loadDevManifest({ bundledDev: false, basePath }),
+      )
       const entry = `${basePath}@id/${DEV_CLIENT_ENTRY}`
       expect(manifest.routes.__root__).toEqual({
         preloads: [entry],

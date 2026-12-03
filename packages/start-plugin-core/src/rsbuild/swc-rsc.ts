@@ -80,8 +80,9 @@ export function enableSwcReactServerComponents(
       if (rule.loader && isSwcLoader(rule.loader)) {
         // the `loader`/`options` shorthand, as the `use` it stands for
         const { loader, options } = rule
-        const shorthand: Partial<Record<'loader' | 'options' | 'use', unknown>> =
-          rule
+        const shorthand: Partial<
+          Record<'loader' | 'options' | 'use', unknown>
+        > = rule
         delete shorthand.loader
         delete shorthand.options
         shorthand.use = [{ loader, options }]
