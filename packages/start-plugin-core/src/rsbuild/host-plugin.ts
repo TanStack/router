@@ -135,15 +135,6 @@ interface ModuleLike {
   identifier: () => string
 }
 
-/**
- * Whether Rspack's native `file` is a `package.json`: its edit re-resolves
- * what it may redirect, asked once Rspack's resolver forgot the old file
- * (at `make`). Native separators: Windows paths have backslashes.
- */
-export function isPackageManifest(file: string): boolean {
-  return normalizePath(file).endsWith('/package.json')
-}
-
 /** What a closure that cannot settle says of its cause (`reportUnsettled`). */
 const unsettledCause =
   'The imports of a module changed between two builds of the same source in one compilation: a loader whose output is not a function of its input, or a defect of TanStack Start (please report it at https://github.com/TanStack/router/issues with this message).'

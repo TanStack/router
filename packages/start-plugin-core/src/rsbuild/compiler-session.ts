@@ -65,6 +65,7 @@ import type {
 } from '../compiler/session'
 import type { LoaderChainLike } from './vue'
 import type { DevViolationError } from '../import-protection/report'
+import type { RspackImportProtectionBuildInfo } from '../import-protection/violations'
 import type { ImportRewrite } from '../planners'
 import type { ServerFnFact } from '../server-fns/registry'
 import type { Rspack } from '@rsbuild/core'
@@ -169,7 +170,7 @@ interface BuildInfoParts {
   /** A Start use in a package (`PACKAGE_USE_PART`). */
   packageUse?: boolean
   /** Import protection's record of the module (`ImportProtectionEnv.buildInfoOf`). */
-  ip?: { key: string; value: unknown } | null
+  ip?: RspackImportProtectionBuildInfo | null
 }
 
 /**
@@ -191,7 +192,7 @@ export function holdsRecord(buildInfo: Record<string, unknown>): boolean {
 export interface TransformImportRule {
   libraryName: string
   libraryDirectory?: string
-  customName?: string | ((member: string) => string | undefined)
+  customName?: string
   camelToDashComponentName?: boolean
   ignoreEsComponent?: Array<string>
 }
@@ -201,7 +202,7 @@ export interface TransformImportRule {
  * where server components render, Start's server-fn provider; the name
  * reports and import protection's callbacks give it (`info.env`).
  */
-export const RSBUILD_RSC_ENVIRONMENT = 'rsc'
+const RSBUILD_RSC_ENVIRONMENT = 'rsc'
 
 /** Between a compiler's name and a user layer's in the key of the layer's compile environment (`envOf`). */
 const USER_LAYER_SEPARATOR = ':'
@@ -218,7 +219,7 @@ type StartRsbuildSessionOptions = Omit<
 >
 
 /** What Rspack's resolver looked at for a resolution (its answer's lists, by reference). */
-export interface ResolverSeen {
+interface ResolverSeen {
   fileDependencies?: ReadonlyArray<string>
   missingDependencies?: ReadonlyArray<string>
 }
@@ -240,7 +241,6 @@ interface LoaderContextLike extends LoaderChainLike {
   sourceMap?: boolean
   addDependency: (file: string) => void
   addMissingDependency: (file: string) => void
-  emitWarning: (error: Error) => void
   _module?: {
     buildInfo?: Record<string, unknown>
     layer?: string | null
@@ -255,13 +255,11 @@ interface CompilationModulesLike {
   modules: Iterable<{ identifier: () => string }>
 }
 
-/** A module's record key (`recordKey`): its key in its compiler's index (`CompilerState.index`), and its environment. */
+/** A module's record key (`recordKey`): its key in its compiler's index (`CompilerState.index`), what holds it, and its id. */
 interface RecordKey {
   key: string
-  compiler: CompilerState
   /** What the Rspack compiler building the module holds (`heldBy`). */
   held: Held
-  env: string
   /** The module's id (`canonicalResource`). */
   id: string
 }
@@ -285,7 +283,7 @@ export interface LoaderOptions {
  * its first ask (`heldBy`) and gone with it. Nothing else of the host is
  * keyed by a module.
  */
-export interface Held {
+interface Held {
   /**
    * The modules whose `buildInfo` holds parts of Start's record (`record`),
    * by `identifier()`, each with the bits of the parts its readers read
@@ -675,10 +673,6 @@ export class StartRsbuildCompilerSession {
   }
 
   /** The compiler that builds a compile environment's modules (its virtual files, resolver, input file system). */
-  compilerOf(key: string): string | undefined {
-    return this.envs.get(key)?.compiler.name
-  }
-
   /**
    * Reads a file: our virtual modules (`node_modules/.virtual/`) through the
    * compilers' input file systems, real files from the disk. At `watchRun` a
@@ -762,7 +756,7 @@ export class StartRsbuildCompilerSession {
       [SERVER_FNS_PART]: outcome.fns,
       [FOUND_WARNINGS_PART]: found.length > 0 ? found : undefined,
       [PACKAGE_USE_PART]: outcome.packageUse === true ? true : undefined,
-      [IMPORT_PROTECTION_PART]: outcome.ip?.value,
+      [IMPORT_PROTECTION_PART]: outcome.ip ?? undefined,
     })
     indexModule(
       held,
@@ -1586,9 +1580,7 @@ export class StartRsbuildCompilerSession {
   ): RecordKey {
     return {
       key: ctx._module?.identifier() ?? ctx.resource,
-      compiler: env.compiler,
       held: heldBy(env.compiler, ctx._compiler),
-      env: env.name,
       id,
     }
   }
@@ -1665,7 +1657,7 @@ export class StartRsbuildCompilerSession {
  * What each compiler's last compilation depended on (`fileDependencies`),
  * normalized: what the session keeps state of (`retain`).
  */
-export class CompilationFiles {
+class CompilationFiles {
   private readonly byEnv = new Map<string, { files: ReadonlySet<string> }>()
 
   /** Records an environment's compilation; whether its files differ from the last one's. */
@@ -1745,9 +1737,6 @@ const camelToDash = (name: string): string =>
 
 /** The specifier Rsbuild's `source.transformImport` turns a member import into (its documented defaults). */
 function rewrittenSpecifier(rule: TransformImportRule, member: string): string {
-  if (typeof rule.customName === 'function') {
-    return rule.customName(member) ?? rule.libraryName
-  }
   const transformed =
     rule.camelToDashComponentName === false ? member : camelToDash(member)
   if (typeof rule.customName === 'string') {

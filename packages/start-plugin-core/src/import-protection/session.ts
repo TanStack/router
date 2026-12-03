@@ -43,7 +43,6 @@ import {
 import { normalizeFilePath, relativizePath } from './utils'
 import {
   IMPORT_EDGES_PLANNER,
-  RSPACK_BUILD_INFO_KEY,
   RSPACK_BUILD_INFO_VERSION,
   allowImportInfo,
   dedupeKey,
@@ -1075,26 +1074,21 @@ export class ImportProtectionEnv {
   }
 
   /**
-   * What the Rspack loader stores in an importer's `buildInfo`: its judged
-   * record (`IpRecord`: the violations and judged edges), plain data a
-   * restore replays (`replay`). Null when there is nothing to keep.
+   * What the Rspack loader stores in an importer's
+   * `buildInfo[RSPACK_BUILD_INFO_KEY]`: its judged record (`IpRecord`: the
+   * violations and judged edges), plain data a restore replays (`replay`).
+   * Null when there is nothing to keep.
    */
-  buildInfoOf(record: IpRecord): {
-    key: string
-    value: RspackImportProtectionBuildInfo
-  } | null {
+  buildInfoOf(record: IpRecord): RspackImportProtectionBuildInfo | null {
     const edges = record.edges?.edges ?? []
     const revision = record.edges?.revision ?? null
     return record.violations.length > 0 || edges.length > 0
       ? {
-          key: RSPACK_BUILD_INFO_KEY,
-          value: {
-            version: RSPACK_BUILD_INFO_VERSION,
-            env: this.name,
-            violations: record.violations,
-            ...(edges.length > 0 && { edges }),
-            ...(revision !== null && { revision }),
-          },
+          version: RSPACK_BUILD_INFO_VERSION,
+          env: this.name,
+          violations: record.violations,
+          ...(edges.length > 0 && { edges }),
+          ...(revision !== null && { revision }),
         }
       : null
   }
