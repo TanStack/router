@@ -648,15 +648,17 @@ function envCompilerPlugins(
     plugin,
     {
       // A derived id (`?tss-hydrate=…`, `?tss-serverfn-split`, a vouched
-      // `?tss-real`) loads the file's text after every other plugin's `load`:
-      // a loader plugin that loads the file under every id gives the derived
-      // modules its text, as it gives the file's own module
+      // `?tss-real`) loads the file's text after every other plugin's `load`
+      // (`order: 'post'`: an app's `enforce: 'post'` plugins too): a loader
+      // plugin that loads the file under every id gives the derived modules
+      // its text, as it gives the file's own module
       name: `tanstack-start:compiler:${env.name}:derived-source`,
       enforce: 'post',
       applyToEnvironment(e) {
         return e.name === env.name
       },
       load: {
+        order: 'post',
         filter: { id: SAME_FILE_SPECIFIER_RE },
         handler(id) {
           const { ip } = state.sessionOf(this.environment).start
