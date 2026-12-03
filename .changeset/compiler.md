@@ -11,7 +11,7 @@ The build-time compilers run on one compiler core built on [Yuku](https://github
 
 **Dependencies.** `@babel/*`, `babel-dead-code-elimination`, `ansis` and `diff` are no longer dependencies, and the router plugin no longer depends on `chokidar` directly (the route generator brings it). The router plugin and Start no longer bring `@babel/core`: if your app runs Babel itself (for example for the React Compiler), add it to your own `devDependencies`.
 
-**New entries:** `@tanstack/router-utils/compiler` (the compiler core; a planner's `plan` hook is optional, and a tier-0 planner's hook runs, diagnostics included, when no tier-1 planner is admitted), `@tanstack/router-utils/syntax` (the syntax helpers the compiler core and the route generator share), `@tanstack/router-core/tooling` (the router-core helpers the plugins load instead of the router runtime) and `@tanstack/router-plugin/planners` (the route planners TanStack Start uses).
+**New entries:** `@tanstack/router-utils/compiler` (the compiler core, internal to the TanStack plugins: not a public API, no semver; a planner's `plan` hook is optional, and a tier-0 planner's hook runs, diagnostics included, when no tier-1 planner is admitted), `@tanstack/router-utils/syntax` (the syntax helpers the compiler core and the route generator share, internal in the same way), `@tanstack/router-core/tooling` (the router-core helpers the plugins load instead of the router runtime) and `@tanstack/router-plugin/planners` (the route planners TanStack Start uses).
 
 **Removed:**
 
