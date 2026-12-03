@@ -43,6 +43,8 @@ export interface Diagnostic {
     own?: true
     /** Its file is a webpack or Rspack request (`loader!./src/a.ts`). */
     request?: true
+    /** Its column is as webpack or Rspack gave it (`loc.start`, `"3:5-10"`): 0- or 1-based. */
+    asGiven?: true
   }>
 }
 
@@ -58,7 +60,7 @@ export interface DiagnosticExpectation {
   root?: string
   /**
    * The position in the original source: 1-based line and optional column
-   * (1- or 0-based). With `file`, it must come after the text names the file
+   * (1-based; webpack's and Rspack's 0-based columns meet it too). With `file`, it must come after the text names the file
    * and before it names another (a code frame's line anywhere).
    */
   position?: { line: number; column?: number }
@@ -119,13 +121,14 @@ function locationsOf(
   record: Record<string, unknown>,
   depth = 0,
 ): NonNullable<Diagnostic['locations']> {
-  const { file, line, column, printed, request } = locationOf(record)
+  const { file, line, column, printed, request, asGiven } = locationOf(record)
   return [
     ...(file !== undefined
       ? [
           {
             file,
             ...(request && { request }),
+            ...(asGiven && { asGiven }),
             ...(line !== undefined && { line }),
             ...(column !== undefined && { column }),
             printed,
@@ -166,6 +169,7 @@ function locationOf(record: Record<string, unknown>): {
   printed: string
   /** The file is a webpack or Rspack request (`moduleName`: loaders, `!`). */
   request?: true
+  asGiven?: true
 } {
   const loc = (record.loc ?? record.location) as
     | {
@@ -206,7 +210,13 @@ function locationParts(
     | string
     | undefined,
   file: string | undefined,
-): { file?: string; line?: number; column?: number; printed: string } {
+): {
+  file?: string
+  line?: number
+  column?: number
+  printed: string
+  asGiven?: true
+} {
   if (typeof loc === 'object' && typeof loc.line === 'number') {
     const column = typeof loc.column === 'number' ? loc.column + 1 : undefined
     return {
@@ -223,6 +233,7 @@ function locationParts(
       line,
       column: typeof column === 'number' ? column : undefined,
       printed: `${file ?? ''} ${line}${typeof column === 'number' ? `:${column}` : ''}`,
+      asGiven: true,
     }
   }
   if (typeof loc === 'string') {
@@ -232,6 +243,7 @@ function locationParts(
       line: line === undefined ? undefined : Number(line),
       column: column === undefined ? undefined : Number(column),
       printed: `${file ?? ''} ${loc}`,
+      asGiven: true,
     }
   }
   return { file, printed: file ?? '' }
@@ -310,17 +322,19 @@ function meets(
     ? locations.filter(({ file, request }) => fieldNames(file, reader, request))
     : []
   const { line, column } = expected.position ?? {}
-  const atPosition = located.some(
-    (location) =>
-      location.line === line &&
-      (column === undefined ||
-        location.column === column ||
-        location.column === column - 1),
+  const at = (location: (typeof locations)[number]) =>
+    location.line === line &&
+    (column === undefined ||
+      location.column === column ||
+      (location.asGiven === true && location.column === column - 1))
+  const own = located.find(
+    (location) => location.own && location.line !== undefined,
   )
-  if (located.some(({ own, line }) => own && line !== undefined)) {
-    // The tool's own fields name the file: they give its positions
-    return line === undefined || atPosition
+  if (own) {
+    // The tool's own fields name the file: they give its position
+    return line === undefined || at(own)
   }
+  const atPosition = located.some(at)
   // The text: a line that prints a field naming another file ends the file's
   // part (an expectation of no file reads all of it)
   const elsewhere = new Set(
@@ -355,7 +369,12 @@ function meets(
   return (
     expected.position === undefined ||
     atPosition ||
-    reportsPosition(mentions, lead, expected.position)
+    reportsPosition(
+      mentions,
+      lead,
+      expected.position,
+      locations.some(({ asGiven }) => asGiven),
+    )
   )
 }
 
@@ -830,15 +849,20 @@ function fileMentionsOfAll(text: string) {
   }
 }
 
-/** Whether one of `mentions` reports `position` in its part of the text, or `lead`'s frame line does. */
+/**
+ * Whether one of `mentions` reports `position` in its part of the text, or
+ * `lead`'s frame line does; a column one to the left too when the tool gives
+ * its columns as webpack and Rspack do (`asGiven`).
+ */
 function reportsPosition(
   mentions: Array<{ about: string; highlighted: Array<number> }>,
   lead: Array<number>,
   { line, column }: { line: number; column?: number },
+  asGiven: boolean,
 ) {
   if (column !== undefined) {
     const position = new RegExp(
-      `(?<!\\d)${line}:(?:${column}|${column - 1})(?!\\d)`,
+      `(?<!\\d)${line}:(?:${asGiven ? `${column}|${column - 1}` : column})(?!\\d)`,
     )
     return mentions.some(({ about }) => position.test(about))
   }
