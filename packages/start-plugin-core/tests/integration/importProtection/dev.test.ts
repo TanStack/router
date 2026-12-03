@@ -368,6 +368,31 @@ test('an edit of a CSS file another CSS module @imports updates it without an er
 })
 
 describe('log', () => {
+  // A report waits for the graph to reach its importer at most 2 s from the
+  // compile that made it, also while other reports arrive (each starts the
+  // waits over): a module compiled by itself, outside the entry's imports,
+  // is reached by no graph path.
+  test('a violation of a module no entry imports is logged within 2 s, though another arrives meanwhile', async () => {
+    const server = await startProtectedDevServer({
+      ...deniedFileApp,
+      'src/b.ts': `import { secret } from './secret.server'
+export const other = () => secret()
+`,
+      'src/entry.ts': `export const entry = 1\n`,
+    })
+    await server.transform('/src/a.ts')
+    const compiled = Date.now()
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    await server.transform('/src/b.ts')
+    await expect
+      .poll(() => warningsNaming(server, 'src/a.ts').length, {
+        timeout: 5_000,
+        interval: 10,
+      })
+      .toBe(1)
+    expect(Date.now() - compiled).toBeLessThan(2_500)
+  })
+
   /** Warnings naming `src/a.ts` on the first load, and on a load after an edit keeping the denied import. */
   async function logsAroundAnEditOf(log: 'once' | 'always') {
     const server = await startProtectedDevServer(deniedFileApp, { log })
