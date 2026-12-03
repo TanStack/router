@@ -9,6 +9,7 @@ import { VIRTUAL_MODULES } from '@tanstack/start-server-core/virtual-modules'
 import { identify, normalizePath } from '@tanstack/router-utils/compiler'
 import { isFileLoadingAllowed } from 'vite'
 import { VITE_ENVIRONMENT_NAMES } from '../constants'
+import { escapeRegExp } from '../utils'
 import { decodeDevFunctionId } from '../server-fns/ids'
 import { providerModuleId } from '../server-fns/registry'
 import {
@@ -23,7 +24,7 @@ import {
 import { createVirtualModule, resolvedVirtualId } from './createVirtualModule'
 import { emptiesOutDir, outputOnDisk } from './compiler-state'
 import type { PackageClasses } from '../compiler/package-class'
-import type { Environment, Plugin } from 'vite'
+import type { DevEnvironment, Environment, Plugin } from 'vite'
 import type { ClientBuildRecord, ViteCompilerState } from './compiler-state'
 import type { ServerFnEntry } from '../server-fns/registry'
 
@@ -106,55 +107,72 @@ async function compilableOnRequest(
  * unregistered id is refused.
  */
 export function devLookupPlugin(state: ViteCompilerState): Plugin {
-  const lookupPrefix = `\0${SERVER_FN_LOOKUP_VIRTUAL_ID}?`
+  const lookup = `${SERVER_FN_LOOKUP_VIRTUAL_ID}?`
   return {
     name: 'tanstack-start:server-fn-lookup',
     apply: 'serve',
     applyToEnvironment(e) {
       return state.resolverEnvironments.has(e.name)
     },
-    resolveId(source) {
-      if (source.startsWith(`${SERVER_FN_LOOKUP_VIRTUAL_ID}?`)) {
+    resolveId: {
+      filter: { id: new RegExp(`^${escapeRegExp(lookup)}`) },
+      handler(source) {
         return `\0${source}`
-      }
-      return undefined
+      },
     },
-    async load(id) {
-      if (!id.startsWith(lookupPrefix)) {
-        return undefined
-      }
-      const s = state.sessionOf(this.environment)
-      const { registry, opts: startOpts } = s.start
-      const params = new URLSearchParams(id.slice(lookupPrefix.length))
-      const fnId = params.get('id') ?? ''
-      let entry = registry.get(fnId)
-      const key = !entry && decodeDevFunctionId(fnId)
-      if (key && this.environment.mode === 'dev') {
-        // a fresh server: compile an app source's defining module through
-        // the normal transform (a dev session has its server)
-        const file = await compilableOnRequest(
-          s.server!.environments[VITE_ENVIRONMENT_NAMES.client].config,
-          normalizePath(path.resolve(startOpts.root, key.rootRel)),
-          startOpts.srcDirectory,
-        )
-        if (file) {
-          await this.environment.transformRequest(file).catch(() => null)
-          entry = registry.get(fnId)
+    load: {
+      filter: { id: new RegExp(`^\0${escapeRegExp(lookup)}`) },
+      async handler(id) {
+        const s = state.sessionOf(this.environment)
+        const { registry, opts: startOpts } = s.start
+        const params = new URLSearchParams(id.slice(lookup.length + 1))
+        const fnId = params.get('id') ?? ''
+        let entry = registry.get(fnId)
+        const key = !entry && decodeDevFunctionId(fnId)
+        /** Why the defining module did not compile (its error), if it did not. */
+        let failed: string | null = null
+        if (key) {
+          // a fresh server: compile an app source's defining module through
+          // the normal transform (a dev session has its server)
+          const file = await compilableOnRequest(
+            s.server!.environments[VITE_ENVIRONMENT_NAMES.client].config,
+            normalizePath(path.resolve(startOpts.root, key.rootRel)),
+            startOpts.srcDirectory,
+          )
+          if (file) {
+            // (`apply: 'serve'`: a dev server's environment)
+            const environment = this.environment as DevEnvironment
+            const error = await environment.transformRequest(file).then(
+              () => null,
+              (e: unknown) => (e instanceof Error ? e.message : String(e)),
+            )
+            if (error !== null) {
+              failed = `Compiling ${file} failed: ${error}`
+            }
+            entry = registry.get(fnId)
+          }
         }
-      }
-      if (!entry) {
-        this.error(unknownServerFnMessage(fnId))
-      }
-      if (
-        params.get('origin') === 'client' &&
-        !entry.clientReferenced &&
-        !s.devWarned.has(fnId)
-      ) {
-        s.devWarned.add(fnId)
-        this.warn(unreferencedWarning(entry))
-      }
-      const specifier = toDevSpecifier(providerModuleId(entry), startOpts.root)
-      return devLookupModule(entry, specifier)
+        if (!entry) {
+          this.error(
+            failed
+              ? `${unknownServerFnMessage(fnId)}\n${failed}`
+              : unknownServerFnMessage(fnId),
+          )
+        }
+        if (
+          params.get('origin') === 'client' &&
+          !entry.clientReferenced &&
+          !s.devWarned.has(fnId)
+        ) {
+          s.devWarned.add(fnId)
+          this.warn(unreferencedWarning(entry))
+        }
+        const specifier = toDevSpecifier(
+          providerModuleId(entry),
+          startOpts.root,
+        )
+        return devLookupModule(entry, specifier)
+      },
     },
   }
 }

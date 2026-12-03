@@ -31,6 +31,9 @@ const files = {
   ...startRequestFiles,
   'src/fns.ts': fnModule('APP'),
   'src/other.ts': fnModule('OTHER'),
+  'src/broken.ts': `import { createServerFn } from '@tanstack/react-start'
+export const internal = createServerFn().handler(() => 'MARK_BROKEN'
+`,
   'scripts/admin.ts': fnModule('ADMIN'),
   'scripts/dotdot.ts': fnModule('DOTDOT'),
   'scripts/absolute.ts': fnModule('ABSOLUTE'),
@@ -142,6 +145,12 @@ describe('vite dev: by-id requests', () => {
 
   test('an id naming a file in src that nothing imports compiles it and answers', async () => {
     expect(await call(naming('src/other.ts'))).toBe('MARK_OTHER')
+  })
+
+  test('an id naming a file in src that fails to compile is refused naming the file', async () => {
+    expect(await callAt(server.url!, naming('src/broken.ts'), 'broken.ts')).toBe(
+      'refused',
+    )
   })
 
   test.each(outOfScope)('refuses %s', async (_, forged, reached) => {
