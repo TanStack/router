@@ -837,20 +837,51 @@ export const value = createServerOnlyFn(() => 'mine')`,
 
   // SPEC §5.7 (R92, R100): the compiler does not follow an env-only fn's call, so a `.handler()` on the builder it
   // returns would ship to the client
-  test.each(['createServerOnlyFn', 'createClientOnlyFn'])(
-    'a %s implementation returning a builder fails the client',
-    async (factory) => {
+  test.each(
+    ['createServerOnlyFn', 'createClientOnlyFn'].flatMap((factory) => [
+      {
+        factory,
+        impl: '() => createServerFn()',
+        at: '() => createServerFn())',
+      },
+      // (the compiler follows no async function's result)
+      {
+        factory,
+        impl: 'async () => createServerFn()',
+        at: 'createServerFn())',
+      },
+      {
+        factory,
+        impl: 'flag ? () => createServerFn() : () => 1',
+        at: '() => createServerFn() :',
+      },
+    ]),
+  )(
+    'a $factory implementation returning a builder fails the client: $impl',
+    async ({ factory, impl, at }) => {
       const source = `import { createServerFn, ${factory} } from '@tanstack/react-start'
-const getBuilder = ${factory}(() => createServerFn())
-export const fn = () => getBuilder().handler(async () => 'secret')`
+const flag = Math.random() > 0.5
+const getBuilder = ${factory}(${impl})
+export const fn = async () => ((await getBuilder()) as any).handler(async () => 'secret')`
       const startCase = await host.case({ 'module.tsx': source })
       expectCompileError(await compileError(startCase), {
         source,
-        at: '() => createServerFn())',
+        at,
         column: true,
       })
     },
   )
+
+  // the inner implementation's builder goes nowhere but `make`, which the outer one only uses itself: both are erased
+  test('a nested createServerOnlyFn returning a builder that its outer implementation does not return compiles', async () => {
+    const served = await serve(
+      `import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
+export const run = createServerOnlyFn(() => { const make = createServerOnlyFn(() => createServerFn()); void make; return 'ok' })`,
+    )
+    expect(served.code.client).not.toContain('createServerFn')
+    expect(await settleInPage(served, 'module.run')).toEqual(throwsError)
+    expect((await served.ssr()).run()).toBe('ok')
+  })
 })
 
 describe('factories resolved through project modules', () => {

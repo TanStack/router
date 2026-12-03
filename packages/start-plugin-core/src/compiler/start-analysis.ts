@@ -103,6 +103,13 @@ export interface Escape {
   value: AbstractValue
   /** A `flow` escape inside what an isomorphic implementation or an env-only fn's function returns (for its message). */
   returnedFrom?: 'isoFn' | 'clientOnlyFn' | 'serverOnlyFn'
+  /**
+   * The outermost `createServerOnlyFn` call whose implementation gives the
+   * value (returns it, maybe through other such calls, or is it): the
+   * client erases the implementation and keeps the call, so the escape ships
+   * where the call does.
+   */
+  serverOnlyCall?: CallNode
 }
 
 export interface StartAnalysis {
@@ -284,13 +291,31 @@ export function startAnalysisOf(
   ) => {
     if (takesServerCode(table, value) && !escaped.has(node)) {
       escaped.add(node)
+      const serverOnlyCall = serverOnlyCallGiving(node)
       result.escapes.push({
         node,
         reason,
         value,
         ...(returnedFrom && { returnedFrom }),
+        ...(serverOnlyCall && { serverOnlyCall }),
       })
     }
+  }
+
+  /** `Escape.serverOnlyCall` of a value at `node`. */
+  const serverOnlyCallGiving = (node: Node): CallNode | undefined => {
+    const landing = landingOf(node)
+    if (
+      landing?.p.type !== 'CallExpression' ||
+      landing.p.callee === landing.n
+    ) {
+      return undefined
+    }
+    const call = landing.p
+    const v = values.valueOf(call.callee)
+    return v.t === 'factory' && table.envOnlyKinds[v.kind] === 'server'
+      ? (serverOnlyCallGiving(call) ?? call)
+      : undefined
   }
 
   /**
