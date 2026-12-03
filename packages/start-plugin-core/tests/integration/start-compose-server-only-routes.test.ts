@@ -46,6 +46,7 @@ export const Route = createFileRoute('/admin/users')({
   component: () => <p>MARK_ADMIN_PAGE</p>,
 })
 `,
+  'src/routes/admin/health.ts': `${head}export const Route = createFileRoute('/admin/health')({ ${handler('GET', 'MARK_ADMIN_HEALTH_HANDLER')} })\n`,
   'src/routes/api/route.tsx': `${head}export const Route = createFileRoute('/api')({ ${handler('GET', 'MARK_API_HANDLER')} })\n`,
   'src/routes/api/users.ts': `${head}export const Route = createFileRoute('/api/users')({ ${handler('GET', 'MARK_USERS_HANDLER')} })\n`,
   'src/routes/spread.tsx': `${head}const page = { component: () => <p>MARK_SPREAD_PAGE</p> }
@@ -82,6 +83,7 @@ async function settledOutlet(page: AppPage, url: RegExp) {
 const allRoutes = [
   '/',
   '/admin',
+  '/admin/health',
   '/admin/users',
   '/api',
   '/api/users',
@@ -184,6 +186,13 @@ describe.each(startBundlers)('%s build, served', (bundler) => {
 
   test('the client route tree leaves out the server-only subtree', () => {
     expect(clientRoutes.filter((id) => id.startsWith('/api'))).toEqual([])
+  })
+
+  test('the client route tree keeps the server-only parent of a page, without its server-only children', () => {
+    expect(clientRoutes.filter((id) => id.startsWith('/admin'))).toEqual([
+      '/admin',
+      '/admin/users',
+    ])
   })
 
   test('client-side navigation reaches the page under the server-only ancestor', async () => {
