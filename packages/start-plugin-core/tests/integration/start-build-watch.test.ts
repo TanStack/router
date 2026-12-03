@@ -8,6 +8,8 @@ import path from 'node:path'
 import mdx from '@mdx-js/rollup'
 import { describe, expect, test } from 'vitest'
 
+import { findDiagnostics } from '@tanstack/compiler-test-utils/diagnostics'
+import { callByIdExports } from '../build-harness'
 import { buildStart } from '../build-start'
 
 import { buildWatchSuite, files } from './start-build-watch-cases'
@@ -85,6 +87,69 @@ export const read = () => secret()
       },
     })
     expect((await client.run(`return entry.read()`)).result).toBe('MARK_LIB')
+  })
+})
+
+describe('vite build --watch: a module of a custom type', () => {
+  test('a server function its edit removes leaves the server build', async () => {
+    // (Start compiles a `.custom` module in its late pass only: its id is no script's)
+    const custom: Plugin = {
+      name: 'test:custom-type',
+      enforce: 'pre',
+      load(id) {
+        return id.endsWith('.custom')
+          ? { code: readFileSync(id, 'utf8'), moduleType: 'js' }
+          : null
+      },
+    }
+    const { ssr } = await buildStart({
+      bundler: 'vite',
+      files: {
+        'src/module.custom': `import { createServerFn } from '@tanstack/react-start'
+export const one = createServerFn().handler(async () => 'MARK_ONE')
+;globalThis.one = one
+`,
+        'src/client-entry.ts': `import './module.custom'\nexport const c = 1\n`,
+        'src/ssr-entry.ts': callByIdExports,
+      },
+      entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
+      start: { serverFns: { generateFunctionId: () => 'MARK_FN_ID' } },
+      viteConfig: { plugins: [custom] },
+      watchEdits: { 'src/module.custom': `;globalThis.current = 2\n` },
+    })
+    expect(ssr.where('MARK_FN_ID')).toBe('nowhere')
+  })
+})
+
+describe('vite build --watch: warnings', () => {
+  test("a rebuild prints no warning of a file the session's first build printed", async () => {
+    const build = await buildStart({
+      bundler: 'vite',
+      files: {
+        'src/shared.ts': `export const shared = { staleTime: 1 }\n`,
+        'src/other.ts': `export const other = 1\n`,
+        'src/routes/x.tsx': `import { createFileRoute } from '@tanstack/react-router'
+import { shared } from '../shared'
+export const Route = createFileRoute('/x')({ ...shared, component: () => <p>MARK_PAGE</p> })
+`,
+        'src/entry.ts': `export { Route } from './routes/x'\nexport { other } from './other'\n`,
+      },
+      entry: 'src/entry.ts',
+      watchEdits: [
+        { edits: { 'src/other.ts': `export const other = 2\n` } },
+        { edits: { 'src/other.ts': `export const other = 3\n` } },
+      ],
+    })
+    const warned = (diagnostics: typeof build.diagnostics) =>
+      findDiagnostics(diagnostics, {
+        severity: 'warning',
+        file: 'src/routes/x.tsx',
+        root: build.root,
+      }).length
+    expect({
+      first: warned(build.firstBuild),
+      rebuilds: [...build.steps, build.diagnostics].map(warned),
+    }).toEqual({ first: 1, rebuilds: [0, 0] })
   })
 })
 

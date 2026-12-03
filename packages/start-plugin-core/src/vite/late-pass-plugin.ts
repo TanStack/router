@@ -41,10 +41,9 @@ export function latePassPlugin(state: ViteCompilerState): Plugin {
       return state.envNames.has(e.name)
     },
     transform: {
-      filter: {
-        id: { exclude: LATE_PASS_EXCLUDE },
-        code: { include: /\b(?:import|export)\b|\brequire\s*\(/ },
-      },
+      // (whatever its text: a module whose last import an edit removed
+      // compiles again, and its records go)
+      filter: { id: { exclude: LATE_PASS_EXCLUDE } },
       handler(code, id, options) {
         const handler = handlerOf(this.environment.name)
         return handler ? handler.call(this, code, id, options) : null

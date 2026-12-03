@@ -253,8 +253,6 @@ function envCompilerPlugins(
           // deleted file's leave at `watchChange`)
           s.start.registry.clear()
         }
-        // one warning per file per run
-        s.start.warnings.reset()
       }
       if (
         this.environment.mode === 'build' &&
@@ -273,8 +271,9 @@ function envCompilerPlugins(
     closeWatcher() {
       state.closeWatcher(this.environment)
     },
-    buildEnd() {
-      if (this.environment.mode !== 'build' || !this.meta.watchMode) {
+    buildEnd(error) {
+      // (a failed build's module list is partial: its records stay)
+      if (error || this.environment.mode !== 'build' || !this.meta.watchMode) {
         return
       }
       const s = state.sessionOf(this.environment)
