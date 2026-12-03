@@ -188,12 +188,24 @@ const leadingCommentRe =
 
 /**
  * A TypeScript suppression comment (`// @ts-expect-error`, `// @ts-ignore`,
- * as TypeScript reads it): it applies to the next line of code, across blank
- * and comment lines, so it stays with its statement, whatever its
- * explanation names (`@jsx`, `@license`) and with a blank line before the
- * statement.
+ * or a block comment whose last line starts with one, as TypeScript reads
+ * them): it applies to the next line of code, across blank and comment
+ * lines, so it stays with its statement, whatever its explanation names
+ * (`@jsx`, `@license`) and with a blank line before the statement.
  */
-const suppressionCommentRe = /^\/\/\/?\s*@ts-(?:expect-error|ignore)/
+function isSuppression(file: SourceFile, comment: SourceFile['comments'][number]) {
+  const text = file.source.slice(comment.start, comment.end)
+  return comment.type === 'Line'
+    ? /^\/\/\/?\s*@ts-(?:expect-error|ignore)/.test(text)
+    : /^(?:\/|\*)*\s*@ts-(?:expect-error|ignore)/.test(
+        text.split(/\r\n?|[\n\u2028\u2029]/).at(-1)!.trimStart(),
+      )
+}
+
+/** A line break of the file (`lineEndingOf`'s). */
+const lineBreak = /\r\n?|\n/
+/** A blank line: two line breaks with only spaces between them. */
+const blankLine = /(?:\r\n?|\n)[^\S\r\n]*(?:\r\n?|\n)/
 
 /**
  * Where an added import goes: after the directive prologue and the
@@ -218,15 +230,14 @@ function headerInsertOffset(file: SourceFile) {
         c.start >= prologueEnd &&
         c.end <= statement.start &&
         (prologueEnd === 0 ||
-          file.source.slice(prologueEnd, c.start).includes('\n')),
+          lineBreak.test(file.source.slice(prologueEnd, c.start))),
     )
     for (let i = leading.length - 1; i >= 0; i--) {
       const c = leading[i]!
-      const text = file.source.slice(c.start, c.end)
       if (
-        !suppressionCommentRe.test(text) &&
-        (/\n[^\S\n]*\r?\n/.test(file.source.slice(c.end, at)) ||
-          leadingCommentRe.test(text))
+        !isSuppression(file, c) &&
+        (blankLine.test(file.source.slice(c.end, at)) ||
+          leadingCommentRe.test(file.source.slice(c.start, c.end)))
       ) {
         break
       }
@@ -266,10 +277,7 @@ export function analyzeRouteFile(
       output: null,
       props: unknownProps,
       foreign: true,
-      diagnostics:
-        expected.kind === 'root'
-          ? []
-          : foreignCallDiagnostics(file, call.reason, expected),
+      diagnostics: foreignCallDiagnostics(file, call.reason, expected),
     }
   }
 
@@ -391,9 +399,11 @@ export function analyzeRouteFile(
 
 /**
  * What the generator tells about a `Route` it does not keep up, when it is
- * the router's own constructor misused (SPEC J1.1) and its id is stale:
- * called without the options call, or imported as a type only. A route
- * made by the app's own helper is not recognised: no diagnostic.
+ * the router's own constructor misused (SPEC J1.1): called without the
+ * options call (always: `Route` is then no route), or imported as a type
+ * only, when its id is stale (the id is the generator's to keep up, but not
+ * in this call). A route made by the app's own helper is not recognised: no
+ * diagnostic.
  */
 function foreignCallDiagnostics(
   file: SourceFile,
@@ -405,32 +415,30 @@ function foreignCallDiagnostics(
   }
   const written = reason.idCall?.arguments[0]
   const idArg = routeIdLiteralOf(written)
-  const name = calleeName(reason.callee)
-  if (!idArg) {
-    // an id computed at runtime (an interpolated template literal) called
-    // without the options call: reported at the id
-    return reason.kind === 'no-options' && written
+  // (the root route's id is not the generator's to keep up)
+  const stale =
+    expected.kind !== 'root' &&
+    idArg !== null &&
+    idArg.value !== expected.routeId
+      ? ` Its route id ${JSON.stringify(idArg.value)} is not updated to ${JSON.stringify(expected.routeId)}.`
+      : ''
+  if (reason.kind === 'type-only') {
+    return stale
       ? [
           diagnosticAt(
             file,
-            written.start,
-            `The \`Route\` export calls ${name}(…) without route options (\`${name}(${JSON.stringify(expected.routeId)})({ ... })\`).`,
+            idArg!.node.start,
+            `The \`Route\` export uses ${calleeName(reason.callee)}, imported as a type only.${stale}`,
           ),
         ]
       : []
   }
-  if (idArg.value === expected.routeId) {
-    return []
-  }
-  const problem =
-    reason.kind === 'no-options'
-      ? `calls ${name}(${JSON.stringify(idArg.value)}) without route options (\`${name}(${JSON.stringify(expected.routeId)})({ ... })\`)`
-      : `uses ${name}, imported as a type only`
+  const call = file.source.slice(reason.idCall.start, reason.idCall.end)
   return [
     diagnosticAt(
       file,
-      idArg.node.start,
-      `The \`Route\` export ${problem}: its route id ${JSON.stringify(idArg.value)} is not updated to ${JSON.stringify(expected.routeId)}.`,
+      (written ?? reason.idCall).start,
+      `The \`Route\` export is \`${call}\` without route options, so it is no route: call it with them (\`${call}({ ... })\`).${stale}`,
     ),
   ]
 }

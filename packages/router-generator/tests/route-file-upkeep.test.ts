@@ -711,6 +711,19 @@ export const Route = createFileRoute('/old')({})
       head: '',
       attached: `// @ts-ignore\n\nexport const count`,
     },
+    // (TypeScript reads a block comment's last line too)
+    {
+      name: 'a block suppression comment and a blank line before the first statement',
+      source: `/* @ts-expect-error */\n\nexport const count: number = 'one'\nexport const Route = createFileRoute('/old')({})\n`,
+      head: '',
+      attached: `/* @ts-expect-error */\n\nexport const count`,
+    },
+    {
+      name: 'a directive and a suppression comment, with CR line endings',
+      source: `'use client'\r// @ts-expect-error\rexport const count: number = 'one'\rexport const Route = createFileRoute('/old')({})\r`,
+      head: `'use client'\r`,
+      attached: `// @ts-expect-error\rexport const count`,
+    },
     {
       name: 'a triple-slash reference and an import',
       source: `/// <reference types="vite/client" />\nimport { useState } from 'react'\nexport const state = useState\nexport const Route = createFileRoute('/old')({})\n`,
@@ -1071,6 +1084,13 @@ export const Route = createFileRoute(${id})
       tree: { fails: 'Route.update is not a function' },
       source: `import { createFileRoute } from ${router}
 export const Route = createFileRoute('/old')
+`,
+    },
+    {
+      name: 'a createFileRoute call of its own id without the options call',
+      tree: { fails: 'Route.update is not a function' },
+      source: `import { createFileRoute } from ${router}
+export const Route = createFileRoute('/new')
 `,
     },
     {
