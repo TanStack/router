@@ -755,39 +755,20 @@ export function importEdgesPlanner(
 
   /**
    * A module importing both markers: the error, at the import of the second
-   * marker, naming both.
+   * marker, naming both (`ModuleAnalysis.markerConflict`).
    */
   function markerConflict(ctx: PolicyContext) {
-    const { analysis } = ctx
-    const kind = (specifier: string) => ownEntry(ip.markerSpecifiers, specifier)
-    // (an import or a re-export: what marks a module)
-    const markers = [...analysis.imports, ...analysis.reexports]
-      .filter((i) => kind(i.specifier) !== undefined)
-      .sort((a, b) => a.specifierRange.start - b.specifierRange.start)
-    const first = markers[0]
-    const second = markers.find(
-      (i) => first !== undefined && kind(i.specifier) !== kind(first.specifier),
-    )
+    const [first, second] = ctx.analysis.markerConflict!
     const file = relativizePath(ctx.identity.path, config.root)
     // the first marker in the original file, as a denial names it (the
     // error is at the second)
-    const at =
-      first &&
-      originalPositions(ctx.identity.path, ctx.code, ctx.inputMap).at(
-        first.specifierRange.start,
-      )
+    const at = originalPositions(ctx.identity.path, ctx.code, ctx.inputMap).at(
+      first.specifierRange.start,
+    )
     return {
       severity: 'error' as const,
-      message:
-        first && second
-          ? `[import-protection] ${file} imports both "${first.specifier}"${at ? ` (${relativizePath(at.file, config.root)}:${at.line}:${at.column})` : ''} and "${second.specifier}": a module can be restricted to one environment only. Remove one of the two imports.`
-          : `[import-protection] ${file} imports both a server-only and a client-only marker: a module can be restricted to one environment only. Remove one of the two imports.`,
-      ...(second && {
-        range: {
-          start: second.specifierRange.start,
-          end: second.specifierRange.end,
-        },
-      }),
+      message: `[import-protection] ${file} imports both "${first.specifier}"${at ? ` (${relativizePath(at.file, config.root)}:${at.line}:${at.column})` : ''} and "${second.specifier}": a module can be restricted to one environment only. Remove one of the two imports.`,
+      range: second.specifierRange,
       by: IMPORT_EDGES_PLANNER,
       code: 'import-protection-marker-conflict',
     }

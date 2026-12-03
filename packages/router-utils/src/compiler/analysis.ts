@@ -110,6 +110,12 @@ interface DynamicEdge {
 
 type Marker = 'server-only' | 'client-only' | 'conflict' | null
 
+/** A marker import or re-export that marks the module: its specifier as written. */
+export interface MarkerImport {
+  specifier: string
+  specifierRange: Range
+}
+
 type RefKind = 'value' | 'write' | 'jsxTag' | 'exportSpecifier'
 
 /** Where a reference stands, as far as rendering a rewritten reference or a planner asks (`plain` otherwise). */
@@ -286,6 +292,11 @@ export class ModuleAnalysis {
   readonly reexports: ReadonlyArray<ReexportEntry>
   readonly dynamicEdges: ReadonlyArray<DynamicEdge>
   readonly markers: Marker
+  /**
+   * For `markers` `'conflict'`: the first marker the module imports, and the
+   * first one after it of the other kind (what the conflict error names).
+   */
+  readonly markerConflict: readonly [MarkerImport, MarkerImport] | null
   readonly sourceType: 'module' | 'script' | 'commonjs'
   readonly hasImportOrExport: boolean
   private readonly jsx: JsxDialect
@@ -314,11 +325,20 @@ export class ModuleAnalysis {
     const exportEntries: Array<ExportEntry> = []
     const reexports: Array<ReexportEntry> = []
     let marker: Marker = null
+    let first: MarkerImport | null = null
+    let markerConflict: [MarkerImport, MarkerImport] | null = null
     // (a flag a source wrote is no exemption: the plan prints the edge again)
-    const noteMarker = (specifier: string) => {
+    const noteMarker = (specifier: string, specifierRange: Range) => {
       const m = ownEntry(markers, plainId(specifier))
-      if (m) {
-        marker = marker === null || marker === m ? m : 'conflict'
+      if (!m) {
+        return
+      }
+      if (marker === null) {
+        marker = m
+        first = { specifier, specifierRange }
+      } else if (marker !== m && markerConflict === null) {
+        marker = 'conflict'
+        markerConflict = [first!, { specifier, specifierRange }]
       }
     }
     // the bindings import specifiers declare and exports name, from Yuku's
@@ -383,14 +403,17 @@ export class ModuleAnalysis {
             !entry.typeOnly &&
             (entry.bare || entry.specifiers.some((spec) => !spec.typeOnly))
           ) {
-            noteMarker(entry.specifier)
+            noteMarker(entry.specifier, entry.specifierRange)
           }
           break
         }
         case 'ExportAllDeclaration': {
           const typeOnly = isTypeOnlyExport(file, stmt)
           if (!typeOnly) {
-            noteMarker(stmt.source.value)
+            noteMarker(stmt.source.value, {
+              start: stmt.source.start,
+              end: stmt.source.end,
+            })
           }
           if (stmt.exported) {
             const name =
@@ -440,7 +463,10 @@ export class ModuleAnalysis {
           if (stmt.source !== null) {
             const typeOnly = isTypeOnlyExport(file, stmt)
             if (!typeOnly) {
-              noteMarker(stmt.source.value)
+              noteMarker(stmt.source.value, {
+                start: stmt.source.start,
+                end: stmt.source.end,
+              })
             }
             const names: Array<string> = []
             for (const spec of stmt.specifiers) {
@@ -589,6 +615,7 @@ export class ModuleAnalysis {
     this.reexports = reexports
     this.dynamicEdges = dynamicEdges
     this.markers = marker
+    this.markerConflict = markerConflict
     this.sourceType =
       file.sourceType === 'commonjs' ? 'commonjs' : file.program.sourceType
     this.hasImportOrExport = imports.length > 0 || exportEntries.length > 0

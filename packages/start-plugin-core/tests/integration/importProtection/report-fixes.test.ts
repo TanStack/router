@@ -195,10 +195,16 @@ export const read = () => ctx.keys()
       name: 'a re-export',
       second: `export * from '@tanstack/react-start/client-only'`,
     },
+    // S08 C8: a type-only import marks nothing
+    {
+      name: 'after a type-only import of a marker',
+      before: `import type {} from "@tanstack/react-start/client-only"\n`,
+      second: `import '@tanstack/react-start/client-only'`,
+    },
   ])(
     'a marker conflict fails the build at the second marker ($name)',
-    async ({ second }) => {
-      const both = `import '@tanstack/react-start/server-only'
+    async ({ before = '', second }) => {
+      const both = `${before}import '@tanstack/react-start/server-only'
 ${second}
 export const both = 1
 `
