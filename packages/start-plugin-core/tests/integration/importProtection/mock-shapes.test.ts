@@ -473,6 +473,26 @@ export const read = () => [Page()]
     },
     expected: ['MARK_CUSTOM_JSX'],
   },
+  // A classic JSX transform calls the factories the pragmas name where JSX
+  // is; the mock of a CommonJS file owns only the names its importers read.
+  'a denied CommonJS file read only by the classic JSX factories': {
+    files: {
+      'jsx.server.cjs': `exports.h = () => 'MARK_SECRET'
+exports.Frag = 'MARK_SECRET'
+`,
+      'page.tsx': `/** @jsxRuntime classic */
+/** @jsx h */
+/** @jsxFrag Frag */
+import { h, Frag } from './jsx.server.cjs'
+export const Page = () => <div />
+export const List = () => <></>
+`,
+      'entry.ts': `import { Page, List } from './page'
+export const read = () => [Page(), List()]
+`,
+    },
+    expected: [mock, mock],
+  },
   'a namespace member read in a function declared before the import': {
     files: {
       ...dbLib,

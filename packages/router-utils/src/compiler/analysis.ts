@@ -293,6 +293,7 @@ export class ModuleAnalysis {
   readonly hasImportOrExport: boolean
   private readonly jsx: JsxDialect
   private tier1: Tier1 | null = null
+  private jsxReads: ReadonlyArray<{ binding: Binding; at: Node }> | null = null
   private readonly importByStatement = new Map<number, number>()
   /**
    * The declaration (declarator or function) of each top-level declared
@@ -672,12 +673,12 @@ export class ModuleAnalysis {
 
   /**
    * How an import binding is used as a value (J6 edge names): `live` when a
-   * value-space reference (a read, a JSX tag, an `export { x }`) starts where
-   * `keep` holds; for a namespace binding, the member names read statically
-   * (`ns.x`, `ns['x']`, `<ns.X/>`), `opaque` when the namespace is used any
-   * other way (any other binding has no members to read: its first live
-   * reference answers). A semantic query over the binding's references, no
-   * walk.
+   * value-space reference (a read, a JSX tag, an `export { x }`, a read no
+   * identifier spells: `implicitJsxReads`) starts where `keep` holds; for a
+   * namespace binding, the member names read statically (`ns.x`, `ns['x']`,
+   * `<ns.X/>`), `opaque` when the namespace is used any other way (any other
+   * binding has no members to read: its first live reference answers). A
+   * semantic query over the binding's references.
    */
   importUses(
     local: SymbolId,
@@ -715,7 +716,68 @@ export class ModuleAnalysis {
         uses.members.push(member)
       }
     }
+    // (a namespace a pragma names is read for a member the read does not
+    // keep: any name)
+    for (const r of this.implicitJsxReads()) {
+      if (r.binding === b && keep(r.at.start)) {
+        uses.live = true
+        if (!namespace) {
+          return uses
+        }
+        uses.opaque = true
+      }
+    }
     return uses
+  }
+
+  /**
+   * The reads no identifier spells, by value where the JSX is: Solid's
+   * directives (`<p use:tip>`) name their function in a JSX attribute only,
+   * and a classic JSX transform calls the factories its pragmas name (`@jsx
+   * h`, `@jsxFrag Fragment`, React's by default). Placement (`t1`) and the
+   * edge names (`importUses`) both count them.
+   */
+  private implicitJsxReads(): ReadonlyArray<{ binding: Binding; at: Node }> {
+    if (this.jsxReads !== null) {
+      return this.jsxReads
+    }
+    const file = this.file
+    const reads: Array<{ binding: Binding; at: Node }> = []
+    const solid = this.jsx === 'solid'
+    const factories = jsxFactories(this.header, this.source.code)
+    if (solid || factories !== null) {
+      const read = (name: string, at: Node) => {
+        const binding = valueBinding(file.scopeOf(at), name)
+        if (binding !== null) {
+          reads.push({ binding, at })
+        }
+      }
+      walk(file.program, {
+        JSXAttribute: (n) => {
+          if (
+            solid &&
+            n.name.type === 'JSXNamespacedName' &&
+            n.name.namespace.name === 'use'
+          ) {
+            read(n.name.name.name, n.name.name)
+          }
+        },
+        JSXOpeningElement: (n) => {
+          if (factories !== null) {
+            read(factories.element, n.name)
+          }
+        },
+        JSXOpeningFragment: (n) => {
+          if (factories !== null) {
+            read(factories.element, n)
+            if (factories.fragment !== factories.element) {
+              read(factories.fragment, n)
+            }
+          }
+        },
+      })
+    }
+    return (this.jsxReads = reads)
   }
 
   /**
@@ -888,48 +950,16 @@ export class ModuleAnalysis {
       })
     }
 
-    // reads no identifier spells, by value where the JSX is: Solid's
-    // directives (`<p use:tip>`) name their function in a JSX attribute only,
-    // and a classic JSX transform calls the factories its pragmas name (`@jsx
-    // h`, `@jsxFrag Fragment`, React's by default)
-    const solid = this.jsx === 'solid'
-    const factories = jsxFactories(this.header, this.source.code)
-    if (solid || factories !== null) {
-      const read = (name: string, at: Node) => {
-        const b = valueBinding(file.scopeOf(at), name)
-        if (b !== null && symbols.kind(symbols.ofBinding(b)) !== 'ambient') {
-          refs.push({
-            sym: symbols.ofBinding(b),
-            range: { start: at.start, end: at.end },
-            kind: 'value',
-            ctx: 'implicit',
-          })
-        }
+    for (const { binding, at } of this.implicitJsxReads()) {
+      const sym = symbols.ofBinding(binding)
+      if (symbols.kind(sym) !== 'ambient') {
+        refs.push({
+          sym,
+          range: { start: at.start, end: at.end },
+          kind: 'value',
+          ctx: 'implicit',
+        })
       }
-      walk(file.program, {
-        JSXAttribute: (n) => {
-          if (
-            solid &&
-            n.name.type === 'JSXNamespacedName' &&
-            n.name.namespace.name === 'use'
-          ) {
-            read(n.name.name.name, n.name.name)
-          }
-        },
-        JSXOpeningElement: (n) => {
-          if (factories !== null) {
-            read(factories.element, n.name)
-          }
-        },
-        JSXOpeningFragment: (n) => {
-          if (factories !== null) {
-            read(factories.element, n)
-            if (factories.fragment !== factories.element) {
-              read(factories.fragment, n)
-            }
-          }
-        },
-      })
     }
     refs.sort(
       (a, b) => a.range.start - b.range.start || a.range.end - b.range.end,
