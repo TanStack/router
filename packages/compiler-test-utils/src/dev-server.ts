@@ -914,7 +914,9 @@ async function startServer(
           "the harness waits on Vite's in-flight transforms (`_pendingRequests`), which this version of Vite does not have",
         )
       }
-      return [...(pending as Map<string, { request: Promise<unknown> }>).values()]
+      return [
+        ...(pending as Map<string, { request: Promise<unknown> }>).values(),
+      ]
     })
 
   async function idle() {

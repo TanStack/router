@@ -1545,11 +1545,9 @@ export function originalFrameOf(
     }
     const text =
       map.sourcesContent?.[map.sources.indexOf(origin.fileName)] ?? undefined
-    const absolute = emittedSourcePath(
-      origin.fileName,
-      file,
-      build.root,
-    ).split('?')[0]!
+    const absolute = emittedSourcePath(origin.fileName, file, build.root).split(
+      '?',
+    )[0]!
     return {
       file: path.relative(build.root, absolute),
       line: origin.lineNumber,
