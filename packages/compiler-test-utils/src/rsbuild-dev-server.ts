@@ -5,12 +5,12 @@
  * pending; outputs, rebuilt modules and diagnostics are read per environment.
  */
 import { readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
-import { mkdir, readFile, readdir, rename, rm, utimes } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rename, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import path from 'node:path'
 import { createLogger, createRsbuild, mergeRsbuildConfig } from '@rsbuild/core'
 import { vi } from 'vitest'
-import { createApp, holdDevNodeEnv } from './build-harness'
+import { createApp, holdDevNodeEnv, predateFiles } from './build-harness'
 import {
   captureServerPrinted,
   openDiagnosticChannel,
@@ -153,7 +153,7 @@ async function startServer(
     }))
   const root = app.root
   try {
-    await predateAppFiles(root)
+    await predateFiles(root)
   } catch (error) {
     await app.dispose()
     throw error
@@ -530,7 +530,12 @@ async function startServer(
           delete chunks[file]
         }
       }
-      return compiles.edit(root, files, compileTimeout, editOptions.accept)
+      // (its own completion: a failure it saw is not the next settle()'s)
+      return compiles
+        .edit(root, files, compileTimeout, editOptions.accept)
+        .finally(() => {
+          gaveUp = undefined
+        })
     },
     outputs: async (environment) => {
       const files = await readJavaScript(distPathOf(environment))
@@ -930,20 +935,6 @@ interface AppFile {
 }
 
 const nonAppDirectories = new Set(['node_modules', 'dist', '.git'])
-
-const initialFilesAge = 10_000
-
-/**
- * Dates the initial files back past watchpack's 2 s accuracy: otherwise its
- * first scan reports them changed and Rspack compiles again by itself, under
- * the test's first edit.
- */
-async function predateAppFiles(root: string) {
-  const past = new Date(Date.now() - initialFilesAge)
-  for (const file of readAppFiles(root).keys()) {
-    await utimes(file, past, past)
-  }
-}
 
 function isAppFile(root: string, file: string) {
   const relative = path.relative(root, file)
