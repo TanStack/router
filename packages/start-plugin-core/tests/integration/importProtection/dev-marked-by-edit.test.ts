@@ -8,6 +8,7 @@ import {
   startProtectedDevServer,
   violationLabel,
 } from '../../importProtection/start-apps'
+import { startDevServer } from '../../dev-server'
 import { modulesContaining } from './hosts'
 import type { ExpectedViolation } from '../../importProtection/start-apps'
 
@@ -40,5 +41,48 @@ describe('Vite dev: an edit that marks an imported module server-only', () => {
     expect(relevantViolations(server, [markerViolation])).toEqual([
       violationLabel(markerViolation),
     ])
+  })
+})
+
+describe('Vite dev: an edit that marks a .server module an import names only as a type', () => {
+  // (verbatimModuleSyntax keeps the import: the bundler requests its edge module)
+  test('the marker is reported too, after the file rule', async () => {
+    const told: Array<string> = []
+    const server = await startDevServer({
+      start: {
+        importProtection: {
+          behavior: 'mock',
+          mockAccess: 'off',
+          onViolation: (info) => {
+            told.push(`${info.type} ${info.specifier}`)
+          },
+        },
+      },
+      files: {
+        'tsconfig.json': JSON.stringify({
+          compilerOptions: { verbatimModuleSyntax: true },
+        }),
+        'src/values.server.ts': `export interface Value {
+  x: number
+}
+export const v = 1
+`,
+        'src/a.ts': `import { Value } from './values.server'
+export type Item = Value
+export const a = 1
+`,
+        'src/entry.ts': `import { a } from './a'\n;(globalThis as any).a = a\n`,
+      },
+    })
+    await server.load('/src/entry.ts')
+    await server.edit({
+      'src/values.server.ts': `${marker}export interface Value {
+  x: number
+}
+export const v = 1
+`,
+    })
+    await server.load('/src/entry.ts')
+    expect(told).toEqual(['file ./values.server', 'marker ./values.server'])
   })
 })

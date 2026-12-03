@@ -611,8 +611,6 @@ export class ImportProtectionEnv {
    * own violation, by module id (`normalizePath`).
    */
   private readonly shared = new Map<string, EdgeViolation>()
-  /** Dev: pending violations confirmed by the bundler's request (`${importerId}\0${edgeKey}`). */
-  private readonly confirmed = new Set<string>()
 
   constructor(
     private readonly ip: ImportProtection,
@@ -979,10 +977,17 @@ export class ImportProtectionEnv {
     const key = dedupeKey(v, publicName)
     let answer = answers.get(key)
     if (!answer) {
-      answer = (async () =>
+      const asked = (async () =>
         (await allowImport(allowImportInfo(v, this.ip.config, publicName))) ===
         true)()
-      answers.set(key, answer)
+      answers.set(key, asked)
+      // (a failed answer is no answer: the import's next compile asks again)
+      asked.catch(() => {
+        if (answers.get(key) === asked) {
+          answers.delete(key)
+        }
+      })
+      answer = asked
     }
     return answer
   }
@@ -1207,17 +1212,13 @@ export class ImportProtectionEnv {
     if (!m) {
       return null
     }
-    const pending: Array<[string, EdgeViolation]> = []
+    // (`log: 'once'`: `notify` and the reporter tell each import once; an
+    // `error` violation fails every request, its importer is not cached)
+    const pending: Array<EdgeViolation> = []
     if (this.ip.config.mode === 'dev') {
-      for (const [key, v] of m.violations) {
-        // an `error` violation fails every request (its importer is not cached)
-        if (
-          v.pending &&
-          (v.behavior === 'error' ||
-            this.ip.config.log === 'always' ||
-            !this.confirmed.has(key))
-        ) {
-          pending.push([key, v])
+      for (const v of m.violations.values()) {
+        if (v.pending) {
+          pending.push(v)
         }
       }
     }
@@ -1242,17 +1243,13 @@ export class ImportProtectionEnv {
       if (
         !first?.self &&
         (await this.decide(
-          first ?? this.violationOfContent(ref.key, m.content),
+          first ?? overtaken[0] ?? this.violationOfContent(ref.key, m.content),
         ))
       ) {
-        for (const [key] of pending) {
-          this.confirmed.add(key)
-        }
         return null
       }
       const errors: Array<DevReport> = []
-      for (const [key, v] of pending) {
-        this.confirmed.add(key)
+      for (const v of pending) {
         await this.notify(v)
         errors.push(...this.report(v))
       }
@@ -1268,7 +1265,9 @@ export class ImportProtectionEnv {
     key: string,
     content: EdgeModuleContent,
   ): EdgeViolation {
-    const importer = path.resolve(this.ip.config.root, content.importer)
+    const importer = normalizePath(
+      path.resolve(this.ip.config.root, content.importer),
+    )
     return {
       edgeKey: content.edgeKey,
       env: this.name,

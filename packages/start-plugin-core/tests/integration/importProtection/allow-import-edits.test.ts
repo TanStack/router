@@ -172,4 +172,37 @@ describe.each(['vite', 'rsbuild'] as const)('%s dev', (bundler) => {
     expect(await run()).toEqual({ allowed: 'MARK_SECRET' })
     expect(asked).toEqual(['allowed.ts'])
   })
+  test('a rejected allowImport is asked again at the next compile of the import', async () => {
+    let calls = 0
+    const importProtection: ImportProtectionOptions = {
+      behavior: 'mock',
+      mockAccess: 'off',
+      allowImport: async (info) => {
+        if (!info.importer.split('?')[0]!.endsWith('/allowed.ts')) {
+          return false
+        }
+        calls++
+        if (calls === 1) {
+          throw new Error('policy read failed')
+        }
+        return true
+      },
+    }
+    const { run, edit } = await serve(
+      importProtection,
+      app(
+        `import { use as allowed } from './allowed'
+;(globalThis as any).uses = { allowed }
+`,
+        {
+          'src/secret.server.ts': secretServerModule,
+          'src/allowed.ts': importer('first'),
+        },
+      ),
+    )
+    await run().catch(() => undefined)
+    await edit({ 'src/allowed.ts': importer('edited') })
+    expect(await run()).toEqual({ allowed: 'MARK_SECRET' })
+    expect(calls).toBe(2)
+  })
 })
