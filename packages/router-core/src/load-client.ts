@@ -866,6 +866,32 @@ function createLoaderTask(
     loaded && !background && (match.status !== 'success' || !!routeLoader)
   const onReady = index >= retainedEnd ? options[7 /* onReady */] : undefined
   const onLazyReady = route.lazyFn && route._lazy !== true ? onReady : undefined
+  const parentTask = tasks[tasks.length - 1]
+  const parentMatch = index > 0 ? lane[1 /* matches */][index - 1] : undefined
+  const parentFlight = parentMatch?._flight
+  const loaderParentPromise =
+    semanticParent &&
+    parentMatch &&
+    parentTask?.[0 /* index */] === index - 1 &&
+    parentFlight
+      ? parentTask[1 /* outcome */].then((result) => {
+          if (result[0 /* kind */] !== CANCELED) {
+            return semanticParent
+          }
+          if (
+            (router._flights?.get(parentMatch.id) !== parentFlight &&
+              !parentFlight[2 /* leases */]) ||
+            parentFlight[1 /* controller */].signal.aborted
+          ) {
+            return semanticParent
+          }
+          return parentFlight[0 /* outcome */].then((outcome) => {
+            const snapshot = { ...parentMatch }
+            settleInto(snapshot, outcome, preload)
+            return getParentSnapshot(snapshot, outcome)
+          })
+        })
+      : semanticParent
   if (loaded && !routeLoader) {
     match.invalid = false
     match.updatedAt = Date.now()
@@ -895,7 +921,7 @@ function createLoaderTask(
           match,
           route,
           loader,
-          semanticParent,
+          loaderParentPromise,
           options,
         ).then((result) => {
           settleInto(match, result, preload)
@@ -970,7 +996,7 @@ function createLoaderTask(
     candidate,
     route,
     loader,
-    semanticParent,
+    loaderParentPromise,
     options,
   ).then((result) => {
     match.isFetching = false
