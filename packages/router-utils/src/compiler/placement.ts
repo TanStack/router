@@ -1170,8 +1170,8 @@ export function computePlacement(input: PlacementInput): Placement {
       const set = included.get(o)!
       return o !== h && !copying(o) && set.has(d) && !set.has(c)
     })
-  // (each writing cluster with its first such assignment)
-  const writers = new Map<ClusterId, SharedWrite>()
+  // (per output, each writing cluster with its first such assignment there)
+  const writers = new Map<OutputId, Map<ClusterId, SharedWrite>>()
   for (const w of graph.writes) {
     const c = w.owner === null ? undefined : graph.clusterOfRegion.get(w.owner)
     const d = clusterOfSym.get(w.sym)
@@ -1190,9 +1190,13 @@ export function computePlacement(input: PlacementInput): Placement {
         // handler, assigns nothing there)
         writeAssigns(graph, w, (at) => graph.viewOf(h).isErasedAt(at))
       ) {
-        const first = writers.get(c)
+        let inOutput = writers.get(h)
+        if (!inOutput) {
+          writers.set(h, (inOutput = new Map()))
+        }
+        const first = inOutput.get(c)
         if (first === undefined || w.at < first.at) {
-          writers.set(c, { sym: w.sym, at: w.at, imported: !set.has(d) })
+          inOutput.set(c, { sym: w.sym, at: w.at, imported: !set.has(d) })
         }
       }
     }
@@ -1207,13 +1211,14 @@ export function computePlacement(input: PlacementInput): Placement {
       }
     }
     for (const o of derived) {
-      if (copying(o.id)) {
+      const inOutput = writers.get(o.id)
+      if (inOutput === undefined) {
         continue
       }
       for (const root of rootsOf(o)) {
         let write: SharedWrite | undefined
         for (const c of reachFrom(o.id, [root])) {
-          const w = writers.get(c)
+          const w = inOutput.get(c)
           if (w !== undefined && (write === undefined || w.at < write.at)) {
             write = w
           }

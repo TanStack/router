@@ -21,7 +21,7 @@ Route code splitting keeps its rules: the same options split, as your groupings 
 - Route options named through several `const`s or a cast (`const options = base as any`): split, and the options `deleteNodes` lists are removed, as when written inline.
 - A route option whose value is a server function written in place: the client splits it (only the server's module keeps it), and it is no longer reported as not code-split.
 
-**Values that failed the build now stay in the route module and work:** a member access (`pages.Home`), `satisfies`, `!`, a class, a namespace member, an array-pattern binding, a sequence, a call holding JSX or TypeScript syntax (`memo(() => <p />)`; `memo(Page)` still splits), and an option whose chunk would assign a variable the route module or another chunk also uses (`count++` on a module `let` the `component` reads).
+**Values that failed the build now stay in the route module and work:** a member access (`pages.Home`), `satisfies`, `!`, a class, a namespace member, an array-pattern binding, a sequence, a call holding JSX or TypeScript syntax (`memo(() => <p />)`; `memo(Page)` still splits), and an option whose chunk would assign a variable the route module or another chunk also uses (`count++` on a module `let` the `component` reads). Only the option whose own code would make that assignment stays: on the server, a server function's handler assigning such a variable no longer keeps the route's other options from splitting there as they do on the client.
 
 **Not split, with a warning:**
 

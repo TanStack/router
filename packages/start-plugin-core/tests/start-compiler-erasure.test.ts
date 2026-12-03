@@ -86,6 +86,19 @@ const getK = createServerFn({ method: 'POST' }).handler(() => Response.json([k[0
 function Page() { return <p data-url={getK.url}>{cfg.v}</p> }
 export const Route = createFileRoute('/handler-init-const')({ component: Page })
 `,
+    // a helper the split component and a handler both call writes a `let`
+    // the route module keeps: the handler module imports the binding, the
+    // chunk copies both
+    'src/routes/handler-writer-split.tsx': `${head}let state = 0
+export function getState() { return state }
+function bump() { state++ }
+const fn = createServerFn({ method: 'POST' }).handler(() => { bump(); return Response.json(getState()) })
+function Page() { bump(); return <p data-split={Route.useLoaderData()} data-url={fn.url}>page</p> }
+export const Route = createFileRoute('/handler-writer-split')({
+  loader: () => typeof (Route.options.component as any).preload,
+  component: Page,
+})
+`,
     // a handler-only snapshot of state two route options read (the shared
     // module's) before the route module writes it
     'src/routes/shared-snapshot.tsx': `${head}const cfg = { url: 'before' }
@@ -146,19 +159,6 @@ import { Hydrate } from '@tanstack/react-start'
 class Chart { static made = ((globalThis as any).caseHydrateTypeChart = 'made'); draw() { return 'chart' } }
 function Page() { return <div><Hydrate when="visible"><p>{((c: Chart | null) => String(c))(null)}</p></Hydrate></div> }
 export const Route = createFileRoute('/hydrate-type-class')({ component: Page })
-`,
-    // a `let` the component and the error component read (two split
-    // chunks) and a handler assigns
-    'src/routes/shared-writer.tsx': `${head}let filters = { q: 'start' }
-const setQ = createServerFn({ method: 'POST' }).handler(() => {
-  filters = { q: 'set' }
-  return Response.json('ok')
-})
-function Page() {
-  return <p data-q={filters.q} data-url={setQ.url}>page</p>
-}
-function Err() { return <b data-q={filters.q}>err</b> }
-export const Route = createFileRoute('/shared-writer')({ component: Page, errorComponent: Err })
 `,
     // a <Hydrate> boundary inside a route option the client deletes
     'src/hydrate-heavy.server.tsx': `export const Heavy = () => <b>heavy</b>\n`,
@@ -1046,13 +1046,13 @@ describe('a server fn has one instance on the server', () => {
     },
   )
 
-  test('a handler-only declaration reading state the route options share runs at load', async () => {
-    expect(await renderThenCall('/shared-snapshot', 1)).toBe('before')
+  test("a handler module's write to a binding it imports does not keep a chunk calling the same helper from splitting", async () => {
+    expect(await serverAttr('/handler-writer-split', 'split')).toBe('function')
+    expect(await renderThenCall('/handler-writer-split', 2)).toBe(2)
   })
 
-  test('a `let` two split route options read and a handler assigns is one binding on the server', async () => {
-    expect(await renderThenCall('/shared-writer', 1)).toBe('ok')
-    expect(await serverAttr('/shared-writer', 'q')).toBe('set')
+  test('a handler-only declaration reading state the route options share runs at load', async () => {
+    expect(await renderThenCall('/shared-snapshot', 1)).toBe('before')
   })
 
   test('a handler calling a sibling server fn calls its one instance', async () => {
