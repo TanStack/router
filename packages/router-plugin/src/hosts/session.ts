@@ -241,14 +241,24 @@ export class RouterCompiler {
     const file = normalizePath(identity.path)
     const route = this.routeEntry(file) !== null
     if (
-      (!route &&
-        !(identity.derived && file.startsWith(this.routesDirectory + '/'))) ||
+      (!route && !file.startsWith(this.routesDirectory + '/')) ||
       req.moduleType?.() === 'asset'
     ) {
       return PASS
     }
     if (!route) {
-      return { kind: 'empty', ...emptyModuleOutput(identity.path, req.wantMap) }
+      if (identity.derived) {
+        return {
+          kind: 'empty',
+          ...emptyModuleOutput(identity.path, req.wantMap),
+        }
+      }
+      // a module of the routes directory is no route, unless the routes were
+      // never generated: then no route is known yet, and the planner's gate
+      // fails a module exporting a `Route` with the generator's error
+      if (this.registry.failure() === undefined) {
+        return PASS
+      }
     }
     if (!this.appliesTo(req.env.type)) {
       return PASS

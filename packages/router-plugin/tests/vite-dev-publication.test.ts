@@ -175,6 +175,48 @@ test('the published tree replaced on disk by an earlier one is printed again at 
   await expect.poll(() => readFile(tree, 'utf8')).toBe(published)
 })
 
+// Design 5 closing: while the routes were never generated, a module of the
+// routes directory exporting a `Route` fails with the generator's error
+// instead of being served as written (its removed options included).
+test('routes never generated (no root route): a route module fails instead of shipping what splitting removes', async () => {
+  const { root } = await closeAtEnd(
+    () =>
+      createApp({
+        dir: harnessDir,
+        files: {
+          'src/routes/index.tsx': `${head}export const Route = createFileRoute('/')({ headers: () => ({ 'x-mark': 'MARK_HEADERS' }) })\n`,
+        },
+      }),
+    (opened) => opened.dispose(),
+  )
+  const server = await devServer(root, [
+    tanstackRouter({
+      ...options(root),
+      codeSplittingOptions: { deleteNodes: ['headers'] },
+    }),
+  ])
+  const url = '/src/routes/index.tsx'
+  await expect(
+    server.environments.client.transformRequest(url),
+  ).rejects.toThrow()
+  // (generated once the root route exists: compiled as a route)
+  const rootFile = path.join(root, 'src/routes/__root.tsx')
+  await writeFile(rootFile, rootRoute)
+  server.watcher.emit('add', rootFile)
+  await expect
+    .poll(
+      () =>
+        server.environments.client
+          .transformRequest(url)
+          .then((r) => r?.code ?? '', () => 'MARK_FAILED'),
+      { timeout: 10_000 },
+    )
+    .toContain('createFileRoute')
+  expect(
+    (await server.environments.client.transformRequest(url))?.code,
+  ).not.toContain('MARK_HEADERS')
+})
+
 test('one plugin object: a dev server, closed, then a build with it', async () => {
   const root = await routeApp({
     'index.html': '<script type="module" src="/src/main.ts"></script>\n',
