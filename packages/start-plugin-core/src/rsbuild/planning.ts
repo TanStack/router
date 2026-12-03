@@ -45,9 +45,6 @@ export const RSBUILD_PROVIDER_QUERY_RE = /(?:^|[?&])tss-serverfn-split(?:&|$)/
 
 export const RSBUILD_CLIENT_ASSETS_DIR = 'assets'
 
-export type RsbuildEnvironmentName =
-  (typeof RSBUILD_ENVIRONMENT_NAMES)[keyof typeof RSBUILD_ENVIRONMENT_NAMES]
-
 type RsbuildDistPath = NonNullable<EnvironmentConfig['output']>['distPath']
 type RsbuildDistPathObject = Exclude<RsbuildDistPath, string>
 
@@ -119,17 +116,14 @@ function serverSplitChunks(root: string, dev: boolean) {
       if (importedByResolver(group)) {
         return true
       }
-      if (
-        ofRouter(group) &&
-        group
-          .getParents()
-          .some((parent) =>
-            parent.childrenIterable.some((sibling) =>
-              importedByResolver(sibling),
-            ),
-          )
-      ) {
-        return true
+      if (ofRouter(group)) {
+        for (const parent of group.getParents()) {
+          for (const sibling of parent.childrenIterable) {
+            if (importedByResolver(sibling)) {
+              return true
+            }
+          }
+        }
       }
     }
     return false
@@ -157,8 +151,12 @@ function serverSplitChunks(root: string, dev: boolean) {
       default: false,
       defaultVendors: false,
       ...(!dev && {
-        // (a cache group, not `webpackChunkName` on the resolver's imports: that
-        // triggers rspack#16289)
+        // WORKAROUND(rspack): a cache group, not `webpackChunkName` on the
+        // resolver's imports, which panics Rspack's splitChunks before 2.3.0
+        // (upstream: https://github.com/web-infra-dev/rspack/issues/16289,
+        // fixed in 2.3.0). It can go once the `@rsbuild/core` peer floor
+        // (^2.2.13) carries Rspack 2.3: name the chunks at the imports and
+        // delete this group, if the server's chunks stay as they are.
         router: {
           name: 'tanstack-start-router',
           chunks: routerOrResolved,

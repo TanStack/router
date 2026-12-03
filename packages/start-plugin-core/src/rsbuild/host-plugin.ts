@@ -37,7 +37,6 @@ import {
   LOCATED_DIAGNOSTICS,
   PACKAGE_USE_BIT,
   WARNINGS_BIT,
-  chunkJsFiles,
   checksRecords,
   heldBy,
   holding,
@@ -55,6 +54,7 @@ import {
 } from './module-record'
 import { RSBUILD_ENVIRONMENT_NAMES } from './planning'
 import { serverFnResolverRebuild } from './server-fn-resolver-rebuild'
+import { chunkJsFiles } from './normalized-client-build'
 import {
   buildGenerated,
   generatedPaths,

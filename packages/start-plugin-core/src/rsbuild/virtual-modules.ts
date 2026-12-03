@@ -25,10 +25,7 @@ const RSC_RUNTIME_VIRTUAL_ID = 'virtual:tanstack-rsc-runtime'
 const RSC_HMR_VIRTUAL_ID = 'virtual:tanstack-rsc-hmr'
 const RSC_BROWSER_DECODE_VIRTUAL_ID = 'virtual:tanstack-rsc-browser-decode'
 const RSC_SSR_DECODE_VIRTUAL_ID = 'virtual:tanstack-rsc-ssr-decode'
-/**
- * VirtualModulesPlugin resolves module paths relative to compiler.context.
- * Prefix them under the app root so they are unique and watcher-friendly.
- */
+
 export interface VirtualModuleState {
   /**
    * Writes the manifest module of the server environment from a completed
@@ -40,14 +37,10 @@ export interface VirtualModuleState {
   getManifestContent: () => string | undefined
   /** Call to update server fn resolver content after compilation discovers fns; the content */
   updateServerFnResolver: () => string
-  /** Get the virtual path for a given module ID */
-  getVirtualPath: (moduleId: string) => string
   /** The absolute virtual path of the server fn resolver module */
   serverFnResolverPath: string
   /** The absolute virtual path of the manifest module */
   manifestPath: string
-  /** VirtualModulesPlugin instances keyed by environment name */
-  vmPlugins: Record<string, RspackVirtualModulesPlugin>
 }
 
 // ---------------------------------------------------------------------------
@@ -88,22 +81,6 @@ ${scriptFormatProperty}  routes: {
 })`
 }
 
-function buildStartManifestData(
-  clientBuild: NormalizedClientBuild,
-  publicBase: string,
-  inlineCss: InlineCssOptions,
-  scriptFormat: ScriptFormat,
-) {
-  const routeTreeRoutes = globalThis.TSS_ROUTES_MANIFEST
-  return buildStartManifest({
-    clientBuild,
-    routeTreeRoutes,
-    basePath: publicBase,
-    inlineCss,
-    scriptFormat,
-  })
-}
-
 function serializeStartManifestData(
   clientBuild: NormalizedClientBuild,
   publicBase: string,
@@ -111,7 +88,13 @@ function serializeStartManifestData(
   scriptFormat: ScriptFormat,
 ): string {
   return JSON.stringify(
-    buildStartManifestData(clientBuild, publicBase, inlineCss, scriptFormat),
+    buildStartManifest({
+      clientBuild,
+      routeTreeRoutes: globalThis.TSS_ROUTES_MANIFEST,
+      basePath: publicBase,
+      inlineCss,
+      scriptFormat,
+    }),
   )
 }
 
@@ -237,7 +220,7 @@ export interface RegisterVirtualModulesOptions {
  * Registers virtual modules for the rsbuild adapter using VirtualModulesPlugin.
  *
  * Creates one VirtualModulesPlugin per environment and registers them via
- * `modifyBundlerChain`. Provides update functions to refresh content dynamically.
+ * `modifyRspackConfig`. Provides update functions to refresh content dynamically.
  */
 export function registerVirtualModules(
   api: RsbuildPluginAPI,
@@ -558,8 +541,6 @@ export function createFromReadableStream() { throw new Error('RSC SSR decode is 
     get manifestPath() {
       return pathsOf().manifest
     },
-    vmPlugins,
-
     updateManifest(newClientBuild: NormalizedClientBuild) {
       clientBuild = newClientBuild
       if (globalThis.TSS_ROUTES_MANIFEST === undefined) {
@@ -593,10 +574,6 @@ export function createFromReadableStream() { throw new Error('RSC SSR decode is 
 
     updateServerFnResolver() {
       return writeResolverContent(opts.resolverModule())
-    },
-
-    getVirtualPath(moduleId: string): string {
-      return virtualPath(opts.getRoot(), moduleId)
     },
   }
 }

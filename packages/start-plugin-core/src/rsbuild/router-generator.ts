@@ -255,7 +255,11 @@ function createRouteSetEvidence(opts: {
           ? contentDigest(
               typeof source === 'string'
                 ? source
-                : Buffer.from(source).toString('utf8'),
+                : Buffer.from(
+                    source.buffer,
+                    source.byteOffset,
+                    source.byteLength,
+                  ).toString('utf8'),
             )
           : UNREAD,
       )

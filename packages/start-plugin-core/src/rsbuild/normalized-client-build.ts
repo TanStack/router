@@ -1,6 +1,5 @@
 import { getCssAssetSource } from '../start-manifest-plugin/inlineCss'
 import { routeMetadataOfModules } from '../start-manifest-plugin/routeChunks'
-import { chunkJsFiles, isCssFile } from './compiler-session'
 import { RSBUILD_ENVIRONMENT_NAMES } from './planning'
 import { canonicalResource } from './resource'
 import type { RsbuildPluginAPI, Rspack } from '@rsbuild/core'
@@ -16,6 +15,34 @@ type ProcessAssetsContext = Parameters<
 type RspackCompilation = Rspack.Compilation
 type RspackCompilationChunk = Rspack.Chunk
 type RspackModule = Rspack.Module
+
+/**
+ * Whether an emitted file is a stylesheet, read from its path before any
+ * query (`[name].css?v=[contenthash]`): the full name stays its key and URL.
+ */
+function isCssFile(name: string): boolean {
+  return name.split('?', 1)[0]!.endsWith('.css')
+}
+
+/**
+ * The JavaScript files of a compilation: its chunks' files but their
+ * stylesheets, whatever `chunkFilename` names them (`[id].bundle`). The
+ * assets whose server-fn ids the host patches, whose code decides the
+ * callable set, and that the manifest lists.
+ */
+export function chunkJsFiles(
+  chunks: Iterable<{ files: Iterable<string> }>,
+): Set<string> {
+  const files = new Set<string>()
+  for (const chunk of chunks) {
+    for (const file of chunk.files) {
+      if (!isCssFile(file)) {
+        files.add(file)
+      }
+    }
+  }
+  return files
+}
 
 /**
  * Returns true for Rspack/webpack HMR runtime chunks that should never be

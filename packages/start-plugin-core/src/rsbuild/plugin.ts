@@ -170,13 +170,13 @@ export function tanStackStartRsbuild(
       const { getClientBuild } = registerClientBuildCapture(api, getConfig)
 
       // ---------------------------------------------------------------
-      // 6. Dev SSR middleware — registered via server.setup in
+      // 5. Dev SSR middleware — registered via server.setup in
       //    modifyRsbuildConfig above (returned callback runs after
       //    built-ins but before fallback middleware)
       // ---------------------------------------------------------------
 
       // ---------------------------------------------------------------
-      // 6b. Dev watcher: ignore workspace package `dist/**` directories.
+      // 6. Dev watcher: ignore workspace package `dist/**` directories.
       //
       //     In a real user app, `@tanstack/react-router` and friends live
       //     inside `node_modules/` and are ignored by Rspack's default

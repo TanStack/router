@@ -80,34 +80,6 @@ import type {
   RecordMapText,
 } from '@tanstack/router-utils/compiler'
 
-/**
- * Whether an emitted file is a stylesheet, read from its path before any
- * query (`[name].css?v=[contenthash]`): the full name stays its key and URL.
- */
-export function isCssFile(name: string): boolean {
-  return name.split('?', 1)[0]!.endsWith('.css')
-}
-
-/**
- * The JavaScript files of a compilation: its chunks' files but their
- * stylesheets, whatever `chunkFilename` names them (`[id].bundle`). The
- * assets whose server-fn ids the host patches, whose code decides the
- * callable set, and that the manifest lists.
- */
-export function chunkJsFiles(
-  chunks: Iterable<{ files: Iterable<string> }>,
-): Set<string> {
-  const files = new Set<string>()
-  for (const chunk of chunks) {
-    for (const file of chunk.files) {
-      if (!isCssFile(file)) {
-        files.add(file)
-      }
-    }
-  }
-  return files
-}
-
 /** A warning a module's compile found, with its position: the record's part the seal reports from (`FOUND_WARNINGS_PART`). */
 export interface FoundWarning {
   message: string

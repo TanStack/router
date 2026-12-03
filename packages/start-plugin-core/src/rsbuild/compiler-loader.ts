@@ -29,12 +29,7 @@ const tanstackStartCompilerLoader = function (
   meta?: Parameters<Rspack.LoaderContext['callback']>[3],
 ) {
   const callback = this.async()
-  const impl = loaderImplOf(this._compiler)
-  if (!impl) {
-    callback(null, source, inputMap, meta)
-    return
-  }
-  impl(this, source, inputMap, this.getOptions()).then(
+  loaderImplOf(this._compiler)(this, source, inputMap, this.getOptions()).then(
     (result) =>
       callback(
         null,

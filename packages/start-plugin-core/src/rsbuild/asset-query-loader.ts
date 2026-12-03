@@ -11,9 +11,9 @@ import type { LoaderOptions } from './compiler-session'
 
 export function pitch(
   this: Rspack.LoaderContext<LoaderOptions>,
-): Promise<string | Buffer | undefined> | undefined {
+): Promise<string | Buffer | undefined> {
   const none = Buffer.alloc(0)
-  return loaderImplOf(this._compiler)?.(
+  return loaderImplOf(this._compiler)(
     this,
     none,
     undefined,

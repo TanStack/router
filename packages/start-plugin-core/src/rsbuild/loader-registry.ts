@@ -14,12 +14,18 @@ export const LOADER_REGISTRY = '__tanstackStartCompiler'
  * on the environment's compiler, also from a child compiler of it (a
  * worker's or a service worker's: it takes the environment's module rules,
  * so Start's loaders, but none of its plugins), whose `root` is the
- * environment's compiler.
+ * environment's compiler. Start's plugin installs it with the rules that
+ * name the loaders (one `modifyRspackConfig`): a loader without it runs
+ * where Start did not set up.
  */
-export function loaderImplOf(compiler: {
-  root?: unknown
-}): LoaderImpl | undefined {
-  return ((compiler.root ?? compiler) as Record<string, unknown>)[
+export function loaderImplOf(compiler: { root?: unknown }): LoaderImpl {
+  const impl = ((compiler.root ?? compiler) as Record<string, unknown>)[
     LOADER_REGISTRY
   ] as LoaderImpl | undefined
+  if (!impl) {
+    throw new Error(
+      "[tanstack-start] Start's loader ran in a compiler that Start's Rsbuild plugin did not set up",
+    )
+  }
+  return impl
 }

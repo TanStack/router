@@ -75,7 +75,7 @@ export function registerRsc(
       // --- issuerLayer rule: modules imported from RSC layer
       // get react-server resolve condition ---
       const moduleRules = (config.module.rules ??= [])
-      const root = resolvedStartConfig.root || process.cwd()
+      const { root } = resolvedStartConfig
 
       // Split server-fn provider modules are the actual RSC execution
       // boundary in Start's layered model. They must compile in the
