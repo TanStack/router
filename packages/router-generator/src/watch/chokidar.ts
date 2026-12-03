@@ -55,7 +55,8 @@ export async function watchRouteFiles(
     const { directories, files } = targets()
     const spelled = replaceBackslash(file)
     return (
-      files.includes(spelled) || directories.some((dir) => isUnder(spelled, dir))
+      files.includes(spelled) ||
+      directories.some((dir) => isUnder(spelled, dir))
     )
   }
   const watched = current()

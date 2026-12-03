@@ -659,8 +659,7 @@ function refreshFamily(node: Node): boolean {
       const [arg] = v.arguments
       if (
         arg === undefined ||
-        (v.callee.type !== 'MemberExpression' &&
-          v.callee.type !== 'Identifier')
+        (v.callee.type !== 'MemberExpression' && v.callee.type !== 'Identifier')
       ) {
         return false
       }
