@@ -10,6 +10,8 @@
  * after the seal (`locateDiagnostics`). The bundler prints that position, so
  * the message carries none (one position per message, 1-based).
  */
+import { pathOfId } from '../identity'
+import { webpackResourceId } from './loader'
 import type { DiagnosticPosition } from '../diagnostics'
 
 export interface LocatedDiagnostic {
@@ -176,12 +178,10 @@ export function locatedError(
   error.name = d.severity === 'error' ? options.errorName : options.warningName
   error.module = module
   // a derived module (a split chunk) is the user's file: Rsbuild prints the
-  // error's `file` instead of the module's id with its query
-  const query = options.fileOfDerived
-    ? (module.resource?.indexOf('?') ?? -1)
-    : -1
-  if (query > 0) {
-    error.file = module.resource!.slice(0, query)
+  // error's `file` instead of the module's id with its query (a `#` of the
+  // path unescaped: `webpackResourceId`)
+  if (options.fileOfDerived && module.resource?.includes('?')) {
+    error.file = pathOfId(webpackResourceId(module.resource))
   }
   if (d.line !== undefined) {
     error.loc = { start: { line: d.line, column: d.column } }

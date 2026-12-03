@@ -1,8 +1,9 @@
 /** Host contract (see README.md, "Hosts"). */
 import { stat } from 'node:fs/promises'
 import { isBuiltin } from 'node:module'
-import { OWNED_QUERY_KEYS, identify, pathOfId } from './identity'
-import { EXTERNAL_RESOLUTION, PlanCache } from './cache'
+import { OWNED_QUERY_KEYS, identify } from './identity'
+import { EXTERNAL_RESOLUTION, PlanCache, fileOfRead } from './cache'
+import { isVirtualId } from './facts'
 import { count } from './stats'
 import type { PlanReads, Read, ReadSource } from './cache'
 import type { ModuleAnalysis } from './analysis'
@@ -408,24 +409,20 @@ export function fileChanged(caches: CompilerCaches, change: FileChange): void {
 /** A TypeScript or JavaScript project file (`tsconfig.json`, `tsconfig.app.json`, `jsconfig.json`): its `paths` decide resolutions. */
 export const RESOLVER_CONFIG = /\/[jt]sconfig(?:\.[^/]*)?\.json$/
 
-/** The files dependencies name (a known package is recognised by its specifier, never read). */
+/**
+ * The files dependencies name (`fileOfRead`): a virtual module is none (its
+ * host's update names it), nor a known package (recognised by its
+ * specifier, never read).
+ */
 export function dependencyPaths(
   dependencies: ReadonlyArray<Read>,
   caches: CompilerCaches,
-  out = new Set<string>(),
 ): Set<string> {
-  const addModule = (canonicalId: string) => {
-    if (!caches.rawFacts.isKnownSpecifier(canonicalId)) {
-      out.add(pathOfId(canonicalId))
-    }
-  }
+  const out = new Set<string>()
   for (const r of dependencies) {
-    if (r.kind === 'parts') {
-      addModule(r.canonicalId)
-    } else if (r.kind === 'route-registry') {
-      out.add(r.path)
-    } else if (r.resolved !== null && r.resolved !== EXTERNAL_RESOLUTION) {
-      addModule(r.resolved)
+    const file = fileOfRead(caches, r)
+    if (file !== null && !isVirtualId(file)) {
+      out.add(file)
     }
   }
   return out
@@ -505,9 +502,6 @@ export async function resolveForAnalysis(
   if (caches.rawFacts.isKnownSpecifier(specifier)) {
     // known packages are recognised by specifier, never resolved
     return specifier
-  }
-  if (!isAnalyzableSpecifier(specifier)) {
-    return null
   }
   count('resolverCalls')
   const r = await host.resolve(specifier, importerCanonicalId)

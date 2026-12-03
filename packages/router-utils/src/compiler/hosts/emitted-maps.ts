@@ -25,13 +25,18 @@ export interface EmittedSourceMap {
   sourceRoot?: string
 }
 
-/** The file a source of an emitted map names: `webpack://<namespace>/` names (the bundler's `output.devtoolNamespace`) resolve from the compiler's context, other relative names from the map's directory. */
+/**
+ * The file a source of an emitted map names: `webpack://<namespace>/` names
+ * (the bundler's `output.devtoolNamespace`) resolve from the compiler's
+ * context, other relative names from the map's directory. Null: a `file:`
+ * URL no path of this system stands for (`file://buildhost/x.ts`).
+ */
 function fileOf(
   source: string,
   context: string,
   mapDir: string,
   namespace: string,
-): string {
+): string | null {
   // (the query is the devtool's, a `#` the file's: `src/routes/c#index.tsx`)
   const name = source.replace(/\?.*$/, '')
   const prefix = `webpack://${namespace}/`
@@ -39,7 +44,11 @@ function fileOf(
     return path.resolve(context, name.slice(prefix.length))
   }
   if (name.startsWith('file:')) {
-    return fileURLToPath(name)
+    try {
+      return fileURLToPath(name)
+    } catch {
+      return null
+    }
   }
   return path.resolve(mapDir, name)
 }
@@ -103,10 +112,11 @@ function namesRoundTrip(
                   placeholders[key.toLowerCase().replaceAll('-', '')] ?? whole,
               )
             : null
-      return (
-        typeof name === 'string' &&
-        path.normalize(fileOf(name, context, mapDir, namespace)) === file
-      )
+      const found =
+        typeof name === 'string'
+          ? fileOf(name, context, mapDir, namespace)
+          : null
+      return found !== null && path.normalize(found) === file
     } catch {
       return false
     }
@@ -135,9 +145,10 @@ export function fillSourcesContent(
     if (!source || content?.[i]) {
       continue
     }
-    const file = path.normalize(fileOf(source, context, mapDir, namespace))
-    const text = textOf(file)
-    if (text === undefined) {
+    const named = fileOf(source, context, mapDir, namespace)
+    const file = named === null ? null : path.normalize(named)
+    const text = file === null ? undefined : textOf(file)
+    if (file === null || text === undefined) {
       continue
     }
     content ??= sources.map(() => null)

@@ -24,7 +24,6 @@ import {
   count,
   fileChanged,
   identify,
-  isAnalyzableSpecifier,
   loaderText,
   locatedDiagnostic,
   normalizePath,
@@ -1517,12 +1516,9 @@ export class StartRsbuildCompilerSession {
   private persisted(records: ModuleRecords, reads: PlanReads): string {
     const entries = new Set<string>()
     for (const fp of reads.dependencies) {
-      if (
-        fp.kind !== 'resolution' ||
-        (fp.resolved === null && isAnalyzableSpecifier(fp.specifier))
-      ) {
+      if (fp.kind !== 'resolution' || fp.resolved === null) {
         entries.add(JSON.stringify(fp))
-      } else if (fp.resolved !== null && records.fileOf(fp) !== null) {
+      } else if (records.fileOf(fp) !== null) {
         const { resolved, present, links } = fp as RecordedResolution
         entries.add(
           JSON.stringify({ kind: 'resolution', resolved, present, links }),

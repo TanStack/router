@@ -7,7 +7,7 @@
 import { pathOfId, planKeyString } from './identity'
 import { exportKeyOf } from './summary'
 import { namesKey, shapeKey } from './facts'
-import { isAnalyzableSpecifier, readSourceFor } from './host'
+import { readSourceFor } from './host'
 import { count } from './stats'
 import type { OutputId } from './rewrite'
 import type { PlanKey } from './identity'
@@ -159,15 +159,11 @@ export function fileOfRead(caches: CompilerCaches, r: Read): string | null {
     : path
 }
 
-/** Whether an entry is a failed resolution of a specifier the analysis resolves (a builtin's never is). */
+/** Whether an entry is a failed resolution (only a specifier the analysis resolves is recorded: a builtin's never is). */
 export function isFailed(
   r: Read,
 ): r is Read & { kind: 'resolution'; resolved: null } {
-  return (
-    r.kind === 'resolution' &&
-    r.resolved === null &&
-    isAnalyzableSpecifier(r.specifier)
-  )
+  return r.kind === 'resolution' && r.resolved === null
 }
 
 /**

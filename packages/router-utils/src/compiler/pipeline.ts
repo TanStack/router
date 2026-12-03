@@ -22,7 +22,12 @@ import { dedupeEdges, sourceEdges, wholeModule } from './edges'
 import { SourceText } from './output-builder'
 import { displayPath } from './diagnostics'
 import { ExportResolver } from './resolve'
-import { dependencyPaths, planCacheFor, resolveForAnalysis } from './host'
+import {
+  dependencyPaths,
+  isAnalyzableSpecifier,
+  planCacheFor,
+  resolveForAnalysis,
+} from './host'
 import { isVirtualId, namesKey, shapeKey } from './facts'
 import { count, countFromEnv, countLive } from './stats'
 import { exportKeyOf } from './summary'
@@ -537,30 +542,35 @@ async function runAttempt(
   // would be published unwatched)
   const ofFile = <T>(id: string, read: () => Promise<T>): Promise<T> =>
     list.reads ? read() : once(id, read)
+  // (a builtin or a runtime scheme is never resolved for the analysis: no
+  // entry, no row, nothing a file event asks again)
   const resolveFrom = (
     specifier: string,
     importer: string,
   ): Promise<string | null> =>
-    once(`resolve\0${importer}\0${specifier}`, async () => {
-      const entry: Read & { kind: 'resolution' } = {
-        kind: 'resolution',
-        env: env.name,
-        importer,
-        specifier,
-        resolved: null,
-      }
-      const resolved = (entry.resolved = await resolveForAnalysis(
-        caches,
-        host,
-        importer,
-        specifier,
-        entry,
-      ))
-      list.record(`resolve\0${importer}\0${specifier}`, entry)
-      list.note(resolutionRow(resolved), 'resolution')
-      // an external has nothing readable behind it
-      return resolved === EXTERNAL_RESOLUTION ? null : resolved
-    })
+    !isAnalyzableSpecifier(specifier) &&
+    !caches.rawFacts.isKnownSpecifier(specifier)
+      ? Promise.resolve(null)
+      : once(`resolve\0${importer}\0${specifier}`, async () => {
+          const entry: Read & { kind: 'resolution' } = {
+            kind: 'resolution',
+            env: env.name,
+            importer,
+            specifier,
+            resolved: null,
+          }
+          const resolved = (entry.resolved = await resolveForAnalysis(
+            caches,
+            host,
+            importer,
+            specifier,
+            entry,
+          ))
+          list.record(`resolve\0${importer}\0${specifier}`, entry)
+          list.note(resolutionRow(resolved), 'resolution')
+          // an external has nothing readable behind it
+          return resolved === EXTERNAL_RESOLUTION ? null : resolved
+        })
   /** A wait on a module's raw facts (`HostServices.awaitVirtual`). */
   const awaitFacts = <T>(canonicalId: string, read: Promise<T>): Promise<T> =>
     host.awaitVirtual && isVirtualId(canonicalId)
