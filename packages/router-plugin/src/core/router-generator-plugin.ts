@@ -21,7 +21,7 @@ import {
 
 import type { UnpluginFactory } from 'unplugin'
 import type { ViteDevServer } from 'vite'
-import type { Config } from './config'
+import type { RouterPluginOptions } from './config'
 import type { RouterGeneratorHostOptions } from './host-options'
 import type { RouterPluginContext } from './router-plugin-context'
 
@@ -94,14 +94,13 @@ function invalidateReplacedFiles(
 }
 
 export function createRouterGeneratorPlugin(
-  options: Partial<Config | (() => Config)> | undefined = {},
+  options: RouterPluginOptions = {},
   routerPluginContext: RouterPluginContext,
   hostOptions?: RouterGeneratorHostOptions,
-): ReturnType<UnpluginFactory<Partial<Config | (() => Config)> | undefined>> {
+): ReturnType<UnpluginFactory<RouterPluginOptions>> {
   // a context the factory didn't make fails here, not at the first publication
   contextInternals(routerPluginContext)
   let ROOT: string = process.cwd()
-  let userConfig: Config
   /** Undefined while the host disables the generator (`hostOptions`). */
   let generator: Generator | undefined
   let host: ReturnType<RouterGeneratorHostOptions> = {}
@@ -155,7 +154,7 @@ export function createRouterGeneratorPlugin(
     if (opts?.root) {
       ROOT = opts.root
     }
-    userConfig = resolvePluginConfig(options, ROOT)
+    const userConfig = resolvePluginConfig(options, ROOT)
     const logger = logging({ disabled: userConfig.disableLogging })
     // (a run of the generator this one replaces may still be in flight)
     generator?.retire()
@@ -432,7 +431,7 @@ export function createRouterGeneratorPlugin(
 }
 
 export const unpluginRouterGeneratorFactory: UnpluginFactory<
-  Partial<Config | (() => Config)> | undefined
+  RouterPluginOptions
 > = (options = {}) => {
   return createRouterGeneratorPlugin(options, createRouterPluginContext())
 }

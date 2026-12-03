@@ -3,8 +3,8 @@
  * call of a file the generator lists (`routeCallOf`, the generator's own
  * answer, with the entry's kind; its id from the entry), the options object
  * (inline, in a module-level constant, through TypeScript wrappers) and
- * every property of it with its kind and source ranges. Computed once per
- * planning round.
+ * every property of it with its kind and source ranges. Computed per call:
+ * the planning round and the server-code check each recognize the route.
  */
 import {
   propertyKeyName,
@@ -212,7 +212,7 @@ export function chainSoleUse(
 }
 
 /** The mutation model as the env output sees it (a write inside code the environment erases imposes nothing). */
-export function liveInEnv(ctx: PlanContext): (ref: ClassifiedRef) => boolean {
+function liveInEnv(ctx: PlanContext): (ref: ClassifiedRef) => boolean {
   return ctx.liveness('env').live
 }
 
@@ -259,7 +259,7 @@ function readGroupings(
 }
 
 /** The router package of a configuration's framework (`@tanstack/react-router`). */
-export function routerPackageOf(cfg: RouterPlannerConfig): string {
+function routerPackageOf(cfg: RouterPlannerConfig): string {
   return `@tanstack/${cfg.framework}-router`
 }
 
@@ -360,7 +360,7 @@ export function recognizeRoute(
   if (!argument) {
     options = { kind: 'none' }
   } else {
-    // the object literal, or the one a chain of consts names (I4) when no
+    // the object literal, or the one a chain of consts names when no
     // other code names the object or a const of the chain: a reference
     // count, no alias analysis (`const z = a; z.server = …` writes it)
     const { node, syms } = boundValueOf(ctx, argument)
@@ -599,7 +599,7 @@ export function isFallbackLiteral(value: Node): boolean {
   )
 }
 
-/** Whether `value` is already a lazy wrapper of the router (`lazyRouteComponent(...)`, `lazyFn(...)`), left alone (OQ13). */
+/** Whether `value` is already a lazy wrapper of the router (`lazyRouteComponent(...)`, `lazyFn(...)`), left alone. */
 export function isAlreadyLazy(
   ctx: PlanContext,
   routerPackage: string,
@@ -687,7 +687,7 @@ export function identifierSymbol(
 }
 
 /** Whether a module-level symbol is exported (directly, by a list, as default). */
-export function isExportedSymbol(ctx: PlanContext, sym: SymbolId): boolean {
+function isExportedSymbol(ctx: PlanContext, sym: SymbolId): boolean {
   return ctx.analysis.exports.some(
     (e) => e.kind === 'local' && e.local === sym && !e.typeOnly,
   )

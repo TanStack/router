@@ -117,9 +117,7 @@ test('vite build --watch: a rebuild prints no warning the session printed', asyn
       path.join(app.root, 'lib.ts'),
       `export const version = ${version}\n`,
     )
-    await expect
-      .poll(() => ends, { timeout: 20_000 })
-      .toBe(version)
+    await expect.poll(() => ends, { timeout: 20_000 }).toBe(version)
   }
   app.warned(1)
 })
@@ -127,7 +125,9 @@ test('vite build --watch: a rebuild prints no warning the session printed', asyn
 test('plugin.vite.environmentName: each build of one plugin object prints the warning', async () => {
   const app = await warningApp()
   const plugins = [
-    tanstackRouter(app.options({ plugin: { vite: { environmentName: 'ssr' } } })),
+    tanstackRouter(
+      app.options({ plugin: { vite: { environmentName: 'ssr' } } }),
+    ),
   ]
   for (const times of [1, 2]) {
     const builder = await createBuilder(app.config(plugins))

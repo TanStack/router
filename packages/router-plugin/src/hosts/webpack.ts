@@ -32,6 +32,7 @@ import {
 import {
   DEPENDENCY_ID_RE,
   RouterCompiler,
+  SCRIPT_ID_RE,
   dependencyRouteFileWarning,
 } from './session'
 import {
@@ -122,8 +123,6 @@ interface CompilationLike {
 
 const PLUGIN_NAME = 'tanstack-router:compiler'
 
-const JS_FILE_RE = /\.[cm]?[jt]sx?$/
-
 /**
  * The file of a module resource, as the registry spells it
  * (`identify(webpackResourceId(resource)).path`: the id before its query),
@@ -190,14 +189,13 @@ function targetsServer(compiler: CompilerLike): boolean {
   const list = Array.isArray(target) ? target : [target]
   return list.some(
     (t) =>
-      typeof t === 'string' &&
-      /^(node|async-node|electron[\d.]*-main)/.test(t),
+      typeof t === 'string' && /^(node|async-node|electron[\d.]*-main)/.test(t),
   )
 }
 
 /**
  * The router compiler as a webpack / Rspack plugin (route splitting; route
- * HMR on client compilers in every mode but `production`).
+ * HMR on client compilers in `development` mode).
  */
 export function createRouterCompilerWebpackPlugin(
   options: WebpackPluginOptions | undefined,
@@ -209,9 +207,7 @@ export function createRouterCompilerWebpackPlugin(
   return {
     apply(compiler) {
       // (the target's platform is resolved once the plugins applied)
-      compiler.hooks.environment.tap(PLUGIN_NAME, () =>
-        applyCompiler(compiler),
-      )
+      compiler.hooks.environment.tap(PLUGIN_NAME, () => applyCompiler(compiler))
     },
   }
 
@@ -223,11 +219,6 @@ export function createRouterCompilerWebpackPlugin(
       context: routerPluginContext,
       config: userConfig,
       root: compiler.context,
-      // (as the generator resolves it: from the compiler's context)
-      routesDirectory: path.resolve(
-        compiler.context,
-        userConfig.routesDirectory,
-      ),
       bundler,
       mode,
     })
@@ -245,7 +236,7 @@ export function createRouterCompilerWebpackPlugin(
     }
     const instance = `${bundler}-${++instances}`
     const isRouteFile = (resource: string) =>
-      JS_FILE_RE.test(resource) &&
+      SCRIPT_ID_RE.test(resource) &&
       session.routeEntry(normalizePath(resource)) !== null
     // a compiler that watches, or whose cache outlives the process, checks
     // the records of the modules it keeps or restores (`ModuleRecords`)
@@ -296,7 +287,7 @@ export function createRouterCompilerWebpackPlugin(
     // calls a `rebuildModule` callback of a module whose rules match
     // otherwise)
     compiler.options.module.rules.unshift({
-      test: JS_FILE_RE,
+      test: SCRIPT_ID_RE,
       exclude: DEPENDENCY_ID_RE,
       enforce: 'pre',
       use: [{ loader: routerLoaderPath(), options: { instance } }],
@@ -308,12 +299,9 @@ export function createRouterCompilerWebpackPlugin(
     // the same compiler may watch again after its watching closed
     let unsubscribe: (() => void) | undefined
     const subscribe = () => {
-      unsubscribe ??= onRoutesChanged(
-        routerPluginContext,
-        (next, previous) => {
-          check.routesChanged(changedRoutePaths(next, previous))
-        },
-      )
+      unsubscribe ??= onRoutesChanged(routerPluginContext, (next, previous) => {
+        check.routesChanged(changedRoutePaths(next, previous))
+      })
     }
     const unsubscribed = () => {
       unsubscribe?.()

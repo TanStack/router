@@ -5,11 +5,13 @@ import { createRouterGeneratorPlugin } from './core/router-generator-plugin'
 import { createRouterPluginContext } from './core/router-plugin-context'
 import { INLINE_CSS_DEFAULT_DEFINES } from './core/inline-css-defaults'
 
-import type { CodeSplittingOptions, Config } from './core/config'
+import type {
+  CodeSplittingOptions,
+  Config,
+  RouterPluginOptions,
+} from './core/config'
 import type { RouterPluginContext } from './core/router-plugin-context'
 import type { UnpluginOptions } from 'unplugin'
-
-type RouterPluginOptions = Partial<Config | (() => Config)> | undefined
 
 const defaultRouterPluginContext = createRouterPluginContext()
 

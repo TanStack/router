@@ -268,9 +268,7 @@ describe.each(['rspack', 'webpack'] as const)('%s', (bundler) => {
     await bundle('dist-cold')
     expect(built.take()).toContain('__root.tsx')
     await bundle('dist-cached')
-    expect(
-      built.take().filter((file) => /\.tsx$/.test(file)),
-    ).toEqual([])
+    expect(built.take().filter((file) => /\.tsx$/.test(file))).toEqual([])
   })
 })
 

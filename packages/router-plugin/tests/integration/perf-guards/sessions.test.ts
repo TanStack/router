@@ -15,7 +15,7 @@ import {
   TanStackRouterGeneratorWebpack,
 } from '../../../src/webpack'
 import { build, routeApp } from '../../build-harness'
-import type { RouterPluginOptions } from '../../../src/hosts/vite'
+import type { RouterPluginOptions } from '../../../src/core/config'
 
 const route = `import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/')({ component: () => 'MARK_PAGE' })

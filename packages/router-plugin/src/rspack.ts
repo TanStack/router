@@ -9,7 +9,11 @@ import {
 import { createRouterCompilerWebpackPlugin } from './hosts/webpack'
 import { INLINE_CSS_DEFAULT_DEFINES } from './core/inline-css-defaults'
 import type { CompilerLike } from './hosts/webpack'
-import type { CodeSplittingOptions, Config } from './core/config'
+import type {
+  CodeSplittingOptions,
+  Config,
+  RouterPluginOptions,
+} from './core/config'
 import type { RouterPluginContext } from './core/router-plugin-context'
 import type { Rspack } from '@rsbuild/core'
 
@@ -42,7 +46,7 @@ const TanStackRouterGeneratorRspack = (
   contextInternals(pluginContext)
   return createRspackPlugin((pluginOptions) =>
     createRouterGeneratorPlugin(
-      pluginOptions as Partial<Config | (() => Config)> | undefined,
+      pluginOptions as RouterPluginOptions,
       pluginContext,
     ),
   )(options)

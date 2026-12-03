@@ -20,6 +20,7 @@ import {
   identify,
   normalizePath,
   reportCompileDiagnostics,
+  scriptIdRe,
 } from '@tanstack/router-utils/compiler'
 import {
   ROUTER_PLANNER,
@@ -48,15 +49,10 @@ export type Bundler = 'vite' | 'rspack' | 'webpack'
 
 interface RouterCompilerOptions {
   context: RouterPluginContext
+  /** The plugin's options, resolved against `root` (`resolvePluginConfig`: its directories are absolute). */
   config: Config
   /** The project root: messages name files relative to it. */
   root: string
-  /**
-   * The routes directory, absolute, as the instance's generator resolves
-   * it: a derived id of a file there that is no route (any more) is this
-   * instance's (`transform` serves it the empty module).
-   */
-  routesDirectory: string
   bundler: Bundler
   mode: 'dev' | 'build'
 }
@@ -72,7 +68,7 @@ interface CompileRequest {
 }
 
 /** A module the host hands the compiler (`RouterCompiler.transform`). */
-export interface TransformRequest extends Omit<CompileRequest, 'code'> {
+interface TransformRequest extends Omit<CompileRequest, 'code'> {
   /** The module's text, or how to read it (a loader decodes its bytes only for a module it compiles). */
   code: string | (() => string)
   /**
@@ -91,7 +87,7 @@ export interface TransformRequest extends Omit<CompileRequest, 'code'> {
  * (`unchanged`: the env module's code is the input's, so the host passes the
  * module through with its upstream map).
  */
-export type TransformResult =
+type TransformResult =
   | { kind: 'pass' }
   | {
       kind: 'empty'
@@ -112,8 +108,8 @@ export type TransformResult =
 
 const PASS: TransformResult = { kind: 'pass' }
 
-/** JS module ids the compiler may transform (query allowed). */
-export const JS_ID_RE = /\.[cm]?[jt]sx?(\?|$)/
+/** The script module ids the compiler may transform (the core's one definition: `scriptIdRe`). */
+export const SCRIPT_ID_RE = scriptIdRe()
 
 export { DEPENDENCY_ID_RE }
 
@@ -143,12 +139,16 @@ export class RouterCompiler {
   readonly mode: 'dev' | 'build'
   private readonly configs: Record<'client' | 'server', EnvConfig>
   readonly registry: RouteRegistryView
-  /** The routes directory, absolute and normalized. */
+  /**
+   * The routes directory, absolute and normalized, as the instance's
+   * generator resolves it: a derived id of a file there that is no route
+   * (any more) is this instance's (`transform` serves it the empty module).
+   */
   readonly routesDirectory: string
 
   constructor(opts: RouterCompilerOptions) {
     this.mode = opts.mode
-    this.routesDirectory = normalizePath(opts.routesDirectory)
+    this.routesDirectory = normalizePath(opts.config.routesDirectory)
     const configFor = (envType: 'client' | 'server'): EnvConfig => {
       const planner = routerPlannerConfigFrom(
         opts.config.codeSplittingOptions,
@@ -212,7 +212,7 @@ export class RouterCompiler {
     id: string,
     identity: ReturnType<typeof identify> = identify(id),
   ): boolean {
-    if (!JS_ID_RE.test(id) || DEPENDENCY_ID_RE.test(id)) {
+    if (!SCRIPT_ID_RE.test(id) || DEPENDENCY_ID_RE.test(id)) {
       return false
     }
     // a derived id another compiler owns (Start's `?tss-hydrate=`, server fn

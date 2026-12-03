@@ -206,9 +206,10 @@ test('routes never generated (no root route): a route module fails instead of sh
   await expect
     .poll(
       () =>
-        server.environments.client
-          .transformRequest(url)
-          .then((r) => r?.code ?? '', () => 'MARK_FAILED'),
+        server.environments.client.transformRequest(url).then(
+          (r) => r?.code ?? '',
+          () => 'MARK_FAILED',
+        ),
       { timeout: 10_000 },
     )
     .toContain('createFileRoute')

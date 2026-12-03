@@ -40,8 +40,7 @@ export type SplitGroups = ReadonlyMap<
 
 /** Applies the round's split plan: `deleteNodes`, split options. Returns the split groups. */
 export function planSplit(ctx: PlanContext, round: RouterRound): SplitGroups {
-  const { plan } = round
-  const { route } = plan
+  const { plan, route } = round
   ctx.setRouteModule({
     imported: plan.imported,
     shared: plan.shared,

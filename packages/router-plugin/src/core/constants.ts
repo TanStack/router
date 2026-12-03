@@ -8,7 +8,7 @@ export const tsrSplit = 'tsr-split'
  * file pieces (`routeOptionPieces`, the one list).
  */
 export const splitRouteIdentNodes = routeOptionPieces
-export type SplitRouteIdentNodes = (typeof splitRouteIdentNodes)[number]
+type SplitRouteIdentNodes = (typeof splitRouteIdentNodes)[number]
 export type CodeSplitGroupings = Array<Array<SplitRouteIdentNodes>>
 
 export const defaultCodeSplitGroupings: CodeSplitGroupings = [

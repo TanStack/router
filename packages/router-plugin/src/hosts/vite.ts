@@ -40,12 +40,12 @@ import {
 } from '../core/router-plugin-context'
 import {
   DEPENDENCY_ID_RE,
-  JS_ID_RE,
   RouterCompiler,
+  SCRIPT_ID_RE,
   dependencyRouteFileWarning,
 } from './session'
 import type { RouterPluginContext } from '../core/router-plugin-context'
-import type { Config } from '../core/config'
+import type { Config, RouterPluginOptions } from '../core/config'
 import type { Plugin, ResolvedConfig, ViteDevServer } from 'vite'
 
 const CODE_SPLITTER_PLUGIN_NAME =
@@ -108,8 +108,6 @@ const TRANSFORMATION_PLUGINS_BY_FRAMEWORK: Record<
   ],
 }
 
-export type RouterPluginOptions = Partial<Config | (() => Config)> | undefined
-
 /** The plugin's state of one build run or dev server (`ViteRunSessions`). */
 interface Session {
   compiler: RouterCompiler
@@ -142,11 +140,6 @@ export function createRouterCompilerVitePlugin(
           context: routerPluginContext,
           config: userConfig,
           root: config.root,
-          // (the generator's root is Vite's)
-          routesDirectory: path.resolve(
-            config.root,
-            userConfig.routesDirectory,
-          ),
           bundler: 'vite',
           mode: config.command === 'build' ? 'build' : 'dev',
         }),
@@ -331,7 +324,7 @@ export function createRouterCompilerVitePlugin(
       // a dependency's modules never cross into JS (`DEPENDENCY_ID_RE`)
       filter: {
         id: {
-          include: JS_ID_RE,
+          include: SCRIPT_ID_RE,
           exclude: [SCRIPT_ASSET_QUERY_RE, DEPENDENCY_ID_RE],
         },
       },

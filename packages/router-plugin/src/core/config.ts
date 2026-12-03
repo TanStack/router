@@ -147,6 +147,9 @@ export const resolvePluginConfig = (
   getConfig((typeof options === 'function' ? options() : options) ?? {}, root)
 
 export type Config = z.infer<typeof configSchema>
+
+/** The options of `tanstackRouter()` and the plugins of Vite and esbuild: the options, or a callback returning them. */
+export type RouterPluginOptions = Partial<Config | (() => Config)> | undefined
 export type ConfigInput = z.input<typeof configSchema>
 export type ConfigOutput = z.output<typeof configSchema>
 

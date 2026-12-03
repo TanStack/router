@@ -40,7 +40,7 @@ type SplitShape = 'init' | 'shorthand' | 'method'
 export interface SplitDecision {
   /** The route option (`component`, `loader`, …): the chunk exports the value under this name. */
   key: string
-  /** `component`, `component~loader`: the chunk's owned query value. */
+  /** The chunk's group: its options, sorted, joined by `~` (`component~loader`; its `tsr-split` query joins them by `---`). */
   groupKey: string
   shape: SplitShape
   /**
@@ -59,7 +59,6 @@ export interface SplitDecision {
 }
 
 export interface SplitPlan {
-  route: RouteModuleInfo
   decisions: Array<SplitDecision>
   warnings: Array<Diagnostic>
   /** Options the splitter deletes in the env output (`deleteNodes`). */
@@ -76,7 +75,7 @@ export interface SplitPlan {
 }
 
 /** The options the router planner splits: the components and the loader, values the router calls later. */
-export const SPLITTABLE_KEYS: ReadonlyArray<string> = splitRouteIdentNodes
+const SPLITTABLE_KEYS: ReadonlyArray<string> = splitRouteIdentNodes
 
 /** The splittable options that are components (every one but `loader`). */
 export const COMPONENT_KEYS: ReadonlyArray<string> = SPLITTABLE_KEYS.filter(
@@ -144,7 +143,7 @@ function hidesNoDeletedOption(
   if (!ref) {
     return false
   }
-  // a module const, or a chain of consts naming one (I4)
+  // a module const, or a chain of consts naming one
   const { node: init, syms } = boundValueOf(ctx, ref)
   if (syms.length === 0) {
     return false
@@ -235,7 +234,6 @@ export function splitPlanOf(
       })
     }
     return {
-      route,
       decisions,
       warnings,
       deleted,
@@ -268,7 +266,7 @@ export function splitPlanOf(
       }
       continue
     }
-    if (option.key !== null && deleteNodes.has(option.key)) {
+    if (deleteNodes.has(option.key)) {
       deleted.push(option)
       if (afterUnread) {
         shadowing.add(option)
@@ -278,7 +276,6 @@ export function splitPlanOf(
 
   if (!splitting) {
     return {
-      route,
       decisions,
       warnings,
       deleted,
@@ -412,7 +409,6 @@ export function splitPlanOf(
     })
   }
   return {
-    route,
     decisions,
     warnings,
     deleted,
@@ -547,7 +543,7 @@ function exportAsOnMain(ctx: PlanContext, value: Node): Node | undefined {
  * not declare), so the option stays in the route module here, silently.
  * One place, so the policy (unsplit, or an error) can change in one edit.
  */
-export function splitOnMain(ctx: PlanContext, value: Node): boolean {
+function splitOnMain(ctx: PlanContext, value: Node): boolean {
   // `while (t.isIdentifier(splitNode)) splitNode = binding?.path.node`:
   // the declaration Babel binds the module-level name to (one step)
   const node = value.type === 'Identifier' ? babelBinding(ctx, value) : value
@@ -648,7 +644,7 @@ function babelBinding(ctx: PlanContext, id: Node): Node | null {
  * live in the shared module placement creates, which the route module and
  * the chunks import).
  */
-export function chunkImportsOnMain(
+function chunkImportsOnMain(
   ctx: PlanContext,
   route: RouteModuleInfo,
   groupings: CodeSplitGroupings,

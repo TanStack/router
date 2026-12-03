@@ -297,7 +297,9 @@ export class Generator {
   /** The route files of the last scan (a file a failed read left out of `files` is still known). */
   private scanned = new Set<string>()
   /** `watchTargets()` of the last scan (they change only with a scan). */
-  private targets: { directories: Array<string>; files: Array<string> } | undefined
+  private targets:
+    | { directories: Array<string>; files: Array<string> }
+    | undefined
   private readonly files = new Map<string, FileState>()
   private generation: Generation = {
     model: undefined,
