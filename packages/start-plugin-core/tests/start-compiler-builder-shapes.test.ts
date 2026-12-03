@@ -230,6 +230,10 @@ const supported: Array<Shape> = [
     body: 'db.y()',
   },
   {
+    name: 'a ternary of two functions returning builders',
+    code: `${P}const post = () => createServerFn({ method: 'POST' })\nconst get = () => createServerFn()\nconst make = Math.random() > 2 ? post : get\nexport const fn = make().handler(async () => db.x())`,
+  },
+  {
     name: 'a builder from a nullish join of two builders',
     code: `${P}const base = createServerFn({ method: 'POST' }) ?? createServerFn()\nexport const fn = base.handler(async () => db.x())`,
   },

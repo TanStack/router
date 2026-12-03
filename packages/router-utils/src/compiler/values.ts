@@ -245,8 +245,9 @@ export function applyCall(
  * (`c ? a : b`, `a ?? b`, `a || b`, `a && b`): known when both are the same
  * kind of value. A link only one of them has is dropped (a middleware is
  * configured on both sides or on neither), what an isomorphic fn's call
- * gives never is (the join is unknown); a symbolic side keeps the join
- * symbolic, so a summary and the local analysis agree once it is reduced.
+ * gives never is (the join is unknown); two functions give the join of
+ * what they return; a symbolic side keeps the join symbolic, so a summary
+ * and the local analysis agree once it is reduced.
  */
 export function joinValues(a: AbstractValue, b: AbstractValue): AbstractValue {
   if (isSymbolicValue(a) || isSymbolicValue(b)) {
@@ -287,6 +288,10 @@ export function joinValues(a: AbstractValue, b: AbstractValue): AbstractValue {
       return b.t === 'envOnlyResult' && b.kind === a.kind ? a : UNKNOWN
     case 'namespace':
       return b.t === 'namespace' && b.specifier === a.specifier ? a : UNKNOWN
+    case 'function':
+      return b.t === 'function'
+        ? { t: 'function', returns: joinValues(a.returns, b.returns) }
+        : UNKNOWN
     default:
       return UNKNOWN
   }
