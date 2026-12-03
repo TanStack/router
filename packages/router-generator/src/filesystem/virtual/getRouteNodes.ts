@@ -20,7 +20,7 @@ import type {
   VirtualRootRoute,
   VirtualRouteNode,
 } from '@tanstack/virtual-file-routes'
-import type { GetRouteNodesResult, RouteNode } from '../../types'
+import type { GetRouteNodesResult, RouteNode, ScanRoots } from '../../types'
 import type { Config } from '../../config'
 import type { TokenRegexBundle } from '../physical/getRouteNodes'
 import type { Logger } from '../../logger'
@@ -58,6 +58,7 @@ export async function getRouteNodes(
   root: string,
   tokenRegexes: TokenRegexBundle,
   logger: Logger = logging({ disabled: tsrConfig.disableLogging }),
+  roots: ScanRoots = { physicalDirectories: [], subtreeDirectories: [] },
 ): Promise<GetRouteNodesResult> {
   const fullDir = resolve(tsrConfig.routesDirectory)
   if (tsrConfig.virtualRouteConfig === undefined) {
@@ -72,15 +73,15 @@ export async function getRouteNodes(
   } else {
     virtualRouteConfig = tsrConfig.virtualRouteConfig
   }
-  const { children, physicalDirectories, subtreeDirectories } =
-    await getRouteNodesRecursive(
-      tsrConfig,
-      root,
-      fullDir,
-      virtualRouteConfig.children,
-      tokenRegexes,
-      logger,
-    )
+  const children = await getRouteNodesRecursive(
+    tsrConfig,
+    root,
+    fullDir,
+    virtualRouteConfig.children,
+    tokenRegexes,
+    logger,
+    roots,
+  )
   const allNodes = flattenTree({
     children,
     filePath: virtualRouteConfig.file,
@@ -93,7 +94,7 @@ export async function getRouteNodes(
   const rootRouteNode = allNodes[0]
   const routeNodes = allNodes.slice(1)
 
-  return { rootRouteNode, routeNodes, physicalDirectories, subtreeDirectories }
+  return { rootRouteNode, routeNodes, ...roots }
 }
 
 /**
@@ -153,18 +154,12 @@ async function getRouteNodesRecursive(
   nodes: Array<VirtualRouteNode> | undefined,
   tokenRegexes: TokenRegexBundle,
   logger: Logger,
+  roots: ScanRoots,
   parent?: RouteNode,
-): Promise<
-  { children: Array<RouteNode> } & Pick<
-    GetRouteNodesResult,
-    'physicalDirectories' | 'subtreeDirectories'
-  >
-> {
+): Promise<Array<RouteNode>> {
   if (nodes === undefined) {
-    return { children: [], physicalDirectories: [], subtreeDirectories: [] }
+    return []
   }
-  const allPhysicalDirectories: Array<string> = []
-  const allSubtreeDirectories: Array<string> = []
   const children = await Promise.all(
     nodes.map(async (node) => {
       if (node.type === 'physical') {
@@ -176,21 +171,18 @@ async function getRouteNodesRecursive(
               removeLeadingSlash(node.pathPrefix),
             )
           : { routePath: '', originalRoutePath: '' }
-        const { routeNodes, physicalDirectories, subtreeDirectories } =
-          await getRouteNodesPhysical(
-            {
-              ...tsrConfig,
-              routesDirectory: resolve(fullDir, node.directory),
-            },
-            root,
-            tokenRegexes,
-            logger,
-          )
-        allPhysicalDirectories.push(
-          resolve(fullDir, node.directory),
-          ...physicalDirectories,
+        // (recorded before it is read: a failed scan watches it too)
+        roots.physicalDirectories.push(resolve(fullDir, node.directory))
+        const { routeNodes } = await getRouteNodesPhysical(
+          {
+            ...tsrConfig,
+            routesDirectory: resolve(fullDir, node.directory),
+          },
+          root,
+          tokenRegexes,
+          logger,
+          roots,
         )
-        allSubtreeDirectories.push(...subtreeDirectories)
         routeNodes.forEach((subtreeNode) => {
           const pathPrefix = cleanPath(
             `${parent?.routePath ?? ''}${routePathPrefix}`,
@@ -298,19 +290,16 @@ async function getRouteNodesRecursive(
           }
 
           if (node.children !== undefined) {
-            const { children, physicalDirectories, subtreeDirectories } =
-              await getRouteNodesRecursive(
-                tsrConfig,
-                root,
-                fullDir,
-                node.children,
-                tokenRegexes,
-                logger,
-                routeNode,
-              )
-            routeNode.children = children
-            allPhysicalDirectories.push(...physicalDirectories)
-            allSubtreeDirectories.push(...subtreeDirectories)
+            routeNode.children = await getRouteNodesRecursive(
+              tsrConfig,
+              root,
+              fullDir,
+              node.children,
+              tokenRegexes,
+              logger,
+              roots,
+              routeNode,
+            )
 
             // If the route has children, it should be a layout
             routeNode._fsRouteType = 'layout'
@@ -358,28 +347,21 @@ async function getRouteNodesRecursive(
           }
 
           if (node.children !== undefined) {
-            const { children, physicalDirectories, subtreeDirectories } =
-              await getRouteNodesRecursive(
-                tsrConfig,
-                root,
-                fullDir,
-                node.children,
-                tokenRegexes,
-                logger,
-                routeNode,
-              )
-            routeNode.children = children
-            allPhysicalDirectories.push(...physicalDirectories)
-            allSubtreeDirectories.push(...subtreeDirectories)
+            routeNode.children = await getRouteNodesRecursive(
+              tsrConfig,
+              root,
+              fullDir,
+              node.children,
+              tokenRegexes,
+              logger,
+              roots,
+              routeNode,
+            )
           }
           return routeNode
         }
       }
     }),
   )
-  return {
-    children: children.flat(),
-    physicalDirectories: allPhysicalDirectories,
-    subtreeDirectories: allSubtreeDirectories,
-  }
+  return children.flat()
 }

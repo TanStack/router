@@ -5,7 +5,6 @@ import {
   getConfig,
   resolveConfigPath,
 } from '@tanstack/router-generator'
-import type { GeneratorSession } from '@tanstack/router-generator'
 
 const report = (err: unknown) => {
   console.error(err)
@@ -25,25 +24,25 @@ export function watch(root: string) {
   })
   const configWatcher = chokidar.watch(configPath)
 
-  let session: GeneratorSession | undefined
+  let generator: Generator | undefined
+  // Every route file event under the routes directory and the `physical()`
+  // mounts, and edits of the virtual route config; a new config's generator
+  // runs once the one it replaces settled
+  const session = createGeneratorSession({
+    generator: () => generator!,
+    report,
+  })
   let closed = false
 
   const start = async () => {
-    await session?.close()
-    session = undefined
+    await session.close()
     if (closed) {
       return
     }
     const config = getConfig({}, root)
-    const generator = new Generator({ config, root })
+    generator = new Generator({ config, root })
 
     console.info(`TSR: Watching routes (${config.routesDirectory})...`)
-    // Every route file event under the routes directory and the
-    // `physical()` mounts, and edits of the virtual route config
-    session = createGeneratorSession({
-      generator: () => generator,
-      report,
-    })
     await session.watch()
   }
 
@@ -76,7 +75,7 @@ export function watch(root: string) {
       closed = true
       await configWatcher.close()
       await starts
-      await session?.close()
+      await session.close()
     },
   }
 }

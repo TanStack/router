@@ -8,7 +8,7 @@ import {
 } from './filesystem/physical/getRouteNodes'
 import { rootPathId } from './filesystem/physical/rootPathId'
 import { scanRoutes } from './filesystem/scan'
-import { replaceBackslash } from './utils'
+import { isUnder, replaceBackslash } from './utils'
 import { RouteGenerationError, displayFile } from './errors'
 import { analyzeRouteFile } from './analyze/route-file'
 import { routerPackageOf, scaffoldRouteFile } from './scaffold/templates'
@@ -33,6 +33,7 @@ import type {
   GetRoutesByFileMapResultValue,
   RouteNode,
   RouteProps,
+  ScanRoots,
   TreeModel,
 } from './types'
 import type { Config } from './config'
@@ -237,8 +238,14 @@ function normalize(file: string) {
   return replaceBackslash(path.resolve(file))
 }
 
-function isUnder(file: string, dir: string) {
-  return file.startsWith(dir.endsWith('/') ? dir : `${dir}/`)
+
+/** A scan's roots as the scan spells paths, each once, in order. */
+function normalizeRoots(roots: ScanRoots): ScanRoots {
+  const spelled = (dirs: Array<string>) => [...new Set(dirs.map(normalize))].sort()
+  return {
+    physicalDirectories: spelled(roots.physicalDirectories),
+    subtreeDirectories: spelled(roots.subtreeDirectories),
+  }
 }
 
 function sameProps(a: RouteProps | undefined, b: RouteProps | undefined) {
@@ -294,6 +301,12 @@ export class Generator {
   private readonly writeRouteFiles: boolean
 
   private scan: ScanResult | undefined
+  /**
+   * The directories the last scan listed besides the routes directory, or
+   * was to list when it failed (a `physical()` mount not created yet): what
+   * is watched, and where a created file may be a route.
+   */
+  private roots: ScanRoots = { physicalDirectories: [], subtreeDirectories: [] }
   /** The route files of the last scan (a file a failed read left out of `files` is still known). */
   private scanned = new Set<string>()
   /** `watchTargets()` of the last scan (they change only with a scan). */
@@ -311,12 +324,20 @@ export class Generator {
   }
 
   private queue: Array<GeneratorEvent> = []
-  /** The runs waiting for the drain; a `build` one makes each batch until it settles a build. */
-  private waiters: Array<{
-    resolve: () => void
-    reject: (error: unknown) => void
-    build: boolean
-  }> = []
+  /**
+   * The outcome of the drain the queued runs wait for, one for all of them
+   * (`run` returns its promise); `build`: a `build` run waits, which makes
+   * each batch a build until the drain settles.
+   */
+  private outcome:
+    | {
+        readonly settled: Promise<void>
+        readonly resolve: () => void
+        readonly reject: (error: unknown) => void
+        build: boolean
+      }
+    | undefined
+  /** The drain in flight (it never rejects). */
   private draining: Promise<void> | undefined
   /** `retire()`: another generator writes these files now. */
   private retired = false
@@ -374,9 +395,10 @@ export class Generator {
   /**
    * Handles a file event (or, without one, regenerates everything) and
    * resolves once every queued event is handled; rejects when the last
-   * batch failed (no root route, conflicting routes, a failed write). While
-   * a `build` run waits, every batch is a build: a later event never
-   * hands it the route a broken file kept.
+   * batch failed (no root route, conflicting routes, a failed write). The
+   * runs a drain handles share its outcome: one promise. While a `build`
+   * run waits, every batch is a build: a later event never hands it the
+   * route a broken file kept.
    */
   public run(event?: GeneratorEvent): Promise<void> {
     if (this.retired) {
@@ -391,21 +413,31 @@ export class Generator {
     } else {
       this.queue.push(event ?? { type: 'rerun' })
     }
-    const done = new Promise<void>((resolve, reject) => {
-      this.waiters.push({ resolve, reject, build: event?.type === 'build' })
-    })
+    if (!this.outcome) {
+      let resolve = () => {}
+      let reject = (_error: unknown) => {}
+      const settled = new Promise<void>((res, rej) => {
+        resolve = res
+        reject = rej
+      })
+      this.outcome = { settled, resolve, reject, build: false }
+    }
+    this.outcome.build ||= event?.type === 'build'
     this.drain()
-    return done
+    return this.outcome.settled
   }
 
   /**
    * Another generator writes this one's files from now on (a host replaced
-   * it, e.g. for a changed config): a run in flight or queued writes,
-   * publishes to the plugins and fails nothing more, and later runs do
-   * nothing.
+   * it, e.g. for a changed config): a run in flight finishes the write it
+   * started but publishes to the plugins and fails nothing more, and later
+   * runs do nothing. Resolves once that run ended: its last write landed
+   * (the replacement's first one comes after it; `createGeneratorSession`
+   * waits for it).
    */
-  public retire(): void {
+  public retire(): Promise<void> {
     this.retired = true
+    return this.draining ?? Promise.resolve()
   }
 
   /** The route files of the tree and their route ids (`GetRoutesByFileMapResult`: the same object until an entry changes). */
@@ -494,7 +526,7 @@ export class Generator {
     if (this.targets) {
       return this.targets
     }
-    const mounts = (this.scan?.physicalDirectories ?? []).filter(
+    const mounts = this.roots.physicalDirectories.filter(
       (dir) => !isUnder(dir, this.routesDirectory),
     )
     const directories = [this.routesDirectory, ...mounts]
@@ -554,7 +586,8 @@ export class Generator {
    * more than the last scan saw. With no successful scan to go by (none
    * yet, or the last batch failed: a `physical()` mount of a directory not
    * created yet, even one named like `-shared`, fails the scan until it
-   * is), any file under the routes directory or a mount of the last scan.
+   * is), any file under the routes directory or a mount the last scan
+   * listed or was to list.
    */
   private mayFind(file: string) {
     const lenient = !this.scan || this.generation.failure !== undefined
@@ -570,8 +603,8 @@ export class Generator {
         ? listedUnder(this.routesDirectory)
         : (lenient || this.virtualConfigFile !== undefined) &&
           isUnder(file, this.routesDirectory)) ||
-      (this.scan?.physicalDirectories ?? []).some(listedUnder) ||
-      (this.scan?.subtreeDirectories ?? []).some((dir) => isUnder(file, dir))
+      this.roots.physicalDirectories.some(listedUnder) ||
+      this.roots.subtreeDirectories.some((dir) => isUnder(file, dir))
     )
   }
 
@@ -585,10 +618,7 @@ export class Generator {
       while (this.queue.length && !this.retired) {
         const batch = this.queue.splice(0)
         try {
-          await this.processBatch(
-            batch,
-            this.waiters.some((w) => w.build),
-          )
+          await this.processBatch(batch, this.outcome!.build)
         } catch (error) {
           // No tree: the last generation's routes and tree stay, with what
           // the files say now (a consumer answers `Route` from the registry
@@ -605,14 +635,13 @@ export class Generator {
       if (this.retired) {
         this.queue.length = 0
       }
-      const waiters = this.waiters.splice(0)
+      const outcome = this.outcome!
+      this.outcome = undefined
       this.draining = undefined
-      for (const waiter of waiters) {
-        if (failure) {
-          waiter.reject(failure.error)
-        } else {
-          waiter.resolve()
-        }
+      if (failure) {
+        outcome.reject(failure.error)
+      } else {
+        outcome.resolve()
       }
     })()
   }
@@ -726,14 +755,18 @@ export class Generator {
     }
 
     if (structural) {
+      const roots: ScanRoots = { physicalDirectories: [], subtreeDirectories: [] }
       let scan: ScanResult
       try {
-        scan = await scanRoutes(this.config, this.root, this.logger)
+        scan = await scanRoutes(this.config, this.root, this.logger, roots)
       } catch (error) {
+        this.roots = normalizeRoots(roots)
+        this.targets = undefined
         // (rejects: a build fails on a file it knows broken, else with this)
         await this.readFiles([Promise.reject(error)], build)
         throw error
       }
+      this.roots = normalizeRoots(roots)
       this.scan = scan
       const nodes = filesOf(scan)
       const keys = new Set(nodes.map((node) => node.fullPath))

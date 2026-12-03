@@ -40,14 +40,17 @@ export interface GeneratorSession {
 
 /**
  * One generator session of a bundler plugin or the CLI: when the current
- * generator runs and what it hands over (the watcher hands each event to the
- * current generator too). A run's failure and an error of the watcher are
- * reported (`report`, default `console.error`); `publish` gets the current
- * generator's registry after every run (its routes change only when a batch
- * published its route tree: a failed one leaves the previous routes, with
- * what their files say now), and, while that generator has generated no
- * routes, the error of its last batch: the empty registry then lists no
- * route because none is known yet.
+ * generator runs and what it hands over (the watcher's events go to the
+ * current generator too). A generator that replaces another runs once the
+ * replaced one, retired, settled (`Generator.retire`): its last write lands
+ * before the new one's first. A run's failure and an error of the watcher
+ * are reported (`report`, default `console.error`); `publish` gets the
+ * current generator's registry after every run (its routes change only
+ * when a batch published its route tree: a failed one leaves the previous
+ * routes, with what their files say now), and, while that generator has
+ * generated no routes, the error of its last batch: the empty registry then
+ * lists no route because none is known yet. The runs one batch of the
+ * generator handles are reported and handed over once.
  */
 export function createGeneratorSession(opts: {
   /** The current generator (a host replaces it when its config file changes). */
@@ -58,6 +61,29 @@ export function createGeneratorSession(opts: {
   const report = opts.report ?? ((error: unknown) => console.error(error))
   let watcher: Promise<RouteFileWatcher> | undefined
   let watching: Promise<void> | undefined
+  /** The generator the session ran last, and, while it settles after a replacement, the wait for it. */
+  let current: Generator | undefined
+  let handover: Promise<void> | undefined
+
+  /** Runs the current generator (once the one it replaced settled). */
+  const runCurrent = (
+    run: (generator: Generator) => Promise<void>,
+  ): Promise<void> => {
+    const generator = opts.generator()
+    if (generator !== current) {
+      const replaced = current
+      current = generator
+      if (replaced) {
+        const settled: Promise<void> = replaced.retire().then(() => {
+          if (handover === settled) {
+            handover = undefined
+          }
+        })
+        handover = settled
+      }
+    }
+    return handover ? handover.then(() => run(generator)) : run(generator)
+  }
 
   const publish = () => {
     const generator = opts.generator()
@@ -67,24 +93,33 @@ export function createGeneratorSession(opts: {
     )
   }
 
+  /** The last run settled: the runs of one batch share it (`Generator.run`). */
+  let settling: { run: Promise<void>; settled: Promise<void> } | undefined
   /** After a run: what it found is handed over, and watched (the first run's `physical()` mounts too). */
-  const settle = async (run: Promise<void>) => {
-    try {
-      await run
-    } catch (error) {
-      report(error)
+  const settle = (run: Promise<void>): Promise<void> => {
+    if (settling?.run === run) {
+      return settling.settled
     }
-    if (watcher) {
-      ;(await watcher).refresh()
-    }
-    publish()
+    const settled = (async () => {
+      try {
+        await run
+      } catch (error) {
+        report(error)
+      }
+      if (watcher) {
+        ;(await watcher).refresh()
+      }
+      publish()
+    })()
+    settling = { run, settled }
+    return settled
   }
 
   const session: GeneratorSession = {
-    run: (event) => settle(opts.generator().run(event)),
+    run: (event) => settle(runCurrent((generator) => generator.run(event))),
     async build() {
       try {
-        await opts.generator().run({ type: 'build' })
+        await runCurrent((generator) => generator.run({ type: 'build' }))
       } finally {
         publish()
       }
@@ -92,8 +127,8 @@ export function createGeneratorSession(opts: {
     watch() {
       watching ??= (async () => {
         const started = watchRouteFiles(
-          () => opts.generator(),
-          (run) => void settle(run),
+          () => opts.generator().watchTargets(),
+          (event) => void session.run(event),
           report,
         )
         watcher = started
@@ -109,16 +144,18 @@ export function createGeneratorSession(opts: {
         return session.watch()
       }
       await watching
-      const generator = opts.generator()
-      const runs: Array<Promise<void>> = []
-      for (const path of modified) {
-        runs.push(generator.run({ type: 'update', path }))
-      }
-      for (const path of removed) {
-        runs.push(generator.run({ type: 'delete', path }))
-      }
-      if (runs.length > 0) {
-        await settle(Promise.all(runs).then(() => undefined))
+      const events: Array<GeneratorEvent> = [
+        ...[...modified].map((path) => ({ type: 'update' as const, path })),
+        ...[...removed].map((path) => ({ type: 'delete' as const, path })),
+      ]
+      if (events.length > 0) {
+        await settle(
+          runCurrent((generator) =>
+            Promise.all(events.map((event) => generator.run(event))).then(
+              () => undefined,
+            ),
+          ),
+        )
       }
     },
     async close() {

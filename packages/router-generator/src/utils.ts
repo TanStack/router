@@ -73,6 +73,11 @@ export function sortRouteNodes(
   ])
 }
 
+/** Whether `file` is under the directory `dir` (both `/`-separated). */
+export function isUnder(file: string, dir: string) {
+  return file.startsWith(dir.endsWith('/') ? dir : `${dir}/`)
+}
+
 export function cleanPath(path: string) {
   // remove double slashes
   return path.replace(/\/{2,}/g, '/')

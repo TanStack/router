@@ -22,7 +22,12 @@ import type {
   VirtualRootRoute,
   VirtualRouteSubtreeConfig,
 } from '@tanstack/virtual-file-routes'
-import type { FsRouteType, GetRouteNodesResult, RouteNode } from '../../types'
+import type {
+  FsRouteType,
+  GetRouteNodesResult,
+  RouteNode,
+  ScanRoots,
+} from '../../types'
 import type { Config } from '../../config'
 
 /**
@@ -84,13 +89,12 @@ export async function getRouteNodes(
   root: string,
   tokenRegexes: TokenRegexBundle,
   logger: Logger = logging({ disabled: config.disableLogging }),
+  roots: ScanRoots = { physicalDirectories: [], subtreeDirectories: [] },
 ): Promise<GetRouteNodesResult> {
   const { routeFilePrefix } = config
   const listed = listsEntryNamed(config)
 
   const routeNodes: Array<RouteNode> = []
-  const allPhysicalDirectories: Array<string> = []
-  const allSubtreeDirectories: Array<string> = []
 
   async function recurse(dir: string): Promise<Array<RouteNode>> {
     const fullDir = path.resolve(config.routesDirectory, dir)
@@ -107,6 +111,7 @@ export async function getRouteNodes(
     })
 
     if (virtualConfigFile !== undefined) {
+      roots.subtreeDirectories.push(fullDir)
       const virtualRouteConfigExport = await loadConfigFile(
         path.resolve(fullDir, virtualConfigFile.name),
       )
@@ -121,11 +126,7 @@ export async function getRouteNodes(
         file: '',
         children: virtualRouteSubtreeConfig,
       }
-      const {
-        routeNodes: virtualRouteNodes,
-        physicalDirectories,
-        subtreeDirectories,
-      } = await getRouteNodesVirtual(
+      const { routeNodes: virtualRouteNodes } = await getRouteNodesVirtual(
         {
           ...config,
           routesDirectory: fullDir,
@@ -134,9 +135,8 @@ export async function getRouteNodes(
         root,
         tokenRegexes,
         logger,
+        roots,
       )
-      allPhysicalDirectories.push(...physicalDirectories)
-      allSubtreeDirectories.push(fullDir, ...subtreeDirectories)
       virtualRouteNodes.forEach((node) => {
         const normalizedDir = dir === './' ? '' : dir
         const filePath = replaceBackslash(
@@ -397,12 +397,7 @@ export async function getRouteNodes(
     rootRouteNode.variableName = 'root'
   }
 
-  return {
-    rootRouteNode,
-    routeNodes,
-    physicalDirectories: allPhysicalDirectories,
-    subtreeDirectories: allSubtreeDirectories,
-  }
+  return { rootRouteNode, routeNodes, ...roots }
 }
 
 /**

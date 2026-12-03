@@ -37,12 +37,17 @@ export type RouteNode = {
   _routePathSegmentMetadata?: Array<RoutePathSegmentMetadata | undefined>
 }
 
-export interface GetRouteNodesResult {
-  rootRouteNode?: RouteNode
-  routeNodes: Array<RouteNode>
+/** The directories a scan lists files of besides the routes directory, each recorded before it is read. */
+export interface ScanRoots {
+  /** The directories of `physical()` mounts. */
   physicalDirectories: Array<string>
   /** The directories of the `__virtual.*` modules the scan evaluated (each may list any file under its directory). */
   subtreeDirectories: Array<string>
+}
+
+export interface GetRouteNodesResult extends ScanRoots {
+  rootRouteNode?: RouteNode
+  routeNodes: Array<RouteNode>
 }
 
 /**

@@ -156,8 +156,10 @@ export function createRouterGeneratorPlugin(
     }
     const userConfig = resolvePluginConfig(options, ROOT)
     const logger = logging({ disabled: userConfig.disableLogging })
-    // (a run of the generator this one replaces may still be in flight)
-    generator?.retire()
+    // (a run of the generator this one replaces may still be in flight: it
+    // publishes nothing more, and the session runs the new generator once
+    // it settled)
+    void generator?.retire()
     host = hostOptions?.(userConfig) ?? {}
     if (host.enabled === false) {
       generator = undefined

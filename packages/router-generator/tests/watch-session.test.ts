@@ -3,11 +3,20 @@
  * the CLI run it) under file operations: the route tree on disk, loaded by the
  * real router, and the routes the session hands over.
  */
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { chmod, open, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { readFileSync, rmSync, watch, writeFileSync } from 'node:fs'
+import {
+  chmod,
+  mkdir,
+  open,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises'
 import path from 'node:path'
 import { expect, onTestFinished, vi } from 'vitest'
 import {
+  physical,
   rootRoute as virtualRootRoute,
   route as virtualRoute,
 } from '@tanstack/virtual-file-routes'
@@ -462,4 +471,133 @@ test('a generator that replaces a failed one is handed over without its failure'
   generator = new Generator({ config, root })
   await settling
   expect(failures.at(-1)).toBeUndefined()
+})
+
+// The host replaces the generator once its route tree's temporary file is
+// written, before its rename.
+test('a generator replaced while it writes the route tree has written it before its successor runs', async ({
+  createApp,
+}) => {
+  const root = await createApp(app)
+  const config = configOf(root)
+  await mkdir(config.tmpDir, { recursive: true })
+  const order: Array<string> = []
+  const host = {
+    current: new Generator({
+      config,
+      root,
+      onWrite: () => order.push('replaced generator wrote'),
+    }),
+    generator() {
+      return this.current
+    },
+  }
+  const successor = new Generator({ config, root })
+  const run = successor.run.bind(successor)
+  vi.spyOn(successor, 'run').mockImplementation((event) => {
+    order.push('successor runs')
+    return run(event)
+  })
+  const session = createGeneratorSession(host)
+  let replaced: Promise<void> | undefined
+  const temporaryFiles = watch(config.tmpDir, () => {
+    if (!replaced) {
+      host.current.retire()
+      host.current = successor
+      replaced = session.run()
+    }
+  })
+  onTestFinished(() => temporaryFiles.close())
+  await session.run()
+  await expect.poll(() => replaced !== undefined).toBe(true)
+  await replaced
+  temporaryFiles.close()
+  expect(order).toEqual(['replaced generator wrote', 'successor runs'])
+})
+
+test('a failed batch of several events is reported and handed over once', async ({
+  createApp,
+}) => {
+  const root = await createApp({
+    ...app,
+    'src/routes/(g)/a.tsx': fileRoute('/a'),
+  })
+  const config = configOf(root)
+  const generator = new Generator({ config, root })
+  const reported: Array<unknown> = []
+  let published = 0
+  const session = createGeneratorSession({
+    generator: () => generator,
+    publish: () => published++,
+    report: (error) => reported.push(error),
+  })
+  await session.run()
+  reported.length = 0
+  published = 0
+
+  const files = ['index.tsx', 'a.tsx', '(g)/a.tsx'].map((file) =>
+    path.join(root, 'src/routes', file),
+  )
+  await Promise.all(
+    files.map((file) => session.run({ type: 'update', path: file })),
+  )
+  expect(reported).toHaveLength(1)
+  expect(published).toBe(1)
+})
+
+const outsideMount = (root: string) =>
+  configOf(root, {
+    virtualRouteConfig: virtualRootRoute('__root.tsx', [
+      virtualRoute('/a', 'a.tsx'),
+      physical('/shared', '../outside'),
+    ]),
+  })
+
+test('a physical() mount created after the watch started joins the routes', async ({
+  createApp,
+}) => {
+  const root = await createApp(app)
+  const session = await watchApp(root, outsideMount(root))
+  expect(session.reported).not.toEqual([])
+
+  await save(root, 'src/outside/b.tsx', fileRoute('/shared/b'))
+  await until(() => session.routeFiles().includes('src/outside/b.tsx'))
+})
+
+// Created when the first generation, which found the mount, is published.
+test('a route file created in a physical() mount while the watch adds the mount joins the routes', async ({
+  createApp,
+}) => {
+  const root = await createApp({
+    ...app,
+    'src/outside/a.tsx': fileRoute('/shared/a'),
+  })
+  const config = outsideMount(root)
+  let created = false
+  const generator = new Generator({
+    config: {
+      ...config,
+      plugins: [
+        {
+          name: 'creates a route file',
+          onRouteTreeChanged: () => {
+            if (!created) {
+              created = true
+              writeFileSync(
+                path.join(root, 'src/outside/b.tsx'),
+                fileRoute('/shared/b'),
+              )
+            }
+          },
+        },
+      ],
+    },
+    root,
+  })
+  const session = await watchApp(root, config, generator)
+
+  await until(
+    () => session.routeFiles().includes('src/outside/b.tsx'),
+    () => session.reported,
+  )
 })

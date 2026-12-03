@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { createTokenRegex, replaceBackslash, routeModulePath } from '../utils'
+import { createTokenRegex, routeModulePath } from '../utils'
 import {
   isRootRouteFile,
   getRouteNodes as physicalGetRouteNodes,
@@ -8,32 +8,27 @@ import { getRouteNodes as virtualGetRouteNodes } from './virtual/getRouteNodes'
 import { rootPathId } from './physical/rootPathId'
 import type { Config } from '../config'
 import type { Logger } from '../logger'
-import type { RouteNode } from '../types'
+import type { RouteNode, ScanRoots } from '../types'
 
 /** What one scan of the routes found. Immutable once returned. */
 export interface ScanResult {
   rootRouteNode: RouteNode
   /** Every route file and file-less virtual route but the root route. */
   routeNodes: ReadonlyArray<RouteNode>
-  /** The directories `physical()` mounts scan (absolute, `/`-separated). */
-  physicalDirectories: ReadonlyArray<string>
-  /**
-   * The directories of the `__virtual.*` modules the scan evaluated
-   * (absolute, `/`-separated): each module may list any file under its
-   * directory.
-   */
-  subtreeDirectories: ReadonlyArray<string>
 }
 
 /**
  * Scans the routes directory (or the virtual route config): which route
  * files exist and which route each one is, by the routing conventions.
- * Virtual route config modules are evaluated anew on every scan.
+ * Virtual route config modules are evaluated anew on every scan. `roots`
+ * gets the directories the scan lists besides the routes directory, each
+ * before it is read: those of a scan that fails too.
  */
 export async function scanRoutes(
   config: Config,
   root: string,
   logger: Logger,
+  roots: ScanRoots,
 ): Promise<ScanResult> {
   const tokenRegexes = {
     indexTokenSegmentRegex: createTokenRegex(config.indexToken, {
@@ -44,8 +39,8 @@ export async function scanRoutes(
     }),
   }
   const result = config.virtualRouteConfig
-    ? await virtualGetRouteNodes(config, root, tokenRegexes, logger)
-    : await physicalGetRouteNodes(config, root, tokenRegexes, logger)
+    ? await virtualGetRouteNodes(config, root, tokenRegexes, logger, roots)
+    : await physicalGetRouteNodes(config, root, tokenRegexes, logger, roots)
 
   if (result.rootRouteNode === undefined) {
     throw new Error(
@@ -64,18 +59,7 @@ export async function scanRoutes(
     config.addExtensions,
   )
 
-  return {
-    rootRouteNode: result.rootRouteNode,
-    routeNodes,
-    physicalDirectories: normalizeDirectories(result.physicalDirectories),
-    subtreeDirectories: normalizeDirectories(result.subtreeDirectories),
-  }
-}
-
-function normalizeDirectories(directories: Array<string>) {
-  return [
-    ...new Set(directories.map((dir) => replaceBackslash(path.resolve(dir)))),
-  ].sort()
+  return { rootRouteNode: result.rootRouteNode, routeNodes }
 }
 
 /**

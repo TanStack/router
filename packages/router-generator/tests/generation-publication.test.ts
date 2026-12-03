@@ -3,10 +3,10 @@
  * the digests (`sourceDigest`) and `onRouteTreeChanged`, all of one generation,
  * after the route files' upkeep is written.
  */
-import { readFileSync } from 'node:fs'
-import { readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { readFileSync, watch } from 'node:fs'
+import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { describe, expect } from 'vitest'
+import { describe, expect, onTestFinished } from 'vitest'
 import {
   captureThrow,
   expectDiagnostic,
@@ -181,6 +181,41 @@ describe('the registry', () => {
     expect(generator.treeDigest()).toBeUndefined()
     expect(generator.getRoutesByFileMap().size).toBe(0)
   })
+})
+
+// Retired once the route tree's temporary file is written, before its rename.
+test('a generator retired while it writes the route tree has written it once its retirement settles', async ({
+  createApp,
+}) => {
+  const root = await createApp({
+    'src/routes/__root.tsx': rootRoute(),
+    'src/routes/a.tsx': fileRoute('/a'),
+  })
+  const config = configOf(root)
+  await mkdir(config.tmpDir, { recursive: true })
+  let handedOver = false
+  const late: Array<string> = []
+  const generator = new Generator({
+    config,
+    root,
+    onWrite: ({ destination }) => {
+      if (handedOver) {
+        late.push(destination)
+      }
+    },
+  })
+  let retirement: Promise<void> | undefined
+  const temporaryFiles = watch(config.tmpDir, () => {
+    retirement ??= Promise.resolve(generator.retire()).then(() => {
+      handedOver = true
+    })
+  })
+  onTestFinished(() => temporaryFiles.close())
+  await generator.run()
+  await retirement
+  temporaryFiles.close()
+  expect(handedOver).toBe(true)
+  expect(late).toEqual([])
 })
 
 /** Asserts that `run` fails on the route conflict of `files`, naming each. */
