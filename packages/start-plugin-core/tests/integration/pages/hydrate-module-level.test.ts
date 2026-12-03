@@ -146,6 +146,33 @@ export function Page() {
     expect(client.html).toContain('<p>B</p>')
   })
 
+  // (a leaf only erased code reads: removal's mark decides which boundaries live)
+  const erasedLeaf = `import { createServerOnlyFn } from '@tanstack/react-start'
+const { s = 'server', k } = (globalThis as any).claimCfg ?? { k: 'k' }
+export const only = createServerOnlyFn(() => s)
+`
+  test.each([
+    {
+      name: 'a boundary in a helper the page and erased code call',
+      code: `${head}${erasedLeaf}function Helper() { return <Hydrate when={load()}><p>helper {k}</p></Hydrate> }
+export const fn = createServerOnlyFn(() => Helper())
+export function Page() {
+  return <Helper />
+}`,
+      html: '<p>helper k</p>',
+    },
+    {
+      name: 'a boundary nested in a boundary',
+      code: `${head}${erasedLeaf}export function Page() {
+  return <Hydrate when={load()}><section><Hydrate when={load()}><p>inner {k}</p></Hydrate></section></Hydrate>
+}`,
+      html: '<p>inner k</p>',
+    },
+  ])('client: $name renders beside a removed leaf', async ({ code, html }) => {
+    const { client } = await expectRendersLikeSource(hosts, code)
+    expect(client.html).toContain(html)
+  })
+
   test('client: a TypeScript import alias used by the split children is declared in the chunk', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,

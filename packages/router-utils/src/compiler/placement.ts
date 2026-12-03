@@ -193,9 +193,16 @@ export function computePlacement(input: PlacementInput): Placement {
    * its placeholder and for generated code that reads it; when the output it
    * lives in keeps neither (`hasClaim`: an erasure removed the occurrence,
    * e.g. a `<Hydrate>` boundary in a route option the router deletes on the
-   * client), our changes made it unused: no root, no home, not rendered.
+   * client), or nothing that stays reaches its place or reads it (`ownerReach`:
+   * removal's mark, which reaches an owner from its place, when it runs), our
+   * changes made it unused: no root, no home, not rendered.
    */
   const unused = new Set<GenUnitId>()
+  const owners = new Set<GenUnitId>()
+  for (const claim of rewrites.claims.values()) {
+    owners.add(claim.owner)
+  }
+  let ownerReach: Uint8Array | null = null
   const findUnused = () => {
     unused.clear()
     for (const claim of rewrites.claims.values()) {
@@ -205,6 +212,13 @@ export function computePlacement(input: PlacementInput): Placement {
         !graph.viewOf(h === 'auto' ? 'env' : h).hasClaim(claim.region)
       ) {
         unused.add(claim.owner)
+      }
+    }
+    if (ownerReach !== null) {
+      for (const g of owners) {
+        if (ownerReach[graph.clusterOfGen.get(g)!] !== 1) {
+          unused.add(g)
+        }
       }
     }
   }
@@ -377,22 +391,30 @@ export function computePlacement(input: PlacementInput): Placement {
   if (removal.pending) {
     const classRoot = (c: ClusterId) =>
       input.routeModule !== null && isClassLike(c) && !removal.erasedUse.has(c)
+    // (a claim's owner is no root: the mark reaches it from its place)
+    const plannerRoots = (os: ReadonlyArray<OutputDecl>) =>
+      [outputs.get('env')!, ...os]
+        .flatMap((o) => (o.id === 'env' ? o.roots : rootsOf(o)))
+        .filter((r) => r.t !== 'gen' || !owners.has(r.id))
     const changed = removal.decide({
-      keeps: (cl) => envKeeps(cl, removal.fromRemoved, classRoot),
-      every: () => [...outputs.get('env')!.roots, ...derived.flatMap(rootsOf)],
-      env: () => [
-        ...outputs.get('env')!.roots,
-        ...derived.filter((o) => o.kind !== 'provider').flatMap(rootsOf),
-      ],
+      keeps: (cl) =>
+        !cl.gens.some((g) => owners.has(g)) &&
+        envKeeps(cl, removal.fromRemoved, classRoot),
+      every: () => plannerRoots(derived),
+      env: () => plannerRoots(derived.filter((o) => o.kind !== 'provider')),
       clusterOfRoot,
       copies: derived.some((o) => o.kind === 'provider'),
     })
-    if (changed) {
-      // what the tree now holds: the claims an output keeps, and its text
+    if (changed || removal.reached !== null) {
+      // what the tree now holds: the claims an output keeps, and its text;
+      // the owners nothing reaches
+      ownerReach = removal.reached
       findUnused()
       findHomes()
       findRooted()
-      reads.treeChanged()
+      if (changed) {
+        reads.treeChanged()
+      }
     }
   }
   /**

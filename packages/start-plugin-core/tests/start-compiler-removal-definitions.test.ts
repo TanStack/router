@@ -853,3 +853,58 @@ export const run = () => g()
     },
   ])('$name', check)
 })
+
+// A claim's owner exists for its place: a `<Hydrate>` boundary in code
+// nothing that stays reaches keeps nothing on the client.
+describe('a claim in code nothing reaches', () => {
+  const HY = `${SO}import { Hydrate } from '@tanstack/react-start'
+import { load } from '@tanstack/react-start/hydration'
+import { getServerDb } from './db.server'
+`
+  test.each<Row>([
+    {
+      name: 'a boundary in a top-level function only erased code calls',
+      code: `${HY}const { a = getServerDb(), b } = (globalThis as any).claimCfg ?? { b: 'b' }
+function DeadHelper() { return <Hydrate when={load()}><span>{a}</span></Hydrate> }
+const fn = createServerOnlyFn(() => DeadHelper())
+export const run = () => [b, typeof fn]
+`,
+      expected: { value: ['b', 'function'] },
+      gone: true,
+    },
+    {
+      name: 'a boundary in a local function only erased code calls',
+      code: `${HY}const { a = getServerDb(), b } = (globalThis as any).claimCfg ?? { b: 'b' }
+export function Page() {
+  const dead = () => <Hydrate when={load()}><span>{a}</span></Hydrate>
+  return createServerOnlyFn(() => dead())
+}
+export const run = () => [b, typeof Page()]
+`,
+      expected: { value: ['b', 'function'] },
+      gone: true,
+    },
+    {
+      name: 'a boundary in local functions calling each other only erased code calls',
+      code: `${HY}export function Page() {
+  const dead = (): any => <Hydrate when={load()}>{dead2()}</Hydrate>
+  const dead2 = (): any => (getServerDb(), dead())
+  return createServerOnlyFn(() => dead())
+}
+export const run = () => typeof Page()
+`,
+      expected: { value: 'function' },
+      gone: true,
+    },
+    {
+      name: 'a boundary rendering its own function only erased code calls',
+      code: `${HY}const { a = getServerDb(), b } = (globalThis as any).claimCfg ?? { b: 'b' }
+function Dead(): any { return <Hydrate when={load()}><span>{a}</span><Dead /></Hydrate> }
+const fn = createServerOnlyFn(() => Dead())
+export const run = () => [b, typeof fn]
+`,
+      expected: { value: ['b', 'function'] },
+      gone: true,
+    },
+  ])('$name', check)
+})

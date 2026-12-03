@@ -813,6 +813,22 @@ export const Route = createRootRouteWithContext<Ctx>()({
     await expectValidModules(route)
     expect(await route.run(`return render('component')`)).toBe('<p>root</p>')
   })
+
+  it('keep a root route whose options read leaves of one declaration valid when compiled for HMR', async () => {
+    const route = await loadRoute(
+      `import { createRootRoute } from '@tanstack/react-router'
+const getLayout = () => ({ Shell: () => <p>shell</p>, meta: 'meta' })
+const { Shell, meta } = getLayout()
+export const Route = createRootRoute({
+  head: () => ({ meta: [{ title: meta }] }),
+  component: () => <Shell />,
+})
+`,
+      { hmr: true },
+    )
+    await expectValidModules(route)
+    expect(await route.run(`return render('component')`)).toBe('<p>shell</p>')
+  })
 })
 
 describe('option values the route module reassigns or shares', () => {

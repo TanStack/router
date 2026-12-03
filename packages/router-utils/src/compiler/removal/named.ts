@@ -1,12 +1,14 @@
 /**
  * What generated text names, where it stands in the source: the bodies of
- * edits, placeholders and appends, the placeholders of claims. A
+ * edits, placeholders and appends, the placeholders of claims (each claim's,
+ * naming something or not: its owner exists for it). A
  * reference of the source has a position and a binding; so has a name a
  * planner wrote. The closure and the mark read both the same way.
  */
 import { symRefsOf } from '../clusters'
 import type { Range } from '../header'
 import type { SymbolId } from '../symbols'
+import type { RegionId } from '../units'
 import type {
   EditScope,
   Frag,
@@ -23,7 +25,13 @@ export interface Named {
   syms: Array<SymbolId>
   /** Where it applies (null: a claim's placeholder, where the claim is in scope). */
   scope: EditScope | null
-  node: RangeNode | null
+  node: RangeNode
+  /**
+   * The region whose text holds it: an edit's is the text it rewrites; a
+   * placeholder, a claim's or an append stands at its node's place, in the
+   * region around a claimed node (`parentOf`).
+   */
+  holder: RegionId | null
 }
 
 /** Whether a body names a symbol (`symRefsOf` would return one). */
@@ -55,34 +63,45 @@ export class NamedText {
     }
     const list: Array<Named> = []
     const { rewrites } = this
+    const { regions } = rewrites
     const add = (
-      at: number,
-      end: number,
+      n: RangeNode,
       body: ReadonlyArray<Frag | GenFrag>,
       scope: EditScope | null,
-      node: RangeNode | null,
+      place: boolean,
     ) => {
-      // (most bodies name nothing: no list for them)
-      if (names(body)) {
-        list.push({ at, end, syms: symRefsOf(body), scope, node })
+      // (most bodies name nothing: no list for them; a claim's place is its
+      // owner's reason to exist)
+      if (names(body) || (place && scope === null)) {
+        list.push({
+          at: n.start,
+          end: n.end,
+          syms: symRefsOf(body),
+          scope,
+          node: n,
+          holder:
+            place && n.claim !== null
+              ? regions.parentOf(n.claim.region)
+              : regions.innermostAt(n.start, n.end),
+        })
       }
     }
     const visit = (n: RangeNode) => {
       if (n.edits !== null) {
         for (const e of n.edits) {
-          add(n.start, n.end, e.body, e.scope, n)
+          add(n, e.body, e.scope, false)
         }
       }
       if (n.places !== null) {
         for (const p of n.places) {
-          add(n.start, n.end, p.body, p.scope, n)
+          add(n, p.body, p.scope, true)
         }
       }
       if (n.claim !== null) {
-        add(n.start, n.end, n.claim.placeholder, null, n)
+        add(n, n.claim.placeholder, null, true)
       }
       for (const a of n.appends ?? []) {
-        add(n.start, n.end, a.body, a.scope, n)
+        add(n, a.body, a.scope, true)
       }
       for (const c of n.children) {
         if (c.marked) {
@@ -101,7 +120,7 @@ export class NamedText {
   applies(n: Named, output: OutputId, view: OutputView): boolean {
     return n.scope !== null
       ? this.rewrites.inScope(n.scope, output)
-      : n.node !== null && view.isClaimed(n.node)
+      : view.isClaimed(n.node)
   }
 
   /** The names standing inside `range`. */

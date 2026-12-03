@@ -1049,7 +1049,6 @@ function planStartEnv(
         home: out,
         by,
       })
-      ctx.addRoot(out, { t: 'gen', id: owner })
       rewrites.claim({
         region,
         owner,

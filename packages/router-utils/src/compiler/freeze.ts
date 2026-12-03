@@ -858,6 +858,17 @@ class Renderer {
       const place = this.view.placeholderOf(n)
       if (place !== null) {
         const claimed = 'owner' in place
+        if (
+          claimed &&
+          this.plan.placement!.home.get(
+            this.plan.placement!.clusterOfGen.get(place.owner)!,
+          ) === 'removed'
+        ) {
+          // (fail closed: the owner exists for its place)
+          throw internalError(
+            `conflict: a placeholder of ${place.by} renders in ${this.view.output}, and no output holds its owner`,
+          )
+        }
         this.renderFrags(
           claimed ? place.placeholder : place.body,
           span.owner,

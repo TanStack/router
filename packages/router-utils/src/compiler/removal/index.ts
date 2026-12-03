@@ -36,7 +36,7 @@ const EVERY: OutputId = 'derived:\0every-output'
 export interface RemovalRoots {
   /** Whether a cluster stays whatever reads it. */
   keeps: (cl: Cluster) => boolean
-  /** The roots of every output. */
+  /** The roots of every output (no claim's owner: the mark reaches it from its place). */
   every: () => ReadonlyArray<RootRef>
   /** The roots of the env module and of the outputs that may import from it (not of a copy). */
   env: () => ReadonlyArray<RootRef>
@@ -58,6 +58,12 @@ export class Removal {
   private readonly provenance: Provenance
   /** Per region holding them (-1: none). */
   private readonly pins = new Map<number, Array<Def>>()
+  /**
+   * Per cluster, whether what stays in some output reaches it (`decide`'s
+   * mark; null: none ran). A claim's owner it does not reach exists for no
+   * place.
+   */
+  reached: Uint8Array | null = null
 
   constructor(
     private readonly input: PlacementInput,
@@ -167,29 +173,12 @@ export class Removal {
     const isRoot = (c: ClusterId): boolean => {
       if (rooted === null) {
         rooted = new Set()
-        const claimed = new Map<number, Array<number>>()
-        for (const claim of rewrites.claims.values()) {
-          const at = rewrites.regions.get(claim.region).range.start
-          let list = claimed.get(claim.owner)
-          if (!list) {
-            claimed.set(claim.owner, (list = []))
-          }
-          list.push(at)
-        }
         for (const r of roots.env()) {
           const rc =
             r.t === 'sym'
               ? graph.clusterOfSym.get(r.id)
               : roots.clusterOfRoot(r)
-          if (rc === undefined) {
-            continue
-          }
-          // (a claim's owner is rooted where a claim of its stands: in no
-          // definition's text)
-          const ats = graph.clusters[rc]!.gens.flatMap(
-            (g) => claimed.get(g) ?? [],
-          )
-          if (ats.length === 0 || ats.some((at) => defs.ownerAt(at) === null)) {
+          if (rc !== undefined) {
             rooted.add(rc)
           }
         }
@@ -235,7 +224,7 @@ export class Removal {
     let namedInEnv = true
     for (const n of named.all()) {
       namedInEnv &&= named.applies(n, 'env', envView)
-      const r = rewrites.regions.innermostAt(n.at)
+      const r = n.holder
       if (r === null) {
         continue
       }
@@ -255,12 +244,14 @@ export class Removal {
       clusterOfRoot: roots.clusterOfRoot,
       pins: this.pins,
     }
-    const staysEvery = mark({
+    const marked = mark({
       ...base,
       view: every,
       output: null,
       roots: roots.every(),
     })
+    const staysEvery = marked.stays
+    this.reached = marked.reached
     // the env module alone: what only its own erasures orphan stays in the
     // outputs that still render the readers. Same roots, same text, same
     // claims and same generated names: the same mark
@@ -288,7 +279,7 @@ export class Removal {
         view: envView,
         output: 'env',
         roots: roots.env(),
-      })
+      }).stays
       if (SELF_CHECKS) {
         for (let i = 0; i < staysEnv.length; i++) {
           if (staysEnv[i] === 1 && staysEvery[i] === 0) {

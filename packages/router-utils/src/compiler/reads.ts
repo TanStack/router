@@ -317,11 +317,14 @@ export function readIndex(
           refReads(ownedRefs.get(nested) ?? NO_REFS, n.start, n.end, into)
           textReads(nested, o, into)
         }
-        continue
-      }
-      for (const e of n.edits ?? []) {
-        if (rewrites.inScope(e.scope, o)) {
-          symRefsOf(e.body, into)
+      } else {
+        for (const e of n.edits ?? []) {
+          if (rewrites.inScope(e.scope, o)) {
+            symRefsOf(e.body, into)
+          }
+        }
+        if (nested === id && rewrites.claims.has(id)) {
+          continue // (what stands at its place is its holder's text)
         }
       }
       for (const p of n.places ?? []) {

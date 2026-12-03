@@ -7,13 +7,13 @@
  *
  * A reference counts where it renders and when the text that owns it stays:
  * the innermost definition holding it, else its cluster. The same holds for
- * every root below the units (code already unused, a claim's owner): it is a
- * root of the text that holds it, not of the module.
+ * every root below the units (code already unused) and for a claim's owner,
+ * which exists for its place: reached where the place is, not a root.
  */
 import { NEED_KINDS, symRefsOf } from '../clusters'
 import type { Cluster, ClusterGraph, ClusterId } from '../clusters'
 import type { PlacementInput, RootRef } from '../placement'
-import type { GenUnitId, OutputId, OutputView } from '../rewrite'
+import type { OutputId, OutputView } from '../rewrite'
 import type { SymbolId } from '../symbols'
 import type { RegionId } from '../units'
 import type { Def, Definitions } from './build'
@@ -24,7 +24,7 @@ export interface MarkInput {
   graph: ClusterGraph
   defs: Definitions
   named: NamedText
-  /** The generated names standing in each region's text (the innermost region holding them). */
+  /** The generated names standing in each region's text (`Named.holder`). */
   namedOf: ReadonlyMap<RegionId, ReadonlyArray<Named>>
   /** What renders. */
   view: OutputView
@@ -39,8 +39,15 @@ export interface MarkInput {
   pins: ReadonlyMap<RegionId, ReadonlyArray<Def>>
 }
 
-/** Per definition (by id): whether it stays in the view. */
-export function mark(a: MarkInput): Uint8Array {
+export interface Marked {
+  /** Per definition (by id): whether it stays in the view. */
+  stays: Uint8Array
+  /** Per cluster: whether something that stays reaches it. */
+  reached: Uint8Array
+}
+
+/** What stays in the view. */
+export function mark(a: MarkInput): Marked {
   const { input, graph, defs, view } = a
   const { clusters, clusterOfSym, ownedRefs } = graph
   const { rewrites } = input
@@ -157,6 +164,15 @@ export function mark(a: MarkInput): Uint8Array {
       ;(heldSyms[d.id] ??= []).push(s)
     }
   }
+  /** A claim's owner, its place at `at`: reached when the text that holds the place stays. */
+  const ownOwner = (at: number, c: ClusterId | undefined) => {
+    const d = defs.ownerAt(at)
+    if (d === null || stays[d.id] === 1) {
+      visit(c)
+    } else if (c !== undefined) {
+      ;(heldClusters[d.id] ??= []).push(c)
+    }
+  }
   /** Whether reading `s` could change anything yet. */
   const settled = (s: SymbolId): boolean => {
     if (defs.ofSym.has(s)) {
@@ -176,41 +192,6 @@ export function mark(a: MarkInput): Uint8Array {
       stay(p)
     } else {
       ;(heldPins[outer.id] ??= []).push(p)
-    }
-  }
-
-  // the claims each generated unit owns: it is rooted where one of them stands
-  const claimsOf = new Map<GenUnitId, Array<number>>()
-  for (const claim of rewrites.claims.values()) {
-    const at = rewrites.regions.get(claim.region).range.start
-    let list = claimsOf.get(claim.owner)
-    if (!list) {
-      claimsOf.set(claim.owner, (list = []))
-    }
-    list.push(at)
-  }
-  /** A cluster an output roots: a claim's owner is rooted by the text holding its claim. */
-  const root = (c: ClusterId | undefined) => {
-    if (c === undefined || reached[c] === 1) {
-      return
-    }
-    const holders: Array<Def> = []
-    for (const g of clusters[c]!.gens) {
-      for (const at of claimsOf.get(g) ?? []) {
-        const d = defs.ownerAt(at)
-        if (d === null || stays[d.id] === 1) {
-          visit(c)
-          return
-        }
-        holders.push(d)
-      }
-    }
-    if (holders.length === 0) {
-      visit(c)
-      return
-    }
-    for (const d of holders) {
-      ;(heldClusters[d.id] ??= []).push(c)
     }
   }
 
@@ -240,19 +221,22 @@ export function mark(a: MarkInput): Uint8Array {
         for (const s of n.syms) {
           own(n.at, s)
         }
+        if (n.node.claim !== null && n.scope === null) {
+          ownOwner(n.at, graph.clusterOfGen.get(n.node.claim.owner))
+        }
       }
     }
   }
   for (const cl of clusters) {
     if (a.keeps(cl)) {
-      root(cl.id)
+      visit(cl.id)
     }
   }
   for (const r of a.roots) {
     if (r.t === 'sym') {
       read(r.id)
     } else {
-      root(a.clusterOfRoot(r))
+      visit(a.clusterOfRoot(r))
     }
   }
   while (work.length > 0) {
@@ -273,5 +257,5 @@ export function mark(a: MarkInput): Uint8Array {
       }
     }
   }
-  return stays
+  return { stays, reached }
 }
