@@ -31,20 +31,29 @@ export const leak = pick().handler(async () => 'secret')`
 test.each([
   {
     redeclares: 'a function',
-    head: 'export function a() {\n  function fn() {}\n  var fn',
+    head: 'export function a() {\n  function fn() {}\n  var fn = createServerFn()',
+    use: 'fn',
     at: 'createServerFn()\n',
   },
   {
     redeclares: 'a parameter',
-    head: 'export function a(fn) {\n  var fn',
+    head: 'export function a(fn) {\n  var fn = createServerFn()',
+    use: 'fn',
     at: 'fn.handler',
   },
+  {
+    redeclares: 'a number (destructured)',
+    head: 'export function a() {\n  var fn = 1\n  var { createServerFn: fn } = Start',
+    use: 'fn()',
+    at: 'fn } = Start',
+  },
 ])(
-  'a builder in a var redeclaring $redeclares fails the client module',
-  async ({ head, at }) => {
-    const source = `import { createServerFn } from '@tanstack/react-start'
-${head} = createServerFn()
-  return fn.handler(async () => 'MARK_SECRET')
+  'a builder or factory in a var redeclaring $redeclares fails the client module',
+  async ({ head, use, at }) => {
+    const source = `import * as Start from '@tanstack/react-start'
+import { createServerFn } from '@tanstack/react-start'
+${head}
+  return ${use}.handler(async () => 'MARK_SECRET')
 }
 `
     const startCase = await host.case({ 'module.js': source })

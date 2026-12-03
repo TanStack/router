@@ -293,6 +293,25 @@ export function startAnalysisOf(
     }
   }
 
+  /**
+   * A declaration giving its name a Start value (`var a = createServerFn()`,
+   * `var { createServerFn: a } = Start`): followed when the name's value is
+   * this declaration's, else the name holds something else at its uses
+   * (`var a = 1; var a = …`, `function a() {}; var a = …`: the first
+   * declaration with a value decides it).
+   */
+  const declared = (decl: Node, value: AbstractValue, at: Node) => {
+    const b = file.bindingOf(decl)
+    if (!b) {
+      return
+    }
+    if (values.valuedDeclarationOf(b.id) === decl) {
+      enqueueBinding(b.id)
+    } else {
+      escape(at, value, 'reassigned')
+    }
+  }
+
   const enclosingFunction = (n: Node): Node | null => {
     for (const a of file.ancestors(n)) {
       if (isFunctionNode(a)) {
@@ -617,16 +636,8 @@ export function startAnalysisOf(
             escape(outer, value, 'flow')
             return
           }
-          const b = file.bindingOf(p.id)
-          if (b && isStartValue(table, value)) {
-            // followed when the name's value is this initialiser's (`var a =
-            // 1; var a = createServerFn()`, `function a() {}; var a = …`: the
-            // first declaration with a value decides it)
-            if (values.valueOfBinding(b.id) === values.valueOf(p.init)) {
-              enqueueBinding(b.id)
-            } else {
-              escape(outer, value, 'reassigned')
-            }
+          if (isStartValue(table, value)) {
+            declared(p.id, value, outer)
           }
           return
         }
@@ -641,9 +652,9 @@ export function startAnalysisOf(
               escape(prop, value, 'pattern')
               continue
             }
-            const b = file.bindingOf(prop.value)
-            if (b && isStartValue(table, values.valueOfBinding(b.id))) {
-              enqueueBinding(b.id)
+            const member = values.valueOfDeclaration(prop.value)
+            if (member && isStartValue(table, member)) {
+              declared(prop.value, member, prop.value)
             } else if (prop.computed) {
               escape(prop, value, 'pattern')
             }

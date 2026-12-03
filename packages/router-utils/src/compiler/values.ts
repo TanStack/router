@@ -364,7 +364,26 @@ export class ValueAnalysis {
     return UNKNOWN
   }
 
-  private valueOfDeclaration(decl: Node): AbstractValue | null {
+  /**
+   * The declaration whose value a binding has (`valueOfBinding`): its first
+   * with a value, or null (an import, none with a value). A later
+   * declaration with a value (`var a = 1; var a = …`) does not decide it.
+   */
+  valuedDeclarationOf(bindingId: number): Node | null {
+    const b = this.file.bindings[bindingId]
+    if (!b || b.import) {
+      return null
+    }
+    for (const decl of b.declarations) {
+      if (this.valueOfDeclaration(decl)) {
+        return decl
+      }
+    }
+    return null
+  }
+
+  /** The value a declaration gives its name (an initialiser's, a destructured member's, a function's), or null when it gives none. */
+  valueOfDeclaration(decl: Node): AbstractValue | null {
     const parent =
       declaredIn(this.opts.declarations, decl) ?? this.file.parentOf(decl)
     if (!parent) {
