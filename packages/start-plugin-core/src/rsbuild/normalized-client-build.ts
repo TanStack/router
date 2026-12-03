@@ -495,7 +495,8 @@ export function normalizeRspackClientBuild(
 
 /**
  * Registers a processAssets hook to capture the client build stats
- * after compilation. Returns a getter for the captured build.
+ * after compilation (none for a compilation with errors). Returns a getter
+ * for the captured build.
  */
 export function registerClientBuildCapture(
   api: RsbuildPluginAPI,
@@ -511,6 +512,12 @@ export function registerClientBuildCapture(
       environments: [RSBUILD_ENVIRONMENT_NAMES.client],
     },
     (context: ProcessAssetsContext) => {
+      // a compilation with errors may have no entry to describe: Rspack
+      // reports its errors, and no earlier build is published again
+      if (context.compilation.errors.length > 0) {
+        clientBuild = undefined
+        return
+      }
       clientBuild = normalizeRspackClientBuild(
         context.compilation,
         api.context.action !== 'dev' &&
