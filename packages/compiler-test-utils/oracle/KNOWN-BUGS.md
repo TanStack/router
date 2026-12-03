@@ -261,6 +261,16 @@ import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without aski
 - **A map whose `sourceRoot` is an invalid `file:` URL throws while locating a report** (`resolveSource`:
   `new URL` runs outside the `try`); no tool writes such a map. SPEC J6.5. No pin (start hunt S14, unreachable in
   practice). Fix: the URL is parsed inside the `try`, and the source is not found.
+- **Vite: an app's `enforce: 'post'` loader is not asked for a split id** (`route.tsx?tsr-split=…`): the router's
+  derived-source `load` (`enforce: 'post'`, so that a loader of the route file under every id answers first) answers
+  for the split id before a post loader listed after the router plugin; the chunk is compiled from the file's text as
+  read from disk, not from that loader's. Main's normal-order loader answered first too (old bug). SPEC J2.3. No pin
+  (a rare shape; router hole hunt, R18). Fix: a split id gets the text the app's loaders give the route file.
+- **A guarded route file write into a directory deleted meanwhile, with `tmpDir` on another filesystem, fails the batch
+  with `ENOENT`** instead of being handled as a concurrent edit (the batch handles the file again: gone, it is no
+  route). With temporary files beside the destination (EXDEV), the temporary file's write fails before the content
+  recheck. SPEC J1.6, J1.16. No pin (a timing window between the read and the write; router hole hunt, R14). Fix: in
+  a guarded write, a failure whose file no longer holds the content read is a concurrent edit.
 
 ## Known incorrect rejections (accepted, R89)
 
