@@ -33,8 +33,17 @@ describe('router config file', () => {
         'shared.ts': `export const shared = 1\n`,
       },
     })
-    const about = () => server.transform('/routes/about.tsx')
-    expect(await about()).toContain('?tsr-split=component')
+    // (the split each dynamic import loads, read from its query: Vite puts
+    // `t=` first in the URL of a module a hot update reached)
+    const aboutSplits = async () =>
+      [
+        ...(await server.transform('/routes/about.tsx')).matchAll(
+          /import\("([^"]+)"\)/g,
+        ),
+      ].map(([, url]) =>
+        new URLSearchParams(url!.split('?')[1]).get('tsr-split'),
+      )
+    expect(await aboutSplits()).toEqual(['component'])
     await server.edit({
       'tsr.config.json': config('./routes').replace(
         '{',
@@ -42,6 +51,6 @@ describe('router config file', () => {
       ),
     })
     await server.edit({ 'shared.ts': `export const shared = 2\n` })
-    expect(await about()).toContain('?tsr-split=component')
+    expect(await aboutSplits()).toEqual(['component'])
   })
 })
