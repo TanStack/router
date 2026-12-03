@@ -7,12 +7,15 @@
  */
 import { identify, isAssetId } from '@tanstack/router-utils/compiler'
 import { NODE_MODULES_RE } from '../compiler/scope'
-import { shouldCheckImportProtectionImporter } from './adapterUtils'
 import { matchesAny } from './matchers'
-import { normalizeFilePath, relativizePath } from './utils'
+import { isInsideDirectory, normalizeFilePath, relativizePath } from './utils'
 import type { RealLift } from '@tanstack/router-utils/compiler'
-import type { ImportProtectionConfig, MarkerKind } from './config'
-import type { ImportProtectionEnvRules } from './adapterUtils'
+import type {
+  CompiledEnvRules,
+  ImportProtectionConfig,
+  MarkerKind,
+} from './config'
+import type { CompiledMatcher } from './matchers'
 
 export type EnvType = 'client' | 'server'
 
@@ -25,36 +28,45 @@ export type RuleRef =
 export function rulesFor(
   config: ImportProtectionConfig,
   envType: EnvType,
-): ImportProtectionEnvRules {
+): CompiledEnvRules {
   return envType === 'client' ? config.rules.client : config.rules.server
 }
 
-/** Whether an importer (its path, query stripped) is checked: `srcDirectory` or `include`, minus `exclude` and `ignoreImporters`. */
+/** Whether an importer (its path, query stripped) is checked: `srcDirectory` or `include`, minus `exclude` and `ignoreImporters` (cached per path in `cache`). */
 export function importerInScope(
   config: ImportProtectionConfig,
   importerPath: string,
   cache?: Map<string, boolean>,
 ): boolean {
-  return shouldCheckImportProtectionImporter(
-    {
-      root: config.root,
-      srcDirectory: config.srcDirectory,
-      includeMatchers: config.include,
-      excludeMatchers: config.exclude,
-      ignoreImporterMatchers: config.ignoreImporters,
-    },
-    importerPath,
-    cache,
-  )
+  const importer = normalizeFilePath(importerPath)
+  const cached = cache?.get(importer)
+  if (cached !== undefined) {
+    return cached
+  }
+  const rel = relativizePath(importer, config.root)
+  const result =
+    matchesAny(rel, config.exclude) === undefined &&
+    matchesAny(rel, config.ignoreImporters) === undefined &&
+    (config.include.length > 0
+      ? matchesAny(rel, config.include) !== undefined
+      : !config.srcDirectory ||
+        isInsideDirectory(importer, config.srcDirectory))
+  cache?.set(importer, result)
+  return result
+}
+
+/** The index of the first of `matchers` matching `value`; -1 for none. */
+function matchIndex(value: string, matchers: Array<CompiledMatcher>): number {
+  return matchers.findIndex((m) => m.test(value))
 }
 
 /** The specifier rule matching the raw specifier, if any. */
 export function matchSpecifier(
-  rules: ImportProtectionEnvRules,
+  rules: CompiledEnvRules,
   rawSpecifier: string,
 ): RuleRef | null {
-  const m = matchesAny(rawSpecifier, rules.specifiers)
-  return m ? { type: 'specifier', index: rules.specifiers.indexOf(m) } : null
+  const index = matchIndex(rawSpecifier, rules.specifiers)
+  return index === -1 ? null : { type: 'specifier', index }
 }
 
 /** The root-relative path of a resolved canonical id (query stripped). */
@@ -67,7 +79,7 @@ export function relativeTargetPath(
 
 /** Whether the resolved target skips the file rules (`excludeFiles`). */
 function targetExcluded(
-  rules: ImportProtectionEnvRules,
+  rules: CompiledEnvRules,
   relativePath: string,
 ): boolean {
   return (
@@ -78,11 +90,11 @@ function targetExcluded(
 
 /** The file rule matching the resolved target's root-relative path, if any. */
 function matchFile(
-  rules: ImportProtectionEnvRules,
+  rules: CompiledEnvRules,
   relativePath: string,
 ): RuleRef | null {
-  const m = matchesAny(relativePath, rules.files)
-  return m ? { type: 'file', index: rules.files.indexOf(m) } : null
+  const index = matchIndex(relativePath, rules.files)
+  return index === -1 ? null : { type: 'file', index }
 }
 
 /**
@@ -122,14 +134,14 @@ export function ownFileRule(
 
 function unexcludedFileRule(
   config: ImportProtectionConfig,
-  rules: ImportProtectionEnvRules,
+  rules: CompiledEnvRules,
   id: string,
 ): RuleRef | null {
   const rel = relativeTargetPath(config, id)
   return targetExcluded(rules, rel) ? null : matchFile(rules, rel)
 }
 
-type MarkerReader = (
+export type MarkerReader = (
   id: string,
 ) => MarkerKind | 'conflict' | null | Promise<MarkerKind | 'conflict' | null>
 
@@ -178,7 +190,7 @@ export function markerViolates(
 
 /** The user's pattern of a rule (`info.pattern`). */
 export function patternOf(
-  rules: ImportProtectionEnvRules,
+  rules: CompiledEnvRules,
   rule: RuleRef,
 ): string | RegExp | undefined {
   if (rule.type === 'specifier') {
@@ -251,7 +263,7 @@ function decodeEscapes(text: string): string {
  * a compile knows what a module imports: a mention that is no import denies
  * too, reported (SPEC J6.7).
  */
-export function markerMentioned(
+function markerMentioned(
   text: string,
   markerSpecifiers: Record<string, MarkerKind>,
   envType: EnvType,

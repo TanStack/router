@@ -1,13 +1,18 @@
 import { isAbsolute, relative, resolve as resolvePath } from 'node:path'
+import { pathOfId } from '@tanstack/router-utils/compiler'
 import { normalizePath } from '../utils'
 
 export type Pattern = string | RegExp
+
+/** A pattern's identity: a string and a RegExp of the same text differ. */
+export const patternKey = (p: Pattern): string =>
+  typeof p === 'string' ? `s:${p}` : `r:${p.toString()}`
 
 export function dedupePatterns(patterns: Array<Pattern>): Array<Pattern> {
   const out: Array<Pattern> = []
   const seen = new Set<string>()
   for (const p of patterns) {
-    const key = typeof p === 'string' ? `s:${p}` : `r:${p.toString()}`
+    const key = patternKey(p)
     if (seen.has(key)) continue
     seen.add(key)
     out.push(p)
@@ -16,19 +21,8 @@ export function dedupePatterns(patterns: Array<Pattern>): Array<Pattern> {
 }
 
 /**
- * Strip the `?query` and `#hash` of a module ID. A project path may carry a
- * `#` (`C#`, `project #2`): a `#` is a fragment only after the query.
- */
-export function stripQueryAndHash(id: string): string {
-  const q = id.indexOf('?')
-  if (q === -1) {
-    return id
-  }
-  return id.slice(0, q)
-}
-
-/**
- * Strip Vite query/hash parameters and normalize the path in one step.
+ * A module id's path (its query stripped: a `#` of a path is the path's),
+ * normalized.
  *
  * Results are memoized because the same module IDs are processed many
  * times across resolveId, transform, and trace-building hooks (a miss costs
@@ -44,8 +38,7 @@ export function normalizeFilePath(id: string): string {
   let result = normalizeFilePathCache.get(id)
   if (result === undefined) {
     result =
-      previousNormalizeFilePathCache.get(id) ??
-      normalizePath(stripQueryAndHash(id))
+      previousNormalizeFilePathCache.get(id) ?? normalizePath(pathOfId(id))
     if (normalizeFilePathCache.size >= NORMALIZE_MEMO_LIMIT) {
       previousNormalizeFilePathCache = normalizeFilePathCache
       normalizeFilePathCache = new Map()

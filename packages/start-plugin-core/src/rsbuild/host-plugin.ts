@@ -808,7 +808,8 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
             }
             // the shared modules the compilation's graph reaches
             for (const { ip } of envs) {
-              for (const message of await ip.reportShared()) {
+              const message = await ip.reportShared()
+              if (message !== null) {
                 errors.push(new WebpackError(message))
               }
             }

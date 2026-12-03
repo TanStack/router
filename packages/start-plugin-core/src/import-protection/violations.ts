@@ -10,7 +10,7 @@ import {
 } from '@tanstack/router-utils/compiler'
 import { edgeModuleKey } from './edge-modules'
 import { cutTrace } from './graph-trace'
-import { liftOf, patternOf, relativeTargetPath, rulesFor } from './rules'
+import { patternOf, relativeTargetPath, rulesFor } from './rules'
 import type { EdgeModuleContent } from './edge-modules'
 import type { ImportProtectionConfig } from './config'
 import type { EnvType, RuleRef } from './rules'
@@ -127,9 +127,6 @@ export function selfViolationOf(
     file,
     names: target.names.sort(),
     resolved: id,
-    // (its shared module's allowed state names the module lifting what
-    // denied it: `ImportProtectionEnv.judgeSelf`)
-    lift: liftOf(rule)!,
     hasDefault: target.hasDefault,
     bare: false,
     // (its importers are imports the compiler does not read: a package
@@ -300,17 +297,9 @@ export function violationInfo(
 export const RSPACK_BUILD_INFO_KEY = 'tanstack.start.ip'
 
 /**
- * The version of `RspackImportProtectionBuildInfo`; a record of another
- * version is never replayed. 2: every violation has its edge module. 3:
- * edge keys and edge-module ids of compile environments (no layer; an
- * Rspack RSC layer's module records the `rsc` environment's). 4: the
- * client-reference handoff (`EdgeViolation.handoff`, `clientReferences`).
- * 5: no effect reading. 6: one `EdgeModuleContent.evaluated` (no `runs`).
- * 7: `evaluated` per declaration (`export {} from`, a type-only import next
- * to a value one). 8: `typeSpecifiers` for any all-type declaration. 9: an
- * import of type names only evaluates nothing. 10: one content per module
- * id (`EdgeModuleContent.lift`). 11: no client-reference handoff (no
- * shared module is real), no edge module's record.
+ * The version of `RspackImportProtectionBuildInfo`: a record of another
+ * version is never replayed (bump it with any change to the record's shape
+ * or meaning).
  */
 export const RSPACK_BUILD_INFO_VERSION = 11
 

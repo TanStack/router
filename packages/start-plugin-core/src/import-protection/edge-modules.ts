@@ -24,6 +24,7 @@ import {
   digestOf,
   isValidIdentifier,
   normalizePath,
+  pathOfId,
   stringLiteral,
 } from '@tanstack/router-utils/compiler'
 import {
@@ -40,7 +41,7 @@ import type { CompileStartFrameworkOptions } from '../types'
 const EDGE_MODULE_PREFIX = 'tanstack-start-ip:'
 
 /** One of our modules: a per-edge module (by its content's digest, `edgeModuleKey`) or an environment's runtime. */
-export type EdgeModuleRef =
+type EdgeModuleRef =
   | { env: string; kind: 'edge'; key: string }
   | { env: string; kind: 'runtime' }
 
@@ -85,11 +86,6 @@ function parseEdgeModuleName(name: string): EdgeModuleRef | null {
   return null
 }
 
-function stripQuery(id: string): string {
-  const q = id.indexOf('?')
-  return q === -1 ? id : id.slice(0, q)
-}
-
 /**
  * Vite / Rolldown ids: importers import `tanstack-start-ip:<name>`, which
  * the host's `resolveId` turns into `\0tanstack-start-ip:<name>`
@@ -100,7 +96,7 @@ export const viteEdgeModuleIds: EdgeModuleIds = {
   request: (key, content) =>
     viteEdgeModuleIds.specifier({ env: content.env, kind: 'edge', key }),
   parse(id) {
-    let s = stripQuery(id)
+    let s = pathOfId(id)
     if (s.startsWith('\0')) {
       s = s.slice(1)
     } else if (s.startsWith('/@id/__x00__')) {
@@ -331,7 +327,8 @@ export function mockModuleCode(
         i: content.importer,
         ...(content.file !== null && { f: content.file }),
       })
-  const names = [...new Set(content.names)].filter(exportable).sort()
+  // (sorted and unique: the planner's and `selfViolationOf`'s)
+  const names = content.names.filter(exportable)
   const lines = [
     `import { __mk${names.includes('then') ? ', __mkThen' : ''} } from ${stringLiteral(runtimeSpecifier, '"')};`,
     `const m = ${stringLiteral(meta, '"')};`,

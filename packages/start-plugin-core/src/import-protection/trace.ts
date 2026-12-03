@@ -4,6 +4,7 @@ import {
   langFromId,
   parseModule,
 } from '@tanstack/router-utils/compiler'
+import { NODE_MODULES_RE } from '../compiler/scope'
 import { Locator } from './locate'
 import { literalNaming, relativeSpecifier } from './literal-naming'
 import { importerInScope, ownFileRule } from './rules'
@@ -21,7 +22,7 @@ export interface TraceStep {
   column?: number
 }
 
-export interface Loc {
+interface Loc {
   file?: string
   line: number
   column: number
@@ -133,8 +134,6 @@ export interface ReportContext {
   config: ImportProtectionConfig
   readSource: SourceReader
   framework: CompileStartFrameworkOptions
-  /** The app renders React Server Components: a `'use client'` module a server component imports renders in SSR too. */
-  rsc: boolean
 }
 
 /**
@@ -258,6 +257,9 @@ function selfSiteOf(
   trace: Trace,
   ctx: ReportContext,
 ): SelfSite | null {
+  if (!v.self) {
+    return null
+  }
   const denied = info.resolved ?? info.importer
   // (a marked file's importer is the module that imports it, a package's
   // too; a file name's, the last app file before it)
@@ -271,7 +273,7 @@ function selfSiteOf(
     at--
   }
   const before = trace.steps[at]
-  if (!v.self || !before) {
+  if (!before) {
     return null
   }
   // (a virtual or a package's module between them imports the file)
@@ -313,16 +315,6 @@ function selfSuggestions(
       `If ${relativizePath(site.importer, root)} should be checked, move it inside srcDirectory/include (or out of exclude/ignoreImporters)`,
       `If it needs the real module, import the file statically from a module that exclude/ignoreImporters exempts inside the scope: the file then ships to the ${envType}`,
     ]
-  }
-  // (a plain import of a marked file, from a module the compiler does not compile)
-  if (site?.cause === 'imported') {
-    return /[\\/]node_modules[\\/]/.test(site.importer)
-      ? [
-          `${relativizePath(site.importer, root)} is a module of a package: import an entry of the package the ${envType} may load`,
-        ]
-      : envType === 'client'
-        ? [...CLIENT_ENV_SUGGESTIONS]
-        : [...SERVER_FN_SUGGESTIONS]
   }
   return [
     PATTERN_IMPORT_SUGGESTION,
@@ -400,11 +392,7 @@ function suggestionsOf(
     return clientComponentSuggestions(info, ctx, marker)
   }
   // (a package's module imports a marked file: the app cannot edit it)
-  if (
-    site?.cause === 'imported' &&
-    v.rule.type === 'marker' &&
-    /[\\/]node_modules[\\/]/.test(site.importer)
-  ) {
+  if (site?.cause === 'imported' && NODE_MODULES_RE.test(site.importer)) {
     const where = relativizePath(site.importer, ctx.config.root)
     return [
       `${where} is a module of a package: import an entry of the package the ${info.envType} may load, or keep your use of it inside ${info.envType === 'client' ? 'createServerFn().handler() or createServerOnlyFn()' : 'createClientOnlyFn() or <ClientOnly>'}`,
@@ -467,7 +455,7 @@ function isAppFile(file: string, root: string): boolean {
   const prefix = root.endsWith('/') ? root : `${root}/`
   return (
     file.startsWith(prefix) &&
-    !`/${file.slice(prefix.length)}`.includes('/node_modules/')
+    !NODE_MODULES_RE.test(`/${file.slice(prefix.length)}`)
   )
 }
 

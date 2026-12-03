@@ -23,7 +23,7 @@ export interface OriginalLocation {
 const traced = new WeakMap<InputSourceMap, TraceMap>()
 
 /** The original position of a 0-based generated line/column, or null when the map does not cover it. */
-export function originalPositionFor(
+function originalPositionFor(
   map: InputSourceMap,
   line: number,
   column: number,

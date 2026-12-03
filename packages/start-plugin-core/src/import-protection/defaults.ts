@@ -1,7 +1,7 @@
 import type { ImportProtectionEnvRules } from '../schema'
 import type { Pattern } from './utils'
 
-export interface DefaultImportProtectionRules {
+interface DefaultImportProtectionRules {
   client: Required<ImportProtectionEnvRules>
   server: Required<ImportProtectionEnvRules>
 }

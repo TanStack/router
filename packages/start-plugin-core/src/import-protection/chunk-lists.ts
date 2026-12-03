@@ -126,7 +126,7 @@ export function rolldownNodeGraph(
 // Rspack
 // ---------------------------------------------------------------------------
 
-export interface RspackModuleLike {
+interface RspackModuleLike {
   resource?: string
   buildInfo?: Record<string, unknown>
   /** Inner modules of a ConcatenatedModule. */
@@ -165,7 +165,7 @@ interface RspackCompilationLike {
  * module): an edge module's is the one its id names, any other module's
  * that of its layer.
  */
-export type RspackEnvOf = (
+type RspackEnvOf = (
   module: RspackModuleLike,
   holder: RspackModuleLike,
 ) => string

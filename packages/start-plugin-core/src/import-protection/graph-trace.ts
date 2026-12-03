@@ -53,7 +53,7 @@ export interface NodeGraph {
 }
 
 /** A node's key, for sets. */
-export const nodeKey = (node: GraphNode): string => `${node.env}\0${node.id}`
+const nodeKey = (node: GraphNode): string => `${node.env}\0${node.id}`
 
 export interface IndexedEdge {
   /** The target's canonical id (as the env's resolver gave it). */
@@ -84,7 +84,8 @@ export function readSourceFile(path: string): string | null {
 export class IdsByFile {
   private readonly ids = new Map<string, Set<string>>()
 
-  add(id: string, file = traceFile(id)): void {
+  add(id: string): void {
+    const file = traceFile(id)
     let set = this.ids.get(file)
     if (!set) {
       set = new Set()
@@ -94,7 +95,8 @@ export class IdsByFile {
   }
 
   /** Forgets one id. */
-  delete(id: string, file = traceFile(id)): void {
+  delete(id: string): void {
+    const file = traceFile(id)
     const set = this.ids.get(file)
     set?.delete(id)
     if (set?.size === 0) {
@@ -193,11 +195,6 @@ export class EdgeIndex {
 
   has(importerId: string): boolean {
     return this.forward.has(importerId)
-  }
-
-  /** The edges of an importer (Rspack: recorded in its `buildInfo` for a restored module's traces). */
-  edgesOf(importerId: string): Array<IndexedEdge> {
-    return [...(this.forward.get(importerId)?.byTarget.values() ?? [])]
   }
 
   /** Forgets the edges of every importer id of a deleted file. */

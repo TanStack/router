@@ -9,7 +9,7 @@ export interface CompiledMatcher {
 
 const globLikePatternRE = /[*?![\]{}()]/
 
-export function isLiteralMatcherPattern(pattern: string): boolean {
+function isLiteralMatcherPattern(pattern: string): boolean {
   return !globLikePatternRE.test(pattern)
 }
 
@@ -18,7 +18,7 @@ export function isLiteralMatcherPattern(pattern: string): boolean {
  * String patterns use picomatch for full glob support (**, *, ?, braces, etc.).
  * RegExp patterns are used as-is.
  */
-export function compileMatcher(pattern: Pattern): CompiledMatcher {
+function compileMatcher(pattern: Pattern): CompiledMatcher {
   if (pattern instanceof RegExp) {
     // RegExp with `g` or `y` flags are stateful because `.test()` mutates
     // `lastIndex`. Reset it to keep matcher evaluation deterministic.

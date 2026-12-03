@@ -69,7 +69,7 @@ import type {
 } from './edge-modules'
 import type { NodeGraph, SourceReader, Trace } from './graph-trace'
 import type { DevReport, DevReporterOptions, ReportSink } from './report'
-import type { EnvType, RuleRef } from './rules'
+import type { EnvType, MarkerReader, RuleRef } from './rules'
 import type {
   EdgeViolation,
   RspackImportProtectionBuildInfo,
@@ -88,8 +88,6 @@ export interface CreateImportProtectionOptions {
   mode: ImportProtectionMode
   /** How the host names edge modules (default: Vite ids). */
   ids?: EdgeModuleIds
-  /** Reads a source file's raw text, synchronously (trace positions, `EdgeIndex`); default `node:fs`. */
-  readSource?: SourceReader
   /**
    * Whether a path is an entry of the app (router, start, client and server
    * entries): a marked entry compiled in the env its marker denies is its
@@ -130,7 +128,6 @@ export function createImportProtection(
         config,
         opts.ids ?? viteEdgeModuleIds,
         opts.isEntry ?? (() => false),
-        opts.readSource,
         opts.framework,
         opts.rsc ?? false,
         opts.reportsSharedLate ?? false,
@@ -141,28 +138,24 @@ export function createImportProtection(
 /**
  * Whether a module id is one of `ids` (a compilation's modules): as given
  * (most ids are already in the form the hosts record), else compared as the
- * compiler keys an output, `key` (default: its canonical id with its owned
- * query for a derived one; a host passes its own canonical form first)
- * (`ImportProtectionEnv.hold`). The second form is built on the first miss
- * only: an id that left the compilation is rare.
+ * compiler keys an output (`outputKey`) (`ImportProtectionEnv.hold`). The
+ * second form is built on the first miss only: an id that left the
+ * compilation is rare.
  */
-export function heldIn(
-  ids: Iterable<string>,
-  key: (id: string) => string = outputKey,
-): (id: string) => boolean {
+export function heldIn(ids: Iterable<string>): (id: string) => boolean {
   const held = new Set(ids)
   let keys: Set<string> | null = null
   return (id) => {
     if (held.has(id)) {
       return true
     }
-    keys ??= new Set([...held].map(key))
-    return keys.has(key(id))
+    keys ??= new Set([...held].map(outputKey))
+    return keys.has(outputKey(id))
   }
 }
 
 /** An output's key: its canonical id, with its owned query for a derived output. */
-export function outputKey(id: string): string {
+function outputKey(id: string): string {
   const identity = identify(normalizePath(id))
   return identity.derived
     ? deriveId(identity.canonicalId, identity.derived)
@@ -193,21 +186,24 @@ export class ImportProtection {
   private readonly notified = new Map<string, Set<string>>()
   /** How reports are formatted. */
   readonly report: ReportContext
+  /** Whether the app renders React Server Components (`CreateImportProtectionOptions.rsc`). */
+  readonly rsc: boolean
+  /** Raw source text for trace positions, markers and literals. */
+  readonly readSource: SourceReader = readSourceFile
 
   constructor(
     readonly config: ImportProtectionConfig,
     readonly ids: EdgeModuleIds,
     /** Whether a path is an app entry (`CreateImportProtectionOptions.isEntry`). */
     readonly isEntry: (path: string) => boolean,
-    /** Raw source text for trace positions (`CreateImportProtectionOptions.readSource`). */
-    readonly readSource: SourceReader = readSourceFile,
     readonly framework: CompileStartFrameworkOptions = 'react',
     rsc = false,
     /** Whether the host reports shared modules from its final graph (`CreateImportProtectionOptions.reportsSharedLate`). */
     readonly reportsSharedLate = false,
   ) {
     this.planner = importEdgesPlanner(this)
-    this.report = { config, readSource, framework, rsc }
+    this.rsc = rsc
+    this.report = { config, readSource: this.readSource, framework }
   }
 
   /** The marker specifiers to give the session's `RawFactsCache` (every analysis must agree on markers). */
@@ -358,13 +354,7 @@ export class ImportProtection {
   deniedItself(
     envType: EnvType,
     id: string,
-    marker: (
-      id: string,
-    ) =>
-      | MarkerKind
-      | 'conflict'
-      | null
-      | Promise<MarkerKind | 'conflict' | null>,
+    marker: MarkerReader,
   ): Promise<RuleRef | null> {
     const { path, real } = identify(id)
     if (real === 'all') {
@@ -501,9 +491,8 @@ function unknownEdgeLoad(
 }
 
 /**
- * A registered edge, by its key (`ImportProtectionEnv.modules`): the
- * import's state, of which an edge module is one form. The names
- * (`modules`, `defineModule`) still say module for what holds edges.
+ * A registered edge module, by its key (`ImportProtectionEnv.modules`): the
+ * state of the imports it stands for.
  */
 interface RegisteredModule {
   content: EdgeModuleContent
@@ -531,7 +520,7 @@ interface RegisteredModule {
 }
 
 /** A compile output, as `compileModule` returns it (structural). */
-export interface CompiledOutputLike {
+interface CompiledOutputLike {
   output: string
   facts: { planners: Record<string, unknown> }
 }
@@ -550,7 +539,7 @@ export interface IpRecord {
 }
 
 /** An edge module a judgement's code names (`defineEdges`), with `allowImport`'s decision on it (null: undecided, the mock). */
-export interface EdgeDefinition {
+interface EdgeDefinition {
   key: string
   content: EdgeModuleContent
   verdict: 'mock' | 'real' | null
@@ -606,11 +595,8 @@ export class ImportProtectionEnv {
   /** Dev report queue (`useDevReporter`). */
   reporter: DevReporter | null = null
   readonly modules = new Map<string, RegisteredModule>()
-  /** The edge modules of each importer's last compile, by importer id. */
-  private readonly byImporter = new Map<
-    string,
-    { importerId: string; keys: Set<string> }
-  >()
+  /** The edge modules of each importer's last compile that has some, by importer id. */
+  private readonly byImporter = new Map<string, Set<string>>()
   private readonly importersByFile = new IdsByFile()
   /** The edge keys holding a deferred violation (`RegisteredModule.deferred`), by its importer's file: what `forget` and `hold` release. */
   private readonly deferredByFile = new Map<string, Set<string>>()
@@ -682,7 +668,7 @@ export class ImportProtectionEnv {
         continue
       }
       await this.notify(v)
-      this.report(v)
+      this.enqueueMock(v)
     }
   }
 
@@ -832,7 +818,7 @@ export class ImportProtectionEnv {
       judgement.reports.push(async (current) => {
         await this.notify(self)
         if (current()) {
-          this.report(self)
+          this.enqueueMock(self)
         }
       })
     }
@@ -855,18 +841,15 @@ export class ImportProtectionEnv {
     }
     return (async () => {
       const errors: Array<DevReport> = []
+      /** `allowImport`'s answer on each edge module (none without `allowImport`: the edge stays undecided). */
+      const verdicts = new Map<string, 'mock' | 'real'>()
       for (const v of violations) {
         if (v.env !== this.name || v.pending) {
           continue
         }
         const allowed = await this.allows(v)
-        // (no `allowImport`: no decision, the edge stays undecided)
         if (this.ip.config.allowImport) {
-          for (const e of judgement.edgeModules) {
-            if (e.key === v.module.key) {
-              e.verdict = allowed ? 'real' : 'mock'
-            }
-          }
+          verdicts.set(v.module.key, allowed ? 'real' : 'mock')
         }
         if (dev && !allowed) {
           if (v.behavior === 'error') {
@@ -875,10 +858,13 @@ export class ImportProtectionEnv {
           judgement.reports.push(async (current) => {
             await this.notify(v)
             if (current()) {
-              this.report(v)
+              this.enqueueMock(v)
             }
           })
         }
+      }
+      for (const e of judgement.edgeModules) {
+        e.verdict = verdicts.get(e.key) ?? e.verdict
       }
       judgement.error ??= this.errorOf(errors)
       return judgement
@@ -940,14 +926,8 @@ export class ImportProtectionEnv {
    * import-protection error).
    */
   retire(importerId: string): void {
-    if (this.byImporter.has(importerId)) {
-      this.importersByFile.delete(importerId, traceFile(importerId))
-      this.forgetImporter(importerId)
-    }
+    this.forgetImporter(importerId)
     this.edges.delete(importerId)
-    if (this.shared.size > 0) {
-      this.shared.delete(normalizePath(importerId))
-    }
   }
 
   /** Whether a commit left a record of `importerId` (`commit`; `retire` clears it). */
@@ -1080,13 +1060,14 @@ export class ImportProtectionEnv {
   /**
    * Development: whether a module restored from the persistent cache with
    * this record must be built again: its violations are this session's to
-   * report (another session reported them). The cache's version holds the
-   * compiler's key (`compilerCacheKey`), so its records are of this version.
+   * report (another session reported them). A record of another version
+   * is never read, as `replay` reads none.
    */
   unjudged(importerId: string, info: unknown): boolean {
-    const record = info as RspackImportProtectionBuildInfo
+    const record = info as RspackImportProtectionBuildInfo | undefined
     return (
       this.ip.config.mode === 'dev' &&
+      record?.version === RSPACK_BUILD_INFO_VERSION &&
       record.env === this.name &&
       record.violations.length > 0 &&
       !this.byImporter.has(importerId)
@@ -1118,6 +1099,7 @@ export class ImportProtectionEnv {
       : null
   }
 
+  /** Records an importer's violations (an importer without any holds no record), releasing the edge modules of its previous record it no longer has. */
   private register(importerId: string, violations: Array<EdgeViolation>): void {
     const keys = new Set<string>()
     for (const v of violations) {
@@ -1130,29 +1112,27 @@ export class ImportProtectionEnv {
         v,
       )
     }
-
-    const previous = this.byImporter.get(importerId)?.keys
-    if (!previous) {
-      this.importersByFile.add(importerId, traceFile(importerId))
+    const previous = this.byImporter.get(importerId)
+    if (keys.size === 0) {
+      this.forgetImporter(importerId)
+      return
     }
-    this.byImporter.set(importerId, { importerId, keys })
-    if (previous) {
-      for (const key of previous) {
-        if (!keys.has(key)) {
-          this.release(importerId, key)
-        }
+    if (!previous) {
+      this.importersByFile.add(importerId)
+    }
+    this.byImporter.set(importerId, keys)
+    for (const key of previous ?? []) {
+      if (!keys.has(key)) {
+        this.release(importerId, key)
       }
     }
   }
 
-  /** Dev: queues a mock report; returns the report of an `error` violation (the importer must fail). */
-  private report(v: EdgeViolation): Array<DevReport> {
-    const report = this.devReport(v)
-    if (v.behavior === 'error') {
-      return [report]
+  /** Dev: queues the report of a `mock` violation (an `error` one fails its importer instead, with its `devReport`). */
+  private enqueueMock(v: EdgeViolation): void {
+    if (v.behavior === 'mock') {
+      this.reporter?.enqueue(this.devReport(v))
     }
-    this.reporter?.enqueue(report)
-    return []
   }
 
   /** Dev: the report of a violation (its trace read from the graph when first read). */
@@ -1174,22 +1154,24 @@ export class ImportProtectionEnv {
    * shared modules the compilation's graph reaches, reported now as their
    * own violations. `log` says how often: `'once'` drops what was reported
    * (`notify`, the reporter), `'always'` reports them in every compilation
-   * bundling them. The errors of `behavior: 'error'` are returned: the
-   * compilation fails with them.
+   * bundling them. The error of `behavior: 'error'` is returned: the
+   * compilation fails with it.
    */
-  async reportShared(): Promise<Array<string>> {
+  async reportShared(): Promise<string | null> {
     if (this.ip.config.mode !== 'dev' || !this.graph) {
-      return []
+      return null
     }
     const errors: Array<DevReport> = []
     for (const self of this.shared.values()) {
       if (this.reachable(self.importerId)) {
         await this.notify(self)
-        errors.push(...this.report(self))
+        if (self.behavior === 'error') {
+          errors.push(this.devReport(self))
+        }
+        this.enqueueMock(self)
       }
     }
-    const error = this.errorOf(errors)
-    return error ? [error.message] : []
+    return this.errorOf(errors)?.message ?? null
   }
 
   private errorOf(errors: Array<DevReport>): Error | null {
@@ -1264,7 +1246,10 @@ export class ImportProtectionEnv {
       const errors: Array<DevReport> = []
       for (const v of pending) {
         await this.notify(v)
-        errors.push(...this.report(v))
+        if (v.behavior === 'error') {
+          errors.push(this.devReport(v))
+        }
+        this.enqueueMock(v)
       }
       for (const v of overtaken) {
         errors.push(this.devReport(v))
@@ -1335,10 +1320,9 @@ export class ImportProtectionEnv {
         this.edges.delete(importerId)
       }
     }
-    for (const [id, { importerId }] of [...this.byImporter]) {
+    for (const importerId of [...this.byImporter.keys()]) {
       if (!holds(importerId)) {
-        this.importersByFile.delete(id, traceFile(importerId))
-        this.forgetImporter(id)
+        this.forgetImporter(importerId)
       }
     }
     for (const file of [...this.deferredByFile.keys()]) {
@@ -1349,7 +1333,7 @@ export class ImportProtectionEnv {
   /** Forgets a deleted file's importer records (edges, violations of its ids). `allowImport` is asked once per import for the session: its answers stay. */
   forget(path: string): void {
     this.edges.forget(path)
-    for (const id of this.importersByFile.take(path)) {
+    for (const id of [...this.importersByFile.take(path)]) {
       this.forgetImporter(id)
     }
     this.releaseDeferred(path, () => true)
@@ -1388,11 +1372,17 @@ export class ImportProtectionEnv {
     }
   }
 
-  /** Forgets an importer's records (by importer id). */
-  private forgetImporter(id: string): void {
-    const { importerId, keys } = this.byImporter.get(id)!
-    this.byImporter.delete(id)
-    this.shared.delete(normalizePath(importerId))
+  /** Forgets an importer's records (by importer id): its violations and shared state. */
+  private forgetImporter(importerId: string): void {
+    const keys = this.byImporter.get(importerId)
+    if (this.shared.size > 0) {
+      this.shared.delete(normalizePath(importerId))
+    }
+    if (!keys) {
+      return
+    }
+    this.byImporter.delete(importerId)
+    this.importersByFile.delete(importerId)
     for (const key of keys) {
       this.release(importerId, key)
     }
@@ -1415,7 +1405,7 @@ export class ImportProtectionEnv {
   }
 
   /** The code of an edge module of this environment in its current state (the mock unless `allowImport` allowed its edge). */
-  edgeLoad(id: string, key: string): EdgeModuleLoad | null {
+  edgeLoad(id: string, key: string): EdgeModuleLoad {
     const m = this.edgeOf(id, key)
     if (!m) {
       return unknownEdgeLoad(

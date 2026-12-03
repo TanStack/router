@@ -31,7 +31,6 @@ export interface DevReporterOptions {
   sink: ReportSink
   /** Whether the graph knows how `importerId` is reached (it has importers or is an entry). */
   reachable: (importerId: string) => boolean
-  now?: () => number
   setTimer?: (fn: () => void, ms: number) => unknown
   clearTimer?: (timer: unknown) => void
 }
@@ -46,12 +45,10 @@ export class DevReporter {
   private timer: unknown = null
   private attempt = 0
   private closed = false
-  private readonly now: () => number
   private readonly setTimer: (fn: () => void, ms: number) => unknown
   private readonly clearTimer: (timer: unknown) => void
 
   constructor(private readonly opts: DevReporterOptions) {
-    this.now = opts.now ?? Date.now
     this.setTimer =
       opts.setTimer ??
       ((fn, ms) => {
@@ -86,7 +83,7 @@ export class DevReporter {
     ) {
       return
     }
-    this.queue.push({ ...report, at: this.now() })
+    this.queue.push({ ...report, at: Date.now() })
     this.schedule(true)
   }
 
@@ -97,7 +94,7 @@ export class DevReporter {
       this.timer = null
     }
     const keep: typeof this.queue = []
-    const now = this.now()
+    const now = Date.now()
     for (const r of this.queue) {
       if (
         !force &&
@@ -147,14 +144,25 @@ export class DevReporter {
     this.queue = []
   }
 
+  /** Arms the timer: a fresh report starts the backoff over, no wait outlasts the oldest report's `MAX_WAIT`. */
   private schedule(fresh: boolean): void {
-    if (this.timer !== null || this.closed) {
+    if (this.closed) {
       return
     }
     if (fresh) {
+      if (this.timer !== null) {
+        this.clearTimer(this.timer)
+      }
       this.attempt = 0
     }
-    const delay = DELAYS[Math.min(this.attempt, DELAYS.length - 1)]!
+    const oldest = this.queue[0]!.at
+    const delay = Math.max(
+      0,
+      Math.min(
+        DELAYS[Math.min(this.attempt, DELAYS.length - 1)]!,
+        oldest + MAX_WAIT - Date.now(),
+      ),
+    )
     this.attempt++
     this.timer = this.setTimer(() => {
       this.timer = null

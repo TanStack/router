@@ -366,7 +366,7 @@ export function importEdgesPlanner(
       rule,
       await describeTarget(id, ctx),
     )
-    if (ip.report.rsc && ctx.env.type === 'server' && isUseClient(ctx)) {
+    if (ip.rsc && ctx.env.type === 'server' && isUseClient(ctx)) {
       own.useClient = true
     }
     return own

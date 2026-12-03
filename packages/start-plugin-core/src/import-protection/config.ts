@@ -9,8 +9,7 @@ import {
   getMarkerSpecifiers,
 } from './defaults'
 import { compileMatchers } from './matchers'
-import { dedupePatterns, normalizeFilePath } from './utils'
-import type { ImportProtectionEnvRules } from './adapterUtils'
+import { dedupePatterns, normalizeFilePath, patternKey } from './utils'
 import type { CompiledMatcher } from './matchers'
 import type { AllowImportInfo, ViolationInfo } from './trace'
 import type { ImportProtectionOptions } from '../schema'
@@ -26,6 +25,13 @@ type AllowImport = (
   info: AllowImportInfo,
 ) => void | boolean | Promise<void | boolean>
 
+/** An environment type's rules, compiled. */
+export interface CompiledEnvRules {
+  specifiers: Array<CompiledMatcher>
+  files: Array<CompiledMatcher>
+  excludeFiles: Array<CompiledMatcher>
+}
+
 export interface ImportProtectionConfig {
   /** Absolute project root (paths are matched relative to it). */
   root: string
@@ -37,7 +43,7 @@ export interface ImportProtectionConfig {
   mockAccess: MockAccess
   log: 'once' | 'always'
   maxTraceDepth: number
-  rules: { client: ImportProtectionEnvRules; server: ImportProtectionEnvRules }
+  rules: { client: CompiledEnvRules; server: CompiledEnvRules }
   include: Array<CompiledMatcher>
   exclude: Array<CompiledMatcher>
   ignoreImporters: Array<CompiledMatcher>
@@ -119,8 +125,7 @@ export function resolveImportProtectionConfig(
   const maxTraceDepth = options?.maxTraceDepth ?? 20
   const root = normalizeFilePath(ctx.root)
   const srcDirectory = normalizeFilePath(ctx.srcDirectory)
-  const patternKey = (list: Array<string | RegExp>) =>
-    list.map((p) => (typeof p === 'string' ? `s:${p}` : `r:${String(p)}`))
+  const patternKeys = (list: Array<string | RegExp>) => list.map(patternKey)
   return {
     root,
     srcDirectory,
@@ -156,19 +161,19 @@ export function resolveImportProtectionConfig(
       mockAccess,
       rules: {
         client: {
-          specifiers: patternKey(rulePatterns.client.specifiers),
-          files: patternKey(rulePatterns.client.files),
-          excludeFiles: patternKey(rulePatterns.client.excludeFiles),
+          specifiers: patternKeys(rulePatterns.client.specifiers),
+          files: patternKeys(rulePatterns.client.files),
+          excludeFiles: patternKeys(rulePatterns.client.excludeFiles),
         },
         server: {
-          specifiers: patternKey(rulePatterns.server.specifiers),
-          files: patternKey(rulePatterns.server.files),
-          excludeFiles: patternKey(rulePatterns.server.excludeFiles),
+          specifiers: patternKeys(rulePatterns.server.specifiers),
+          files: patternKeys(rulePatterns.server.files),
+          excludeFiles: patternKeys(rulePatterns.server.excludeFiles),
         },
       },
-      include: patternKey(include),
-      exclude: patternKey(exclude),
-      ignoreImporters: patternKey(ignoreImporters),
+      include: patternKeys(include),
+      exclude: patternKeys(exclude),
+      ignoreImporters: patternKeys(ignoreImporters),
     }),
   }
 }
