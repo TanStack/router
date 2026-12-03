@@ -214,6 +214,19 @@ import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without aski
   way. SPEC J2.2, G4. No pin (system review wave 1, u4#5, `/home/flo/compiler-rewrite-notes/sysreview-u4-astra.md`).
   Fix: the fingerprint is the restored route's effective groupings, or a callback-configured route is rebuilt at
   restore.
+- **Rsbuild: a denied script requested with an asset query Rsbuild runs as code gets the mock of an asset** (a bare
+  `import './s.server.ts?url'`; a `?raw` import a user rule types as JavaScript): the importer's plan judges a
+  resolution, which has no module type yet, so it keeps the query and describes the target as an asset, while the
+  module's own compile drops it (`canonicalResource`: Rspack types the module as a script). The client gets a mock that
+  is not the evaluated module's (never server code). SPEC J6.8. No pin (edge; landing-3 review, P1). Fix: the
+  importer's plan and the module's compile agree on the target's kind, from the module type.
+- **A `physical()` mount moved from directory A to B and back to A can miss a file created in A meanwhile**: the
+  generator's watcher never unwatches (chokidar keeps an unwatched path ignored), and filters events by its current
+  targets; a file created in A while the re-scan for the move back still runs is filtered against B's targets and not
+  reported again, so its route stays out of the tree until another event under A. SPEC J1.10. No pin (a timing
+  window; landing-3 review, G1); `router-generator/tests/watch-session.test.ts` "a physical() mount moved away from a
+  directory and back to its parent sees the files created under that directory" holds the settled case. Fix: the
+  re-scan for the new targets reports what it finds against them, so an event filtered during it is not lost.
 
 ## Known incorrect rejections (accepted, R89)
 
