@@ -508,11 +508,8 @@ function envCompilerPlugins(
         })
       }
       // a map only for an output that emits maps (the bundler asks for none otherwise)
-      if (!output.sourcemap) {
-        return { code: patched.code, map: null }
-      }
       const builder = new OutputBuilder(new SourceText(code), chunk.fileName, {
-        map: true,
+        map: Boolean(output.sourcemap),
       })
       let pos = 0
       for (const e of patched.edits) {
