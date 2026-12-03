@@ -344,4 +344,25 @@ export const routes = rootRoute('__root.tsx', [${children}])
 
     expect(await app.run()).toBe(false)
   })
+  // A module's Start compile reads the modules it imports, which its cache key doesn't hold.
+  test('a test gets a module whose imported helper stopped being a Start factory since an earlier run, with the edit', async () => {
+    const app = await createVitestApp({
+      'src/helper.ts': `export { createClientOnlyFn as wrap } from '@tanstack/react-start'\n`,
+      'src/consumer.ts': `import { wrap } from './helper'
+export const value = wrap(() => 'original')()
+`,
+      'tests/consumer.test.ts': recordingTest(
+        `import { value } from '../src/consumer'`,
+        'value',
+      ),
+    })
+
+    expect(await app.run()).toBe('original')
+
+    await app.write({
+      'src/helper.ts': `export const wrap = (f: () => string) => () => 'edited'\n`,
+    })
+
+    expect(await app.run()).toBe('edited')
+  })
 })

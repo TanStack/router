@@ -3,7 +3,6 @@ import { tanstackRouterGenerator } from '@tanstack/router-plugin/vite'
 import path from 'pathe'
 import { normalizePath } from 'vite'
 import { watchDependencies } from '@tanstack/router-utils/compiler'
-import { RouteRegistryView } from '@tanstack/router-plugin/planners'
 import { VITE_ENVIRONMENT_NAMES } from '../../constants'
 import { startGeneratorConfig } from '../../start-router-plugin/generator-config'
 import { createClientRouteTree } from '../../start-router-plugin/client-route-tree'
@@ -68,26 +67,6 @@ export function tanStackStartRouter(
     applyToEnvironment: (env) => env.name === VITE_ENVIRONMENT_NAMES.client,
     configureServer(server) {
       clientEnvironment = server.environments[VITE_ENVIRONMENT_NAMES.client]
-    },
-    // Vitest stores compiled modules on disk and keys each by its file and
-    // the config. What `load` returns for the route tree also depends on the
-    // other route files: the routes that only the server uses are left out.
-    // A route that got its first client option leaves the generated file as
-    // it is, so the key would still fit the route tree without that route.
-    // And a module's code depends on whether the generator lists its file,
-    // and as which route (a virtual route config edit changes neither).
-    configureVitest({ defineCacheKeyGenerator }) {
-      const routes = new RouteRegistryView(routerPluginContext)
-      defineCacheKeyGenerator(({ environment, id }) => {
-        if (
-          environment.name === VITE_ENVIRONMENT_NAMES.client &&
-          isGeneratedRouteTree(id)
-        ) {
-          // Not cached: `load` builds it in every run.
-          return false
-        }
-        return routes.digestFor(id.replace(/\?.*$/, '')) ?? undefined
-      })
     },
     config() {
       type LoadObjectHook = Extract<

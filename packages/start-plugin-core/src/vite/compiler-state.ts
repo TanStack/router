@@ -40,6 +40,7 @@ import { isVitestRun } from '../test-mode'
 import {
   DEPENDENCY_SCRIPT_RE,
   NODE_MODULES_RE,
+  SCRIPT_ID_RE,
   dependencyTextFilter,
   untestedDependencyIds,
 } from '../compiler/scope'
@@ -673,6 +674,19 @@ export class ViteCompilerState implements ClientBuilds {
   /** The session of an environment's run (`ViteRunSessions.of`). */
   sessionOf(environment: Environment): Session {
     return this.runs.of(environment)
+  }
+
+  /**
+   * Whether the compiler compiles the script module `id` of `environment`,
+   * whose text is `code` (its session's compile scope); without a known
+   * run, any script of a compiler environment.
+   */
+  compiles(environment: Environment, id: string, code: string): boolean {
+    if (!this.envNames.has(environment.name) || !SCRIPT_ID_RE.test(id)) {
+      return false
+    }
+    const s = this.runs.peek(environment)
+    return !s || s.start.compiles(identify(id).path, code)
   }
 
   /** Dev: the server of `environment` closed (Vite closes each environment's plugins): its session stops listening. */
