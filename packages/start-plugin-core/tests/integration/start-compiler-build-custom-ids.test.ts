@@ -73,8 +73,24 @@ export const café = createServerFn().handler(async () => 'café')
 export const again = { _under: createServerFn().handler(async () => 'under again') }
 `,
     })
+    cases.text = await host.case({
+      'placeholder-text.ts': `import { createServerFn } from '@tanstack/react-start'
+export const text = '__TSS_FN_ID_example__'
+export const fn = createServerFn().handler(async () => text)
+`,
+    })
     await host.preview()
   }, 60_000)
+
+  test('app text spelling an id placeholder builds and keeps its text', async () => {
+    const file = 'placeholder-text.ts'
+    expect(await inPage(cases.text!, 'return module.text', { file })).toBe(
+      '__TSS_FN_ID_example__',
+    )
+    expect(await callBothWays(cases.text!, 'module.fn', file)).toBe(
+      '__TSS_FN_ID_example__',
+    )
+  })
 
   test('giving one id to every server fn of a module: each reaches its own handler', async () => {
     expect(

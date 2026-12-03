@@ -48,9 +48,26 @@ const PLACEHOLDER_RE = /__TSS_FN_ID_([A-Za-z0-9_-]+)__/g
 
 /** The placeholder token of a server fn whose final id a custom generator decides at `renderChunk`. */
 function placeholderToken(key: ServerFnKey): string {
-  return Buffer.from(`${key.rootRel}#${key.stableKey}`, 'utf8').toString(
-    'base64url',
-  )
+  return Buffer.from(
+    JSON.stringify([key.rootRel, key.stableKey]),
+    'utf8',
+  ).toString('base64url')
+}
+
+/** Whether `token` is one `placeholderToken` gives (app text may spell a placeholder too). */
+function isPlaceholderToken(token: string): boolean {
+  try {
+    const key: unknown = JSON.parse(
+      Buffer.from(token, 'base64url').toString('utf8'),
+    )
+    return (
+      Array.isArray(key) &&
+      key.length === 2 &&
+      key.every((part) => typeof part === 'string')
+    )
+  } catch {
+    return false
+  }
 }
 
 export function placeholderId(key: ServerFnKey): string {
@@ -140,34 +157,31 @@ export class FunctionIdAllocator {
   }
 
   /**
-   * Replaces every placeholder of `code`, escaped for the string literal
-   * it is in (the character before it is the quote); unknown tokens are
-   * left (a diagnostic for the host).
+   * The edits replacing every placeholder of `code`, escaped for the string
+   * literal it is in (the character before it is the quote), and the tokens
+   * of placeholders without an id (a diagnostic for the host). Text that only
+   * spells a placeholder is left.
    */
   patch(code: string): {
-    code: string
     edits: Array<{ start: number; end: number; text: string }>
     missing: Array<string>
   } {
     const edits: Array<{ start: number; end: number; text: string }> = []
     const missing: Array<string> = []
-    let out = ''
-    let last = 0
-    PLACEHOLDER_RE.lastIndex = 0
-    let m: RegExpExecArray | null
-    while ((m = PLACEHOLDER_RE.exec(code)) !== null) {
-      const id = this.final.get(m[1]!)
-      if (id === undefined) {
-        missing.push(m[1]!)
-        continue
+    for (const m of code.matchAll(PLACEHOLDER_RE)) {
+      const token = m[1]!
+      const id = this.final.get(token)
+      if (id !== undefined) {
+        edits.push({
+          start: m.index,
+          end: m.index + m[0].length,
+          text: escapeFor(code[m.index - 1], id),
+        })
+      } else if (isPlaceholderToken(token)) {
+        missing.push(token)
       }
-      const text = escapeFor(code[m.index - 1], id)
-      edits.push({ start: m.index, end: m.index + m[0].length, text })
-      out += code.slice(last, m.index) + text
-      last = m.index + m[0].length
     }
-    out += code.slice(last)
-    return { code: out, edits, missing }
+    return { edits, missing }
   }
 }
 
