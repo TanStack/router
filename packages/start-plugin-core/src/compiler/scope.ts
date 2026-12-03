@@ -88,6 +88,15 @@ export const LATE_PASS_RE = new RegExp(
 /** A script module (`langFromId`: a Vue SFC's `x.vue?vue&type=script&lang.ts` too), in every pass of a host. */
 export const SCRIPT_ID_RE = scriptIdRe()
 
+/**
+ * An id filter of the files that are no code (`isCodeFile`): an absolute
+ * path, neither a script's id nor of a late-pass type. A host's filter in
+ * front of the exact check (`isBytesId`), which takes what it lets through.
+ */
+export const NO_CODE_FILE_RE = new RegExp(
+  String.raw`^(?!${SCRIPT_ID_RE.source})(?![^?]*\.(?:${LATE_PASS_EXTENSIONS.join('|')})(?:\?|$))(?:\/|[A-Za-z]:\/)`,
+)
+
 /** A dependency's script module, wherever it is (`node_modules` in its path, not its query). */
 export const DEPENDENCY_SCRIPT_RE = scriptIdRe(
   String.raw`[^?]*[\\/]node_modules[\\/]`,

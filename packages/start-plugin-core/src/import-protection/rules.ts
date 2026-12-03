@@ -211,38 +211,42 @@ export function liftOf(rule: RuleRef | null): RealLift | null {
   return rule === null ? null : rule.type === 'marker' ? 'all' : 'file'
 }
 
-/**
- * Files that are no code: a pattern can reach them, and nothing compiles
- * them (their name is all a rule reads): styles, data, markup, and the
- * asset types Vite (`KNOWN_ASSET_TYPES`) and Rsbuild build in. A type a
- * user adds (`assetsInclude`) is not known here.
- */
-export const ASSET_FILE_RE =
-  /\.(?:css|scss|sass|less|styl|stylus|pcss|postcss|sss|json|json5|yaml|yml|toml|html|wasm|zip|a?png|bmp|jpe?g|jfif|pjpeg|pjp|gif|svg|ico|webp|avif|cur|jxl|tiff?|mp4|webm|ogg|mp3|wav|flac|aac|opus|mov|m4a|vtt|woff2?|eot|ttf|ttc|otf|webmanifest|pdf|txt)(?:\?|$)/i
-
-/**
- * Whether an id is a file's code, which a compile reads (a script, an SFC,
- * MDX): an absolute path, not its bytes (an asset) nor a virtual module.
- * Only code has a module of its own for an import that vouches for it
- * (`realId`).
- */
-export function isCode(id: string): boolean {
-  const { path } = identify(id)
-  return (
-    /^(?:\/|[A-Za-z]:\/)/.test(path) &&
-    !isAssetId(id) &&
-    !ASSET_FILE_RE.test(path)
-  )
-}
+/** An absolute path, POSIX or Windows (normalized: forward slashes). */
+const ABSOLUTE_PATH_RE = /^(?:\/|[A-Za-z]:\/)/
 
 /**
  * Whether a file is code, which alone carries a marker (decision 12-03): a
  * script Start parses or a type whose JavaScript the late pass compiles
- * (`.vue`, `.mdx`, …). Any other file's bytes (`.sql`, `.json`, `.css`, a
- * binary) are judged by its name only, and never read.
+ * (`.vue`, `.mdx`, …). Any other file (`.sql`, `.json`, `.css`, a binary, a
+ * type the app adds to its bundler's assets) is judged by its name only,
+ * its bytes never read. The one rule of every host's choice between a
+ * file's code and its bytes (`isCode`, `isBytesId`, Rsbuild's asset rule).
  */
-function isCodeFile(path: string): boolean {
+export function isCodeFile(path: string): boolean {
   return langFromId(path) !== null || LATE_PASS_RE.test(path)
+}
+
+/**
+ * Whether an id is a file's code, which a compile reads (a script, an SFC,
+ * MDX): an absolute path of code (`isCodeFile`), not its bytes (an asset
+ * query) nor a virtual module. Only code has a module of its own for an
+ * import that vouches for it (`realId`).
+ */
+export function isCode(id: string): boolean {
+  const { path } = identify(id)
+  return ABSOLUTE_PATH_RE.test(path) && !isAssetId(id) && isCodeFile(path)
+}
+
+/**
+ * Whether an id is a file's bytes, which no compile reads: an asset query
+ * (`x.ts?raw`, `x.svg?url`), or a file that is no code (`isCodeFile`).
+ */
+export function isBytesId(id: string): boolean {
+  if (isAssetId(id)) {
+    return true
+  }
+  const { path } = identify(id)
+  return ABSOLUTE_PATH_RE.test(path) && !isCodeFile(path)
 }
 
 /**

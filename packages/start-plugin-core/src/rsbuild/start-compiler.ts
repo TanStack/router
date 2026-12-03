@@ -18,7 +18,7 @@ import {
   EVALUATED_EDGE_QUERY,
   RUNTIME_EDGE_QUERY,
 } from '../import-protection/edge-modules'
-import { ASSET_FILE_RE, ownFileRule } from '../import-protection/rules'
+import { ownFileRule } from '../import-protection/rules'
 import { LATE_PASS_RE, SCRIPT_ID_RE } from '../compiler/scope'
 import { EDGE_STUB, StartRsbuildCompilerSession } from './compiler-session'
 import { createStartHostPlugin } from './host-plugin'
@@ -251,13 +251,14 @@ export function registerStartCompiler(
       }
       rules.push(
         { resourceQuery: ASSET_QUERY_RE, rules: [denied] },
-        // a file of no compile, whatever reaches it (`new URL('./x.txt',
-        // import.meta.url)`, a pattern import), as Vite's `load` sees it;
-        // not code another loader compiles (an SFC, MDX: the late pass
-        // judges its module, a vouched one under its own id)
+        // a file that is no code (`isCodeFile`, as a native condition),
+        // whatever reaches it (`new URL('./x.sql', import.meta.url)`, a
+        // pattern import), as Vite's `load` sees it; not code another loader
+        // compiles (an SFC, MDX: the late pass judges its module, a vouched
+        // one under its own id)
         {
           resourceQuery: { not: ASSET_QUERY_RE },
-          test: ASSET_FILE_RE,
+          test: { not: [SCRIPT_ID_RE, LATE_PASS_RE] },
           rules: [denied],
         },
       )

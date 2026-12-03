@@ -66,6 +66,7 @@ import { clientOnlyElementsOf } from '../compiler/start-analysis'
 import { edgeModuleKey } from '../import-protection/edge-modules'
 import {
   fileOrMarkerRule,
+  isBytesId,
   isCode,
   liftOf,
   markerViolates,
@@ -786,9 +787,9 @@ export function importEdgesPlanner(
     resolved: string,
     ctx: PolicyContext,
   ): Promise<TargetDescription> {
-    const p = identify(resolved).path
-    // a text or URL: its mock exports a default only
-    if (/\.json$/i.test(p) || isAssetId(resolved)) {
+    // a file's bytes (a text or URL, a file that is no code): its mock
+    // exports a default only
+    if (isBytesId(resolved)) {
       return { names: [], hasDefault: true }
     }
     const names = new Set<string>()

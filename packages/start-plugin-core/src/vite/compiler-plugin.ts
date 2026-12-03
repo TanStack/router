@@ -29,7 +29,6 @@ import {
   SourceText,
   fileChanged,
   identify,
-  isAssetId,
   isFinalBuild,
   loadDerivedSource,
   normalizePath,
@@ -44,7 +43,7 @@ import {
 } from '@tanstack/router-utils/compiler'
 import { VIRTUAL_MODULES } from '@tanstack/start-server-core/virtual-modules'
 import { resolveRegistrySpecifier } from '../server-fns/resolver'
-import { SCRIPT_ID_RE } from '../compiler/scope'
+import { NO_CODE_FILE_RE, SCRIPT_ID_RE } from '../compiler/scope'
 import { resolveViteEdgeModuleId } from '../import-protection/edge-modules'
 import { viteDevNodeGraph } from '../import-protection/graph-trace'
 import { heldIn } from '../import-protection/session'
@@ -52,7 +51,7 @@ import {
   rolldownMocksInChunks,
   rolldownNodeGraph,
 } from '../import-protection/chunk-lists'
-import { ASSET_FILE_RE } from '../import-protection/rules'
+import { isBytesId } from '../import-protection/rules'
 import { scriptTransform } from './script-transform'
 import { optimizedDependency, watchesSentinel } from './compiler-state'
 import { compileHandlerReach } from './handler-reach'
@@ -88,11 +87,6 @@ const SERVER_FN_RESOLVER_ID = resolvedVirtualId(
 
 /** The start of a Git LFS pointer file (Vite inlines none). */
 const GIT_LFS_PREFIX = Buffer.from('version https://git-lfs.github.com')
-
-/** Whether an id is a file's bytes, never compiled: an asset query, or a file of an asset type (by its path). */
-function isAssetLoad(id: string): boolean {
-  return isAssetId(id) || ASSET_FILE_RE.test(identify(id).path)
-}
 
 /**
  * The module a denied asset id loads as, in the language Vite loads it
@@ -375,7 +369,7 @@ function envCompilerPlugins(
         id: [
           IP_SPECIFIER_RE,
           SAME_FILE_SPECIFIER_RE,
-          ...(env.type === 'client' ? [ASSET_QUERY_RE, ASSET_FILE_RE] : []),
+          ...(env.type === 'client' ? [ASSET_QUERY_RE, NO_CODE_FILE_RE] : []),
         ],
       },
       async handler(id) {
@@ -386,7 +380,7 @@ function envCompilerPlugins(
             ? { code: load.code, moduleSideEffects: load.moduleSideEffects }
             : null
         }
-        if (isAssetLoad(id)) {
+        if (isBytesId(id)) {
           // never compiled (the transform filters exclude it), and an
           // import the compiler does not read may have brought it here:
           // a denied file's text is served as its mock
@@ -554,7 +548,7 @@ function envCompilerPlugins(
       // kept of it (a stylesheet's or JSON's module is no mock a chunk
       // list can tell kept)
       for (const id of mocks ? this.getModuleIds() : []) {
-        const key = isAssetLoad(id) ? mocks!(id) : null
+        const key = isBytesId(id) ? mocks!(id) : null
         if (key !== null && !live.includes(key)) {
           live.push(key)
         }
@@ -568,7 +562,7 @@ function envCompilerPlugins(
           continue
         }
         // (its name is the original file's, its text what it emits: decoded
-        // only for a file of no asset type, whose rules read its name only)
+        // only for code, a file of no code is judged by its name only)
         let text: string | undefined
         for (const file of asset.originalFileNames) {
           const id = normalizePath(
@@ -576,9 +570,7 @@ function envCompilerPlugins(
           )
           const self = ipEnv.bytesViolation(
             id,
-            ASSET_FILE_RE.test(id)
-              ? undefined
-              : (text ??= Buffer.from(asset.source).toString('utf8')),
+            () => (text ??= Buffer.from(asset.source).toString('utf8')),
           )
           if (self) {
             const name = path.posix.basename(asset.fileName)

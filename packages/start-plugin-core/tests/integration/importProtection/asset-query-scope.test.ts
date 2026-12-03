@@ -113,6 +113,12 @@ const rsbuildRows: Array<[string, string, Files, Record<string, unknown>?]> = [
     exposing(`[new URL('./s.server.ts', import.meta.url).href]`),
     secretsIn('src'),
   ],
+  // No code, whatever its type: its name is all a rule reads (SPEC J6.7).
+  [
+    'a denied SQL file, new URL',
+    exposing(`[new URL('./notes.server.sql', import.meta.url).href]`),
+    { 'src/notes.server.sql': CANARY },
+  ],
 ]
 
 describe('vite', () => {
@@ -205,6 +211,7 @@ describe.each<[StartBundler, string, Files, boolean]>([
   ['vite', viteRows[3]![1], viteRows[3]![2], false],
   ['vite', viteRows[1]![1], viteRows[1]![2], false],
   ['rsbuild', rsbuildRows[3]![1], rsbuildRows[3]![2], true],
+  ['rsbuild', rsbuildRows[5]![1], rsbuildRows[5]![2], true],
   ['rsbuild', rsbuildRows[1]![1], rsbuildRows[1]![2], false],
 ])('%s build verdicts', (bundler, entry, files, url) => {
   test('the error behaviour fails the build naming the denied file', async () => {
@@ -226,6 +233,25 @@ describe.each<[StartBundler, string, Files, boolean]>([
     },
   )
 })
+
+// A type the app makes an asset is no code either: judged by its name as
+// a PNG is, and an import vouching for it lifts nothing (SPEC J6.7).
+test.each(['model.server.glb', 'picture.server.png'])(
+  'vite build: a denied %s of `assetsInclude` is mocked and reported, though `allowImport` allows its import',
+  async (file) => {
+    const result = await buildStart({
+      bundler: 'vite',
+      files: app(staticImport(`./${file}`), { [`src/${file}`]: CANARY }),
+      entry: 'src/entry.ts',
+      start: {
+        importProtection: { ...importProtection, allowImport: () => true },
+      },
+      viteConfig: { assetsInclude: ['**/*.glb'] },
+    })
+    expect(await emittedCanaries(result.client.outDir)).toEqual([])
+    expect(importersIn(result, 'client')).toEqual(['src/entry.ts'])
+  },
+)
 
 describe.each<StartBundler>(['vite', 'rsbuild'])('%s build', (bundler) => {
   const lib = {

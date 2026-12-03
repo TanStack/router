@@ -730,14 +730,12 @@ export class ImportProtectionEnv {
    * The violation a file is of its own in this environment as its bytes
    * reach it (an asset query, an asset of the output): its file rule, or a
    * denying marker its text mentions (`ImportProtection.bytesRule`): `text`
-   * when the host has the bytes it emits (else the file's). Null when
-   * nothing denies it.
+   * when the host has the bytes it emits (else the file's), read for code
+   * only. Null when nothing denies it.
    */
-  bytesViolation(id: string, text?: string): EdgeViolation | null {
-    const rule = this.ip.bytesRule(
-      this.type,
-      id,
-      () => text ?? this.ip.readBytes(id),
+  bytesViolation(id: string, text?: () => string): EdgeViolation | null {
+    const rule = this.ip.bytesRule(this.type, id, () =>
+      text ? text() : this.ip.readBytes(id),
     )
     return (
       rule &&

@@ -1,18 +1,16 @@
-import { ASSET_QUERY_RE } from '@tanstack/router-utils/compiler'
+import { ASSET_QUERY_RE, identify } from '@tanstack/router-utils/compiler'
+import { isCSSRequest } from 'vite'
 import { SCRIPT_ID_RE } from '../compiler/scope'
-import { ASSET_FILE_RE } from '../import-protection/rules'
 import { scriptTransform } from './script-transform'
 import type { Plugin } from 'vite'
 import type { ViteCompilerState } from './compiler-state'
 import type { TransformHandler } from './script-transform'
 
-/** Ids the late import-protection pass never compiles (not code, or served by the pre plugin). */
-const LATE_PASS_EXCLUDE: Array<RegExp> = [
-  SCRIPT_ID_RE,
-  /^\0/,
-  ASSET_FILE_RE,
-  ASSET_QUERY_RE,
-]
+/** Ids the late import-protection pass never compiles (a file's bytes, or served by the pre plugin). */
+const LATE_PASS_EXCLUDE: Array<RegExp> = [SCRIPT_ID_RE, /^\0/, ASSET_QUERY_RE]
+
+/** A JSON module (Vite's JSON plugin's ids). */
+const JSON_RE = /\.json(?:$|\?)/
 
 /**
  * The late pass: modules whose id is not
@@ -45,6 +43,15 @@ export function latePassPlugin(state: ViteCompilerState): Plugin {
       // compiles again, and its records go)
       filter: { id: { exclude: LATE_PASS_EXCLUDE } },
       handler(code, id, options) {
+        // (the JavaScript Vite writes of a file's bytes: a stylesheet, JSON,
+        // an asset type, the app's `assetsInclude` too)
+        if (
+          isCSSRequest(id) ||
+          JSON_RE.test(id) ||
+          this.environment.config.assetsInclude(identify(id).path)
+        ) {
+          return null
+        }
         const handler = handlerOf(this.environment.name)
         return handler ? handler.call(this, code, id, options) : null
       },
