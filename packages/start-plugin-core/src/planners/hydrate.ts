@@ -1028,8 +1028,9 @@ function extract(
   // ---- captures: own reads declared outside, then nested placeholders' reads
   const declaredInside = (sym: SymbolId) => declaredWithin(ctx, sym, region)
   const solid = b.framework === 'solid'
-  // Solid: `ref={x}` on a captured reassignable binding becomes a setter
-  // prop (a ref the client erased, e.g. in an isomorphic fn's server
+  // Solid: `ref={x}` on a captured binding that something assigns (the ref
+  // itself, unless it holds a callback nothing else assigns) becomes a
+  // setter prop (a ref the client erased, e.g. in an isomorphic fn's server
   // implementation, sets nothing)
   const setters = solid
     ? scan.refAttrs.filter(
@@ -1037,7 +1038,7 @@ function extract(
           !liveEnv.isErased(r.range) &&
           !symbols.isModuleLevel(r.sym) &&
           !declaredInside(r.sym) &&
-          symbols.isReassignable(r.sym),
+          t1.mutation.isReassigned(r.sym, (w) => liveEnv.live(w)),
       )
     : []
   const setterAt = new Set(setters.map((s) => s.range.start))

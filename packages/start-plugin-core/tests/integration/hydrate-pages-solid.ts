@@ -322,6 +322,10 @@ export function Page() {
     `let paint = ${paint('ref')}`,
     '<b ref={paint}>ok</b>',
   ),
+  refFunctionDeclaration: captureOnlyPage(
+    `function paint(el: HTMLElement) { el.dataset.painted = 'ref-declaration' }`,
+    '<b ref={paint}>ok</b>',
+  ),
   refLetElement: captureOnlyPage(
     'let el: HTMLElement | undefined',
     '<b ref={el}>ok</b>',
@@ -497,6 +501,11 @@ return button().textContent`,
         fixture: 'refLetFunction',
         how: 'a ref naming a let holding a function',
         painted: 'ref',
+      },
+      {
+        fixture: 'refFunctionDeclaration',
+        how: 'a ref naming a function declaration',
+        painted: 'ref-declaration',
       },
       {
         fixture: 'refLetElement',
