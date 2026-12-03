@@ -31,7 +31,7 @@ For `posts.tsx` in a client environment:
 | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `posts.tsx`                           | the route module: `Route` with each split option replaced by `lazyRouteComponent`/`lazyFn` of `() => import(…)` (a const when several options read the group), and whatever the route module itself still reads |
 | `posts.tsx?tsr-split=component`       | one chunk per split group (group key: sorted option names joined by `---`, e.g. `component---loader`) exporting the option's value                                                                              |
-| `posts.tsx?tsr-split=shared---<keys>` | the names main shares (main's `?tsr-shared=1`; keys: the file's split groups, sorted), which the route module and the chunks import, one per file                                                               |
+| `posts.tsx?tsr-split=shared`          | the names main shares (main's `?tsr-shared=1`), which the route module and the chunks import, one per file                                                                                                       |
 
 The ids and the specifiers importing them (the route file's absolute path) keep the format of the Babel splitter,
 which apps' chunk naming reads; `router-utils/src/compiler/identity.ts` owns it (core README, "Hosts").

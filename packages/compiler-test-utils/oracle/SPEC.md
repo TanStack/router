@@ -421,7 +421,7 @@ dir)` is not a conflict by itself.
   the source reads by value whose names reach it, transitively)
   (main's second instance, §1.8), also what another chunk copies. The names main shares (two option groups read
   them, a staying option counting as one; none reading `Route`) and nothing else are one shared module per file
-  (`?tsr-split=shared---<keys>`), as main's `?tsr-shared=1`: the route module and the chunks import them, the route
+  (`?tsr-split=shared`), as main's `?tsr-shared=1`: the route module and the chunks import them, the route
   module re-exports the exported ones (one code outside the set assigns is placed like any declaration). Option values main cannot compile into a chunk stay in the route module, silently
   (`splitOnMain`, main's `compileCodeSplitVirtualRoute` cases); so does one whose chunk would assign a binding it
   imports (`assignsWhatItImports`: a shared `let`, an `export let`). Improvements over main wait until after #8817.

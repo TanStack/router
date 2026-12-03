@@ -5,7 +5,7 @@
 '@tanstack/start-plugin-core': patch
 ---
 
-Route code splitting keeps its rules: the same options split, as your groupings say; root routes aren't split; code only one split option uses moves into its chunk, and what several options read is one shared module. Top-level statements stay in the route module, and a declaration or import leaves it only when splitting made it unused.
+Route code splitting keeps its rules: the same options split, as your groupings say; root routes aren't split; code only one split option uses moves into its chunk, and what several options read is one shared module, now `<route file>?tsr-split=shared` (`?tsr-shared=1` before: chunk naming that reads module ids sees the new one). Top-level statements stay in the route module, and a declaration or import leaves it only when splitting made it unused.
 
 **Route files are recognised as the route generator recognises them:** a file is split only when the generator lists it and its `Route` is the router's own `createFileRoute`, `createLazyFileRoute`, `createRootRoute` or `createRootRouteWithContext` call for that kind of file, imported from the configured framework's router package (an aliased import counts). A file the generator doesn't list, or a `Route` made by a helper the app imports, is served as written.
 

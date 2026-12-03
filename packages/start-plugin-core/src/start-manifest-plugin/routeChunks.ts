@@ -10,7 +10,7 @@ const splitKey = OWNED_QUERY_KEYS.split
  * Whether a module's query (without its `?`) makes the module's chunk a
  * chunk of its route file in the manifest: the query names a split group
  * of the file (`tsr-split=component`), which the route module imports
- * lazily. A module the file's split code shares (`shared---…`) does not:
+ * lazily. A module the file's split code shares (`shared`) does not:
  * split code that needs it imports
  * it statically, so the route reaches it through its chunks' imports, and
  * its other importers (another route's chunk, a lazy module, a Hydrate

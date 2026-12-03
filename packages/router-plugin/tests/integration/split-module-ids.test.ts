@@ -70,10 +70,8 @@ const splitGroups = {
 
 // (static imports: no chunk origin)
 const otherModules = {
-  default: ['<routes>/posts.tsx?tsr-split=shared---component---errorComponent'],
-  defaultBehavior: [
-    '<routes>/posts.tsx?tsr-split=shared---component---errorComponent---loader---notFoundComponent',
-  ],
+  default: ['<routes>/posts.tsx?tsr-split=shared'],
+  defaultBehavior: ['<routes>/posts.tsx?tsr-split=shared'],
 }
 
 const routeFiles = [

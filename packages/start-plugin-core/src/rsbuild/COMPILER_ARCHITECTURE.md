@@ -238,7 +238,7 @@ the query).
 - At `finishMake` the records of modules restored from the persistent cache are replayed; a module another session
   judged is built again, and every edge module and runtime it restored, so `allowImport` answers in this session.
 - A denied file's module that no import vouched for is an import-protection **shared module** (SPEC J6.6; not a route
-  file's `?tsr-split=shared---…` module): reached by an import the compiler does not read (a pattern import, another
+  file's `?tsr-split=shared` module): reached by an import the compiler does not read (a pattern import, another
   plugin's, an uncompiled importer's, the RSC client-reference handoff). A loader names no importer, so it is built as
   its mock, and it is the file's own violation, with its trace. In development it is reported at
   `finishModules` from the graph (`reportShared`; under `behavior: 'error'` the compilation fails); its compile reports

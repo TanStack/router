@@ -102,7 +102,7 @@ export interface HeaderPolicy {
 export interface OutputDecl {
   id: OutputId
   kind: OutputKind
-  /** Short key for shared-module ids and diagnostics (`component`, `h1`, …). */
+  /** Short key for diagnostics (`component`, `h1`, `shared`, …). */
   key: string
   /** The derived canonical id (null for env). */
   derivedId: string | null
@@ -469,7 +469,7 @@ export function computePlacement(input: PlacementInput): Placement {
     }
     /**
      * What each member reads, on the env module's view. The shared module's
-     * own view (`reachFrom`'s `SHARED`) differs where a claim is scoped away
+     * own view differs where a claim is scoped away
      * from the env module: start-env's hoist homed in an RSC provider output
      * (`except: ['env']`) applies there and not here. Read there, a route's
      * server fn the Babel splitter shares leaves the set in the RSC env; this view keeps
@@ -865,21 +865,30 @@ export function computePlacement(input: PlacementInput): Placement {
     }
     return set
   }
-  const SHARED = 'shared' as OutputId
-  /** The shared declarations derived outputs read, and the outputs reading them. */
-  const sharedRead = new Set<ClusterId>()
-  const sharedReaders = new Set<OutputId>()
+  /** The Babel splitter's shared module (one per file, as its `?tsr-shared=1`): a placement output when it holds something. */
+  const sharedDerivedId = deriveId(input.canonicalId, {
+    kind: 'shared',
+    value: '',
+  })
+  const sharedDecl: OutputDecl = {
+    id: `derived:${sharedDerivedId}`,
+    kind: 'shared',
+    key: 'shared',
+    derivedId: sharedDerivedId,
+    roots: [],
+  }
   /**
-   * What output `o` takes from `roots`, transitively: everything they read
-   * but types and what another module of the file holds (a generated
-   * unit's own home; the env module, but what a chunk copies from it:
-   * imported).
+   * What output `o` takes from `roots`, transitively (`seen`): everything
+   * they read but types and what another module of the file holds (a
+   * generated unit's own home; the shared module: `shared`, what it reads
+   * there; the env module, but what a chunk copies from it: imported).
    */
   const reachFrom = (
     o: OutputId,
     roots: ReadonlyArray<RootRef>,
-  ): Set<ClusterId> => {
+  ): { seen: Set<ClusterId>; shared: Set<ClusterId> } => {
     const seen = new Set<ClusterId>()
+    const fromShared = new Set<ClusterId>()
     const work: Array<ClusterId> = []
     const take = (c: ClusterId) => {
       if (!seen.has(c)) {
@@ -895,9 +904,8 @@ export function computePlacement(input: PlacementInput): Placement {
       if (home !== undefined && home !== o) {
         return // imported from its home
       }
-      if (inShared.has(t) && o !== SHARED) {
-        sharedRead.add(t)
-        sharedReaders.add(o)
+      if (inShared.has(t) && o !== sharedDecl.id) {
+        fromShared.add(t)
         return // imported from the shared module
       }
       if (env.has(t) && !isImport(t)) {
@@ -944,7 +952,7 @@ export function computePlacement(input: PlacementInput): Placement {
         read(clusterOfSym.get(s))
       }
     }
-    return seen
+    return { seen, shared: fromShared }
   }
   /**
    * The output of another planner (not copying, not a chunk: Start's
@@ -955,9 +963,14 @@ export function computePlacement(input: PlacementInput): Placement {
   const needer = new Map<ClusterId, OutputId>()
   const reached = new Map<OutputId, Set<ClusterId>>()
   const chunkOwner = new Map<ClusterId, OutputId>()
+  /** The shared declarations derived outputs read. */
+  const sharedRead = new Set<ClusterId>()
   for (const o of derived) {
-    const seen = reachFrom(o.id, rootsOf(o))
+    const { seen, shared: fromShared } = reachFrom(o.id, rootsOf(o))
     reached.set(o.id, seen)
+    for (const c of fromShared) {
+      sharedRead.add(c)
+    }
     if (copying(o.id) || isHydrate(o.id)) {
       continue
     }
@@ -980,32 +993,17 @@ export function computePlacement(input: PlacementInput): Placement {
   // the Babel splitter's shared module: the shared names the env module or a chunk reads
   let shared: OutputDecl | null = null
   {
-    const used = reachFrom(
-      SHARED,
-      [...sharedRoots, ...sharedRead].map((c) => ({
-        t: 'sym' as const,
-        id: [...clusters[c]!.declares][0]!,
-      })),
-    )
-    const held = [...used].filter((c) => !isImport(c))
+    const held = [
+      ...reachFrom(
+        sharedDecl.id,
+        [...sharedRoots, ...sharedRead].map((c) => ({
+          t: 'sym' as const,
+          id: [...clusters[c]!.declares][0]!,
+        })),
+      ).seen,
+    ].filter((c) => !isImport(c))
     if (held.length > 0) {
-      const key =
-        derived
-          .filter((o) => sharedReaders.has(o.id))
-          .map((o) => o.key)
-          .sort()
-          .join('+') || 'route'
-      const derivedId = deriveId(input.canonicalId, {
-        kind: 'shared',
-        value: key,
-      })
-      shared = {
-        id: `derived:${derivedId}`,
-        kind: 'shared',
-        key: `shared~${key}`,
-        derivedId,
-        roots: [],
-      }
+      shared = sharedDecl
       for (const c of held) {
         home.set(c, shared.id)
       }
@@ -1239,7 +1237,7 @@ export function computePlacement(input: PlacementInput): Placement {
       }
       for (const root of rootsOf(o)) {
         let write: SharedWrite | undefined
-        for (const c of reachFrom(o.id, [root])) {
+        for (const c of reachFrom(o.id, [root]).seen) {
           const w = inOutput.get(c)
           if (w !== undefined && (write === undefined || w.at < write.at)) {
             write = w

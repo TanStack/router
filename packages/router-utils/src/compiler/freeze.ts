@@ -463,7 +463,7 @@ function glueImportText(
   return frags
 }
 
-/** `export { x as name, … } from '/path/file?tsr-split=shared---…'` for the exported names the shared module holds (`Placement.sharedExports`). */
+/** `export { x as name, … } from '/path/file?tsr-split=shared'` for the exported names the shared module holds (`Placement.sharedExports`). */
 function reexportGlue(
   plan: AnalysisPlan,
   placement: Placement,

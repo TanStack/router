@@ -22,7 +22,7 @@ re-prints or reads another job's output. The plan yields:
 
 - the **env module** (the code returned for the requested id);
 - every **derived output** of the same source in that env: split chunks (`?tsr-split=…`), the shared module
-  (`?tsr-split=shared---…`), Hydrate chunks (`?tss-hydrate=…`), server-function provider outputs
+  (`?tsr-split=shared`), Hydrate chunks (`?tss-hydrate=…`), server-function provider outputs
   (`?tss-serverfn-split`) and handler modules (`?tss-serverfn-handler`);
 - **facts**: surviving import edges (import protection), server-function registry entries, diagnostics, file
   dependencies, per-planner data.
@@ -51,7 +51,7 @@ separate parse ("Values and summaries").
   place. Its plans have a config key of their own.
 - **The self-checks**: the compiler's internal asserts and output verification, behind one switch
   (`TSR_COMPILER_VERIFY=1`, "Debugging knobs").
-- **The shared module** of a route file: the `?tsr-split=shared---…` output holding the names two split groups read.
+- **The shared module** of a route file: the `?tsr-split=shared` output holding the names two split groups read.
   Import protection's "shared module" (a denied file no import vouched for) is another thing, named in full there.
 
 ### A route file, end to end
@@ -365,7 +365,7 @@ that cache restores modules without compiling them.
 Derived ids and the specifiers that import them keep the Babel splitter's format, which apps' chunk naming reads
 (webpack/Rspack `chunkGroup.origins[].request`, Vite module ids): `identity.ts` alone prints and parses it. A split
 group is `<path>?tsr-split=<a>---<b>` (the options sorted); the shared module, which the Babel splitter named
-`?tsr-shared=1`, follows that style after a first key no route option has (`tsr-split=shared---<keys>`); Hydrate is
+`?tsr-shared=1`, follows that style with a value no route option has (`tsr-split=shared`); Hydrate is
 `?tss-hydrate=<id>`. An output imports another output of its file by the file's absolute path (`sameFileSpecifier`, a
 `#` escaped as `\0#`; under a path with a `!`, by its basename). webpack and Rspack resolve it themselves; the Vite
 hosts resolve it with `resolveSameFileSpecifier`, only for the importer's own file.

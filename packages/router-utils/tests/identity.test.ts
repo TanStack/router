@@ -100,22 +100,19 @@ describe('identity', () => {
     })
   })
 
-  it("names a shared module after the options of the groups needing it, after 'shared'", () => {
-    // the groups `component~loader` and `errorComponent`, and a Hydrate chunk
+  it("names a file's shared module 'shared'", () => {
     const shared = deriveId('/app/page.tsx?flavour=b', {
       kind: 'shared',
-      value: 'errorComponent+component~loader+a1_0123456789',
+      value: '',
     })
-    expect(shared).toBe(
-      '/app/page.tsx?flavour=b&tsr-split=shared---a1_0123456789---component---errorComponent---loader',
-    )
+    expect(shared).toBe('/app/page.tsx?flavour=b&tsr-split=shared')
     const parsed = identify(shared)
     expect(parsed.canonicalId).toBe('/app/page.tsx?flavour=b')
     expect(parsed.derived?.kind).toBe('shared')
     expect(deriveId(parsed.canonicalId, parsed.derived!)).toBe(shared)
   })
 
-  it('tells a split group value from a shared value of the same groups', () => {
+  it('tells a split group value from the shared value', () => {
     for (const base of [
       '/app/page.tsx',
       '/app/Page.vue?vue&type=script&lang.ts',
@@ -123,8 +120,7 @@ describe('identity', () => {
       for (const q of [
         { kind: 'split', value: 'component' },
         { kind: 'split', value: 'component~loader' },
-        { kind: 'shared', value: 'component+errorComponent' },
-        { kind: 'shared', value: 'component~errorComponent' },
+        { kind: 'shared', value: '' },
       ] as const) {
         const id = deriveId(base, q)
         const value = new URLSearchParams(id.slice(id.indexOf('?') + 1)).get(

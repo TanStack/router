@@ -16,9 +16,8 @@ type DerivedKind = 'split' | 'shared' | 'hydrate' | 'provider' | 'handler'
 export interface DerivedQuery {
   kind: DerivedKind
   /**
-   * Split keys (`component~loader`), the keys of the outputs needing a
-   * shared module (`a+b`; parsed from an id: `a~b`, see `ownedQueryPair`),
-   * hydrate id, or '' for a provider.
+   * Split keys (`component~loader`), hydrate id, or '' for the shared
+   * module and a provider.
    */
   value: string
 }
@@ -95,14 +94,15 @@ function splitQuery(id: string): { base: string; query: string; hash: string } {
  * The format of the owned `tsr-split` value, the Babel splitter's
  * that apps' chunk naming reads (`/routes/<file>.tsx?tsr-split=<a>---<b>`):
  * a split group's options, sorted, joined by `---`. The modules the Babel splitter had no
- * counterpart for are named in that style after a first key no route option
+ * counterpart for are named in that style with a value no route option
  * has (the options are a closed set of identifiers: `splitRouteIdentNodes`
- * of the router plugin): `shared---<keys>`. One owner: a
+ * of the router plugin): `shared`, the one module a file's outputs share.
+ * One owner: a
  * later switch of the format is this module alone (the compiler's cache keys
  * follow its built code: `compilerCacheKey`).
  */
 const KEY_SEPARATOR = '---'
-const SHARED_PREFIX = `shared${KEY_SEPARATOR}`
+const SHARED_VALUE = 'shared'
 
 function parseDerived(key: string, value: string): DerivedQuery | null {
   if (key === OWNED_QUERY_KEYS.hydrate) {
@@ -115,11 +115,8 @@ function parseDerived(key: string, value: string): DerivedQuery | null {
     return { kind: 'handler', value }
   }
   if (key === OWNED_QUERY_KEYS.split) {
-    if (value.startsWith(SHARED_PREFIX)) {
-      return {
-        kind: 'shared',
-        value: splitKeys(value.slice(SHARED_PREFIX.length)),
-      }
+    if (value === SHARED_VALUE) {
+      return { kind: 'shared', value: '' }
     }
     return { kind: 'split', value: splitKeys(value) }
   }
@@ -128,7 +125,7 @@ function parseDerived(key: string, value: string): DerivedQuery | null {
 
 /**
  * Whether a decoded `tsr-split` value names a split group (`component---loader`),
- * not a module the file's outputs share (`shared---…`).
+ * not the module the file's outputs share (`shared`).
  */
 export function isSplitGroupValue(value: string): boolean {
   return parseDerived(OWNED_QUERY_KEYS.split, value)?.kind === 'split'
@@ -144,13 +141,7 @@ function ownedQueryPair(q: DerivedQuery): string {
     case 'split':
       return `${OWNED_QUERY_KEYS.split}=${q.value.split('~').join(KEY_SEPARATOR)}`
     case 'shared':
-      // the options (and other output keys) of the outputs needing it,
-      // sorted: within a file an option is in one group, so the set names
-      // the module (a parsed `a~b` prints the same)
-      return `${OWNED_QUERY_KEYS.split}=${SHARED_PREFIX}${q.value
-        .split(/[~+]/)
-        .sort()
-        .join(KEY_SEPARATOR)}`
+      return `${OWNED_QUERY_KEYS.split}=${SHARED_VALUE}`
     case 'hydrate':
       return `${OWNED_QUERY_KEYS.hydrate}=${q.value}`
     case 'provider':
