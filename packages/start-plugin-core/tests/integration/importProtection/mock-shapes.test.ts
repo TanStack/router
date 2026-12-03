@@ -581,7 +581,8 @@ export const read = () => [secret, t, b.one, b['two'], d]
   'a denied CommonJS file whose require() result is read with a template key': {
     files: {
       't.server.cjs': `exports.foo = () => 'MARK_SECRET'\n`,
-      'entry.ts': 'const m = require(\'./t.server.cjs\')\nexport const read = () => [m[`foo`]]\n',
+      'entry.ts':
+        "const m = require('./t.server.cjs')\nexport const read = () => [m[`foo`]]\n",
     },
     expected: [mock],
     hosts: ['vite build', 'rsbuild build'],

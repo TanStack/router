@@ -247,7 +247,8 @@ return requestsOf((options) => (typeof loader === 'function' ? loader : loader.h
     },
     // the handler argument is a claim of its own, inside the server fn's
     {
-      shape: 'an array element only the loader reads, its handler an env-only function',
+      shape:
+        'an array element only the loader reads, its handler an env-only function',
       declarations: `const [greet, title] = [createServerFn().handler(createServerOnlyFn(async () => 'MARK_NESTED_FN')), 'T']`,
       loader: `() => ({ greet, title })`,
     },

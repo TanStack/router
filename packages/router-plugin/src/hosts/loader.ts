@@ -165,13 +165,7 @@ export function createLoaderImpl(
     }
     return {
       code: out.code,
-      map: composeLoaderMap(
-        out.map,
-        ctx,
-        text,
-        inputMap,
-        recordMapText,
-      ),
+      map: composeLoaderMap(out.map, ctx, text, inputMap, recordMapText),
     }
   }
 }

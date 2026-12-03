@@ -753,7 +753,9 @@ export class RawFactsCache {
     }
     const imports = [...evaluated]
     const lazyImports = [
-      ...new Set(analysis.dynamicEdges.filter(ordinary).map((e) => e.specifier)),
+      ...new Set(
+        analysis.dynamicEdges.filter(ordinary).map((e) => e.specifier),
+      ),
     ]
     const targetFacts: TargetFacts = {
       exists: true,

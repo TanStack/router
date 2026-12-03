@@ -97,7 +97,11 @@ describe('glue edges', () => {
     expect(
       rec.edges.env!.filter((e) => e.specifier.includes('tsr-split=shared')),
     ).toMatchObject([
-      { form: 'reexport', kind: 'evaluation', provenance: { origin: 'runtime' } },
+      {
+        form: 'reexport',
+        kind: 'evaluation',
+        provenance: { origin: 'runtime' },
+      },
     ])
   })
 })

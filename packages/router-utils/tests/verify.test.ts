@@ -180,13 +180,7 @@ const CASES: Array<{
     error: 'imports NOPE from env, which does not export it',
     edit: (ctx) => {
       brokenText(ctx, 'env', "export type * from './other'\n")
-      brokenGlue(
-        ctx,
-        chunkOf(ctx),
-        'env',
-        'NOPE',
-        (l) => `console.log(${l})\n`,
-      )
+      brokenGlue(ctx, chunkOf(ctx), 'env', 'NOPE', (l) => `console.log(${l})\n`)
     },
   },
   {
