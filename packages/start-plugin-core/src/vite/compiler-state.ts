@@ -346,24 +346,40 @@ export function outputOnDisk(
 }
 
 /**
- * Whether Vite empties an environment's output directory when its build
+ * Whether Vite empties an environment's output directories when its build
  * starts rendering (`renderStart`, `vite:prepare-out-dir`): a production
  * build with `build.write` on, unless `build.emptyOutDir` is `false` or,
- * unset, the directory is outside the root. Else the previous output stays.
+ * unset, one of them (`build.outDir`, or each output's `dir`) is not inside
+ * the root (Vite's `resolveEmptyOutDir`). Else the previous output stays.
  */
 export function emptiesOutDir(environment: {
   mode: string
   config: {
     root: string
-    build: { write?: boolean; emptyOutDir?: boolean | null; outDir: string }
+    build: {
+      write?: boolean
+      emptyOutDir?: boolean | null
+      outDir: string
+      rolldownOptions?: {
+        output?: { dir?: string } | Array<{ dir?: string }>
+      }
+    }
   }
 }): boolean {
   const { root, build } = environment.config
-  return (
-    environment.mode === 'build' &&
-    build.write !== false &&
-    (build.emptyOutDir ??
-      !path.relative(root, path.resolve(root, build.outDir)).startsWith('..'))
+  if (environment.mode !== 'build' || build.write === false) {
+    return false
+  }
+  if (build.emptyOutDir !== null && build.emptyOutDir !== undefined) {
+    return build.emptyOutDir
+  }
+  const outputs = build.rolldownOptions?.output
+  const dirs = outputs
+    ? [outputs].flat().map(({ dir }) => dir ?? build.outDir)
+    : [build.outDir]
+  const inside = `${normalizePath(root).replace(/\/$/, '')}/`
+  return dirs.every((dir) =>
+    normalizePath(path.resolve(root, dir)).startsWith(inside),
   )
 }
 
