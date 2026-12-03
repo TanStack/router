@@ -39,6 +39,7 @@ import { StartCompilerSession } from '../compiler/session'
 import { isVitestRun } from '../test-mode'
 import {
   DEPENDENCY_SCRIPT_RE,
+  NODE_MODULES_RE,
   dependencyTextFilter,
   untestedDependencyIds,
 } from '../compiler/scope'
@@ -116,7 +117,7 @@ const MATCHES_NO_ID = /^\0no-module$/
  * dependencies of `DEPENDENCY_ID_RE` wherever they are written. `script`:
  * its script modules only (`DEPENDENCY_SCRIPT_RE`).
  */
-export function cacheDirRe(cacheDir: string, script = false): RegExp {
+function cacheDirRe(cacheDir: string, script = false): RegExp {
   const dir = escapeRegExp(normalizePath(cacheDir).replace(/\/$/, ''))
   return script ? scriptIdRe(`${dir}/`) : new RegExp(`^${dir}/`)
 }
@@ -162,17 +163,13 @@ function unoptimizedDependency(environment: Environment, id: string): string {
  * Undefined for any other file.
  */
 function bundleOriginal(
-  environment: Environment,
+  cached: RegExp,
   file: string,
   code: string,
 ): ((offset: number) => string | null) | undefined {
-  // (by the app's `cacheDir`, not the environment's optimizer: the SSR
-  // environment of a dev server compiles the client's bundles too)
-  if (
-    !cacheDirRe(environment.getTopLevelConfig().cacheDir).test(
-      normalizePath(file),
-    )
-  ) {
+  // (by the app's `cacheDir` (`cached`), not the environment's optimizer:
+  // the SSR environment of a dev server compiles the client's bundles too)
+  if (!cached.test(normalizePath(file))) {
     return undefined
   }
   let locator: Locator | null | undefined
@@ -582,6 +579,8 @@ export class ViteCompilerState implements ClientBuilds {
   startPackageRoots: ReadonlySet<string> | null = null
   /** Import protection's configuration of the resolved config (null: off). */
   private ip: ImportProtectionConfig | null = null
+  /** The app's `cacheDir` (`cacheDirRe`), from the resolved config. */
+  private cached: RegExp = MATCHES_NO_ID
   /** What the main transform leaves to `dependencyFilter` (the optimizer's bundles are added from the resolved config). */
   readonly ownExclude: Array<RegExp> = [SCRIPT_ASSET_QUERY_RE, DEPENDENCY_ID_RE]
   /** The environment whose plugin runs `watchChange` (bundled dev): one invalidation per change, applied to every environment. */
@@ -615,12 +614,13 @@ export class ViteCompilerState implements ClientBuilds {
   configure(config: ResolvedConfig): void {
     // the optimizer's bundles are dependencies wherever the app keeps
     // them: a custom `cacheDir` is outside every `node_modules`
+    this.cached = cacheDirRe(config.cacheDir)
     this.dependencyFilter.id.include.splice(
       1,
       Infinity,
       cacheDirRe(config.cacheDir, true),
     )
-    this.ownExclude.splice(2, Infinity, cacheDirRe(config.cacheDir))
+    this.ownExclude.splice(2, Infinity, this.cached)
     const { startConfig, resolvedStartConfig } = this.opts.getConfig()
     const ip = resolveImportProtectionConfig(startConfig.importProtection, {
       root: config.root,
@@ -642,6 +642,11 @@ export class ViteCompilerState implements ClientBuilds {
     } else {
       delete this.dependencyFilter.code
     }
+  }
+
+  /** Whether a module path is a dependency's: under `node_modules`, or the optimizer's bundle (`cacheDir`). */
+  isDependency(path: string): boolean {
+    return NODE_MODULES_RE.test(path) || this.cached.test(path)
   }
 
   /**
@@ -712,7 +717,7 @@ export class ViteCompilerState implements ClientBuilds {
     config: ResolvedConfig,
     server: ViteDevServer | null,
   ): Session {
-    const cached = cacheDirRe(config.cacheDir)
+    const cached = this.cached
     const { startConfig, resolvedStartConfig } = this.opts.getConfig()
     const virtualLoaders: Session['virtualLoaders'] = new Map()
     const s: Session = {
@@ -1000,14 +1005,13 @@ export class ViteCompilerState implements ClientBuilds {
 
   /** The Start packages the host bundles, for a compile's package-use warnings (`StartCompilerSession.diagnose`'s `reach`). */
   packageReach(
-    environment: Environment,
     filePath: string,
     code: string,
   ): StartPackageReach | undefined {
     return this.startPackageRoots
       ? {
           roots: this.startPackageRoots,
-          original: bundleOriginal(environment, filePath, code),
+          original: bundleOriginal(this.cached, filePath, code),
         }
       : undefined
   }

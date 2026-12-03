@@ -73,7 +73,7 @@ export function scriptTransform(
           s.start.opts.mode === 'dev' ||
           environment.config.build.sourcemap !== false,
         ...(mapped && { originalMap: readInputMap }),
-        reach: () => state.packageReach(environment, identity.path, code),
+        reach: () => state.packageReach(identity.path, code),
         ...(pass === 'late' && {
           lang: lateLang(moduleType),
           bundlerParses: () => bundlerParses(this, code, moduleType),

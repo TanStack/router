@@ -37,9 +37,11 @@ async function devPage(
     fails?: true
     optimize?: Array<string>
     plugins?: Array<Plugin>
+    start?: Record<string, unknown>
   } = {},
 ) {
   const server = await startBrowserStartDevServer({
+    ...(options.start && { start: options.start }),
     files: {
       ...Object.assign({}, ...packages.map((p) => p.files)),
       'package.json': JSON.stringify(appManifest(listed)),
@@ -241,6 +243,20 @@ describe('vite dev, a pre-bundled package that uses Start', () => {
     )
     expect(naming(page, lib)).toHaveLength(1)
     notTheCache(page.warnings)
+  })
+
+  test('a cacheDir outside node_modules that an import-protection exemption matches: the package warning names the package', async () => {
+    const lib = usesStart('fake-sfn', 'none')
+    const page = await devPage(
+      [lib],
+      [lib],
+      `import { base } from 'fake-sfn'\nexport { base }`,
+      {
+        cacheDir: '.cache/vite',
+        start: { importProtection: { exclude: ['**/*.js'] } },
+      },
+    )
+    expect(naming(page, lib)).toHaveLength(1)
   })
 })
 

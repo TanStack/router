@@ -42,7 +42,7 @@ import {
 import { VIRTUAL_MODULES } from '@tanstack/start-server-core/virtual-modules'
 import { resolveRegistrySpecifier } from '../server-fns/resolver'
 import { resolveViteId } from '../utils'
-import { NODE_MODULES_RE, SCRIPT_ID_RE } from '../compiler/scope'
+import { SCRIPT_ID_RE } from '../compiler/scope'
 import { resolveViteEdgeModuleId } from '../import-protection/edge-modules'
 import { viteDevNodeGraph } from '../import-protection/graph-trace'
 import { heldIn } from '../import-protection/session'
@@ -617,8 +617,7 @@ function envCompilerPlugins(
         // (an exemption's pattern may match the app's own files too, which
         // the main transform compiles, and a dependency's non-script files)
         handler(code, id, options) {
-          return NODE_MODULES_RE.test(identify(id).path) &&
-            SCRIPT_ID_RE.test(id)
+          return state.isDependency(identify(id).path) && SCRIPT_ID_RE.test(id)
             ? compileTransform.call(this, code, id, options)
             : null
         },
