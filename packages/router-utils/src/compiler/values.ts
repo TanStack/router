@@ -8,28 +8,17 @@
  * a member of an imported value) stay **symbolic terms** (`importRef`,
  * `member`, `call`): a summary records them, and a consumer reduces them
  * once it knows what the imports are (`applyMember`/`applyCall` are the
- * transfer function on already-known values; `stampSites` gives links from
- * another module their owner).
+ * transfer function on already-known values).
  */
 import { propertyKeyName, staticMemberName } from '../syntax'
 import { ownEntry } from './strings'
 import { unwrapExpression } from './source'
 import type { Node, SourceFile } from 'yuku'
-import type { Range } from './header'
 
 type Kind = string
 
-interface LinkSite {
-  range: Range
-  /** The module owning the link's edit (null = the analysed module). */
-  canonicalId: string | null
-}
-
-interface Link {
-  /** A method of the builder (`RecognizerTable.builderLinks`), or `call`: the builder called. */
-  method: string
-  site: LinkSite
-}
+/** A method of the builder (`RecognizerTable.builderLinks`), or `call`: the builder called. */
+type Link = string
 
 export type AbstractValue =
   | { t: 'factory'; kind: Kind }
@@ -46,12 +35,7 @@ export type AbstractValue =
   /** Symbolic: a member of a value that is not reducible yet. */
   | { t: 'member'; object: AbstractValue; name: string }
   /** Symbolic: a call of a value that is not reducible yet (args are the argument values, null for spreads). */
-  | {
-      t: 'call'
-      callee: AbstractValue
-      args: Array<AbstractValue | null>
-      site: LinkSite
-    }
+  | { t: 'call'; callee: AbstractValue; args: Array<AbstractValue | null> }
   /** Symbolic: one of two values (`c ? a : b`, `a ?? b`) that are not reducible yet. */
   | { t: 'join'; a: AbstractValue; b: AbstractValue }
   | { t: 'unknown' }
@@ -178,9 +162,7 @@ function isoFnLink(
   // the client's implementation decides, whatever it gives; the server's only
   // speaks for a fn without one
   const returns =
-    method === 'client' || !links.some((l) => l.method === 'client')
-      ? returned
-      : previous
+    method === 'client' || !links.includes('client') ? returned : previous
   return { t: 'isoFn', links, ...(returns && { returns }) }
 }
 
@@ -193,7 +175,6 @@ export function applyCall(
   table: RecognizerTable,
   fn: AbstractValue,
   args: () => Array<AbstractValue | null>,
-  site: LinkSite,
 ): AbstractValue {
   switch (fn.t) {
     case 'member': {
@@ -204,7 +185,7 @@ export function applyCall(
         if (!methods || ownEntry(methods, method) === undefined) {
           return UNKNOWN
         }
-        const links = [...recv.links, { method, site }]
+        const links = [...recv.links, method]
         const terminal = table.terminal[recv.kind]
         if (terminal === 'isoFn') {
           return isoFnLink(links, undefined, method, args()[0])
@@ -215,14 +196,14 @@ export function applyCall(
       }
       if (recv.t === 'isoFn' && (method === 'server' || method === 'client')) {
         return isoFnLink(
-          [...recv.links, { method, site }],
+          [...recv.links, method],
           recv.returns,
           method,
           args()[0],
         )
       }
       if (isSymbolicValue(recv)) {
-        return { t: 'call', callee: fn, args: args(), site }
+        return { t: 'call', callee: fn, args: args() }
       }
       return UNKNOWN
     }
@@ -244,7 +225,7 @@ export function applyCall(
       return {
         t: 'builder',
         kind: fn.kind,
-        links: [...fn.links, { method: 'call', site }],
+        links: [...fn.links, 'call'],
       }
     case 'function':
       return fn.returns
@@ -253,7 +234,7 @@ export function applyCall(
     case 'importRef':
     case 'call':
     case 'join':
-      return { t: 'call', callee: fn, args: args(), site }
+      return { t: 'call', callee: fn, args: args() }
     default:
       return UNKNOWN
   }
@@ -272,7 +253,7 @@ export function joinValues(a: AbstractValue, b: AbstractValue): AbstractValue {
     return { t: 'join', a, b }
   }
   const common = (x: Array<Link>, y: Array<Link>) =>
-    x.filter((l) => y.some((m) => m.method === l.method))
+    x.filter((l) => y.includes(l))
   switch (a.t) {
     case 'factory':
       return b.t === 'factory' && b.kind === a.kind ? a : UNKNOWN
@@ -308,58 +289,6 @@ export function joinValues(a: AbstractValue, b: AbstractValue): AbstractValue {
       return b.t === 'namespace' && b.specifier === a.specifier ? a : UNKNOWN
     default:
       return UNKNOWN
-  }
-}
-
-/** Gives every link site of `v` without an owner the owner `canonicalId` (a value adopted from another module's summary). */
-export function stampSites(
-  v: AbstractValue,
-  canonicalId: string,
-): AbstractValue {
-  const site = (s: LinkSite): LinkSite =>
-    s.canonicalId === null ? { range: s.range, canonicalId } : s
-  const links = (ls: Array<Link>) =>
-    ls.map((l) => ({ method: l.method, site: site(l.site) }))
-  switch (v.t) {
-    case 'builder':
-      return { t: 'builder', kind: v.kind, links: links(v.links) }
-    case 'serverFn':
-    case 'middleware':
-      return { t: v.t, links: links(v.links) }
-    case 'isoFn':
-      return {
-        t: 'isoFn',
-        links: links(v.links),
-        ...(v.returns && { returns: stampSites(v.returns, canonicalId) }),
-      }
-    case 'function':
-      return {
-        t: 'function',
-        returns: stampSites(v.returns, canonicalId),
-      }
-    case 'member':
-      return {
-        t: 'member',
-        object: stampSites(v.object, canonicalId),
-        name: v.name,
-      }
-    case 'call':
-      return {
-        t: 'call',
-        callee: stampSites(v.callee, canonicalId),
-        args: v.args.map((a) =>
-          a === null ? null : stampSites(a, canonicalId),
-        ),
-        site: site(v.site),
-      }
-    case 'join':
-      return {
-        t: 'join',
-        a: stampSites(v.a, canonicalId),
-        b: stampSites(v.b, canonicalId),
-      }
-    default:
-      return v
   }
 }
 
@@ -564,15 +493,11 @@ export class ValueAnalysis {
         )
       }
       case 'CallExpression': {
-        const site: LinkSite = {
-          range: { start: node.start, end: node.end },
-          canonicalId: null,
-        }
         const args = () =>
           node.arguments.map((a) =>
             a.type === 'SpreadElement' ? null : this.valueOf(a),
           )
-        return applyCall(this.opts.table, this.valueOf(node.callee), args, site)
+        return applyCall(this.opts.table, this.valueOf(node.callee), args)
       }
       default:
         return UNKNOWN
@@ -624,34 +549,3 @@ const HOLDS_NO_RETURN: ReadonlySet<string> = new Set([
   'TSTypeAliasDeclaration',
   'TSInterfaceDeclaration',
 ])
-
-/** Strips link sites to method names (export-facts digest input: importers observe the methods, not the arguments). */
-export function stripSites(v: AbstractValue): unknown {
-  switch (v.t) {
-    case 'builder':
-      return { t: v.t, kind: v.kind, links: v.links.map((l) => l.method) }
-    case 'serverFn':
-    case 'middleware':
-      return { t: v.t, links: v.links.map((l) => l.method) }
-    case 'isoFn':
-      return {
-        t: v.t,
-        links: v.links.map((l) => l.method),
-        ...(v.returns && { returns: stripSites(v.returns) }),
-      }
-    case 'function':
-      return { t: v.t, returns: stripSites(v.returns) }
-    case 'member':
-      return { t: v.t, object: stripSites(v.object), name: v.name }
-    case 'call':
-      return {
-        t: v.t,
-        callee: stripSites(v.callee),
-        args: v.args.map((a) => (a === null ? null : stripSites(a))),
-      }
-    case 'join':
-      return { t: v.t, a: stripSites(v.a), b: stripSites(v.b) }
-    default:
-      return v
-  }
-}

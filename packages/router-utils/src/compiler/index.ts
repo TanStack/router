@@ -100,7 +100,6 @@ export {
   isKnownSpecifier,
   joinValues,
   recognizeImport,
-  stampSites,
   UNKNOWN,
   ValueAnalysis,
 } from './values'

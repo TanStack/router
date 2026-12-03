@@ -1559,7 +1559,7 @@ function isOpenMiddleware(v: AbstractValue): boolean {
   return (
     v.t === 'builder' &&
     v.kind === START_KINDS.middleware &&
-    !v.links.some((l) => l.method === 'server')
+    !v.links.includes('server')
   )
 }
 
@@ -1567,7 +1567,7 @@ function isOpenMiddleware(v: AbstractValue): boolean {
 function isIsoFnWithoutServer(v: AbstractValue): boolean {
   return (
     (v.t === 'isoFn' || (v.t === 'builder' && v.kind === START_KINDS.isoFn)) &&
-    !v.links.some((l) => l.method === 'server')
+    !v.links.includes('server')
   )
 }
 

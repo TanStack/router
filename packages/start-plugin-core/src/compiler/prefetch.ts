@@ -20,7 +20,6 @@ import {
   ownEntry,
   propertyKeyName,
   recognizeImport,
-  stampSites,
   staticMemberName,
   unwrapExpression,
   wrappedParent,
@@ -142,11 +141,11 @@ export function takesServerCode(
     case 'builder':
       return !(
         table.terminal[v.kind] === 'middleware' &&
-        v.links.some((l) => l.method === 'server')
+        v.links.includes('server')
       )
     case 'isoFn':
       return (
-        !v.links.some((l) => l.method === 'server') ||
+        !v.links.includes('server') ||
         (v.returns !== undefined && takesServerCode(table, v.returns))
       )
     case 'namespace': {
@@ -295,7 +294,7 @@ export function startValueReader(
     const outcome = await resolver.resolve(canonicalId, name)
     if (outcome.k === 'found') {
       const owner = outcome.origin.canonicalId
-      value = stampSites(await reduce(outcome.value, owner, inner), owner)
+      value = await reduce(outcome.value, owner, inner)
     }
     if (!inner.tainted) {
       memo.set(key, value)
@@ -319,10 +318,32 @@ export function startValueReader(
     return exportValue(target, name, path)
   }
 
-  const reduce = async (
+  /**
+   * Reduces `v`, each term object once: a value used twice is one object
+   * (`a = f(b, b)`), and reducing it at each use doubles at each such use.
+   */
+  const reduce = (
     v: AbstractValue,
     owner: string,
     path: LookupPath,
+  ): Promise<AbstractValue> => {
+    const memo = new Map<AbstractValue, Promise<AbstractValue>>()
+    const once = (x: AbstractValue): Promise<AbstractValue> => {
+      let reduced = memo.get(x)
+      if (reduced === undefined) {
+        reduced = reduceTerm(x, owner, path, once)
+        memo.set(x, reduced)
+      }
+      return reduced
+    }
+    return once(v)
+  }
+
+  const reduceTerm = async (
+    v: AbstractValue,
+    owner: string,
+    path: LookupPath,
+    reduce: (v: AbstractValue) => Promise<AbstractValue>,
   ): Promise<AbstractValue> => {
     switch (v.t) {
       case 'importRef':
@@ -336,34 +357,29 @@ export function startValueReader(
         return target === null ? UNKNOWN : { t: 'namespace', specifier: target }
       }
       case 'member': {
-        const obj = await reduce(v.object, owner, path)
+        const obj = await reduce(v.object)
         if (obj.t === 'namespace' && !isKnownSpecifier(table, obj.specifier)) {
           return exportValue(obj.specifier, v.name, path)
         }
         return applyMember(table, obj, v.name)
       }
       case 'call': {
-        const callee = await reduce(v.callee, owner, path)
+        const callee = await reduce(v.callee)
         const args: Array<AbstractValue | null> = []
         for (const a of v.args) {
-          args.push(a === null ? null : await reduce(a, owner, path))
+          args.push(a === null ? null : await reduce(a))
         }
-        return applyCall(table, callee, () => args, v.site)
+        return applyCall(table, callee, () => args)
       }
       case 'join':
-        return joinValues(
-          await reduce(v.a, owner, path),
-          await reduce(v.b, owner, path),
-        )
+        return joinValues(await reduce(v.a), await reduce(v.b))
       case 'function':
         return {
           t: 'function',
-          returns: await reduce(v.returns, owner, path),
+          returns: await reduce(v.returns),
         }
       case 'isoFn':
-        return v.returns
-          ? { ...v, returns: await reduce(v.returns, owner, path) }
-          : v
+        return v.returns ? { ...v, returns: await reduce(v.returns) } : v
       default:
         return v
     }

@@ -500,6 +500,18 @@ export { createServerOnlyFn as pa, createServerOnlyFn as pb } from '@tanstack/re
     code: `import { ${define.split('.')[0]} } from './barrel'\nimport { db } from './db.server'\nexport const f = ${define}(() => db.x())`,
   })),
   {
+    // each level shares one value twice: a key or a reduction that copies
+    // shared values doubles per level
+    name: 'an import shared twice at each of 24 levels',
+    files: {
+      'doubled.ts': `import { wrap } from './some-lib'
+export const a0 = {}
+${Array.from({ length: 24 }, (_, i) => `const a${i + 1} = wrap(a${i}, a${i})\n`).join('')}export const out = a24
+`,
+    },
+    code: `${P}import { out } from './doubled'\nexport const seen = out\nexport const fn = createServerFn().handler(async () => db.x())`,
+  },
+  {
     name: 'createServerOnlyFn through 2,500 aliases in another module',
     files: {
       'aliases.ts': `import { createServerOnlyFn } from '@tanstack/react-start'

@@ -5,7 +5,7 @@
  */
 import { digestOf } from './identity'
 import { ownEntry } from './strings'
-import { ValueAnalysis, stripSites } from './values'
+import { ValueAnalysis } from './values'
 import type { AbstractValue, RecognizerTable } from './values'
 import type { ModuleAnalysis } from './analysis'
 
@@ -25,7 +25,7 @@ export interface ModuleSummary {
   marker: ModuleAnalysis['markers']
   /**
    * Per export, the digest of what an importer reading it observes (the
-   * fact, sites stripped): an importer depends on the exports it reads
+   * fact): an importer depends on the exports it reads
    * only, so another export changing leaves its plan current. Filled as
    * the exports are read (`exportKeyOf`): a module's importers read few of
    * its exports. Read through `exportKeyOf` only: an export not read yet
@@ -40,9 +40,46 @@ const DEFAULT_LOCAL = '*default*'
 function exportKey(f: ExportFact): string {
   return digestOf(
     f.kind === 'local'
-      ? { kind: 'local', local: f.local, value: stripSites(f.value) }
+      ? { kind: 'local', local: f.local, value: valueKey(f.value, new Map()) }
       : f,
   )
+}
+
+/**
+ * The digest of a value, each value object digested once and a term from
+ * its parts' digests: a value used twice is one object (`a = f(b, b)`), and
+ * spelling it out in full doubles at each such use.
+ */
+function valueKey(v: AbstractValue, memo: Map<AbstractValue, string>): string {
+  let key = memo.get(v)
+  if (key === undefined) {
+    const of = (x: AbstractValue) => valueKey(x, memo)
+    switch (v.t) {
+      case 'isoFn':
+        key = digestOf({ ...v, returns: v.returns && of(v.returns) })
+        break
+      case 'function':
+        key = digestOf({ ...v, returns: of(v.returns) })
+        break
+      case 'member':
+        key = digestOf({ ...v, object: of(v.object) })
+        break
+      case 'call':
+        key = digestOf({
+          t: v.t,
+          callee: of(v.callee),
+          args: v.args.map((a) => a && of(a)),
+        })
+        break
+      case 'join':
+        key = digestOf({ t: v.t, a: of(v.a), b: of(v.b) })
+        break
+      default:
+        key = digestOf(v)
+    }
+    memo.set(v, key)
+  }
+  return key
 }
 
 /** The key of export `name` (`ModuleSummary.exportKeyMemo`); null when the module has no such export. */
