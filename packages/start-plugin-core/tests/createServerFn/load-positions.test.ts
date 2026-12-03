@@ -446,6 +446,31 @@ function check(value: unknown) {
   })
 })
 
+// the server fn a statement starts with, from a createIsomorphicFn call: the
+// client calls it as the module loads, the server runs its handler
+test('a bare statement starting with a server fn from an isomorphic fn calls its handler', async () => {
+  const served = await serveCase(host, {
+    'module.tsx': `import { createIsomorphicFn, createServerFn } from '@tanstack/react-start'
+export const seen: Array<unknown> = []
+createIsomorphicFn()
+  .server(() => createServerFn())
+  .client(() => createServerFn())()
+  .handler(async () => 'handled')().then(
+  (value) => seen.push(value),
+  (error) => seen.push(String(error)),
+)`,
+  })
+  expect(
+    await inPage(
+      served,
+      `while (module.seen.length === 0) {
+  await new Promise((resolve) => setTimeout(resolve, 10))
+}
+return module.seen`,
+    ),
+  ).toEqual(['handled'])
+})
+
 // SPEC J4.2
 test('a server fn in <ClientOnly> children at the module top level answers the client', async () => {
   const served = await serveCase(host, {

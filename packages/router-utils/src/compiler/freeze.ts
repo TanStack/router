@@ -1044,7 +1044,10 @@ class Renderer {
    * Generated text rendered from segment `from` on that starts with
    * `(`, at `offset`, the start of a statement of a statement list, gets
    * `SEAM` before it: what precedes may be a statement it would continue
-   * (`a = b` + `(0, x)()` calls `b`).
+   * (`a = b` + `(0, x)()` calls `b`). The statement starts there in the
+   * output only where the source before it renders just before it: not in
+   * a region its owner renders (`const x = ` precedes), a slice an edit
+   * body leads with text, or after a seam.
    */
   private guardParen(offset: number, from: number): void {
     const out = this.out
@@ -1054,17 +1057,16 @@ class Renderer {
       seg = segs[++i]
     }
     const seg = segs[i]
+    if (seg?.k !== 'text' || seg.text.charCodeAt(0) !== 40 /* ( */) {
+      return
+    }
+    const before = segs[out.lastRendered(0, i)]
     if (
-      seg?.k === 'text' &&
-      seg.text.charCodeAt(0) === 40 /* ( */ &&
+      before?.k === 'slice' &&
+      before.end === offset &&
       this.startsListStatement(offset)
     ) {
-      // (none where a seam renders just before: the env module's text after
-      // a generated piece starts with one)
-      const before = segs[out.lastRendered(0, i)]
-      if (before?.k !== 'text' || before.text !== SEAM) {
-        out.insert(i, SEAM)
-      }
+      out.insert(i, SEAM)
     }
   }
 
