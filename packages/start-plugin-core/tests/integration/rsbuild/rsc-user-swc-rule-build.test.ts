@@ -336,3 +336,98 @@ export const Route = createFileRoute('/')({
   const html = await (await fetch(url)).text()
   expect(html).toContain('MARK_LOADED')
 })
+
+// An app SWC rule wherever the app writes it, however the loader is named:
+// Start's RSC option is on in it, so a file with both directives fails the
+// build where the RSC transform reads it (the client's code), and only
+// there (the server's ordinary code).
+const bothDirectives = `'use client'
+'use server'
+export const both = () => 'MARK_BOTH'
+`
+const customRule = (loader: string) => ({
+  test: /\.custom$/,
+  type: 'javascript/auto',
+  use: [{ loader, options: { jsc: { parser: { syntax: 'ecmascript' } } } }],
+})
+
+async function directivesOutcome(
+  rsbuildConfig: Record<string, unknown>,
+  importer: 'client' | 'ssr',
+): Promise<'refused' | 'built'> {
+  const imports = `export { both } from './both.custom'\n`
+  try {
+    await buildStart({
+      bundler: 'rsbuild',
+      files: {
+        'src/router.tsx': routerFile('@tanstack/react-router'),
+        'src/routes/__root.tsx': documentRootFile,
+        'src/both.custom': bothDirectives,
+        'src/client-entry.ts': importer === 'client' ? imports : 'export {}\n',
+        'src/ssr-entry.ts': importer === 'ssr' ? imports : 'export {}\n',
+        'tsconfig.json': JSON.stringify({
+          compilerOptions: { jsx: 'react-jsx' },
+        }),
+      },
+      entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
+      symlinks: rsbuildRscLinks(),
+      start: { rsc: { enabled: true } } as never,
+      rsbuildConfig,
+    })
+    return 'built'
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      /use client[\s\S]*use server|use server[\s\S]*use client/i.test(
+        JSON.stringify((error as { errors?: unknown }).errors ?? error.message),
+      )
+    ) {
+      return 'refused'
+    }
+    throw error
+  }
+}
+
+const rulePlugin = (rule: Record<string, unknown>): RsbuildPlugin => ({
+  name: 'test:custom-swc-rule',
+  setup(api) {
+    api.modifyRspackConfig({
+      order: 'pre',
+      handler(config) {
+        config.module.rules!.push(rule as never)
+      },
+    })
+  },
+})
+
+test.for([
+  {
+    name: 'a loader request with a query',
+    rsbuildConfig: {
+      plugins: [rulePlugin(customRule('builtin:swc-loader?app'))],
+    },
+  },
+  {
+    name: 'a rule of tools.rspack',
+    rsbuildConfig: {
+      tools: {
+        rspack: (config: { module: { rules: Array<unknown> } }) => {
+          config.module.rules.push(customRule('builtin:swc-loader'))
+        },
+      },
+    },
+  },
+])(
+  'an app SWC rule ($name): a client module with both directives fails the build',
+  async ({ rsbuildConfig }) => {
+    expect(await directivesOutcome(rsbuildConfig, 'client')).toBe('refused')
+  },
+)
+
+test('an app SWC rule object both environments share: ordinary server code with both directives builds', async () => {
+  // (one object in each environment's rules)
+  const rule = customRule('builtin:swc-loader')
+  expect(await directivesOutcome({ plugins: [rulePlugin(rule)] }, 'ssr')).toBe(
+    'built',
+  )
+})

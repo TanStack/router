@@ -1,35 +1,30 @@
 import { describe, expect, test } from 'vitest'
-import { enableSwcReactServerComponents } from '../../src/rsbuild/swc-rsc'
+import {
+  describeRule,
+  enableSwcReactServerComponents,
+} from '../../src/rsbuild/swc-rsc'
 
 describe('enableSwcReactServerComponents', () => {
   test('keeps the function fields of the rule and of its loader options', () => {
     const optionFn = () => 'kept'
     const ruleFn = () => true
-    const config = {
-      module: {
-        rules: [
+    const rules = [
+      {
+        test: /\.[jt]sx?$/,
+        issuer: ruleFn,
+        use: [
           {
-            test: /\.[jt]sx?$/,
-            issuer: ruleFn,
-            use: [
-              {
-                loader: 'builtin:swc-loader',
-                options: {
-                  optionFn,
-                },
-              },
-            ],
+            loader: 'builtin:swc-loader',
+            options: {
+              optionFn,
+            },
           },
         ],
       },
-      resolve: {},
-    } as any
+    ]
 
-    expect(() => {
-      enableSwcReactServerComponents(config, 'rsc-subtree')
-    }).not.toThrow()
-
-    const rule = config.module.rules[0]
+    const rule = enableSwcReactServerComponents(rules, 'rsc-subtree')
+      .rules[0] as any
     const oneOf = rule.rules[0].oneOf
     expect(oneOf).toHaveLength(3)
     expect(rule.issuer).toBe(ruleFn)
@@ -50,17 +45,23 @@ describe('enableSwcReactServerComponents', () => {
     { shape: 'use string item', rule: { use: [SWC] } },
   ])('$shape: every SWC loader gets reactServerComponents', ({ rule }) => {
     for (const scope of ['all', 'rsc-subtree'] as const) {
-      const config = {
-        module: { rules: [structuredClone(rule)] },
-        resolve: {},
-      } as any
-      enableSwcReactServerComponents(config, scope)
-      const flagged = swcLoaders(config.module.rules).map(
+      const { rules } = enableSwcReactServerComponents([rule], scope)
+      const flagged = swcLoaders(rules).map(
         (loader) => loader.options?.rspackExperiments?.reactServerComponents,
       )
       // `rsc-subtree`: the RSC branches flagged, the last branch as written
       expect(flagged).toEqual(scope === 'all' ? [{}] : [{}, {}, undefined])
     }
+  })
+})
+
+describe('describeRule', () => {
+  // (the warning of each rule whose `use` is a function is printed once per name)
+  test('names the RegExps of a nested condition', () => {
+    expect([
+      describeRule({ test: [/\.a$/], use: () => [] }),
+      describeRule({ test: [/\.b$/], use: () => [] }),
+    ]).toEqual(['{ test: [/\\.a$/] }', '{ test: [/\\.b$/] }'])
   })
 })
 

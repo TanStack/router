@@ -13,6 +13,7 @@ import type {
   ModifyRspackConfigFn,
   RsbuildDevServer,
   RsbuildPluginAPI,
+  Rspack,
   rspack as rspackNamespaceType,
 } from '@rsbuild/core'
 import type { StartConfigContext } from '../config-context'
@@ -123,22 +124,31 @@ export function registerRsc(
     // --- SWC reactServerComponents ---
     // Enable RSC directive detection where the native RSC plugins need it.
     // In the server build, scope it to the actual RSC provider subtree:
-    // ordinary SSR modules stay out of RSC validation.
-    const unread =
-      isServerEnv || isClientEnv
-        ? enableSwcReactServerComponents(
-            config,
-            isServerEnv ? 'rsc-subtree' : 'all',
+    // ordinary SSR modules stay out of RSC validation. On the compiler's
+    // final rules (a plugin's `apply`, which runs after every config
+    // change: Rsbuild applies `tools.rspack` after this hook, and Rspack
+    // reads the rules when it first compiles).
+    if (isServerEnv || isClientEnv) {
+      const scope = isServerEnv ? 'rsc-subtree' : 'all'
+      config.plugins.push({
+        apply(compiler: Rspack.Compiler) {
+          const { rules, unread } = enableSwcReactServerComponents(
+            compiler.options.module.rules,
+            scope,
           )
-        : []
-    for (const rule of unread) {
-      const named = describeRule(rule)
-      if (!warnedRules.has(named)) {
-        warnedRules.add(named)
-        api.logger.warn(
-          `[tanstack-start] The Rspack rule ${named} gives its loaders with a function (\`use\`), so Start cannot turn on React Server Components (\`rspackExperiments.reactServerComponents\`) in an SWC loader it gives. If it gives one, list the rule's loaders in an array, or set that option in the loader's options yourself.`,
-        )
-      }
+          compiler.options.module.rules =
+            rules as typeof compiler.options.module.rules
+          for (const rule of unread) {
+            const named = describeRule(rule)
+            if (!warnedRules.has(named)) {
+              warnedRules.add(named)
+              api.logger.warn(
+                `[tanstack-start] The Rspack rule ${named} gives its loaders with a function (\`use\`), so Start cannot turn on React Server Components (\`rspackExperiments.reactServerComponents\`) in an SWC loader it gives. If it gives one, list the rule's loaders in an array, or set that option in the loader's options yourself.`,
+              )
+            }
+          }
+        },
+      })
     }
   })
 
