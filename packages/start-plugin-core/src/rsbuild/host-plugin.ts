@@ -55,7 +55,11 @@ import {
 } from './module-record'
 import { RSBUILD_ENVIRONMENT_NAMES } from './planning'
 import { serverFnResolverRebuild } from './server-fn-resolver-rebuild'
-import { buildGenerated, generatedTarget } from './generated-module'
+import {
+  buildGenerated,
+  generatedPaths,
+  generatedTarget,
+} from './generated-module'
 import type { ServerFnResolverModule } from './server-fn-resolver-rebuild'
 import type { LoaderImpl } from './compiler-loader'
 import type {
@@ -689,13 +693,12 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
       compiler.hooks.thisCompilation.tap(PLUGIN_NAME, (compilation) => {
         // the modules Start generates for this compiler, whose loader records
         // what they are built from (`generated-module.ts`)
-        for (const file of [
+        for (const file of generatedPaths([
           ...(opts.clientRouteTree?.paths() ?? []),
           ...(opts.serverFnResolver ? [opts.serverFnResolver.path()] : []),
           ...(opts.manifestPath ? [opts.manifestPath()] : []),
-        ]) {
+        ])) {
           session.generated.add(file)
-          session.generated.add(path.normalize(file))
         }
         compilation.errors.push(...failedBeforeCompilation.splice(0))
         currentCompilation = compilation

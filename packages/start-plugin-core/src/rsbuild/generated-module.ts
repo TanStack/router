@@ -82,6 +82,11 @@ export interface GeneratedTarget {
   is: (resource: string) => boolean
 }
 
+/** The paths of generated files (the paths Start builds) as a loader context can spell them: as built, and the OS's. */
+export function generatedPaths(files: Iterable<string>): Array<string> {
+  return [...new Set([...files].flatMap((f) => [f, path.normalize(f)]))]
+}
+
 /** `compiler`'s generated module(s) at `files` (the paths Start builds), for a check of what they were built from. */
 export function generatedTarget(
   index: GeneratedIndex,
@@ -91,7 +96,7 @@ export function generatedTarget(
   return {
     index,
     compiler,
-    files: [...new Set(files.flatMap((f) => [f, path.normalize(f)]))],
+    files: generatedPaths(files),
     is: resourceAtFiles(files),
   }
 }
@@ -128,7 +133,10 @@ export function builtFrom(
 /**
  * Builds again, in place, the modules of `compilation` that `target` names
  * and that were built from another content than `content`; whether it
- * built any.
+ * built any. A module whose bytes another loader read before Start's
+ * carries no digest, and is built again at each call: its callers call it
+ * once per compilation (the server-fn resolver, which rounds, keeps what
+ * each compilation built).
  */
 export async function buildGenerated(
   compilation: Rspack.Compilation,
