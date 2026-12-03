@@ -385,12 +385,13 @@ export async function getRouteNodes(
 
   routeNodes.push(...(await recurse('./')))
 
-  // Find the root route node - prefer the actual route file over component/loader files,
-  // and the routes directory's own `__root` file over a `__root/` directory's route file
+  // The root route file: the routes directory's own `__root` file over a
+  // `__root/` directory's route file. A piece of the root route
+  // (`__root.lazy.tsx`, `__root.component.vue`) is none: without a root
+  // route file, the scan reports the missing root route.
   const rootRouteNode =
     routeNodes.find((d) => isRootRouteFile(d) && !d.filePath.includes('/')) ??
-    routeNodes.find(isRootRouteFile) ??
-    routeNodes.find((d) => d.routePath === `/${rootPathId}`)
+    routeNodes.find(isRootRouteFile)
   if (rootRouteNode) {
     rootRouteNode._fsRouteType = '__root'
     rootRouteNode.variableName = 'root'

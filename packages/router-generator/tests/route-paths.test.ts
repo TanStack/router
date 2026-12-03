@@ -17,7 +17,14 @@ import {
   rootRoute as virtualRootRoute,
   route as virtualRoute,
 } from '@tanstack/virtual-file-routes'
-import { fileRoute, generate, read, rootRoute } from './app'
+import {
+  configOf,
+  fileRoute,
+  generate,
+  lazyFileRoute,
+  read,
+  rootRoute,
+} from './app'
 import { checkApp, page } from './real-router'
 import {
   childlessLayoutCase,
@@ -27,6 +34,7 @@ import {
 } from './real-router-cases'
 import { test } from './test'
 import type { Fixtures } from './test'
+import { Generator } from '../src'
 import type { Config } from '../src'
 
 /** The full path of each route of the tree at `treeFile`, by its file. */
@@ -216,6 +224,21 @@ describe('virtual route paths', () => {
       'routes/a.tsx': '/files.json',
       'routes/b.tsx': '/pathless.layout',
     })
+  })
+
+  test('a path with a disallowed character in square brackets fails every build of one generator', async ({
+    appWithRoutes,
+  }) => {
+    const root = await appWithRoutes(['a.tsx'])
+    const config = configOf(root, {
+      virtualRouteConfig: virtualRootRoute('__root.tsx', [
+        virtualRoute('/x[#]', 'a.tsx'),
+      ]),
+    })
+    const generator = new Generator({ config, root })
+    for (let build = 0; build < 2; build++) {
+      await expect(generator.run({ type: 'build' })).rejects.toThrow()
+    }
   })
 
   test('virtual route files given with Windows path separators are imported', async ({
@@ -430,6 +453,23 @@ describe('the root route', () => {
     expect((await routesOf(generatedRouteTree)).__root__).toBe(
       'routes/__root.tsx',
     )
+  })
+
+  // main: imports the lazy file as the root route
+  test('a root lazy file without a root route file fails the run with the root route file to add, and is left alone', async ({
+    createApp,
+  }) => {
+    const lazyRoot = lazyFileRoute('/__root')
+    const root = await createApp({
+      'src/routes/__root.lazy.tsx': lazyRoot,
+      'src/routes/about.tsx': fileRoute('/about'),
+    })
+    expectDiagnostic(await captureThrow(() => generate(root)), {
+      severity: 'error',
+      root,
+      file: path.join(root, 'src/routes/__root.tsx'),
+    })
+    expect(await read(root, 'src/routes/__root.lazy.tsx')).toBe(lazyRoot)
   })
 
   // main: rewrites or scaffolds these files

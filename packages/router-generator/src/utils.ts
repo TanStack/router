@@ -124,11 +124,8 @@ function determineInitialRoutePathFromParts(
   const escapedParts = parts.map((part) => {
     // Check if any disallowed characters are used in brackets
 
-    let match
-    while ((match = BRACKET_CONTENT_RE.exec(part)) !== null) {
-      const character = match[1]
-      if (character === undefined) continue
-      if (DISALLOWED_ESCAPE_CHARS.has(character)) {
+    for (const [, character] of part.matchAll(BRACKET_CONTENT_RE)) {
+      if (character !== undefined && DISALLOWED_ESCAPE_CHARS.has(character)) {
         throw new Error(
           `[tanstack-router] Disallowed character "${character}" found in square brackets in route path "${routePath}".\nYou cannot use any of the following characters in square brackets: ${Array.from(
             DISALLOWED_ESCAPE_CHARS,
