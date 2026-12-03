@@ -111,10 +111,8 @@ describe('renderRouterToStream - sync setup failures', () => {
     await router.serverSsr!.dehydrate()
     const cleanup = vi.spyOn(router.serverSsr!, 'cleanup')
     const initialScripts = router.serverSsr!.takeInitialHydrationScriptTags()!
-    expect(initialScripts.boundary.attrs).not.toHaveProperty('id')
-    const renderedScripts = [...initialScripts.before, initialScripts.boundary]
-      .map(renderScript)
-      .join('')
+    expect(initialScripts.boundary).toBeUndefined()
+    const renderedScripts = initialScripts.before.map(renderScript).join('')
     rendererMocks.renderToString.mockResolvedValueOnce(
       `<html><body><main>bot</main>${renderedScripts}</body></html>`,
     )
@@ -132,7 +130,7 @@ describe('renderRouterToStream - sync setup failures', () => {
 
     const html = await response.text()
     expect(html).toContain('$_TSR.e()')
-    expect(html).toContain(initialScripts.boundary.children)
+    expect(html).not.toContain('$tsr-stream-boundary')
     expect(html.indexOf('$_TSR.e()')).toBeLessThan(html.indexOf('</body>'))
     expect(cleanup).toHaveBeenCalledOnce()
     expect(router.serverSsr).toBeUndefined()
@@ -198,7 +196,10 @@ describe('renderRouterToStream - sync setup failures', () => {
     const router = await buildRouter()
     await router.serverSsr!.dehydrate()
     const initialScripts = router.serverSsr!.takeInitialHydrationScriptTags()!
-    const renderedScripts = [...initialScripts.before, initialScripts.boundary]
+    const renderedScripts = [
+      ...initialScripts.before,
+      ...(initialScripts.boundary ? [initialScripts.boundary] : []),
+    ]
       .map(renderScript)
       .join('')
     const appHtml = `<html><body><main>app</main>${renderedScripts}</body></html>`
@@ -436,7 +437,10 @@ describe('renderRouterToStream - sync setup failures', () => {
         await router.serverSsr!.dehydrate()
         const initialScripts =
           router.serverSsr!.takeInitialHydrationScriptTags()!
-        scripts = [...initialScripts.before, initialScripts.boundary]
+        scripts = [
+          ...initialScripts.before,
+          ...(initialScripts.boundary ? [initialScripts.boundary] : []),
+        ]
           .map(renderScript)
           .join('')
       } else {
