@@ -217,28 +217,18 @@ function getEmptyStartManifestModule(
   clientEntry: string,
   clientRuntime?: string,
 ) {
-  if (clientRuntime) {
-    const entries = [clientRuntime, clientEntry]
-    return `export const tsrStartManifest = () => (${serializeStartManifest({
-      routes: {
-        [rootRouteId]: {
-          preloads: entries,
-          scripts: entries.map((src) => ({
-            attrs: { type: 'module', async: false, src },
-          })),
-        },
+  // the bundled dev runtime runs first, in order; the entry alone loads async
+  const entries = clientRuntime ? [clientRuntime, clientEntry] : [clientEntry]
+  return `export const tsrStartManifest = () => (${serializeStartManifest({
+    routes: {
+      [rootRouteId]: {
+        preloads: entries,
+        scripts: entries.map((src) => ({
+          attrs: { type: 'module', async: !clientRuntime, src },
+        })),
       },
-    })})`
-  }
-
-  return `export const tsrStartManifest = () => ({
-      routes: {
-        __root__: {
-          preloads: ['${clientEntry}'],
-          scripts: [{ attrs: { type: 'module', async: true, src: '${clientEntry}' } }],
-        },
-      },
-    })`
+    },
+  })})`
 }
 
 function getDevClientEntry(opts: { basePath: string; bundledDev: boolean }) {

@@ -99,22 +99,26 @@ describe('startManifestPlugin', () => {
     },
   )
 
-  test('uses the virtual client entry during unbundled dev', () => {
-    expect(loadDevManifest({ bundledDev: false })).toContain(
-      `src: '/@id/${DEV_CLIENT_ENTRY}'`,
-    )
-  })
+  test.each(['/', "/it's/"])(
+    'uses the virtual client entry during unbundled dev under %s',
+    (basePath) => {
+      const manifest = evaluate(loadDevManifest({ bundledDev: false, basePath }))
+      const entry = `${basePath}@id/${DEV_CLIENT_ENTRY}`
+      expect(manifest.routes.__root__).toEqual({
+        preloads: [entry],
+        scripts: [{ attrs: { type: 'module', async: true, src: entry } }],
+      })
+    },
+  )
 
-  test.each(['/', '/base/'])(
+  test.each(['/', '/base/', "/it's/"])(
     'loads the bundled runtime before hydration under %s',
     (basePath) => {
       const source = loadDevManifest({
         bundledDev: true,
         basePath,
       })
-      const manifest = runInNewContext(
-        `${source.replace('export const', 'const')}; tsrStartManifest()`,
-      )
+      const manifest = evaluate(source)
       const entries = [
         `${basePath}bundledDevClient.mjs`,
         `${basePath}assets/index.js`,
@@ -128,6 +132,13 @@ describe('startManifestPlugin', () => {
     },
   )
 })
+
+/** The manifest a dev manifest module's `tsrStartManifest()` returns. */
+function evaluate(source: string) {
+  return runInNewContext(
+    `${source.replace('export const', 'const')}; tsrStartManifest()`,
+  )
+}
 
 function loadDevManifest(opts: { bundledDev: boolean; basePath?: string }) {
   const basePath = opts.basePath ?? '/'
