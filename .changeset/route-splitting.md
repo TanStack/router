@@ -29,10 +29,11 @@ Route code splitting keeps its rules: the same options split, as your groupings 
 - A function or method that uses its own `this` or `super` (#8688): splitting changes what `this` refers to. Use an arrow function, or avoid `this`. This includes a `function` loader whose nested class decorates a parameter with the loader's `this`.
 - A route file under `node_modules` (a `physical()` mount of an installed package, a routes package resolved with `resolve.preserveSymlinks`), on Vite, webpack and Rspack: one warning per file. A routes package of a pnpm or Yarn workspace resolves to its real path outside `node_modules` and is split.
 - Route options the compiler can't read statically: built by a call (`createFileRoute('/x')(makeOptions())`), imported, written to after their declaration or used by other code of the file (`const z = options; z.server = …`, `export const defaults = options`), and what a spread or a computed key holds ("If the spread holds `ssr`, `server` or `headers`, they stay in client code"). The options written next to a spread or computed key still split, and a `deleteNodes` option written there is still removed. Under `deleteNodes` (every Start client build), the warning says the listed options it can't see aren't removed, so the code they read ships to the client: write them as literal properties of the route options.
-- A Solid split route component whose `ref` names a module `let` that `beforeLoad` reads stays in the route module.
+- A Solid split route component whose `ref` names a module `let`, or a function declaration the module reassigns, that `beforeLoad` reads stays in the route module.
 
 **Other changes:**
 
+- A Solid directive written with spaces around its colon (`<p use : tip>`) brings its function into the split chunk, where it was undefined; `use:x` in React JSX no longer counts as a read of `x`.
 - A declaration nothing used before splitting stays in the route module only and runs once (`const unused = register('x')`); split chunks no longer run it again. An import nothing uses (`import './polyfill'`, a stylesheet) runs once, with the route file.
 - `codeSplittingOptions.deleteNodes` applies with `autoCodeSplitting: false` too: the listed options are removed from route files in dev and builds.
 - Options removed by `deleteNodes` take what only they read out of every output of the route file, split chunks included: a destructuring default only a `server` handler reads (`const { title, secret = readSecret() } = …`) no longer brings its server-only import into a client chunk.
