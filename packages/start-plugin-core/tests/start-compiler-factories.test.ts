@@ -589,6 +589,38 @@ ${code}`)
     },
   )
 
+  // an optional call or member of the factory or its chain is the same call
+  test.each([
+    {
+      name: 'createClientOnlyFn?.(…)',
+      code: `export const f = createClientOnlyFn?.(() => 'client')`,
+      server: throwsError,
+    },
+    {
+      name: 'S?.createClientOnlyFn(…)',
+      code: `import * as S from '@tanstack/react-start'
+export const f = S?.createClientOnlyFn(() => 'client')`,
+      server: throwsError,
+    },
+    {
+      name: 'createIsomorphicFn()?.server(…).client(…)',
+      code: `export const f = createIsomorphicFn()?.server(() => 'server').client(() => 'client')`,
+      server: 'server',
+    },
+    {
+      name: 'createIsomorphicFn().server(…).client?.(…)',
+      code: `export const f = createIsomorphicFn().server(() => 'server').client?.(() => 'client')`,
+      server: 'server',
+    },
+  ])(
+    'a factory called through an optional chain ($name) keeps the implementation of each environment',
+    async ({ code, server }) => {
+      const served = await serve(`${head}${code}`)
+      expect(await inPage(served, 'return module.f()')).toBe('client')
+      expect(settle((await served.ssr()).f)).toEqual(server)
+    },
+  )
+
   // the call selecting the factory runs as written, once, in every
   // environment (main leaves the indirect call in place)
   test('a factory a helper call selects: the helper runs once in each environment', async () => {

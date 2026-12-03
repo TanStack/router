@@ -505,8 +505,9 @@ export class AnalysisPlan implements PlanContext {
     if (annotation !== null) {
       this.rewrites.edit({ range: annotation, body: [], by: r.by })
     }
-    if (site !== r.node) {
-      // (the wrappers leave with the call)
+    if (site.start !== r.node.start || site.end !== r.node.end) {
+      // (the wrappers leave with the call; a `ChainExpression` on exactly its
+      // range has no text of its own)
       this.rewrites.edit({
         range: { start: site.start, end: site.end },
         body: [{ k: 'slice', range: { start: r.node.start, end: r.node.end } }],
