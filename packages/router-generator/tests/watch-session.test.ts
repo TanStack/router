@@ -322,7 +322,9 @@ export const routes = rootRoute('__root.tsx', [route('/a', 'a.tsx')${mounts}])
     }
     return held
   })
-  await save(
+  // (runs of events FSEvents reports from before the watch read `routes.ts`
+  // while it is saved)
+  await saveByRename(
     root,
     'routes.ts',
     routeConfig(`, physical('/legacy', '../legacy')`),
