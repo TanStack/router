@@ -390,8 +390,8 @@ export const secret = () => 'MARK_MARKED'
   })
 })
 
-// Row K: a file's text, URL or data is denied by its name, or by a server-only marker its text mentions
-// (written plainly: an escaped spelling is no marker, decision 12-03).
+// Row K: a file's text, URL or data is denied by its name, or, for code, by a server-only marker its text
+// mentions (written plainly: an escaped spelling is no marker, decision 12-03).
 describe.each(startBundlers)('%s build, bytes', (bundler) => {
   const CANARY = 'CANARY_K_BYTES'
   const escaped = `import '@tanstack/react-start/server\\u002donly'
@@ -400,12 +400,14 @@ export const s = '${CANARY}'
   const textBuild = (
     files: Record<string, string>,
     importProtection: ImportProtectionOptions = options(),
+    rsbuildConfig?: Parameters<typeof buildStart>[0]['rsbuildConfig'],
   ) =>
     buildStart({
       bundler,
       files: { ...files, 'src/router.ts': router },
       entry: 'src/entry.ts',
       start: { importProtection },
+      ...(rsbuildConfig && { rsbuildConfig }),
     })
 
   // (Rsbuild's late pass parses a `.md` file's `?raw` as JavaScript: a limit of its own)
@@ -444,6 +446,29 @@ export const s = '${CANARY}'
       values: (result as { values: unknown }).values,
       reported: importersIn(built, 'client'),
     }).toEqual({ values: { s: CANARY }, reported: [] })
+  })
+
+  // (only code carries a marker: a file of no language Start compiles is judged by its name, decision 12-03)
+  test('a non-code file that mentions the marker, ?raw: its text, not reported', async () => {
+    const built = await textBuild(
+      {
+        'src/query.sql': `-- import '@tanstack/react-start/server-only'\nselect '${CANARY}';\n`,
+        'src/entry.ts': `import t from './query.sql?raw'\nexport const m = t\n`,
+      },
+      options(),
+      // (Rsbuild reads `?raw` of a type it has no rule for as JavaScript)
+      {
+        tools: {
+          rspack: {
+            module: { rules: [{ test: /\.sql$/, type: 'asset/source' }] },
+          },
+        },
+      },
+    )
+    expect({
+      emits: await emitsCanary(built.client.outDir, CANARY),
+      reported: importersIn(built, 'client'),
+    }).toEqual({ emits: true, reported: [] })
   })
 
   test('an unmarked file, ?raw: its text', async () => {

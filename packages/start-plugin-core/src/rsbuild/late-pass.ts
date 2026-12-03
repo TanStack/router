@@ -12,7 +12,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { displayPath } from '@tanstack/router-utils/compiler'
 import { startRecognizer } from '../compiler/recognizer'
-import { SCRIPT_ID_RE } from '../compiler/scope'
+import { LATE_PASS_EXTENSIONS, SCRIPT_ID_RE } from '../compiler/scope'
 import { resourcePath } from './resource'
 import type { Rspack } from '@rsbuild/core'
 
@@ -20,22 +20,6 @@ import type { Rspack } from '@rsbuild/core'
 export const COMPILER_LOADER_PATH = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   'compiler-loader.js',
-)
-
-/** The file types whose JavaScript output the late pass compiles. */
-const LATE_PASS_EXTENSIONS = [
-  'vue',
-  'svelte',
-  'md',
-  'mdx',
-  'astro',
-  'marko',
-] as const
-
-/** A resource path of the late pass's file types (its rule's `test`). */
-export const LATE_PASS_RE = new RegExp(
-  `\\.(?:${LATE_PASS_EXTENSIONS.join('|')})$`,
-  'i',
 )
 
 /**

@@ -5,8 +5,12 @@
  * `excludeFiles` matches it) and the target's marker (always). Pure
  * functions of the config and their inputs (J6.11).
  */
-import { identify, isAssetId } from '@tanstack/router-utils/compiler'
-import { NODE_MODULES_RE } from '../compiler/scope'
+import {
+  identify,
+  isAssetId,
+  langFromId,
+} from '@tanstack/router-utils/compiler'
+import { LATE_PASS_RE, NODE_MODULES_RE } from '../compiler/scope'
 import { matchesAny } from './matchers'
 import { isInsideDirectory, normalizeFilePath, relativizePath } from './utils'
 import type { RealLift } from '@tanstack/router-utils/compiler'
@@ -232,6 +236,16 @@ export function isCode(id: string): boolean {
 }
 
 /**
+ * Whether a file is code, which alone carries a marker (decision 12-03): a
+ * script Start parses or a type whose JavaScript the late pass compiles
+ * (`.vue`, `.mdx`, …). Any other file's bytes (`.sql`, `.json`, `.css`, a
+ * binary) are judged by its name only, and never read.
+ */
+function isCodeFile(path: string): boolean {
+  return langFromId(path) !== null || LATE_PASS_RE.test(path)
+}
+
+/**
  * The marker a file's text mentions that denies it in an environment of
  * `envType`: its specifier written plainly anywhere in the text (a file of
  * a language no reader parses, an import a parse would miss). Only
@@ -272,17 +286,18 @@ export function judgesName(
 
 /**
  * The rule by which an environment of `envType` denies a file's bytes (its
- * text, URL or data, where no compile reads its imports; SPEC J6.7): a
- * denying marker its text mentions (`markerMentioned`; `text` null or a
- * file of no compile: its name only), else its file rule as the file's own
- * module is judged (`judgesName`). The one reader of the hosts' byte sites:
- * an asset's load, Vite's inlining gate and its output pass.
+ * text, URL or data, where no compile reads its imports; SPEC J6.7): for
+ * code (`isCodeFile`, any of its `idsOf`), a denying marker its text
+ * mentions (`markerMentioned`; `text` read only then, null: its name only),
+ * else its file rule as the file's own module is judged (`judgesName`). The
+ * one reader of the hosts' byte sites: an asset's load, Vite's inlining gate
+ * and its output pass.
  */
 export function bytesRule(
   config: ImportProtectionConfig,
   envType: EnvType,
   id: string,
-  text: string | null,
+  text: () => string | null,
   cache?: Map<string, boolean>,
 ): RuleRef | null {
   // (what a vouched module's family lifts: an SFC's style block of `F?tss-real`)
@@ -290,12 +305,14 @@ export function bytesRule(
   if (real === 'all') {
     return null
   }
-  if (
-    text !== null &&
-    !ASSET_FILE_RE.test(path) &&
-    markerMentioned(text, config.markerSpecifiers, envType) !== null
-  ) {
-    return { type: 'marker' }
+  if (idsOf(config, path).some(isCodeFile)) {
+    const code = text()
+    if (
+      code !== null &&
+      markerMentioned(code, config.markerSpecifiers, envType) !== null
+    ) {
+      return { type: 'marker' }
+    }
   }
   return real === null && judgesName(config, envType, path, cache)
     ? ownFileRule(config, envType, path)

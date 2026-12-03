@@ -19,16 +19,12 @@ import {
   RUNTIME_EDGE_QUERY,
 } from '../import-protection/edge-modules'
 import { ASSET_FILE_RE, ownFileRule } from '../import-protection/rules'
-import { SCRIPT_ID_RE } from '../compiler/scope'
+import { LATE_PASS_RE, SCRIPT_ID_RE } from '../compiler/scope'
 import { EDGE_STUB, StartRsbuildCompilerSession } from './compiler-session'
 import { createStartHostPlugin } from './host-plugin'
 import { createRsbuildRouteGenerator } from './router-generator'
 import { vueScriptBlockRule } from './vue'
-import {
-  COMPILER_LOADER_PATH,
-  LATE_PASS_IDENT,
-  LATE_PASS_RE,
-} from './late-pass'
+import { COMPILER_LOADER_PATH, LATE_PASS_IDENT } from './late-pass'
 import { RSBUILD_ENVIRONMENT_NAMES } from './planning'
 import type { RouteSetEvidence } from './router-generator'
 import type { ServerFnResolverModule } from './server-fn-resolver-rebuild'

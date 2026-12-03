@@ -32,7 +32,6 @@ import {
 import { matchesAny } from './matchers'
 import { DevReporter, devViolationError } from './report'
 import {
-  ASSET_FILE_RE,
   bytesRule,
   fileOrMarkerRule,
   idsOf,
@@ -380,7 +379,11 @@ export class ImportProtection {
   }
 
   /** `bytesRule` of this session's configuration (the scope cached). */
-  bytesRule(envType: EnvType, id: string, text: string | null): RuleRef | null {
+  bytesRule(
+    envType: EnvType,
+    id: string,
+    text: () => string | null,
+  ): RuleRef | null {
     return bytesRule(this.config, envType, id, text, this.scopeCache)
   }
 
@@ -730,9 +733,7 @@ export class ImportProtectionEnv {
     const rule = this.ip.bytesRule(
       this.type,
       id,
-      ASSET_FILE_RE.test(identify(id).path)
-        ? null
-        : (text ?? this.ip.readBytes(id)),
+      () => text ?? this.ip.readBytes(id),
     )
     return (
       rule &&

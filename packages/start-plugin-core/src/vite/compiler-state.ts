@@ -46,7 +46,7 @@ import {
 import { Locator } from '../import-protection/locate'
 import { runReports } from '../import-protection/session'
 import { resolveImportProtectionConfig } from '../import-protection/config'
-import { ASSET_FILE_RE, bytesRule } from '../import-protection/rules'
+import { bytesRule } from '../import-protection/rules'
 import { escapeRegExp, resolveViteId } from '../utils'
 import { providerModuleId } from '../server-fns/registry'
 import { invalidateRegistry } from './invalidation'
@@ -655,11 +655,8 @@ export class ViteCompilerState implements ClientBuilds {
     }
     const path = normalizePath(file)
     return (
-      bytesRule(
-        ip,
-        'client',
-        path,
-        ASSET_FILE_RE.test(path) ? null : Buffer.from(content).toString('utf8'),
+      bytesRule(ip, 'client', path, () =>
+        Buffer.from(content).toString('utf8'),
       ) !== null
     )
   }

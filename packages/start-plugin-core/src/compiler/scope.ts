@@ -65,6 +65,26 @@ export function dependencyTextFilter(
   return new RegExp(`${text.source}|${ROUTE_CONSTRUCTOR_RE.source}`)
 }
 
+/**
+ * The file types whose JavaScript output the late pass compiles (Rsbuild's
+ * late pass reads these; with the scripts, the files that are code: only
+ * code carries a marker, `isCodeFile`).
+ */
+export const LATE_PASS_EXTENSIONS = [
+  'vue',
+  'svelte',
+  'md',
+  'mdx',
+  'astro',
+  'marko',
+] as const
+
+/** A path of the late pass's file types (Rsbuild's late-pass rule's `test`). */
+export const LATE_PASS_RE = new RegExp(
+  `\\.(?:${LATE_PASS_EXTENSIONS.join('|')})$`,
+  'i',
+)
+
 /** A script module (`langFromId`: a Vue SFC's `x.vue?vue&type=script&lang.ts` too), in every pass of a host. */
 export const SCRIPT_ID_RE = scriptIdRe()
 
