@@ -6,5 +6,6 @@
   "SlotContext.test.tsx",
   "createRscProxy.test.tsx",
   "createServerComponent.test-d.tsx",
-  "renderServerComponent.types.test-d.tsx"
+  "renderServerComponent.types.test-d.tsx",
+  "runtime-errors.test.tsx"
 ]

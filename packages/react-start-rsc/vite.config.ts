@@ -64,6 +64,13 @@ const config = defineConfig({
           dir: './tests',
           include: noncompilerTests,
           environment: 'jsdom',
+          // (the client serialization adapter's dev-only HMR import)
+          alias: {
+            'virtual:tanstack-rsc-hmr': new URL(
+              './tests/stubs/rsc-hmr.ts',
+              import.meta.url,
+            ).pathname,
+          },
           setupFiles: ['./tests/setup.ts'],
         },
       },
