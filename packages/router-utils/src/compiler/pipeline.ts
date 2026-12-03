@@ -748,7 +748,7 @@ async function runAttempt(
       displayFile,
     )
     if (SELF_CHECKS) {
-      verifyPlan(plan, frozen.plan, input.code, identity)
+      verifyPlan(plan, frozen.plan)
     }
   }
   const { plan: emitPlan, edges } = frozen

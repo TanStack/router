@@ -58,6 +58,32 @@ const brokenPlanner = (edit: (ctx: PlanContext) => void): Planner => ({
 const chunkOf = (ctx: PlanContext): OutputId =>
   `derived:${ctx.identity.canonicalId}?tsr-split=component`
 
+/** Adds `export { <name> } from '<to>'` to `home`. */
+function brokenReexport(
+  ctx: PlanContext,
+  home: OutputId,
+  to: OutputId,
+  name: string,
+) {
+  const specifier = sameFileSpecifier(idOf(ctx, to))
+  ctx.rewrites.addGenerated({
+    body: [
+      { k: 'text', parts: [`export { ${name} } from `] },
+      {
+        k: 'spec',
+        specifier,
+        edgeKey: ctx.edgeKey(specifier, 'reexport', 'runtime'),
+      },
+      { k: 'text', parts: ['\n'] },
+    ],
+    declares: [],
+    effectful: true,
+    anchor: { k: 'end' },
+    home,
+    by: 'toy-broken-glue',
+  })
+}
+
 function brokenText(ctx: PlanContext, home: OutputId, text: string) {
   ctx.rewrites.addGenerated({
     body: [{ k: 'text', parts: [text] }],
@@ -83,7 +109,7 @@ const CASES: Array<{
   },
   {
     check:
-      '(g) generated text in a derived output naming a module binding it neither declares nor imports',
+      '(c) generated text in a derived output naming a module binding it neither declares nor imports',
     error: 'which it neither declares nor imports',
     edit: (ctx) =>
       brokenText(ctx, chunkOf(ctx), 'console.log(createFileRoute)\n'),
@@ -100,7 +126,7 @@ const CASES: Array<{
       ctx.setFacts('toy-broken-glue', { value: undefined } as never),
   },
   {
-    check: '(h) a declarator binding nothing the source does not have',
+    check: '(e) a declarator binding nothing the source does not have',
     error: 'keeps the initialiser of a declarator binding nothing',
     edit: (ctx) => brokenText(ctx, chunkOf(ctx), 'const {} = globalThis\n'),
   },
@@ -115,6 +141,43 @@ const CASES: Array<{
         'NOPE',
         (l) => `console.log(${l})\n`,
       ),
+  },
+  {
+    check: '(b) a re-export of a name its home output does not export',
+    error: 're-exports NOPE from env, which does not export it',
+    edit: (ctx) => brokenReexport(ctx, chunkOf(ctx), 'env', 'NOPE'),
+  },
+  {
+    check: '(b) an import of a derived id the plan has no output for',
+    error: 'which is no output of the module',
+    edit: (ctx) =>
+      brokenGlue(
+        ctx,
+        chunkOf(ctx),
+        `derived:${ctx.identity.canonicalId}?tsr-split=loader`,
+        'loader',
+        (l) => `console.log(${l})\n`,
+      ),
+  },
+  {
+    check:
+      '(b) a default import from an output whose only `export *` names no default',
+    error: 'imports default from env, which does not export it',
+    edit: (ctx) => {
+      brokenText(ctx, 'env', "export * from './other'\n")
+      brokenGlue(
+        ctx,
+        chunkOf(ctx),
+        'env',
+        'default',
+        (l) => `console.log(${l})\n`,
+      )
+    },
+  },
+  {
+    check: '(f) planner facts JSON cannot hold',
+    error: 'the planner facts are not JSON data',
+    edit: (ctx) => ctx.setFacts('toy-broken-glue', { value: 1n } as never),
   },
 ]
 
@@ -140,6 +203,25 @@ describe.each(['/app/src', '/app/s!rc'])('the verifier under %s', (dir) => {
           import type { Props } from '${from}'
           export interface Props { n: number }
           export const Route = createFileRoute('/')({ component: (p: Props) => p.n })
+        `),
+      },
+    })
+    const out = await host.compile(path, [toySplitPlanner()], {
+      env: envInfo({ mode: 'build' }),
+    })
+    expect(out!.diagnostics).toEqual([])
+  })
+
+  // TypeScript elides an import only types read (no `import type` needed)
+  it('passes an import of the module itself only types read', async () => {
+    const host = new MemoryHost({
+      files: {
+        [path]: dedent(`
+          import { createFileRoute } from 'toy-router'
+          import { Props as Local } from './route.tsx'
+          export interface Props { n: number }
+          export const f = (p: Local) => p.n
+          export const Route = createFileRoute('/')({ component: () => 'page' })
         `),
       },
     })
@@ -190,6 +272,37 @@ describe('the verifier on a var only erased code read', () => {
       'declares hidden, which only erased code read',
     )
   })
+})
+
+// (d) counts each emission, not each output holding one
+it('fails an effect emitted twice in one output', async () => {
+  const code = dedent(`
+    import { tick } from './tick'
+    tick();
+  `)
+  const doubler: Planner = {
+    name: 'toy-doubler',
+    tier: 1,
+    gate: () => true,
+    plan(ctx) {
+      const at = code.indexOf('tick();')
+      const statement = ctx.t1.parentOf(ctx.t1.parentOf(ctx.t1.nodeAt(at)!)!)!
+      const range = { start: statement.start, end: statement.end }
+      ctx.replace({
+        node: statement,
+        body: [
+          { k: 'slice', range },
+          { k: 'slice', range },
+        ],
+        by: 'toy-doubler',
+      })
+    },
+  }
+  const host = new MemoryHost({ files: { '/app/mod.ts': code } })
+  const compile = host.compile('/app/mod.ts', [doubler], {
+    env: envInfo({ mode: 'build' }),
+  })
+  await expect(compile).rejects.toThrow('is emitted 2 times (expected 1)')
 })
 
 // a `<Hydrate>` chunk's wrapper maps inside the statement it claims part of

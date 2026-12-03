@@ -4,18 +4,18 @@
  * each output is re-parsed and analysed like a module, so the checks see
  * what the bundler sees, not what placement believes. Unset, the only cost
  * is one boolean per compile. A violation throws: the compile fails loudly
- * instead of emitting a module that breaks at run time.
+ * instead of emitting a module that breaks at run time. It runs on the frozen
+ * plan, before the planners' edge policies (phase C), which only rewrite
+ * specifier literals.
  */
 import { isDeepStrictEqual } from 'node:util'
 import { ModuleAnalysis } from './analysis'
 import { Declarations } from './declarations'
 import { emitRecipe } from './emit'
-import { SourceText } from './output-builder'
-import { resolveSameFileSpecifier } from './identity'
+import { identify, resolveSameFileSpecifier } from './identity'
 import { forEachChild, parseModule, patternIdentifiers } from './source'
 import { internalError } from './self-checks'
 import type { Node } from 'yuku'
-import type { SourceIdentity } from './identity'
 import type { AnalysisPlan, EmitPlan, OutputRecipe } from './plan'
 import type { OutputId } from './rewrite'
 import type { SymbolId } from './symbols'
@@ -24,14 +24,9 @@ import type { OutputKind } from './placement'
 /** An output that copies what it reaches (another layer's instance of the module), not one importing from the env module. */
 const copies = (kind: OutputKind) => kind === 'provider'
 
-export function verifyPlan(
-  plan: AnalysisPlan,
-  emitPlan: EmitPlan,
-  code: string,
-  identity: SourceIdentity,
-): void {
-  const source = new SourceText(code)
-  const { t1 } = plan
+export function verifyPlan(plan: AnalysisPlan, emitPlan: EmitPlan): void {
+  const { t1, identity } = plan
+  const source = plan.analysis.source
   const envView = plan.rewrites.view('env')
   const problems: Array<string> = []
   const outputs = new Map<
@@ -77,6 +72,7 @@ export function verifyPlan(
   for (const f of t1.freeRefs) {
     moduleNames.delete(f.name)
   }
+  const ts = identity.lang === 'ts' || identity.lang === 'tsx'
   for (const [id, { analysis }] of outputs) {
     const out = analysis.t1()
     // (a) no output assigns a binding it imports
@@ -87,38 +83,69 @@ export function verifyPlan(
         )
       }
     }
+    // (b) each same-file import or re-export names an output of the
+    // module, and only names that output exports with a runtime value (a
+    // type-only export, `export { X }` of a type-only binding included, is
+    // erased: the bundler sees no export; an `export *` may supply any name
+    // but `default`). What the bundler erases is no glue: a type-only import
+    // or specifier, and in TypeScript a specifier only types read
+    const glue: Array<{
+      verb: 'imports' | 're-exports'
+      specifier: string
+      names: Array<string>
+    }> = []
     for (const imp of analysis.imports) {
-      // (the bundler erases a type-only import: it is no glue)
-      if (imp.typeOnly) {
+      const live = imp.specifiers.filter(
+        (s) => !s.typeOnly && (!ts || analysis.importUses(s.local).live),
+      )
+      if (imp.typeOnly || (imp.specifiers.length > 0 && live.length === 0)) {
         continue
       }
-      const named = resolveSameFileSpecifier(
-        imp.specifier,
-        identity.canonicalId,
-      )
+      glue.push({
+        verb: 'imports',
+        specifier: imp.specifier,
+        names: live.filter((s) => !s.namespace).map((s) => s.imported),
+      })
+    }
+    for (const r of analysis.reexports) {
+      if (!r.typeOnly) {
+        glue.push({
+          verb: 're-exports',
+          specifier: r.specifier,
+          names: r.kind === 'named' ? r.names : [],
+        })
+      }
+    }
+    for (const { verb, specifier, names } of glue) {
+      const named = resolveSameFileSpecifier(specifier, identity.canonicalId)
       if (named === null) {
         continue
       }
       const target = outputById.get(named)
-      const home = target === undefined ? undefined : outputs.get(target)
+      if (target === undefined) {
+        if (identify(named).derived !== null) {
+          problems.push(
+            `${id}: ${verb} ${named}, which is no output of the module`,
+          )
+        }
+        continue
+      }
+      // (an output that does not parse is reported already)
+      const home = outputs.get(target)
       if (home === undefined) {
         continue
       }
-      // (b) a glue import names an export of its home output that has a
-      // runtime value (a type-only export, `export { X }` of a type-only
-      // binding included, is erased: the bundler sees no export)
-      if (!home.analysis.exports.some((e) => e.kind === 'star')) {
-        const names = new Set(
-          home.analysis.exports.flatMap((e) =>
-            !('name' in e) || ('typeOnly' in e && e.typeOnly) ? [] : [e.name],
-          ),
-        )
-        for (const s of imp.specifiers) {
-          if (!s.typeOnly && !s.namespace && !names.has(s.imported)) {
-            problems.push(
-              `${id}: imports ${s.imported} from ${target}, which does not export it`,
-            )
-          }
+      const star = home.analysis.exports.some((e) => e.kind === 'star')
+      const exported = new Set(
+        home.analysis.exports.flatMap((e) =>
+          !('name' in e) || ('typeOnly' in e && e.typeOnly) ? [] : [e.name],
+        ),
+      )
+      for (const name of names) {
+        if (!exported.has(name) && (name === 'default' || !star)) {
+          problems.push(
+            `${id}: ${verb} ${name} from ${target}, which does not export it`,
+          )
         }
       }
     }
@@ -140,14 +167,14 @@ export function verifyPlan(
   // (d) every surviving effect unit is emitted exactly once across the
   // outputs that import from the env module (a copying output excepted), and
   // once more by each chunk that copies it, unless placement removed its
-  // cluster: then nowhere. An output holds the unit when a segment of it
-  // comes from the unit's range (a slice, or text standing for source there;
-  // a generated unit's own text, `gen`, stands for none), outside the
-  // sub-regions other outputs claim (Hydrate children inside a statement
-  // render in their chunk); of a
-  // claim of the statement's whole text (a bare server-fn statement the
-  // provider hoists), the output holding its placeholder holds the
-  // statement.
+  // cluster: then nowhere. A segment holds the unit when it comes from the
+  // unit's range (a slice, or text standing for source there; a generated
+  // unit's own text, `gen`, stands for none), outside the sub-regions other
+  // outputs claim (Hydrate children inside a statement render in their
+  // chunk); of a claim of the statement's whole text (a bare server-fn
+  // statement the provider hoists), the placeholder holds the statement. One
+  // emission is a run of such segments reading on through the source: a
+  // segment starting before the previous one's end starts another.
   const placement = plan.placement
   const claimedRanges = [...plan.rewrites.claims.values()].map(
     (c) => plan.regions.get(c.region).range,
@@ -178,21 +205,31 @@ export function verifyPlan(
     const whole = claimedRanges.find((r) => r.start <= start && r.end >= end)
     const inClaimed = (a: number, b: number) =>
       claimedRanges.some((r) => a >= r.start && b <= r.end)
-    const holds = (recipe: OutputRecipe) =>
-      recipe.segments.some((s) =>
-        s.k === 'slice'
-          ? s.start < end && s.end > start && !inClaimed(s.start, s.end)
-          : s.mapTo !== undefined &&
-            s.gen !== true &&
-            s.mapTo >= start &&
-            s.mapTo < end &&
-            (!inClaimed(s.mapTo, s.mapTo + 1) || s.mapTo === whole?.start),
-      )
     let n = 0
     for (const { recipe } of outputs.values()) {
-      if (!copies(recipe.kind) && holds(recipe)) {
-        n++
+      if (copies(recipe.kind)) {
+        continue
       }
+      let held = 0
+      let last = 0
+      for (const s of recipe.segments) {
+        const [a, b] =
+          s.k === 'slice' ? [s.start, s.end] : [s.mapTo ?? -1, s.mapTo ?? -1]
+        const holds =
+          s.k === 'slice'
+            ? a < end && b > start && !inClaimed(a, b)
+            : s.gen !== true &&
+              a >= start &&
+              a < end &&
+              (!inClaimed(a, a + 1) || a === whole?.start)
+        if (holds) {
+          if (held === 0 || a < last) {
+            held++
+          }
+          last = b
+        }
+      }
+      n += held
     }
     if (n !== expected) {
       problems.push(
@@ -226,7 +263,13 @@ export function verifyPlan(
   // (f) planner facts are JSON data: a cached plan retains them as they are
   // (no Yuku node, no class instance, no `undefined` member)
   const facts = emitPlan.facts.planners
-  if (!isDeepStrictEqual(facts, JSON.parse(JSON.stringify(facts)))) {
+  let json: unknown
+  try {
+    json = JSON.parse(JSON.stringify(facts))
+  } catch {
+    // (a BigInt, a cycle)
+  }
+  if (!isDeepStrictEqual(facts, json)) {
     problems.push('the planner facts are not JSON data')
   }
   if (problems.length > 0) {
