@@ -5,8 +5,9 @@
  * by binding: a named or renamed import, or `<NS.Hydrate>` on a namespace
  * import, of the package or of an app module re-exporting it as `Hydrate`
  * (the recognizer's `Hydrate` kinds, read through the summaries in the
- * prefetch; a package's re-export is not followed: a Vite server resolves no
- * package it externalises, so the client alone would follow it). Its id is
+ * prefetch; only the packages read like the app's, workspace and Start
+ * packages, are entered (`readsOnDemand`): a Vite server resolves no package
+ * it externalises, so the client alone would follow an ordinary one). Its id is
  * computed from the pristine source (the ordinal of its `<` among the
  * elements of the module that may be one, and a hash of the root-relative
  * path), so every env and every output of one build agree whatever other
@@ -30,7 +31,7 @@
  *   forwards them through its substitution environment.
  */
 import { hash } from 'node:crypto'
-import { relative } from 'node:path'
+import { relative } from 'pathe'
 import {
   Declarations,
   LookupPath,
@@ -61,6 +62,7 @@ import type {
   Diagnostic,
   ImportEntry,
   ModuleAnalysis,
+  YukuNode as Node,
   PlanContext,
   Planner,
   PrefetchContext,
@@ -71,7 +73,6 @@ import type {
   Tier1,
 } from '@tanstack/router-utils/compiler'
 
-type Node = NonNullable<ReturnType<Tier1['nodeAt']>>
 type NodeOf<T extends Node['type']> = Extract<Node, { type: T }>
 type JSXElement = NodeOf<'JSXElement'>
 type JSXOpeningElement = NodeOf<'JSXOpeningElement'>
@@ -113,9 +114,9 @@ export function createHydratePlanner(
   return {
     name: HYDRATE_PLANNER,
     tier: 1,
-    gate: (t0) => gate(t0),
+    gate,
     prefetch: (t0, ctx) => prefetch(t0, ctx, classes),
-    plan: (ctx) => plan(ctx),
+    plan,
   }
 }
 
@@ -163,7 +164,7 @@ interface HydratePrefetch {
 /**
  * What each candidate import of an app module is, through the summaries
  * (named re-exports, imports exported again, `export *`, namespaces, chains),
- * never entering a package. Withdraws a module with no boundary.
+ * entering no ordinary package (`readsOnDemand`). Withdraws a module with no boundary.
  */
 async function prefetch(
   t0: ModuleAnalysis,
@@ -267,7 +268,7 @@ interface BoundaryNames {
 interface Extracted {
   b: Boundary
   region: Range
-  /** Symbols the placeholder reads (captures, setters, `arguments`), for enclosing boundaries. */
+  /** Symbols the placeholder reads (captures, setters), for enclosing boundaries. */
   placeholderSyms: Array<SymbolId>
   setterSyms: Set<SymbolId>
   /** Where the children first read each capture (diagnostics of enclosing boundaries). */
@@ -352,10 +353,7 @@ function findBoundaries(
       }
     }
   }
-  const fileHash = hash(
-    'sha1',
-    relative(cfg.root, analysis.path).replaceAll('\\', '/'),
-  ).slice(0, 10)
+  const fileHash = hash('sha1', relative(cfg.root, analysis.path)).slice(0, 10)
   const out: Array<Boundary> = []
   let index = 0
   // the id's ordinal counts every candidate element of the pristine source
@@ -547,7 +545,6 @@ function plan(ctx: PlanContext<typeof HYDRATE_PLANNER>): void {
   const liveEnv = ctx.liveness('env')
   const live = (b: Boundary) =>
     !liveEnv.isErased({ start: b.element.start, end: b.element.start + 1 })
-  const shared = new SharedNames(ctx)
 
   if (!client) {
     for (const b of boundaries) {
@@ -563,6 +560,7 @@ function plan(ctx: PlanContext<typeof HYDRATE_PLANNER>): void {
     return
   }
 
+  const shared = new SharedNames(ctx)
   // client: generated names in source order, then planning innermost first, so an
   // enclosing boundary sees its nested placeholders (closure interfaces are
   // computed bottom-up, including the reads of generated placeholders)
@@ -590,6 +588,7 @@ function plan(ctx: PlanContext<typeof HYDRATE_PLANNER>): void {
             nestedRegions(boundaries, b, inline),
             extracted,
             shared,
+            liveEnv,
           )
         : null
     if (result === 'inline') {
@@ -771,10 +770,6 @@ function validate(
   }
   const { t1, analysis } = ctx
   const solid = b.framework === 'solid'
-  const refAt = (start: number): ClassifiedRef | undefined =>
-    t1.refs
-      .refsIn({ start, end: start + 1 })
-      .find((r) => r.range.start === start)
   /** React's `use` (`use(Ctx)`, `React.use(promise)`), by binding: imports of `react`. */
   const reactUse = new Set<SymbolId>()
   const reactNamespaces = new Set<SymbolId>()
@@ -804,7 +799,7 @@ function validate(
     if (root.type !== 'Identifier') {
       return null
     }
-    const sym = refAt(root.start)?.sym
+    const sym = refAt(t1, root.start)?.sym
     if (sym === undefined || !(member ? reactNamespaces : reactUse).has(sym)) {
       return null
     }
@@ -845,7 +840,7 @@ function validate(
           // (Solid's JSX transform unwraps `ref={el!}`, `ref={el as T}`, `ref={(el)}`)
           const target = unwrapExpression(node.value.expression)
           const ref =
-            target.type === 'Identifier' ? refAt(target.start) : undefined
+            target.type === 'Identifier' ? refAt(t1, target.start) : undefined
           if (ref) {
             scan.refAttrs.push({ node: target, range: ref.range, sym: ref.sym })
           }
@@ -1005,6 +1000,7 @@ function extract(
   nested: ReadonlyArray<Range>,
   extracted: Array<Extracted>,
   shared: SharedNames,
+  liveEnv: ReturnType<PlanContext['liveness']>,
 ): { sym: SymbolId; chunk: string } | 'inline' | null {
   const { t1, symbols } = ctx
   const shape = b.children!
@@ -1030,7 +1026,6 @@ function extract(
   }
 
   // ---- captures: own reads declared outside, then nested placeholders' reads
-  const liveEnv = ctx.liveness('env')
   const declaredInside = (sym: SymbolId) => declaredWithin(ctx, sym, region)
   const solid = b.framework === 'solid'
   // Solid: `ref={x}` on a captured reassignable binding becomes a setter
@@ -1383,6 +1378,13 @@ function stripFallback(ctx: PlanContext, b: Boundary): void {
   }
 }
 
+/** The reference starting at `start`. */
+function refAt(t1: Tier1, start: number): ClassifiedRef | undefined {
+  return t1.refs
+    .refsIn({ start, end: start + 1 })
+    .find((r) => r.range.start === start)
+}
+
 /** The object literal a spread passes: inline, or a single-use unexported `const`. */
 function spreadObject(
   ctx: PlanContext,
@@ -1396,9 +1398,7 @@ function spreadObject(
     return null
   }
   const { t1, symbols } = ctx
-  const ref = t1.refs
-    .refsIn({ start: arg.start, end: arg.end })
-    .find((r) => r.range.start === arg.start)
+  const ref = refAt(t1, arg.start)
   if (!ref || symbols.isReassignable(ref.sym)) {
     return null
   }
