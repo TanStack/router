@@ -525,15 +525,76 @@ test('a generator replaced while it writes the route tree has written it before 
   expect(order).toEqual(['replaced generator wrote', 'successor runs'])
 })
 
+// The config file saved twice in a row while the first generator's route
+// tree's temporary file exists, before its rename.
+test('a generator replaced twice while it writes the route tree has written it before the last one runs', async ({
+  createApp,
+}) => {
+  const root = await createApp(app)
+  const config = configOf(root)
+  await mkdir(config.tmpDir, { recursive: true })
+  const order: Array<string> = []
+  const host = {
+    current: new Generator({
+      config,
+      root,
+      onWrite: () => order.push('first generator wrote'),
+    }),
+    generator() {
+      return this.current
+    },
+  }
+  const second = new Generator({ config, root })
+  const last = new Generator({ config, root })
+  const run = last.run.bind(last)
+  vi.spyOn(last, 'run').mockImplementation((event) => {
+    order.push('last runs')
+    return run(event)
+  })
+  const session = createGeneratorSession(host)
+  let replaced: Promise<unknown> | undefined
+  let running = true
+  // (each file operation of the write completes in a turn of the event loop
+  // of its own: a check in every turn sees the temporary file)
+  const replaceOnceWriting = () => {
+    if (!running) {
+      return
+    }
+    if (readdirSync(config.tmpDir).length === 0) {
+      setImmediate(replaceOnceWriting)
+      return
+    }
+    host.current.retire()
+    host.current = second
+    const secondRun = session.run()
+    host.current.retire()
+    host.current = last
+    replaced = Promise.all([secondRun, session.run()])
+  }
+  setImmediate(replaceOnceWriting)
+  await session.run()
+  running = false
+  expect(replaced).toBeDefined()
+  await replaced
+  expect(order).toEqual(['first generator wrote', 'last runs'])
+})
+
+/** An app whose batches fail (two route files for `/a`), its generator run once. */
+const failingApp = {
+  ...app,
+  'src/routes/(g)/a.tsx': fileRoute('/a'),
+}
+const failingAppFiles = (root: string) =>
+  ['index.tsx', 'a.tsx', '(g)/a.tsx'].map((file) =>
+    path.join(root, 'src/routes', file),
+  )
+
 test('a failed batch of several events is reported and handed over once', async ({
   createApp,
 }) => {
-  const root = await createApp({
-    ...app,
-    'src/routes/(g)/a.tsx': fileRoute('/a'),
-  })
+  const root = await createApp(failingApp)
   const config = configOf(root)
-  const generator = new Generator({ config, root })
+  let generator = new Generator({ config, root })
   const reported: Array<unknown> = []
   let published = 0
   const session = createGeneratorSession({
@@ -545,14 +606,47 @@ test('a failed batch of several events is reported and handed over once', async 
   reported.length = 0
   published = 0
 
-  const files = ['index.tsx', 'a.tsx', '(g)/a.tsx'].map((file) =>
-    path.join(root, 'src/routes', file),
-  )
+  const files = failingAppFiles(root)
   await Promise.all(
     files.map((file) => session.run({ type: 'update', path: file })),
   )
   expect(reported).toHaveLength(1)
   expect(published).toBe(1)
+
+  // the same events while a replaced generator hands over
+  reported.length = 0
+  published = 0
+  generator = new Generator({ config, root })
+  await Promise.all(
+    files.map((file) => session.run({ type: 'update', path: file })),
+  )
+  expect(reported).toHaveLength(1)
+  expect(published).toBe(1)
+})
+
+// One save: the generator's watcher reports it, and the bundler's watch
+// compilation hands it over too.
+test('a failed batch the watcher and a watch compilation both hand a save to is reported once', async ({
+  createApp,
+}) => {
+  const root = await createApp(failingApp)
+  const config = configOf(root)
+  const generator = new Generator({ config, root })
+  const reported: Array<unknown> = []
+  const session = createGeneratorSession({
+    generator: () => generator,
+    report: (error) => reported.push(error),
+  })
+  onTestFinished(() => session.close())
+  await session.watchRun([], [])
+  reported.length = 0
+
+  const [file] = failingAppFiles(root)
+  await Promise.all([
+    session.run({ type: 'update', path: file! }),
+    session.watchRun([file!], []),
+  ])
+  expect(reported).toHaveLength(1)
 })
 
 const outsideMount = (root: string) =>

@@ -74,7 +74,12 @@ export function createGeneratorSession(opts: {
       const replaced = current
       current = generator
       if (replaced) {
-        const settled: Promise<void> = replaced.retire().then(() => {
+        // (every replaced generator's writes: one replaced before them may
+        // still write)
+        const settled: Promise<void> = Promise.all([
+          handover,
+          replaced.retire(),
+        ]).then(() => {
           if (handover === settled) {
             handover = undefined
           }
@@ -93,9 +98,9 @@ export function createGeneratorSession(opts: {
     )
   }
 
-  /** The last run settled: the runs of one batch share it (`Generator.run`). */
+  /** The last run settled: the runs of one batch share it (`Generator.run`'s promise). */
   let settling: { run: Promise<void>; settled: Promise<void> } | undefined
-  /** After a run: what it found is handed over, and watched (the first run's `physical()` mounts too). */
+  /** After a generator's run: what it found is handed over, and watched (the first run's `physical()` mounts too). */
   const settle = (run: Promise<void>): Promise<void> => {
     if (settling?.run === run) {
       return settling.settled
@@ -116,7 +121,7 @@ export function createGeneratorSession(opts: {
   }
 
   const session: GeneratorSession = {
-    run: (event) => settle(runCurrent((generator) => generator.run(event))),
+    run: (event) => runCurrent((generator) => settle(generator.run(event))),
     async build() {
       try {
         await runCurrent((generator) => generator.run({ type: 'build' }))
@@ -149,12 +154,9 @@ export function createGeneratorSession(opts: {
         ...[...removed].map((path) => ({ type: 'delete' as const, path })),
       ]
       if (events.length > 0) {
-        await settle(
-          runCurrent((generator) =>
-            Promise.all(events.map((event) => generator.run(event))).then(
-              () => undefined,
-            ),
-          ),
+        // (the events join one batch: its runs share one promise)
+        await runCurrent((generator) =>
+          settle(events.map((event) => generator.run(event)).at(-1)!),
         )
       }
     },

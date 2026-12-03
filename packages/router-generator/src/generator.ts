@@ -406,7 +406,7 @@ export class Generator {
     if (event && event.type !== 'rerun' && event.type !== 'build') {
       const file = normalize(event.path)
       if (this.classify(file) === null) {
-        return Promise.resolve()
+        return this.outcome?.settled ?? Promise.resolve()
       }
       this.queue.push({ type: event.type, path: file })
     } else {
