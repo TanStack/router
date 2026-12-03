@@ -1,7 +1,7 @@
 # Compiler test harness
 
-Shared by the compiler test suites of router-generator, router-plugin, start-plugin-core, react-start-rsc and this
-package. What the suite is and how to read it: [oracle/README.md](oracle/README.md). The contract the tests cite:
+Shared by the compiler test suites of router-generator, router-plugin, start-plugin-core and react-start-rsc; it has
+no tests of its own. What the suite is and how to read it: [oracle/README.md](oracle/README.md). The contract the tests cite:
 [oracle/SPEC.md](oracle/SPEC.md).
 
 ## Hard rules
@@ -24,10 +24,10 @@ package. What the suite is and how to read it: [oracle/README.md](oracle/README.
 
 ## Helpers
 
-- `./test`: Vitest's `test` with the shared fixtures (`browser`, `workerRoot`/`fileRoot`/`appRoot`, `context`,
-  `page`, `pageErrors`, and the openers `build`, `devServer`, `rsbuildServer`, `pluginHost`, `rsbuildPluginHost`):
-  what a test opens closes when it ends (pages first, then the openers newest first, then `appRoot`); a package
-  extends it once in `tests/test.ts`.
+- `./test`: Vitest's `test` with the shared fixtures (`browser`, one per worker, `./browser`'s too;
+  `workerRoot`/`fileRoot`/`appRoot`, `context`, `page`, `pageErrors`): what a fixture opens closes when the test
+  ends, `appRoot` last; a package extends it once in `tests/test.ts` (router-plugin's openers `openRouteHmrPage`,
+  `openWebpackHmrPage`, the router-generator hosts), and an opener closes what it opened when the test ends.
 - `./plugin-host` (`createPluginHost`): the public Vite plugins on a real Vite dev server (server code through the
   environment's module runner, client code in the browser) and `vite build`.
 - `./rsbuild-plugin-host` (`createRsbuildPluginHost`): the same through Rsbuild's JavaScript API.
@@ -59,7 +59,8 @@ package. What the suite is and how to read it: [oracle/README.md](oracle/README.
 - `./test` (fixtures, for concurrent files) and `./test-end` (`closeAtEnd`, for serial files' openers): what a test
   opens closes when it ends; `./test-scope-setup` (`setupFiles`) restores the environment after each file.
 - `./workspace-packages`: link built `@tanstack/*` packages into test apps (not declared, to avoid Nx cycles).
-- `./run-node`: run built output in a child Node.
+- `./run-node`: run built output in a child Node; `./native-import`: Node's own `import()`, outside Vitest's runner.
+- `./save-file` (`saveAppFile`): an app file written atomically, as editors save.
 
 Package hosts build on these: router-plugin `tests/route-app.ts` (`loadRoute`), start-plugin-core
 `tests/start-host.ts` (`useStartHost`). Start apps use `tanstackStart()` of the built framework package
@@ -71,8 +72,8 @@ Package hosts build on these: router-plugin `tests/route-app.ts` (`loadRoute`), 
 CI=1 NX_DAEMON=false pnpm nx run @tanstack/router-plugin:test:unit --outputStyle=stream --skipRemoteCache -- tests/code-splitter-scope.test.ts -t "unlike computed keys"
 ```
 
-- The whole oracle (this package's tests, the harness controls, are not part of it): the commands of
-  [oracle/README.md](oracle/README.md): one build, then its targets at once in two phases.
+- The whole oracle: the commands of [oracle/README.md](oracle/README.md): one build, then its targets at once in two
+  phases.
 - Always through Nx, one command at a time (the whole oracle's test commands excepted: they build nothing). A file path
   is a substring filter.
 - 4 workers by default (`maxWorkers` in each `vite.config.ts`).

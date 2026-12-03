@@ -25,7 +25,7 @@ Clause ids: `G1`–`G16` are cross-cutting rules, `J<job>.<n>` job clauses, `§5
 `test:unit` and `test:integration` of `@tanstack/router-generator`, `@tanstack/router-plugin` and
 `@tanstack/start-plugin-core`, and `test:integration` of `@tanstack/react-start-rsc`.
 
-Not the oracle: the tests of `@tanstack/compiler-test-utils` (the shared harness). They are controls of the harness.
+`@tanstack/compiler-test-utils` (the shared harness) has no tests of its own: the tests are of the product.
 
 Not the oracle: `test:noncompiler` (start-plugin-core, react-start-rsc). It runs main's own tests of features that are
 not compilers (manifest, sitemap, prerender, RSC runtime, …), listed in each package's `tests/noncompiler-tests.json`.
@@ -47,10 +47,15 @@ two phases of test commands that build nothing (`--excludeTaskDependencies`), so
 ```sh
 export CI=1 NX_DAEMON=false; logs=$(mktemp -d); echo "logs: $logs"
 pnpm nx run-many -t build --skipRemoteCache -p @tanstack/router-generator @tanstack/router-plugin @tanstack/start-plugin-core @tanstack/react-start-rsc @tanstack/react-start @tanstack/solid-start @tanstack/vue-start
-run() { pnpm nx run "$1" --excludeTaskDependencies --skipRemoteCache --skip-nx-cache --outputStyle=stream -- --maxWorkers="$2" > "$logs/${1//[\/:]/_}.log" 2>&1; echo "$1 exit $?"; }
-run @tanstack/router-generator:test:unit 2 & run @tanstack/router-generator:test:integration 2 & run @tanstack/start-plugin-core:test:unit 4 & wait
-run @tanstack/start-plugin-core:test:integration:whole 9 & run @tanstack/router-plugin:test:integration:whole 4 & run @tanstack/react-start-rsc:test:integration 4 & run @tanstack/router-plugin:test:unit 4 & wait
+run() { pnpm nx run "$1" --excludeTaskDependencies --skipRemoteCache --skip-nx-cache --outputStyle=stream -- --maxWorkers="$2" > "$logs/${1//[\/:]/_}.log" 2>&1; local status=$?; echo "$1 exit $status"; return $status; }
+status=0; pids=()
+run @tanstack/router-generator:test:unit 2 & pids+=($!); run @tanstack/router-generator:test:integration 2 & pids+=($!); run @tanstack/start-plugin-core:test:unit 4 & pids+=($!)
+for pid in "${pids[@]}"; do wait "$pid" || status=1; done; pids=()
+run @tanstack/start-plugin-core:test:integration:whole 9 & pids+=($!); run @tanstack/router-plugin:test:integration:whole 4 & pids+=($!); run @tanstack/react-start-rsc:test:integration 4 & pids+=($!); run @tanstack/router-plugin:test:unit 4 & pids+=($!)
+for pid in "${pids[@]}"; do wait "$pid" || status=1; done; echo "oracle exit $status"
 ```
+
+The run failed when it prints `oracle exit 1` (`$status`); each target's log is in `$logs`.
 
 - The first phase holds the tests with Vitest's 5 s default timeout (start-plugin-core's fast tier): under the slow
   tiers' load they take most of it and time out.
