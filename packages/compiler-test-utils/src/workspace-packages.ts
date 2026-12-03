@@ -4,9 +4,10 @@
  * checks the package is built (Nx builds `^build`; others need `dependsOn`).
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { mkdir, symlink } from 'node:fs/promises'
+import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { linkDirectory } from './app-directory'
 
 /** The repository's `packages/` directory. */
 const packagesDir = fileURLToPath(new URL('../..', import.meta.url))
@@ -99,6 +100,6 @@ export async function linkWorkspacePackages(
 ): Promise<void> {
   for (const [link, target] of Object.entries(workspacePackageLinks(names))) {
     await mkdir(path.dirname(path.join(root, link)), { recursive: true })
-    await symlink(target, path.join(root, link))
+    await linkDirectory(target, path.join(root, link))
   }
 }

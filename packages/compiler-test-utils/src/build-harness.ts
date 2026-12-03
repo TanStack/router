@@ -11,6 +11,7 @@ import {
   readdir,
   realpath,
   rm,
+  stat,
   symlink,
   utimes,
   writeFile,
@@ -19,8 +20,9 @@ import { createServer } from 'node:http'
 import { SourceMap as NodeSourceMap } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { createLogger } from 'vite'
 import { TestRunner, vi } from 'vitest'
-import { createAppDirectory } from './app-directory'
+import { createAppDirectory, linkDirectory } from './app-directory'
 import { capturePrinted, openDiagnosticChannel } from './diagnostic-channel'
 import { runDirectoryVariable } from './run-directory'
 import {
@@ -30,12 +32,14 @@ import {
   settleTimeoutIn,
 } from './run-node'
 import { savingDirectory } from './save-file'
+import { emittedSourcePath } from './source-maps'
 import type { AddressInfo } from 'node:net'
 import type { BrowserPage } from './browser'
 import type { ChannelDiagnostic, DiagnosticChannel } from './diagnostic-channel'
 import type { DiagnosticSource, Severity } from './diagnostics'
 import type { ModuleNames } from './free-names'
 import type { Rspack } from '@rsbuild/core'
+import type { Logger } from 'vite'
 
 export type Bundler = 'vite' | 'rspack' | 'webpack' | 'esbuild'
 
@@ -296,7 +300,11 @@ export async function createApp(options: AppOptions): Promise<App> {
     }
     for (const [link, target] of Object.entries(options.symlinks ?? {})) {
       await mkdir(path.dirname(path.join(root, link)), { recursive: true })
-      await symlink(path.resolve(root, target), path.join(root, link))
+      const absolute = path.resolve(root, target)
+      await ((await stat(absolute)).isDirectory() ? linkDirectory : symlink)(
+        absolute,
+        path.join(root, link),
+      )
     }
     options.signal?.throwIfAborted()
   } catch (error) {
@@ -447,7 +455,7 @@ async function buildWithVite(
 ): Promise<Array<EmittedChunk>> {
   const { build: viteBuild } = await import('vite')
   const errors: Array<string> = []
-  const hooks: Array<Promise<unknown>> = []
+  const hooks = new Set<Promise<void>>()
   let result
   try {
     result = await viteBuild({
@@ -457,21 +465,11 @@ async function buildWithVite(
       publicDir: false,
       mode: config.mode,
       logLevel: 'warn',
-      customLogger: {
-        info: () => {},
-        warn: (message) =>
+      customLogger: viteBuildLogger(
+        (message) =>
           warnings.push(...bundlerReports([message], 'warning', 'vite')),
-        warnOnce: (message) =>
-          warnings.push(...bundlerReports([message], 'warning', 'vite')),
-        error: (message) => {
-          if (!/Build failed in/.test(message)) {
-            errors.push(stripAnsi(message))
-          }
-        },
-        clearScreen: () => {},
-        hasErrorLogged: () => false,
-        hasWarned: false,
-      },
+        (message) => errors.push(stripAnsi(message)),
+      ),
       plugins: [
         ...(config.plugin
           ? [trackingHooks(config.plugin(), hooks) as never]
@@ -535,15 +533,35 @@ async function buildWithVite(
 }
 
 /**
+ * A Vite build's logger: Vite's own (`warnOnce` reports a message once),
+ * printing its warnings to `warn` and its errors, but for the failure's
+ * summary line, to `error`.
+ */
+export function viteBuildLogger(
+  warn: (message: string) => void,
+  error: (message: string) => void,
+): Logger {
+  return createLogger('warn', {
+    allowClearScreen: false,
+    console: {
+      log: () => {},
+      warn: (message: unknown) => warn(String(message)),
+      error: (message: unknown) => {
+        if (!/Build failed in/.test(String(message))) {
+          error(String(message))
+        }
+      },
+    } as unknown as Console,
+  })
+}
+
+/**
  * The plugin option of a Vite build, recording each hook's promise: a build
  * that fails in one `configResolved` rejects while the others still run (the
  * route generator then writes after `dispose()`). A build is over once every
  * hook settled.
  */
-function trackingHooks(
-  option: unknown,
-  hooks: Array<Promise<unknown>>,
-): unknown {
+function trackingHooks(option: unknown, hooks: Set<Promise<void>>): unknown {
   if (Array.isArray(option)) {
     return option.map((item) => trackingHooks(item, hooks))
   }
@@ -562,7 +580,12 @@ function trackingHooks(
     function (this: unknown, ...args: Array<unknown>) {
       const result = hook.apply(this, args)
       if (isPromiseLike(result)) {
-        hooks.push(Promise.resolve(result))
+        // (its settling only: the hooks' results are not kept)
+        const settling: Promise<void> = Promise.resolve(result).then(
+          () => void hooks.delete(settling),
+          () => void hooks.delete(settling),
+        )
+        hooks.add(settling)
       }
       return result
     }
@@ -590,12 +613,10 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   )
 }
 
-/** Waits for every promise in `hooks`, including ones added meanwhile. */
-async function settled(hooks: Array<Promise<unknown>>) {
-  for (let done = 0; done < hooks.length; ) {
-    const next = hooks.length
-    await Promise.allSettled(hooks.slice(done, next))
-    done = next
+/** Waits until every hook in `hooks` settled, including ones started meanwhile. */
+async function settled(hooks: Set<Promise<void>>) {
+  while (hooks.size > 0) {
+    await Promise.all(hooks)
   }
 }
 
@@ -819,13 +840,22 @@ async function watchAndRebuild(
   }
   try {
     await until(() => reported, 'no build ended')
+    // (armed before the first write: a build can start between two writes)
     const written: Array<Array<string>> = []
-    for (const [file, code] of Object.entries(files)) {
+    for (const file of Object.keys(files)) {
       const filePath = path.join(root, file)
-      await writeFile(filePath, code)
-      written.push([filePath, await realpath(filePath)])
+      written.push([
+        filePath,
+        path.join(
+          await realpath(path.dirname(filePath)),
+          path.basename(filePath),
+        ),
+      ])
     }
     unseen = written
+    for (const [file, code] of Object.entries(files)) {
+      await writeFile(path.join(root, file), code)
+    }
     await until(
       () => outcome !== undefined,
       `no build took the edit of ${Object.keys(files).join(', ')}`,
@@ -877,7 +907,11 @@ export const statsOptions = {
   warnings: true,
 } as const
 
-/** The chunks of a webpack or Rspack compilation; the `entry` entrypoint's are eager. */
+/**
+ * The chunks of a webpack or Rspack compilation, by the files written (a
+ * name's query, `lazy.js?v=…`, is not part of it); the `entry` entrypoint's
+ * are eager.
+ */
 export function chunksOfStats(
   json: StatsJson,
   options: { entry: string; extension: string },
@@ -886,7 +920,9 @@ export function chunksOfStats(
   for (const chunk of json.chunks ?? []) {
     filesById.set(
       chunk.id!,
-      (chunk.files ?? []).filter((file) => file.endsWith(options.extension)),
+      (chunk.files ?? [])
+        .map((file) => file.split('?')[0]!)
+        .filter((file) => file.endsWith(options.extension)),
     )
   }
   const filesOf = (ids: Iterable<string | number> | undefined) =>
@@ -1079,14 +1115,17 @@ export async function describeBuild(
     input.mode === 'production' &&
     bundler !== 'esbuild'
   ) {
-    await checkDanglingNames(bundler, chunks, {
-      root: input.root,
-      parsedModules: input.parsedModules,
-    })
-    // The recording plugin may outlive the build (Vite 8 keeps every plugin)
-    input.parsedModules?.modules.clear()
-    input.parsedModules?.transformed.clear()
-    input.parsedModules?.rendered?.clear()
+    try {
+      await checkDanglingNames(bundler, chunks, {
+        root: input.root,
+        parsedModules: input.parsedModules,
+      })
+    } finally {
+      // The recording plugin may outlive the build (Vite 8 keeps every plugin)
+      input.parsedModules?.modules.clear()
+      input.parsedModules?.transformed.clear()
+      input.parsedModules?.rendered?.clear()
+    }
   }
   const entries = chunks.filter((chunk) => chunk.isEntry)
   if (entries.length !== 1) {
@@ -1450,7 +1489,7 @@ export function parsedModules(): ParsedModules {
 }
 
 /** A position in an original source file, according to a source map. */
-export interface OriginalPosition {
+export interface OriginalFrame {
   /** Relative to the app root, without a virtual id's query. */
   file: string
   /** 1-based. */
@@ -1468,7 +1507,7 @@ export interface OriginalPosition {
 export function originalFrameOf(
   build: Pick<BuildResult, 'root' | 'outDir' | 'chunks'>,
   stack: string,
-): OriginalPosition | undefined {
+): OriginalFrame | undefined {
   for (const [, location, line, column] of stack.matchAll(
     /((?:file:\/\/|https?:\/\/[^/\s()]+)?\/[^\s()]+?):(\d+):(\d+)/g,
   )) {
@@ -1504,13 +1543,11 @@ export function originalFrameOf(
     }
     const text =
       map.sourcesContent?.[map.sources.indexOf(origin.fileName)] ?? undefined
-    // webpack and Rspack name sources `webpack://<namespace>/<path from the
-    // root>`; the others relative to the map.
-    const source = origin.fileName.split('?')[0]!
-    const webpackSource = /^webpack:\/\/[^/]*\/(.*)$/.exec(source)
-    const absolute = webpackSource
-      ? path.resolve(build.root, webpackSource[1]!)
-      : path.resolve(path.dirname(file), source)
+    const absolute = emittedSourcePath(
+      origin.fileName,
+      file,
+      build.root,
+    ).split('?')[0]!
     return {
       file: path.relative(build.root, absolute),
       line: origin.lineNumber,
@@ -1536,8 +1573,7 @@ for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
 ${runNodeStep('importing the entry')}const entryModule = await import(${JSON.stringify(pathToFileURL(input.entryFile).href)})
 const entry = ${input.entryGlobal ? `globalThis[${JSON.stringify(input.entryGlobal)}]` : 'entryModule'}
 ${runNodeStep('running the script')}const result = await (async () => { ${input.script} })()
-${runNodeStep('writing the result')}process.stdout.write(JSON.stringify({ result, logs }))
-process.exit(0)
+${runNodeStep('writing the result')}process.stdout.write(JSON.stringify({ result, logs }), () => process.exit(0))
 `
   try {
     // In a child process that never outlives the test worker (run-node.ts)

@@ -33,6 +33,7 @@ import {
   statsMessages,
   statsOptions,
   stripAnsi,
+  viteBuildLogger,
   withBuildEnvironment,
 } from '@tanstack/compiler-test-utils/build-harness'
 import {
@@ -819,19 +820,9 @@ async function buildWithVite(
           publicDir: false,
           mode: target.mode,
           logLevel: 'warn',
-          customLogger: {
-            info: () => {},
-            warn: warnBoth,
-            warnOnce: warnBoth,
-            error: (message) => {
-              if (!/Build failed in/.test(message)) {
-                errors.push(message)
-              }
-            },
-            clearScreen: () => {},
-            hasErrorLogged: () => false,
-            hasWarned: false,
-          },
+          customLogger: viteBuildLogger(warnBoth, (message) =>
+            errors.push(message),
+          ),
           environments: {
             client: environmentBuild('client'),
             ssr: environmentBuild('ssr'),

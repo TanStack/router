@@ -1000,8 +1000,7 @@ for (const path of ${JSON.stringify(paths)}) {
 ${runNodeStep('requesting a page')}  const response = await serverEntry.fetch(new Request(new URL(path, 'http://localhost')))
   steps.push({ path, status: response.status, text: await response.text(), loaded: [...loaded] })
 }
-process.stdout.write(JSON.stringify(steps))
-process.exit(0)
+process.stdout.write(JSON.stringify(steps), () => process.exit(0))
 `
 
 describe.each(startBundlers)(
