@@ -311,15 +311,6 @@ export function createRouterCompilerVitePlugin(
       },
     },
 
-    load: {
-      filter: { id: OWNED_QUERY_RE },
-      handler(id) {
-        return sessions.of(this.environment).compiler.wants(id)
-          ? loadDerivedSource(this, id)
-          : null
-      },
-    },
-
     transform: {
       // a dependency's modules never cross into JS (`DEPENDENCY_ID_RE`)
       filter: {
@@ -456,5 +447,25 @@ export function createRouterCompilerVitePlugin(
       },
     },
   }
-  return [plugin, dependencyRouteFiles]
+  /**
+   * A split chunk's id (`route.tsx?tsr-split=…`) loads the route file's text
+   * after every other plugin's `load` (`enforce: 'post'`): a loader plugin
+   * that loads the route file under every id gives the chunk its text, as it
+   * gives the route module. A hook-level `order: 'post'` would run after
+   * Vite 6/7's `vite:load-fallback`, which cuts a project path at its `#`.
+   */
+  const derivedSource: Plugin = {
+    name: 'tanstack-router:code-splitter:derived-source',
+    enforce: 'post',
+    applyToEnvironment: plugin.applyToEnvironment,
+    load: {
+      filter: { id: OWNED_QUERY_RE },
+      handler(id) {
+        return sessions.of(this.environment).compiler.wants(id)
+          ? loadDerivedSource(this, id)
+          : null
+      },
+    },
+  }
+  return [plugin, dependencyRouteFiles, derivedSource]
 }

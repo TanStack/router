@@ -179,3 +179,44 @@ it('a pre plugin that handles every id of the route file is not reported', async
   })
   expectNoDiagnostic(reported(app), aboutRoute(app))
 })
+
+// A loader plugin owns the route file's text under every id (R11): the split
+// chunk is compiled from what it loads, as the route module is, and the build
+// reports nothing.
+it('a plugin that loads the route file under every id gives its text to the split chunks too', async () => {
+  const loaded = `${head}export const Route = createFileRoute('/')({
+  loader: () => 'LOADED_DATA',
+  component: () => <p>LOADED_PAGE</p>,
+})
+`
+  const app = await build({
+    bundler: 'vite',
+    env: 'client',
+    minify: false,
+    routerPlugins: (config: RouterPluginOptions) => [
+      tanstackRouter(config),
+      {
+        name: 'route-loader',
+        load(id: string) {
+          return /routes\/index\.tsx(\?|$)/.test(id) ? loaded : null
+        },
+      },
+    ],
+    files: routeApp(
+      `${head}export const Route = createFileRoute('/')({
+  loader: () => 'DISK_DATA',
+  component: () => <p>DISK_PAGE</p>,
+})
+`,
+      { env: 'client', files: { 'entry.ts': clientMountEntry } },
+    ),
+  })
+  const run = await app.run(`const data = await entry.Route.options.loader()
+await entry.mount(entry.Route.options.component)
+return data`)
+  expect({ data: run.result, html: run.html }).toEqual({
+    data: 'LOADED_DATA',
+    html: '<div id="root"><p>LOADED_PAGE</p></div>',
+  })
+  expectNoDiagnostic(reported(app), aboutRoute(app))
+})

@@ -781,3 +781,40 @@ export const base = createServerFn()
     expect(warm.client.where('MARK_FROM_BASE')).toBe('nowhere')
   })
 })
+
+describe('Vite: a plugin that loads a module under every id', () => {
+  // The loader owns the file's text (R11): the server fn's modules Start
+  // derives from the file are compiled from what it loads, as the file's
+  // own module is.
+  test('the server fn runs the loaded handler, directly and by its id', async () => {
+    const loaded = `import { createServerFn } from '@tanstack/react-start'
+export const greet = createServerFn().handler(async () => 'MARK_LOADED')
+`
+    const { client, ssr } = await buildStart({
+      bundler: 'vite',
+      files: {
+        'src/fns.ts': `import { createServerFn } from '@tanstack/react-start'
+export const greet = createServerFn().handler(async () => 'MARK_DISK')
+`,
+        'src/client-entry.ts': `export { greet } from './fns'\n`,
+        'src/ssr-entry.ts': `export { greet } from './fns'
+${callByIdExports}`,
+      },
+      entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
+      viteConfig: {
+        plugins: [
+          {
+            name: 'fns-loader',
+            load(id: string) {
+              return /src\/fns\.ts(\?|$)/.test(id) ? loaded : null
+            },
+          },
+        ],
+      },
+    })
+    const url = (await client.run(`return entry.greet.url`)).result
+    const { result } = await ssr.run(`${callByIdPrelude}
+return { byId: await callById(serverFnId(${JSON.stringify(url)})), direct: await entry.greet() }`)
+    expect(result).toEqual({ byId: 'MARK_LOADED', direct: 'MARK_LOADED' })
+  })
+})

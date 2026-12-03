@@ -1,7 +1,8 @@
 /**
  * Start's Vite host of the compiler core (see the core's README.md,
  * "Hosts"): per Start env, `enforce: 'pre'` plugins (the env's own, and those
- * of its dependency scripts) compiling every id they are
+ * of its dependency scripts; derived ids load their file's text in an
+ * `enforce: 'post'` one, after the app's loaders) compiling every id they are
  * handed text for through ONE `compileModule` (env and derived ids alike)
  * with the planners in the core's fixed order — `start-env`, `hydrate`,
  * `router`, `import-edges` — the one
@@ -405,7 +406,8 @@ function envCompilerPlugins(
           watchLoadedFile(this, identify(id).path)
           return { code: assetMock(id, outcome.code) }
         }
-        return loadDerivedSource(this, id)
+        // (a derived id: `derivedSource` below, after the app's loaders)
+        return null
       },
     },
     transform: {
@@ -606,6 +608,25 @@ function envCompilerPlugins(
   }
   return [
     plugin,
+    {
+      // A derived id (`?tss-hydrate=…`, `?tss-serverfn-split`, a vouched
+      // `?tss-real`) loads the file's text after every other plugin's `load`:
+      // a loader plugin that loads the file under every id gives the derived
+      // modules its text, as it gives the file's own module
+      name: `tanstack-start:compiler:${env.name}:derived-source`,
+      enforce: 'post',
+      applyToEnvironment(e) {
+        return e.name === env.name
+      },
+      load: {
+        filter: { id: SAME_FILE_SPECIFIER_RE },
+        handler(id) {
+          return IP_SPECIFIER_RE.test(id) || isAssetLoad(id)
+            ? null
+            : loadDerivedSource(this, id)
+        },
+      },
+    },
     {
       // dependency scripts: only those whose text names what the compiler
       // recognises reach the compiler (most of a dependency graph never
