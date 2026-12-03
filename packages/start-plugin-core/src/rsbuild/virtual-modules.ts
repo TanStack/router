@@ -562,6 +562,11 @@ export function createFromReadableStream() { throw new Error('RSC SSR decode is 
 
     updateManifest(newClientBuild: NormalizedClientBuild) {
       clientBuild = newClientBuild
+      if (globalThis.TSS_ROUTES_MANIFEST === undefined) {
+        // (no route set published yet: the first generation failed, and its
+        // error is the compilation's; the module keeps what it has)
+        return
+      }
       // Safe to call getConfig() here — runs after client build
       const { resolvedStartConfig, startConfig } = opts.getConfig()
       const content = generateManifestModuleBuild(

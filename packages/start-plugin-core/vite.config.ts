@@ -43,6 +43,9 @@ import concurrentTests from './tests/concurrent-tests.json' with { type: 'json' 
 const aloneTests = [
   'integration/start-build-server-code-check-unchecked.test.ts',
   'integration/rsbuild/server-fn-resolver-repeat-unchecked.test.ts',
+  // (the route generator's process-global manifest, `TSS_ROUTES_MANIFEST`:
+  // none published yet)
+  'integration/rsbuild/dev-first-route-generation-fails.test.ts',
 ]
 
 /**
