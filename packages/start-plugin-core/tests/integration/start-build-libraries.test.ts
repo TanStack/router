@@ -346,5 +346,32 @@ export const fn = legacy.handler(async () => 'MARK_KIT_LEGACY_SECRET')
         'made in node_modules/lib-kit/index.js by calling `.withInput()`',
       )
     })
+
+    // A finished isomorphic fn or middleware takes no more server code, so a
+    // method the compiler does not know, called on it in another module,
+    // leaves nothing for the importer to follow.
+    test('a finished isomorphic fn or middleware through a method the compiler does not know, in another module, builds', async () => {
+      const { client } = await buildStart({
+        bundler,
+        files: {
+          'src/iso.ts': `import { createIsomorphicFn, createMiddleware } from '@tanstack/react-start'
+export const getTheme = createIsomorphicFn().server(() => 'server').client(() => 'client')
+export const auth = createMiddleware({ type: 'function' }).server(({ next }) => next())
+`,
+          'src/derived.ts': `import { auth, getTheme } from './iso'
+export const bound = getTheme.bind(null)
+export const described = auth.toString()
+`,
+          'src/client-entry.ts': `import { bound, described } from './derived'
+export const read = () => ({ theme: bound(), described: typeof described })
+`,
+        },
+        entry: 'src/client-entry.ts',
+      })
+      expect((await client.run(`return entry.read()`)).result).toEqual({
+        theme: 'client',
+        described: 'string',
+      })
+    })
   },
 )

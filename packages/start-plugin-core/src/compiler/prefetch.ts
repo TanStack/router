@@ -395,10 +395,11 @@ export function startValueReader(
         if (
           value.t === 'unknown' &&
           callee.t === 'member' &&
-          (callee.object.t === 'builder' || callee.object.t === 'isoFn')
+          (callee.object.t === 'builder' || callee.object.t === 'isoFn') &&
+          takesServerCode(table, callee.object)
         ) {
-          // a method of a builder the compiler does not know (the chain
-          // walk's `member` escape)
+          // a method the compiler does not know of a builder that still
+          // takes server code (the chain walk's `member` escape)
           const unknown: AbstractValue = { t: 'unknown' }
           unknownMethods.set(unknown, { owner, method: callee.name })
           return unknown
