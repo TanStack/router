@@ -5,6 +5,7 @@ import { logging } from './logger'
 import {
   isVirtualConfigFile,
   listsEntryNamed,
+  listsPathUnder,
   routeFileExtension,
 } from './filesystem/physical/getRouteNodes'
 import { rootPathId } from './filesystem/physical/rootPathId'
@@ -597,12 +598,7 @@ export class Generator {
   private mayFind(file: string) {
     const lenient = !this.scan || this.generation.failure !== undefined
     const listedUnder = (dir: string) =>
-      isUnder(file, dir) &&
-      (lenient ||
-        file
-          .slice(dir.length + 1)
-          .split('/')
-          .every(this.listed))
+      lenient ? isUnder(file, dir) : listsPathUnder(this.listed, dir, file)
     return (
       (this.config.virtualRouteConfig === undefined
         ? listedUnder(this.routesDirectory)

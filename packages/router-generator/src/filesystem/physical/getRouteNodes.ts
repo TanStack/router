@@ -6,6 +6,7 @@ import {
   determineInitialRoutePath,
   escapeRegExp,
   hasEscapedLeadingUnderscore,
+  isUnder,
   joinRoutePathSegmentMetadata,
   removeExt,
   replaceBackslash,
@@ -77,6 +78,46 @@ export function listsEntryNamed(
     }
     return !routeFileIgnorePattern || !name.match(routeFileIgnoreRegExp)
   }
+}
+
+/**
+ * Whether a physical scan of `dir` may list `file`: one under it whose every
+ * path segment below it the scan lists (`listsEntryNamed`: none under a
+ * `-components/` directory). Paths absolute and `/`-separated.
+ */
+export function listsPathUnder(
+  listed: (name: string) => boolean,
+  dir: string,
+  file: string,
+): boolean {
+  return (
+    isUnder(file, dir) && file.slice(dir.length + 1).split('/').every(listed)
+  )
+}
+
+/**
+ * Whether a scan of the routes directory `dir` (the config's, absolute and
+ * `/`-separated) may list `file`: one the physical scan lists, or any file
+ * under it when a `virtualRouteConfig` names the routes (it may name any).
+ * A router plugin instance claims the split ids of such files that are no
+ * route (SPEC J2.13); an instance whose routes directory is inside this one,
+ * ignored by its scan, claims its own.
+ */
+export function routesDirectoryMayList(
+  config: Pick<
+    Config,
+    | 'routeFilePrefix'
+    | 'routeFileIgnorePrefix'
+    | 'routeFileIgnorePattern'
+    | 'virtualRouteConfig'
+  >,
+  dir: string,
+): (file: string) => boolean {
+  if (config.virtualRouteConfig !== undefined) {
+    return (file) => isUnder(file, dir)
+  }
+  const listed = listsEntryNamed(config)
+  return (file) => listsPathUnder(listed, dir, file)
 }
 
 export async function getRouteNodes(

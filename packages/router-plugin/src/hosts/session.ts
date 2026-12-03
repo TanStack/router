@@ -22,6 +22,7 @@ import {
   reportCompileDiagnostics,
   scriptIdRe,
 } from '@tanstack/router-utils/compiler'
+import { routesDirectoryMayList } from '@tanstack/router-generator'
 import {
   ROUTER_PLANNER,
   routerPlanner,
@@ -141,14 +142,21 @@ export class RouterCompiler {
   readonly registry: RouteRegistryView
   /**
    * The routes directory, absolute and normalized, as the instance's
-   * generator resolves it: a derived id of a file there that is no route
-   * (any more) is this instance's (`transform` serves it the empty module).
+   * generator resolves it.
    */
   readonly routesDirectory: string
+  /**
+   * Whether a file is this instance's though no route (any more): one its
+   * generator's scan may list (`transform` serves a derived id of it the
+   * empty module). A routes directory nested in this one and ignored by its
+   * scan is another instance's.
+   */
+  private readonly mayList: (file: string) => boolean
 
   constructor(opts: RouterCompilerOptions) {
     this.mode = opts.mode
     this.routesDirectory = normalizePath(opts.config.routesDirectory)
+    this.mayList = routesDirectoryMayList(opts.config, this.routesDirectory)
     const configFor = (envType: 'client' | 'server'): EnvConfig => {
       const planner = routerPlannerConfigFrom(
         opts.config.codeSplittingOptions,
@@ -224,8 +232,8 @@ export class RouterCompiler {
   /**
    * The one per-module ladder of the hosts: whether the compiler takes the
    * module (a JS module of this session, not an asset, of a language it
-   * parses), the empty module of a derived id of a file under this
-   * instance's routes directory that is no route (J2.13: whatever the
+   * parses), the empty module of a derived id of a file this instance's
+   * scan may list that is no route (J2.13: whatever the
    * environment and whether or not the file still parses; another
    * instance's route is that instance's to compile, and each instance
    * leaves the others' modules as they are), whether the router planner
@@ -239,10 +247,7 @@ export class RouterCompiler {
     }
     const file = normalizePath(identity.path)
     const route = this.routeEntry(file) !== null
-    if (
-      (!route && !file.startsWith(this.routesDirectory + '/')) ||
-      req.moduleType?.() === 'asset'
-    ) {
+    if ((!route && !this.mayList(file)) || req.moduleType?.() === 'asset') {
       return PASS
     }
     if (!route) {

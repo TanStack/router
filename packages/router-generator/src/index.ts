@@ -48,7 +48,10 @@ export type {
   GetRoutesByFileMapResultValue,
 } from './types'
 
-export { getRouteNodes as physicalGetRouteNodes } from './filesystem/physical/getRouteNodes'
+export {
+  getRouteNodes as physicalGetRouteNodes,
+  routesDirectoryMayList,
+} from './filesystem/physical/getRouteNodes'
 export { getRouteNodes as virtualGetRouteNodes } from './filesystem/virtual/getRouteNodes'
 
 export { rootPathId } from './filesystem/physical/rootPathId'

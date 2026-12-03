@@ -1263,18 +1263,20 @@ module "…" in the React Client Manifest`. Dev is not affected (the next compil
   is expected. No test (the outcome is the limit).
 - **A split id of a former route file outside the routes directory is served as the file itself** (two-instance
   review, 11-23). An app may run one router plugin instance per route tree (TanStack/router#7174), so an instance
-  compiles a `?tsr-split=` id only for a file it owns: a route of its registry, or a file under its
-  `routesDirectory`, whose former routes get an empty module (SPEC J2.13). A file that was a route through
-  `virtualRouteConfig`, a `physical()` mount or a symlink whose real path is outside `routesDirectory`, and is no
-  route any more, is no instance's: a request of its old split id (only from a stale page: a lazy import of a page
-  that kept the old tree) gets the file's own source instead of the empty module, the text its plain id serves
-  then, so no server code beyond it. Both lack the split export, so the component is `undefined` either way; the
-  file's top level runs once more. The registry alone cannot tell such a file from another instance's route (system
-  review u8, 11-29). The same rule, read, not run: two instances whose routes directories nest
-  (one tree's directory inside the other's, ignored there by `routeFileIgnorePattern`) both claim the inner tree's
-  split ids, and the outer one's empty module replaces the inner one's chunk. No test (the outcome is the limit;
-  `vite-two-router-plugins.test.ts`: "one instance: a split id of a file of its routes directory that is no route
-  serves an empty module" covers the owned case).
+  compiles a `?tsr-split=` id only for a file it owns: a route of its registry, or a file its scan of
+  `routesDirectory` may list (open Q3, 2026-12-03), whose former routes get an empty module (SPEC J2.13). A file
+  that was a route through `virtualRouteConfig`, a `physical()` mount, a `__virtual.ts` naming a file its directory's
+  scan ignores, or a symlink whose real path is outside `routesDirectory`, and is no route any more, is no
+  instance's: a request of its old split id (only from a stale page: a lazy import of a page that kept the old tree)
+  gets the file's own source instead of the empty module, the text its plain id serves then, so no server code
+  beyond it. Both lack the split export, so the component is `undefined` either way; the file's top level runs once
+  more. The registry alone cannot tell such a file from another instance's route (system review u8, 11-29). An
+  outer instance with a `virtualRouteConfig` still claims every file under its routes directory (any may be named
+  there), so a routes directory nested inside it has its split ids replaced by the outer instance's empty module;
+  nested directories work when the outer instance scans its directory physically and ignores the inner one. No test
+  (the outcome is the limit; `vite-two-router-plugins.test.ts`: "one instance: a split id of a file of its routes
+  directory that is no route serves an empty module" covers the owned case, "nested routes directories, dev, %s:
+  the inner tree serves its split component" the nested one).
 
 - **Dev: a warning is printed once per run, so one that returns after its fix is undone stays hidden** (diagnostics
   spike, 11-24). A compile warning is printed the first time it is reported in a dev session (Vite) or a build run
