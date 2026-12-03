@@ -218,6 +218,7 @@ export interface MemoryHostOptions {
     typeof RawFactsCache
   >[0]['markerSpecifiers']
   virtual?: Record<string, string>
+  jsx?: ConstructorParameters<typeof RawFactsCache>[0]['jsx']
 }
 
 export class MemoryHost implements HostServices {
@@ -234,6 +235,7 @@ export class MemoryHost implements HostServices {
       loadVirtual: (id) => Promise.resolve(opts.virtual?.[id] ?? null),
       recognizer: opts.recognizer,
       markerSpecifiers: opts.markerSpecifiers,
+      jsx: opts.jsx,
     })
     this.caches = createCompilerCaches(this.rawFacts, {
       readers: new ReaderMap(),

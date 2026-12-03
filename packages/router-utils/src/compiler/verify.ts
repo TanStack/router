@@ -52,6 +52,7 @@ export function verifyPlan(plan: AnalysisPlan, emitPlan: EmitPlan): void {
     outputs.set(id, {
       analysis: new ModuleAnalysis(parsed.file, parsed.source, {
         path: identity.path,
+        jsx: plan.analysis.jsx,
       }),
       recipe,
     })
@@ -86,9 +87,10 @@ export function verifyPlan(plan: AnalysisPlan, emitPlan: EmitPlan): void {
     // (b) each same-file import or re-export names an output of the
     // module, and only names that output exports with a runtime value (a
     // type-only export, `export { X }` of a type-only binding included, is
-    // erased: the bundler sees no export; an `export *` may supply any name
-    // but `default`). What the bundler erases is no glue: a type-only import
-    // or specifier, and in TypeScript a specifier only types read
+    // erased: the bundler sees no export; an `export *` but `export type *`
+    // may supply any name but `default`). What the bundler erases is no
+    // glue: a type-only import or specifier, and in TypeScript a specifier
+    // only types read
     const glue: Array<{
       verb: 'imports' | 're-exports'
       specifier: string
@@ -135,7 +137,9 @@ export function verifyPlan(plan: AnalysisPlan, emitPlan: EmitPlan): void {
       if (home === undefined) {
         continue
       }
-      const star = home.analysis.exports.some((e) => e.kind === 'star')
+      const star = home.analysis.exports.some(
+        (e) => e.kind === 'star' && !e.typeOnly,
+      )
       const exported = new Set(
         home.analysis.exports.flatMap((e) =>
           !('name' in e) || ('typeOnly' in e && e.typeOnly) ? [] : [e.name],

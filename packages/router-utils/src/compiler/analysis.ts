@@ -299,7 +299,8 @@ export class ModuleAnalysis {
   readonly markerConflict: readonly [MarkerImport, MarkerImport] | null
   readonly sourceType: 'module' | 'script' | 'commonjs'
   readonly hasImportOrExport: boolean
-  private readonly jsx: JsxDialect
+  /** The JSX dialect it reads (`ModuleAnalysisOptions.jsx`). */
+  readonly jsx: JsxDialect
   private readonly markerTable: Record<string, 'server-only' | 'client-only'>
   private tier1: Tier1 | null = null
   private jsxReads: ReadonlyArray<ImplicitRead> | null = null

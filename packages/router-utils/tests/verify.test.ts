@@ -175,6 +175,21 @@ const CASES: Array<{
     },
   },
   {
+    check:
+      '(b) an import from an output whose only `export *` is type-only, of a name it does not export',
+    error: 'imports NOPE from env, which does not export it',
+    edit: (ctx) => {
+      brokenText(ctx, 'env', "export type * from './other'\n")
+      brokenGlue(
+        ctx,
+        chunkOf(ctx),
+        'env',
+        'NOPE',
+        (l) => `console.log(${l})\n`,
+      )
+    },
+  },
+  {
     check: '(f) planner facts JSON cannot hold',
     error: 'the planner facts are not JSON data',
     edit: (ctx) => ctx.setFacts('toy-broken-glue', { value: 1n } as never),
@@ -233,6 +248,25 @@ describe.each(['/app/src', '/app/s!rc'])('the verifier under %s', (dir) => {
 
   it.each(CASES)('fails $check', async ({ edit, error }) => {
     await expect(compile(edit)).rejects.toThrow(error)
+  })
+
+  // a Solid directive reads its function: the import is no type-only one
+  it('fails (b) an import only a Solid directive reads, of a name its home output does not export', async () => {
+    const host = new MemoryHost({ files: { [path]: CODE }, jsx: 'solid' })
+    const broken = brokenPlanner((ctx) =>
+      brokenGlue(
+        ctx,
+        chunkOf(ctx),
+        'env',
+        'NOPE',
+        (l) => `export const Tip = () => <p use:${l} />\n`,
+      ),
+    )
+    await expect(
+      host.compile(path, [toySplitPlanner(), broken], {
+        env: envInfo({ mode: 'build' }),
+      }),
+    ).rejects.toThrow('imports NOPE from env, which does not export it')
   })
 })
 
