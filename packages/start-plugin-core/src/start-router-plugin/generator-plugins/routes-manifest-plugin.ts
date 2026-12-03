@@ -2,9 +2,9 @@ import { rootRouteId } from '@tanstack/router-core/tooling'
 
 import type { GeneratorPlugin, ModelRoute } from '@tanstack/router-generator'
 
-/** The file of a route: its route file, or the lazy file or piece of a route the tree creates. */
-function fileOf(route: ModelRoute) {
-  return route.file ?? route.pieces.lazy ?? Object.values(route.pieces)[0] ?? ''
+/** The file of a route: its route file, or the lazy file or piece of a route the tree creates (one without a route file has one). */
+function fileOf(route: ModelRoute): string {
+  return route.file ?? route.pieces.lazy ?? Object.values(route.pieces)[0]!
 }
 
 /**

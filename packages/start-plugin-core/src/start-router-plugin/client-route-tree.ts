@@ -1,5 +1,6 @@
 import { ownersLast } from '@tanstack/router-generator'
 import { SERVER_PROP } from './constants'
+import { createTreePaths } from './tree-paths'
 import type {
   Generator,
   GeneratorPlugin,
@@ -34,25 +35,32 @@ function isServerOnly(route: ModelRoute) {
  * generator's order of what is left (`ownersLast`: a pathless layout whose
  * routes below were all pruned owns no URL now, and goes before the index
  * route beside it; children are pruned before their parent is ordered).
+ * The copies' `parent` is the parent's copy.
  */
 function pruneServerOnlyRoutes(model: TreeModel): TreeModel {
   const kept = new Map<ModelRoute, ModelRoute>()
-  const prune = (route: ModelRoute): ModelRoute | null => {
-    const children = ownersLast(
+  const prune = (
+    route: ModelRoute,
+    parent: ModelRoute | undefined,
+  ): ModelRoute | null => {
+    const copy: { -readonly [K in keyof ModelRoute]: ModelRoute[K] } = {
+      ...route,
+      parent,
+    }
+    copy.children = ownersLast(
       route.children
-        .map(prune)
+        .map((child) => prune(child, copy))
         .filter((child): child is ModelRoute => child !== null),
     )
-    if (children.length === 0 && isServerOnly(route)) {
+    if (copy.children.length === 0 && isServerOnly(route)) {
       return null
     }
-    const copy: ModelRoute = { ...route, children }
     kept.set(route, copy)
     return copy
   }
   const children = ownersLast(
     model.children
-      .map(prune)
+      .map((child) => prune(child, child.parent))
       .filter((child): child is ModelRoute => child !== null),
   )
   const keep = (routes: ReadonlyArray<ModelRoute>) =>
@@ -76,19 +84,32 @@ export interface ClientRouteTreeCode {
 
 /**
  * Serves the client route tree of a generator (bundler-neutral: the hosts
- * serve `code()` for the exact route tree module in the client
- * environment) and tells when its routes change without the route tree
+ * serve `code()` for the route tree module, named by one of `paths()`, in
+ * the client environment) and tells when its routes change without the route tree
  * file changing (an edit that makes a route server-only, or a page again).
+ * The module has the generator's header and the app's own footer lines
+ * (`footer`), not Start's type blocks.
  * `code()` also gives the files of the routes it left out: the tree read
  * them without importing them, so the hosts declare them as the tree
  * module's dependencies (an edit that makes one a page rebuilds the
  * client's tree; the route files it kept are client modules already).
  */
 export function createClientRouteTree(opts: {
+  /** The configured route tree file. */
+  treeFile: () => string
+  footer: () => ReadonlyArray<string>
   onClientRoutesChange?: () => void
 }) {
   let generator: Generator | undefined
   let routeIds: string | undefined
+  /** The pruned tree of the last model asked for (a model is never mutated). */
+  let last: { model: TreeModel; pruned: TreeModel } | undefined
+  const prunedOf = (model: TreeModel) => {
+    if (last?.model !== model) {
+      last = { model, pruned: pruneServerOnlyRoutes(model) }
+    }
+    return last.pruned
+  }
 
   const plugin: GeneratorPlugin = {
     name: 'start-client-tree-plugin',
@@ -96,7 +117,7 @@ export function createClientRouteTree(opts: {
       generator = instance
     },
     onRouteTreeChanged({ model }) {
-      const next = pruneServerOnlyRoutes(model)
+      const next = prunedOf(model)
         .routes.map((route) => route.id)
         .join('\n')
       if (routeIds !== undefined && routeIds !== next) {
@@ -108,8 +129,10 @@ export function createClientRouteTree(opts: {
 
   return {
     plugin,
+    /** The paths of the tree module (`createTreePaths`: configured, and real). */
+    paths: createTreePaths(opts.treeFile, () => generator?.treeDigest()),
     /** Whether a generator made it (a Vite test run of a project without routes has none). */
-    generated: () => generator !== undefined,
+    hasGenerator: () => generator !== undefined,
     async code(): Promise<ClientRouteTreeCode> {
       if (!generator) {
         throw new Error('Generator instance not initialized')
@@ -118,13 +141,12 @@ export function createClientRouteTree(opts: {
       if (!model) {
         throw new Error('Route tree not generated')
       }
-      const pruned = pruneServerOnlyRoutes(model)
+      const pruned = prunedOf(model)
       const kept = new Set(pruned.routes.map((route) => route.id))
       return {
         code: generator.printRouteTree(pruned, {
           disableTypes: true,
-          header: [],
-          footer: [],
+          footer: opts.footer(),
         }),
         dependencies: model.routes.flatMap((route) =>
           !kept.has(route.id) && route.file ? [route.file] : [],

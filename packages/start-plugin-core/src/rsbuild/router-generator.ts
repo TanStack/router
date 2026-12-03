@@ -25,7 +25,7 @@ import { RouteRegistryView } from '@tanstack/router-plugin/planners'
 import { normalizePath } from '@tanstack/router-utils/compiler'
 import { startGeneratorConfig } from '../start-router-plugin/generator-config'
 import { createClientRouteTree } from '../start-router-plugin/client-route-tree'
-import { createTreePaths } from '../start-router-plugin/tree-paths'
+import { userRouteTreeFooter } from '../start-router-plugin/route-tree-footer'
 import type { ClientRouteTreeCode } from '../start-router-plugin/client-route-tree'
 import type { GetConfigFn, TanStackStartCoreOptions } from '../types'
 import type { TanStackStartRsbuildInputConfig } from './schema'
@@ -110,13 +110,12 @@ export function createRsbuildRouteGenerator(opts: {
   // the published registry (the context dedupes an unchanged publication)
   const context = createRouterPluginContext()
   const registry = new RouteRegistryView(context)
-  const treePath = () =>
-    path.resolve(opts.getConfig().startConfig.router.generatedRouteTree)
-  const treePaths = createTreePaths(treePath)
-
   /** Counts the changes of the client's route set (the routes the pruned tree keeps). */
   let clientRoutes = 0
   const clientRouteTree = createClientRouteTree({
+    treeFile: () =>
+      path.resolve(opts.getConfig().startConfig.router.generatedRouteTree),
+    footer: () => userRouteTreeFooter(opts.getConfig),
     onClientRoutesChange: () => {
       clientRoutes++
     },
@@ -167,7 +166,7 @@ export function createRsbuildRouteGenerator(opts: {
 
   const evidence = createRouteSetEvidence({
     generator: () => generator,
-    treePaths,
+    treePaths: clientRouteTree.paths,
     clientTreeCode: async () => (await clientTreeCode()).code,
   })
 
@@ -194,7 +193,7 @@ export function createRsbuildRouteGenerator(opts: {
       })
     },
     clientRouteTree: {
-      paths: treePaths,
+      paths: clientRouteTree.paths,
       code: clientTreeCode,
     },
   }

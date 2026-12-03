@@ -7,20 +7,26 @@ import { normalizePath } from '@tanstack/router-utils/compiler'
  * one and, when a link is on the way (a linked directory, or the tree a
  * link itself), its real path, where the bundlers resolve modules by
  * default. Forward slashes. Directories the generator has not created yet
- * are joined to the real path of the nearest one that exists (a host may
- * ask before the first generation and keep the answer).
+ * are joined to the real path of the nearest one that exists. Read again
+ * when `published` changes: the generator writes the tree as a file of its
+ * own (a link it replaced is gone) and creates its directories.
  */
 export function createTreePaths(
   treeFile: () => string,
+  published: () => unknown,
 ): () => ReadonlyArray<string> {
-  let known: { file: string; paths: ReadonlyArray<string> } | undefined
+  let known:
+    | { file: string; published: unknown; paths: ReadonlyArray<string> }
+    | undefined
   return () => {
     const file = treeFile()
-    if (known?.file !== file) {
+    const version = published()
+    if (known?.file !== file || known.published !== version) {
       const configured = normalizePath(file)
       const real = normalizePath(realPathOf(file))
       known = {
         file,
+        published: version,
         paths: real === configured ? [configured] : [configured, real],
       }
     }

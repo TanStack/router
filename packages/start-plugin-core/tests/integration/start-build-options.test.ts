@@ -229,6 +229,32 @@ export const getRouter = async () =>
     },
   )
 
+  test('the client route tree keeps the router.routeTreeFileHeader and routeTreeFileFooter lines', async () => {
+    const files = {
+      'src/routes/__root.tsx': rootRouteFile('@tanstack/react-router'),
+      'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
+export const Route = createFileRoute('/')({ component: () => null })
+`,
+      'src/entry.ts': `export { HEADER, FOOTER } from './routeTree.gen'\n`,
+    }
+    const { client, ssr } = await buildStart({
+      bundler,
+      files,
+      entry: 'src/entry.ts',
+      start: {
+        router: {
+          routeTreeFileHeader: [`export const HEADER = 'MARK_USER_HEADER'`],
+          routeTreeFileFooter: [`export const FOOTER = 'MARK_USER_FOOTER'`],
+        },
+      },
+    })
+    for (const side of [client, ssr]) {
+      expect(
+        (await side.run(`return [entry.HEADER, entry.FOOTER]`)).result,
+      ).toEqual(['MARK_USER_HEADER', 'MARK_USER_FOOTER'])
+    }
+  })
+
   test('server.build.staticNodeEnv: false leaves process.env.NODE_ENV to the server at runtime', async () => {
     const { ssr } = await buildStart({
       bundler,
@@ -295,7 +321,11 @@ export const getRouter = async () => createRouter({ routeTree })
         if (ts.isStringLiteral(node) && !/["']/.test(node.text)) {
           quotes.add(node.getText(source)[0]!)
         }
-        if (ts.isImportDeclaration(node) || ts.isVariableStatement(node)) {
+        if (
+          ts.isImportDeclaration(node) ||
+          ts.isVariableStatement(node) ||
+          ts.isPropertySignature(node)
+        ) {
           statements.push(node.getText(source))
         }
         ts.forEachChild(node, visit)

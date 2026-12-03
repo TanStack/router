@@ -7,7 +7,7 @@ import { RouteRegistryView } from '@tanstack/router-plugin/planners'
 import { VITE_ENVIRONMENT_NAMES } from '../../constants'
 import { startGeneratorConfig } from '../../start-router-plugin/generator-config'
 import { createClientRouteTree } from '../../start-router-plugin/client-route-tree'
-import { createTreePaths } from '../../start-router-plugin/tree-paths'
+import { userRouteTreeFooter } from '../../start-router-plugin/route-tree-footer'
 import { escapeRegExp } from '../../utils'
 import type { GetConfigFn } from '../../types'
 import type { RouterPluginContext } from '@tanstack/router-plugin/context'
@@ -34,21 +34,13 @@ export function tanStackStartRouter(
    */
   isTestRun: () => boolean,
 ): Array<PluginOption> {
-  const getGeneratedRouteTreePath = () => {
-    const { startConfig } = getConfig()
-    return path.resolve(startConfig.router.generatedRouteTree)
-  }
-
-  /** The tree module's ids: its configured and its real path (Vite resolves links). */
-  const treePaths = createTreePaths(getGeneratedRouteTreePath)
-
   let clientEnvironment: DevEnvironment | null = null
   function invalidate() {
     if (!clientEnvironment) {
       return
     }
 
-    for (const id of treePaths()) {
+    for (const id of clientRouteTree.paths()) {
       const mod = clientEnvironment.moduleGraph.getModuleById(id)
       if (mod) {
         clientEnvironment.moduleGraph.invalidateModule(mod)
@@ -59,16 +51,17 @@ export function tanStackStartRouter(
 
   // The client gets the route tree without its server-only routes; when an
   // edit changes which routes those are, the client's tree module is
-  // invalidated (the tree file itself may not change).
+  // invalidated (the tree file itself may not change). The tree module's
+  // ids are its configured and its real path (Vite resolves links).
   const clientRouteTree = createClientRouteTree({
+    treeFile: () =>
+      path.resolve(getConfig().startConfig.router.generatedRouteTree),
+    footer: () => userRouteTreeFooter(getConfig),
     onClientRoutesChange: invalidate,
   })
 
-  let resolvedGeneratedRouteTreePaths: ReadonlyArray<string> = []
   const isGeneratedRouteTree = (id: string) =>
-    resolvedGeneratedRouteTreePaths.includes(
-      normalizePath(id.replace(/\?.*$/, '')),
-    )
+    clientRouteTree.paths().includes(normalizePath(id.replace(/\?.*$/, '')))
   const clientTreePlugin: Plugin = {
     name: 'tanstack-start:route-tree-client-plugin',
     enforce: 'pre',
@@ -101,12 +94,13 @@ export function tanStackStartRouter(
         typeof clientTreePlugin.load,
         { filter?: unknown }
       >
-      resolvedGeneratedRouteTreePaths = treePaths()
-      // The route tree module itself, by its exact id (a query aside)
+      // The route tree module itself, by its paths before the first
+      // generation (a query aside): the paths only lose the target of a
+      // link the generator replaces, and `load` asks for the current ones
       ;(clientTreePlugin.load as LoadObjectHook).filter = {
         id: {
           include: new RegExp(
-            `^(?:${resolvedGeneratedRouteTreePaths.map(escapeRegExp).join('|')})(?:\\?.*)?$`,
+            `^(?:${clientRouteTree.paths().map(escapeRegExp).join('|')})(?:\\?.*)?$`,
           ),
         },
       }
@@ -117,15 +111,12 @@ export function tanStackStartRouter(
         // this will be set in the config hook above since it relies on `config` hook being called first
       },
       async handler(id) {
-        const file = normalizePath(id.replace(/\?.*$/, ''))
         // (a test run of a project without routes has no generator: the
         // file is served as written)
-        if (
-          !resolvedGeneratedRouteTreePaths.includes(file) ||
-          !clientRouteTree.generated()
-        ) {
+        if (!isGeneratedRouteTree(id) || !clientRouteTree.hasGenerator()) {
           return null
         }
+        const file = normalizePath(id.replace(/\?.*$/, ''))
         const tree = await clientRouteTree.code()
         // `vite build --watch`, bundled dev: the watcher reports an edit of
         // a route the tree left out (no client module imports it). An

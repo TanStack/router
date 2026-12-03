@@ -1,6 +1,8 @@
 /**
  * A Start build whose `generatedRouteTree` is in a linked directory still gives
- * the client the route tree without its server-only routes (SPEC J2.15).
+ * the client the route tree without its server-only routes (SPEC J2.15); a
+ * linked route tree file the generator replaced leaves its former target a
+ * module of its own.
  */
 import { describe, expect, test } from 'vitest'
 import { startBundlers } from '../build-harness'
@@ -50,4 +52,33 @@ export const getRouter = () => createRouter({ routeTree })
       expect(build.client.where('MARK_HANDLER')).toBe('nowhere')
     },
   )
+
+  test('with the route tree file a link the generator replaces, the former target is its own module on the client', async () => {
+    const build = await buildStart({
+      bundler,
+      viteConfigFile: bundler === 'vite',
+      symlinks: { 'src/routeTree.gen.ts': 'src/other.ts' },
+      files: {
+        'src/other.ts': `export const NAME = 'MARK_OTHER'\n`,
+        'src/routes/__root.tsx': `import { Outlet, createRootRoute } from '${RP}'
+export const Route = createRootRoute({ component: () => <Outlet /> })
+`,
+        'src/routes/index.tsx': `import { createFileRoute } from '${RP}'
+export const Route = createFileRoute('/')({ component: () => <p>MARK_PAGE</p> })
+`,
+        'src/router.ts': `import { createRouter } from '${RP}'
+import { routeTree } from './routeTree.gen'
+export const getRouter = () => createRouter({ routeTree })
+`,
+        'src/entry.ts': `export { routeTree } from './routeTree.gen'
+export { NAME } from './other'
+`,
+      },
+      entry: 'src/entry.ts',
+    })
+    expect((await build.client.run(`return entry.NAME`)).result).toBe(
+      'MARK_OTHER',
+    )
+    expect(build.client.where('MARK_PAGE')).not.toBe('nowhere')
+  })
 })
