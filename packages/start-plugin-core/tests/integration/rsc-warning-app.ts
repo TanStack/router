@@ -1,23 +1,15 @@
 /**
- * A React Start app with RSC enabled on a Vite or Rsbuild dev server,
+ * A React Start app with RSC enabled on an Rsbuild dev server,
  * configured through public entry points only, with the packages an RSC app
  * installs linked into its `node_modules`.
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import react from '@vitejs/plugin-react'
 import { pluginReact } from '@rsbuild/plugin-react'
-import { createDevServer } from '@tanstack/compiler-test-utils/dev-server'
 import { createRsbuildDevServer } from '@tanstack/compiler-test-utils/rsbuild-dev-server'
 import { workspacePackageLinks } from '@tanstack/compiler-test-utils/workspace-packages'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
-import {
-  rscDependency,
-  rscPluginFactory,
-  startPluginFactory,
-  startRsbuildPluginFactory,
-} from '../start-plugins'
-import type { DevServer } from '@tanstack/compiler-test-utils/dev-server'
+import { rscDependency, startRsbuildPluginFactory } from '../start-plugins'
 import type { RsbuildDevServer } from '@tanstack/compiler-test-utils/rsbuild-dev-server'
 import type { RsbuildConfig, RsbuildPlugin } from '@rsbuild/core'
 
@@ -58,24 +50,6 @@ const appLinks = () => ({
     'react-server-dom-rspack',
   ),
 })
-
-export function startViteRscApp(
-  files: Record<string, string>,
-): Promise<DevServer> {
-  return closeAtEnd(async () => {
-    const start = await startPluginFactory('react')
-    const rsc = await rscPluginFactory()
-    return createDevServer({
-      dir: appsDir,
-      prefix: '.start-rsc-warnings-vite-',
-      listen: true,
-      files: { ...rscAppFiles, ...files },
-      symlinks: appLinks(),
-      config: { appType: 'custom' },
-      plugins: [start({ rsc: { enabled: true } }), rsc(), react()],
-    })
-  })
-}
 
 export function startRsbuildRscApp(
   files: Record<string, string>,

@@ -42,7 +42,11 @@ interface ClientEntry {
 
 const clientEntries = new WeakMap<object, ClientEntry>()
 
-function closingRestarts(first: RsbuildDevServer): RsbuildDevServer {
+/** The server, whose restarts are closed with it and keep its client entry. */
+function closingRestarts(
+  first: RsbuildDevServer,
+  entry: ClientEntry,
+): RsbuildDevServer {
   const closes: Array<() => Promise<void>> = []
   const close = async () => {
     for (const closeOne of closes.splice(0).reverse()) {
@@ -50,6 +54,7 @@ function closingRestarts(first: RsbuildDevServer): RsbuildDevServer {
     }
   }
   const own = (server: RsbuildDevServer): RsbuildDevServer => {
+    clientEntries.set(server, entry)
     closes.push(server.close)
     const restart = server.restart
     return Object.assign(server, {
@@ -58,16 +63,6 @@ function closingRestarts(first: RsbuildDevServer): RsbuildDevServer {
     })
   }
   return own(first)
-}
-
-export function clientEntryFiles(
-  server: Pick<RsbuildDevServer, 'url'>,
-): Array<string> {
-  const entry = clientEntries.get(server)
-  if (!entry) {
-    throw new Error('not a dev server of this harness')
-  }
-  return entry.files.map((file) => file.replace(/^\/+/, ''))
 }
 
 export function reportedErrors(
@@ -160,7 +155,7 @@ async function openRsbuildStartDevServer(
 export { default } from '@tanstack/${framework}-start/server-entry'
 `,
       'src/router.ts': `export const getRouter = () => undefined\n`,
-      'src/routes/__root.tsx': rootRouteFile('@tanstack/react-router'),
+      'src/routes/__root.tsx': rootRouteFile(`@tanstack/${framework}-router`),
       ...files,
     },
     plugins: ({ root }) => {
@@ -178,10 +173,7 @@ export { default } from '@tanstack/${framework}-start/server-entry'
         recordClientEntry(entry),
       ]
     },
-  }).then((server) => {
-    clientEntries.set(server, entry)
-    return closingRestarts(server)
-  })
+  }).then((server) => closingRestarts(server, entry))
 }
 
 export const clientCompileModule = `declare const __webpack_hash__: string

@@ -139,6 +139,7 @@ function openDevServer(options: StartDevServerOptions): Promise<DevServer> {
     ...devServerOptions,
     files: {
       ...startPluginFiles,
+      'src/routes/__root.tsx': rootRouteFile(`@tanstack/${framework}-router`),
       ...files,
     },
     symlinks: {

@@ -40,7 +40,7 @@ const harnessDir = path.dirname(fileURLToPath(import.meta.url))
 
 /** Node's own `import()`, outside Vitest's module runner. */
 const nativeImport = createRequire(import.meta.url)(
-  '../../../compiler-test-utils/src/native-import.cjs',
+  '@tanstack/compiler-test-utils/native-import',
 ) as (specifier: string) => Promise<Record<string, any>>
 
 /** The installed `tanstackStart` export, resolved as an app resolves it. */

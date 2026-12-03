@@ -95,7 +95,7 @@ export interface ServedStartBuild {
  * Vitest's runner would try to resolve.
  */
 const nativeImport = createRequire(import.meta.url)(
-  '../../../compiler-test-utils/src/native-import.cjs',
+  '@tanstack/compiler-test-utils/native-import',
 ) as (specifier: string) => Promise<Record<string, unknown>>
 
 async function serverFetch(build: StartBuild) {

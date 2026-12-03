@@ -19,11 +19,13 @@
     "./hmr-sync": "./src/hmr-sync.ts",
     "./importers": "./src/importers.ts",
     "./known-globals": "./src/known-globals.ts",
+    "./native-import": "./src/native-import.cjs",
     "./plugin-host": "./src/plugin-host.ts",
     "./rsbuild-dev-server": "./src/rsbuild-dev-server.ts",
     "./rsbuild-plugin-host": "./src/rsbuild-plugin-host.ts",
     "./run-directory": "./src/run-directory.ts",
     "./run-node": "./src/run-node.ts",
+    "./save-file": "./src/save-file.ts",
     "./source-maps": "./src/source-maps.ts",
     "./test": "./src/test.ts",
     "./test-end": "./src/test-end.ts",
@@ -36,13 +38,12 @@
     "test:eslint": "eslint ./src"
   },
   "engines": {
-    "node": "^22.18.0 || >=24.0.0"
+    "node": ">=22.22.0"
   },
   "dependencies": {
     "@jridgewell/trace-mapping": "^0.3.31",
     "@playwright/test": "catalog:",
     "@rsbuild/core": "catalog:",
-    "@tanstack/router-utils": "workspace:*",
     "esbuild": "^0.28.2",
     "globals": "^16.2.0",
     "vite": "catalog:",

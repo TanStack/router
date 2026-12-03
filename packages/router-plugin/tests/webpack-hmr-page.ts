@@ -5,7 +5,7 @@
  * JSX (no React Refresh: route HMR alone decides); Solid uses
  * `babel-preset-solid`. An edit settles on its outcome within one bound.
  */
-import { utimes, writeFile } from 'node:fs/promises'
+import { utimes } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,6 +16,7 @@ import { createApp } from '@tanstack/compiler-test-utils/build-harness'
 import { openPage } from '@tanstack/compiler-test-utils/browser'
 import { trackRequests } from '@tanstack/compiler-test-utils/hmr-sync'
 import { SettleTimeout } from '@tanstack/compiler-test-utils/run-node'
+import { saveAppFile } from '@tanstack/compiler-test-utils/save-file'
 import { tanstackRouter } from '../src/webpack'
 import { rootRouteOf } from './build-harness'
 import type { AddressInfo } from 'node:net'
@@ -234,7 +235,7 @@ export async function openWebpackHmrPageAt(
   const write = async (files: Record<string, string>, deadline: number) => {
     const compiles = started
     for (const [file, code] of Object.entries(files)) {
-      await writeFile(path.join(root, file), code)
+      await saveAppFile(root, path.join(root, file), code)
     }
     // (twice in a row: a compile can follow a compile at once)
     let quietChecks = 0
