@@ -230,6 +230,14 @@ import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without aski
 
 ## Accepted limits
 
+- **Dev and watch: while a route-generation error stands, a route file deleted meanwhile stays imported** (R101(2)):
+  the generator keeps the last good tree until the error is fixed, so the bundler fails on the deleted file
+  (`Can't resolve`) until then. Main behaves the same. Ruled as is (2026-12-03): pruning deletions from the kept tree
+  would show a wrong route without a word after a rename made during the error. SPEC J1.10. No row (the outcome is
+  the limit).
+- **A decorated anonymous default class in a split route (`@dec export default class {}`): the chunk doesn't
+  parse.** Decorator splicing is not claimed as supported (splicing decision 4, 2026-11-21): decorators get the
+  splicing rule, no row. Rare shape (detail review S02 #5). SPEC G1. No row.
 - **A `codeSplitGroupings` const the route file changes after its initializer is read as initialized**
   (`const gs = [['loader']]; gs[0][0] = 'component'`): the compiler reads groupings from the const's literal and has
   no facts of writes through a member, so it splits the loader where the router reads the component's grouping. The
