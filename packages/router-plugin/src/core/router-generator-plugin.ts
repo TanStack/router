@@ -1,5 +1,5 @@
 import { realpath, realpathSync } from 'node:fs'
-import { isAbsolute, normalize, relative } from 'node:path'
+import { normalize } from 'node:path'
 import { promisify } from 'node:util'
 import {
   Generator,
@@ -104,8 +104,8 @@ export function createRouterGeneratorPlugin(
   /** Undefined while the host disables the generator (`hostOptions`). */
   let generator: Generator | undefined
   let host: ReturnType<RouterGeneratorHostOptions> = {}
-  /** Vite dev: watches the route roots outside Vite's root. */
-  let watchOutsideRoot: (() => void) | undefined
+  /** Vite dev: adds the generator's watch targets to Vite's watcher. */
+  let watchTargets: (() => void) | undefined
   /**
    * The generator's own watcher reports every route file event
    * (Rspack/webpack watch mode, `vite build --watch`): the bundler's events
@@ -146,7 +146,7 @@ export function createRouterGeneratorPlugin(
   /** A new config resolution, or the end of the dev server's environments: no dev server (yet). */
   const forgetDevServer = () => {
     devServer = undefined
-    watchOutsideRoot = undefined
+    watchTargets = undefined
     replaced = new Set()
   }
 
@@ -244,7 +244,7 @@ export function createRouterGeneratorPlugin(
         } else if (generator) {
           await session.run()
         }
-        watchOutsideRoot?.()
+        watchTargets?.()
         return
       }
       // (Rspack/webpack: the session hands the compiler's events over itself)
@@ -252,7 +252,7 @@ export function createRouterGeneratorPlugin(
         return
       }
       await session.run({ path: normalize(id), type: event })
-      watchOutsideRoot?.()
+      watchTargets?.()
     },
     vite: {
       config() {
@@ -312,11 +312,14 @@ export function createRouterGeneratorPlugin(
       },
       configureServer(server) {
         devServer = server
-        // Vite's watcher reports the files under its root (watchChange);
-        // the routes may also come from outside it (`physical()` mounts,
-        // the virtual route config): those are watched too (SPEC J1.10).
+        // Vite's watcher reports the files it watches (watchChange): the
+        // generator's targets are added to it, since the routes may come
+        // from outside the root (`physical()` mounts, the virtual route
+        // config) and full-bundle dev (`experimental.bundledDev`) watches
+        // no root (Vite 8.4.0), only the bundle's files (SPEC J1.10).
+        // (chokidar ignores a path it already watches)
         let added: ReturnType<Generator['watchTargets']> | undefined
-        const addOutsideRoot = () => {
+        const addTargets = () => {
           if (!generator || host.watch === false) {
             return
           }
@@ -326,17 +329,10 @@ export function createRouterGeneratorPlugin(
             return
           }
           added = targets
-          const { directories, files } = targets
-          const outside = [...directories, ...files].filter((target) => {
-            const fromRoot = relative(server.config.root, target)
-            return fromRoot.startsWith('..') || isAbsolute(fromRoot)
-          })
-          if (outside.length) {
-            server.watcher.add(outside)
-          }
+          server.watcher.add([...targets.directories, ...targets.files])
         }
-        addOutsideRoot()
-        watchOutsideRoot = addOutsideRoot
+        addTargets()
+        watchTargets = addTargets
       },
     },
     rspack(compiler) {

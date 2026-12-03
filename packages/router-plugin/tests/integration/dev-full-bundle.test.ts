@@ -97,3 +97,36 @@ test('a split route renders, loads its component on demand and hot-updates in fu
     errors: [],
   })
 })
+
+// Full-bundle dev's watcher covers the bundle's files only (Vite 8.4.0 watches
+// no root): the routes directory is watched for the generator (SPEC J1.10).
+test('a route file created in full-bundle dev joins the route tree', async () => {
+  const server = await closeAtEnd(() =>
+    createDevServer({
+      dir: harnessDir,
+      prefix: '.dev-full-bundle-create-',
+      bundledDev: { entry: 'index.html' },
+      files,
+      plugins: ({ root }) => [
+        tanstackRouter({
+          target: 'react',
+          routesDirectory: path.join(root, 'routes'),
+          generatedRouteTree: path.join(root, 'routeTree.gen.ts'),
+          autoCodeSplitting: true,
+        }),
+        react(),
+      ],
+    }),
+  )
+  await server.clientBundle()
+  await server.write({
+    'routes/contact.tsx': `import { createFileRoute } from '@tanstack/react-router'
+export const Route = createFileRoute('/contact')({
+  component: () => <p>MARK_CONTACT</p>,
+})
+`,
+  })
+  await expect
+    .poll(() => server.read('routeTree.gen.ts'), { timeout: 10_000 })
+    .toContain("'/contact'")
+})
