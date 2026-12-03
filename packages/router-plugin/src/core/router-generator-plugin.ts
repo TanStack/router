@@ -133,7 +133,7 @@ export function createRouterGeneratorPlugin(
   let devServer: ViteDevServer | undefined
   let replaced = new Set<string>()
   const session = createGeneratorSession({
-    generator: () => generator!,
+    generator: () => generator,
     publish: (routesByFile, failure) => {
       publishRoutes(routerPluginContext, routesByFile, failure)
       if (devServer && replaced.size > 0) {
@@ -240,7 +240,10 @@ export function createRouterGeneratorPlugin(
         // its registry lists no route)
         if (watching) {
           await session.close()
-          await session.watch()
+          // (unless the host disables the new config's generator)
+          if (generator) {
+            await session.watch()
+          }
         } else if (generator) {
           await session.run()
         }

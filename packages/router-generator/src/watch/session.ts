@@ -38,6 +38,9 @@ export interface GeneratorSession {
   close: () => Promise<void>
 }
 
+/** A session's watch targets while it has no generator. */
+const NO_TARGETS = { directories: [], files: [] }
+
 /**
  * One generator session of a bundler plugin or the CLI: when the current
  * generator runs and what it hands over (the watcher's events go to the
@@ -53,8 +56,8 @@ export interface GeneratorSession {
  * generator handles are reported and handed over once.
  */
 export function createGeneratorSession(opts: {
-  /** The current generator (a host replaces it when its config file changes). */
-  generator: () => Generator
+  /** The current generator (a host replaces it when its config file changes); none while the host disables it. */
+  generator: () => Generator | undefined
   publish?: (routesByFile: GetRoutesByFileMapResult, failure?: unknown) => void
   report?: (error: unknown) => void
 }): GeneratorSession {
@@ -70,6 +73,9 @@ export function createGeneratorSession(opts: {
     run: (generator: Generator) => Promise<void>,
   ): Promise<void> => {
     const generator = opts.generator()
+    if (!generator) {
+      return Promise.resolve()
+    }
     if (generator !== current) {
       const replaced = current
       current = generator
@@ -92,6 +98,9 @@ export function createGeneratorSession(opts: {
 
   const publish = () => {
     const generator = opts.generator()
+    if (!generator) {
+      return
+    }
     opts.publish?.(
       generator.getRoutesByFileMap(),
       generator.hasGenerated() ? undefined : generator.lastFailure(),
@@ -132,7 +141,8 @@ export function createGeneratorSession(opts: {
     watch() {
       watching ??= (async () => {
         const started = watchRouteFiles(
-          () => opts.generator().watchTargets(),
+          // (no generator: no file is one's)
+          () => opts.generator()?.watchTargets() ?? NO_TARGETS,
           (event) => void session.run(event),
           report,
         )

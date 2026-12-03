@@ -66,6 +66,32 @@ async function createProject(
       }) => Promise<void>
       await configResolved.call({}, { root })
     },
+    /** `vite build --watch` resolved its config. */
+    async startWatchBuild() {
+      const configResolved = plugin.vite!.configResolved as (config: {
+        root: string
+        command: 'build'
+        build: { watch: object }
+        environments: object
+      }) => Promise<void>
+      ;(plugin.vite!.config as () => void).call({})
+      await configResolved.call(
+        {},
+        { root, command: 'build', build: { watch: {} }, environments: {} },
+      )
+    },
+    /** The bundler's watcher saw `tsr.config.json` change. */
+    async editConfig() {
+      const config = path.join(root, 'tsr.config.json')
+      await fs.writeFile(config, '{}')
+      const watchChange = plugin.watchChange as (
+        id: string,
+        change: { event: 'create' | 'update' | 'delete' },
+      ) => Promise<void>
+      await watchChange.call({}, config, { event: 'update' })
+    },
+    /** Stops the build's watcher (Vite's `closeWatcher`). */
+    close: () => (plugin.vite!.closeWatcher as () => void).call({}),
     /** Vite's file watcher saw a new file. */
     async add(file: string, content: string) {
       const added = path.join(routesDirectory, file)
@@ -131,6 +157,23 @@ describe('route generator plugin embedded in a host plugin', () => {
     await project.add('added.tsx', routeSource('/added'))
 
     expect(await project.routeTree()).toBe(routeTree)
+  })
+
+  it('stops generating when a config edit makes the host disable it while a build watches', async () => {
+    let enabled = true
+    const project = await createProject(
+      { '__root.tsx': rootRouteSource },
+      () => ({ enabled }),
+    )
+    await project.startWatchBuild()
+    expect(await project.routeTree()).toContain('rootRouteImport')
+
+    enabled = false
+    try {
+      await expect(project.editConfig()).resolves.toBeUndefined()
+    } finally {
+      project.close()
+    }
   })
 
   it('leaves route files as they are when the host turns writing them off', async () => {
