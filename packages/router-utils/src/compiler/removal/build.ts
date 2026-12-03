@@ -13,7 +13,12 @@
  * candidate and what it reads stays.
  */
 import { BindingFlags } from 'yuku'
-import { namespaceName, patternIdentifiers, unwrapExpression } from '../source'
+import {
+  isFunction,
+  namespaceName,
+  patternIdentifiers,
+  unwrapExpression,
+} from '../source'
 import { VALUE, classify, isDefinition } from '../declarations'
 import type { Node, SourceFile } from 'yuku'
 import type { ClusterGraph, ClusterId } from '../clusters'
@@ -73,14 +78,6 @@ export interface Def {
   /** A top-level declarator placement removes with its cluster, or its statement: it stays where its cluster does. */
   unit: boolean
 }
-
-const isFunction = (n: Node | null): boolean =>
-  n !== null &&
-  (n.type === 'FunctionDeclaration' ||
-    n.type === 'FunctionExpression' ||
-    n.type === 'ArrowFunctionExpression' ||
-    n.type === 'TSDeclareFunction' ||
-    n.type === 'TSEmptyBodyFunctionExpression')
 
 /** Whether a binding is defined below the units (the definitions above are placement's). */
 export function definedBelow(

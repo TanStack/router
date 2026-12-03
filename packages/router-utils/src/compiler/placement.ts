@@ -57,10 +57,11 @@
  * - A declaration a planner's lazy module (`custom`: Start's server-fn
  *   handler module) reaches stays in the env module when evaluating it
  *   reads, by name and transitively, something the env module keeps: it
- *   runs at load, as in the source. Only a declaration of the source with
+ *   runs at load, as in the source (the shared module it imports from
+ *   included). Only a declaration of the source with
  *   a runtime value counts as kept (`fileState`), never an import; a
  *   declaration that is exactly a function evaluates nothing and moves
- *   (`isFunction`).
+ *   (`isFunctionCluster`).
  * - A derived output that would assign a binding it imports (the Babel splitter fails
  *   such a build: a shared `let`, an `export let`) does not take the root
  *   bringing that code: the root falls back (`Placement.fallbacks`) and its
@@ -68,6 +69,7 @@
  */
 import { deriveId } from './identity'
 import { buildClusters, writeAssigns } from './clusters'
+import { isFunction, unwrapExpression } from './source'
 import { readIndex } from './reads'
 import { NAMESPACE, TYPE } from './declarations'
 import { Removal, sourceUses } from './removal/index'
@@ -591,22 +593,21 @@ export function computePlacement(input: PlacementInput): Placement {
   /**
    * A declaration that is exactly a function: evaluating it reads nothing
    * (a function declaration, a declarator of an identifier whose
-   * initialiser is a function or arrow expression: a pattern reads its
-   * computed keys and defaults; overload signatures and merged types decide
-   * nothing).
+   * initialiser is a function or arrow expression, in parentheses or a
+   * TypeScript wrapper or not: a pattern reads its computed keys and
+   * defaults; overload signatures and merged types decide nothing).
    */
-  const isFunction = (c: ClusterId) =>
+  const isFunctionCluster = (c: ClusterId) =>
     clusters[c]!.units.length > 0 &&
     clusters[c]!.units.every((u) => {
       const node = units[u]!.node
       return (
         units[u]!.kind === 'type' ||
-        node.type === 'TSDeclareFunction' ||
-        node.type === 'FunctionDeclaration' ||
+        isFunction(node) ||
         (node.type === 'VariableDeclarator' &&
           node.id.type === 'Identifier' &&
-          (node.init?.type === 'ArrowFunctionExpression' ||
-            node.init?.type === 'FunctionExpression'))
+          node.init !== null &&
+          isFunction(unwrapExpression(node.init)))
       )
     })
   /**
@@ -622,13 +623,17 @@ export function computePlacement(input: PlacementInput): Placement {
    * name a generated one).
    */
   /**
-   * A declaration of the source the env module keeps: state of the file. A
-   * declaration a planner generates (Start's lazy-handler loader) is none:
-   * no source code can name it, so nothing changes or observes it between
-   * load and the first call, and reading it never pins.
+   * A declaration of the source the env module keeps, or the shared module
+   * the env module imports from holds (`sharedRoots`): state of the file,
+   * set up at load. A declaration a planner generates (Start's lazy-handler
+   * loader) is none: no source code can name it, so nothing changes or
+   * observes it between load and the first call, and reading it never pins.
    */
   const fileState = (t: ClusterId) =>
-    env.has(t) && !isType(t) && !isImport(t) && clusters[t]!.units.length > 0
+    (env.has(t) || sharedRoots.has(t)) &&
+    !isType(t) &&
+    !isImport(t) &&
+    clusters[t]!.units.length > 0
   for (const o of derived) {
     if (o.kind !== 'custom') {
       continue
@@ -668,7 +673,7 @@ export function computePlacement(input: PlacementInput): Placement {
         }
       }
       for (const c of readsHeld.keys()) {
-        if (fixedHome.has(c) || isFunction(c)) {
+        if (fixedHome.has(c) || isFunctionCluster(c)) {
           continue
         }
         const seen = new Set([c])

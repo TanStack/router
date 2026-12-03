@@ -199,9 +199,10 @@ The rules, per output:
   declares, what another module of the file holds). It is no home: two chunks reaching one helper each copy it.
 - **The server-fn handler module** imports what the env module keeps (one instance) and takes what it alone needs. A
   declaration it reaches stays in the env module when evaluating it reads, by name and transitively, a declaration of
-  this module the env module keeps (`const snapshot = cfg.url; set(cfg)`, with `cfg` declared here): it runs at load,
-  as in the source. Only the source's declarations with a runtime value count; an import never pins. A declaration
-  that is exactly a function moves. A **provider output** copies what it reaches.
+  this module the env module keeps, or the shared module it imports from holds (`const snapshot = cfg.url; set(cfg)`,
+  with `cfg` declared here): it runs at load, as in the source. Only the source's declarations with a runtime value
+  count; an import never pins. A declaration that is exactly a function (in parentheses or a TypeScript wrapper too)
+  moves. A **provider output** copies what it reaches.
 - **Code already unused**: an import nothing in the source references (a bare `import './polyfill'` included) moves to
   the shared module when the env module imports it (statically, first), in source order with the shared module's own
   imports, so it runs at the same point, once; a CSS import keeps its cascade position. Otherwise it stays in the env

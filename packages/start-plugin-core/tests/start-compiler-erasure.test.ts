@@ -86,6 +86,15 @@ const getK = createServerFn({ method: 'POST' }).handler(() => Response.json([k[0
 function Page() { return <p data-url={getK.url}>{cfg.v}</p> }
 export const Route = createFileRoute('/handler-init-const')({ component: Page })
 `,
+    // a handler-only snapshot of state two route options read (the shared
+    // module's) before the route module writes it
+    'src/routes/shared-snapshot.tsx': `${head}const cfg = { url: 'before' }
+const snapshot = cfg.url
+cfg.url = 'after'
+const getSnap = createServerFn({ method: 'POST' }).handler(() => Response.json(snapshot))
+function Page() { return <p data-url={getSnap.url}>{cfg.url}</p> }
+export const Route = createFileRoute('/shared-snapshot')({ loader: () => cfg.url, component: Page })
+`,
     // a declaration only its own text names, next to state the component reads
     'src/routes/self-named-init.tsx': `${head}const routes: Array<string> = []
 const reg: any = (routes.push('x'), { again: () => reg })
@@ -740,6 +749,24 @@ export const f = createServerFn().handler(async () => read())`,
     expect(await serverCalls(served)).toEqual(['wrap.server'])
   })
 
+  test('a handler-only function in parentheses or a type assertion stays lazy', async () => {
+    const served = await serveCase(host, {
+      ...callsFile,
+      ...wrapServer,
+      'module.tsx': `${serverFn}import { wrap } from './wrap.server'
+const cfg = { url: 'a' }
+const read = (() => wrap(cfg.url)())
+const readTyped = (() => wrap(cfg.url)()) satisfies () => unknown
+function set(o: { url: string }) { o.url = 'b' }
+set(cfg)
+export const f = createServerFn().handler(async () => read())
+export const g = createServerFn().handler(async () => readTyped())`,
+    })
+    expect(await serverCalls(served)).toEqual([])
+    expect(await callServerFnThroughCallers(served, 'module.f')).toBe('b')
+    expect(await callServerFnThroughCallers(served, 'module.g')).toBe('b')
+  })
+
   test('a value read at load from a container later filled by server code', async () => {
     const served = await serveCase(host, {
       'module.tsx': `${serverFn}const cache = new Map<string, number>()
@@ -1018,6 +1045,10 @@ describe('a server fn has one instance on the server', () => {
       expect(await renderThenCall(`/handler-init-${key}`, 1)).toEqual(['k', 1])
     },
   )
+
+  test('a handler-only declaration reading state the route options share runs at load', async () => {
+    expect(await renderThenCall('/shared-snapshot', 1)).toBe('before')
+  })
 
   test('a `let` two split route options read and a handler assigns is one binding on the server', async () => {
     expect(await renderThenCall('/shared-writer', 1)).toBe('ok')

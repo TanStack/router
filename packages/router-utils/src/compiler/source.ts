@@ -14,6 +14,18 @@ export { SourceText } from './output-builder'
 export { langFromId } from './identity'
 export { isExpressionWrapper, unwrapExpression } from '../syntax'
 
+/** Whether a node is a function: declaring or evaluating it runs none of its code (a signature included). */
+export function isFunction(n: Node | null): boolean {
+  return (
+    n !== null &&
+    (n.type === 'FunctionDeclaration' ||
+      n.type === 'FunctionExpression' ||
+      n.type === 'ArrowFunctionExpression' ||
+      n.type === 'TSDeclareFunction' ||
+      n.type === 'TSEmptyBodyFunctionExpression')
+  )
+}
+
 type ParsedModule =
   | { ok: true; file: SourceFile; source: SourceText }
   | { ok: false; source: SourceText; diagnostics: Array<Diagnostic> }
