@@ -601,3 +601,38 @@ test('a route file created in a physical() mount while the watch adds the mount 
     () => session.reported,
   )
 })
+
+// chokidar keeps an unwatched path ignored until that exact path is added
+// again (chokidar 6 README, `.unwatch`): a mount that moves away from a
+// directory and back to its parent still sees the files under it.
+test('a physical() mount moved away from a directory and back to its parent sees the files created under that directory', async ({
+  createApp,
+}) => {
+  const routeConfig = (mount: string) =>
+    `import { physical, rootRoute, route } from '@tanstack/virtual-file-routes'
+
+export const routes = rootRoute('__root.tsx', [route('/a', 'a.tsx'), physical('/shared', '${mount}')])
+`
+  const root = await createApp({
+    'routes.ts': routeConfig('../outside/child'),
+    'src/routes/__root.tsx': rootRoute(),
+    'src/routes/a.tsx': fileRoute('/a'),
+    'src/outside/child/c.tsx': fileRoute('/shared/c'),
+    'src/outside/top.tsx': fileRoute('/shared/top'),
+    'src/elsewhere/e.tsx': fileRoute('/shared/e'),
+  })
+  const config = configOf(root, { virtualRouteConfig: './routes.ts' })
+  const session = await watchApp(root, config)
+  await until(() => session.routeFiles().includes('src/outside/child/c.tsx'))
+
+  await save(root, 'routes.ts', routeConfig('../elsewhere'))
+  await until(() => session.routeFiles().includes('src/elsewhere/e.tsx'))
+  await save(root, 'routes.ts', routeConfig('../outside'))
+  await until(() => session.routeFiles().includes('src/outside/top.tsx'))
+
+  await save(root, 'src/outside/child/new.tsx', fileRoute('/shared/child/new'))
+  await until(
+    () => session.routeFiles().includes('src/outside/child/new.tsx'),
+    () => session.reported,
+  )
+})

@@ -1,4 +1,4 @@
-import { isUnder } from '../utils'
+import { isUnder, replaceBackslash } from '../utils'
 import type { FileEvent, FileEventType } from '../generator'
 
 export interface RouteFileWatcher {
@@ -8,10 +8,9 @@ export interface RouteFileWatcher {
    */
   ready: Promise<boolean>
   /**
-   * Watches the targets as the generator's last run left them (the
-   * `physical()` mounts its scan listed or was to list, the config it
-   * read), and stops watching those it no longer has: after every run, the
-   * first one included.
+   * Watches the targets the generator's last run added (the `physical()`
+   * mounts its scan listed or was to list, the config it read): after every
+   * run, the first one included.
    */
   refresh: () => void
   close: () => Promise<void>
@@ -30,7 +29,11 @@ const eventTypes: Record<string, FileEventType | undefined> = {
  * the route tree and the virtual route config file for created, changed and
  * deleted files, and follows the targets as the config changes (SPEC
  * J1.10): the owner of the runs calls `refresh` after each one. Each event
- * goes to `onEvent`. A target `refresh` adds reports its files as created
+ * of a file the generator's targets cover at that moment (its last scan's)
+ * goes to `onEvent`. A target it dropped stays watched, its events left
+ * out: chokidar keeps an unwatched path ignored until that exact path is
+ * added again (chokidar 6 README, `.unwatch`), so a mount moved back to the
+ * directory's parent, or into it, would never see its files. A target `refresh` adds reports its files as created
  * once it is watched: one created since the scan that found the target is
  * not lost (the files present when the watcher starts are the first run's).
  * `onError` gets each error of the watcher (a path it cannot watch: the
@@ -47,7 +50,15 @@ export async function watchRouteFiles(
     const { directories, files } = targets()
     return new Set([...directories, ...files])
   }
-  let watched = current()
+  /** Whether the generator's targets cover `file` (a native path). */
+  const covered = (file: string) => {
+    const { directories, files } = targets()
+    const spelled = replaceBackslash(file)
+    return (
+      files.includes(spelled) || directories.some((dir) => isUnder(spelled, dir))
+    )
+  }
+  const watched = current()
   const watcher = chokidar.watch([...watched])
   watcher.on('error', onError)
   let isReady = false
@@ -62,7 +73,7 @@ export async function watchRouteFiles(
 
   watcher.on('all', (event, file) => {
     const type = eventTypes[event]
-    if (!type || !isReady) {
+    if (!type || !isReady || !covered(file)) {
       return
     }
     onEvent({ type, path: file })
@@ -71,21 +82,9 @@ export async function watchRouteFiles(
   return {
     ready,
     refresh() {
-      const next = current()
-      const added = [...next].filter((target) => !watched.has(target))
-      // (a path nested with a kept one stays: unwatching a directory
-      // ignores everything under it, and what is under a kept directory is
-      // watched through it)
-      const removed = [...watched].filter(
-        (target) =>
-          !next.has(target) &&
-          ![...next].some(
-            (kept) => isUnder(target, kept) || isUnder(kept, target),
-          ),
-      )
-      watched = next
-      if (removed.length) {
-        watcher.unwatch(removed)
+      const added = [...current()].filter((target) => !watched.has(target))
+      for (const target of added) {
+        watched.add(target)
       }
       if (added.length) {
         watcher.add(added)
