@@ -1,17 +1,13 @@
 /**
  * What the compiler hands its hosts besides code: the files a compile
- * depends on, its located diagnostics, the texts of emitted maps. Sole
- * coverage: no oracle app names a source by a `file:` URL of another host,
- * builds under a path with a `#` on Rsbuild, or reads a compile's read list.
+ * depends on, its located diagnostics. Sole coverage: no oracle app builds
+ * under a path with a `#` on Rsbuild, or reads a compile's read list.
  */
-import fs from 'node:fs'
-import path from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
-import { emittedMapTexts, locateDiagnostics } from '../src/compiler'
+import { locateDiagnostics } from '../src/compiler'
 import { MemoryHost } from './helpers'
-import type { EmittedMapsCompilerLike, Planner } from '../src/compiler'
+import type { Planner } from '../src/compiler'
 
 /** Resolves every import of the module and reads its target's marker. */
 const markerReader: Planner = {
@@ -86,74 +82,5 @@ describe('a located diagnostic of a derived module', () => {
     expect((compilation.warnings[0] as { file?: string }).file).toBe(
       '/app/C#/a.ts',
     )
-  })
-})
-
-describe('the fill of an emitted map', () => {
-  it('skips a source named by a file URL of another host', () => {
-    // (the reads the fill makes; none reaches a disk or a network)
-    const reads: Array<string> = []
-    const read = vi.spyOn(fs, 'readFileSync').mockImplementation((file) => {
-      reads.push(String(file))
-      throw new Error('ENOENT')
-    })
-    // (absolute on this system: a drive letter on Windows)
-    const app = path.resolve('/app')
-    let compilationHook!: (compilation: never) => void
-    const compiler: EmittedMapsCompilerLike = {
-      context: app,
-      options: {
-        devtool: 'source-map',
-        output: { path: path.join(app, 'dist') },
-      },
-      webpack: {
-        Compilation: { PROCESS_ASSETS_STAGE_DEV_TOOLING: 0 },
-        sources: { RawSource: class {} as never },
-      },
-      hooks: {
-        thisCompilation: { tap: (_, fn) => (compilationHook = fn as never) },
-        watchRun: { tap: () => {} },
-      },
-    }
-    const record = emittedMapTexts(compiler, 'dev', () => true)!
-    expect(record(path.join(app, 'src/a.ts'), 'A')).toBe(true)
-    let processAssets!: (
-      assets: Record<string, { source: () => unknown }>,
-    ) => void
-    const updated: Array<string> = []
-    compilationHook({
-      outputOptions: { path: path.join(app, 'dist') },
-      chunks: [{ hash: 'h', files: ['main.js'], auxiliaryFiles: [] }],
-      getAsset: (name: string) =>
-        name === 'main.js'
-          ? { info: { related: { sourceMap: 'main.js.map' } } }
-          : { info: {} },
-      hooks: {
-        processAssets: {
-          tap: (_: unknown, fn: typeof processAssets) => (processAssets = fn),
-        },
-      },
-      updateAsset: (name: string) => updated.push(name),
-    } as never)
-    const map = {
-      version: 3,
-      sources: [
-        'file://buildhost/x.ts',
-        pathToFileURL(path.join(app, 'src/b.ts')).href.replace(
-          'file:///',
-          'file://localhost/',
-        ),
-        'webpack:///./src/a.ts',
-      ],
-      mappings: '',
-    }
-    processAssets({
-      'main.js': { source: () => '' },
-      'main.js.map': { source: () => JSON.stringify(map) },
-    })
-    read.mockRestore()
-    expect(updated).toEqual(['main.js.map'])
-    // (`localhost` is this system)
-    expect(reads).toEqual([path.join(app, 'src/b.ts')])
   })
 })

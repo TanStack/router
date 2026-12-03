@@ -252,7 +252,8 @@ source map. User code is never re-printed: comments, escapes and directives surv
 and punctuator of copied text, so positions in every output map to the user's line:column. Hosts compose the map with
 the bundler's input map. The map names the file without its text (`sourcesContent`): Vite reads it, Rollup and
 Rolldown take the module's code, and the webpack-family hosts put it in the module map in production and in the
-emitted map files in development (`hosts/emitted-maps.ts`). A map's `sources` is the file's path, without the
+emitted map files in development, where the module map carries a token the emitted maps swap for the text
+(`hosts/emitted-maps.ts`). A map's `sources` is the file's path, without the
 compiler's query (the Vite hosts compose `sourcemapPathTransform` with `withOwnSourcesNamedByFile`).
 
 Text never needs reading to be separated:

@@ -155,6 +155,17 @@ const templates = [
     name: 'a function naming route files apart',
     template: routesApart,
   },
+  {
+    name: "a function keyed on the module's loaders",
+    template: (info: {
+      loaders: string
+      resourcePath: string
+      absoluteResourcePath: string
+    }) =>
+      info.loaders
+        ? `app://loaded/${info.resourcePath}`
+        : info.absoluteResourcePath,
+  },
 ]
 const templateBuilds = (['rspack', 'webpack'] as const).flatMap((bundler) =>
   templates.map((t) => ({ bundler, ...t })),
