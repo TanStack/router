@@ -70,6 +70,8 @@ export class ServerFnRegistry {
   /** The entries by id over every snapshot (rebuilt on the first read after a change). */
   private byId: Map<string, ServerFnEntry> | null = null
 
+  constructor(private readonly mode: 'dev' | 'build') {}
+
   clear(): void {
     this.envs.clear()
     this.byId = null
@@ -93,7 +95,12 @@ export class ServerFnRegistry {
     return false
   }
 
-  /** Replaces the snapshot of `definingCanonicalId` in an env with the facts of its compile (`null`: none). */
+  /**
+   * Replaces the snapshot of `definingCanonicalId` in an env with the facts
+   * of its compile (`null`: none). In dev, a module reporting functions
+   * also replaces the other query variants of its file in every env: an
+   * edit moved the import (D-19 refuses two only in a build).
+   */
   set(
     env: ServerFnEnv,
     definingCanonicalId: string,
@@ -108,6 +115,17 @@ export class ServerFnRegistry {
       this.envs.set(env.name, snapshots)
     }
     if (facts) {
+      if (this.mode === 'dev') {
+        const own = plainId(definingCanonicalId)
+        const path = own.split('?')[0]
+        for (const { modules } of this.envs.values()) {
+          for (const id of modules.keys()) {
+            if (id.split('?')[0] === path && plainId(id) !== own) {
+              modules.delete(id)
+            }
+          }
+        }
+      }
       snapshots.modules.set(definingCanonicalId, facts)
     } else {
       snapshots.modules.delete(definingCanonicalId)

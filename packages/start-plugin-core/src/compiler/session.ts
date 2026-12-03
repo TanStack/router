@@ -351,7 +351,7 @@ export class StartCompilerSession {
   readonly classes: PackageClasses
   readonly rawFacts: RawFactsCache
   readonly caches: CompilerCaches
-  readonly registry = new ServerFnRegistry()
+  readonly registry: ServerFnRegistry
   /** The custom-id allocator (with a custom `generateFunctionId`). */
   readonly allocator: FunctionIdAllocator | null
   readonly warnings = new WarningLedger()
@@ -365,6 +365,7 @@ export class StartCompilerSession {
   private readonly configs = new Map<string, CompileConfig>()
 
   constructor(readonly opts: StartCompilerSessionOptions) {
+    this.registry = new ServerFnRegistry(opts.mode)
     this.allocator = opts.generateFunctionId
       ? new FunctionIdAllocator(opts.generateFunctionId)
       : null

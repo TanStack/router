@@ -330,6 +330,63 @@ export const removed = createServerFn().handler(() => 'MARK_REMOVED')
     },
   )
 
+  // D-19 refuses two query variants of a file in one build; in dev, an edit
+  // that moves the import to another variant replaces the old one
+  test('SSR: a server fn first called after an edit moves its import to another query variant of its file runs', async () => {
+    const main = (
+      query: string,
+    ) => `export { early, late } from './rpc.ts?${query}'
+`
+    const server = await startDevServer({
+      start: {},
+      files: {
+        ...startRequestFiles,
+        'src/rpc.ts': `import { createServerFn } from '@tanstack/react-start'
+export const early = createServerFn().handler(() => 'MARK_EARLY')
+export const late = createServerFn().handler(() => 'MARK_LATE')
+`,
+        'src/main.ts': main('a'),
+      },
+    })
+    expect(
+      await callServerFn(server, (await server.import('/src/main.ts')).early),
+    ).toBe('MARK_EARLY')
+
+    await server.edit({ 'src/main.ts': main('b') })
+
+    const { early, late } = await server.import('/src/main.ts')
+    expect([
+      await callServerFn(server, late),
+      await callServerFn(server, early),
+    ]).toEqual(['MARK_LATE', 'MARK_EARLY'])
+  })
+
+  test('client: a server fn first called after an edit moves its import to another query variant of its file runs', async () => {
+    const main = (
+      query: string,
+    ) => `export { early, late } from './rpc.ts?${query}'
+`
+    const server = await startBrowserStartDevServer({
+      files: {
+        ...startServerEntryFiles,
+        'src/rpc.ts': `import { createServerFn } from '@tanstack/react-start'
+export const early = createServerFn().handler(() => 'MARK_EARLY')
+export const late = createServerFn().handler(() => 'MARK_LATE')
+`,
+        'src/main.ts': main('a'),
+      },
+    })
+    const inClient = async (script: string) =>
+      (await runViteClient(server, '/src/main.ts', script)).result
+    expect(await inClient('return await entry.early()')).toBe('MARK_EARLY')
+
+    await server.edit({ 'src/main.ts': main('b') })
+
+    expect(
+      await inClient('return [await entry.late(), await entry.early()]'),
+    ).toEqual(['MARK_LATE', 'MARK_EARLY'])
+  })
+
   // SPEC G10: no full reload where feasible; which server state survives is
   // Vite's business.
   test('SSR: an edit of a module only the handler reads does not fully reload, and the handler runs the new code', async () => {
