@@ -356,10 +356,7 @@ export function mockModuleCode(
     // (a call of a global: a bundler keeps it wherever it keeps the module,
     // as it would the real module's statements, under its package's
     // `sideEffects` too; a call of an import it may drop there)
-    // (its label as a literal: Rolldown 1.2.19 drops the statement of a
-    // side-effect-free dynamic entry when it reads a const the pure calls
-    // read too)
-    lines.push(`globalThis.${EVALUATED_GLOBAL}?.(${stringLiteral(meta, '"')});`)
+    lines.push(`globalThis.${EVALUATED_GLOBAL}?.(m);`)
   }
   return `${lines.join('\n')}\n`
 }
