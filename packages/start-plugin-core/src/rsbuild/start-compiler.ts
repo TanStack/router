@@ -93,6 +93,23 @@ export function registerStartCompiler(
     created = true
   })
 
+  /**
+   * Development: what each environment's compiler created last does once
+   * Rsbuild printed (`onDevCompileDone`, tapped once: Rsbuild keeps every
+   * callback, and a dev server created again configures new compilers).
+   */
+  const devCompileDone = new Map<
+    string,
+    (params: { stats: Rspack.Stats | Rspack.MultiStats }) => void
+  >()
+  if (dev) {
+    api.onDevCompileDone((params) => {
+      for (const done of devCompileDone.values()) {
+        done(params)
+      }
+    })
+  }
+
   const generator = createRsbuildRouteGenerator({
     getConfig: opts.getConfig,
     corePluginOpts: opts.corePluginOpts,
@@ -291,7 +308,9 @@ export function registerStartCompiler(
           environment.name === RSBUILD_ENVIRONMENT_NAMES.server
             ? opts.serverFnResolver
             : undefined,
-        onDevCompileDone: dev ? api.onDevCompileDone : undefined,
+        onDevCompileDone: dev
+          ? (done) => devCompileDone.set(environment.name, done)
+          : undefined,
         fillMapTexts:
           environment.type === 'client' ||
           utils.environment.config.dev.writeToDisk !== false,

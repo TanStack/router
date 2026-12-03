@@ -73,11 +73,7 @@ import type {
   ModuleRecords,
   PlanReads,
 } from '@tanstack/router-utils/compiler'
-import type {
-  RsbuildPluginAPI,
-  Rspack,
-  rspack as rspackNamespaceType,
-} from '@rsbuild/core'
+import type { Rspack, rspack as rspackNamespaceType } from '@rsbuild/core'
 
 type RspackNamespace = typeof rspackNamespaceType
 
@@ -99,10 +95,14 @@ interface StartHostPluginOptions {
   /** The server environment's server-fn resolver: rebuilt in the compilation's closure (`finishMake`). */
   serverFnResolver?: ServerFnResolverModule
   /**
-   * Development: Rsbuild's `onDevCompileDone`, which tells the compilations
-   * Rsbuild printed: the warnings they carry count as reported (`printed`).
+   * Development: sets what this environment does after Rsbuild's
+   * `onDevCompileDone`, which tells the compilations Rsbuild printed: the
+   * warnings they carry count as reported (`printed`). The compiler created
+   * last replaces the one before.
    */
-  onDevCompileDone?: RsbuildPluginAPI['onDevCompileDone']
+  onDevCompileDone?: (
+    done: (params: { stats: Rspack.Stats | Rspack.MultiStats }) => void,
+  ) => void
   /**
    * Development: whether the map files this environment emits get the text
    * of the files they name (`emittedMapTexts`): something reads them. A
