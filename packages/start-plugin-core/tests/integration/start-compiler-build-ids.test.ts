@@ -4,7 +4,14 @@
  * `#`: Vite's resolver cuts a path at its first `#` outside `node_modules`.
  */
 import { beforeAll, describe, expect, test } from 'vitest'
+import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { closeAfterAll } from '../file-end'
+import {
+  StartBuildError,
+  callByIdExports,
+  startBundlers,
+} from '../build-harness'
+import { buildStart } from '../build-start'
 import {
   callFromClient,
   callServerFnThroughCallers,
@@ -118,4 +125,34 @@ describe('production builds', () => {
       )
     },
   )
+})
+
+// D-19: two query variants of one file would give its server fns one id each, for two handlers
+describe.each(startBundlers)('%s build', (bundler) => {
+  test('two query variants of one file defining a server fn fail the build, naming the file', async () => {
+    const error: unknown = await buildStart({
+      bundler,
+      files: {
+        'src/rpc.ts': `${head}export const load = createServerFn().handler(async () => 'load')\n`,
+        'src/client-entry.ts': `export { load as a } from './rpc.ts?a'
+export { load as b } from './rpc.ts?b'
+`,
+        'src/ssr-entry.ts': `export { load as a } from './rpc.ts?a'
+export { load as b } from './rpc.ts?b'
+${callByIdExports}`,
+      },
+      entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
+    }).then(
+      () => expect.fail('the build succeeded'),
+      (e: unknown) => e,
+    )
+    if (!(error instanceof StartBuildError)) {
+      throw error
+    }
+    expectDiagnostic(error.diagnostics, {
+      severity: 'error',
+      file: 'src/rpc.ts',
+      root: error.root,
+    })
+  })
 })

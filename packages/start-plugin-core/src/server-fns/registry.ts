@@ -152,30 +152,43 @@ export class ServerFnRegistry {
     }
   }
 
+  /**
+   * One entry per id, folded over the envs' snapshots of its defining
+   * module: a server env's fields win over a client's (the provider's
+   * `exportName`), the flags are any env's. Two modules defining one id
+   * (query variants of one file) are refused (D-19): the id calls one
+   * handler.
+   */
   private view(): Map<string, ServerFnEntry> {
     if (this.byId) {
       return this.byId
     }
     const byId = new Map<string, ServerFnEntry>()
     for (const env of this.envs.values()) {
-      for (const [definingCanonicalId, facts] of env.modules) {
+      for (const [canonicalId, facts] of env.modules) {
+        const definingCanonicalId = plainId(canonicalId)
         for (const f of facts) {
+          const seen = byId.get(f.id)
+          if (seen && seen.definingCanonicalId !== definingCanonicalId) {
+            throw new Error(
+              `[tanstack-start] The server function ${f.name} of ${f.rootRel} is defined by two modules, ${seen.definingCanonicalId} and ${definingCanonicalId}, which would share its id: import its file by one specifier.`,
+            )
+          }
+          const own = seen?.serverDeclared && env.type === 'client' ? seen : f
           byId.set(f.id, {
-            rootRel: f.rootRel,
-            stableKey: f.stableKey,
-            functionName: f.functionName,
-            ordinal: f.ordinal,
+            rootRel: own.rootRel,
+            stableKey: own.stableKey,
+            functionName: own.functionName,
+            ordinal: own.ordinal,
             id: f.id,
-            exportName: f.exportName,
-            name: f.name,
-            definingCanonicalId: plainId(definingCanonicalId),
-            provider: f.provider,
+            exportName: own.exportName,
+            name: own.name,
+            definingCanonicalId,
+            provider: own.provider,
             clientReferenced:
-              (byId.get(f.id)?.clientReferenced ?? false) ||
-              env.type === 'client',
+              (seen?.clientReferenced ?? false) || env.type === 'client',
             serverDeclared:
-              (byId.get(f.id)?.serverDeclared ?? false) ||
-              env.type === 'server',
+              (seen?.serverDeclared ?? false) || env.type === 'server',
           })
         }
       }
