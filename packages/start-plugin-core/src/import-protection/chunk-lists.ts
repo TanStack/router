@@ -128,6 +128,8 @@ export function rolldownNodeGraph(
 
 interface RspackModuleLike {
   resource?: string
+  /** Rspack's type of the module (`javascript/auto`, `asset/source`). */
+  type?: string
   buildInfo?: Record<string, unknown>
   /** Inner modules of a ConcatenatedModule. */
   modules?: Iterable<RspackModuleLike>
@@ -170,6 +172,9 @@ type RspackEnvOf = (
   holder: RspackModuleLike,
 ) => string
 
+/** A module's id, from its resource and Rspack's type of it (the host's `canonicalResource`). */
+type RspackIdOf = (resource: string, type: string | undefined) => string
+
 /**
  * The keys of the mocks in an Rspack compilation's chunks (`processAssets`,
  * any stage: the chunk graph is final), the inner modules of a
@@ -181,7 +186,7 @@ export function rspackMocksInChunks(
   compilation: RspackCompilationLike,
   lookups: ReadonlyMap<string, MockLookup>,
   envOf: RspackEnvOf,
-  idOf: (resource: string) => string = (resource) => resource,
+  idOf: RspackIdOf = (resource) => resource,
 ): Map<string, Array<string>> {
   const live = new Map<string, Set<string>>()
   for (const chunk of lookups.size > 0 ? compilation.chunks : []) {
@@ -191,7 +196,7 @@ export function rspackMocksInChunks(
           continue
         }
         const env = envOf(inner, m)
-        const key = lookups.get(env)?.(idOf(inner.resource)) ?? null
+        const key = lookups.get(env)?.(idOf(inner.resource, inner.type)) ?? null
         if (key !== null) {
           let keys = live.get(env)
           if (!keys) {
@@ -232,7 +237,7 @@ export interface RspackNodeGraph extends NodeGraph {
  */
 export function rspackNodeGraph(
   compilation: RspackCompilationLike,
-  idOf: (resource: string) => string,
+  idOf: RspackIdOf,
   envOf: RspackEnvOf,
 ): RspackNodeGraph {
   /**
@@ -263,7 +268,9 @@ export function rspackNodeGraph(
         for (const m of compilation.chunkGraph.getChunkModules(chunk)) {
           for (const inner of m.modules ?? [m]) {
             if (inner.resource) {
-              keptNodes.add(key(envOf(inner, m), idOf(inner.resource)))
+              keptNodes.add(
+                key(envOf(inner, m), idOf(inner.resource, inner.type)),
+              )
             }
           }
         }
@@ -285,7 +292,7 @@ export function rspackNodeGraph(
           if (inner !== m) {
             envs.set(inner, env)
           }
-          const id = idOf(inner.resource)
+          const id = idOf(inner.resource, inner.type)
           let ids = byEnv.get(env)
           if (!ids) {
             ids = new Map()
@@ -315,7 +322,7 @@ export function rspackNodeGraph(
     const target = c.resolvedModule
     return (
       target?.resource === undefined ||
-      (idOf(target.resource) === node.id &&
+      (idOf(target.resource, target.type) === node.id &&
         (envs.get(target) ?? envOf(target, target)) === node.env)
     )
   }
@@ -337,7 +344,7 @@ export function rspackNodeGraph(
           if (origin?.resource) {
             const from = {
               env: envs.get(origin) ?? envOf(origin, c.originModule ?? origin),
-              id: idOf(origin.resource),
+              id: idOf(origin.resource, origin.type),
             }
             const k = key(from.env, from.id)
             if (!seen.has(k)) {
@@ -377,7 +384,7 @@ export function rspackNodeGraph(
         const target = module.resource ? module : module.rootModule
         if (
           !target?.resource ||
-          idOf(target.resource) !== node.id ||
+          idOf(target.resource, target.type) !== node.id ||
           (envs.get(target) ?? envOf(target, module)) !== node.env
         ) {
           return false

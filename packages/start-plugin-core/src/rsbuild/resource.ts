@@ -1,4 +1,5 @@
 import {
+  SCRIPT_ASSET_QUERY_RE,
   langFromId,
   normalizePath,
   pathOfId,
@@ -12,17 +13,23 @@ import {
  * the identity parser reads one query, so later `?` become `&`, and that
  * query names no other source (the same text, the same plan: the server fn
  * registry must point the resolver at `file?tss-serverfn-split`), so it is
- * dropped. So are the asset queries Rsbuild's script rules ignore on a
- * script (`x.ts?url`, `?sharedworker`: the file's code, which Vite's would
- * not be; it honours `?raw` and `?worker`).
+ * dropped. `type`, Rspack's type of the module when there is one: a
+ * script's module Rspack types as a script is the file's code whatever
+ * asset query its request has (`x.ts?url`, `?sharedworker`: Rsbuild's
+ * script rules run it; `?raw` and `with { type: 'text' }` are
+ * `asset/source`), so the query goes. A resolution has no type yet (an
+ * importer's plan): the query stays, and the module's own compile judges
+ * the file.
  */
-export function canonicalResource(resource: string): string {
+export function canonicalResource(resource: string, type?: string): string {
   const normalized = webpackResourceId(resource)
   const q = normalized.indexOf('?')
   if (q === -1) {
     return normalized
   }
-  const script = langFromId(normalized.slice(0, q)) !== null
+  const code =
+    type?.startsWith('javascript') === true &&
+    langFromId(normalized.slice(0, q)) !== null
   const query = normalized
     .slice(q + 1)
     .replace(/\?/g, '&')
@@ -31,7 +38,7 @@ export function canonicalResource(resource: string): string {
       (part) =>
         part !== '' &&
         !part.startsWith(RSC_PROXY_QUERY) &&
-        !(script && IGNORED_SCRIPT_QUERIES.has(part)),
+        !(code && SCRIPT_ASSET_QUERY_RE.test(`?${part}`)),
     )
     .join('&')
   return query.length > 0
@@ -51,9 +58,6 @@ export function resourcePath(resource: string): string {
 
 /** Rspack's RSC plugin's query on a server entry's original module. */
 const RSC_PROXY_QUERY = 'rsc-server-entry-proxy'
-
-/** The asset queries (`SCRIPT_ASSET_QUERY_RE`) under which Rsbuild runs a script's code. */
-const IGNORED_SCRIPT_QUERIES = new Set(['url', 'sharedworker'])
 
 /**
  * Whether a module (by its resource, or its `nameForCondition()`) is at one

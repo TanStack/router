@@ -128,6 +128,8 @@ const COMPILER_PACKAGES = [
 
 interface ModuleLike {
   resource?: string
+  /** Rspack's type of the module (`canonicalResource`). */
+  type?: string
   buildInfo?: Record<string, unknown>
   layer?: string | null
   identifier: () => string
@@ -1472,7 +1474,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
           if (
             record &&
             ipEnvOf(envOf(module), compilation)!.unjudged(
-              canonicalResource(module.resource),
+              canonicalResource(module.resource, module.type),
               record,
             )
           ) {
@@ -1483,7 +1485,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
           const record = partOf(module.buildInfo, IMPORT_PROTECTION_PART)
           if (record) {
             ipEnvOf(envOf(module), compilation)!.replay(
-              canonicalResource(module.resource),
+              canonicalResource(module.resource, module.type),
               record,
             )
           }

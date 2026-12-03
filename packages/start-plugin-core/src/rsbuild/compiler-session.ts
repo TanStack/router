@@ -1136,7 +1136,8 @@ export class StartRsbuildCompilerSession {
       this.record(ctx, key, {})
       return { code, map: null }
     }
-    const id = canonicalResource(ctx.resource)
+    const type = rspackTypeOf(ctx)
+    const id = canonicalResource(ctx.resource, type)
     const identity = identify(id)
     if (options.pass === 'asset') {
       if (identity.lang !== null) {
@@ -1197,17 +1198,11 @@ export class StartRsbuildCompilerSession {
         // webpack-sources counts the map's lines at LF only
         lines: 'lf',
         ...((late || isVueSfc(identity.path)) && { originalMap: readInputMap }),
-        // (Rspack's type of the module: `asset/source`, its text is its
-        // export; a type that is no script, `json`, is Rspack's to parse.
-        // Asked only of a module of the late pass or one whose request has
-        // a query of the app's (`?raw`, not a derived output's): each read
-        // crosses into Rspack. A script that is an asset with no query,
-        // `new URL('./x.js', import.meta.url)` or a by-path `asset/source`
-        // rule, is compiled, as before the type was read: KNOWN-BUGS)
-        ...((late ||
-          (identity.derived === null && ctx.resource.includes('?'))) && {
-          typeOf: () => moduleTypeOf(ctx._module?.type),
-        }),
+        // (Rspack's type of the module decides, not its request: an asset,
+        // `asset/source` (`?raw`, Rsbuild's `with { type: 'text' }`) or a
+        // file `new URL('./x.ts', import.meta.url)` emits, is the file as
+        // it is; a type that is no script, `json`, is Rspack's to parse)
+        typeOf: () => moduleTypeOf(type),
       },
       () => this.hostFor(env),
     )
@@ -1484,7 +1479,7 @@ export class StartRsbuildCompilerSession {
     if (outcome.kind !== 'mock') {
       return null
     }
-    return { code: mockAs(ctx._module?.type, outcome.code), map: null }
+    return { code: mockAs(rspackTypeOf(ctx), outcome.code), map: null }
   }
 
   /** The key of a module's record: its compile environment and resource, in what its Rspack compiler holds (`heldBy`). */
@@ -1607,6 +1602,22 @@ class CompilationFiles {
   forget(envName: string): void {
     this.byEnv.delete(envName)
   }
+}
+
+/**
+ * Rspack's type of the module a loader builds (`javascript/auto`,
+ * `asset/source`, `json`), the module's own: the rules that typed it
+ * (Rsbuild's, the app's, a default by dependency) are Rspack's.
+ *
+ * WORKAROUND(rspack): a loader context has no public accessor of its
+ * module's type (2.2.9, 2.3.3), so this reads the internal `_module` (as
+ * the rest of this host reads its `buildInfo` and `layer`). Upstream: none
+ * filed. It can go when Rspack's loader context names the module's type
+ * publicly: read that here; `script-as-asset.test.ts` and
+ * `asset-query-code.test.ts` must pass unchanged.
+ */
+function rspackTypeOf(ctx: LoaderContextLike): string | undefined {
+  return ctx._module?.type
 }
 
 /** What Rspack's type of a module is to the session (`ScriptRequest.typeOf`): a script, an asset, or a type that is no script (`json`). */

@@ -390,8 +390,8 @@ export function normalizeRspackClientBuild(
     const { routeFilePaths, hydrationIds } = routeMetadataOfModules(
       modules,
       (mod) => {
-        const { resource } = mod as { resource?: string }
-        return resource ? canonicalResource(resource) : ''
+        const { resource, type } = mod as { resource?: string; type?: string }
+        return resource ? canonicalResource(resource, type) : ''
       },
     )
     const cssFiles = getChunkCssFiles(chunk)
