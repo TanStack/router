@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute, createControlledPromise } from '../src'
 import { createTestRouter } from './routerTestUtils'
@@ -140,4 +140,120 @@ test('a single navigation gives the child its parent loader data', async () => {
     parentLoaderData: parentData,
     parentStatus: 'success',
   })
+})
+
+test('does not keep an adopted child waiting on an aborted parent flight', async () => {
+  const abandonedParentGate = createControlledPromise<void>()
+  const firstParentStarted = createControlledPromise<void>()
+  const latestParentStarted = createControlledPromise<void>()
+  const childStarted = createControlledPromise<void>()
+  const secondBeforeLoad = createControlledPromise<void>()
+  const parentSignals: Array<AbortSignal> = []
+  let parentCalls = 0
+  let childCalls = 0
+  let childBeforeLoadCalls = 0
+  let childSignal: AbortSignal | undefined
+  let latestNavigationSettled = false
+
+  const rootRoute = new BaseRootRoute({})
+  const parentRoute = new BaseRoute({
+    getParentRoute: () => rootRoute,
+    path: '/p',
+    validateSearch: (search: Record<string, unknown>) => ({
+      q: typeof search.q === 'string' ? search.q : '',
+    }),
+    loaderDeps: ({ search }) => ({ q: search.q }),
+    loader: async ({ deps, abortController }) => {
+      parentCalls++
+      parentSignals.push(abortController.signal)
+      if (deps.q === '1') {
+        firstParentStarted.resolve()
+        await abandonedParentGate
+        return { q: '1' }
+      }
+      latestParentStarted.resolve()
+      return { q: '2' }
+    },
+  })
+  const childRoute = new BaseRoute({
+    getParentRoute: () => parentRoute,
+    path: '/c',
+    beforeLoad: () => {
+      childBeforeLoadCalls++
+      if (childBeforeLoadCalls === 2) {
+        secondBeforeLoad.resolve()
+      }
+    },
+    loader: async ({ abortController, parentMatchPromise }) => {
+      childCalls++
+      childSignal = abortController.signal
+      childStarted.resolve()
+      const parent = await parentMatchPromise
+      return {
+        parentLoaderData: parent.loaderData,
+        parentStatus: parent.status,
+      }
+    },
+  })
+  const router = createTestRouter({
+    routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+    isServer: false,
+    origin: 'http://localhost',
+    scrollRestoration: false,
+  })
+
+  const firstNavigation = router.navigate({
+    to: '/p/c',
+    search: { q: '1' },
+  })
+  await Promise.all([firstParentStarted, childStarted])
+
+  const secondNavigation = router.navigate({
+    to: '/p/c',
+    search: { q: '1' },
+  })
+  await secondBeforeLoad
+  for (let i = 0; i < 4; i++) {
+    await Promise.resolve()
+  }
+  expect(parentCalls).toBe(1)
+  expect(childCalls).toBe(1)
+  expect(parentSignals[0]?.aborted).toBe(false)
+
+  const latestNavigation = router
+    .navigate({
+      to: '/p/c',
+      search: { q: '2' },
+    })
+    .then(() => {
+      latestNavigationSettled = true
+    })
+
+  try {
+    await latestParentStarted
+    await vi.waitFor(() => expect(parentSignals[0]?.aborted).toBe(true))
+    await vi.waitFor(() =>
+      expect({
+        parentCalls,
+        childCalls,
+        abandonedParentAborted: parentSignals[0]?.aborted,
+        childFlightAborted: childSignal?.aborted,
+        latestNavigationSettled,
+      }).toEqual({
+        parentCalls: 2,
+        childCalls: 1,
+        abandonedParentAborted: true,
+        childFlightAborted: false,
+        latestNavigationSettled: true,
+      }),
+    )
+  } finally {
+    abandonedParentGate.resolve()
+    await Promise.allSettled([
+      firstNavigation,
+      secondNavigation,
+      latestNavigation,
+    ])
+  }
 })

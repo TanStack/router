@@ -960,11 +960,17 @@ function createLoaderTask(
       flight &&
       !flight[1 /* controller */].signal.aborted &&
       (router._flights?.get(match.id) === flight || flight[2 /* leases */])
-        ? flight[0 /* outcome */].then((settled) => {
-            const snapshot = { ...match }
-            settleInto(snapshot, settled, preload)
-            return getParentSnapshot(snapshot, settled)
-          })
+        ? waitFor(
+            flight[0 /* outcome */],
+            flight[1 /* controller */].signal,
+          ).then(
+            (settled) => {
+              const snapshot = { ...match }
+              settleInto(snapshot, settled, preload)
+              return getParentSnapshot(snapshot, settled)
+            },
+            () => getParentSnapshot(match, result),
+          )
         : getParentSnapshot(match, result),
     )
   }
