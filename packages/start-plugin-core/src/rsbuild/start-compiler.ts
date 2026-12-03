@@ -228,20 +228,24 @@ export function registerStartCompiler(
     const { ip } = s.start
     if (ip && environment.type === 'client') {
       // an asset no compile reads gets its verdict first; only one that can be
-      // denied meets the loader. Last in the list: a rule's index is part of
-      // every module id it matches
-      const resource = (file: string) =>
-        identify(file).lang !== null ||
-        (!file.startsWith('data:') &&
-          ownFileRule(ip.config, 'client', file) !== null)
-      const use = [
-        {
-          loader: assetLoaderPath,
-          options: { environment: environment.name, pass: 'asset' },
-        },
-      ]
+      // denied meets the loader (asked in a nested rule: Rspack calls a
+      // rule's function condition whatever its other conditions say). Last
+      // in the list: a rule's index is part of every module id it matches
+      const denied = {
+        resource: (file: string) =>
+          identify(file).lang !== null ||
+          (!file.startsWith('data:') &&
+            ownFileRule(ip.config, 'client', file) !== null),
+        enforce: 'pre' as const,
+        use: [
+          {
+            loader: assetLoaderPath,
+            options: { environment: environment.name, pass: 'asset' },
+          },
+        ],
+      }
       rules.push(
-        { resourceQuery: ASSET_QUERY_RE, resource, enforce: 'pre', use },
+        { resourceQuery: ASSET_QUERY_RE, rules: [denied] },
         // a file of no compile, whatever reaches it (`new URL('./x.txt',
         // import.meta.url)`, a pattern import), as Vite's `load` sees it;
         // not code another loader compiles (an SFC, MDX: the late pass
@@ -249,9 +253,7 @@ export function registerStartCompiler(
         {
           resourceQuery: { not: ASSET_QUERY_RE },
           test: ASSET_FILE_RE,
-          resource,
-          enforce: 'pre',
-          use,
+          rules: [denied],
         },
       )
     }
