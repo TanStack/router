@@ -3,7 +3,7 @@
  * the CLI run it) under file operations: the route tree on disk, loaded by the
  * real router, and the routes the session hands over.
  */
-import { readFileSync, rmSync, watch, writeFileSync } from 'node:fs'
+import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import {
   chmod,
   mkdir,
@@ -473,8 +473,8 @@ test('a generator that replaces a failed one is handed over without its failure'
   expect(failures.at(-1)).toBeUndefined()
 })
 
-// The host replaces the generator once its route tree's temporary file is
-// written, before its rename.
+// The host replaces the generator while its route tree's temporary file
+// exists, before its rename.
 test('a generator replaced while it writes the route tree has written it before its successor runs', async ({
   createApp,
 }) => {
@@ -500,18 +500,26 @@ test('a generator replaced while it writes the route tree has written it before 
   })
   const session = createGeneratorSession(host)
   let replaced: Promise<void> | undefined
-  const temporaryFiles = watch(config.tmpDir, () => {
-    if (!replaced) {
-      host.current.retire()
-      host.current = successor
-      replaced = session.run()
+  let running = true
+  // (each file operation of the write completes in a turn of the event loop
+  // of its own: a check in every turn sees the temporary file)
+  const replaceOnceWriting = () => {
+    if (!running) {
+      return
     }
-  })
-  onTestFinished(() => temporaryFiles.close())
+    if (readdirSync(config.tmpDir).length === 0) {
+      setImmediate(replaceOnceWriting)
+      return
+    }
+    host.current.retire()
+    host.current = successor
+    replaced = session.run()
+  }
+  setImmediate(replaceOnceWriting)
   await session.run()
-  await expect.poll(() => replaced !== undefined).toBe(true)
+  running = false
+  expect(replaced).toBeDefined()
   await replaced
-  temporaryFiles.close()
   expect(order).toEqual(['replaced generator wrote', 'successor runs'])
 })
 
