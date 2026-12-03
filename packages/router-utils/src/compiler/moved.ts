@@ -20,7 +20,7 @@
  * `TS*` node is skipped unless it holds code that runs.
  */
 import { CHILD_KEYS } from 'yuku'
-import { unwrapExpression } from './source'
+import { unwrapExpression } from '../syntax'
 import type { Node } from 'yuku'
 import type { Range } from './header'
 import type { Tier1 } from './analysis'

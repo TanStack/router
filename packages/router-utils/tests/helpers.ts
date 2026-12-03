@@ -16,9 +16,9 @@ import type {
   HostServices,
   PlanContext,
   Planner,
-  Settlement,
   Unit,
 } from '../src/compiler'
+import type { Settlement } from '../src/compiler/pipeline'
 import type { Node } from 'yuku'
 
 export const ROUTER_SPEC = 'toy-router'

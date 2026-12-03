@@ -69,7 +69,8 @@
  */
 import { deriveId } from './identity'
 import { buildClusters, writeAssigns } from './clusters'
-import { isFunction, unwrapExpression } from './source'
+import { unwrapExpression } from '../syntax'
+import { isFunction } from './source'
 import { readIndex } from './reads'
 import { NAMESPACE, TYPE } from './declarations'
 import { Removal, sourceUses } from './removal/index'

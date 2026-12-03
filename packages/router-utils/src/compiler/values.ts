@@ -10,9 +10,8 @@
  * once it knows what the imports are (`applyMember`/`applyCall` are the
  * transfer function on already-known values).
  */
-import { propertyKeyName, staticMemberName } from '../syntax'
+import { propertyKeyName, staticMemberName, unwrapExpression } from '../syntax'
 import { ownEntry } from './strings'
-import { unwrapExpression } from './source'
 import type { Node, SourceFile } from 'yuku'
 
 type Kind = string

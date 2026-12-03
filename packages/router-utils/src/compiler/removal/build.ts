@@ -13,12 +13,8 @@
  * candidate and what it reads stays.
  */
 import { BindingFlags } from 'yuku'
-import {
-  isFunction,
-  namespaceName,
-  patternIdentifiers,
-  unwrapExpression,
-} from '../source'
+import { unwrapExpression } from '../../syntax'
+import { isFunction, namespaceName, patternIdentifiers } from '../source'
 import { VALUE, classify, isDefinition } from '../declarations'
 import type { Node, SourceFile } from 'yuku'
 import type { ClusterGraph, ClusterId } from '../clusters'

@@ -10,7 +10,7 @@
  * text an output erases assigns nothing there). `reassignedServerCode`
  * answers for the planners' server code passed by name.
  */
-import { unwrapExpression } from './source'
+import { unwrapExpression } from '../syntax'
 import type { ClassifiedRef, RefIndex } from './analysis'
 import type { PlanContext } from './plan'
 import type { Range } from './header'

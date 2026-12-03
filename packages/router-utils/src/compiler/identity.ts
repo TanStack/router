@@ -8,7 +8,7 @@
  * `page.tsx?flavour=b`.
  */
 import { hash } from 'node:crypto'
-import { langOfExtension } from '../syntax'
+import { SCRIPT_EXTENSIONS, langOfExtension } from '../syntax'
 import type { Lang } from '../syntax'
 
 type DerivedKind = 'split' | 'shared' | 'hydrate' | 'provider' | 'handler'
@@ -351,7 +351,7 @@ export function isAssetId(id: string): boolean {
 }
 
 /** The extensions `langOfExtension` gives a language. */
-const SCRIPT_EXTENSION = String.raw`(?:[tj]sx?|[cm][tj]s)`
+const SCRIPT_EXTENSION = `(?:${Object.keys(SCRIPT_EXTENSIONS).join('|')})`
 
 /** A query's `lang.<extension>` parameter (a Vue SFC's script block: `x.vue?vue&type=script&lang.ts`). */
 const LANG_PARAM_RE = new RegExp(

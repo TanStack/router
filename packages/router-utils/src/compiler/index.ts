@@ -32,16 +32,15 @@ export {
   sameFileSpecifier,
   scriptIdRe,
 } from './identity'
-export type { PlanKey, RealLift } from './identity'
+export type { RealLift } from './identity'
+export { forEachChild, parseModule, patternIdentifiers } from './source'
 export {
-  forEachChild,
   isExpressionWrapper,
-  parseModule,
-  patternIdentifiers,
+  propertyKeyName,
+  staticMemberName,
   unwrapExpression,
-} from './source'
-export type { ParseModuleOptions } from './source'
-export { propertyKeyName, staticMemberName, wrappedParent } from '../syntax'
+  wrappedParent,
+} from '../syntax'
 export { OutputBuilder, SourceText } from './output-builder'
 export {
   identifierBase,
@@ -59,7 +58,6 @@ export type {
   DiagnosticPosition,
   DiagnosticSink,
 } from './diagnostics'
-export { valueBinding } from './symbols'
 export { Declarations, VALUE } from './declarations'
 export { derivedIdOf } from './rewrite'
 export type { SymbolId } from './symbols'
@@ -68,7 +66,7 @@ export type { RegionId, Unit } from './units'
 export { ModuleAnalysis } from './analysis'
 export { reassignedServerCode, writePosition } from './mutation'
 export { contextOwner, walkMoved } from './moved'
-export type { ContextKind, ContextUse, MovedWalk, Runs } from './moved'
+export type { ContextKind, ContextUse, Runs } from './moved'
 export type { ClassifiedRef, ImportEntry, Tier1 } from './analysis'
 export type {
   Anchor,
@@ -136,10 +134,8 @@ export {
   emptyModuleOutput,
   settleModule,
 } from './pipeline'
-export type { Settlement } from './pipeline'
 export type { ServerOnlyText } from './server-code'
-export { invariantDiagnostic, invariantViolated } from './self-checks'
-export type { InvariantViolation } from './self-checks'
+export { invariantViolated } from './self-checks'
 export { compilerStats, count } from './stats'
 
 // bundler-shaped helpers of the hosts (Vite builds, webpack-family loaders and

@@ -8,9 +8,14 @@
  * for the compile attempt only (nothing cached may reach a Yuku object).
  */
 import { BindingFlags, walk } from 'yuku'
-import { propertyKeyName, staticMemberName, wrappedParent } from '../syntax'
+import {
+  propertyKeyName,
+  staticMemberName,
+  unwrapExpression,
+  wrappedParent,
+} from '../syntax'
 import { analyzeHeader } from './header'
-import { declaredNames, unwrapExpression } from './source'
+import { declaredNames } from './source'
 import { SymbolTable, valueBinding } from './symbols'
 import { buildItems, buildUnits } from './units'
 import {

@@ -44,7 +44,8 @@ export function propertyKeyName(prop: Node): string | null {
 
 /**
  * The property a member expression reads by name (`a.b`, `<A.b>`), or null;
- * with `quoted`, also a computed string (`a['b']`).
+ * with `quoted`, also a computed string (`a['b']`, `` a[`b`] ``), as
+ * `propertyKeyName` reads a key.
  */
 export function staticMemberName(member: Node, quoted = false): string | null {
   if (member.type === 'JSXMemberExpression') {
@@ -57,9 +58,16 @@ export function staticMemberName(member: Node, quoted = false): string | null {
   if (!member.computed) {
     return p.type === 'Identifier' ? p.name : null
   }
-  return quoted && p.type === 'Literal' && typeof p.value === 'string'
-    ? p.value
-    : null
+  if (!quoted) {
+    return null
+  }
+  if (p.type === 'Literal' && typeof p.value === 'string') {
+    return p.value
+  }
+  if (p.type === 'TemplateLiteral' && p.expressions.length === 0) {
+    return p.quasis[0]!.value.cooked ?? null
+  }
+  return null
 }
 
 /** The node types `isExpressionWrapper` accepts. */
@@ -121,22 +129,22 @@ export function wrappedParent(
   return [outer, p]
 }
 
+/**
+ * The script extensions, each with the language Yuku parses it in. Babel in
+ * the router enabled JSX for every non-`.ts` file; Yuku's `js` has no JSX.
+ */
+export const SCRIPT_EXTENSIONS: Readonly<Record<string, Lang>> = {
+  ts: 'ts',
+  mts: 'ts',
+  cts: 'ts',
+  tsx: 'tsx',
+  js: 'jsx',
+  mjs: 'jsx',
+  cjs: 'jsx',
+  jsx: 'jsx',
+}
+
 /** The language Yuku parses a script of this extension (`tsx`, `mjs`) in, or null: not a script. */
 export function langOfExtension(ext: string): Lang | null {
-  switch (ext) {
-    case 'ts':
-    case 'mts':
-    case 'cts':
-      return 'ts'
-    case 'tsx':
-      return 'tsx'
-    case 'js':
-    case 'mjs':
-    case 'cjs':
-    case 'jsx':
-      // Babel in the router enabled JSX for every non-`.ts` file; Yuku's `js` has no JSX.
-      return 'jsx'
-    default:
-      return null
-  }
+  return Object.hasOwn(SCRIPT_EXTENSIONS, ext) ? SCRIPT_EXTENSIONS[ext]! : null
 }

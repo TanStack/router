@@ -11,8 +11,6 @@ import type { Lang } from './identity'
 import type { Diagnostic } from './diagnostics'
 import type { Range } from './header'
 
-export { isExpressionWrapper, unwrapExpression } from '../syntax'
-
 /** Whether a node is a function: declaring or evaluating it runs none of its code (a signature included). */
 export function isFunction(n: Node | null): boolean {
   return (
