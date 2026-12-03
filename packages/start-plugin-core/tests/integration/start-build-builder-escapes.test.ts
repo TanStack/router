@@ -66,6 +66,28 @@ export const Route = createFileRoute('/')({
     })
   })
 
+  // (what the implementation returns is no builder: only it reaches the
+  // stub's callers)
+  test('a builder a server-only implementation keeps to itself builds, and the implementation stays on the server', async () => {
+    const build = await buildStart({
+      bundler,
+      files: {
+        'src/entry.ts': `import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
+export const count = createServerOnlyFn(() => {
+  const builders = [createServerFn()]
+  return builders.length + 'MARK_SERVER_ONLY'.length
+})
+`,
+        'src/ssr-entry.ts': `export * from './entry'\n${callByIdExports}`,
+      },
+      entry: { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' },
+    })
+    expect({
+      client: build.client.where('MARK_SERVER_ONLY'),
+      ssr: (await build.ssr.run('return entry.count()')).result,
+    }).toEqual({ client: 'nowhere', ssr: 17 })
+  })
+
   test("a builder's options read by name build, and no server code reaches the client", async () => {
     const build = await buildStart({
       bundler,
