@@ -228,25 +228,34 @@ export function isCodeFile(path: string): boolean {
 
 /**
  * Whether an id is a file's code, which a compile reads (a script, an SFC,
- * MDX): an absolute path of code (`isCodeFile`), not its bytes (an asset
- * query) nor a virtual module. Only code has a module of its own for an
- * import that vouches for it (`realId`).
+ * MDX): an absolute path of code (`isCodeFile`, any of its `idsOf`: Vite
+ * keeps a specifier's `#fragment`), not its bytes (an asset query) nor a
+ * virtual module. Only code has a module of its own for an import that
+ * vouches for it (`realId`).
  */
-export function isCode(id: string): boolean {
+export function isCode(config: ImportProtectionConfig, id: string): boolean {
   const { path } = identify(id)
-  return ABSOLUTE_PATH_RE.test(path) && !isAssetId(id) && isCodeFile(path)
+  return (
+    ABSOLUTE_PATH_RE.test(path) && !isAssetId(id) && isCodePath(config, path)
+  )
 }
 
 /**
  * Whether an id is a file's bytes, which no compile reads: an asset query
- * (`x.ts?raw`, `x.svg?url`), or a file that is no code (`isCodeFile`).
+ * (`x.ts?raw`, `x.svg?url`), or a file that is no code (`isCodeFile`, none
+ * of its `idsOf`).
  */
-export function isBytesId(id: string): boolean {
+export function isBytesId(config: ImportProtectionConfig, id: string): boolean {
   if (isAssetId(id)) {
     return true
   }
   const { path } = identify(id)
-  return ABSOLUTE_PATH_RE.test(path) && !isCodeFile(path)
+  return ABSOLUTE_PATH_RE.test(path) && !isCodePath(config, path)
+}
+
+/** Whether a path is code by any of its `idsOf`: the classifier of `isCode`, `isBytesId` and `bytesRule`. */
+function isCodePath(config: ImportProtectionConfig, path: string): boolean {
+  return idsOf(config, path).some(isCodeFile)
 }
 
 /**
@@ -309,7 +318,7 @@ export function bytesRule(
   if (real === 'all') {
     return null
   }
-  if (idsOf(config, path).some(isCodeFile)) {
+  if (isCodePath(config, path)) {
     const code = text()
     if (
       code !== null &&

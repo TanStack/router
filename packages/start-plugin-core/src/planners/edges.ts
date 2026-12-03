@@ -459,7 +459,7 @@ export function importEdgesPlanner(
         const family =
           resolved !== null &&
           identify(resolved).path === importerPath &&
-          isCode(resolved)
+          isCode(config, resolved)
         let rule = family ? null : matchSpecifier(rules, plain)
         // an entry's own marker denies it here (a server-only-marked client
         // entry): its marker import is the violating edge, located at the
@@ -516,7 +516,7 @@ export function importEdgesPlanner(
         // module's (everything)
         const vouches =
           resolved !== null &&
-          isCode(resolved) &&
+          isCode(config, resolved) &&
           (outOfScope
             ? liftsMarkers || !ip.inScope(identify(resolved).path)
             : rule !== null)
@@ -789,7 +789,7 @@ export function importEdgesPlanner(
   ): Promise<TargetDescription> {
     // a file's bytes (a text or URL, a file that is no code): its mock
     // exports a default only
-    if (isBytesId(resolved)) {
+    if (isBytesId(config, resolved)) {
       return { names: [], hasDefault: true }
     }
     const names = new Set<string>()

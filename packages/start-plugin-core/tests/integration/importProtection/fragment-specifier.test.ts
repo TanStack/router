@@ -67,6 +67,51 @@ export const API_KEY = 'MARK_SECRET'
       },
     )
 
+    // (the file is code: an import may vouch for it, as for `./db.server.ts`)
+    test('of a file a rule denies, which allowImport allows, gets the real module, asked once', async () => {
+      const asked: Array<string> = []
+      const { client } = await build(
+        bundler,
+        {
+          'src/db.server.ts': `export default () => 'MARK_SECRET'\n`,
+          'src/entry.ts': `import secret from './db.server.ts#x'
+;(globalThis as any).secret = secret
+`,
+        },
+        {
+          client: { files: ['**/*.server.ts'] },
+          allowImport: (info) => {
+            asked.push(info.specifier)
+            return true
+          },
+        },
+      )
+      expect({
+        asked,
+        real: client.where('MARK_SECRET') !== 'nowhere',
+      }).toEqual({ asked: ['./db.server.ts#x'], real: true })
+    })
+
+    test('of a file a rule denies, from an importer ignoreImporters exempts, gets the real module', async () => {
+      const { client } = await build(
+        bundler,
+        {
+          'src/db.server.ts': secretServerModule,
+          'src/generated/reader.ts': `import { secret } from '../db.server.ts#x'
+export const read = () => secret()
+`,
+          'src/entry.ts': `import { read } from './generated/reader'
+;(globalThis as any).read = read
+`,
+        },
+        {
+          client: { files: ['**/*.server.ts'] },
+          ignoreImporters: ['**/generated/*.ts'],
+        },
+      )
+      expect(client.where('MARK_SECRET')).not.toBe('nowhere')
+    })
+
     test('of a module defining a server function is its client call, without its handler', async () => {
       const { client } = await build(bundler, {
         'src/fns.ts': `import { createServerFn } from '@tanstack/react-start'

@@ -392,7 +392,7 @@ function envCompilerPlugins(
             ? { code: load.code, moduleSideEffects: load.moduleSideEffects }
             : null
         }
-        if (isBytesId(id)) {
+        if (s.start.ip && isBytesId(s.start.ip.config, id)) {
           // never compiled (the transform filters exclude it), and an
           // import the compiler does not read may have brought it here:
           // a denied file's text is served as its mock
@@ -561,7 +561,7 @@ function envCompilerPlugins(
       // kept of it (a stylesheet's or JSON's module is no mock a chunk
       // list can tell kept)
       for (const id of mocks ? this.getModuleIds() : []) {
-        const key = isBytesId(id) ? mocks!(id) : null
+        const key = isBytesId(s.start.ip.config, id) ? mocks!(id) : null
         if (key !== null && !live.includes(key)) {
           live.push(key)
         }
@@ -630,7 +630,8 @@ function envCompilerPlugins(
       load: {
         filter: { id: SAME_FILE_SPECIFIER_RE },
         handler(id) {
-          return IP_SPECIFIER_RE.test(id) || isBytesId(id)
+          const { ip } = state.sessionOf(this.environment).start
+          return IP_SPECIFIER_RE.test(id) || (ip && isBytesId(ip.config, id))
             ? null
             : loadDerivedSource(this, id)
         },

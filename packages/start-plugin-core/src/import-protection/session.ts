@@ -964,7 +964,10 @@ export class ImportProtectionEnv {
     const { allowImport } = this.ip.config
     // (what is not code has no module of its own an import could name:
     // its module is the file's, judged by itself, SPEC J6.7)
-    if (!allowImport || (v.resolved !== null && !isCode(v.resolved))) {
+    if (
+      !allowImport ||
+      (v.resolved !== null && !isCode(this.ip.config, v.resolved))
+    ) {
       return false
     }
     const { publicName } = this
