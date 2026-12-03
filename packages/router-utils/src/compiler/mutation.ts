@@ -8,7 +8,7 @@
  * asked about, and then once. Erasure is the consumer's business, passed as
  * the `live` filter; a possible assignment counts only through one (a ref in
  * text an output erases assigns nothing there). `reassignedServerCode`
- * asks it for the planners' server code passed by name.
+ * answers for the planners' server code passed by name.
  */
 import { unwrapExpression } from './source'
 import type { ClassifiedRef, RefIndex } from './analysis'
@@ -29,15 +29,6 @@ export class MutationModel {
   isReassigned(sym: SymbolId, live?: (ref: ClassifiedRef) => boolean): boolean {
     const sites = this.sitesOf(sym)
     return sites.some((r) => counts(r, sites, live))
-  }
-
-  /** What assigns the binding (`live`: in code an output keeps), in source order. */
-  writesOf(
-    sym: SymbolId,
-    live?: (ref: ClassifiedRef) => boolean,
-  ): ReadonlyArray<ClassifiedRef> {
-    const sites = this.sitesOf(sym)
-    return sites.filter((r) => counts(r, sites, live))
   }
 
   private sitesOf(sym: SymbolId): ReadonlyArray<ClassifiedRef> {
@@ -106,22 +97,32 @@ export function reassignedServerCode(
   if (sym === undefined) {
     return null
   }
-  const heads = (t1.symbols.binding(sym)?.declarations ?? []).filter((id) =>
-    declaredByHead(t1, id),
-  )
-  // (most bindings are never written: no model built for them)
-  if (
-    heads.length === 0 &&
-    !t1.refs.refsOf(sym).some((r) => r.kind === 'write')
-  ) {
+  // (an explicit write: a possible assignment, `ClassifiedRef.assigns`, is none)
+  const writes: Array<Range> = []
+  for (const id of t1.symbols.binding(sym)?.declarations ?? []) {
+    if (declaredByHead(t1, id)) {
+      writes.push({ start: id.start, end: id.end })
+    }
+  }
+  for (const r of t1.refs.refsOf(sym)) {
+    if (r.kind === 'write' && r.assigns === undefined) {
+      writes.push(r.range)
+    }
+  }
+  if (writes.length === 0) {
     return null
   }
   const serverText = ctx.serverText()
-  const write = [
-    ...heads.map((id) => ({ start: id.start, end: id.end })),
-    ...t1.mutation.writesOf(sym).map((w) => w.range),
-  ].find((range) => !within(range, serverText))
-  return write === undefined ? null : { sym, write }
+  let write: Range | null = null
+  for (const range of writes) {
+    if (
+      (write === null || range.start < write.start) &&
+      !within(range, serverText)
+    ) {
+      write = range
+    }
+  }
+  return write === null ? null : { sym, write }
 }
 
 /** Whether a name is declared by a `for…in` / `for…of` head or a `catch` parameter (through destructuring). */

@@ -390,6 +390,19 @@ describe('Vite: every compile refuses server code passed by a name the module as
       value: '() => …',
     },
     {
+      // the first write in the source, a loop head declaring it again after it
+      at: 'createServerOnlyFn(impl)',
+      source: `${head}var impl = () => db.y()
+impl = () => db.x()
+for (var impl of [() => db.x()]) {}
+export const fn = createServerOnlyFn(impl)
+`,
+      name: 'impl',
+      write: 'impl = ',
+      inPlace: 'createServerOnlyFn(() => …)',
+      value: '() => …',
+    },
+    {
       at: '.validator(schema)',
       source: head + positions[3]!.refused,
       name: 'schema',
