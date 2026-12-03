@@ -214,7 +214,10 @@ srcDirectory, … })`. Which clauses a switch turns on or off: J2.21, J3.7, J6.3
   stays unsplit without a warning (J2.8). An installed package's module (`node_modules`) is not the user's to edit: a
   warning whose only remedy is an edit of that module, with no server code reaching the client (a parameter read
   inside server code, an exported or `this`-using split option, a server compile's parse failure), is not reported for
-  it, and its errors name the package. (R5)
+  it, and its errors name the package. (R5) The compiler's internal checks (R116): a plan that contradicts itself (no
+  valid output exists) and the server code check (J4.12, R132) fail the compile in every mode, users' dev servers and
+  builds included, naming the file and asking for a bug report; the planning-rounds bound is a warning for the module;
+  the output verifier and the other asserts run only in our test runs (`TSR_COMPILER_VERIFY=1`).
 - **G6 Source maps.** Every emitted module derived from user source (route modules, split chunks, Start client, ssr
   and provider output, Hydrate chunks, rewritten import-protection modules) carries a map, so stack traces and
   import-protection reports resolve to the user's original line and column, through composed maps when other plugins

@@ -439,9 +439,11 @@ nothing per compile.
 - `TSR_COMPILER_VERIFY=1`, the one switch of the self-checks (`self-checks.ts`): after every compile each emitted
   output is re-parsed and checked against the plan, independently of what placement believes (`verify.ts` lists the
   invariants: every output parses, assigns no import, reads no binding it neither declares nor imports, emits each
-  surviving statement where it belongs…), and the internal asserts run; a violation throws. Every test run sets it.
-  Unset (users' dev servers, builds and their own tests), a violation is one `internal-invariant` warning for the
-  module (an internal compiler error, please report it: the output may be wrong).
+  surviving statement where it belongs…), and the test-only asserts run; a violation throws. Every test run sets it.
+  Unset (users' dev servers, builds and their own tests; R116): a plan that contradicts itself (no valid output exists)
+  and the server code check (R132) fail the compile, naming the file and asking for a bug report; the planning-rounds
+  bound is one `internal-invariant` warning for the module (the output may be wrong); the verifier and the test-only
+  asserts do not run.
 - `TSR_COMPILER_STATS=1`: process-wide counters of the compiler's work (`stats.ts` lists them), counted from when a
   compiler cache is created with the variable set: plain numbers on
   `globalThis[Symbol.for('tanstack.compiler.stats')]`, shared by the copies of the package in one process. Read them

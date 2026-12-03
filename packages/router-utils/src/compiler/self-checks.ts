@@ -5,10 +5,17 @@
  * is on in the oracle, the package suites and CI. Never `NODE_ENV=test`:
  * users run their own tests through these plugins.
  *
- * On: every output is re-parsed and verified (`verify.ts`), the internal
- * asserts run, and a violated invariant throws. Off (users' dev servers and
- * builds, production included): the invariants are still checked, and a
- * violation is one warning for the module (`invariantDiagnostic`).
+ * On: every output is re-parsed and verified (`verify.ts`), the test-only
+ * asserts run, and every check below throws its detail.
+ *
+ * Off (users' dev servers and builds, production included), by kind (R116):
+ * - a plan that contradicts itself (no valid output exists: `internalError`)
+ *   and the server code check (R132, `server-code.ts`) fail the compile,
+ *   naming the file and asking for a bug report (`reportedError`, an error
+ *   diagnostic);
+ * - the planning-rounds bound is a warning for the module
+ *   (`invariantDiagnostic`): its output exists, and may be wrong;
+ * - the verifier and the asserts behind `SELF_CHECKS` do not run.
  */
 import type { Diagnostic } from './diagnostics'
 

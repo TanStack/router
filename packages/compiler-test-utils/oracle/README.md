@@ -35,9 +35,10 @@ by `test:integration`). Its tests count what the compiler does (plans, raw facts
 costs; a correct compiler need not match them.
 
 The suite runs with the compilers' self-checks on (`TSR_COMPILER_VERIFY=1`, set by `src/run-directory.ts`): a violated
-invariant fails the test. Users' builds run with them off, where a violated invariant is a warning and the output
-ships, so the suite is stricter than a user's build; the files that need the users' setting say so and turn it off
-(start-plugin-core `start-build-server-code-check-unchecked.test.ts`).
+invariant fails the test. Users' builds run with them off: a contradictory plan and the server code check still fail
+the compile, the planning-rounds bound is a warning and its output ships, and the verifier and test-only asserts do
+not run (SPEC G5, R116), so the suite is stricter than a user's build; the files that need the users' setting say so
+and turn it off (start-plugin-core `start-build-server-code-check-unchecked.test.ts`).
 
 ## Running
 
