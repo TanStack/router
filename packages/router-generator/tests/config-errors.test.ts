@@ -102,7 +102,7 @@ describe('a run that fails', () => {
         new Generator({ config: configOf(root), root }).run(),
       )
       expect(error!.message).toMatch(
-        /^\[tanstack-router\] Invalid default export of .*posts\/__virtual\.ts/,
+        /^\[tanstack-router\] Invalid default export of .*posts[\\/]__virtual\.ts /,
       )
     },
   )
