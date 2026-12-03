@@ -132,6 +132,20 @@ export function Page() {
     expect(client.html).toContain('<p>nested</p>')
   })
 
+  test('client: a nested boundary the children read at module level renders with an import written below it', async () => {
+    const { client } = await expectRendersLikeSource(
+      hosts,
+      `${head}const inner = <Hydrate when={load()}><p>A</p></Hydrate>
+import { B } from './b'
+export function Page() {
+  return <Hydrate when={load()}><section>{inner}<B /></section></Hydrate>
+}`,
+      { files: { './b': `export const B = () => <p>B</p>` } },
+    )
+    expect(client.html).toContain('<p>A</p>')
+    expect(client.html).toContain('<p>B</p>')
+  })
+
   test('client: a TypeScript import alias used by the split children is declared in the chunk', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,

@@ -646,15 +646,10 @@ function renderDerived(
     render: () => void
   }
   const pieces: Array<Piece> = []
-  // in derived outputs, after-header units follow the included import statements
-  let importsEnd = -1
   for (const item of items) {
     const inc = includedUnitsOf(plan, item, included, placement, decl.roots)
     if (inc.size === 0) {
       continue
-    }
-    if (item.kind === 'ImportDeclaration') {
-      importsEnd = Math.max(importsEnd, item.range.end)
     }
     const recipe = statementRecipe(item, units, inc, false, code)
     if (recipe === 'drop') {
@@ -677,14 +672,10 @@ function renderDerived(
     })
   }
   for (const a of anchored) {
-    const pos =
-      a.gen.anchor.k === 'after-header'
-        ? importsEnd
-        : a.gen.anchor.k === 'end'
-          ? Infinity
-          : a.at
-    // after-header: after the last included import (it starts before its end),
-    // before a statement starting where it ends and what is anchored before it
+    const pos = a.gen.anchor.k === 'end' ? Infinity : a.at
+    // after-header: at the header's end, as in the env module (imports are
+    // hoisted), before a statement starting there and what is anchored
+    // before it
     const order = a.gen.anchor.k === 'after-header' ? -1 : 0
     pieces.push({
       pos,
