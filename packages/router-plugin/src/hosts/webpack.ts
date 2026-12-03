@@ -61,6 +61,12 @@ export interface CompilerLike extends IdleCompilerLike {
   watchMode?: boolean
   /** The project root (`context`). */
   context: string
+  /**
+   * The target's platform, as the bundler resolved it (`browserslist`
+   * queries, versioned Electron targets): webpack, Rspack 2. Set once the
+   * plugins applied, by `environment`.
+   */
+  platform?: { web?: boolean | null; webworker?: boolean | null } | false
   options: {
     mode?: 'development' | 'production' | 'none'
     target?: unknown
@@ -72,6 +78,7 @@ export interface CompilerLike extends IdleCompilerLike {
     thisCompilation?: {
       tap: (name: string, fn: (compilation: CompilationLike) => void) => void
     }
+    environment: { tap: (name: string, fn: () => void) => void }
     beforeRun: { tap: (name: string, fn: () => void) => void }
     finishMake: {
       tapPromise: (
@@ -168,10 +175,23 @@ function routerLoaderPath(): string {
 
 let instances = 0
 
-function targetsServer(target: unknown): boolean {
+/**
+ * Whether a compiler builds for a server: its target's platform is no web
+ * page or worker (Node, Electron's main process, a `browserslist` query of
+ * Node versions). Rspack 1 resolves no platform for plugins: its targets as
+ * written.
+ */
+function targetsServer(compiler: CompilerLike): boolean {
+  const platform = compiler.platform
+  if (platform !== undefined) {
+    return platform !== false && platform.web === false && !platform.webworker
+  }
+  const target = compiler.options.target
   const list = Array.isArray(target) ? target : [target]
   return list.some(
-    (t) => typeof t === 'string' && /^(node|async-node|electron-main)/.test(t),
+    (t) =>
+      typeof t === 'string' &&
+      /^(node|async-node|electron[\d.]*-main)/.test(t),
   )
 }
 
@@ -188,252 +208,257 @@ export function createRouterCompilerWebpackPlugin(
   contextInternals(routerPluginContext)
   return {
     apply(compiler) {
-      const userConfig = resolvePluginConfig(options, compiler.context)
-      // (read before webpack and Rspack fill in their defaults: a
-      // configuration without `mode` builds for production; `none` too)
-      const mode = compiler.options.mode === 'development' ? 'dev' : 'build'
-      const session = new RouterCompiler({
-        context: routerPluginContext,
-        config: userConfig,
-        root: compiler.context,
-        // (as the generator resolves it: from the compiler's context)
-        routesDirectory: path.resolve(
-          compiler.context,
-          userConfig.routesDirectory,
-        ),
-        bundler,
-        mode,
-      })
-      const envType: 'client' | 'server' = targetsServer(
-        compiler.options.target,
+      // (the target's platform is resolved once the plugins applied)
+      compiler.hooks.environment.tap(PLUGIN_NAME, () =>
+        applyCompiler(compiler),
       )
-        ? 'server'
-        : 'client'
-      const envName = compiler.name ?? envType
-      // (made whether or not the planner applies: a compiler without one
-      // was given the loader rule without the plugin, which the loader says)
-      const registry = ((compiler as unknown as Record<string, unknown>)[
-        LOADER_REGISTRY
-      ] ??= new Map<string, LoaderImpl>()) as Map<string, LoaderImpl>
-      if (!session.appliesTo(envType)) {
-        return
-      }
-      const instance = `${bundler}-${++instances}`
-      const isRouteFile = (resource: string) =>
-        JS_FILE_RE.test(resource) &&
-        session.routeEntry(normalizePath(resource)) !== null
-      // a compiler that watches, or whose cache outlives the process, checks
-      // the records of the modules it keeps or restores (`ModuleRecords`)
-      const cache = compiler.options.cache as { type?: string } | undefined
-      const persistent = typeof cache === 'object' && cache.type !== 'memory'
-      const checks = () => persistent || compiler.watchMode === true
-      const check = new ModuleRecords(
-        {
-          caches: session.caches,
-          services: () => session.host,
-          configured: (key) =>
-            key.env === envName && key.configKey === session.configKey(envType),
-          restores: persistent,
-        },
-        compiler,
-      )
-      /** The resources the loader compiled in the current compilation (the others the bundler kept or restored). */
-      const compiled = new Set<string>()
-      const records: LoaderRecords = {
-        // (the instance's own field: another instance's loader passes this
-        // one's modules through)
-        field: persistent
-          ? `${RECORD_BUILD_INFO_FIELD} ${session.routesDirectory}`
-          : null,
-        set: (resource, reads) => {
-          if (checks()) {
-            compiled.add(resource)
-            check.set(resource, reads)
-          }
-        },
-      }
-      registry.set(
-        instance,
-        createLoaderImpl(
-          session,
-          { name: envName, type: envType },
-          emittedMapTexts(
-            compiler as unknown as EmittedMapsCompilerLike,
-            mode,
-            isRouteFile,
-          ),
-          records,
-        ),
-      )
-      // the rule reads no mutable state: a module stays one module when its
-      // file becomes a route or stops being one (the loader decides), so a
-      // registry change rebuilds it in place (`ModuleRecords`; Rspack never
-      // calls a `rebuildModule` callback of a module whose rules match
-      // otherwise)
-      compiler.options.module.rules.unshift({
-        test: JS_FILE_RE,
-        exclude: DEPENDENCY_ID_RE,
-        enforce: 'pre',
-        use: [{ loader: routerLoaderPath(), options: { instance } }],
-      })
-      // the route files whose registry entry changed (the bundler sees no
-      // file event for them) are built again at the next check, from `apply`
-      // (a `run()`, the first watching) until a watching closes or the
-      // compiler shuts down, and again from the start of each `watchRun`:
-      // the same compiler may watch again after its watching closed
-      let unsubscribe: (() => void) | undefined
-      const subscribe = () => {
-        unsubscribe ??= onRoutesChanged(
-          routerPluginContext,
-          (next, previous) => {
-            check.routesChanged(changedRoutePaths(next, previous))
-          },
-        )
-      }
-      const unsubscribed = () => {
-        unsubscribe?.()
-        unsubscribe = undefined
-      }
-      subscribe()
-      // (before the generator's `watchRun`, which may change the registry)
-      compiler.hooks.watchRun.tap({ name: PLUGIN_NAME, stage: -100 }, () => {
-        subscribe()
-      })
-      compiler.hooks.beforeRun.tap(PLUGIN_NAME, () => {
-        // one warning per file per run (J2.19): the session's ledger is
-        // shared by every environment's compiler; the client's run starts it
-        if (envType === 'client') {
-          session.warnings.reset()
+    },
+  }
+
+  function applyCompiler(compiler: CompilerLike): void {
+    const userConfig = resolvePluginConfig(options, compiler.context)
+    // (a configuration without `mode` builds for production; `none` too)
+    const mode = compiler.options.mode === 'development' ? 'dev' : 'build'
+    const session = new RouterCompiler({
+      context: routerPluginContext,
+      config: userConfig,
+      root: compiler.context,
+      // (as the generator resolves it: from the compiler's context)
+      routesDirectory: path.resolve(
+        compiler.context,
+        userConfig.routesDirectory,
+      ),
+      bundler,
+      mode,
+    })
+    const envType: 'client' | 'server' = targetsServer(compiler)
+      ? 'server'
+      : 'client'
+    const envName = compiler.name ?? envType
+    // (made whether or not the planner applies: a compiler without one
+    // was given the loader rule without the plugin, which the loader says)
+    const registry = ((compiler as unknown as Record<string, unknown>)[
+      LOADER_REGISTRY
+    ] ??= new Map<string, LoaderImpl>()) as Map<string, LoaderImpl>
+    if (!session.appliesTo(envType)) {
+      return
+    }
+    const instance = `${bundler}-${++instances}`
+    const isRouteFile = (resource: string) =>
+      JS_FILE_RE.test(resource) &&
+      session.routeEntry(normalizePath(resource)) !== null
+    // a compiler that watches, or whose cache outlives the process, checks
+    // the records of the modules it keeps or restores (`ModuleRecords`)
+    const cache = compiler.options.cache as { type?: string } | undefined
+    const persistent = typeof cache === 'object' && cache.type !== 'memory'
+    const checks = () => persistent || compiler.watchMode === true
+    const check = new ModuleRecords(
+      {
+        caches: session.caches,
+        services: () => session.host,
+        configured: (key) =>
+          key.env === envName && key.configKey === session.configKey(envType),
+        restores: persistent,
+      },
+      compiler,
+    )
+    /** The resources the loader compiled in the current compilation (the others the bundler kept or restored). */
+    const compiled = new Set<string>()
+    const records: LoaderRecords = {
+      // (the instance's own field: another instance's loader passes this
+      // one's modules through)
+      field: persistent
+        ? `${RECORD_BUILD_INFO_FIELD} ${session.routesDirectory}`
+        : null,
+      set: (resource, reads) => {
+        if (checks()) {
+          compiled.add(resource)
+          check.set(resource, reads)
         }
-      })
-      const WebpackError = compiler.webpack?.WebpackError ?? Error
-      compiler.hooks.thisCompilation?.tap(PLUGIN_NAME, (compilation) => {
-        compiled.clear()
-        // the loader's diagnostics at their positions: the bundlers keep
-        // none of a loader's warning or error
-        compilation.hooks.afterSeal.tap(PLUGIN_NAME, () =>
-          locateDiagnostics(compilation, WebpackError, LOCATED_DIAGNOSTICS),
-        )
-        // a route file the loader rule leaves out is not split: say so once
-        // per file (a routes package resolved without following symlinks,
-        // a `physical()` mount of an installed package)
-        compilation.hooks.finishModules.tap(PLUGIN_NAME, (modules) => {
-          // (the registry is smaller than the compilation: walk the modules
-          // only when it lists such a file)
-          let listed = false
-          for (const file of routerPluginContext.routesByFile.keys()) {
-            if (DEPENDENCY_ID_RE.test(file)) {
-              listed = true
-              break
-            }
+      },
+    }
+    registry.set(
+      instance,
+      createLoaderImpl(
+        session,
+        { name: envName, type: envType },
+        emittedMapTexts(
+          compiler as unknown as EmittedMapsCompilerLike,
+          mode,
+          isRouteFile,
+        ),
+        records,
+      ),
+    )
+    // the rule reads no mutable state: a module stays one module when its
+    // file becomes a route or stops being one (the loader decides), so a
+    // registry change rebuilds it in place (`ModuleRecords`; Rspack never
+    // calls a `rebuildModule` callback of a module whose rules match
+    // otherwise)
+    compiler.options.module.rules.unshift({
+      test: JS_FILE_RE,
+      exclude: DEPENDENCY_ID_RE,
+      enforce: 'pre',
+      use: [{ loader: routerLoaderPath(), options: { instance } }],
+    })
+    // the route files whose registry entry changed (the bundler sees no
+    // file event for them) are built again at the next check, from `apply`
+    // (a `run()`, the first watching) until a watching closes or the
+    // compiler shuts down, and again from the start of each `watchRun`:
+    // the same compiler may watch again after its watching closed
+    let unsubscribe: (() => void) | undefined
+    const subscribe = () => {
+      unsubscribe ??= onRoutesChanged(
+        routerPluginContext,
+        (next, previous) => {
+          check.routesChanged(changedRoutePaths(next, previous))
+        },
+      )
+    }
+    const unsubscribed = () => {
+      unsubscribe?.()
+      unsubscribe = undefined
+    }
+    subscribe()
+    // (before the generator's `watchRun`, which may change the registry)
+    compiler.hooks.watchRun.tap({ name: PLUGIN_NAME, stage: -100 }, () => {
+      subscribe()
+    })
+    // one warning per file per run (J2.19): a `run()`, or a watching
+    // until it closes
+    compiler.hooks.beforeRun.tap(PLUGIN_NAME, () => {
+      session.warnings.reset()
+    })
+    const WebpackError = compiler.webpack?.WebpackError ?? Error
+    compiler.hooks.thisCompilation?.tap(PLUGIN_NAME, (compilation) => {
+      compiled.clear()
+      // the loader's diagnostics at their positions: the bundlers keep
+      // none of a loader's warning or error
+      compilation.hooks.afterSeal.tap(PLUGIN_NAME, () =>
+        locateDiagnostics(compilation, WebpackError, LOCATED_DIAGNOSTICS),
+      )
+      // a route file the loader rule leaves out is not split: say so once
+      // per file (a routes package resolved without following symlinks,
+      // a `physical()` mount of an installed package)
+      compilation.hooks.finishModules.tap(PLUGIN_NAME, (modules) => {
+        // (the registry is smaller than the compilation: walk the modules
+        // only when it lists such a file)
+        let listed = false
+        for (const file of routerPluginContext.routesByFile.keys()) {
+          if (DEPENDENCY_ID_RE.test(file)) {
+            listed = true
+            break
           }
-          if (!listed) {
-            return
-          }
-          for (const m of modules) {
-            const resource = m.resource
-            if (!resource || !DEPENDENCY_ID_RE.test(resource)) {
-              continue
-            }
-            const file = resourcePath(resource)
-            if (!isRouteFile(file)) {
-              continue
-            }
-            const shown = displayPath(file, compiler.context)
-            const message = dependencyRouteFileWarning(shown)
-            if (session.warnings.once(file, { message })) {
-              compilation.warnings.push(new WebpackError(message))
-            }
-          }
-        })
-      })
-      // the check (`ModuleRecords`): the files the bundler lists (a route
-      // module's own are the bundler's), the route files whose registry
-      // entry changed, and at a compiler's first compilation the modules a
-      // persistent cache restored: one whose record is of another registry
-      // entry or configuration (an edit the bundler's cache does not see:
-      // `tsr.config.json`, options computed from the environment, a bundler
-      // config outside its `buildDependencies`) is built again, as is one
-      // restored without a record whose file is a route now. (Child
-      // compilers take the parent's `finishMake` taps.)
-      compiler.hooks.finishMake.tapPromise(PLUGIN_NAME, async (compilation) => {
-        if (compilation.compiler !== compiler || !checks()) {
+        }
+        if (!listed) {
           return
         }
-        const modified = new Set(
-          [...(compiler.modifiedFiles ?? [])].map(normalizePath),
-        )
-        const lists = new Map<string, PlanReads>()
-        // (Rspack's `compilation.modules` also lists modules nothing
-        // reaches any more, which a persistent cache written by a watching
-        // session restores: `rebuildModule` on one panics)
-        const holds =
-          bundler === 'rspack'
-            ? rspackHolds(compilation as Parameters<typeof rspackHolds>[0])
-            : null
-        const held = holds
-          ? [...compilation.modules].filter(holds)
-          : [...compilation.modules]
-        // the records of the modules the compilation no longer holds go
-        const keys = new Set(held.map((m) => m.resource))
-        check.retain((key) => keys.has(key))
-        await reportingFailure(
-          compiler,
-          compilation.errors,
-          {
-            tag: '[tanstack-router]',
-            what: 'Building the out-of-date route modules again',
-          },
-          () =>
-            check.check(
-              compilation as unknown as RebuildCompilationLike<ModuleLike>,
-              {
-                held,
-                keyOf: (m) => m.resource ?? null,
-                pathOf: (m) => (m.resource ? resourcePath(m.resource) : null),
-                built: (m) =>
-                  m.resource !== undefined && compiled.has(m.resource),
-                restored: (m) => {
-                  const text =
-                    records.field !== null
-                      ? m.buildInfo?.[records.field]
-                      : undefined
-                  if (typeof text !== 'string') {
-                    return null
-                  }
-                  let list = lists.get(text)
-                  if (!list) {
-                    list = JSON.parse(text) as PlanReads
-                    lists.set(text, list)
-                  }
-                  return list
-                },
-                unrecorded: (m) =>
-                  m.resource !== undefined &&
-                  isRouteFile(resourcePath(m.resource)),
+        for (const m of modules) {
+          const resource = m.resource
+          if (!resource || !DEPENDENCY_ID_RE.test(resource)) {
+            continue
+          }
+          const file = resourcePath(resource)
+          if (!isRouteFile(file)) {
+            continue
+          }
+          const shown = displayPath(file, compiler.context)
+          const message = dependencyRouteFileWarning(shown)
+          if (session.warnings.once(file, { message })) {
+            compilation.warnings.push(new WebpackError(message))
+          }
+        }
+      })
+    })
+    // the check (`ModuleRecords`): the files the bundler lists (a route
+    // module's own are the bundler's), the route files whose registry
+    // entry changed, and at a compiler's first compilation the modules a
+    // persistent cache restored: one whose record is of another registry
+    // entry or configuration (an edit the bundler's cache does not see:
+    // `tsr.config.json`, options computed from the environment, a bundler
+    // config outside its `buildDependencies`) is built again, as is one
+    // restored without a record whose file is a route now. (Child
+    // compilers take the parent's `finishMake` taps.)
+    compiler.hooks.finishMake.tapPromise(PLUGIN_NAME, async (compilation) => {
+      if (compilation.compiler !== compiler || !checks()) {
+        return
+      }
+      const modified = new Set(
+        [...(compiler.modifiedFiles ?? [])].map(normalizePath),
+      )
+      const lists = new Map<string, PlanReads>()
+      // (Rspack's `compilation.modules` also lists modules nothing
+      // reaches any more, which a persistent cache written by a watching
+      // session restores: `rebuildModule` on one panics)
+      const holds =
+        bundler === 'rspack'
+          ? rspackHolds(compilation as Parameters<typeof rspackHolds>[0])
+          : null
+      const held = holds
+        ? [...compilation.modules].filter(holds)
+        : [...compilation.modules]
+      // the records of the modules the compilation no longer holds go
+      const keys = new Set(held.map((m) => m.resource))
+      check.retain((key) => keys.has(key))
+      await reportingFailure(
+        compiler,
+        compilation.errors,
+        {
+          tag: '[tanstack-router]',
+          what: 'Building the out-of-date route modules again',
+        },
+        () =>
+          check.check(
+            compilation as unknown as RebuildCompilationLike<ModuleLike>,
+            {
+              held,
+              keyOf: (m) => m.resource ?? null,
+              pathOf: (m) => (m.resource ? resourcePath(m.resource) : null),
+              built: (m) =>
+                m.resource !== undefined && compiled.has(m.resource),
+              restored: (m) => {
+                const text =
+                  records.field !== null
+                    ? m.buildInfo?.[records.field]
+                    : undefined
+                if (typeof text !== 'string') {
+                  return null
+                }
+                let list = lists.get(text)
+                if (!list) {
+                  list = JSON.parse(text) as PlanReads
+                  lists.set(text, list)
+                }
+                return list
               },
-              [
-                ...modified,
-                ...[...(compiler.removedFiles ?? [])].map(normalizePath),
-              ],
-              modified,
-            ),
-        )
-      })
-      // a registry change published after a compilation's check gets
-      // another one (in `afterDone`: in `done` the compiler is not idle yet)
-      compiler.hooks.afterDone.tap(PLUGIN_NAME, () => {
-        check.compiled()
-      })
-      // the session lives as long as the compiler: until it shuts down
-      // (`compiler.close()`, after a one-shot `run()` too) or stops watching
-      // (a dev middleware closes its watching, not the compiler); the
-      // context outlives both (the separate plugins share the module's)
-      compiler.hooks.shutdown.tapPromise(PLUGIN_NAME, () => {
-        unsubscribed()
-        return Promise.resolve()
-      })
-      compiler.hooks.watchClose.tap(PLUGIN_NAME, unsubscribed)
-    },
+              unrecorded: (m) =>
+                m.resource !== undefined &&
+                isRouteFile(resourcePath(m.resource)),
+            },
+            [
+              ...modified,
+              ...[...(compiler.removedFiles ?? [])].map(normalizePath),
+            ],
+            modified,
+          ),
+      )
+    })
+    // a registry change published after a compilation's check gets
+    // another one (in `afterDone`: in `done` the compiler is not idle yet)
+    compiler.hooks.afterDone.tap(PLUGIN_NAME, () => {
+      check.compiled()
+    })
+    // the session lives as long as the compiler: until it shuts down
+    // (`compiler.close()`, after a one-shot `run()` too) or stops watching
+    // (a dev middleware closes its watching, not the compiler); the
+    // context outlives both (the separate plugins share the module's)
+    compiler.hooks.shutdown.tapPromise(PLUGIN_NAME, () => {
+      unsubscribed()
+      return Promise.resolve()
+    })
+    compiler.hooks.watchClose.tap(PLUGIN_NAME, () => {
+      unsubscribed()
+      session.warnings.reset()
+    })
   }
 }

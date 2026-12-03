@@ -1,15 +1,16 @@
 /**
  * The router compiler session of a host (see the compiler README, "Hosts"): the compiler caches,
  * the host services the core needs, the planner configuration, the warning
- * ledger (once per file per run) and the route registry view. One session
- * per plugin instance; the registry and the ledger are shared through the
- * `RouterPluginContext` so Start's two splitter instances warn once.
+ * ledger (once per file per run: Vite makes a session per run, webpack and
+ * Rspack one per compiler, whose runs reset it) and the route registry view
+ * (the generator's, through the `RouterPluginContext`).
  */
 import fs from 'node:fs'
 import {
   EMPTY_RECOGNIZER,
   RawFactsCache,
   ReaderMap,
+  WarningLedger,
   compileModule,
   createCompilerCaches,
   digestOf,
@@ -29,7 +30,6 @@ import {
 } from '../planners'
 import { RouteRegistryView } from '../planners/registry'
 import { DEPENDENCY_ID_RE } from '../planners/dependency-id'
-import { contextInternals } from '../core/router-plugin-context'
 import type { RouterPluginContext } from '../core/router-plugin-context'
 import type { Config } from '../core/config'
 import type { RouterPlannerConfig } from '../planners'
@@ -42,7 +42,6 @@ import type {
   EnvInfo,
   HostServices,
   Planner,
-  WarningLedger,
 } from '@tanstack/router-utils/compiler'
 
 export type Bundler = 'vite' | 'rspack' | 'webpack'
@@ -176,8 +175,7 @@ export class RouterCompiler {
       }
     }
     this.configs = { client: configFor('client'), server: configFor('server') }
-    const internals = contextInternals(opts.context)
-    this.warnings = internals.warnings
+    this.warnings = new WarningLedger()
     const rawFacts = new RawFactsCache({
       readFile: (p) => fs.promises.readFile(p, 'utf8').catch(() => null),
       loadVirtual: () => Promise.resolve(null),

@@ -17,6 +17,8 @@ Bundler hosts: Vite, Rsbuild, Rspack and webpack.
 - webpack and Rspack with a persistent cache: a build after a code-splitting configuration change the bundler's cache doesn't see (`tsr.config.json`, options computed from the environment, a bundler config outside `cache.buildDependencies`) splits routes as a build with a fresh cache does (on webpack, not after a change inside a `splitBehavior` callback whose source is unchanged); the cache restored route modules split under the earlier groupings.
 - webpack and Rspack with a persistent cache and two router plugins (two route trees): a build on the cache no longer builds every route module of both trees again.
 - A webpack or Rspack compiler that has the router plugin's loader rule but not the plugin (a configuration copying another compiler's rules) warns once that it compiles no route there; it passed every module through silently.
+- A webpack or Rspack compiler whose target is a versioned Electron main process (`electron30-main`) or a `browserslist` query of Node versions builds the router plugin's server code: its development build no longer adds route HMR (Rspack 1 reads the target as written).
+- The router plugin prints a route's warning once per file per run on every host: a server-only webpack or Rspack compiler printed it in its first `run()` only, a `vite build --watch` printed it again at each rebuild, and a Vite build with `plugin.vite.environmentName` printed it in the first build of a plugin object only.
 
 **Start on Rsbuild:**
 

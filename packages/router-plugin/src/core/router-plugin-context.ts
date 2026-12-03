@@ -1,4 +1,3 @@
-import { WarningLedger } from '@tanstack/router-utils/compiler'
 import type { GetRoutesByFileMapResult } from '@tanstack/router-generator'
 
 export type RouterPluginContext = {
@@ -18,8 +17,6 @@ type RoutesChangedListener = (
 ) => void
 
 interface ContextInternals {
-  /** Warnings once per (file, reason), shared by every compiler of the context. */
-  warnings: WarningLedger
   listeners: Set<RoutesChangedListener>
 }
 
@@ -28,12 +25,11 @@ const internals = new WeakMap<RouterPluginContext, ContextInternals>()
 /**
  * The shared state of the plugins created for one context: the generator
  * writes `routesByFile` after each run; the compilers subscribe to the
- * change and share one warning ledger.
+ * change.
  */
 export function createRouterPluginContext(): RouterPluginContext {
   let routesByFile: GetRoutesByFileMapResult = new Map()
   const state: ContextInternals = {
-    warnings: new WarningLedger(),
     listeners: new Set(),
   }
   const context: RouterPluginContext = {

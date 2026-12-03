@@ -113,8 +113,12 @@ export type RouterPluginOptions = Partial<Config | (() => Config)> | undefined
 /** The plugin's state of one build run or dev server (`ViteRunSessions`). */
 interface Session {
   compiler: RouterCompiler
+  /** The plugin's options, resolved against the run's root. */
+  config: Config
   server: ViteDevServer | null
-  /** Stops the session's route registry listener. */
+  /** Vite's bundled dev (`experimental.bundledDev`): Rolldown's transform context maps no `loc`, and no `hotUpdate` comes. */
+  bundledDev: boolean
+  /** Stops the session's route registry listener (a dev server's). */
   unsubscribe: () => void
 }
 
@@ -129,16 +133,11 @@ export function createRouterCompilerVitePlugin(
 ): Array<Plugin> {
   // a context the factory didn't make fails here, not in the build
   contextInternals(routerPluginContext)
-  let ROOT: string = process.cwd()
-  let bundledDev = false
-  let userConfig: Config
-  let firstEnvironment: string | undefined
-
-  const resolveUserConfig = () => resolvePluginConfig(options, ROOT)
-
   const sessions = new ViteRunSessions<Session, ResolvedConfig, ViteDevServer>(
     (config, server) => {
+      const userConfig = resolvePluginConfig(options, config.root)
       const s: Session = {
+        // (a compiler per run: its warnings print once per file per run)
         compiler: new RouterCompiler({
           context: routerPluginContext,
           config: userConfig,
@@ -151,16 +150,21 @@ export function createRouterCompilerVitePlugin(
           bundler: 'vite',
           mode: config.command === 'build' ? 'build' : 'dev',
         }),
+        config: userConfig,
         server,
+        bundledDev:
+          config.command === 'serve' &&
+          !!(config.experimental as { bundledDev?: boolean } | undefined)
+            ?.bundledDev,
         unsubscribe: () => {},
       }
+      if (!server) {
+        // (`build --watch`: its rebuild plans every module again)
+        return s
+      }
       // a registry change (the generator published new route ids) re-plans
-      // the route modules concerned (`build --watch`: its rebuild plans
-      // every module again)
+      // the route modules concerned
       s.unsubscribe = onRoutesChanged(routerPluginContext, (next, previous) => {
-        if (!server) {
-          return
-        }
         const files = changedRoutePaths(next, previous).map(normalizePath)
         // the readers of the entries that changed, and the files whose
         // entry changed (the route gate decides before any compile: no
@@ -180,27 +184,30 @@ export function createRouterCompilerVitePlugin(
     name: CODE_SPLITTER_PLUGIN_NAME,
     enforce: 'pre',
 
-    config(userViteConfig) {
-      ROOT = path.resolve(userViteConfig.root ?? process.cwd())
+    config(userViteConfig, { command }) {
+      if (command !== 'serve') {
+        return undefined
+      }
+      const userConfig = resolvePluginConfig(
+        options,
+        path.resolve(userViteConfig.root ?? process.cwd()),
+      )
+      if (userConfig.codeSplittingOptions?.addHmr === false) {
+        return undefined
+      }
       // The dev-only route HMR block imports the framework's `/hmr` subpath,
       // which no source file imports: pre-bundle it with the package rather
       // than discovering it on the first route module (a re-optimization and
       // a page reload).
       return {
         optimizeDeps: {
-          include: [`@tanstack/${resolveUserConfig().target}-router/hmr`],
+          include: [`@tanstack/${userConfig.target}-router/hmr`],
         },
       }
     },
 
     configResolved(config) {
-      firstEnvironment = Object.keys(config.environments)[0]
-      ROOT = config.root
-      bundledDev =
-        config.command === 'serve' &&
-        !!(config.experimental as { bundledDev?: boolean } | undefined)
-          ?.bundledDev
-      userConfig = resolveUserConfig()
+      const userConfig = resolvePluginConfig(options, config.root)
 
       // Validate plugin order - router must come before JSX transformation
       // plugins. Only route splitting needs the route file's source: without
@@ -250,10 +257,11 @@ export function createRouterCompilerVitePlugin(
           '`tanstackStart()` already includes `tanstackRouter()`: remove `tanstackRouter()` from your Vite config and pass its options to `tanstackStart({ router })`.',
         )
       }
-      if (userConfig.plugin?.vite?.environmentName) {
-        return userConfig.plugin.vite.environmentName === environment.name
-      }
-      return true
+      const only = resolvePluginConfig(
+        options,
+        environment.getTopLevelConfig().root,
+      ).plugin?.vite?.environmentName
+      return !only || only === environment.name
     },
 
     // a builder's run (before any other plugin builds an environment; Vite 7+)
@@ -270,17 +278,7 @@ export function createRouterCompilerVitePlugin(
     },
 
     buildStart() {
-      // one warning per file per run (J2.19): a build of several environments
-      // (Vite's builder) starts each in turn; the first configured
-      // environment starts the run
-      const s = sessions.of(this.environment)
-      const { compiler } = s
-      if (
-        compiler.mode === 'build' &&
-        this.environment.name === firstEnvironment
-      ) {
-        compiler.warnings.reset()
-      }
+      const { compiler } = sessions.of(this.environment)
       if (compiler.mode === 'build' && this.meta.watchMode) {
         // a watch rebuild compiles every module again (Rolldown runs every
         // `load` and `transform`): each plans again
@@ -338,7 +336,7 @@ export function createRouterCompilerVitePlugin(
         },
       },
       async handler(code, id) {
-        const { compiler } = sessions.of(this.environment)
+        const { compiler, bundledDev } = sessions.of(this.environment)
         const environment = this.environment
         const result = await compiler.transform({
           id,
@@ -356,7 +354,7 @@ export function createRouterCompilerVitePlugin(
         }
         const { output: out, file, path } = result
         watchDependencies(this, out, file)
-        const name = displayPath(path, ROOT)
+        const name = displayPath(path, compiler.host.root)
         // Vite's dev transform context maps `loc`; bundled dev's (Rolldown's) does not
         const dev = compiler.mode === 'dev' && !bundledDev
         compiler.report(out, file, code, {
@@ -393,29 +391,35 @@ export function createRouterCompilerVitePlugin(
     },
 
     // where Vite calls no `hotUpdate`: a build's watcher (`vite build
-    // --watch`), bundled dev and a dev server without HMR
+    // --watch`), bundled dev and a dev server without HMR. A dev server
+    // compares the event once, from one environment the plugin applies to
+    // (each one's hook is called: `perEnvironmentWatchChangeDuringDev`),
+    // for all of them
+    perEnvironmentWatchChangeDuringDev: true,
     async watchChange(id, { event }) {
       const s = sessions.of(this.environment)
-      if (
-        this.environment.mode === 'dev' &&
-        !bundledDev &&
-        s.server?.config.server.hmr !== false
-      ) {
-        return
-      }
       const kind =
         event === 'update' ? 'change' : event === 'create' ? 'add' : 'unlink'
       const change = { path: normalizePath(id), kind } as const
-      if (this.environment.mode === 'dev') {
-        await readersWatchChange(
-          Object.values(s.server?.environments ?? {}),
-          s.compiler.caches,
-          change,
-          () => s.compiler.host,
-        )
+      if (this.environment.mode !== 'dev') {
+        fileChanged(s.compiler.caches, change)
         return
       }
-      fileChanged(s.compiler.caches, change)
+      const environments = Object.values(s.server?.environments ?? {})
+      const watching =
+        s.config.plugin?.vite?.environmentName ?? environments[0]?.name
+      if (
+        (!s.bundledDev && s.server?.config.server.hmr !== false) ||
+        this.environment.name !== watching
+      ) {
+        return
+      }
+      await readersWatchChange(
+        environments,
+        s.compiler.caches,
+        change,
+        () => s.compiler.host,
+      )
     },
   }
 
@@ -449,7 +453,9 @@ export function createRouterCompilerVitePlugin(
         if (identity.lang === null || !compiler.routeEntry(file)) {
           return null
         }
-        const message = dependencyRouteFileWarning(displayPath(file, ROOT))
+        const message = dependencyRouteFileWarning(
+          displayPath(file, compiler.host.root),
+        )
         if (compiler.warnings.once(file, { message })) {
           this.warn(message)
         }
