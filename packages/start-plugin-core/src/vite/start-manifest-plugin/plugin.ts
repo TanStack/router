@@ -74,7 +74,7 @@ export function startManifestPlugin(opts: {
       },
       configureServer(server) {
         // Vite's separate bundled dev runtime must run before the client entry.
-        // Use its SSR output API once available (vitejs/vite#22991).
+        // WORKAROUND(vite): its URL is Vite 8.4.0's (`bundled-dev.ts`)
         devClientRuntime = server.environments[START_ENVIRONMENT_NAMES.client]
           .bundledDev
           ? joinURL(server.config.base, 'bundledDevClient.mjs')
@@ -242,6 +242,7 @@ function getEmptyStartManifestModule(
 
 function getDevClientEntry(opts: { basePath: string; bundledDev: boolean }) {
   if (opts.bundledDev) {
+    // WORKAROUND(vite): the URL Vite 8.4.0 serves the entry at (`bundled-dev.ts`)
     return joinURL(opts.basePath, 'assets', 'index.js')
   }
 

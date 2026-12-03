@@ -248,7 +248,11 @@ function envCompilerPlugins(
         // the build embeds the client build afresh, and compiles every
         // module again (Rolldown's watch rebuilds run every `load` and
         // `transform`): each plans again, and what it read of a virtual
-        // module (no file event names one) loads again
+        // module (no file event names one) loads again. A known limit: this
+        // relies on Rolldown's full rebuilds (1.3.4, also with Vite's
+        // `experimental.incrementalBuild`); an incremental watch build that
+        // skips an unchanged module's hooks would keep that module's
+        // output of the previous build, also when a module it read changed
         s.embedded.delete(env.name)
         rebuildStarts(s.start.caches, env.name)
         s.watching.add(env.name)

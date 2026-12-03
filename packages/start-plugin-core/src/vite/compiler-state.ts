@@ -144,17 +144,13 @@ function unoptimizedDependency(environment: Environment, id: string): string {
 
 /**
  * The dependencies the optimizer bundled or discovered (its metadata's
- * `optimized` and `discovered` tables: the latter is not on Vite's public
- * type).
+ * `optimized` and `discovered` tables).
  */
 function optimizedDeps(
   optimizer: NonNullable<DevEnvironment['depsOptimizer']>,
 ): Array<OptimizedDepInfo> {
-  const { optimized, discovered } = optimizer.metadata as {
-    optimized: Record<string, OptimizedDepInfo>
-    discovered?: Record<string, OptimizedDepInfo>
-  }
-  return [...Object.values(optimized), ...Object.values(discovered ?? {})]
+  const { optimized, discovered } = optimizer.metadata
+  return [...Object.values(optimized), ...Object.values(discovered)]
 }
 
 /**
