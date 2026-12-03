@@ -110,13 +110,14 @@ export function sourceEdges(
     // only where its source text renders: not an output whose code left
     // the call out (another output's code, erased code)
     if (view.dynamic(dyn.specifierRange)) {
+      const { names, opaque } = analysis.requireNames(dyn)
       edge(
         dyn.specifier,
         dyn.form,
         'evaluation',
         dyn.specifierRange,
-        dyn.names,
-        dyn.opaque,
+        names,
+        opaque,
       )
     }
   }

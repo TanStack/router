@@ -559,6 +559,29 @@ export const read = () => [secret, t, b.one, b['two'], d]
     // Vite dev serves the module to the browser as it is: `require` is undefined there.
     hosts: ['vite build', 'rsbuild build'],
   },
+  'denied CommonJS files read through a wrapped require(), JSX or an import assignment':
+    {
+      files: {
+        'a.server.cjs': `exports.paren = () => 'MARK_SECRET'\n`,
+        'b.server.cjs': `exports.cast = () => 'MARK_SECRET'\n`,
+        'c.server.cjs': `exports.Comp = () => 'MARK_SECRET'\n`,
+        'd.server.cjs': `exports.assigned = () => 'MARK_SECRET'\n`,
+        'view.tsx': `const ui = require('./c.server.cjs')
+export const view = <ui.Comp />
+`,
+        'entry.ts': `import d = require('./d.server.cjs')
+import { view } from './view'
+export const read = () => [
+  (require('./a.server.cjs')).paren,
+  (require('./b.server.cjs') as any).cast,
+  view.type,
+  d.assigned,
+]
+`,
+      },
+      expected: [mock, mock, mock, mock],
+      hosts: ['vite build', 'rsbuild build'],
+    },
 }
 
 /** The reads `reportingDev` runs: a call, a computed member and a namespace re-export. */

@@ -98,16 +98,10 @@ interface ReexportEntry {
 interface DynamicEdge {
   specifier: string
   specifierRange: Range
+  /** `require`: a `require()` call or an import assignment (`import x = require()`). */
   form: 'dynamic' | 'require'
-  /**
-   * The names a `require()` edge reads of its result (J6 edge names): the
-   * keys of a destructuring pattern, the static member reads of the binding
-   * holding it or of the call itself. Empty for `import()` (a promise of
-   * the namespace).
-   */
-  names: Array<string>
-  /** The `require()` result escapes any other way: it reads any name. */
-  opaque: boolean
+  /** The call, or the import assignment (`requireNames`). */
+  node: Node
 }
 
 type Marker = 'server-only' | 'client-only' | 'conflict' | null
@@ -571,16 +565,18 @@ export class ModuleAnalysis {
     }
     const dynamicEdges: Array<DynamicEdge> = []
     for (const imp of file.imports) {
-      if (imp.kind !== 'dynamic' && imp.kind !== 'require') {
-        continue
-      }
       const node = imp.node
       const specNode =
-        node.type === 'ImportExpression'
+        imp.kind === 'dynamic' && node.type === 'ImportExpression'
           ? node.source
-          : node.type === 'CallExpression'
+          : imp.kind === 'require' && node.type === 'CallExpression'
             ? (node.arguments[0] ?? null)
-            : null
+            : imp.kind === 'importEquals' &&
+                node.type === 'TSImportEqualsDeclaration' &&
+                node.importKind !== 'type' &&
+                node.moduleReference.type === 'TSExternalModuleReference'
+              ? node.moduleReference.expression
+              : null
       if (!specNode) {
         continue
       }
@@ -588,9 +584,7 @@ export class ModuleAnalysis {
         specifier: imp.specifier,
         specifierRange: { start: specNode.start, end: specNode.end },
         form: imp.kind === 'dynamic' ? 'dynamic' : 'require',
-        ...(imp.kind === 'require'
-          ? this.requireNames(node)
-          : { names: [], opaque: false }),
+        node,
       })
     }
     this.imports = imports
@@ -608,13 +602,15 @@ export class ModuleAnalysis {
   }
 
   /**
-   * The names a `require(...)` call's result is read by: `const { a, b } =
-   * require(…)` its pattern keys, `const m = require(…)` the static member
-   * reads of `m` (opaque when `m` escapes), `require(…).a` the member; any
-   * other use is opaque. A mock of a denied CommonJS or unknown target then
-   * owns the names the importer reads (J6.3).
+   * The names a `require` edge reads of its result (J6 edge names; a
+   * dynamic `import()` reads none: a promise of the namespace): `const { a,
+   * b } = require(…)` its pattern keys, `const m = require(…)` and `import m
+   * = require(…)` the static member reads of `m` (opaque when `m` is
+   * exported or used otherwise), `require(…).a` the member; any other use is
+   * opaque. A mock of a denied CommonJS or unknown target then owns the
+   * names the importer reads (J6.3).
    */
-  private requireNames(call: Node): { names: Array<string>; opaque: boolean } {
+  requireNames(edge: DynamicEdge): { names: Array<string>; opaque: boolean } {
     const names: Array<string> = []
     let opaque = false
     // (null: a use that may read any name)
@@ -625,50 +621,57 @@ export class ModuleAnalysis {
         names.push(n)
       }
     }
-    const parent = this.file.parentOf(call)
-    if (
-      parent &&
-      parent.type === 'MemberExpression' &&
-      parent.object === call
-    ) {
-      add(staticMemberName(parent, true))
+    if (edge.form !== 'require') {
       return { names, opaque }
     }
-    if (
-      parent &&
-      parent.type === 'VariableDeclarator' &&
-      parent.init === call
-    ) {
-      const id = parent.id
-      if (id.type === 'ObjectPattern') {
-        for (const prop of id.properties) {
-          add(propertyKeyName(prop))
-        }
+    const node = edge.node
+    let holder: Node | null = null
+    if (node.type === 'TSImportEqualsDeclaration') {
+      holder = node.id
+    } else {
+      const member = this.memberRead(node)
+      if (member !== undefined) {
+        add(member)
         return { names, opaque }
       }
-      if (id.type === 'Identifier') {
-        const binding = this.file.bindingOf(id)
-        if (binding) {
-          for (const ref of binding.references) {
-            const node = ref.node
-            if (node === id || ref.isWrite || ref.inTypePosition) {
-              continue
-            }
-            const parent = this.file.parentOf(node)
-            add(
-              parent &&
-                parent.type === 'MemberExpression' &&
-                parent.object === node
-                ? staticMemberName(parent, true)
-                : null,
-            )
+      const [outer, parent] = wrappedParent(this.file, node)
+      if (parent?.type === 'VariableDeclarator' && parent.init === outer) {
+        if (parent.id.type === 'ObjectPattern') {
+          for (const prop of parent.id.properties) {
+            add(propertyKeyName(prop))
           }
           return { names, opaque }
         }
+        holder = parent.id.type === 'Identifier' ? parent.id : null
       }
     }
-    add(null)
+    const binding = holder && this.file.bindingOf(holder)
+    if (!binding || binding.has(BindingFlags.Exported)) {
+      add(null)
+      return { names, opaque }
+    }
+    for (const ref of binding.references) {
+      if (ref.node !== holder && !ref.isWrite && !ref.inTypePosition) {
+        add(this.memberRead(ref.node) ?? null)
+      }
+    }
     return { names, opaque }
+  }
+
+  /**
+   * The member `node`'s value is read for, through the wrappers a value
+   * passes unchanged (`(m).a`, `(m as any).a`, `m!.a`) and as a JSX tag
+   * (`<m.A/>`): its static name, null for a computed one; undefined when
+   * `node` is not the object of a member.
+   */
+  private memberRead(node: Node): string | null | undefined {
+    const [outer, parent] = wrappedParent(this.file, node)
+    return parent &&
+      (parent.type === 'MemberExpression' ||
+        parent.type === 'JSXMemberExpression') &&
+      parent.object === outer
+      ? staticMemberName(parent, true)
+      : undefined
   }
 
   /**
@@ -702,14 +705,7 @@ export class ModuleAnalysis {
       if (!namespace) {
         return uses
       }
-      const parent = this.file.parentOf(node)
-      const member =
-        parent &&
-        (parent.type === 'MemberExpression' ||
-          parent.type === 'JSXMemberExpression') &&
-        parent.object === node
-          ? staticMemberName(parent, true)
-          : null
+      const member = this.memberRead(node) ?? null
       if (member === null) {
         uses.opaque = true
       } else if (!uses.members.includes(member)) {
