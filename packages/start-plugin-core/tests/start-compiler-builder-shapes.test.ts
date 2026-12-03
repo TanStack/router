@@ -995,6 +995,10 @@ const unwarned: Array<Shape> = [
     code: `${P}const local = (fn: () => string) => createServerOnlyFn(fn)\nexport const fn = createServerFn().handler(async () => local(() => db.x()))`,
   },
   {
+    name: 'a function declaration in a function, only erased code calling it',
+    code: `${P}export function run() {\n  function local(fn: () => string) { return createServerOnlyFn(fn) }\n  return createServerOnlyFn(() => local(() => db.x()))()\n}`,
+  },
+  {
     name: 'a wrapper inside server code',
     code: `${P}export const fn = createServerFn().handler(async () => { const local = (f: () => string) => createServerOnlyFn(f); return local(() => db.x()) })`,
   },

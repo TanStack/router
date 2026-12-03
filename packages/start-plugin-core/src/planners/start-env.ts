@@ -1335,7 +1335,7 @@ function parameterOf(
         fn.start <= text.start &&
         text.end <= fn.end &&
         (fn.start < text.start || text.end < fn.end)
-        ? { name, fn }
+        ? { name, fn: fn.body ?? fn }
         : null
     }
   }
