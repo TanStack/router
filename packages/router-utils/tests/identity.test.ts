@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   canonicalJson,
   deriveId,
+  displayPath,
   identify,
   isAssetId,
   isSplitGroupValue,
@@ -95,6 +96,14 @@ describe('identity', () => {
       kind: 'provider',
       value: '',
     })
+  })
+
+  // no producer encodes an owned value: a decoded one would name another id
+  it('reads an owned value as written', () => {
+    const id = '/app/page.tsx?tsr-split=a%20b'
+    const parsed = identify(id)
+    expect(parsed.derived).toEqual({ kind: 'split', value: 'a%20b' })
+    expect(deriveId(parsed.canonicalId, parsed.derived!)).toBe(id)
   })
 
   it("names a file's shared module 'shared'", () => {
@@ -240,5 +249,14 @@ describe('identity', () => {
       '/app/src/secrets.ts',
       '/home/me/C#/src/a.ts?raw',
     ])
+  })
+})
+
+// a diagnostic names a file by the same path on every platform
+describe('displayPath', () => {
+  it('writes a path with `/`, with or without a root', () => {
+    expect(displayPath('C:\\a\\b.ts', undefined)).toBe('C:/a/b.ts')
+    expect(displayPath('C:\\app\\src\\a.ts', 'C:\\app\\')).toBe('src/a.ts')
+    expect(displayPath('/elsewhere/a.ts', '/app')).toBe('/elsewhere/a.ts')
   })
 })

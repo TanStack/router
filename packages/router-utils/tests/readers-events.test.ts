@@ -218,6 +218,55 @@ describe("a virtual module's update", () => {
     await host.compile('/app/a.ts', [markerReader(seen)])
     expect(seen).toEqual(['r:null', 'r:server-only'])
   })
+  // Vite's bundled dev: no module graph tells which virtual module read the file
+  it('evicts the readers of every virtual module a bundled environment read', async () => {
+    const virtual = { 'virtual:kit': 'export const a = 1\n' }
+    const host = new MemoryHost({
+      files: {
+        '/app/a.ts': `import { a } from 'virtual:kit'\nexport const x = a\n`,
+        '/app/kit.source': 'a',
+      },
+      resolve: (s) => (s === 'virtual:kit' ? 'virtual:kit' : null),
+      virtual,
+    })
+    const seen: Array<string> = []
+    await host.compile('/app/a.ts', [markerReader(seen)])
+    virtual['virtual:kit'] = `import 'server-only'\nexport const a = 1\n`
+    host.write('/app/kit.source', 'b')
+    const client = fakeEnvironment('client')
+    await readersWatchChange(
+      [{ ...client.environment, config: { isBundled: true } }],
+      host.caches,
+      { path: '/app/kit.source', kind: 'change' },
+      () => host,
+    )
+    expect(client.invalidated).toContain('/app/a.ts')
+    await host.compile('/app/a.ts', [markerReader(seen)])
+    expect(seen).toEqual(['r:null', 'r:server-only'])
+  })
+
+  // the earlier environment's hook ran before the later one named the
+  // module: its readers go at its next hook
+  it("evicts an earlier environment's readers at its next hook when only a later environment's graph names the module", async () => {
+    const host = new MemoryHost({
+      files: {
+        '/app/a.ts': `import { v } from 'virtual:v'\nexport const a = v\n`,
+      },
+      resolve: (s) => (s === 'virtual:v' ? 'virtual:v' : null),
+      virtual: { 'virtual:v': 'export const v = 1\n' },
+    })
+    await host.compile('/app/a.ts', [markerReader()])
+    await host.compile('/app/a.ts', [markerReader()], { env: ssr })
+    const client = fakeEnvironment('client')
+    const server = fakeEnvironment('ssr')
+    server.node('/app/v.json').importers.add(server.node('virtual:v'))
+    await hotUpdate(host, client, '/app/v.json', 1)
+    await hotUpdate(host, server, '/app/v.json', 1)
+    expect(server.invalidated).toContain('/app/a.ts')
+    host.write('/app/other.ts', 'export {}\n')
+    await hotUpdate(host, client, '/app/other.ts', 2)
+    expect(client.invalidated).toContain('/app/a.ts')
+  })
 })
 
 describe('a request of an older text that resumes after a newer one began', () => {

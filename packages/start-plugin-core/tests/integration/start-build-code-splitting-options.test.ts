@@ -245,6 +245,12 @@ return requestsOf((options) => (typeof loader === 'function' ? loader : loader.h
       declarations: `const [greet, title] = [createServerFn().handler(async () => 'MARK_NESTED_FN') as any, 'T']`,
       loader: `() => ({ greet, title })`,
     },
+    // the handler argument is a claim of its own, inside the server fn's
+    {
+      shape: 'an array element only the loader reads, its handler an env-only function',
+      declarations: `const [greet, title] = [createServerFn().handler(createServerOnlyFn(async () => 'MARK_NESTED_FN')), 'T']`,
+      loader: `() => ({ greet, title })`,
+    },
   ])(
     'router.codeSplittingOptions.deleteNodes: $shape inside a deleted option runs on the server',
     async ({ declarations, loader }) => {
@@ -253,7 +259,7 @@ return requestsOf((options) => (typeof loader === 'function' ? loader : loader.h
         files: {
           ...routeFiles,
           'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
-import { createServerFn } from '@tanstack/react-start'
+import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
 ${declarations}
 export const Route = createFileRoute('/')({
   loader: ${loader},

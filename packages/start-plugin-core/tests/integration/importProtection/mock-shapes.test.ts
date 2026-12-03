@@ -578,6 +578,14 @@ export const read = () => [secret, t, b.one, b['two'], d]
     // Vite dev serves the module to the browser as it is: `require` is undefined there.
     hosts: ['vite build', 'rsbuild build'],
   },
+  'a denied CommonJS file whose require() result is read with a template key': {
+    files: {
+      't.server.cjs': `exports.foo = () => 'MARK_SECRET'\n`,
+      'entry.ts': 'const m = require(\'./t.server.cjs\')\nexport const read = () => [m[`foo`]]\n',
+    },
+    expected: [mock],
+    hosts: ['vite build', 'rsbuild build'],
+  },
   'a denied CommonJS file whose require() result the module exports and calls a member of':
     {
       files: {

@@ -66,3 +66,35 @@ describe('export resolution', () => {
     })
   })
 })
+
+describe('recognizer tables', () => {
+  // a kind is a key of the tables: one named like a member of
+  // `Object.prototype` is no entry of them
+  it('give a kind named `constructor` no entry it does not have', async () => {
+    const host = new MemoryHost({
+      files: {
+        '/app/lib.ts': `import { make } from 'toy-kinds'\nexport const x = make()\n`,
+      },
+      recognizer: {
+        factories: { 'toy-kinds': { make: 'constructor' } },
+        terminal: {},
+        envOnlyKinds: {},
+        builderLinks: {},
+      },
+    })
+    let seen: unknown
+    const planner: Planner = {
+      name: 'toy-kinds',
+      tier: 1,
+      gate: () => true,
+      async prefetch(_t0, ctx) {
+        seen = await ctx.resolver.resolve((await ctx.resolve('./lib'))!, 'x')
+      },
+      plan() {},
+    }
+    await host.compile('/app/m.ts', [planner], {
+      code: `export { x } from './lib'\n`,
+    })
+    expect(seen).toMatchObject({ k: 'found', value: { t: 'unknown' } })
+  })
+})

@@ -3,7 +3,7 @@
  * an invalidation. Sole coverage: no oracle input reaches either yet.
  */
 import { describe, expect, it } from 'vitest'
-import { MemoryHost, dedent, evictedBy } from './helpers'
+import { MemoryHost, dedent, evictedBy, toySplitPlanner } from './helpers'
 import type { EdgeRecord, Planner, PolicyContext } from '../src/compiler'
 
 function edgeRecorder(
@@ -61,6 +61,44 @@ describe('require edge names (J6.3)', () => {
     expect(edges['require ./d.server']).toEqual(['evaluation', ['only']])
     expect(edges['require ./e.server']).toEqual(['evaluation', [], 'opaque'])
     expect(edges['dynamic ./f.server']).toEqual(['evaluation', []])
+  })
+})
+
+// the route module re-exports a shared name it no longer declares: a
+// re-export edge, as a source `export { x } from` is
+describe('glue edges', () => {
+  it('records the env module re-exporting from the shared module as a re-export', async () => {
+    const host = new MemoryHost({
+      files: {
+        '/app/route.tsx': dedent(`
+          import { createFileRoute } from 'toy-router'
+          export const shared = { n: 1 }
+          function Page() { return shared.n }
+          export const Route = createFileRoute('/')({ component: Page })
+        `),
+      },
+    })
+    const sharing: Planner = {
+      name: 'toy-sharing',
+      tier: 1,
+      gate: () => true,
+      plan(ctx) {
+        const binding = ctx.analysis.file.rootScope.bindings.find(
+          (b) => b.name === 'shared',
+        )!
+        ctx.setRouteModule({
+          imported: new Set(),
+          shared: new Set([ctx.symbols.ofBinding(binding)]),
+        })
+      },
+    }
+    const rec = edgeRecorder()
+    await host.compile('/app/route.tsx', [toySplitPlanner(), sharing, rec])
+    expect(
+      rec.edges.env!.filter((e) => e.specifier.includes('tsr-split=shared')),
+    ).toMatchObject([
+      { form: 'reexport', kind: 'evaluation', provenance: { origin: 'runtime' } },
+    ])
   })
 })
 
