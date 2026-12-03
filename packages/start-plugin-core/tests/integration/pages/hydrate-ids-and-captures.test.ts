@@ -316,16 +316,18 @@ export const panel = createServerFn().handler(async () => <ServerPanel />)`,
 })
 
 describe('values captured by the children', () => {
-  test('client: captured locals named key and ref reach the split children', async () => {
+  test('client: captured locals named key, ref, __source and __self reach the split children', async () => {
     const { client } = await expectRendersLikeSource(
       hosts,
       `${head}export function Page() {
   const key = 'k'
   const ref = 'r'
-  return <Hydrate when={load()}><p>{key}{ref}</p></Hydrate>
+  const __source = 's'
+  const __self = 'f'
+  return <Hydrate when={load()}><p>{key}{ref}{__source}{__self}</p></Hydrate>
 }`,
     )
-    expect(client.html).toContain('<p>kr</p>')
+    expect(client.html).toContain('<p>krsf</p>')
   })
 
   test.each(['_Local', '$Local', 'ÉLocal', '组件'])(
