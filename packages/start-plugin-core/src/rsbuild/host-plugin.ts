@@ -927,18 +927,14 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         )
         for (const module of uses) {
           // (asked last: the package's manifest decides first)
-          let root: string | undefined
           const warning = session.start.packageUseWarning(
             resourcePath(module.resource),
             undefined,
             () => held(module),
-            (packageRoot) => {
-              root = packageRoot
-              return true
-            },
           )
-          if (warning && root !== undefined) {
-            const message = warning.message
+          if (warning) {
+            const { root } = warning
+            const message = warning.diagnostic.message
             session.warn(environment.name, `\0package\0${root}`, () =>
               push(module, { message }),
             )

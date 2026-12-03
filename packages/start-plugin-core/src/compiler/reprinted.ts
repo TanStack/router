@@ -107,7 +107,7 @@ const squash = (text: string) => text.replace(/[\s;]+/g, '').replace(/"/g, "'")
  * column of the offset in it. Else null (text on two lines is no
  * position).
  */
-export function reprintedLocator(
+function reprintedLocator(
   code: string,
   original: () => string,
 ): (

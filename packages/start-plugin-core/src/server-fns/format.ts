@@ -56,8 +56,6 @@ const IDENTIFIER = /^[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*$/u
 function identifierSafe(name: string): string {
   return name
     .replace(/[^a-zA-Z0-9_$]/g, '_')
-    .replace(/^[0-9]/, '_$&')
-    .replace(/^\$/, '_$')
     .replace(/_{2,}/g, '_')
     .replace(/^_|_$/g, '')
 }

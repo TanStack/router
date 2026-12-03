@@ -48,12 +48,7 @@ import { normalizePath } from '../utils'
 import { IMPORT_EDGES_PLANNER } from '../import-protection/violations'
 import { namesStartSpecifier, startRecognizer } from './recognizer'
 import { startCompileScope } from './scope'
-import {
-  PackageClasses,
-  isStartPackage,
-  namesStart,
-  packageRootOf,
-} from './package-class'
+import { PackageClasses, isStartPackage, namesStart } from './package-class'
 import { isVueSfc, vueReport } from './vue'
 import { originalPositions } from './reprinted'
 import type {
@@ -210,9 +205,9 @@ export interface ScriptRequest {
   wantMap: boolean
   /** How the map's consumer counts lines (`CompileInput.lines`). */
   lines?: 'ecma' | 'lf'
-  /** The positions of a compile of another plugin's output, in the original file (a Vue SFC's script: `report`'s `inputMap`). */
+  /** The positions of a compile of another plugin's output, in the original file (a Vue SFC's script: `diagnose`'s `inputMap`). */
   originalMap?: () => InputSourceMap | null
-  /** A host that bundles only the Start packages it found (`report`'s `reach`), read for a compiled module only. */
+  /** A host that bundles only the Start packages it found (`diagnose`'s `reach`), read for a compiled module only. */
   reach?: () => StartPackageReach | undefined
   /** The late pass: the language the bundler parses the code as (default `jsx`). */
   lang?: CompileInput['lang']
@@ -834,25 +829,18 @@ export class StartCompilerSession {
     if (!this.opts.packageUseAtSeal && uses) {
       // once per module the uses are in (`packageUseWarning`: once per package)
       for (const module of new Set(uses.map(moduleAt))) {
-        // (the package's root, claimed once the warning is told)
-        let root = ''
-        const warning =
-          module !== null &&
-          packageRootOf(module) !== null &&
-          this.packageUseWarning(module, reach, undefined, (r) => {
-            root = r
-            return true
-          })
+        const warning = module !== null && this.packageUseWarning(module, reach)
         if (warning) {
-          const claimed = root
+          const { root, diagnostic } = warning
+          // (the package's root, claimed once the warning is told)
           diagnosis.packageWarnings.push({
-            d: warning,
+            d: diagnostic,
             at: undefined,
             module,
             claim: () =>
-              this.warnings.once(claimed, {
+              this.warnings.once(root, {
                 code: 'start-package',
-                message: claimed,
+                message: root,
               }),
           })
         }
@@ -954,7 +942,7 @@ export class StartCompilerSession {
     if (module === null || !this.isInstalled(module)) {
       return null
     }
-    const root = packageRootOf(normalizePath(module.split('?')[0]!))
+    const root = this.classes.rootOf(module)
     const name = root && this.classes.manifest(`${root}/package.json`)?.['name']
     return typeof name === 'string' ? name : null
   }
@@ -964,10 +952,10 @@ export class StartCompilerSession {
    * module of `node_modules`): the input of `packageUseWarning`, which a host
    * that restores modules without compiling them records with the module.
    */
-  usesStartInPackage(out: CompileOutput, file: string): boolean {
+  private usesStartInPackage(out: CompileOutput, file: string): boolean {
     return (
       out.facts.planners[START_ENV]?.uses !== undefined &&
-      packageRootOf(normalizePath(file.split('?')[0]!)) !== null
+      this.classes.rootOf(file) !== null
     )
   }
 
@@ -986,22 +974,20 @@ export class StartCompilerSession {
    * only (an optional integration the package chose not to declare).
    * `held`: whether the build holds the module (asked last; Rsbuild's seal
    * pass, whose compilation may keep a module nothing reaches any more).
-   * `claim`: the once-per-package rule of a host with a ledger of its own
-   * (Rsbuild's, committed when a compilation is printed), given the package
-   * root; default: the run's warning ledger.
+   * With the package's root: the caller tells it once per package, by the
+   * run's warning ledger or a ledger of its own (Rsbuild's, committed when
+   * a compilation is printed).
    */
   packageUseWarning(
     file: string,
     reach?: StartPackageReach,
     held?: () => boolean,
-    claim?: (root: string) => boolean,
-  ): Diagnostic | null {
+  ): { root: string; diagnostic: Diagnostic } | null {
     const cls = this.classes.classOf(file)
     if (cls !== 'package' && (cls !== 'start-package' || !reach)) {
       return null
     }
-    // (a module's path: an id's query cut off)
-    const root = packageRootOf(normalizePath(file.split('?')[0]!))!
+    const root = this.classes.rootOf(file)!
     const manifest = this.classes.manifest(`${root}/package.json`)
     if (
       isStartPackage(manifest?.['name']) ||
@@ -1012,22 +998,18 @@ export class StartCompilerSession {
     ) {
       return null
     }
-    if (
-      claim
-        ? !claim(root)
-        : !this.warnings.once(root, { code: 'start-package', message: root })
-    ) {
-      return null
-    }
     const key = root.slice(root.lastIndexOf('/node_modules/') + 14)
     return {
-      severity: 'warning',
-      message:
-        cls === 'package'
-          ? undeclaredPackageMessage(this.opts, root, file)
-          : unreachedPackageMessage(this.opts, root, key, file),
-      by: START_ENV,
-      code: 'start-package',
+      root,
+      diagnostic: {
+        severity: 'warning',
+        message:
+          cls === 'package'
+            ? undeclaredPackageMessage(this.opts, root, file)
+            : unreachedPackageMessage(this.opts, root, key, file),
+        by: START_ENV,
+        code: 'start-package',
+      },
     }
   }
 
@@ -1117,11 +1099,6 @@ export interface ClientPublication {
 }
 
 /**
- * A sink of what `StartCompilerSession.report` reports: `generated`, a
- * compile of another plugin's output, is the position in that output (a
- * host whose bundler maps positions itself reports that one).
- */
-/**
  * What a host that bundles only the packages it found knows of them
  * (Vite's crawl, `crawlStartPackages`): the directories of the package
  * instances, as the bundler names their modules. (A build's graph does
@@ -1146,11 +1123,11 @@ function undeclaredPackageMessage(
   file: string,
 ): string {
   const start = `@tanstack/${opts.framework}-start`
-  // (a host with modules the summaries never read pre-bundles this package
-  // in development: Vite's optimizer)
-  const partly = opts.opaque
-    ? "Vite's dependency optimizer pre-bundles it in development, where a Start value one of its modules hands to another under a new name is not followed"
-    : 'a namespace of it passed to code Start cannot follow is not checked'
+  // (Vite, its Vitest runs too, pre-bundles the package in development: its optimizer)
+  const partly =
+    opts.hmrStyle !== 'webpack'
+      ? "Vite's dependency optimizer pre-bundles it in development, where a Start value one of its modules hands to another under a new name is not followed"
+      : 'a namespace of it passed to code Start cannot follow is not checked'
   return `[tanstack-start] ${displayPath(file, opts.root)} uses TanStack Start, but its package (${displayPath(root, opts.root)}/package.json) does not declare it. Start bundles and reads a package that lists ${start} in peerDependencies (or dependencies) like the app's; it reads this one's modules only in part: ${partly}, so the server code of the app's functions built on it can ship to the client. Ask the package to declare ${start} as a peer dependency.`
 }
 
@@ -1190,19 +1167,6 @@ function installedSink(
   sink: StartDiagnosticSink,
   ownerOf: (d: Diagnostic) => { installed: boolean; name: string | null },
 ): StartDiagnosticSink {
-  const kept = (
-    report: StartDiagnosticSink['warn'],
-  ): StartDiagnosticSink['warn'] =>
-    report &&
-    ((d, at, generated) => {
-      if (
-        d.code === undefined ||
-        !MODULE_AUTHOR_ADVICE.has(d.code) ||
-        !ownerOf(d).installed
-      ) {
-        report(d, at, generated)
-      }
-    })
   return {
     error: (d, at, generated) => {
       const name = d.by === 'core' ? null : ownerOf(d).name
@@ -1217,30 +1181,35 @@ function installedSink(
         generated,
       )
     },
-    warn: kept(sink.warn),
-    found: kept(sink.found),
+    warn: (d, at, generated) => {
+      if (
+        d.code === undefined ||
+        !MODULE_AUTHOR_ADVICE.has(d.code) ||
+        !ownerOf(d).installed
+      ) {
+        sink.warn(d, at, generated)
+      }
+    },
   }
 }
 
+/**
+ * A sink of what `StartCompilerSession.diagnose` reports: `generated`, a
+ * compile of another plugin's output, is the position in that output (a
+ * host whose bundler maps positions itself reports that one).
+ */
 export interface StartDiagnosticSink {
   error: (
     d: Diagnostic,
     at: DiagnosticPosition | undefined,
     generated?: DiagnosticPosition,
   ) => void
-  /** Absent for a host that decides its builds' warnings itself, from `found` (`DiagnosticSink.warn`). */
-  warn?: (
+  warn: (
     d: Diagnostic,
     at: DiagnosticPosition | undefined,
     generated?: DiagnosticPosition,
     /** The module the warning is of, when not the compiled file (a bundle's source). */
     module?: string,
-  ) => void
-  /** Every warning the compile found, before the once-per-run rule (`DiagnosticSink.found`). */
-  found?: (
-    d: Diagnostic,
-    at: DiagnosticPosition | undefined,
-    generated?: DiagnosticPosition,
   ) => void
 }
 
@@ -1275,16 +1244,9 @@ function originalSink(
       }
       to(d, { line: original.line, column: original.column - 1 }, generated)
     }
-  const found = sink.found
-  const warn = sink.warn
   return {
     error: report((d, at, generated) => sink.error(d, at, generated)),
-    ...(warn && {
-      warn: report((d, at, generated) => warn(d, at, generated)),
-    }),
-    ...(found && {
-      found: report((d, at, generated) => found(d, at, generated)),
-    }),
+    warn: report((d, at, generated) => sink.warn(d, at, generated)),
   }
 }
 
@@ -1314,9 +1276,7 @@ const UNCLAIMED = { once: () => true }
 const lateConfigKey = (configKey: string) => `late\u0000${configKey}`
 
 /** The server functions a compile defines (start-env's facts), if any. */
-export function serverFnFactsOf(
-  out: CompileOutput,
-): Array<ServerFnFact> | null {
+function serverFnFactsOf(out: CompileOutput): Array<ServerFnFact> | null {
   const facts = out.facts.planners[START_ENV]
   return facts && facts.serverFns.length > 0 ? facts.serverFns : null
 }

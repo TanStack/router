@@ -85,7 +85,7 @@ const NODE_MODULES_SEGMENT = '/node_modules/'
  * `node_modules` is in, by the path alone: the last `node_modules`
  * segment and the package name after it. Null outside `node_modules`.
  */
-export function packageRootOf(normalizedPath: string): string | null {
+function packageRootOf(normalizedPath: string): string | null {
   const at = normalizedPath.lastIndexOf(NODE_MODULES_SEGMENT)
   if (at < 0) {
     return null
@@ -105,18 +105,15 @@ export function packageRootOf(normalizedPath: string): string | null {
 export class PackageClasses {
   private readonly manifests = new Map<string, Record<string, unknown> | null>()
   private readonly declared = new Map<string, boolean>()
-  private readonly src: string | undefined
+  private readonly src: string
 
   constructor(
     private readonly opts: {
       framework: CompileStartFrameworkOptions
-      srcDirectory: string | undefined
+      srcDirectory: string
     },
   ) {
-    this.src =
-      opts.srcDirectory === undefined
-        ? undefined
-        : normalizePath(opts.srcDirectory).replace(/\/?$/, '/')
+    this.src = normalizePath(opts.srcDirectory).replace(/\/?$/, '/')
   }
 
   /** The parsed `package.json` at `file`, null when it is missing or no JSON object. */
@@ -148,12 +145,16 @@ export class PackageClasses {
     return v
   }
 
+  /** The root of the package of `file` under `node_modules` (a path or an id: the query is ignored), null outside one. */
+  rootOf(file: string): string | null {
+    return packageRootOf(normalizePath(pathOf(file)))
+  }
+
   /** The class of the module at `file` (a path or an id: the query is ignored). */
   classOf(file: string): ModuleClass {
-    const p = normalizePath(pathOf(file))
-    const root = packageRootOf(p)
+    const root = this.rootOf(file)
     if (root === null) {
-      return this.src !== undefined && p.startsWith(this.src)
+      return normalizePath(pathOf(file)).startsWith(this.src)
         ? 'app'
         : 'workspace'
     }
@@ -162,7 +163,7 @@ export class PackageClasses {
 
   /** Whether the module at `file` belongs to a package that declares Start. */
   startPackage(file: string): boolean {
-    const root = packageRootOf(normalizePath(pathOf(file)))
+    const root = this.rootOf(file)
     return root !== null && this.declares(root)
   }
 
@@ -172,7 +173,7 @@ export class PackageClasses {
    * ordinary package's).
    */
   readsOnDemand(file: string): boolean {
-    const root = packageRootOf(normalizePath(pathOf(file)))
+    const root = this.rootOf(file)
     return root === null || this.declares(root)
   }
 }

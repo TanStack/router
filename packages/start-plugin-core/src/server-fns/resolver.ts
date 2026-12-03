@@ -261,7 +261,7 @@ ${warnUnreferenced}
  * own derived modules: webpack and Rspack resolve the escape, the Vite host
  * resolves it for the resolver module (`resolveRegistrySpecifier`).
  */
-export function registrySpecifier(id: string): string {
+function registrySpecifier(id: string): string {
   return id.replace(/#/g, '\0#')
 }
 

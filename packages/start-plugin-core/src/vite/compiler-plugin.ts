@@ -564,10 +564,11 @@ function envCompilerPlugins(
       },
       transform: {
         filter: state.untestedDependencyFilter,
-        // (an exemption's pattern may match the app's own files too: the
-        // main transform compiles those)
+        // (an exemption's pattern may match the app's own files too, which
+        // the main transform compiles, and a dependency's non-script files)
         handler(code, id, options) {
-          return NODE_MODULES_RE.test(identify(id).path)
+          return NODE_MODULES_RE.test(identify(id).path) &&
+            SCRIPT_ID_RE.test(id)
             ? compileTransform.call(this, code, id, options)
             : null
         },

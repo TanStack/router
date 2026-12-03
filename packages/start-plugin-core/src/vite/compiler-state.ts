@@ -954,7 +954,7 @@ export class ViteCompilerState implements ClientBuilds {
     filePath: string,
     code: string,
     mapped: boolean,
-  ): Required<Pick<StartDiagnosticSink, 'error' | 'warn'>> {
+  ): StartDiagnosticSink {
     // a Vue SFC's refusals are positioned in the SFC (`at`), not in `code`
     const frameOf = mapped ? null : code
     const name = displayPath(filePath, s.start.opts.root)
@@ -982,7 +982,7 @@ export class ViteCompilerState implements ClientBuilds {
     }
   }
 
-  /** The Start packages the host bundles, for a compile's package-use warnings (`StartCompilerSession.report`'s `reach`). */
+  /** The Start packages the host bundles, for a compile's package-use warnings (`StartCompilerSession.diagnose`'s `reach`). */
   packageReach(
     environment: Environment,
     filePath: string,
