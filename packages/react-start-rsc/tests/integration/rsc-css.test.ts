@@ -151,6 +151,12 @@ const rows = {
   return { digest, streamCarriesDigest: text.includes('MARK_DIGEST') }`,
     consumer: 'value',
   },
+  optionsCard: {
+    key: 'options-card',
+    imports: streamImport,
+    body: `return flight(renderToReadableStream(<Card />, { onError: () => 'MARK_DIGEST' }))`,
+    consumer: 'flight',
+  },
   plainModel: {
     key: 'plain-model',
     imports: streamImport,
@@ -415,12 +421,20 @@ export const wrap = (node: React.ReactNode) => renderServerComponent(node)
       .toBe(BADGE_BACKGROUND)
   })
 
-  // Undocumented `options` must not break; CSS not required (SPEC J7.3).
+  // A second `options` argument keeps the options and carries the CSS (SPEC J7.3).
   test('renderToReadableStream(<JSX />, options) renders with the options', async () => {
     expect(JSON.parse(await app.text(rows.options))).toEqual({
       digest: 'MARK_DIGEST:MARK_BOOM',
       streamCarriesDigest: true,
     })
+  })
+
+  // On main, a stream with options has no CSS and nothing tells the developer (SPEC J7.3).
+  test('renderToReadableStream(<Card />, options) styles the stream', async () => {
+    await expect
+      .poll(() => cardBackground(rows.optionsCard), { timeout: 15_000 })
+      .toBe(CARD_BACKGROUND)
+    expect(await app.text(rows.optionsCard)).toBe('MARK_CARD')
   })
 
   // Undocumented; CSS and warnings neither required nor forbidden (SPEC §2.2, J7.3).

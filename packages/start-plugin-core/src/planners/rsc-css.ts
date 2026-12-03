@@ -2,7 +2,7 @@
  * RSC CSS (J7), a step of `start-env` in the env that runs the RSC render:
  * `renderServerComponent(x)` / `createCompositeComponent(fn)` with one
  * argument get the CSS loader as a second argument; a
- * `renderToReadableStream(e)` whose argument is JSX (through parens and
+ * `renderToReadableStream(e, options?)` whose first argument is JSX (through parens and
  * assertions, each JSX leaf of a conditional or logical) renders the loader
  * in a fragment around it; an argument the planner cannot see the JSX of
  * gets one development warning per file. The loader expression is the RSC
@@ -33,12 +33,13 @@ export function planRscCss(
   let warned = false
   for (const c of rscCalls) {
     const args = c.call.arguments
-    if (args.length !== 1) {
+    const arg = args[0]
+    if (!arg) {
       continue
     }
-    const arg = args[0]!
     if (c.kind !== 'rsc:stream') {
-      if (arg.type === 'SpreadElement') {
+      // a call that already has a second argument is left as written
+      if (args.length !== 1 || arg.type === 'SpreadElement') {
         continue
       }
       ctx.append({

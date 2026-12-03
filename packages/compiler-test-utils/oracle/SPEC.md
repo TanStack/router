@@ -1063,8 +1063,9 @@ createServerFn().validator(s); export const f = base.handler(h)`), user factorie
   `renderToReadableStream`). Variables, wrappers and project re-exports of the helpers need not be recognised;
   shadowed or foreign look-alikes stay untouched (G15).
 - **J7.3 `renderToReadableStream`.** With a JSX first argument (or a conditional whose branches are all JSX, `as` or
-  parenthesised) the CSS is injected; with an identifier or spread argument a dev-only warning is emitted; with a
-  second `options` argument or a plain-data model the call must not break (§2.2), CSS and warnings not required.
+  parenthesised) the CSS is injected, with or without a second `options` argument, which keeps its effect; with an
+  identifier or spread argument a dev-only warning is emitted; with a plain-data model the call must not break (§2.2),
+  CSS and warnings not required.
 - **J7.4 No duplication, no behaviour change.** Injection adds styles only; rendered markup and the stream's data are
   otherwise unchanged (G1); a module not calling these helpers is untouched.
 - **J7.5 Dev.** Editing a server component's CSS (global or module) updates the open page with the new styles;
