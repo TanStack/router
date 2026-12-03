@@ -8,7 +8,7 @@ import {
   RSBUILD_RSC_LAYERS,
   RSBUILD_RSC_LAYER_RESOLVE,
 } from './planning'
-import { enableSwcReactServerComponents } from './swc-rsc'
+import { describeRule, enableSwcReactServerComponents } from './swc-rsc'
 import type {
   ModifyRspackConfigFn,
   RsbuildDevServer,
@@ -40,6 +40,8 @@ export function registerRsc(
   },
 ): void {
   const { resolvedStartConfig } = opts
+  /** The rules already warned about (each environment's config has the app's rules). */
+  const warnedRules = new Set<string>()
   // ---------------------------------------------------------------
   // 7. RSC: rspack layer rules + native RSC plugins
   //    When RSC is enabled, we add:
@@ -122,10 +124,21 @@ export function registerRsc(
     // Enable RSC directive detection where the native RSC plugins need it.
     // In the server build, scope it to the actual RSC provider subtree:
     // ordinary SSR modules stay out of RSC validation.
-    if (isServerEnv) {
-      enableSwcReactServerComponents(config, 'rsc-subtree')
-    } else if (isClientEnv) {
-      enableSwcReactServerComponents(config, 'all')
+    const unread =
+      isServerEnv || isClientEnv
+        ? enableSwcReactServerComponents(
+            config,
+            isServerEnv ? 'rsc-subtree' : 'all',
+          )
+        : []
+    for (const rule of unread) {
+      const named = describeRule(rule)
+      if (!warnedRules.has(named)) {
+        warnedRules.add(named)
+        api.logger.warn(
+          `[tanstack-start] The Rspack rule ${named} gives its loaders with a function (\`use\`), so Start cannot turn on React Server Components (\`rspackExperiments.reactServerComponents\`) in an SWC loader it gives. If it gives one, list the rule's loaders in an array, or set that option in the loader's options yourself.`,
+        )
+      }
     }
   })
 

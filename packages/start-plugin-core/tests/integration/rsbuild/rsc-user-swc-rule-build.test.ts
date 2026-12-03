@@ -223,3 +223,49 @@ export const Route = createFileRoute('/')({
   const html = await (await fetch(url)).text()
   expect(html).toContain('CHANNEL_BETA')
 })
+
+// An app rule whose `use` is a function: what it gives is known per module
+// only, so Start cannot turn on its RSC option in an SWC loader it gives.
+const functionUseRules: RsbuildPlugin = {
+  name: 'test:function-use',
+  setup(api) {
+    api.modifyRspackConfig({
+      order: 'pre',
+      handler(config) {
+        config.module.rules!.push({
+          test: /\.legacy\.ts$/,
+          use: () => [{ loader: 'builtin:swc-loader' }],
+        })
+      },
+    })
+  },
+}
+
+test('an app rule whose use is a function: one warning names the rule', async () => {
+  const build = await buildStart({
+    bundler: 'rsbuild',
+    files: {
+      'src/router.tsx': routerFile('@tanstack/react-router'),
+      'src/routes/__root.tsx': documentRootFile,
+      'src/entry.ts': `export {}\n`,
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: { jsx: 'react-jsx' },
+      }),
+    },
+    entry: 'src/entry.ts',
+    symlinks: rsbuildRscLinks(),
+    start: { rsc: { enabled: true } } as never,
+    rsbuildConfig: { plugins: [functionUseRules] },
+  })
+  // (the build's printed messages: each environment's result lists them all)
+  const named = [
+    ...build.client.warnings,
+    ...build.ssr.warnings,
+    ...build.client.consoleMessages,
+  ]
+    .map((diagnostic) => JSON.stringify(diagnostic))
+    .filter((reported) => reported.includes('legacy'))
+  expect(named).toEqual([
+    expect.stringContaining('Start cannot turn on React Server Components'),
+  ])
+})

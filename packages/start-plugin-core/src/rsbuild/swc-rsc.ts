@@ -65,11 +65,15 @@ function withReactServerComponents(use: RspackRule['use']): RspackRule['use'] {
  * `resolve` move into a nested rule whose `oneOf` picks them per module
  * (Rspack applies a rule's own effects, then its `rules`, then its
  * `oneOf`: the loader order stays).
+ *
+ * Returns the rules whose `use` is a function: what it gives is known per
+ * module only, so their SWC loaders keep their options.
  */
 export function enableSwcReactServerComponents(
   config: RspackConfig,
   scope: 'all' | 'rsc-subtree',
-): void {
+): Array<RspackRule> {
+  const unread: Array<RspackRule> = []
   const processRules = (rules: Array<unknown>): void => {
     for (const rule of rules as Array<RspackRule | '...'>) {
       if (!isRspackRule(rule)) {
@@ -88,11 +92,11 @@ export function enableSwcReactServerComponents(
         shorthand.use = [{ loader, options }]
       }
       const { use, resolve } = rule
-      if (
-        !use ||
-        typeof use === 'function' ||
-        !(Array.isArray(use) ? use : [use]).some(isSwcLoader)
-      ) {
+      if (typeof use === 'function') {
+        unread.push(rule)
+        continue
+      }
+      if (!use || !(Array.isArray(use) ? use : [use]).some(isSwcLoader)) {
         continue
       }
       if (scope === 'all') {
@@ -127,4 +131,29 @@ export function enableSwcReactServerComponents(
     }
   }
   processRules((config.module.rules ??= []))
+  return unread
+}
+
+/** A rule as a warning names it: its conditions (`{ test: /\.custom$/ }`). */
+export function describeRule(rule: RspackRule): string {
+  const conditions = Object.entries(rule)
+    .filter(
+      ([key, value]) =>
+        value !== undefined &&
+        key !== 'use' &&
+        key !== 'rules' &&
+        key !== 'oneOf' &&
+        key !== 'options',
+    )
+    .map(
+      ([key, value]) =>
+        `${key}: ${
+          value instanceof RegExp
+            ? String(value)
+            : typeof value === 'function'
+              ? 'a function'
+              : JSON.stringify(value)
+        }`,
+    )
+  return `{ ${conditions.join(', ')} }`
 }
