@@ -108,12 +108,6 @@ export interface StartEnvConfig {
   providerDirective?: string
   /** The env renders server components (RSC): the host's CSS loader expression its RSC calls get (J7, `rsc-css.ts`). */
   loadCssExpression?: string
-  /**
-   * The module is JavaScript another plugin compiled from a file that is no
-   * JavaScript (`.mdx`, `.vue`, …; the late pass): every rewrite stays in the
-   * module (a derived module would read the file).
-   */
-  late?: boolean
 }
 
 export interface StartEnvFacts {
@@ -128,7 +122,7 @@ export interface StartEnvFacts {
    */
   uses?: Array<number>
   /**
-   * The late pass (`config.late`): the binding each refused escape of a
+   * The late pass (`startEnvPlanner`'s `late`): the binding each refused escape of a
    * binding hands on, by the escape's offset (another plugin's generated
    * code may hand it on: `compiler/vue.ts`). Absent when there is none.
    */
@@ -399,6 +393,11 @@ declare module '@tanstack/router-utils/compiler' {
 }
 
 export function startEnvPlanner(opts: {
+  /**
+   * The late pass: its modules are JavaScript another plugin compiled from
+   * a file that is no JavaScript (`.mdx`, `.vue`, …), so every rewrite stays
+   * in the module (a derived module would read the file).
+   */
   late?: true
   /** Whose modules' exports are followed (`PackageClasses.readsOnDemand`). */
   classes: Pick<PackageClasses, 'readsOnDemand'>
@@ -419,7 +418,7 @@ export function startEnvPlanner(opts: {
       return result.relevant
     },
     plan(ctx) {
-      planStartEnv(ctx, ctx.config, table)
+      planStartEnv(ctx, ctx.config, table, opts.late === true)
     },
     serverCode: (ctx) => startServerCode(ctx, table),
     serverText: (ctx) =>
@@ -433,6 +432,7 @@ function planStartEnv(
   ctx: PlanContext,
   config: StartEnvConfig,
   table: ReturnType<typeof startRecognizer>,
+  late: boolean,
 ): void {
   const analysis = startAnalysisOf(ctx, table)
   const { analysis: ma, t1, names, rewrites } = ctx
@@ -483,12 +483,12 @@ function planStartEnv(
   )
   const derivesProvider = config.providerSeparate
   /** The registry's module of the file's server fns: by configuration and path only. */
-  const provider: ProviderModule = config.late
+  const provider: ProviderModule = late
     ? 'file'
     : derivesProvider
       ? 'derived'
       : 'lazy'
-  if (config.late && derivesProvider && serverFnChains.length > 0) {
+  if (late && derivesProvider && serverFnChains.length > 0) {
     // the provider module is derived from the file, which is no JavaScript
     diag(LATE_MESSAGE, rangeOf(serverFnChains[0]!.head))
   } else if (
@@ -742,7 +742,7 @@ function planStartEnv(
     // evaluates: a handler module importing anything of it would wait for it forever
     !hasTopLevelAwait(ctx) &&
     // (the handler module would read the file, which is no JavaScript)
-    !config.late
+    !late
   ) {
     for (const site of sites) {
       // a core fallback (the handler writes module state other code reads) keeps it in place
@@ -1206,14 +1206,14 @@ function planStartEnv(
         code: 'start-escape:namespace',
       })
     }
-    if (config.late) {
-      const late = lateEscapesOf(
+    if (late) {
+      const escapes = lateEscapesOf(
         ma,
         analysis.escapes,
         prefetched?.namespaceEscapes ?? [],
       )
-      if (late.length > 0) {
-        facts.lateEscapes = late
+      if (escapes.length > 0) {
+        facts.lateEscapes = escapes
       }
     }
     // a parameter that reaches server code: every call keeps its argument on the client

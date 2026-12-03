@@ -1,43 +1,49 @@
 /**
- * The Start planners in the core's fixed order:
- * `start-env` → `hydrate` → `router` → `import-edges`. Hosts
- * compose one array per env.
- *
- * The planners built elsewhere: `hydrate` (J5), the router planner (J2/J3)
- * and `import-edges` (J6) are taken as given planner instances and slotted
- * at their position.
+ * The Start planners, and their arrays in the core's fixed order: a Start
+ * env's `start-env` → `hydrate` → `router` → `import-edges`, the late pass's
+ * `start-env` → `import-edges` (`startPlanners`). The session composes one
+ * array per env.
  */
 import { startEnvPlanner } from './start-env'
 import type { Planner } from '@tanstack/router-utils/compiler'
 import type { PackageClasses } from '../compiler/package-class'
 
 export { START_ENV, startEnvPlanner } from './start-env'
-export type {
-  LateEscape,
-  StartEnvConfig,
-  StartEnvFacts,
-  VueHoist,
-} from './start-env'
+export type { LateEscape, StartEnvConfig, VueHoist } from './start-env'
+export { HYDRATE_PLANNER, createHydratePlanner } from './hydrate'
+export type { HydratePlannerConfig } from './hydrate'
+export { importEdgesPlanner } from './edges'
+export type { ImportEdgesConfig, ImportRewrite } from './edges'
 
-interface StartPlannerSlots {
+type StartPlannerSlots = {
   /** Whose modules' exports are followed (`PackageClasses.readsOnDemand`). */
   classes: Pick<PackageClasses, 'readsOnDemand'>
-  /** The Hydrate planner (J5), when the env extracts boundaries. */
-  hydrate?: Planner | null
-  /** The router planner (J2/J3), when it runs in this env. */
-  router?: Planner | null
   /** The import-protection edge planner (J6). */
-  importEdges?: Planner | null
-}
+  importEdges: Planner | null
+} & (
+  | {
+      late?: undefined
+      /** The Hydrate planner (J5). */
+      hydrate: Planner
+      /** The router planner (J2/J3), when it runs in this env. */
+      router: Planner | null
+    }
+  | {
+      /** The late pass (`startEnvPlanner`): no derived module, no Hydrate or router planner. */
+      late: true
+    }
+)
 
-/** The planner array of one Start env. */
+/** The planner array of one Start env, or of the late pass. */
 export function startPlanners(slots: StartPlannerSlots): Array<Planner> {
-  const planners: Array<Planner> = [startEnvPlanner({ classes: slots.classes })]
-  if (slots.hydrate) {
+  const planners: Array<Planner> = [
+    startEnvPlanner({ classes: slots.classes, late: slots.late }),
+  ]
+  if (!slots.late) {
     planners.push(slots.hydrate)
-  }
-  if (slots.router) {
-    planners.push(slots.router)
+    if (slots.router) {
+      planners.push(slots.router)
+    }
   }
   if (slots.importEdges) {
     planners.push(slots.importEdges)

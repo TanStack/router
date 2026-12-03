@@ -60,7 +60,7 @@ import type {
 } from '../compiler/session'
 import type { LoaderChainLike } from './vue'
 import type { DevViolationError } from '../import-protection/report'
-import type { ImportRewrite } from '../planners/edges'
+import type { ImportRewrite } from '../planners'
 import type { ServerFnFact } from '../server-fns/registry'
 import type { Rspack } from '@rsbuild/core'
 import type {

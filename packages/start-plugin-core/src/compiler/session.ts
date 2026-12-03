@@ -30,8 +30,12 @@ import {
   routerPlannerConfigDigest,
   routerPlannerConfigFrom,
 } from '@tanstack/router-plugin/planners'
-import { START_ENV, startEnvPlanner, startPlanners } from '../planners'
-import { HYDRATE_PLANNER, createHydratePlanner } from '../planners/hydrate'
+import {
+  HYDRATE_PLANNER,
+  START_ENV,
+  createHydratePlanner,
+  startPlanners,
+} from '../planners'
 import {
   FunctionIdAllocator,
   callSpellings,
@@ -60,9 +64,11 @@ import type {
 } from '../import-protection/session'
 import type { SfcLocate } from './vue'
 import type { EdgeModuleIds } from '../import-protection/edge-modules'
-import type { HydratePlannerConfig } from '../planners/hydrate'
-import type { ImportEdgesConfig } from '../planners/edges'
-import type { StartEnvConfig } from '../planners'
+import type {
+  HydratePlannerConfig,
+  ImportEdgesConfig,
+  StartEnvConfig,
+} from '../planners'
 import type { ServerFnFact } from '../server-fns/registry'
 import type { GenerateFunctionId } from '../server-fns/ids'
 import type { ImportProtectionOptions } from '../schema'
@@ -473,13 +479,11 @@ export class StartCompilerSession {
     const key = '\u0000late'
     let planners = this.planners.get(key)
     if (!planners) {
-      planners = [
-        startEnvPlanner({
-          late: true,
-          classes: this.classes,
-        }),
-        ...(this.ip ? [this.ip.planner] : []),
-      ]
+      planners = startPlanners({
+        late: true,
+        classes: this.classes,
+        importEdges: this.ip?.planner ?? null,
+      })
       this.planners.set(key, planners)
     }
     return planners
@@ -567,11 +571,7 @@ export class StartCompilerSession {
               configKey: lateConfigKey(config.configKey),
               perPlanner: {
                 [IMPORT_EDGES_PLANNER]: config.perPlanner[IMPORT_EDGES_PLANNER],
-                [START_ENV]: {
-                  // (`configFor` sets it)
-                  ...config.perPlanner[START_ENV]!,
-                  late: true,
-                } satisfies StartEnvConfig,
+                [START_ENV]: config.perPlanner[START_ENV],
               },
             }
           : config,

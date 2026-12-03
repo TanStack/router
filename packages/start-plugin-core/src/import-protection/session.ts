@@ -14,7 +14,7 @@ import {
   realId,
   realSpecifier,
 } from '@tanstack/router-utils/compiler'
-import { importEdgesPlanner } from '../planners/edges'
+import { importEdgesPlanner } from '../planners'
 import { resolveImportProtectionConfig } from './config'
 import {
   allowedModuleCode,
