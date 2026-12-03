@@ -19,6 +19,8 @@ import {
   tokenOffsets,
 } from '@tanstack/compiler-test-utils/source-maps'
 import { tanstackRouter } from '../../src/vite'
+import { tanstackRouter as rspackRouter } from '../../src/rspack'
+import { tanstackRouter as webpackRouter } from '../../src/webpack'
 import {
   build,
   buildWithRsbuild,
@@ -126,14 +128,15 @@ function routesApart(info: {
     : info.absoluteResourcePath
 }
 
-/** Every source of `maps` naming the route file holds `text`; one does. */
+/** Every source of `maps` naming the route file (`file`) holds `text`; one does. */
 function expectRouteText(
   maps: Awaited<ReturnType<typeof emittedMaps>>,
   text: string,
+  file = 'routes/index.tsx',
 ) {
   const named = maps.flatMap(({ map }) =>
     map.sources.flatMap((source, i) =>
-      source?.split('?')[0]!.endsWith('routes/index.tsx')
+      source && `/${source.split('?')[0]}`.endsWith(`/${file}`)
         ? [{ source, content: map.sourcesContent?.[i] ?? null }]
         : [],
     ),
@@ -249,6 +252,48 @@ test.each(['rspack', 'webpack'] as const)(
     })
     expect(app.where('MARK_PAGE_V2 ')).toBe('lazy')
     expectRouteText(await emittedMaps(app.outDir), edited)
+  },
+)
+
+test.each(['rspack', 'webpack'] as const)(
+  'a %s development build of two routers, a plugin instance each, holds each route text in every map',
+  async (bundler) => {
+    const widget = route.replaceAll('MARK_PAGE ', 'MARK_WIDGET ')
+    const app = await build({
+      bundler,
+      env: 'client',
+      mode: 'development',
+      minify: false,
+      sourcemap: true,
+      files: {
+        ...files,
+        'widget-routes/__root.tsx': files['routes/__root.tsx']!,
+        'widget-routes/index.tsx': widget,
+        'entry.ts': `${files['entry.ts']}export { Route as Widget } from './widget-routes/index'\n`,
+      },
+      routerPlugins: (config) => {
+        const router = bundler === 'rspack' ? rspackRouter : webpackRouter
+        return [
+          router(config),
+          router({
+            ...config,
+            routesDirectory: path.join(
+              path.dirname(config.routesDirectory!),
+              'widget-routes',
+            ),
+            generatedRouteTree: path.join(
+              path.dirname(config.routesDirectory!),
+              'widgetTree.gen.ts',
+            ),
+          }),
+        ]
+      },
+    })
+    expect(app.where('MARK_PAGE ')).toBe('lazy')
+    expect(app.where('MARK_WIDGET ')).toBe('lazy')
+    const maps = await emittedMaps(app.outDir)
+    expectRouteText(maps, route)
+    expectRouteText(maps, widget, 'widget-routes/index.tsx')
   },
 )
 

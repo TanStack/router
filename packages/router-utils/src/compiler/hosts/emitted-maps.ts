@@ -115,6 +115,23 @@ interface EmittedMapsCompilationLike {
  */
 export type RecordMapText = (file: string, text: string) => string | null
 
+/** The fill of each compiler: what its instances compile, and the recorder they share. */
+const compilerFills = new WeakMap<
+  EmittedMapsCompilerLike,
+  {
+    compiles: Array<(file: string, text: string) => boolean>
+    record: RecordMapText
+  }
+>()
+
+function readText(file: string): string | null {
+  try {
+    return fs.readFileSync(file, 'utf8')
+  } catch {
+    return null
+  }
+}
+
 /**
  * Development with a devtool writing map files: fills them with the text
  * of the files the loader records, unless the devtool keeps sources out
@@ -130,6 +147,8 @@ export type RecordMapText = (file: string, text: string) => string | null
  * `nosources-*`. Otherwise null: the module maps carry the text. The maps
  * are the ones the devtool records on the assets they map
  * (`info.related.sourceMap`): an asset of the app may end in `.map` too.
+ * Every instance on a compiler (two routers, each a plugin instance) shares
+ * one fill: a file is known when one of them compiles it.
  */
 export function emittedMapTexts(
   compiler: EmittedMapsCompilerLike,
@@ -149,6 +168,18 @@ export function emittedMapTexts(
   if (!fill || devtool.includes('nosources')) {
     return () => null
   }
+  let shared = compilerFills.get(compiler)
+  if (!shared) {
+    shared = fillMaps(compiler)
+    compilerFills.set(compiler, shared)
+  }
+  shared.compiles.push(compiles)
+  return shared.record
+}
+
+/** Fills the map files `compiler` emits with the text of the files its instances compile. */
+function fillMaps(compiler: EmittedMapsCompilerLike) {
+  const compiles: Array<(file: string, text: string) => boolean> = []
   /** By normalized path; null: not a file the host compiles. A deleted file's goes. */
   const texts = new Map<string, string | null>()
   compiler.hooks.watchRun.tap('tanstack:emitted-maps', () => {
@@ -159,14 +190,11 @@ export function emittedMapTexts(
   const textOf = (file: string): string | undefined => {
     let text = texts.get(file)
     if (text === undefined) {
-      try {
-        text = fs.readFileSync(file, 'utf8')
-      } catch {
-        text = null
-      }
-      if (text !== null && !compiles(file, text)) {
-        text = null
-      }
+      const read = readText(file)
+      text =
+        read !== null && compiles.some((compiled) => compiled(file, read))
+          ? read
+          : null
       texts.set(file, text)
     }
     return text ?? undefined
@@ -291,8 +319,9 @@ export function emittedMapTexts(
       },
     )
   })
-  return (file, text) => {
+  const record: RecordMapText = (file, text) => {
     texts.set(path.normalize(file), text)
     return TEXT_TOKEN + file
   }
+  return { compiles, record }
 }
