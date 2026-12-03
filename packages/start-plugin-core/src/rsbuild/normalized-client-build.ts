@@ -45,6 +45,31 @@ export function chunkJsFiles(
 }
 
 /**
+ * The JavaScript assets a compilation emits: its chunks' files and those of
+ * its child compilations (a worker's) that it emits too.
+ */
+export function emittedJsAssets<TAsset>(compilation: {
+  chunks: Iterable<{ files: Iterable<string> }>
+  children: ReadonlyArray<unknown>
+  getAsset: (name: string) => TAsset | undefined | void
+}): Array<TAsset> {
+  const compilations = [compilation]
+  const chunks: Array<{ files: Iterable<string> }> = []
+  for (const each of compilations) {
+    chunks.push(...each.chunks)
+    compilations.push(...(each.children as Array<typeof compilation>))
+  }
+  const assets: Array<TAsset> = []
+  for (const file of chunkJsFiles(chunks)) {
+    const asset = compilation.getAsset(file)
+    if (asset) {
+      assets.push(asset)
+    }
+  }
+  return assets
+}
+
+/**
  * Returns true for Rspack/webpack HMR runtime chunks that should never be
  * surfaced to the Start manifest. These files are emitted on every rebuild
  * (e.g. `index.<hash>.hot-update.mjs`) and must not be treated as the entry

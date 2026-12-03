@@ -54,7 +54,7 @@ import {
 } from './module-record'
 import { RSBUILD_ENVIRONMENT_NAMES } from './planning'
 import { serverFnResolverRebuild } from './server-fn-resolver-rebuild'
-import { chunkJsFiles } from './normalized-client-build'
+import { emittedJsAssets } from './normalized-client-build'
 import {
   buildGenerated,
   generatedPaths,
@@ -247,26 +247,19 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
        * still fails for its plugin, and whatever the plugin hands over of
        * it repeats none of them.
        */
-      /**
-       * A child compilation's diagnostic, for its owner's compilation, which
-       * may not hold its module: located by `file`, which Rsbuild prints.
-       */
-      const forOwner = (
-        error: Error & { module?: { resource?: string }; file?: string },
-      ): void => {
-        if (error.module?.resource !== undefined) {
-          error.file ??= resourcePath(error.module.resource)
-        }
-        delete error.module
-      }
       const moveToOwner = (child: Rspack.Compilation, errors: Array<Error>) => {
         if (errors.length === 0) {
           return
         }
         const owner = ownerOf(child)
         const files = new Set<string>()
-        for (const error of errors as Array<Error & { file?: string }>) {
-          forOwner(error)
+        for (const error of errors as Array<
+          Error & { module?: { resource?: string }; file?: string }
+        >) {
+          if (error.module?.resource !== undefined) {
+            error.file ??= resourcePath(error.module.resource)
+          }
+          delete error.module
           if (error.file !== undefined) {
             files.add(path.relative(session.start.opts.root, error.file))
           }
@@ -783,8 +776,8 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
             },
             () => {
               session.start.publishClientOutput(
-                [...chunkJsFiles(compilation.chunks)].map((file) =>
-                  compilation.getAsset(file)!.source.source().toString(),
+                emittedJsAssets(compilation).map((asset) =>
+                  asset.source.source().toString(),
                 ),
               )
             },
@@ -888,9 +881,11 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
             module,
             { severity: 'warning', ...warning },
             LOCATED_DIAGNOSTICS,
-          )
+          ) as Error & { file?: string }
           if (target !== compilation) {
-            forOwner(error)
+            // (the owner's compilation may not hold the module: Rsbuild
+            // prints the warning's `file` then)
+            error.file ??= resourcePath(module.resource)
           }
           target.warnings.push(error as never)
         }
@@ -1323,8 +1318,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
             compilation.warnings.push(new WebpackError(warning)),
           )
         }
-        for (const file of chunkJsFiles(compilation.chunks)) {
-          const asset = compilation.getAsset(file)!
+        for (const asset of emittedJsAssets(compilation)) {
           const code = asset.source.source().toString()
           if (!code.includes('__TSS_FN_ID_')) {
             continue
