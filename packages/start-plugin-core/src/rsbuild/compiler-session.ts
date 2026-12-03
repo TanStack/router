@@ -1620,7 +1620,7 @@ export class StartRsbuildCompilerSession {
     return this.start.opts.mode === 'build' &&
       this.start.clientPublication() === null
       ? new Error(
-          'TanStack Start could not gate the server functions of the rsbuild server because the client build was unavailable',
+          "[tanstack-start] The server environment built without the client environment: its server functions answer the calls the client's code makes, and its pages link the client's files. Build both environments together (not `rsbuild build --environment ssr`).",
         )
       : null
   }

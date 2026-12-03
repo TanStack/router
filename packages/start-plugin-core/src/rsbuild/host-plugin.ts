@@ -1564,7 +1564,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         (compilation) =>
           reporting(
             compilation.errors,
-            'Building the out-of-date modules again',
+            "Settling the compilation's server functions and import protection",
             async () => {
               await close(compilation, false)
             },
@@ -1575,7 +1575,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         (compilation) =>
           reporting(
             compilation.errors,
-            'Building the out-of-date modules again',
+            "Settling the compilation's server functions and import protection after the other plugins",
             async () => {
               const missing =
                 fnResolver && compilation.compiler === compiler
