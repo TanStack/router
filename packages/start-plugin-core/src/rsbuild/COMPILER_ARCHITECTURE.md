@@ -26,8 +26,8 @@ that set: it also lists what a rebuild in place left unreachable and what a watc
    holds the environment's, and each child compiler (a worker plugin's) its own, made at its first ask and gone with the
    compiler (no hook ends a child: `runAsChild` fires neither `done` nor `afterDone`). One index per Rspack compiler
    (`Held.index`, by the module's `identifier()`) says which modules' `buildInfo` holds a record, with a count per part
-   its readers read (server functions, warnings, a package's Start use), pruned to the modules the compilation holds
-   (`retain`) and restored from `buildInfo` on a cache restart (`noteRestored`). Import protection keys its state the
+   its readers read (server functions, warnings, a package's Start use), pruned to the modules a watching compiler's
+   compilation lists (`retain`; its readers ask which of them it holds, `rspackHolds`) and restored from `buildInfo` on a cache restart (`noteRestored`). Import protection keys its state the
    same way (`ImportProtection.env(name, owner)`): a child's edges, verdicts, importer records and dev report queue are
    its own; `allowImport`'s answers, `onViolation`'s, the dev session's printed reports, the scope cache and the plans
    are the session's.

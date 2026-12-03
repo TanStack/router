@@ -20,7 +20,7 @@ import {
 } from '../import-protection/edge-modules'
 import { ASSET_FILE_RE, ownFileRule } from '../import-protection/rules'
 import { SCRIPT_ID_RE } from '../compiler/scope'
-import { StartRsbuildCompilerSession } from './compiler-session'
+import { EDGE_STUB, StartRsbuildCompilerSession } from './compiler-session'
 import { createStartHostPlugin } from './host-plugin'
 import { createRsbuildRouteGenerator } from './router-generator'
 import { vueScriptBlockRule } from './vue'
@@ -41,8 +41,6 @@ import type { RsbuildConfig, RsbuildPluginAPI, Rspack } from '@rsbuild/core'
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url))
 
-/** The file import-protection edge modules are a query of (`EDGE_STUB`). */
-const EDGE_STUB_RE = /[\\/]import-protection[\\/]rspack-edge[\\/]edge\.mjs$/
 const assetLoaderPath = path.resolve(currentDir, 'asset-query-loader.js')
 
 /** Dev: appended to the client's route tree module (see its transform). */
@@ -194,7 +192,7 @@ export function registerStartCompiler(
         // (the query is not part of a rule's `test`: the script's extension)
         test: SCRIPT_ID_RE,
         // (an edge module's code is the edge pass's, whatever its file is)
-        exclude: EDGE_STUB_RE,
+        exclude: EDGE_STUB,
         enforce: 'pre',
         use: [
           {
@@ -220,7 +218,7 @@ export function registerStartCompiler(
       loaderRules.push(
         // the import-protection runtime only; edge modules are analysed by the bundler
         {
-          test: EDGE_STUB_RE,
+          test: EDGE_STUB,
           resourceQuery: RUNTIME_EDGE_QUERY,
           sideEffects: false,
         },
@@ -230,7 +228,7 @@ export function registerStartCompiler(
         // for an import its importer kept after SWC: `allowImport` decides, and a pending
         // violation is confirmed), and the runtime's
         {
-          test: EDGE_STUB_RE,
+          test: EDGE_STUB,
           type: 'javascript/esm',
           use: [
             {
@@ -276,9 +274,9 @@ export function registerStartCompiler(
     }
     if (ip) {
       // an evaluated mock keeps its importers evaluated under the app's
-      // `sideEffects: false` (D-c). Last too: no other rule's index moves
+      // `sideEffects: false`. Last too: no other rule's index moves
       rules.push({
-        test: EDGE_STUB_RE,
+        test: EDGE_STUB,
         resourceQuery: EVALUATED_EDGE_QUERY,
         sideEffects: true,
       })

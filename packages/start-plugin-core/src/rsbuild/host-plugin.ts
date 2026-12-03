@@ -341,8 +341,11 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
       // A persistent cache holds this compiler's outputs and restores them
       // without compiling (Rsbuild's `buildCache` keys on the app's
       // `package.json`, config and tsconfig; `tools.rspack` may set its own).
-      const persistent = compiler.options.cache
-      if (typeof persistent === 'object' && persistent.type === 'persistent') {
+      const cache = compiler.options.cache
+      const persistent =
+        typeof cache === 'object' && cache.type === 'persistent' ? cache : null
+      own.persistsModules = persistent !== null
+      if (persistent) {
         const key = compilerCacheKey(
           COMPILER_PACKAGES.map((name) =>
             require.resolve(`${name}/package.json`),
@@ -403,7 +406,7 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
         )
       }
 
-      // the session reads files through the compiler's input file system (virtual modules included)
+      // the session reads our virtual modules through the compiler's input file system (`readFile`)
       const inputFs = compiler.inputFileSystem
       if (inputFs) {
         session.inputFileSystems.set(
@@ -447,6 +450,10 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
               const resolving = options
                 ? resolver.withOptions(options)
                 : resolver
+              // (`seen`, the callback's third argument, is Rspack's own
+              // (2.3.3, undocumented): the files and missed paths the
+              // resolution read. Without it a record keeps no missed path,
+              // and a file created there does not build its reader again)
               resolving.resolve({}, dir, request, {}, (error, result, seen) => {
                 resolve(
                   !error && typeof result === 'string'
@@ -459,8 +466,6 @@ export function createStartHostPlugin(opts: StartHostPluginOptions): {
             }
           }),
       )
-      const cache = compiler.options.cache
-      own.persistsModules = typeof cache === 'object' && cache.type !== 'memory'
       own.watcher = compiler
       own.keepsLinks = compiler.options.resolve.symlinks === false
       session.registerCompiler(environment.name, compiler)

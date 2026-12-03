@@ -412,7 +412,7 @@ export class StartRsbuildCompilerSession {
   readonly compilers = new Map<string, CompilerState>()
   /** The compile environments, by key. */
   readonly envs = new Map<string, EnvState>()
-  /** Readers of files through the compilers' input file systems (virtual modules included), by compiler. */
+  /** Readers of our virtual modules through the compilers' input file systems (`readFile`), by compiler. */
   readonly inputFileSystems = new Map<
     string,
     (file: string) => Promise<string | null>
@@ -672,7 +672,6 @@ export class StartRsbuildCompilerSession {
     return this.compiler(compiler).envs.values()
   }
 
-  /** The compiler that builds a compile environment's modules (its virtual files, resolver, input file system). */
   /**
    * Reads a file: our virtual modules (`node_modules/.virtual/`) through the
    * compilers' input file systems, real files from the disk. At `watchRun` a
@@ -1359,11 +1358,7 @@ export class StartRsbuildCompilerSession {
       this.record(ctx, key, {
         reads,
         errors: o.error
-          ? (o.error as DevViolationError).reports.map((report) => ({
-              severity: 'error' as const,
-              message: report.message,
-              ...report.at,
-            }))
+          ? locatedReports(o.error as DevViolationError)
           : o.errors.map((e) => locatedDiagnostic('error', e.d.message, e.at)),
       })
       if (o.errors.length > 0) {
@@ -1552,19 +1547,12 @@ export class StartRsbuildCompilerSession {
     outcome: ModuleOutcome,
   ): LoaderResult | null {
     if (outcome.kind === 'failed') {
-      if (outcome.error) {
-        const failure = new Error(outcome.error.message)
-        failure.name = LOCATED_DIAGNOSTICS.errorName
-        failure.stack = `${failure.name}: ${outcome.error.message}`
-        throw failure
-      }
-      const error = new Error(
-        outcome.errors
-          .map((e) => locatedDiagnostic('error', e.d.message, e.at).message)
-          .join('\n'),
+      throw locatedFailure(
+        outcome.error?.message ??
+          outcome.errors
+            .map((e) => locatedDiagnostic('error', e.d.message, e.at).message)
+            .join('\n'),
       )
-      error.name = LOCATED_DIAGNOSTICS.errorName
-      throw error
     }
     if (outcome.kind !== 'mock') {
       return null
@@ -1597,17 +1585,8 @@ export class StartRsbuildCompilerSession {
     key: RecordKey,
     error: DevViolationError,
   ): Error {
-    this.record(ctx, key, {
-      errors: error.reports.map((report) => ({
-        severity: 'error' as const,
-        message: report.message,
-        ...report.at,
-      })),
-    })
-    const failure = new Error(error.message)
-    failure.name = LOCATED_DIAGNOSTICS.errorName
-    failure.stack = `${failure.name}: ${error.message}`
-    return failure
+    this.record(ctx, key, { errors: locatedReports(error) })
+    return locatedFailure(error.message)
   }
 
   /**
@@ -1727,6 +1706,26 @@ function mockAs(type: string | undefined, mock: string): string {
       : type?.startsWith('asset')
         ? ''
         : mock
+}
+
+/** The reports of dev `error` violations, located like compile errors (a module's record). */
+function locatedReports(error: DevViolationError): Array<LocatedDiagnostic> {
+  return error.reports.map((report) => ({
+    severity: 'error' as const,
+    message: report.message,
+    ...report.at,
+  }))
+}
+
+/**
+ * A module's failure as its loader throws it: the host replaces it with the
+ * module's located records (no loader wrapper, no stack frames).
+ */
+function locatedFailure(message: string): Error {
+  const failure = new Error(message)
+  failure.name = LOCATED_DIAGNOSTICS.errorName
+  failure.stack = `${failure.name}: ${message}`
+  return failure
 }
 
 const camelToDash = (name: string): string =>
