@@ -52,14 +52,17 @@ const importProtectionOptionsSchema = z
       >((value) => typeof value === 'function')
       .optional(),
     /**
-     * Decides, during the build and before a mock is chosen, whether a denied
-     * import gets the real module (`true`). `false` or nothing: the normal
-     * outcome under `behavior`. Asked once per import (a file's request of
-     * a specifier in an environment, resolved to one file: two declarations
-     * of one specifier in a file, or a static and a dynamic import of it,
-     * are one import, `importerLoc` the first), including imports
-     * tree-shaking removes later, so it decides and does not report; its
-     * answers must be stable.
+     * Decides, in dev and in builds, before a mock is chosen, whether a
+     * denied import gets the real module (`true`). `false` or nothing: the
+     * normal outcome under `behavior`. Asked once per import for a build or
+     * a dev session (a file's request of a specifier in an environment,
+     * resolved to one file: two declarations of one specifier in a file, or
+     * a static and a dynamic import of it, are one import, `importerLoc` the
+     * first), including imports tree-shaking removes later, so it decides
+     * and does not report; its answers must be stable. Only the imports
+     * import protection reads are asked about: a pattern import or a text,
+     * data or URL import of a denied file is never asked (list the file in
+     * `excludeFiles` to ship it).
      */
     allowImport: z
       .custom<

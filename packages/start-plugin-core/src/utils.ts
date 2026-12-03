@@ -40,6 +40,12 @@ function slash(path: string): string {
   return path.replace(windowsSlashRE, '/')
 }
 
+/**
+ * Vite's `normalizePath`, for hosts without Vite: forward slashes on
+ * Windows, and `.`/`..` segments and repeated slashes resolved. The
+ * compiler's (`@tanstack/router-utils/compiler`) only turns backslashes
+ * into forward slashes.
+ */
 export function normalizePath(id: string): string {
   return path.posix.normalize(isWindows ? slash(id) : id)
 }
