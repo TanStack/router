@@ -6,6 +6,7 @@
   "prerender-discovery.test.ts",
   "prerender-ssrf.test.ts",
   "prerender-vite.test.ts",
+  "queue.test.ts",
   "rsbuild/generated-module.test.ts",
   "rsbuild/normalized-client-build.test.ts",
   "rsbuild/output-directory.test.ts",
