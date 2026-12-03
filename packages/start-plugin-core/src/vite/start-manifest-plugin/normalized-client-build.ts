@@ -8,7 +8,6 @@ export function normalizeViteClientChunk(
 ): NormalizedClientChunk {
   return {
     fileName: chunk.fileName,
-    isEntry: chunk.isEntry,
     imports: chunk.imports,
     dynamicImports: chunk.dynamicImports,
     css: Array.from(chunk.viteMetadata?.importedCss ?? []),

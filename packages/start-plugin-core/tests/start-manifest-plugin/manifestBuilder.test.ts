@@ -1000,7 +1000,6 @@ describe('buildStartManifest', () => {
           preloads: ['/assets/root.js'],
         },
         '/posts': {
-          filePath: '/routes/posts.tsx',
           children: ['/posts/$postId'],
           preloads: ['/assets/posts.js'],
           scripts: [
@@ -1029,7 +1028,6 @@ describe('buildStartManifest', () => {
           preloads: ['/assets/root.js'],
         },
         '/posts': {
-          filePath: '/routes/posts.tsx',
           preloads: ['/assets/posts.js'],
         },
       },
@@ -1556,5 +1554,47 @@ describe('buildStartManifest route pruning', () => {
     // /about has no matching chunks, so no manifest data.
     // It should be pruned from the manifest.
     expect(manifest.routes['/about']).toBeUndefined()
+  })
+
+  test('a route entry holds its manifest data only, not its file paths (a symlinked route)', () => {
+    const entryChunk = makeChunk({
+      fileName: 'entry.js',
+      isEntry: true,
+      moduleIds: ['/real/__root.tsx'],
+    })
+    const postsChunk = makeChunk({
+      fileName: 'posts.js',
+      importedCss: ['posts.css'],
+      moduleIds: ['/real/posts.tsx?tsr-split=component'],
+    })
+
+    const manifest = buildStartManifest({
+      clientBuild: normalizeViteClientBuild({
+        'entry.js': entryChunk,
+        'posts.js': postsChunk,
+      }),
+      routeTreeRoutes: {
+        __root__: {
+          filePath: '/routes/__root.tsx',
+          realFilePath: '/real/__root.tsx',
+          children: ['/posts'],
+        },
+        '/posts': {
+          filePath: '/routes/posts.tsx',
+          realFilePath: '/real/posts.tsx',
+        },
+      },
+      basePath: '/assets',
+    })
+
+    expect(manifest.routes['/posts']).toEqual({
+      css: [makeStylesheetLink('/assets/posts.css')],
+      preloads: ['/assets/posts.js'],
+    })
+    expect(Object.keys(manifest.routes.__root__!).sort()).toEqual([
+      'children',
+      'preloads',
+      'scripts',
+    ])
   })
 })

@@ -2,9 +2,9 @@ import {
   OWNED_QUERY_KEYS,
   isSplitGroupValue,
 } from '@tanstack/router-utils/compiler'
-import { tssHydrate } from '../hydration-constants'
 
 const splitKey = OWNED_QUERY_KEYS.split
+const hydrateKey = OWNED_QUERY_KEYS.hydrate
 
 /**
  * Whether a module's query (without its `?`) makes the module's chunk a
@@ -17,7 +17,7 @@ const splitKey = OWNED_QUERY_KEYS.split
  * boundary's chunk) are no chunks of the route. The key is literal and the
  * first value counts, as `URLSearchParams` reads them.
  */
-export function isRouteSplitQuery(query: string): boolean {
+function isRouteSplitQuery(query: string): boolean {
   if (!query.includes(splitKey)) {
     return false
   }
@@ -49,7 +49,7 @@ export function routeMetadataOfModules<T>(
       routeFilePaths.add(routeFileOf(module, resource.slice(0, queryIndex)))
     }
     const hydrationId =
-      query.includes(tssHydrate) && new URLSearchParams(query).get(tssHydrate)
+      query.includes(hydrateKey) && new URLSearchParams(query).get(hydrateKey)
     if (hydrationId) {
       hydrationIds.add(hydrationId)
     }

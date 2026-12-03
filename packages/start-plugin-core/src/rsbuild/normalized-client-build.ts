@@ -394,7 +394,6 @@ export function normalizeRspackClientBuild(
 
       const normalizedChunk: NormalizedClientChunk = {
         fileName: file,
-        isEntry: isEntryChunk,
         imports,
         dynamicImports,
         css: [],
