@@ -136,6 +136,37 @@ describe('a file event', () => {
     expect(client.invalidated).toContain('/app/a.ts')
     expect(server.invalidated).toContain('/app/a.ts')
   })
+
+  it("evicts a reader of the file's names when its only export becomes the empty string", async () => {
+    const namesReader: Planner = {
+      name: 'names-reader',
+      tier: 0,
+      gate: () => true,
+      async prefetch(t0, ctx) {
+        for (const i of t0.imports) {
+          const r = await ctx.resolve(i.specifier)
+          if (r) {
+            await ctx.parts.names(r)
+          }
+        }
+      },
+    }
+    const host = new MemoryHost({
+      files: {
+        '/app/a.ts': `import * as dep from './dep'\nexport const a = dep\n`,
+        '/app/dep.ts': 'export {}\n',
+      },
+    })
+    await host.compile('/app/a.ts', [namesReader])
+    host.write('/app/dep.ts', `const x = 1\nexport { x as '' }\n`)
+    expect(
+      await evictedBy(
+        host.caches,
+        { path: '/app/dep.ts', kind: 'change' },
+        host,
+      ),
+    ).toEqual(['/app/a.ts'])
+  })
 })
 
 describe("a virtual module's update", () => {

@@ -69,11 +69,11 @@ export type Shape = Pick<TargetFacts, 'stars' | 'esm' | 'useClient'>
 
 /** The key of a file's shape: its `export *` list, whether it is an ES module, its `'use client'`. */
 export const shapeKey = (t: Shape): string =>
-  `${t.esm ? 1 : 0}${t.useClient ? 1 : 0}${t.stars.join('\0')}`
+  `${t.esm ? 1 : 0}${t.useClient ? 1 : 0}${JSON.stringify(t.stars)}`
 
-/** The key of a file's own export names (sorted). */
+/** The key of a file's own export names (sorted; a name may be any string: `export { x as '' }`). */
 export const namesKey = (t: Pick<TargetFacts, 'exportNames'>): string =>
-  t.exportNames.join('\0')
+  JSON.stringify(t.exportNames)
 
 export interface RawFacts {
   summary: ModuleSummary | null
@@ -200,7 +200,7 @@ interface FactsEntry {
   pending: Promise<RawFacts> | null
   /** Whether the text since the last `markStale` holds no marker literal (`marker` answered without a parse). */
   markerless: boolean
-  /** Whether the last text read was not empty, across `markStale` (`maySave` of a marker-only read). */
+  /** Whether the last text read was not empty, across `markStale` (`maySave`). */
   held: boolean
   /**
    * The text of the entry's next build: a read in flight, or the text a
@@ -395,7 +395,6 @@ export class RawFactsCache {
         entry,
         taken ?? this.takeText(entry, canonicalId, env),
       )
-      entry.held = !!text
       const built = this.build(canonicalId, text ?? null)
       // A file that stops parsing (saved mid-edit) keeps the last facts it
       // parsed to: its importers' decisions stand until it parses again (a
@@ -416,6 +415,7 @@ export class RawFactsCache {
         // that every read loads it again and an expiry or a change event of
         // the module finds it)
         entry.facts = text === undefined ? null : facts
+        entry.held = !!text
         entry.stale = false
         entry.pending = null
         if (
@@ -470,9 +470,11 @@ export class RawFactsCache {
 
   /**
    * The marker of a target, and nothing else (what every import edge asks of
-   * its target): a text without a marker specifier's literal has no marker
-   * import, so it is not parsed; one with the literal gets its full facts.
-   * Served from the entry's facts when they are current.
+   * its target): a text without a marker specifier's literal has no
+   * marker import, so it is not parsed, unless the module's last
+   * facts had a marker (a save that stops parsing keeps them: `factsOf`);
+   * any other gets its full facts, the one authority. Served from the
+   * entry's facts when they are current.
    */
   async marker(
     canonicalId: string,
@@ -510,13 +512,14 @@ export class RawFactsCache {
     if (
       text != null &&
       (this.mayHaveMarker(text) ||
+        (entry.facts !== null && entry.facts.targetFacts.marker !== null) ||
         (text === '' && this.maySave(canonicalId, entry)))
     ) {
-      // (the target facts are built from the text taken here, one read,
-      // unless an event landed meanwhile: that text may be from before it,
-      // and the target facts take the text current now)
+      // (the facts are built from the text taken here, one read, unless an
+      // event landed meanwhile: that text may be from before it, and the
+      // facts take the text current now)
       return (
-        await this.targetOf(
+        await this.factsOf(
           canonicalId,
           env,
           this.changes === changes ? taken : null,
@@ -572,16 +575,13 @@ export class RawFactsCache {
       return facts
     }
     // an opaque module's target facts are asked for (a mock of it): parsed
-    // now, once. Its summary stays null: the module is opaque to the
-    // summaries whether or not a mock asked about it, so its `readable`
+    // now, once. Its summary stays null (`build`): the module is opaque to
+    // the summaries whether or not a mock asked about it, so its `readable`
     // part stays the same and nothing is evicted by the question
     const key = this.keyOf(canonicalId, env)
     const e = this.entries.get(key)
     const text = await (taken ?? this.read(canonicalId, env))
-    const full: RawFacts = {
-      ...this.build(canonicalId, text ?? null, true),
-      summary: null,
-    }
+    const full = this.build(canonicalId, text ?? null, true)
     if (e && this.entries.get(key) === e && e.facts === facts) {
       e.facts = full
     }
@@ -664,38 +664,23 @@ export class RawFactsCache {
 
   /**
    * Whether an empty read of a module may be its in-place save between the
-   * truncation and the write (`readSaved` reads it again for a moment): its
-   * file held a module (`prior`, or a text read before its last event:
-   * `held`). A file the compiler does not read (an asset, `?raw`: no
-   * language) reads as `''` and never waits.
+   * truncation and the write (`readSaved` reads it again for a moment): the
+   * last text read of its file was not empty (`held`). A file the compiler
+   * does not read (an asset, `?raw`: no language) reads as `''` and never
+   * waits.
    */
   private maySave(canonicalId: string, entry: FactsEntry): boolean {
-    if (isVirtualId(canonicalId) || identify(canonicalId).lang === null) {
-      return false
-    }
-    const prior = entry.facts
-    return entry.held || (prior !== null && this.heldModule(canonicalId, prior))
-  }
-
-  /** Whether `facts` are of a module other than an empty file's (parsed as a module unless its path is CommonJS). */
-  private heldModule(canonicalId: string, facts: RawFacts): boolean {
-    const t = facts.targetFacts
     return (
-      !facts.opaque &&
-      !(
-        t.exists &&
-        t.marker === null &&
-        t.exportNames.length === 0 &&
-        t.stars.length === 0 &&
-        t.imports.length === 0 &&
-        t.lazyImports.length === 0 &&
-        !t.useClient &&
-        t.esm === (summaryParse(canonicalId)?.sourceType !== 'commonjs')
-      )
+      !isVirtualId(canonicalId) &&
+      identify(canonicalId).lang !== null &&
+      entry.held
     )
   }
 
-  /** The facts of a text; `full` parses an opaque module too (its target facts are asked for). */
+  /**
+   * The facts of a text; `full` parses an opaque module too (its target
+   * facts are asked for). An opaque module has no summary, parsed or not.
+   */
   private build(
     canonicalId: string,
     text: string | null,
@@ -706,7 +691,8 @@ export class RawFactsCache {
     }
     const id = identify(canonicalId)
     const parse = summaryParse(canonicalId)
-    if (!full && this.opts.opaque?.(id.path) && !this.mayHaveMarker(text)) {
+    const opaque = this.opts.opaque?.(id.path) === true
+    if (opaque && !full && !this.mayHaveMarker(text)) {
       return { summary: null, targetFacts: OPAQUE_TARGET, opaque: true }
     }
     // (a module whose analysis cannot be built, e.g. a chain too deep for
@@ -723,7 +709,8 @@ export class RawFactsCache {
           markerSpecifiers: this.opts.markerSpecifiers,
           jsx: this.opts.jsx,
         })
-        return this.fromAnalysis(analysis)
+        const facts = this.fromAnalysis(analysis)
+        return opaque ? { ...facts, summary: null } : facts
       }
     } catch {
       // read below as a module without facts

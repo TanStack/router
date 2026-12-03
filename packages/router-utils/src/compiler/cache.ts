@@ -332,7 +332,7 @@ export class ReadList {
       if (keys) {
         let names: ReadonlyArray<string> = [...keys.keys()].sort()
         if (lists) {
-          const listId = names.join('\0')
+          const listId = JSON.stringify(names)
           const shared = lists.get(listId)
           if (shared) {
             names = shared
