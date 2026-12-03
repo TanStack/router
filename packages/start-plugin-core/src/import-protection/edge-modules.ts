@@ -333,17 +333,13 @@ export function mockModuleCode(
   // (sorted and unique: the planner's and `selfViolationOf`'s)
   const names = content.names.filter(exportable)
   const lines = [
-    `import { __mk${names.includes('then') ? ', __mkThen' : ''} } from ${stringLiteral(runtimeSpecifier, '"')};`,
+    `import { __mk } from ${stringLiteral(runtimeSpecifier, '"')};`,
     `const m = ${stringLiteral(meta, '"')};`,
   ]
   const exported: Array<string> = []
   names.forEach((name, i) => {
     const literal = stringLiteral(name, '"')
-    // (a `then` export makes the namespace a thenable: `import()` and
-    // `await` call it, and it settles them with a mock that is none)
-    lines.push(
-      `const e${i} = /* @__PURE__ */ ${name === 'then' ? '__mkThen(m)' : `__mk(m, ${literal})`};`,
-    )
+    lines.push(`const e${i} = /* @__PURE__ */ __mk(m, ${literal});`)
     exported.push(
       isValidIdentifier(name) ? `e${i} as ${name}` : `e${i} as ${literal}`,
     )
@@ -409,7 +405,7 @@ function report(meta, action, path) {
   if (MODE === "warn") console.warn(error);
   else console.error(error);
 }
-function create(meta, name, settled) {
+function create(meta, name, settled, settles) {
   const target = function () {};
   const children = Object.create(null);
   const proxy = new Proxy(target, {
@@ -426,7 +422,8 @@ function create(meta, name, settled) {
       if (!(prop in children)) children[prop] = create(meta, name + "." + prop);
       return children[prop];
     },
-    apply() {
+    apply(_target, _this, args) {
+      if (settles) return Promise.resolve(create(meta, name, true)).then(args[0], args[1]);
       report(meta, "call", name + "()");
       return create(meta, name + "()");
     },
@@ -443,11 +440,9 @@ function create(meta, name, settled) {
 }
 /* @__NO_SIDE_EFFECTS__ */
 export function __mk(meta, name) {
-  return create(meta, name);
-}
-/* @__NO_SIDE_EFFECTS__ */
-export function __mkThen(meta) {
-  return (resolve, reject) => Promise.resolve(create(meta, "then", true)).then(resolve, reject);
+  // (a \`then\` export makes the namespace a thenable: \`import()\` and
+  // \`await\` call it, and its call settles them with a mock that is none)
+  return create(meta, name, false, name === "then");
 }
 `
 }

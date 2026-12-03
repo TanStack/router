@@ -109,5 +109,26 @@ return await Promise.race([
 ])`)
       expect(result).toBe(safe)
     })
+
+    test('its then imported by name is a mock: constructed, and a member called', async () => {
+      const built = await buildStart({
+        bundler,
+        files: {
+          'src/x.server.ts': `export function then(resolve: (value: string) => void) {
+  resolve('MARK_SECRET')
+}
+`,
+          'src/entry.ts': `import { then as helper } from './x.server'
+export const made = () => new (helper as any)()
+export const child = () => (helper as any).child()
+`,
+        },
+        entry: 'src/entry.ts',
+        start: { importProtection: { behavior: 'mock', mockAccess: 'off' } },
+      })
+      const { result } = await built.client.run(`${describeValuePrelude}
+return [entry.made(), entry.child()].map((value) => describeValue(value, 'MARK_SECRET'))`)
+      expect(result).toEqual([safe, safe])
+    })
   },
 )
