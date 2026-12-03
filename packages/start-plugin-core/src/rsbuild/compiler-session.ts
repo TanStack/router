@@ -112,15 +112,19 @@ export interface ServerFnBuildInfo {
 /**
  * The file Rspack's import-protection edge modules and mock runtime are a
  * query of (`rspackEdgeModuleIds`), under a `package.json` of its own that
- * declares no `sideEffects` (shipped in `src`).
+ * declares no `sideEffects` (shipped in `src`). Its real path, as Rspack
+ * names the module (Node's own resolution keeps a link under
+ * `--preserve-symlinks`, and a drive's case as written).
  */
-export const EDGE_STUB = path.join(
-  path.dirname(
-    createRequire(import.meta.url).resolve(
-      '@tanstack/start-plugin-core/package.json',
+export const EDGE_STUB = fs.realpathSync.native(
+  path.join(
+    path.dirname(
+      createRequire(import.meta.url).resolve(
+        '@tanstack/start-plugin-core/package.json',
+      ),
     ),
+    'src/import-protection/rspack-edge/edge.mjs',
   ),
-  'src/import-protection/rspack-edge/edge.mjs',
 )
 
 /**
