@@ -50,6 +50,12 @@ describe.each(startBundlers)('%s build: server-only routes', (bundler) => {
     'src/routes/string-keys-api.tsx': `${routeHead}export const Route = createFileRoute('/string-keys-api')({ 'server': { handlers: {} } })\n`,
     'src/routes/aliased.tsx': `${routeHead}const PageRoute = createFileRoute('/aliased')({ server: { handlers: {} }, component: Page })\nexport { PageRoute as Route }\n`,
     'src/routes/aliased-api.tsx': `${routeHead}const ApiRoute = createFileRoute('/aliased-api')({ server: { handlers: {} } })\nexport { ApiRoute as Route }\n`,
+    // A `Route` written after its declaration is what the last write made
+    'src/routes/reassigned.tsx': `${routeHead}import { page } from '../deps/reassigned-page'
+export let Route = createFileRoute('/reassigned')({ server: { handlers: {} } })
+Route = page
+`,
+    'src/deps/reassigned-page.tsx': `${routeHead}export const page = createFileRoute('/reassigned')({ component: Page })\n`,
     'src/router.ts': `import { routeTree } from './routeTree.gen'
 export const getRouter = () => ({ routeTree })
 `,
@@ -100,6 +106,10 @@ export const Route = createFileRoute('/cast-${slug(name)}')(${wrap(
     test('a route with only server handlers is not in the client route tree', () => {
       expect(clientRoutes).not.toContain(api)
     })
+  })
+
+  test('a route whose Route export is reassigned to a route with a component is in the client route tree', () => {
+    expect(clientRoutes).toContain('/reassigned')
   })
 
   describe.each(pageOptions)('$name', ({ name }) => {
