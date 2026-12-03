@@ -61,6 +61,7 @@ function resolveDevUrl(rootDirectory: string, filePath: string): string {
 
 export type DevStylesEnvironment = Pick<DevEnvironment, 'transformRequest'> & {
   moduleGraph: Pick<DevEnvironment['moduleGraph'], 'getModuleByUrl'>
+  pluginContainer?: Pick<DevEnvironment['pluginContainer'], 'resolveId'>
   addSafeModule?: (id: string) => void
 }
 
@@ -201,7 +202,11 @@ async function resolveEntry(
   // Only transform if needed so transformResult.deps is available for crawling.
   if (!node?.transformResult) {
     try {
-      addSafeModule(environment, node?.id ?? entry.entryPath)
+      const resolvedId =
+        node?.id ??
+        (await environment.pluginContainer?.resolveId(entry.entryUrl))?.id ??
+        entry.entryPath
+      addSafeModule(environment, resolvedId)
       await environment.transformRequest(entry.entryUrl)
     } catch {
       // ignore - module might not exist yet

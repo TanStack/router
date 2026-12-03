@@ -803,4 +803,92 @@ describe('collectDevStyles', () => {
     expect(clientSafeModules.has(styleId)).toBe(true)
     expect(css).toContain('.vue-allowlist {}')
   })
+
+  test('registers the resolved module ID for symlinked cold-graph route entries', async () => {
+    const serverSafeModules = new Set<string>()
+    const clientSafeModules = new Set<string>()
+    const resolvedEntryId = '/real/packages/web/src/routes/index.tsx'
+    const resolvedCssId = '/real/packages/web/src/styles/home.css'
+    const serverModules = new Map<string, EnvironmentModuleNode>()
+
+    const serverEnvironment = {
+      addSafeModule(id: string) {
+        serverSafeModules.add(id)
+      },
+      pluginContainer: {
+        async resolveId(url: string) {
+          if (url === '/src/routes/index.tsx') {
+            return { id: resolvedEntryId }
+          }
+          return null
+        },
+      },
+      moduleGraph: {
+        async getModuleByUrl(url: string) {
+          return serverModules.get(url)
+        },
+      },
+      async transformRequest(url: string) {
+        if (url === '/src/routes/index.tsx') {
+          if (!serverSafeModules.has(resolvedEntryId)) {
+            throw Object.assign(new Error(`Denied ID ${resolvedEntryId}`), {
+              code: 'ERR_DENIED_ID',
+              id: resolvedEntryId,
+            })
+          }
+          const cssNode = createCssNode('/src/styles/home.css', '')
+          cssNode.id = resolvedCssId
+          cssNode.file = resolvedCssId
+          const entryNode = createEntryNode(
+            '/src/routes/index.tsx',
+            '/src/styles/home.css',
+          )
+          entryNode.id = resolvedEntryId
+          serverModules.set(entryNode.url, entryNode)
+          serverModules.set(cssNode.url, cssNode)
+          return entryNode.transformResult
+        }
+        return null
+      },
+    }
+
+    const clientEnvironment = {
+      addSafeModule(id: string) {
+        clientSafeModules.add(id)
+      },
+      moduleGraph: {
+        async getModuleByUrl() {
+          return undefined
+        },
+      },
+      async transformRequest(url: string) {
+        if (url === '/src/styles/home.css') {
+          if (!clientSafeModules.has(resolvedCssId)) {
+            throw Object.assign(new Error(`Denied ID ${resolvedCssId}`), {
+              code: 'ERR_DENIED_ID',
+              id: resolvedCssId,
+            })
+          }
+          return {
+            code: `const __vite__css = ${JSON.stringify('.symlink-route { color: teal; }')}`,
+            map: null,
+          }
+        }
+        return null
+      },
+    }
+
+    const css = await collectDevStyles({
+      serverEnvironment,
+      rootDirectory: '/app',
+      entries: ['/app/src/routes/index.tsx'],
+      loadCssContents: (url, moduleId) =>
+        fetchCssFromModule(clientEnvironment, url, moduleId),
+    })
+
+    expect(serverSafeModules.has(resolvedEntryId)).toBe(true)
+    expect(serverSafeModules.has('/app/src/routes/index.tsx')).toBe(false)
+    expect(clientSafeModules.has(resolvedCssId)).toBe(true)
+    expect(css).toContain('.symlink-route { color: teal; }')
+  })
 })
