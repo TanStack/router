@@ -109,6 +109,7 @@ export {
   fileChanged,
   fileModifiedAt,
   isAnalyzableSpecifier,
+  isResolverConfig,
   liveKey,
   rebuildStarts,
   releaseEnvironment,

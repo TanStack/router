@@ -24,7 +24,7 @@
 import { exportKeyOf } from './summary'
 import { namesKey, shapeKey } from './facts'
 import { pathOfId, planKeyString } from './identity'
-import { RESOLVER_CONFIG, planCacheFor } from './host'
+import { isResolverConfig, planCacheFor } from './host'
 import {
   EXTERNAL_RESOLUTION,
   ROUTE_REGISTRY,
@@ -402,10 +402,7 @@ export class ReaderMap {
       }
     }
     add(FAILED_ROW)
-    if (
-      change.kind === 'change' &&
-      (path.endsWith('/package.json') || RESOLVER_CONFIG.test(path))
-    ) {
+    if (change.kind === 'change' && isResolverConfig(path)) {
       add(EXTERNAL_ROW)
     }
     // (every file the event may move is under its directory)
@@ -534,8 +531,7 @@ function resolutionAsks(
 ): (list: ReadonlyArray<Read>) => (r: Read) => boolean {
   const { path, kind } = change
   const manifestAt = path.endsWith('/package.json')
-  const resolverConfig =
-    kind === 'change' && (manifestAt || RESOLVER_CONFIG.test(path))
+  const resolverConfig = kind === 'change' && isResolverConfig(path)
   const moves = fileMoves(change)
   const found = (r: Read): boolean => {
     const file = r.kind === 'resolution' ? check.fileOf(r) : null

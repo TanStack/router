@@ -399,7 +399,16 @@ export function fileChanged(caches: CompilerCaches, change: FileChange): void {
 }
 
 /** A TypeScript or JavaScript project file (`tsconfig.json`, `tsconfig.app.json`, `jsconfig.json`): its `paths` decide resolutions. */
-export const RESOLVER_CONFIG = /\/[jt]sconfig(?:\.[^/]*)?\.json$/
+const RESOLVER_CONFIG = /\/[jt]sconfig(?:\.[^/]*)?\.json$/
+
+/**
+ * Whether an edit of the file (a POSIX path) can move resolutions of
+ * specifiers without moving a file: a package manifest or a project file
+ * (`RESOLVER_CONFIG`).
+ */
+export function isResolverConfig(path: string): boolean {
+  return path.endsWith('/package.json') || RESOLVER_CONFIG.test(path)
+}
 
 /**
  * The files dependencies name (`fileOfRead`): a virtual module is none (its

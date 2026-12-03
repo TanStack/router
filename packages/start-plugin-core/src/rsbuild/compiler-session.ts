@@ -9,7 +9,8 @@
  * (`compiler-loader.ts`); the server-fn facts and each module's record,
  * its plan's read list, which its compiler's check asks again
  * (`ModuleRecords`: the bundler lists the changed paths; a module depends
- * on no file but its own, its resolutions' missed paths and manifests),
+ * on no file but its own, its resolutions' missed paths and the manifests
+ * and project files they read),
  * kept in `buildInfo` where the cache outlives the process; and the intake
  * of file events and registry changes. The
  * Rspack hooks live in `host-plugin.ts`; this module is bundler-API free
@@ -26,6 +27,7 @@ import {
   identify,
   loaderText,
   locatedDiagnostic,
+  isResolverConfig,
   normalizePath,
   pathOfId,
 } from '@tanstack/router-utils/compiler'
@@ -1400,19 +1402,20 @@ export class StartRsbuildCompilerSession {
   /**
    * Each plan's record (by its dependencies, which the plan's outputs
    * share): its list as `buildInfo` keeps it (`persisted`), and the paths
-   * its resolutions missed and the manifests they read, which each module
-   * of the plan depends on.
+   * its resolutions missed and the manifests and project files they read
+   * (`isResolverConfig`), which each module of the plan depends on.
    */
   private readonly planRecords = new WeakMap<
     object,
-    { text?: string; missing: Array<string>; manifests: Array<string> }
+    { text?: string; missing: Array<string>; configs: Array<string> }
   >()
 
   /**
    * A module's record, on a compiler that checks records: its plan's read
    * list (`reads`, null: none), which the compiler's records take; each of
    * its resolutions' missed paths (Rspack builds the module again when one
-   * appears) and manifests becomes the module's dependency. Gives the list
+   * appears) and resolver configuration files becomes the module's
+   * dependency. Gives the list
    * as JSON where the cache outlives the process (`persisted`).
    */
   private reads(
@@ -1436,7 +1439,7 @@ export class StartRsbuildCompilerSession {
     let plan = this.planRecords.get(reads.dependencies)
     if (!plan) {
       const missing = new Set<string>()
-      const manifests = new Set<string>()
+      const configs = new Set<string>()
       for (const fp of reads.dependencies as ReadonlyArray<RecordedResolution>) {
         const seen = fp.seen as ResolverSeen | undefined
         if (seen === undefined) {
@@ -1449,8 +1452,8 @@ export class StartRsbuildCompilerSession {
           missing.add(file)
         }
         for (const file of seen.fileDependencies ?? []) {
-          if (path.basename(file) === 'package.json') {
-            manifests.add(file)
+          if (isResolverConfig(normalizePath(file))) {
+            configs.add(file)
           }
         }
         if (state.persistsModules || state.keepsLinks) {
@@ -1462,14 +1465,14 @@ export class StartRsbuildCompilerSession {
           ? this.persisted(state.records, reads)
           : undefined,
         missing: [...missing],
-        manifests: [...manifests],
+        configs: [...configs],
       }
       this.planRecords.set(reads.dependencies, plan)
     }
     for (const file of plan.missing) {
       ctx.addMissingDependency(file)
     }
-    for (const file of plan.manifests) {
+    for (const file of plan.configs) {
       ctx.addDependency(file)
     }
     return plan.text
@@ -1504,7 +1507,7 @@ export class StartRsbuildCompilerSession {
       if (
         present !== null &&
         link !== file &&
-        path.basename(link) !== 'package.json' &&
+        !isResolverConfig(link) &&
         this.realOf(link) === present
       ) {
         ;(fp.links ??= []).push(link)
