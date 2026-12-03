@@ -1,11 +1,11 @@
 /**
  * String helpers for generated code. The literals they print hold no raw
  * line terminator (generated text may: the OutputBuilder counts its lines
- * as it counts the source's).
+ * as it counts the source's) and no NUL.
  */
 
 /** A character `stringLiteral` escapes (the common specifier or name has none). */
-const NEEDS_ESCAPE = /[\\\n\r\u2028\u2029'"]/
+const NEEDS_ESCAPE = /[\0\\\n\r\u2028\u2029'"]/
 
 /** Prints a JavaScript string literal with the given quote. */
 export function stringLiteral(value: string, quote: "'" | '"' = "'"): string {
@@ -16,6 +16,10 @@ export function stringLiteral(value: string, quote: "'" | '"' = "'"): string {
   for (let i = 0; i < value.length; i++) {
     const c = value.charCodeAt(i)
     switch (c) {
+      case 0:
+        // (not `\0`: before a digit, an octal escape)
+        out += '\\x00'
+        break
       case 92:
         out += '\\\\'
         break
@@ -101,7 +105,14 @@ const RESERVED = new Set([
   'eval',
 ])
 
-const IDENTIFIER_NAME = /^[\p{ID_Start}$_][\p{ID_Continue}$‌‍]*$/u
+/**
+ * Regex sources (Unicode mode) of an identifier's first character and of
+ * the others, as JavaScript defines them.
+ */
+export const ID_START = String.raw`[$_\p{ID_Start}]`
+export const ID_PART = String.raw`[$\u200c\u200d\p{ID_Continue}]`
+
+const IDENTIFIER_NAME = new RegExp(`^${ID_START}${ID_PART}*$`, 'u')
 
 /** Whether `name` can be a binding identifier in a module. */
 export function isValidIdentifier(name: string): boolean {

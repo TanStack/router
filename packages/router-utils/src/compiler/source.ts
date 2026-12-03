@@ -5,6 +5,7 @@
  */
 import { CHILD_KEYS, parse } from 'yuku'
 import { SourceText } from './output-builder'
+import { ID_PART } from './strings'
 import type { Node, SourceFile } from 'yuku'
 import type { Lang } from './identity'
 import type { Diagnostic } from './diagnostics'
@@ -109,8 +110,10 @@ export function patternIdentifiers(
   }
 }
 
-const IDENTIFIER_NAME =
-  /(?:[\p{ID_Continue}$\u200c\u200d]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})+/uy
+const IDENTIFIER_NAME = new RegExp(
+  String.raw`(?:${ID_PART}|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})+`,
+  'uy',
+)
 
 /**
  * The range of a binding's name as written: an identifier's own range holds

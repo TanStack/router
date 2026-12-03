@@ -25,6 +25,13 @@ describe('stringLiteral', () => {
     expect(evaluate(literal)).toBe(value)
   })
 
+  it('escapes NUL, a path with `#` starts with (`\0#`), so no output holds the raw character', () => {
+    const value = '\0#/app/x.ts\0'
+    const literal = stringLiteral(value)
+    expect(literal).toBe("'\\x00#/app/x.ts\\x00'")
+    expect(evaluate(literal)).toBe(value)
+  })
+
   it('escapes only the quote it prints with, round-tripping either way', () => {
     const value = `it's "quoted"`
     const single = stringLiteral(value, "'")
@@ -50,7 +57,15 @@ describe('specifierLiteral', () => {
 
 describe('identifiers', () => {
   it('accepts binding identifiers and rejects reserved words, the empty name and bad starts', () => {
-    for (const ok of ['x', '$', '_y1', 'über', 'ಠ_ಠ', 'awaitable']) {
+    for (const ok of [
+      'x',
+      '$',
+      '_y1',
+      'über',
+      'ಠ_ಠ',
+      'awaitable',
+      'a\u200cb\u200d',
+    ]) {
       expect(isValidIdentifier(ok), ok).toBe(true)
     }
     for (const bad of ['', '1x', 'a-b', 'class', 'let', 'eval', 'arguments']) {

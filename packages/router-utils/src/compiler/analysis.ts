@@ -18,7 +18,7 @@ import {
   isTypeOnlyExport,
 } from './declarations'
 import { MutationModel } from './mutation'
-import { ownEntry } from './strings'
+import { ID_PART, ID_START, ownEntry } from './strings'
 import type { Header, Range } from './header'
 import type { SymbolId } from './symbols'
 import type { TopLevelItem, Unit, UnitId } from './units'
@@ -1184,8 +1184,10 @@ function metadataNames(
  * A pragma's name and what it says: an identifier as JavaScript defines one
  * (Unicode included), dotted (`Preact.h`).
  */
-const PRAGMA_NAMES =
-  /@(jsxFrag|jsxRuntime|jsx)\s+([$_\p{ID_Start}][$\u200c\u200d\p{ID_Continue}]*(?:\.[$_\p{ID_Start}][$\u200c\u200d\p{ID_Continue}]*)*)/gu
+const PRAGMA_NAMES = new RegExp(
+  String.raw`@(jsxFrag|jsxRuntime|jsx)\s+(${ID_START}${ID_PART}*(?:\.${ID_START}${ID_PART}*)*)`,
+  'gu',
+)
 
 /**
  * The names a classic JSX transform's calls start with (`h` of `@jsx h`,
