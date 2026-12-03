@@ -193,12 +193,18 @@ const leadingCommentRe =
  * lines, so it stays with its statement, whatever its explanation names
  * (`@jsx`, `@license`) and with a blank line before the statement.
  */
-function isSuppression(file: SourceFile, comment: SourceFile['comments'][number]) {
+function isSuppression(
+  file: SourceFile,
+  comment: SourceFile['comments'][number],
+) {
   const text = file.source.slice(comment.start, comment.end)
   return comment.type === 'Line'
     ? /^\/\/\/?\s*@ts-(?:expect-error|ignore)/.test(text)
     : /^(?:\/|\*)*\s*@ts-(?:expect-error|ignore)/.test(
-        text.split(/\r\n?|[\n\u2028\u2029]/).at(-1)!.trimStart(),
+        text
+          .split(/\r\n?|[\n\u2028\u2029]/)
+          .at(-1)!
+          .trimStart(),
       )
 }
 
@@ -328,36 +334,28 @@ export function analyzeRouteFile(
     }
   }
 
-  // The constructor of the file's kind (repaired: a root constructor in a
-  // route file and a file route constructor in the root route file too)
-  const wanted: RouteConstructorName =
-    expected.kind === 'root'
-      ? 'createRootRoute'
-      : expected.kind === 'lazy'
-        ? 'createLazyFileRoute'
-        : 'createFileRoute'
-  const keeps =
-    call.constructor === wanted ||
-    (expected.kind === 'root' &&
-      call.constructor === 'createRootRouteWithContext')
-  let calleeText = source.slice(callee.start, callee.end)
-  if (!keeps || isUnbound(call)) {
-    if (call.property) {
-      const { property } = call
-      calleeText =
-        source.slice(callee.start, property.start) +
+  // The repair `routeCallOf` decided, which a route compiler waits for
+  // (`call.repair`): the constructor of the file's kind (a root constructor
+  // in a route file and a file route constructor in the root route file
+  // too), bound to an import, and the curried call
+  if (call.repair !== 'none') {
+    const wanted: RouteConstructorName =
+      expected.kind === 'root'
+        ? 'createRootRoute'
+        : expected.kind === 'lazy'
+          ? 'createLazyFileRoute'
+          : 'createFileRoute'
+    const { property } = call
+    const calleeText = property
+      ? source.slice(callee.start, property.start) +
         wanted +
         source.slice(property.end, callee.end)
-    } else {
-      calleeText = bindConstructor(file, source, expected, wanted, call, {
-        splices,
-        callee,
-      })
-    }
-  }
-  const idText = `(${lit(expected.routeId, expected.style.quote)})`
-  if (expected.kind === 'root') {
-    if (!keeps) {
+      : bindConstructor(file, source, expected, wanted, call, {
+          splices,
+          callee,
+        })
+    const idText = `(${lit(expected.routeId, expected.style.quote)})`
+    if (expected.kind === 'root') {
       // `createFileRoute('/x')(options)` and `createFileRoute(options)`:
       // `createRootRoute(options)`
       const replaced = idCall ?? callee
@@ -366,20 +364,20 @@ export function analyzeRouteFile(
         end: replaced.end,
         text: calleeText,
       })
-    }
-  } else if (call.constructor === 'createRootRouteWithContext' && idCall) {
-    // `createRootRouteWithContext<C>()(options)`: `createFileRoute('/x')(options)`
-    splices.push({
-      start: idCall.start,
-      end: idCall.end,
-      text: calleeText + idText,
-    })
-  } else {
-    // (a call without an id call, `createFileRoute(options)` or
-    // `createRootRoute(options)`, is repaired into the curried call)
-    const text = idCall ? calleeText : calleeText + idText
-    if (text !== source.slice(callee.start, callee.end)) {
-      splices.push({ start: callee.start, end: callee.end, text })
+    } else if (call.constructor === 'createRootRouteWithContext' && idCall) {
+      // `createRootRouteWithContext<C>()(options)`: `createFileRoute('/x')(options)`
+      splices.push({
+        start: idCall.start,
+        end: idCall.end,
+        text: calleeText + idText,
+      })
+    } else {
+      // (a call without an id call, `createFileRoute(options)` or
+      // `createRootRoute(options)`, is repaired into the curried call)
+      const text = idCall ? calleeText : calleeText + idText
+      if (text !== source.slice(callee.start, callee.end)) {
+        splices.push({ start: callee.start, end: callee.end, text })
+      }
     }
   }
 
