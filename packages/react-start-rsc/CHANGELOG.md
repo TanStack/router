@@ -1,5 +1,18 @@
 # @tanstack/react-start-rsc
 
+## 0.1.70
+
+### Patch Changes
+
+- [#9030](https://github.com/TanStack/router/pull/9030) [`a47dc36`](https://github.com/TanStack/router/commit/a47dc36d03103e3868b97005bab0905c993875ab) - Declaration files are now emitted to `dist/esm`, next to the JavaScript, instead of `dist/esm/src`. Imports through the package's `exports` resolve as before. Only deep imports of `dist/esm/src/*` are affected.
+
+- Updated dependencies [[`75f1d84`](https://github.com/TanStack/router/commit/75f1d84f17c92f275cc7c16e9a4c004e1229edc6), [`7d3d3ca`](https://github.com/TanStack/router/commit/7d3d3cac8c8d89a117a2c9eb879593e0b73c3fbe)]:
+  - @tanstack/react-router@1.170.47
+  - @tanstack/router-core@1.171.40
+  - @tanstack/start-client-core@1.170.40
+  - @tanstack/start-plugin-core@1.173.1
+  - @tanstack/start-storage-context@1.167.42
+
 ## 0.1.69
 
 ### Patch Changes

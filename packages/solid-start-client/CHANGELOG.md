@@ -1,5 +1,14 @@
 # @tanstack/solid-start-client
 
+## 1.168.43
+
+### Patch Changes
+
+- Updated dependencies [[`7d3d3ca`](https://github.com/TanStack/router/commit/7d3d3cac8c8d89a117a2c9eb879593e0b73c3fbe)]:
+  - @tanstack/router-core@1.171.40
+  - @tanstack/solid-router@1.170.44
+  - @tanstack/start-client-core@1.170.40
+
 ## 1.168.42
 
 ### Patch Changes

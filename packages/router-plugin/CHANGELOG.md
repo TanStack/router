@@ -1,5 +1,14 @@
 # @tanstack/router-plugin
 
+## 1.170.1
+
+### Patch Changes
+
+- Updated dependencies [[`75f1d84`](https://github.com/TanStack/router/commit/75f1d84f17c92f275cc7c16e9a4c004e1229edc6), [`7d3d3ca`](https://github.com/TanStack/router/commit/7d3d3cac8c8d89a117a2c9eb879593e0b73c3fbe)]:
+  - @tanstack/react-router@1.170.47
+  - @tanstack/router-core@1.171.40
+  - @tanstack/router-generator@1.169.1
+
 ## 1.170.0
 
 ### Minor Changes

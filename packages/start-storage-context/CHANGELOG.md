@@ -1,5 +1,12 @@
 # @tanstack/start-storage-context
 
+## 1.167.42
+
+### Patch Changes
+
+- Updated dependencies [[`7d3d3ca`](https://github.com/TanStack/router/commit/7d3d3cac8c8d89a117a2c9eb879593e0b73c3fbe)]:
+  - @tanstack/router-core@1.171.40
+
 ## 1.167.41
 
 ### Patch Changes

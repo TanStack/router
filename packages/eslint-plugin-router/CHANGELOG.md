@@ -1,5 +1,11 @@
 # @tanstack/eslint-plugin-router
 
+## 1.163.0
+
+### Minor Changes
+
+- [#9077](https://github.com/TanStack/router/pull/9077) [`430068e`](https://github.com/TanStack/router/commit/430068e494b44e5289d40523455f29e2fbd9bd6f) - Add the React-only TanStack Router ESLint rule (`no-unselected-router-state`) and dedicated `flat/react-recommended` and `react-recommended` configs while keeping `flat/recommended` and `recommended` framework-agnostic. Also fix `create-route-property-order` crashing on non-identifier spread elements or dropping non-identifier and computed properties, and withhold autofix when reordering crosses a spread, computed key, or quoted checked property.
+
 ## 1.162.0
 
 ### Minor Changes

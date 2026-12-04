@@ -1,5 +1,16 @@
 # @tanstack/react-router
 
+## 1.170.47
+
+### Patch Changes
+
+- [#9011](https://github.com/TanStack/router/pull/9011) [`75f1d84`](https://github.com/TanStack/router/commit/75f1d84f17c92f275cc7c16e9a4c004e1229edc6) - Fix `export 'use' was not found in 'react'` errors in React 18 production builds with Rspack and webpack.
+
+- [#9031](https://github.com/TanStack/router/pull/9031) [`7d3d3ca`](https://github.com/TanStack/router/commit/7d3d3cac8c8d89a117a2c9eb879593e0b73c3fbe) - Remove the `preloadIntentProximity` link option and the `defaultPreloadIntentProximity` router option, which were never implemented.
+
+- Updated dependencies [[`7d3d3ca`](https://github.com/TanStack/router/commit/7d3d3cac8c8d89a117a2c9eb879593e0b73c3fbe)]:
+  - @tanstack/router-core@1.171.40
+
 ## 1.170.46
 
 ### Patch Changes
