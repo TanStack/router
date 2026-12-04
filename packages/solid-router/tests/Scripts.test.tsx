@@ -234,6 +234,75 @@ describe('ssr scripts', () => {
     )
   })
 
+  test('client renders route scripts before manifest scripts across matches', async () => {
+    const rootRoute = createRootRoute({
+      scripts: () => [
+        { id: 'root-route-script', type: 'application/json', children: 'r1' },
+      ],
+      component: () => (
+        <div>
+          <Outlet />
+          <Scripts />
+        </div>
+      ),
+    })
+
+    const indexRoute = createRoute({
+      path: '/',
+      getParentRoute: () => rootRoute,
+      scripts: () => [
+        { id: 'index-route-script', type: 'application/json', children: 'r2' },
+      ],
+      component: () => <div data-testid="solid-order-index">index</div>,
+    })
+
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      routeTree: rootRoute.addChildren([indexRoute]),
+      isServer: false,
+    })
+    router.ssr = {
+      manifest: {
+        routes: {
+          [rootRoute.id]: {
+            scripts: [
+              {
+                attrs: { id: 'root-manifest-script', type: 'application/json' },
+                children: 'm1',
+              },
+            ],
+          },
+          [indexRoute.id]: {
+            scripts: [
+              {
+                attrs: {
+                  id: 'index-manifest-script',
+                  type: 'application/json',
+                },
+                children: 'm2',
+              },
+            ],
+          },
+        },
+      },
+    }
+
+    await router.load()
+
+    const { container } = render(() => <RouterProvider router={router} />)
+    expect(await screen.findByTestId('solid-order-index')).toBeInTheDocument()
+
+    const ids = Array.from(container.querySelectorAll('script[id]')).map(
+      (el) => el.id,
+    )
+    expect(ids).toEqual([
+      'root-route-script',
+      'index-route-script',
+      'root-manifest-script',
+      'index-manifest-script',
+    ])
+  })
+
   test('keeps manifest stylesheet links mounted across repeated Link navigations', async () => {
     const history = createTestBrowserHistory()
 
