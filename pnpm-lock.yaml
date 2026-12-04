@@ -706,21 +706,39 @@ importers:
 
   benchmarks/ssr:
     dependencies:
+      '@tanstack/react-query':
+        specifier: ^5.102.0
+        version: 5.102.0(react@19.2.9)
       '@tanstack/react-router':
         specifier: workspace:*
         version: link:../../packages/react-router
+      '@tanstack/react-router-ssr-query':
+        specifier: workspace:*
+        version: link:../../packages/react-router-ssr-query
       '@tanstack/react-start':
         specifier: workspace:*
         version: link:../../packages/react-start
+      '@tanstack/solid-query':
+        specifier: ^5.102.0
+        version: 5.102.0(solid-js@1.9.12)
       '@tanstack/solid-router':
         specifier: workspace:^
         version: link:../../packages/solid-router
+      '@tanstack/solid-router-ssr-query':
+        specifier: workspace:*
+        version: link:../../packages/solid-router-ssr-query
       '@tanstack/solid-start':
         specifier: workspace:*
         version: link:../../packages/solid-start
+      '@tanstack/vue-query':
+        specifier: ^5.102.0
+        version: 5.102.0(vue@3.5.25(@typescript/typescript6@6.0.2))
       '@tanstack/vue-router':
         specifier: workspace:*
         version: link:../../packages/vue-router
+      '@tanstack/vue-router-ssr-query':
+        specifier: workspace:*
+        version: link:../../packages/vue-router-ssr-query
       '@tanstack/vue-start':
         specifier: workspace:*
         version: link:../../packages/vue-start
