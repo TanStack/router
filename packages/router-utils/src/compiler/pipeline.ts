@@ -5,6 +5,7 @@
  * publication. D: emission on demand.
  */
 import {
+  OWNED_QUERY_RE,
   deriveId,
   edgeKeyOf,
   identify,
@@ -546,31 +547,45 @@ async function runAttempt(
   // entry, no row, nothing a file event asks again)
   const resolveFrom = (
     specifier: string,
-    importer: string,
-  ): Promise<string | null> =>
-    !isAnalyzableSpecifier(specifier) &&
-    !caches.rawFacts.isKnownSpecifier(specifier)
-      ? Promise.resolve(null)
-      : once(`resolve\0${importer}\0${specifier}`, async () => {
-          const entry: Read & { kind: 'resolution' } = {
-            kind: 'resolution',
-            env: env.name,
-            importer,
-            specifier,
-            resolved: null,
-          }
-          const resolved = (entry.resolved = await resolveForAnalysis(
-            caches,
-            host,
-            importer,
-            specifier,
-            entry,
-          ))
-          list.record(`resolve\0${importer}\0${specifier}`, entry)
-          list.note(resolutionRow(resolved), 'resolution')
-          // an external has nothing readable behind it
-          return resolved === EXTERNAL_RESOLUTION ? null : resolved
-        })
+    asked: string,
+  ): Promise<string | null> => {
+    if (
+      !isAnalyzableSpecifier(specifier) &&
+      !caches.rawFacts.isKnownSpecifier(specifier)
+    ) {
+      return Promise.resolve(null)
+    }
+    // A derived output of a file (`?tsr-split=…`, `?tss-serverfn-handler`, …)
+    // shares its file's answer, asked from the file's id: no host's resolver
+    // reads a compiler-owned query (Start's Rspack resolver is given the
+    // importer's directory, the Vite resolvers read its path; conditions and
+    // layers are the environment's, one per attempt), and the plan was made
+    // from the file's answers (prefetch). A foreign query names another
+    // source and stays (`HostServices.resolve`)
+    const importer = OWNED_QUERY_RE.test(asked)
+      ? identify(asked).canonicalId
+      : asked
+    return once(`resolve\0${importer}\0${specifier}`, async () => {
+      const entry: Read & { kind: 'resolution' } = {
+        kind: 'resolution',
+        env: env.name,
+        importer,
+        specifier,
+        resolved: null,
+      }
+      const resolved = (entry.resolved = await resolveForAnalysis(
+        caches,
+        host,
+        importer,
+        specifier,
+        entry,
+      ))
+      list.record(`resolve\0${importer}\0${specifier}`, entry)
+      list.note(resolutionRow(resolved), 'resolution')
+      // an external has nothing readable behind it
+      return resolved === EXTERNAL_RESOLUTION ? null : resolved
+    })
+  }
   /** A wait on a module's raw facts (`HostServices.awaitVirtual`). */
   const awaitFacts = <T>(canonicalId: string, read: Promise<T>): Promise<T> =>
     host.awaitVirtual && isVirtualId(canonicalId)
