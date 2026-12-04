@@ -3,10 +3,12 @@ import { AST_NODE_TYPES, ESLintUtils, TSESLint } from '@typescript-eslint/utils'
 import { getDocsUrl } from '../../utils/get-docs-url'
 import { detectTanstackRouterImports } from '../../utils/detect-router-imports'
 import {
-  findVariable,
+  collectReturnExpressions,
   getMemberPropertyName,
   getPropertyKeyName,
+  getterAlwaysReturnsUndefined,
   isUndefinedExpression,
+  resolveIdentifierVariable,
   unwrapExpression,
 } from '../../utils/ast-utils'
 import {
@@ -41,7 +43,10 @@ type AnalyzableFunction =
   | TSESTree.FunctionExpression
   | TSESTree.FunctionDeclaration
 
-function isFreshAllocationLiteralOrConstructor(node: TSESTree.Node): boolean {
+function isFreshAllocationLiteralOrConstructor(
+  node: TSESTree.Node,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+): boolean {
   const unwrapped = unwrapExpression(node)
 
   if (
@@ -53,10 +58,28 @@ function isFreshAllocationLiteralOrConstructor(node: TSESTree.Node): boolean {
 
   if (unwrapped.type === AST_NODE_TYPES.NewExpression) {
     const callee = unwrapExpression(unwrapped.callee)
-    return (
-      callee.type === AST_NODE_TYPES.Identifier &&
-      FRESH_CONSTRUCTORS.has(callee.name)
-    )
+    if (callee.type !== AST_NODE_TYPES.Identifier) {
+      return false
+    }
+    if (FRESH_CONSTRUCTORS.has(callee.name)) {
+      return true
+    }
+    if (callee.name === 'Object') {
+      const firstArg = unwrapped.arguments[0]
+      if (firstArg === undefined) {
+        return true
+      }
+      if (firstArg.type === AST_NODE_TYPES.SpreadElement) {
+        return false
+      }
+      const unwrappedArg = unwrapExpression(firstArg)
+      return (
+        unwrappedArg.type === AST_NODE_TYPES.Literal ||
+        unwrappedArg.type === AST_NODE_TYPES.TemplateLiteral ||
+        isUndefinedExpression(unwrappedArg, sourceCode) ||
+        isFreshAllocationLiteralOrConstructor(unwrappedArg, sourceCode)
+      )
+    }
   }
 
   return false
@@ -66,7 +89,7 @@ function resolveSameFileFunction(
   node: TSESTree.Identifier,
   sourceCode: Readonly<TSESLint.SourceCode>,
 ): AnalyzableFunction | null {
-  const variable = findVariable(sourceCode.getScope(node), node.name)
+  const variable = resolveIdentifierVariable(node, sourceCode)
   if (variable === null) {
     return null
   }
@@ -171,7 +194,7 @@ function resolveSelectorHookName(
   }
 
   if (receiver.type === AST_NODE_TYPES.Identifier) {
-    const variable = findVariable(sourceCode.getScope(receiver), receiver.name)
+    const variable = resolveIdentifierVariable(receiver, sourceCode)
     if (variable !== null && variable.defs.length === 1) {
       const def = variable.defs[0]
       if (
@@ -190,7 +213,11 @@ function resolveSelectorHookName(
   return null
 }
 
-function isLikelyStringExpression(node: TSESTree.Node): boolean {
+function isLikelyStringExpression(
+  node: TSESTree.Node,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+  seenVariables: Set<TSESLint.Scope.Variable> = new Set(),
+): boolean {
   const unwrapped = unwrapExpression(node)
 
   if (
@@ -217,11 +244,40 @@ function isLikelyStringExpression(node: TSESTree.Node): boolean {
         return true
       }
       if (methodName !== null && SLICE_OR_CONCAT_METHODS.has(methodName)) {
-        return isLikelyStringExpression(callee.object)
+        return isLikelyStringExpression(
+          callee.object,
+          sourceCode,
+          seenVariables,
+        )
       }
     }
     if (callee.type === AST_NODE_TYPES.Identifier && callee.name === 'String') {
       return true
+    }
+  }
+
+  if (unwrapped.type === AST_NODE_TYPES.Identifier) {
+    const variable = resolveIdentifierVariable(unwrapped, sourceCode)
+    if (
+      variable !== null &&
+      !seenVariables.has(variable) &&
+      variable.defs.length === 1
+    ) {
+      const def = variable.defs[0]
+      if (
+        def !== undefined &&
+        def.type === TSESLint.Scope.DefinitionType.Variable &&
+        def.node.id.type === AST_NODE_TYPES.Identifier &&
+        def.parent.kind === 'const' &&
+        def.node.init !== null
+      ) {
+        seenVariables.add(variable)
+        return isLikelyStringExpression(
+          def.node.init,
+          sourceCode,
+          seenVariables,
+        )
+      }
     }
   }
 
@@ -232,13 +288,13 @@ function isFreshReferenceExpression(
   node: TSESTree.Node,
   sourceCode: Readonly<TSESLint.SourceCode>,
   currentFn: AnalyzableFunction,
-  seenIdentifiers: Set<string>,
+  activeVariables: Set<TSESLint.Scope.Variable>,
   visitedFns: Set<AnalyzableFunction>,
   callDepth: number,
 ): boolean {
   const unwrapped = unwrapExpression(node)
 
-  if (isFreshAllocationLiteralOrConstructor(unwrapped)) {
+  if (isFreshAllocationLiteralOrConstructor(unwrapped, sourceCode)) {
     return true
   }
 
@@ -252,11 +308,25 @@ function isFreshReferenceExpression(
 
       const receiver = unwrapExpression(callee.object)
       if (receiver.type === AST_NODE_TYPES.Identifier) {
-        if (
-          receiver.name === 'Object' &&
-          STATIC_OBJECT_FRESH_METHODS.has(methodName)
-        ) {
-          return true
+        if (receiver.name === 'Object') {
+          if (STATIC_OBJECT_FRESH_METHODS.has(methodName)) {
+            return true
+          }
+          if (methodName === 'assign') {
+            const targetArg = unwrapped.arguments[0]
+            return (
+              targetArg !== undefined &&
+              targetArg.type !== AST_NODE_TYPES.SpreadElement &&
+              isFreshReferenceExpression(
+                targetArg,
+                sourceCode,
+                currentFn,
+                activeVariables,
+                visitedFns,
+                callDepth,
+              )
+            )
+          }
         }
         if (
           receiver.name === 'Array' &&
@@ -271,7 +341,7 @@ function isFreshReferenceExpression(
       }
 
       if (SLICE_OR_CONCAT_METHODS.has(methodName)) {
-        return !isLikelyStringExpression(callee.object)
+        return !isLikelyStringExpression(callee.object, sourceCode)
       }
 
       if (REDUCE_METHODS.has(methodName)) {
@@ -279,7 +349,7 @@ function isFreshReferenceExpression(
         return (
           initArg !== undefined &&
           initArg.type !== AST_NODE_TYPES.SpreadElement &&
-          isFreshAllocationLiteralOrConstructor(initArg)
+          isFreshAllocationLiteralOrConstructor(initArg, sourceCode)
         )
       }
     }
@@ -310,7 +380,7 @@ function isFreshReferenceExpression(
         unwrapped.consequent,
         sourceCode,
         currentFn,
-        seenIdentifiers,
+        activeVariables,
         visitedFns,
         callDepth,
       ) ||
@@ -318,7 +388,7 @@ function isFreshReferenceExpression(
         unwrapped.alternate,
         sourceCode,
         currentFn,
-        seenIdentifiers,
+        activeVariables,
         visitedFns,
         callDepth,
       )
@@ -331,7 +401,7 @@ function isFreshReferenceExpression(
         unwrapped.right,
         sourceCode,
         currentFn,
-        seenIdentifiers,
+        activeVariables,
         visitedFns,
         callDepth,
       )
@@ -341,7 +411,7 @@ function isFreshReferenceExpression(
         unwrapped.left,
         sourceCode,
         currentFn,
-        seenIdentifiers,
+        activeVariables,
         visitedFns,
         callDepth,
       ) ||
@@ -349,7 +419,7 @@ function isFreshReferenceExpression(
         unwrapped.right,
         sourceCode,
         currentFn,
-        seenIdentifiers,
+        activeVariables,
         visitedFns,
         callDepth,
       )
@@ -363,7 +433,7 @@ function isFreshReferenceExpression(
           last,
           sourceCode,
           currentFn,
-          seenIdentifiers,
+          activeVariables,
           visitedFns,
           callDepth,
         )
@@ -372,14 +442,12 @@ function isFreshReferenceExpression(
 
   // Follow single-hop `const` bindings declared inside the analyzed function.
   if (unwrapped.type === AST_NODE_TYPES.Identifier) {
-    if (seenIdentifiers.has(unwrapped.name)) {
-      return false
-    }
-    const variable = findVariable(
-      sourceCode.getScope(unwrapped),
-      unwrapped.name,
-    )
-    if (variable !== null && variable.defs.length === 1) {
+    const variable = resolveIdentifierVariable(unwrapped, sourceCode)
+    if (
+      variable !== null &&
+      !activeVariables.has(variable) &&
+      variable.defs.length === 1
+    ) {
       const def = variable.defs[0]
       if (
         def !== undefined &&
@@ -390,69 +458,24 @@ function isFreshReferenceExpression(
         def.node.range[0] >= currentFn.range[0] &&
         def.node.range[1] <= currentFn.range[1]
       ) {
-        seenIdentifiers.add(unwrapped.name)
-        return isFreshReferenceExpression(
-          def.node.init,
-          sourceCode,
-          currentFn,
-          seenIdentifiers,
-          visitedFns,
-          callDepth,
-        )
+        activeVariables.add(variable)
+        try {
+          return isFreshReferenceExpression(
+            def.node.init,
+            sourceCode,
+            currentFn,
+            activeVariables,
+            visitedFns,
+            callDepth,
+          )
+        } finally {
+          activeVariables.delete(variable)
+        }
       }
     }
   }
 
   return false
-}
-
-function collectReturnExpressions(
-  statement: TSESTree.Statement | null | undefined,
-  results: Array<TSESTree.Expression>,
-): void {
-  if (statement === null || statement === undefined) {
-    return
-  }
-
-  switch (statement.type) {
-    case AST_NODE_TYPES.ReturnStatement:
-      if (statement.argument !== null) {
-        results.push(statement.argument)
-      }
-      return
-    case AST_NODE_TYPES.BlockStatement:
-      for (const child of statement.body) {
-        collectReturnExpressions(child, results)
-      }
-      return
-    case AST_NODE_TYPES.IfStatement:
-      collectReturnExpressions(statement.consequent, results)
-      collectReturnExpressions(statement.alternate, results)
-      return
-    case AST_NODE_TYPES.SwitchStatement:
-      for (const switchCase of statement.cases) {
-        for (const child of switchCase.consequent) {
-          collectReturnExpressions(child, results)
-        }
-      }
-      return
-    case AST_NODE_TYPES.TryStatement:
-      collectReturnExpressions(statement.block, results)
-      collectReturnExpressions(statement.handler?.body, results)
-      collectReturnExpressions(statement.finalizer, results)
-      return
-    case AST_NODE_TYPES.ForStatement:
-    case AST_NODE_TYPES.ForInStatement:
-    case AST_NODE_TYPES.ForOfStatement:
-    case AST_NODE_TYPES.WhileStatement:
-    case AST_NODE_TYPES.DoWhileStatement:
-    case AST_NODE_TYPES.LabeledStatement:
-    case AST_NODE_TYPES.WithStatement:
-      collectReturnExpressions(statement.body, results)
-      return
-    default:
-      return
-  }
 }
 
 function functionReturnsFreshReference(
@@ -472,18 +495,20 @@ function functionReturnsFreshReference(
     )
   }
 
-  const returnExpressions: Array<TSESTree.Expression> = []
+  const returnExpressions: Array<TSESTree.Expression | null> = []
   collectReturnExpressions(fn.body, returnExpressions)
 
-  return returnExpressions.some((expr) =>
-    isFreshReferenceExpression(
-      expr,
-      sourceCode,
-      fn,
-      new Set(),
-      visitedFns,
-      callDepth,
-    ),
+  return returnExpressions.some(
+    (expr) =>
+      expr !== null &&
+      isFreshReferenceExpression(
+        expr,
+        sourceCode,
+        fn,
+        new Set(),
+        visitedFns,
+        callDepth,
+      ),
   )
 }
 
@@ -500,7 +525,7 @@ export const rule = createRule({
     },
     messages: {
       requireStructuralSharing:
-        '`select` in `{{hook}}` returns a new object or array reference on every call, which causes unnecessary React re-renders. Add `structuralSharing: true` (or `structuralSharing: false` to opt out for non-serializable values), or return a stable value.',
+        '`select` in `{{hook}}` can return a new object or array reference without an explicit `structuralSharing` option, which can cause unnecessary React re-renders unless `defaultStructuralSharing: true` is configured on the router. Add `structuralSharing: true` (or `structuralSharing: false` to opt out for non-serializable values), or return a stable value.',
     },
     schema: [],
   },
@@ -548,9 +573,23 @@ export const rule = createRule({
           }
 
           if (keyName === 'select') {
-            selectProperty = prop
+            if (prop.kind === 'init') {
+              selectProperty = prop
+            } else if (prop.kind === 'get') {
+              selectProperty = null
+            }
           } else if (keyName === 'structuralSharing') {
-            hasStructuralSharing = !isUndefinedExpression(prop.value)
+            if (prop.kind === 'init') {
+              hasStructuralSharing = !isUndefinedExpression(
+                prop.value,
+                context.sourceCode,
+              )
+            } else if (prop.kind === 'get') {
+              hasStructuralSharing = !getterAlwaysReturnsUndefined(
+                prop,
+                context.sourceCode,
+              )
+            }
           }
         }
 

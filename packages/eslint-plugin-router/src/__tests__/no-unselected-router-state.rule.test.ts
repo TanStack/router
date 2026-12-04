@@ -236,8 +236,40 @@ ruleTester.run(name, rule, {
       name: 'type-only import ignored',
       code: `
         import type { useMatches } from '@tanstack/react-router'
-        declare const fn: typeof useMatches
-        fn()
+        useMatches()
+      `,
+    },
+    {
+      name: 'select getter returning function and method shorthand are valid',
+      code: `
+        import { useMatches } from '@tanstack/react-router'
+        useMatches({
+          get select() {
+            return (m: Array<unknown>) => m.length
+          },
+        })
+        useMatches({
+          select(m) {
+            return m.length
+          },
+        })
+      `,
+    },
+    {
+      name: 'locally shadowed undefined is not treated as missing select or options',
+      code: `
+        import { useRouterState } from '@tanstack/react-router'
+        function Comp(undefined: any) {
+          useRouterState(undefined)
+          useRouterState({ select: undefined })
+        }
+      `,
+    },
+    {
+      name: 'computed TypeScript-asserted select key is recognized',
+      code: `
+        import { useRouterState } from '@tanstack/react-router'
+        useRouterState({ ['select' as const]: (s) => s.status })
       `,
     },
   ],
@@ -423,6 +455,43 @@ ruleTester.run(name, rule, {
         function Comp() {
           type useMatches = string
           return useMatches()
+        }
+      `,
+      errors: [{ messageId: 'missingSelect', data: { hook: 'useMatches' } }],
+    },
+    {
+      name: 'select getter returning undefined or setter-only property is flagged',
+      code: `
+        import { useMatches } from '@tanstack/react-router'
+        useMatches({
+          get select() {
+            return undefined
+          },
+        })
+        useMatches({
+          set select(_v) {},
+        })
+      `,
+      errors: [
+        { messageId: 'missingSelect', data: { hook: 'useMatches' } },
+        { messageId: 'missingSelect', data: { hook: 'useMatches' } },
+      ],
+    },
+    {
+      name: 'namespace import with TypeScript-asserted computed member key',
+      code: `
+        import * as Router from '@tanstack/react-router'
+        Router['useMatches' as const]()
+      `,
+      errors: [{ messageId: 'missingSelect', data: { hook: 'useMatches' } }],
+    },
+    {
+      name: 'default parameter call resolves to import even when function body shadows name',
+      code: `
+        import { useMatches } from '@tanstack/react-router'
+        function Comp(matches = useMatches()) {
+          const useMatches = () => []
+          return [matches, useMatches()]
         }
       `,
       errors: [{ messageId: 'missingSelect', data: { hook: 'useMatches' } }],

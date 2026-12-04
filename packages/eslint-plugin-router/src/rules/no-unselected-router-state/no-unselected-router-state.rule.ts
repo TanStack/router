@@ -4,6 +4,7 @@ import { getDocsUrl } from '../../utils/get-docs-url'
 import { detectTanstackRouterImports } from '../../utils/detect-router-imports'
 import {
   getPropertyKeyName,
+  getterAlwaysReturnsUndefined,
   isUndefinedExpression,
   unwrapExpression,
 } from '../../utils/ast-utils'
@@ -59,7 +60,7 @@ export const rule = createRule({
           return
         }
 
-        if (isUndefinedExpression(firstArg)) {
+        if (isUndefinedExpression(firstArg, context.sourceCode)) {
           context.report({
             node,
             messageId: 'missingSelect',
@@ -89,7 +90,14 @@ export const rule = createRule({
           }
 
           if (keyName === 'select') {
-            hasSelect = !isUndefinedExpression(prop.value)
+            if (prop.kind === 'init') {
+              hasSelect = !isUndefinedExpression(prop.value, context.sourceCode)
+            } else if (prop.kind === 'get') {
+              hasSelect = !getterAlwaysReturnsUndefined(
+                prop,
+                context.sourceCode,
+              )
+            }
           }
         }
 

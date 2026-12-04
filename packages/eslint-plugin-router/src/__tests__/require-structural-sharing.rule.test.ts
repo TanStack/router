@@ -440,6 +440,52 @@ ruleTester.run(name, rule, {
         })
       `,
     },
+    {
+      name: 'new Object with existing reference and Object.assign on non-fresh target are allowed',
+      code: `
+        import { useMatches, useSearch } from '@tanstack/react-router'
+        useMatches({ select: (m) => new Object(m) })
+        useSearch({ from: '/', select: (s) => Object.assign(existingTarget, s) })
+      `,
+    },
+    {
+      name: 'slice and concat on local const string bindings are allowed',
+      code: `
+        import { useLocation } from '@tanstack/react-router'
+        const prefix = '/users'
+        useLocation({
+          select: (loc) => {
+            const path = loc.pathname
+            return path.slice(1)
+          },
+        })
+        useLocation({
+          select: () => prefix.concat('/profile'),
+        })
+      `,
+    },
+    {
+      name: 'TypeScript-asserted structuralSharing key, getter structuralSharing, and shadowed undefined are allowed',
+      code: `
+        import { useLocation } from '@tanstack/react-router'
+        useLocation({
+          select: (loc) => ({ pathname: loc.pathname }),
+          ['structuralSharing' as const]: true,
+        })
+        useLocation({
+          select: (loc) => ({ pathname: loc.pathname }),
+          get structuralSharing() {
+            return true
+          },
+        })
+        function Comp(undefined: any) {
+          return useLocation({
+            select: (loc) => ({ pathname: loc.pathname }),
+            structuralSharing: undefined,
+          })
+        }
+      `,
+    },
   ],
 
   invalid: [
@@ -656,15 +702,21 @@ ruleTester.run(name, rule, {
 
     // Constructors
     {
-      name: 'new Map, Set, Array, Object',
+      name: 'new Map, Set, Array, and fresh new Object calls',
       code: `
         import { useMatches } from '@tanstack/react-router'
         useMatches({ select: (m) => new Map(m.map((x) => [x.id, x])) })
         useMatches({ select: (m) => new Set(m.map((x) => x.id)) })
         useMatches({ select: (m) => new Array(m.length) })
-        useMatches({ select: (m) => new Object(m) })
+        useMatches({ select: () => new Object() })
+        useMatches({ select: () => new Object(null) })
+        useMatches({ select: () => new Object(1) })
+        useMatches({ select: () => new Object(undefined) })
       `,
       errors: [
+        { messageId: 'requireStructuralSharing', data: { hook: 'useMatches' } },
+        { messageId: 'requireStructuralSharing', data: { hook: 'useMatches' } },
+        { messageId: 'requireStructuralSharing', data: { hook: 'useMatches' } },
         { messageId: 'requireStructuralSharing', data: { hook: 'useMatches' } },
         { messageId: 'requireStructuralSharing', data: { hook: 'useMatches' } },
         { messageId: 'requireStructuralSharing', data: { hook: 'useMatches' } },
@@ -1077,6 +1129,54 @@ ruleTester.run(name, rule, {
         { messageId: 'requireStructuralSharing', data: { hook: 'useMatches' } },
         { messageId: 'requireStructuralSharing', data: { hook: 'useMatches' } },
         { messageId: 'requireStructuralSharing', data: { hook: 'useMatches' } },
+      ],
+    },
+    {
+      name: 'shadowed block-scoped const bindings tracked by variable identity',
+      code: `
+        import { useLocation } from '@tanstack/react-router'
+        useLocation({
+          select: (loc) => {
+            const x = loc.pathname
+            const first = x
+            {
+              const x = { pathname: loc.pathname }
+              const second = x
+              return loc.hash ? first : second
+            }
+          },
+        })
+      `,
+      errors: [
+        {
+          messageId: 'requireStructuralSharing',
+          data: { hook: 'useLocation' },
+        },
+      ],
+    },
+    {
+      name: 'computed TypeScript-asserted select key and structuralSharing getter returning undefined',
+      code: `
+        import { useLocation } from '@tanstack/react-router'
+        useLocation({
+          ['select' as const]: (loc) => ({ pathname: loc.pathname }),
+        })
+        useLocation({
+          select: (loc) => ({ pathname: loc.pathname }),
+          get structuralSharing() {
+            return undefined
+          },
+        })
+      `,
+      errors: [
+        {
+          messageId: 'requireStructuralSharing',
+          data: { hook: 'useLocation' },
+        },
+        {
+          messageId: 'requireStructuralSharing',
+          data: { hook: 'useLocation' },
+        },
       ],
     },
   ],

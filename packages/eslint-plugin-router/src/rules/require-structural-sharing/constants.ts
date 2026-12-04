@@ -45,7 +45,6 @@ export const STATIC_OBJECT_FRESH_METHODS = new Set([
   'values',
   'entries',
   'fromEntries',
-  'assign',
 ])
 
 export const STATIC_ARRAY_FRESH_METHODS = new Set(['from', 'of'])
@@ -63,7 +62,7 @@ export const ARRAY_RETURNING_METHODS = new Set([
 
 export const SLICE_OR_CONCAT_METHODS = new Set(['slice', 'concat'])
 
-export const FRESH_CONSTRUCTORS = new Set(['Map', 'Set', 'Array', 'Object'])
+export const FRESH_CONSTRUCTORS = new Set(['Map', 'Set', 'Array'])
 
 export const KNOWN_STRING_PROPERTIES = new Set([
   'pathname',

@@ -1,7 +1,7 @@
 import { AST_NODE_TYPES } from '@typescript-eslint/utils'
 import {
-  findVariable,
   getMemberPropertyName,
+  resolveIdentifierVariable,
   unwrapExpression,
 } from './ast-utils'
 import type { ESLintUtils, TSESTree } from '@typescript-eslint/utils'
@@ -59,7 +59,7 @@ function resolveIdentifierImport(
   context: Context,
   source?: string,
 ): ResolvedTanstackRouterImport | null {
-  const variable = findVariable(context.sourceCode.getScope(node), node.name)
+  const variable = resolveIdentifierVariable(node, context.sourceCode)
   if (variable === null) {
     return null
   }
@@ -87,7 +87,7 @@ function resolveNamespaceImport(
   context: Context,
   source?: string,
 ): string | null {
-  const variable = findVariable(context.sourceCode.getScope(node), node.name)
+  const variable = resolveIdentifierVariable(node, context.sourceCode)
   if (variable === null) {
     return null
   }

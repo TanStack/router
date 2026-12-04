@@ -178,6 +178,26 @@ invalidTestMatrix.push({
   properties: { invalid: ['head', 'loader'], valid: ['loader', 'head'] },
 })
 
+function reorderingCrossesSpread(
+  invalid: ReadonlyArray<Interleaved>,
+  valid: ReadonlyArray<Interleaved>,
+): boolean {
+  return valid.some((entry, newIndex) => {
+    const oldIndex = invalid.indexOf(entry)
+    if (oldIndex === newIndex) {
+      return false
+    }
+    const start = Math.min(oldIndex, newIndex)
+    const end = Math.max(oldIndex, newIndex)
+    for (let i = start + 1; i < end; i++) {
+      if (invalid[i] === '...foo') {
+        return true
+      }
+    }
+    return false
+  })
+}
+
 const invalidTestCases = invalidTestMatrix.map(
   ({ createRouteFunction, properties }) => ({
     name: `incorrect property order is detected for ${createRouteFunction} with order: ${properties.invalid.join(', ')}`,
@@ -186,10 +206,12 @@ const invalidTestCases = invalidTestMatrix.map(
       properties: properties.invalid,
     }),
     errors: [{ messageId: 'invalidOrder' }],
-    output: getCode({
-      createRouteFunction,
-      properties: properties.valid,
-    }),
+    output: reorderingCrossesSpread(properties.invalid, properties.valid)
+      ? null
+      : getCode({
+          createRouteFunction,
+          properties: properties.valid,
+        }),
   }),
 )
 
@@ -237,7 +259,7 @@ ruleTester.run(name, rule, {
   invalid: [
     ...invalidTestCases,
     {
-      name: 'preserves conditional spread element at original index when fixing property order',
+      name: 'reports but withholds autofix when reordering crosses conditional spread element',
       code: `
         import { createRoute } from '@tanstack/react-router'
 
@@ -248,18 +270,10 @@ ruleTester.run(name, rule, {
         })
       `,
       errors: [{ messageId: 'invalidOrder' }],
-      output: `
-        import { createRoute } from '@tanstack/react-router'
-
-        const Route = createRoute({
-          beforeLoad: () => null,
-          ...(cond ? { path: '/a' } : { id: 'a' }),
-          loader: () => null,
-        })
-      `,
+      output: null,
     },
     {
-      name: 'preserves call-expression spread element at original index when fixing property order',
+      name: 'autofixes property order when call-expression spread element is not crossed',
       code: `
         import { createRoute } from '@tanstack/react-router'
 
@@ -281,7 +295,7 @@ ruleTester.run(name, rule, {
       `,
     },
     {
-      name: 'preserves quoted and computed properties at original index when fixing property order',
+      name: 'reports but withholds autofix when reordering crosses computed property',
       code: `
         import { createRoute } from '@tanstack/react-router'
 
@@ -293,16 +307,43 @@ ruleTester.run(name, rule, {
         })
       `,
       errors: [{ messageId: 'invalidOrder' }],
+      output: null,
+    },
+    {
+      name: 'autofixes property order across non-checked quoted string property',
+      code: `
+        import { createRoute } from '@tanstack/react-router'
+
+        const Route = createRoute({
+          loader: () => null,
+          'custom-key': true,
+          beforeLoad: () => null,
+        })
+      `,
+      errors: [{ messageId: 'invalidOrder' }],
       output: `
         import { createRoute } from '@tanstack/react-router'
 
         const Route = createRoute({
           beforeLoad: () => null,
           'custom-key': true,
-          [loader]: () => null,
           loader: () => null,
         })
       `,
+    },
+    {
+      name: 'reports but withholds autofix when reordering crosses quoted checked property',
+      code: `
+        import { createRoute } from '@tanstack/react-router'
+
+        const Route = createRoute({
+          loader: () => null,
+          'beforeLoad': () => null,
+          loaderDeps: () => null,
+        })
+      `,
+      errors: [{ messageId: 'invalidOrder' }],
+      output: null,
     },
   ],
 })
