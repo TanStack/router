@@ -1,5 +1,14 @@
 # @tanstack/vue-router
 
+## 1.170.43
+
+### Patch Changes
+
+- [#9031](https://github.com/TanStack/router/pull/9031) [`7d3d3ca`](https://github.com/TanStack/router/commit/7d3d3cac8c8d89a117a2c9eb879593e0b73c3fbe) - Remove the `preloadIntentProximity` link option and the `defaultPreloadIntentProximity` router option, which were never implemented.
+
+- Updated dependencies [[`7d3d3ca`](https://github.com/TanStack/router/commit/7d3d3cac8c8d89a117a2c9eb879593e0b73c3fbe)]:
+  - @tanstack/router-core@1.171.40
+
 ## 1.170.42
 
 ### Patch Changes

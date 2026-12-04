@@ -1,5 +1,18 @@
 # @tanstack/react-start
 
+## 1.170.1
+
+### Patch Changes
+
+- Updated dependencies [[`a47dc36`](https://github.com/TanStack/router/commit/a47dc36d03103e3868b97005bab0905c993875ab), [`75f1d84`](https://github.com/TanStack/router/commit/75f1d84f17c92f275cc7c16e9a4c004e1229edc6), [`7d3d3ca`](https://github.com/TanStack/router/commit/7d3d3cac8c8d89a117a2c9eb879593e0b73c3fbe)]:
+  - @tanstack/react-start-rsc@0.1.70
+  - @tanstack/react-router@1.170.47
+  - @tanstack/react-start-client@1.168.46
+  - @tanstack/react-start-server@1.167.53
+  - @tanstack/start-client-core@1.170.40
+  - @tanstack/start-plugin-core@1.173.1
+  - @tanstack/start-server-core@1.169.46
+
 ## 1.170.0
 
 ### Minor Changes
