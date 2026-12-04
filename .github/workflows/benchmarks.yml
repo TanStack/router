@@ -22,6 +22,8 @@ on:
       - '!packages/**/__tests__/**'
       - '!packages/**/*.test.*'
       - 'benchmarks/**'
+      # The real-browser harness is local-only; CodSpeed never runs it.
+      - '!benchmarks/browser-nav/**'
       - '.nvmrc'
   workflow_dispatch:
 
