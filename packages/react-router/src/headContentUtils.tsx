@@ -10,6 +10,7 @@ import {
   resolveManifestCssLink,
 } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
+import { renderServerAssets } from './Asset'
 import { useRouter } from './useRouter'
 import type {
   AnyRouteMatch,
@@ -186,6 +187,22 @@ function buildTagsFromMatches(
   appendUniqueUserTags(tags, styles)
   appendUniqueUserTags(tags, headScripts)
   return tags
+}
+
+export function renderServerHeadContent(
+  router: ReturnType<typeof useRouter>,
+  assetCrossOrigin?: AssetCrossOriginConfig,
+) {
+  const nonce = router.options.ssr?.nonce
+  return renderServerAssets(
+    buildTagsFromMatches(
+      router,
+      nonce,
+      router.stores.matches.get(),
+      assetCrossOrigin,
+    ),
+    nonce,
+  )
 }
 
 /**
