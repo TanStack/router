@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
+import ReactDOMServer from 'react-dom/server'
 import {
   Asset,
   RouterContextProvider,
@@ -164,3 +165,59 @@ test.each([undefined, '', '/asset.js'])(
     }
   },
 )
+
+test('renders script assets on the server without hoisting when preventScriptHoist is set', () => {
+  const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory(),
+    isServer: true,
+  })
+
+  try {
+    const html = ReactDOMServer.renderToString(
+      <RouterContextProvider router={router}>
+        <html>
+          <head />
+          <body>
+            <Asset
+              tag="script"
+              attrs={{ src: '/entry.js', async: true, nonce: 'n1' }}
+              preventScriptHoist
+            />
+            <Asset tag="script" attrs={{ id: 'inline-ssr', nonce: 'n1' }}>
+              {'window.__x = 1'}
+            </Asset>
+            <Asset tag="script" attrs={{ id: 'empty-ssr' }}>
+              {''}
+            </Asset>
+            <Asset tag="script" attrs={{ id: 'omitted-ssr' }} />
+            <Asset tag="script" attrs={{ src: '/both.js' }}>
+              {'ignored()'}
+            </Asset>
+          </body>
+        </html>
+      </RouterContextProvider>,
+    )
+
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    expect(doc.head.querySelectorAll('script')).toHaveLength(0)
+
+    const bodyScripts = Array.from(doc.body.querySelectorAll('script'))
+    expect(bodyScripts).toHaveLength(4)
+    expect(bodyScripts[0]!.getAttribute('src')).toBe('/entry.js')
+    expect(bodyScripts[0]!.hasAttribute('async')).toBe(true)
+    expect(bodyScripts[0]!.getAttribute('nonce')).toBe('n1')
+    expect(bodyScripts[1]!.getAttribute('id')).toBe('inline-ssr')
+    expect(bodyScripts[1]!.textContent).toBe('window.__x = 1')
+    expect(bodyScripts[2]!.getAttribute('id')).toBe('empty-ssr')
+    expect(bodyScripts[2]!.textContent).toBe('')
+    expect(bodyScripts[3]!.getAttribute('src')).toBe('/both.js')
+    expect(bodyScripts[3]!.textContent).toBe('')
+    expect(html).not.toContain('omitted-ssr')
+    expect(html).not.toContain('suppressHydrationWarning')
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+  } finally {
+    warnSpy.mockRestore()
+  }
+})

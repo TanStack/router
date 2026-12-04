@@ -5,15 +5,13 @@ import {
   getSsrBodyScriptParts,
 } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
-import { Asset } from './Asset'
+import { Script, renderServerScript } from './Asset'
 import { useRouter } from './useRouter'
 import type { RouterManagedTag } from '@tanstack/router-core'
 
 type ScriptRenderAsset = RouterManagedTag & {
   preventScriptHoist?: boolean
 }
-
-const routeScriptAttrs = { suppressHydrationWarning: true }
 
 /**
  * Render body script tags collected from route matches and SSR manifests.
@@ -24,12 +22,12 @@ export const Scripts = () => {
   const router = useRouter()
   const nonce = router.options.ssr?.nonce
 
-  const getParts = (matches: Array<any>) => {
+  if (isServer ?? router.isServer) {
+    const activeMatches = router.stores.matches.get()
     const parts = getSsrBodyScriptParts(
-      matches,
+      activeMatches,
       router.ssr?.manifest,
       nonce,
-      routeScriptAttrs,
     )
     for (const script of parts[1]) {
       if (typeof script.attrs?.src === 'string') {
@@ -37,21 +35,21 @@ export const Scripts = () => {
         scriptWithHoist.preventScriptHoist = true
       }
     }
-    return parts
-  }
-
-  const getScripts = (matches: Array<any>) => {
-    return composeSsrBodyScripts(getParts(matches))
-  }
-
-  if (isServer ?? router.isServer) {
-    const activeMatches = router.stores.matches.get()
-    return renderScripts(
+    return renderServerScripts(
       composeSsrBodyScripts(
-        getParts(activeMatches),
+        parts,
         router.serverSsr?.takeInitialHydrationScriptTags(),
       ),
     )
+  }
+
+  const getScripts = (matches: Array<any>) => {
+    const [routeScripts, manifestScripts] = getSsrBodyScriptParts(
+      matches,
+      router.ssr?.manifest,
+      nonce,
+    )
+    return [...routeScripts, ...manifestScripts]
   }
 
   // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
@@ -59,15 +57,26 @@ export const Scripts = () => {
     compare: deepEqual,
   })
 
-  return renderScripts(scripts)
-}
-
-function renderScripts(scripts: Array<ScriptRenderAsset>) {
   return (
     <>
       {scripts.map((asset, i) => (
-        <Asset {...asset} key={`tsr-scripts-${asset.tag}-${i}`} />
+        <Script key={`tsr-scripts-${asset.tag}-${i}`} asset={asset} />
       ))}
+    </>
+  )
+}
+
+function renderServerScripts(scripts: Array<ScriptRenderAsset>) {
+  return (
+    <>
+      {scripts.map((asset, i) =>
+        renderServerScript(
+          asset.attrs,
+          asset.children,
+          asset.preventScriptHoist,
+          `tsr-scripts-${asset.tag}-${i}`,
+        ),
+      )}
     </>
   )
 }
