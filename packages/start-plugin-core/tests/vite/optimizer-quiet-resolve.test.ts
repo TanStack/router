@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { createServer } from 'vite'
+import { createServer, normalizePath } from 'vite'
 import { expect, test } from 'vitest'
 import { optimizerQuietResolve } from '../../src/vite/compiler-state'
 import type { Plugin } from 'vite'
@@ -72,7 +72,9 @@ test('an analysis resolve in client dev skips the asking plugin and registers no
 
   const resolved = await resolve('dep', path.join(app.root, 'src/a.js'))
 
-  expect(resolved?.id).toBe(path.join(app.root, 'node_modules/dep/index.js'))
+  expect(resolved?.id).toBe(
+    normalizePath(path.join(app.root, 'node_modules/dep/index.js')),
+  )
   expect(selfAsked).toBe(0)
   expect(scans).toEqual([true])
   expect(Object.keys(client.depsOptimizer!.metadata.discovered)).not.toContain(
