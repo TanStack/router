@@ -554,7 +554,8 @@ function planStartEnv(
   }
 
   // ---- lazy handler module (in-place provider): one per defining module, loaded once on the
-  // first call; the registry imports every server fn's wrapper from it
+  // first call; once loaded, `load(call)` calls into it synchronously. The registry imports
+  // every server fn's wrapper from it
   let handlerOut: OutputId | null = null
   let handlerLoad: SymbolId | null = null
   const handlerOutput = (): OutputId =>
@@ -566,18 +567,25 @@ function planStartEnv(
   const lazyHandlerOutput = (): { out: OutputId; load: SymbolId } => {
     if (handlerLoad === null) {
       handlerOutput()
-      const memo = names.alloc('tsrHandlers')
+      const loaded = names.alloc('tsrHandlers')
+      const loading = names.alloc('tsrLoading')
       const load = names.alloc('tsrLoadHandlers')
       const spec = sameFileSpecifier(derivedIdOf(handlerOut!))
       rewrites.addGenerated({
         body: [
           text(
             'let ',
-            { sym: memo.sym },
+            { sym: loaded.sym },
+            ', ',
+            { sym: loading.sym },
             '\nconst ',
             { sym: load.sym },
-            ' = () => (',
-            { sym: memo.sym },
+            ' = (call) => ',
+            { sym: loaded.sym },
+            ' ? call(',
+            { sym: loaded.sym },
+            ') : (',
+            { sym: loading.sym },
             ' ??= import(',
           ),
           {
@@ -586,9 +594,9 @@ function planStartEnv(
             edgeKey: ctx.edgeKey(spec, 'dynamic', 'runtime'),
             form: 'dynamic',
           },
-          text('))\n'),
+          text(')).then((m) => call((', { sym: loaded.sym }, ' = m)))\n'),
         ],
-        declares: [memo.sym, load.sym],
+        declares: [loaded.sym, loading.sym, load.sym],
         effectful: false,
         anchor: { k: 'after-header' },
         home: 'auto',
@@ -1065,7 +1073,7 @@ function planStartEnv(
             { sym: rpcLocal.sym },
             ', (...args) => ',
             { sym: load, ctx: 'callee' },
-            `().then((m) => m.${local.name}(...args))`,
+            `((m) => m.${local.name}(...args))`,
           ),
         ],
         by,

@@ -228,6 +228,34 @@ export const ordered = createServerFn()
     return value
   })
 `,
+  'timed-dep.server.ts': `export const value = 'MARK_TIMED'
+`,
+  // a middleware sees whether the handler started by the time its next() returned
+  'src/routes/timed.tsx': `import { createFileRoute } from '@tanstack/react-router'
+import { createMiddleware, createServerFn } from '@tanstack/react-start'
+import { value } from '../../timed-dep.server'
+const g = globalThis as any
+const watch = createMiddleware({ type: 'function' }).server(({ next }) => {
+  g.TIMED_STARTED = false
+  const result = next()
+  ;(g.TIMED_SEEN ??= []).push(g.TIMED_STARTED)
+  return result
+})
+export const timed = createServerFn()
+  .middleware([watch])
+  .handler(async () => {
+    g.TIMED_STARTED = true
+    throw new Error(value)
+  })
+export const echo = createServerFn()
+  .validator((data: string) => data)
+  .handler(async ({ data }) => data + ':' + value)
+export const Route = createFileRoute('/timed')({ component: Page })
+function Page() {
+  g.__timedFromChunk = timed
+  return 'MARK_TIMED_PAGE'
+}
+`,
   'broken.ts': `${head}import { value } from './broken.server'
 export const callBroken = createServerFn().handler(async () => value)
 `,
@@ -431,6 +459,7 @@ export * from './seeded'
 export * from './picked'
 export * from './ordered'
 export { callBroken } from './broken'
+export { echo, timed } from './src/routes/timed'
 export const loadTla = () => import('./tla')
 export const loadTlaFor = () => import('./tla-for')
 export const loadTlaUsing = {
@@ -831,6 +860,40 @@ return {
     expect(result).toEqual({
       broken: { error: expect.stringContaining('MARK_BROKEN_AT_IMPORT') },
       other: { value: 'MARK_HEAVY' },
+    })
+  })
+
+  test('SSR: server fns run their handlers on concurrent first calls once the handler module has loaded, and within next() on every later call: direct, from a split component, over HTTP; a throw at once rejects each call', async () => {
+    const { result } = await build.ssr
+      .run(`${callByIdPrelude}const settle = async (run) => {
+  try {
+    return await run()
+  } catch (error) {
+    return String(error?.message ?? error)
+  }
+}
+const first = await Promise.all([
+  settle(() => entry.timed()),
+  entry.echo({ data: 'a' }),
+  entry.echo({ data: 'b' }),
+])
+const { routeTree } = entry.getRouter()
+const rendered = (await entry.renderPath(routeTree, '/timed')).includes('MARK_TIMED_PAGE')
+const later = [
+  await settle(() => globalThis.__timedFromChunk()),
+  await settle(() => callById(serverFnId(entry.timed))),
+  await settle(() => entry.timed()),
+]
+return { first, rendered, later, seen: globalThis.TIMED_SEEN }`)
+    expect(result).toEqual({
+      first: ['MARK_TIMED', 'a:MARK_TIMED', 'b:MARK_TIMED'],
+      rendered: true,
+      later: [
+        'MARK_TIMED',
+        expect.stringContaining('MARK_TIMED'),
+        'MARK_TIMED',
+      ],
+      seen: [false, true, true, true],
     })
   })
 
