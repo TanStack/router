@@ -408,4 +408,112 @@ describe('renderRouterToStream - sync setup failures', () => {
       router.serverSsr?.cleanup()
     }
   })
+
+  test('transferring/detaching the DOCTYPE chunk from one response does not corrupt later responses', async () => {
+    const encoder = new TextEncoder()
+    const decoder = new TextDecoder()
+
+    const renderResponse = async (bodyHtml: string, hydrate: boolean) => {
+      let resolveDeferred: ((value: string) => void) | undefined
+      const deferred = hydrate
+        ? new Promise<string>((resolve) => {
+            resolveDeferred = resolve
+          })
+        : undefined
+      const rootRoute = createRootRoute({
+        loader: () => (deferred ? { deferred } : undefined),
+        component: { template: '<div/>' } as any,
+      })
+      const router = createRouter({
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+        routeTree: rootRoute,
+      })
+      router.isServer = true
+      attachRouterServerSsrUtils({ router, manifest: undefined })
+      await router.load()
+      let scripts = ''
+      if (hydrate) {
+        await router.serverSsr!.dehydrate()
+        const initialScripts =
+          router.serverSsr!.takeInitialHydrationScriptTags()!
+        scripts = [...initialScripts.before, initialScripts.boundary]
+          .map(renderScript)
+          .join('')
+      } else {
+        router.serverSsr!.disableHydration()
+      }
+      rendererMocks.renderToWebStream.mockReturnValueOnce(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(`<html><body>${bodyHtml}${scripts}</body></html>`),
+            )
+            controller.close()
+          },
+        }),
+      )
+      return {
+        resolveDeferred,
+        scripts,
+        response: unwrapResponse(
+          await renderRouterToStream({
+            request: new Request('http://localhost/'),
+            router,
+            responseHeaders: new Headers(),
+            App: { template: '<div/>' } as any,
+          }),
+        ),
+      }
+    }
+
+    // Response 1 (hydrated merge path): detach chunk 1 (`<!DOCTYPE html>`).
+    const first = await renderResponse('first', true)
+    const firstReader = first.response.body!.getReader()
+    const firstChunk = await firstReader.read()
+    expect(firstChunk.done).toBe(false)
+    const transferred = structuredClone(firstChunk.value!, {
+      transfer: [firstChunk.value!.buffer],
+    })
+    expect(decoder.decode(transferred)).toBe('<!DOCTYPE html>')
+    first.resolveDeferred!('late-value')
+    const firstRest: Array<string> = []
+    for (;;) {
+      const { done, value } = await firstReader.read()
+      if (done) {
+        break
+      }
+      firstRest.push(decoder.decode(value))
+    }
+    const firstHtml = firstRest.join('')
+    expect(firstHtml).toContain(`<html><body>first${first.scripts}`)
+    expect(firstHtml).toContain('late-value')
+    expect(firstHtml).toContain('$_TSR.e()')
+    expect(firstHtml.endsWith('</body></html>')).toBe(true)
+
+    // Response 2 (pass-through path): must still start with `<!DOCTYPE html>`
+    // and remain unaffected by Response 1's transfer/detachment.
+    const second = await renderResponse('second', false)
+    const secondReader = second.response.body!.getReader()
+    const secondFirst = await secondReader.read()
+    expect(secondFirst.done).toBe(false)
+    const transferredSecond = structuredClone(secondFirst.value!, {
+      transfer: [secondFirst.value!.buffer],
+    })
+    expect(decoder.decode(transferredSecond)).toBe('<!DOCTYPE html>')
+    const secondRest: Array<string> = []
+    for (;;) {
+      const { done, value } = await secondReader.read()
+      if (done) {
+        break
+      }
+      secondRest.push(decoder.decode(value))
+    }
+    expect(secondRest.join('')).toBe('<html><body>second</body></html>')
+
+    // Response 3: verifies Response 2's pass-through detach also kept DOCTYPE intact.
+    const third = await renderResponse('third', false)
+    expect(await third.response.text()).toBe(
+      '<!DOCTYPE html><html><body>third</body></html>',
+    )
+  })
 })
