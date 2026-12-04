@@ -30,6 +30,15 @@ Four parts, one entry per root cause: the bug, the SPEC clause, its tests (`file
   evaluates the route tree on the same route modules, and each tree's `update()` re-parents them. Main runs the same
   request path. Seen in bursts (an IDE rename and undo, `git stash`) with a page open, whose server fn calls overlap the
   reloads. SPEC J3.3. No test (upstream; vitejs/vite#24046). Fix: both requests render the page.
+- **Vite 8.4 dev: the server heap grows on each full reload of the SSR environment while a route module with an inline
+  server fn is loaded** (PR comment 7398941453; detail review 12-04): the route module accepts its own SSR updates (so
+  a handler-only edit runs the new handler without a reload, SPEC J3.6), and Vite's module runner keeps a module's hot
+  context across `reimportEntrypoints` since vitejs/vite#21626 (8.4.0; 8.3.8 doesn't), so each old evaluation's accept
+  callback keeps its scope. React Start soak, 20 edits: heap 83 → 139 MB (~2 MB per reload), `Route` instances 340 →
+  8,142; with the runner patched, 107 MB and 1,360. Every self-accepting SSR module leaks this way on 8.4. No
+  workaround, no test (upstream; fix in progress:
+  https://github.com/vitejs/vite/compare/main...LadyBluenotes:vite:fix/module-runner-stale-accept-callbacks). Fix: a
+  full reload's next evaluation gets a fresh hot context.
 - **React `<Hydrate>`: the first click on a boundary that hydrates on interaction is lost** (runtime, main too): the
   runtime queues the click and replays it on the boundary's element, not the button (its path is taken while the
   preserved-HTML wrapper is in place); a pointer's `pointerenter` resolves the gate first, and the click of the same
