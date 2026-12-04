@@ -35,8 +35,9 @@ export function lazyRouteComponent<
   }
 
   const Loadable = lazy(async () => {
-    await load()
-    if (process.env.NODE_ENV !== 'production' && !load.value) {
+    // `render` handles a failed import, including the missing-module reload.
+    await load().catch(() => {})
+    if (process.env.NODE_ENV !== 'production' && !load.value && !load.error) {
       throw new Error(
         `lazyRouteComponent: export "${String(exportName ?? 'default')}" not found`,
       )
