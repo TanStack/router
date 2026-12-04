@@ -1,901 +1,413 @@
-import { readFile, readdir } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { stripVTControlCharacters } from 'node:util'
-import { describe, expect, test, vi } from 'vitest'
-import { StartCompiler } from '../../src/start-compiler/compiler'
-import { formatSnapshot } from '../format-snapshot'
+import { beforeAll, describe, expect, test } from 'vitest'
+import { expectNotLoaded } from '@tanstack/compiler-test-utils/importers'
+import { linkWorkspacePackages } from '@tanstack/compiler-test-utils/workspace-packages'
+import { closeAfterAll } from '../file-end'
+import {
+  callFromClient,
+  callOnServer,
+  callServerFnThroughCallers,
+  compileError,
+  createStartHost,
+  expectCompileError,
+  inPage,
+  serveCase,
+  serverFnUrls,
+} from '../regression-helpers'
+import {
+  factoryBuilderModule,
+  queryDistinctModule,
+  virtualFactories,
+} from '../compiler-inputs'
+import { untilInDom } from '../page-values'
+import type { StartHost } from '../start-host'
+import type { Plugin } from 'vite'
 
-// Default test options for StartCompiler
-function getDefaultTestOptions(env: 'client' | 'server') {
-  const envName = env === 'client' ? 'client' : 'ssr'
+/** A user plugin serving one virtual module by its exact id, re-exporting Start's factory. */
+function exactVirtualFactory(): Plugin {
+  const id = 'virtual:exact-server-fn-factory'
   return {
-    envName,
-    root: '/test',
-    framework: 'react' as const,
-    providerEnvName: 'ssr',
+    name: 'test:exact-virtual-server-fn-factory',
+    resolveId: (source) => (source === id ? `\0${id}` : null),
+    load: (loaded) =>
+      loaded === `\0${id}`
+        ? `export { createServerFn as createAppServerFn } from '@tanstack/react-start'`
+        : null,
   }
 }
 
-async function getFilenames() {
-  return await readdir(path.resolve(import.meta.dirname, './test-files'))
-}
+let host: StartHost
+const openHost = closeAfterAll()
+beforeAll(async () => {
+  host = await openHost(() =>
+    createStartHost({
+      plugins: [virtualFactories(), exactVirtualFactory()],
+    }),
+  )
+}, 60_000)
 
-const TSS_SERVERFN_SPLIT_PARAM = 'tss-serverfn-split'
-
-async function compile(opts: {
-  env: 'client' | 'server'
-  code: string
-  parserFilename?: string
-  isProviderFile: boolean
-  mode: 'dev' | 'build'
-}) {
-  // Use an absolute path inside the test root to ensure consistent filename output
-  let id = '/test/src/test.ts'
-
-  if (opts.isProviderFile) {
-    id += `?${TSS_SERVERFN_SPLIT_PARAM}`
-  }
-
-  const compiler = new StartCompiler({
-    ...opts,
-    ...getDefaultTestOptions(opts.env),
-    loadModule: async (id) => {
-      // do nothing in test
-    },
-    lookupKinds: new Set(['ServerFn']),
-    lookupConfigurations: [
-      {
-        libName: `@tanstack/react-start`,
-        rootExport: 'createServerFn',
-        kind: 'Root',
-      },
-    ],
-    getKnownServerFns: () => ({}),
-    resolveId: async (id) => {
-      return id
-    },
-  })
-  const result = await compiler.compile({
-    code: opts.code,
-    id,
-    parserFilename: opts.parserFilename,
-  })
-  return result
-}
-
-describe('createServerFn compiles correctly', async () => {
-  const filenames = await getFilenames()
-
-  describe.each(filenames)('should handle "%s"', async (filename) => {
-    const file = await readFile(
-      path.resolve(import.meta.dirname, `./test-files/${filename}`),
-    )
-    const code = file.toString()
-
-    test.each([
-      { type: 'client', isProviderFile: false },
-      { type: 'server', isProviderFile: false },
-      { type: 'server', isProviderFile: true },
-    ] as const)(`should compile for ${filename} %s`, async (env) => {
-      const result = await compile({
-        env: env.type,
-        isProviderFile: env.isProviderFile,
-        code,
-        parserFilename: `/test/src/${filename}`,
-        mode: 'build',
-      })
-
-      const folder =
-        env.type === 'client'
-          ? 'client'
-          : env.isProviderFile
-            ? 'server-provider'
-            : 'server-caller'
-      await expect(
-        await formatSnapshot(result!.code, filename),
-      ).toMatchFileSnapshot(`./snapshots/${folder}/${filename}`)
-    })
-  })
-
-  test('should compile validator method', async () => {
-    const code = `
-        import { createServerFn } from '@tanstack/react-start'
-        const myServerFn = createServerFn()
-          .validator((input: string) => input)
-          .handler(({ input }) => input)`
-
-    const compiledResultClient = await compile({
-      code,
-      env: 'client',
-      isProviderFile: false,
-      mode: 'build',
-    })
-
-    expect(await formatSnapshot(compiledResultClient!.code, 'test.ts'))
-      .toMatchInlineSnapshot(`
-        "import { createClientRpc } from '@tanstack/react-start/client-rpc'
-        import { createServerFn } from '@tanstack/react-start'
-        const myServerFn = createServerFn().handler(
-          createClientRpc(
-            '2c205add8e6755de551521133ddff3d48859b1631add5f1bbe5c48a5664f319b',
-          ),
-        )
-        "
-      `)
-  })
-
-  // Editors count \n, \r\n, a lone \r, U+2028 and U+2029 as line
-  // terminators, so diagnostic locations must count every one.
+describe('createServerFn compiles correctly', () => {
+  // SPEC G5, §5.7: a server fn without its handler fails at its line, counting \n, \r\n, \r, U+2028, U+2029
   test.each([
     ['\\n', '\n'],
     ['\\r\\n', '\r\n'],
     ['a lone \\r', '\r'],
-    ['U+2028', '\u2028'],
-    ['U+2029', '\u2029'],
+    ['U+2028', ' '],
+    ['U+2029', ' '],
   ])(
     'reports the location of a diagnostic with %s line endings',
     async (_name, eol) => {
-      const error = await compile({
-        code: [
-          `import { createServerFn } from '@tanstack/react-start'`,
-          `export const { fn } = createServerFn().handler(async () => 1)`,
-        ].join(eol),
-        env: 'client',
-        isProviderFile: false,
-        mode: 'build',
-      }).catch((caught: unknown) => caught)
-
-      expect(error).toBeInstanceOf(Error)
-      expect(stripVTControlCharacters((error as Error).message)).toMatch(
-        /> 2 \| export const \{ fn \} = createServerFn\(\)/,
+      const source = [
+        `import { createServerFn } from '@tanstack/react-start'`,
+        `export const fn = createServerFn().handler()`,
+      ].join(eol)
+      expectCompileError(
+        await compileError(await host.case({ 'module.tsx': source })),
+        { source, at: 'createServerFn()' },
       )
     },
   )
 
-  test('should work with identifiers of functions', async () => {
-    const code = `
-        import { createServerFn } from '@tanstack/react-start'
-        const myFunc = () => {
-          return 'hello from the server'
-        }
-        const myServerFn = createServerFn().handler(myFunc)`
-
-    const compiledResultClient = await compile({
-      code,
-      env: 'client',
-      isProviderFile: false,
-      mode: 'build',
-    })
-
-    // Server caller (route file - no split param)
-    // Should NOT have the second argument since implementation comes from extracted chunk
-    const compiledResultServerCaller = await compile({
-      code,
-      env: 'server',
-      isProviderFile: false,
-      mode: 'build',
-    })
-
-    // Server provider (extracted file - has split param)
-    // Should HAVE the second argument since this is the implementation file
-    const compiledResultServerProvider = await compile({
-      code,
-      env: 'server',
-      isProviderFile: true,
-      mode: 'build',
-    })
-
-    expect(await formatSnapshot(compiledResultClient!.code, 'test.ts'))
-      .toMatchInlineSnapshot(`
-        "import { createClientRpc } from '@tanstack/react-start/client-rpc'
-        import { createServerFn } from '@tanstack/react-start'
-        const myServerFn = createServerFn().handler(
-          createClientRpc(
-            '2c205add8e6755de551521133ddff3d48859b1631add5f1bbe5c48a5664f319b',
-          ),
-        )
-        "
-      `)
-
-    // Server caller: no second argument (implementation from extracted chunk)
-    expect(await formatSnapshot(compiledResultServerCaller!.code, 'test.ts'))
-      .toMatchInlineSnapshot(`
-        "import { createSsrRpc } from '@tanstack/react-start/ssr-rpc'
-        import { createServerFn } from '@tanstack/react-start'
-        const myServerFn = createServerFn().handler(
-          createSsrRpc(
-            '2c205add8e6755de551521133ddff3d48859b1631add5f1bbe5c48a5664f319b',
-          ),
-        )
-        "
-      `)
-
-    // Server provider: has second argument (this is the implementation file)
-    expect(await formatSnapshot(compiledResultServerProvider!.code, 'test.ts'))
-      .toMatchInlineSnapshot(`
-        "import { createServerRpc } from '@tanstack/react-start/server-rpc'
-        import { createServerFn } from '@tanstack/react-start'
-        const myFunc = () => {
-          return 'hello from the server'
-        }
-        const myServerFn_createServerFn_handler = createServerRpc(
-          {
-            id: '2c205add8e6755de551521133ddff3d48859b1631add5f1bbe5c48a5664f319b',
-            name: 'myServerFn',
-            filename: 'src/test.ts',
-          },
-          (opts) => myServerFn.__executeServer(opts),
-        )
-        const myServerFn = createServerFn().handler(
-          myServerFn_createServerFn_handler,
-          myFunc,
-        )
-        export { myServerFn_createServerFn_handler }
-        "
-      `)
-  })
-
-  test('should remove imports used only as caller handler identifiers', async () => {
-    const code = `
-      import { createServerFn } from '@tanstack/react-start'
-      import { getUsers } from './server'
-
-      export const getUsersFn = createServerFn().handler(getUsers)
-    `
-
-    const compiledResult = await compile({
-      code,
-      env: 'client',
-      isProviderFile: false,
-      mode: 'build',
-    })
-
-    expect(await formatSnapshot(compiledResult!.code, 'test.ts'))
-      .toMatchInlineSnapshot(`
-        "import { createClientRpc } from '@tanstack/react-start/client-rpc'
-        import { createServerFn } from '@tanstack/react-start'
-        export const getUsersFn = createServerFn().handler(
-          createClientRpc(
-            'a78c63d4bb3c0b10a8b70902c73611fbf0b9229e0807b065c03c939f9c0ce100',
-          ),
-        )
-        "
-      `)
+  // SPEC §8, G5: destructuring a server fn (TS2339) fails at the declaration
+  test('rejects a destructured server fn', async () => {
+    const source = `import { createServerFn } from '@tanstack/react-start'
+export const { fn } = createServerFn().handler(async () => 1)`
+    expectCompileError(
+      await compileError(await host.case({ 'module.tsx': source })),
+      { source, at: '{ fn }' },
+    )
   })
 
   test('should not remove handler identifier bindings that are still referenced', async () => {
-    const code = `
-      import { createServerFn } from '@tanstack/react-start'
-      import { getUsers } from './server'
+    const served = await serveCase(host, {
+      'module.tsx': `import { createServerFn } from '@tanstack/react-start'
+import { getUsers } from './server'
 
-      export const getUsersFn = createServerFn().handler(getUsers)
-      console.log(getUsers)
-    `
-
-    const compiledResult = await compile({
-      code,
-      env: 'client',
-      isProviderFile: false,
-      mode: 'build',
+export const getUsersFn = createServerFn().handler(getUsers)
+export const ref = getUsers`,
+      'server.ts': `export const getUsers = async () => 'users'\n`,
     })
-
-    expect(await formatSnapshot(compiledResult!.code, 'test.ts'))
-      .toMatchInlineSnapshot(`
-        "import { createClientRpc } from '@tanstack/react-start/client-rpc'
-        import { createServerFn } from '@tanstack/react-start'
-        import { getUsers } from './server'
-        export const getUsersFn = createServerFn().handler(
-          createClientRpc(
-            'a78c63d4bb3c0b10a8b70902c73611fbf0b9229e0807b065c03c939f9c0ce100',
-          ),
-        )
-        console.log(getUsers)
-        "
-      `)
-  })
-
-  test('should compile server functions wrapped in TypeScript as expressions', async () => {
-    const code = `
-      import { createServerFn } from '@tanstack/react-start'
-
-      export const getUsersFn = createServerFn().handler(() => 'server') as any
-    `
-
-    const compiledResult = await compile({
-      code,
-      env: 'client',
-      isProviderFile: false,
-      mode: 'build',
-    })
-
-    expect(compiledResult).not.toBeNull()
-    expect(compiledResult!.code).toContain('createClientRpc')
-    expect(compiledResult!.code).not.toContain('server')
-  })
-
-  test('should compile server functions wrapped in TypeScript satisfies expressions', async () => {
-    const code = `
-      import { createServerFn } from '@tanstack/react-start'
-
-      export const getUsersFn = createServerFn().handler(() => 'server') satisfies unknown
-    `
-
-    const compiledResult = await compile({
-      code,
-      env: 'client',
-      isProviderFile: false,
-      mode: 'build',
-    })
-
-    expect(compiledResult).not.toBeNull()
-    expect(compiledResult!.code).toContain('createClientRpc')
-    expect(compiledResult!.code).not.toContain('server')
-  })
-
-  test('should use dce by default', async () => {
-    const code = `
-      import { createServerFn } from '@tanstack/react-start'
-      const exportedVar = 'exported'
-      export const exportedFn = createServerFn().handler(async () => {
-        return exportedVar
-      })
-      const nonExportedVar = 'non-exported'
-      const nonExportedFn = createServerFn().handler(async () => {
-        return nonExportedVar
-      })`
-
-    // Client
-    const compiledResult = await compile({
-      code,
-      env: 'client',
-      isProviderFile: false,
-      mode: 'build',
-    })
-
-    expect(await formatSnapshot(compiledResult!.code, 'test.ts'))
-      .toMatchInlineSnapshot(`
-        "import { createClientRpc } from '@tanstack/react-start/client-rpc'
-        import { createServerFn } from '@tanstack/react-start'
-        export const exportedFn = createServerFn().handler(
-          createClientRpc(
-            'c306c96e9256c7604f2a6022c4c94eb89f863274c022bc45b03970f067ea9864',
-          ),
-        )
-        const nonExportedFn = createServerFn().handler(
-          createClientRpc(
-            'f4403dc0b18e216dfe0a9711cab028bc1b9768175daa9236d7115e29c99d76c2',
-          ),
-        )
-        "
-      `)
-
-    // Server caller (route file) - no second argument
-    const compiledResultServerCaller = await compile({
-      code,
-      env: 'server',
-      isProviderFile: false,
-      mode: 'build',
-    })
-
-    expect(await formatSnapshot(compiledResultServerCaller!.code, 'test.ts'))
-      .toMatchInlineSnapshot(`
-        "import { createSsrRpc } from '@tanstack/react-start/ssr-rpc'
-        import { createServerFn } from '@tanstack/react-start'
-        export const exportedFn = createServerFn().handler(
-          createSsrRpc(
-            'c306c96e9256c7604f2a6022c4c94eb89f863274c022bc45b03970f067ea9864',
-          ),
-        )
-        const nonExportedFn = createServerFn().handler(
-          createSsrRpc(
-            'f4403dc0b18e216dfe0a9711cab028bc1b9768175daa9236d7115e29c99d76c2',
-          ),
-        )
-        "
-      `)
-
-    // Server provider (extracted file) - has second argument
-    const compiledResultServerProvider = await compile({
-      code,
-      env: 'server',
-      isProviderFile: true,
-      mode: 'build',
-    })
-
-    expect(await formatSnapshot(compiledResultServerProvider!.code, 'test.ts'))
-      .toMatchInlineSnapshot(`
-        "import { createServerRpc } from '@tanstack/react-start/server-rpc'
-        import { createServerFn } from '@tanstack/react-start'
-        const exportedVar = 'exported'
-        const exportedFn_createServerFn_handler = createServerRpc(
-          {
-            id: 'c306c96e9256c7604f2a6022c4c94eb89f863274c022bc45b03970f067ea9864',
-            name: 'exportedFn',
-            filename: 'src/test.ts',
-          },
-          (opts) => exportedFn.__executeServer(opts),
-        )
-        const exportedFn = createServerFn().handler(
-          exportedFn_createServerFn_handler,
-          async () => {
-            return exportedVar
-          },
-        )
-        const nonExportedVar = 'non-exported'
-        const nonExportedFn_createServerFn_handler = createServerRpc(
-          {
-            id: 'f4403dc0b18e216dfe0a9711cab028bc1b9768175daa9236d7115e29c99d76c2',
-            name: 'nonExportedFn',
-            filename: 'src/test.ts',
-          },
-          (opts) => nonExportedFn.__executeServer(opts),
-        )
-        const nonExportedFn = createServerFn().handler(
-          nonExportedFn_createServerFn_handler,
-          async () => {
-            return nonExportedVar
-          },
-        )
-        export {
-          exportedFn_createServerFn_handler,
-          nonExportedFn_createServerFn_handler,
-        }
-        "
-      `)
-  })
-
-  test('should use fast path for direct imports from known library (no extra resolveId calls)', async () => {
-    const code = `
-      import { createServerFn } from '@tanstack/react-start'
-      const myServerFn = createServerFn().handler(async () => {
-        return 'hello'
-      })`
-
-    const resolveIdMock = vi.fn(async (id: string) => id)
-
-    const compiler = new StartCompiler({
-      env: 'client',
-      ...getDefaultTestOptions('client'),
-      loadModule: async () => {},
-      lookupKinds: new Set(['ServerFn']),
-      lookupConfigurations: [
-        {
-          libName: '@tanstack/react-start',
-          rootExport: 'createServerFn',
-          kind: 'Root',
-        },
-      ],
-      getKnownServerFns: () => ({}),
-      resolveId: resolveIdMock,
-      mode: 'build',
-    })
-
-    await compiler.compile({
-      code,
-      id: '/test/src/test.ts',
-    })
-
-    // Direct known-library imports use the knownRootImports fast path, so they
-    // do not need resolveId.
-    expect(resolveIdMock).not.toHaveBeenCalled()
-  })
-
-  test('should use slow path for factory pattern (resolveId called for import resolution)', async () => {
-    // This simulates a factory pattern where createServerFn is re-exported from a local file
-    const factoryCode = `
-      import { createFooServerFn } from './factory'
-      const myServerFn = createFooServerFn().handler(async () => {
-        return 'hello'
-      })`
-
-    const resolveIdMock = vi.fn(async (id: string) => id)
-
-    const compiler = new StartCompiler({
-      env: 'client',
-      ...getDefaultTestOptions('client'),
-      loadModule: async (id) => {
-        // Simulate the factory module being loaded
-        if (id === './factory') {
-          compiler.ingestModule({
-            code: `
-              import { createServerFn } from '@tanstack/react-start'
-              export const createFooServerFn = createServerFn
-            `,
-            id: './factory',
-          })
-        }
-      },
-      lookupKinds: new Set(['ServerFn']),
-      lookupConfigurations: [
-        {
-          libName: '@tanstack/react-start',
-          rootExport: 'createServerFn',
-          kind: 'Root',
-        },
-      ],
-      getKnownServerFns: () => ({}),
-      resolveId: resolveIdMock,
-      mode: 'build',
-    })
-
-    await compiler.compile({
-      code: factoryCode,
-      id: '/test/src/test.ts',
-    })
-
-    // resolveId should only be called for './factory'. Direct known-library
-    // imports use the knownRootImports fast path.
-    //
-    // Note: The factory module's import from '@tanstack/react-start' ALSO uses
-    // the fast path (knownRootImports), so no additional resolveId call is needed there.
-    expect(resolveIdMock).toHaveBeenCalledTimes(1)
-    expect(resolveIdMock).toHaveBeenNthCalledWith(
-      1,
-      './factory',
-      '/test/src/test.ts',
+    expect(
+      await inPage(
+        served,
+        `return [module.ref === (await load('server.ts')).getUsers, typeof module.getUsersFn.url]`,
+      ),
+    ).toEqual([true, 'string'])
+    expect(await callServerFnThroughCallers(served, 'module.getUsersFn')).toBe(
+      'users',
     )
+  })
+
+  // a second argument (through a cast) must not reach the client either
+  test('a handler called with a second argument leaves the client with it', async () => {
+    const served = await serveCase(host, {
+      'module.tsx': `import { createServerFn } from '@tanstack/react-start'
+import { db } from './db.server'
+export const fn = (createServerFn() as any).handler(async () => 'first', async () => db.x())`,
+      'db.server.ts': `export const db = { x: () => 'second' }\n`,
+    })
+    expectNotLoaded(await served.loads(), ['./db.server'])
+    expect(await callServerFnThroughCallers(served, 'module.fn')).toBe('first')
   })
 
   test('keeps query-bearing virtual module identities distinct', async () => {
-    const publicFactoryId = '\0virtual:server-fn-factory?variant=public'
-    const implementationFactoryId =
-      '\0virtual:server-fn-factory?variant=implementation'
-    const virtualModules: Record<string, string> = {
-      [publicFactoryId]: `
-        import { createIssueServerFn } from 'virtual:server-fn-factory?variant=implementation'
-        export { createIssueServerFn }
-      `,
-      [implementationFactoryId]: `
-        import { createServerFn } from '@tanstack/react-start'
-        export const createIssueServerFn = createServerFn
-      `,
-    }
-    const loadedIds: Array<string> = []
-
-    const compiler = new StartCompiler({
-      env: 'client',
-      ...getDefaultTestOptions('client'),
-      mode: 'build',
-      loadModule: async (id) => {
-        loadedIds.push(id)
-        const code = virtualModules[id]
-        if (code) {
-          compiler.ingestModule({ code, id })
-        }
-      },
-      lookupKinds: new Set(['ServerFn']),
-      lookupConfigurations: [
-        {
-          libName: '@tanstack/react-start',
-          rootExport: 'createServerFn',
-          kind: 'Root',
-        },
-      ],
-      getKnownServerFns: () => ({}),
-      resolveId: async (source) => {
-        if (source.startsWith('virtual:server-fn-factory?')) {
-          return `\0${source}`
-        }
-
-        return null
-      },
-    })
-
-    const result = await compiler.compile({
-      id: '/test/src/test.ts',
-      code: `
-        import { createIssueServerFn } from 'virtual:server-fn-factory?variant=public'
-        const issueServerFn = createIssueServerFn().handler(async () => 'ok')
-      `,
-    })
-
-    expect(result).not.toBeNull()
-    expect(result!.code).toContain('createClientRpc')
-    expect(loadedIds).toEqual([publicFactoryId, implementationFactoryId])
-  })
-
-  test('should resolve local named re-exports of createServerFn', async () => {
-    const code = `
-      import { createFooServerFn } from './factory'
-      const myServerFn = createFooServerFn().handler(async () => {
-        return 'hello'
-      })`
-
-    const resolveIdMock = vi.fn(async (id: string) => id)
-
-    const compiler = new StartCompiler({
-      env: 'client',
-      ...getDefaultTestOptions('client'),
-      loadModule: async (id) => {
-        if (id === './factory') {
-          compiler.ingestModule({
-            code: `
-              export { createServerFn as createFooServerFn } from '@tanstack/react-start'
-            `,
-            id: './factory',
-          })
-        }
-      },
-      lookupKinds: new Set(['ServerFn']),
-      lookupConfigurations: [
-        {
-          libName: '@tanstack/react-start',
-          rootExport: 'createServerFn',
-          kind: 'Root',
-        },
-      ],
-      getKnownServerFns: () => ({}),
-      resolveId: resolveIdMock,
-      mode: 'build',
-    })
-
-    const result = await compiler.compile({
-      code,
-      id: '/test/src/test.ts',
-    })
-
-    expect(result).not.toBeNull()
-    expect(result!.code).toContain('createClientRpc')
-    expect(resolveIdMock).toHaveBeenCalledTimes(1)
-    expect(resolveIdMock).toHaveBeenNthCalledWith(
-      1,
-      './factory',
-      '/test/src/test.ts',
+    // two virtual modules differing only by their query
+    const served = await serveCase(
+      host,
+      { 'test.ts': queryDistinctModule },
+      { file: 'test.ts' },
     )
-  })
-
-  test('should resolve export-star re-export chains of createServerFn', async () => {
-    const code = `
-      import { createFooServerFn } from './factory'
-      const myServerFn = createFooServerFn().handler(async () => {
-        return 'hello'
-      })`
-
-    const resolveIdMock = vi.fn(async (id: string) => id)
-
-    const compiler = new StartCompiler({
-      env: 'client',
-      ...getDefaultTestOptions('client'),
-      loadModule: async (id) => {
-        if (id === './factory') {
-          compiler.ingestModule({
-            code: `
-              export * from './factory-inner'
-            `,
-            id: './factory',
-          })
-        }
-
-        if (id === './factory-inner') {
-          compiler.ingestModule({
-            code: `
-              export { createServerFn as createFooServerFn } from '@tanstack/react-start'
-            `,
-            id: './factory-inner',
-          })
-        }
-      },
-      lookupKinds: new Set(['ServerFn']),
-      lookupConfigurations: [
-        {
-          libName: '@tanstack/react-start',
-          rootExport: 'createServerFn',
-          kind: 'Root',
-        },
-      ],
-      getKnownServerFns: () => ({}),
-      resolveId: resolveIdMock,
-      mode: 'build',
-    })
-
-    const result = await compiler.compile({
-      code,
-      id: '/test/src/test.ts',
-    })
-
-    expect(result).not.toBeNull()
-    expect(result!.code).toContain('createClientRpc')
-    expect(resolveIdMock).toHaveBeenCalledTimes(2)
-    expect(resolveIdMock).toHaveBeenNthCalledWith(
-      1,
-      './factory',
-      '/test/src/test.ts',
-    )
-    expect(resolveIdMock).toHaveBeenNthCalledWith(
-      2,
-      './factory-inner',
-      './factory',
-    )
-  })
-
-  test('reuses deduped custom IDs across compiler instances', async () => {
-    const serverFnsById: Record<
-      string,
-      {
-        functionName: string
-        functionId: string
-        extractedFilename: string
-        filename: string
-        isClientReferenced?: boolean
-      }
-    > = {}
-
-    function createCompiler() {
-      return new StartCompiler({
-        env: 'server',
-        ...getDefaultTestOptions('server'),
-        mode: 'build',
-        loadModule: async () => {},
-        lookupKinds: new Set(['ServerFn']),
-        lookupConfigurations: [
-          {
-            libName: '@tanstack/react-start',
-            rootExport: 'createServerFn',
-            kind: 'Root',
-          },
-        ],
-        resolveId: async (id) => id,
-        generateFunctionId: ({ functionName }) =>
-          functionName === 'greetUser_createServerFn_handler'
-            ? 'constant_id'
-            : undefined,
-        getKnownServerFns: () => serverFnsById,
-        onServerFnsById: (discovered) => {
-          Object.assign(serverFnsById, discovered)
-        },
-      })
-    }
-
-    const firstCompiler = createCompiler()
-    await firstCompiler.compile({
-      code: `
-        import { createServerFn } from '@tanstack/react-start'
-        export const greetUser = createServerFn().handler(async () => 'first')
-      `,
-      id: '/test/src/submit-post-formdata.tsx',
-    })
-
-    await firstCompiler.compile({
-      code: `
-        import { createServerFn } from '@tanstack/react-start'
-        export const greetUser = createServerFn().handler(async () => 'second')
-      `,
-      id: '/test/src/formdata-redirect/index.tsx',
-    })
-
+    expect(served.code.client).not.toContain('issue-handler')
     expect(
-      Object.values(serverFnsById)
-        .map((serverFn) => serverFn.functionId)
-        .sort(),
-    ).toEqual(['constant_id', 'constant_id_1'])
+      await serverFnUrls(served, 'module', { file: 'test.ts' }),
+    ).toHaveLength(1)
+    expect(
+      await callServerFnThroughCallers(
+        served,
+        'module.issueServerFn',
+        undefined,
+        { file: 'test.ts' },
+      ),
+    ).toBe('issue-handler')
+  })
+})
 
-    const secondCompiler = createCompiler()
-    const firstResult = await secondCompiler.compile({
-      code: `
-        import { createServerFn } from '@tanstack/react-start'
-        export const greetUser = createServerFn().handler(async () => 'first')
-      `,
-      id: '/test/src/submit-post-formdata.tsx',
+// a factory a virtual module provides
+test('a server fn whose factory a virtual module serves by its exact id compiles in dev', async () => {
+  const served = await serveCase(host, {
+    'module.tsx': `import { createAppServerFn } from 'virtual:exact-server-fn-factory'
+export const fn = createAppServerFn().handler(async () => 'virtual-factory-handler')`,
+  })
+  expect(served.code.client).not.toContain('virtual-factory-handler')
+  expect(await callServerFnThroughCallers(served, 'module.fn')).toBe(
+    'virtual-factory-handler',
+  )
+})
+
+describe('server fns need a handler', () => {
+  // SPEC G5: a user error reported at the server fn in every environment
+  test('require a handler function', async () => {
+    const source = `import { createServerFn } from '@tanstack/react-start'
+export const greet = createServerFn().handler()`
+    const startCase = await host.case({ 'module.tsx': source })
+    for (const environment of ['client', 'ssr'] as const) {
+      expectCompileError(await compileError(startCase, environment), {
+        source,
+        at: 'createServerFn()',
+      })
+    }
+  })
+})
+
+describe('server fns of builders, route files and reformatted code', () => {
+  test('a server fn builder with middleware is callable as a factory', async () => {
+    const served = await serveCase(host, {
+      'module.tsx': factoryBuilderModule,
     })
-
-    const secondResult = await secondCompiler.compile({
-      code: `
-        import { createServerFn } from '@tanstack/react-start'
-        export const greetUser = createServerFn().handler(async () => 'second')
-      `,
-      id: '/test/src/formdata-redirect/index.tsx',
-    })
-
-    expect(firstResult!.code).toContain('createSsrRpc("constant_id"')
-    expect(secondResult!.code).toContain('createSsrRpc("constant_id_1"')
+    expect(served.code.client).not.toContain('MARK_AUTHED_HANDLER_BODY')
+    expect(served.code.client).not.toContain('MARK_DELETE_HANDLER_BODY')
+    expect(await serverFnUrls(served)).toHaveLength(2)
+    expect(await inPage(served, 'return module.x')).toBe('fakeFn')
+    const expected = [
+      ['myAuthedFn', { auth: 'auth' }],
+      ['deleteUserFn', { auth: 'auth', admin: 'admin' }],
+    ]
+    expect([
+      await callFromClient(served, 'module.myAuthedFn'),
+      await callFromClient(served, 'module.deleteUserFn'),
+    ]).toEqual(expected)
+    expect([
+      await callOnServer(served, 'module.myAuthedFn'),
+      await callOnServer(served, 'module.deleteUserFn'),
+    ]).toEqual(expected)
   })
 
-  // The client puts the id in the URL unencoded and the server reads that
-  // path segment back: a `/`, `#` or `?` cut it short (the call ran another
-  // server function of the file or none), a client percent-encodes `"`,
-  // `\`, whitespace, control and non-ASCII characters, URL parsing removes
-  // dot segments, and the server decodes a percent-encoding to another id or
-  // rejects it.
-  test.each([
-    'users/get',
-    'users#get',
-    'users?get',
-    'users"get',
-    'users\\get',
-    'users get',
-    'users\u0007get',
-    'utilisateurs-é',
-    '..',
-    'users%41get',
-    'x%c3%a9',
-    '%2E',
-    'users%zz',
-  ])(
-    'a custom id the URL never carries whole fails the build: %j',
-    async (id) => {
-      const compiler = new StartCompiler({
-        env: 'client',
-        ...getDefaultTestOptions('client'),
-        mode: 'build',
-        loadModule: async () => {},
-        lookupKinds: new Set(['ServerFn']),
-        lookupConfigurations: [
-          {
-            libName: '@tanstack/react-start',
-            rootExport: 'createServerFn',
-            kind: 'Root',
-          },
-        ],
-        resolveId: async (id) => id,
-        generateFunctionId: () => id,
-        getKnownServerFns: () => ({}),
-      })
-      await expect(
-        compiler.compile({
-          code: `
-        import { createServerFn } from '@tanstack/react-start'
-        export const getUser = createServerFn().handler(async () => 'user')
-      `,
-          id: '/test/src/users.ts',
-        }),
-      ).rejects.toThrow(
-        `[tanstack-start] serverFns.generateFunctionId returned ${JSON.stringify(id)} for the server function getUser (functionName "getUser_createServerFn_handler") of src/users.ts.`,
-      )
+  test('a route file: the provider runs the server fns, each output runs its isomorphic branch', async () => {
+    const code = `import { createFileRoute } from '@tanstack/react-router'
+import { createIsomorphicFn, createServerFn } from '@tanstack/react-start'
+import { useState } from 'react'
+
+const getEnv = createIsomorphicFn()
+  .server(() => 'server')
+  .client(() => 'client')
+
+const getServerEnv = createServerFn().handler(() => getEnv())
+
+const getEcho = createIsomorphicFn()
+  .server((input: string) => 'server received ' + input)
+  .client((input) => 'client received ' + input)
+
+const getServerEcho = createServerFn()
+  .validator((input: string) => input)
+  .handler(({ data }) => getEcho(data))
+
+export const Route = createFileRoute('/isomorphic-fns')({
+  component: RouteComponent,
+  loader() {
+    return { envOnLoad: getEnv() }
+  },
+})
+
+function RouteComponent() {
+  const [results, setResults] = useState<Partial<Record<string, string>>>()
+  async function handleClick() {
+    const [serverEnv, serverEcho] = await Promise.all([
+      getServerEnv(),
+      getServerEcho({ data: 'hello' }),
+    ])
+    setResults({ envOnClick: getEnv(), echo: getEcho('hello'), serverEnv, serverEcho })
+  }
+  return <button onClick={handleClick}>{JSON.stringify(results)}</button>
+}`
+    const served = await serveCase(host, {
+      'module.tsx': code,
+      'mount.tsx': `import { createRoot } from 'react-dom/client'
+import { Route } from './module'
+export function mount(element: HTMLElement) {
+  const Component = Route.options.component!
+  createRoot(element).render(<Component />)
+}
+`,
+    })
+    expect(
+      await inPage(
+        served,
+        `${untilInDom}
+const element = document.createElement('div')
+document.body.append(element)
+const { mount } = await load('mount.tsx')
+mount(element)
+const button = await untilInDom(element, () => element.querySelector('button') ?? undefined)
+button.click()
+const results = await untilInDom(element, () => button.textContent ? JSON.parse(button.textContent) : undefined)
+element.remove()
+return results`,
+      ),
+    ).toEqual({
+      envOnClick: 'client',
+      echo: 'client received hello',
+      serverEnv: 'server',
+      serverEcho: 'server received hello',
+    })
+    expect(
+      await inPage(served, 'return module.Route.options.loader()'),
+    ).toEqual({ envOnLoad: 'client' })
+    expect((await served.ssr()).Route.options.loader()).toEqual({
+      envOnLoad: 'server',
+    })
+  })
+
+  // reformatted code (the dot on its own line) and a builder from another module (TanStack/router#7280)
+  describe.each<{
+    where: string
+    files: Record<string, string>
+    head: string
+  }>([
+    {
+      where: 'the module',
+      files: {},
+      head: `import { createServerFn } from '@tanstack/react-start'
+const base = createServerFn()`,
     },
-  )
+    {
+      where: 'another module',
+      files: {
+        'builder.ts': `import { createServerFn } from '@tanstack/react-start'
+export const base = createServerFn()`,
+      },
+      head: `import { base } from './builder'`,
+    },
+  ])('with the builder of $where', ({ files, head }) => {
+    test.each([
+      { name: 'spaces before the call', call: '.handler  (' },
+      { name: 'a newline before the call', call: '.handler\n(' },
+      { name: 'a newline after the dot', call: '.\n  handler(' },
+      { name: 'a tab before the call', call: '.handler\t(' },
+      { name: 'a comment after the dot', call: './* c */handler(' },
+    ])('a handler called with $name is extracted', async ({ call }) => {
+      const served = await serveCase(host, {
+        'module.tsx': `${head}
+import { db } from './db.server'
+export const fn = base${call}async () => db.x())`,
+        'db.server.ts': `export const db = { x: () => 'x' }\n`,
+        ...files,
+      })
+      expectNotLoaded(await served.loads(), ['./db.server'])
+      expect(await serverFnUrls(served)).toHaveLength(1)
+      expect(await callServerFnThroughCallers(served, 'module.fn')).toBe('x')
+    })
+  })
+})
 
-  test('should resolve createServerFn from the same binding as a known root export', async () => {
-    const virtualModules: Record<string, string> = {
-      '@tanstack/start-client-core': `
-        export { createServerFn } from './createServerFn'
-      `,
-      '/virtual/compiler-known/server-fn-factory.ts': `
-        export const createServerFn = () => ({
-          handler: () => createServerFn(),
-        })
-      `,
+describe('server fns outside the app root', () => {
+  // a module outside the Vite root (`/@fs/`): called by id, its server-only modules off the client
+  test('dev: a server fn in a module outside the app root runs by id', async () => {
+    const shared = await mkdtemp(
+      path.join(path.dirname(host.root), '.start-shared-'),
+    )
+    try {
+      await linkWorkspacePackages(shared, ['@tanstack/react-start'])
+      await writeFile(
+        path.join(shared, 'fn.ts'),
+        `import { createServerFn } from '@tanstack/react-start'
+import { db } from './db.server'
+export const sharedFn = createServerFn().handler(async () => db.x())
+`,
+      )
+      await writeFile(
+        path.join(shared, 'db.server.ts'),
+        `export const db = { x: () => 'from outside the root' }\n`,
+      )
+      const specifier = path
+        .relative(path.join(host.root, 'src/cases/c'), path.join(shared, 'fn'))
+        .split(path.sep)
+        .join('/')
+      const served = await serveCase(host, {
+        'module.tsx': `export { sharedFn as fn } from '${specifier}'\n`,
+      })
+      expect(await serverFnUrls(served)).toHaveLength(1)
+      expect(await callServerFnThroughCallers(served, 'module.fn')).toBe(
+        'from outside the root',
+      )
+      expect(
+        (await served.loads()).filter((loaded) => loaded.includes('db.server')),
+      ).toEqual([])
+    } finally {
+      await rm(shared, { recursive: true, force: true })
     }
+  })
+})
 
-    const compiler = new StartCompiler({
-      env: 'client',
-      ...getDefaultTestOptions('client'),
-      root: '/test',
-      mode: 'build',
-      loadModule: async (id) => {
-        const code = virtualModules[id]
-        if (code) {
-          compiler.ingestModule({ code, id })
-        }
-      },
-      lookupKinds: new Set(['ServerFn']),
-      lookupConfigurations: [],
-      getKnownServerFns: () => ({}),
-      resolveId: async (source) => {
-        if (source === '@tanstack/start-client-core') {
-          return '@tanstack/start-client-core'
-        }
+// cross-module prefetch may reach one (module, export) from two imports at once
+describe('builders derived from one imported builder', () => {
+  const dbFile = `export const db = { x: () => 'x', secret: () => 'secret' }\n`
+  const baseFile = `import { createServerFn } from '@tanstack/react-start'
+export const base = createServerFn()`
 
-        if (source === './createServerFn') {
-          return '/virtual/compiler-known/server-fn-factory.ts'
-        }
-
-        return null
-      },
+  // Control: one derived builder alone is recognised.
+  test('one builder derived from an imported builder: its handler leaves the client', async () => {
+    const served = await serveCase(host, {
+      'module.tsx': `import { authed } from './builders'
+import { db } from './db.server'
+export const fn = authed.handler(async () => db.secret())`,
+      'builders.ts': `import { base } from './base'
+export const authed = base.middleware([])`,
+      'base.ts': baseFile,
+      'db.server.ts': dbFile,
     })
+    expectNotLoaded(await served.loads(), ['./db.server'])
+    expect(await serverFnUrls(served)).toHaveLength(1)
+    expect(await callServerFnThroughCallers(served, 'module.fn')).toBe('secret')
+  })
 
-    const result = await compiler.compile({
-      id: '/test/src/internal-server-fn.ts',
-      code: `
-        import { createServerFn } from './createServerFn'
-
-        export const getMessage = createServerFn().handler(() => {
-          return 'server-only-value'
-        })
-      `,
+  test('two builders of one module derived from one imported builder: both handlers leave the client', async () => {
+    const served = await serveCase(host, {
+      'module.tsx': `import { authedGet, authedPost } from './builders'
+import { db } from './db.server'
+export const getFn = authedGet.handler(async () => db.x())
+export const postFn = authedPost.handler(async () => db.secret())`,
+      'builders.ts': `import { base } from './base'
+export const authedGet = base.middleware([])
+export const authedPost = base.middleware([])`,
+      'base.ts': baseFile,
+      'db.server.ts': dbFile,
     })
+    expectNotLoaded(await served.loads(), ['./db.server'])
+    expect(await serverFnUrls(served)).toHaveLength(2)
+    expect(await callServerFnThroughCallers(served, 'module.postFn')).toBe(
+      'secret',
+    )
+  })
 
-    expect(result).not.toBeNull()
-    expect(result!.code).toContain('createClientRpc')
-    expect(result!.code).not.toContain('server-only-value')
+  // two lookups entering one import cycle at once from each side must both settle
+  test('two imports entering one import cycle at once: compiling settles and both handlers leave the client', async () => {
+    const served = await serveCase(host, {
+      'module.tsx': `import { authedA, f } from './a'
+import { authedB, g } from './b'
+import { db } from './db.server'
+export const fnA = authedA.handler(async () => db.x())
+export const fnB = authedB.handler(async () => db.secret())
+export const calls = [f, g]`,
+      'a.ts': `import { base } from './base'
+import { g } from './b'
+export const authedA = base.middleware([])
+export function f(): unknown {
+  return g()
+}`,
+      'b.ts': `import { base } from './base'
+import { f } from './a'
+export const authedB = base.middleware([])
+export function g(): unknown {
+  return f()
+}`,
+      'base.ts': baseFile,
+      'db.server.ts': dbFile,
+    })
+    expectNotLoaded(await served.loads(), ['./db.server'])
+    expect(await serverFnUrls(served)).toHaveLength(2)
+    expect(await callServerFnThroughCallers(served, 'module.fnB')).toBe(
+      'secret',
+    )
   })
 })

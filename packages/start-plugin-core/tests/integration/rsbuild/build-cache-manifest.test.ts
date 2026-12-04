@@ -1,0 +1,45 @@
+// Rsbuild's persistent cache: the page of a build after an edit links the files
+// that build emitted, not those of the build the cache came from.
+import { expect, test } from 'vitest'
+import { documentRootFile } from '../../request-probe'
+import { buildStart } from '../../build-start'
+import { rsbuildEntries } from '../route-css-cases'
+
+const files = {
+  ...rsbuildEntries,
+  'src/routes/__root.tsx': documentRootFile,
+  'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
+export const Route = createFileRoute('/')({
+  component: () => <p>MARK_FIRST</p>,
+})
+`,
+}
+
+async function scriptStatuses(url: string): Promise<Record<string, number>> {
+  const html = await (await fetch(url)).text()
+  const statuses: Record<string, number> = {}
+  for (const [, src] of html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)) {
+    statuses[src!] = (await fetch(new URL(src!, url))).status
+  }
+  return statuses
+}
+
+test('a build from the cache after an edit links the client entry it emitted', async () => {
+  const cold = await buildStart({
+    bundler: 'rsbuild',
+    rsbuildConfig: { performance: { buildCache: true } },
+    files,
+  })
+  const warm = await cold.rebuild({
+    'src/routes/index.tsx': files['src/routes/index.tsx'].replace(
+      'MARK_FIRST',
+      'MARK_EDITED',
+    ),
+  })
+  const { url } = await warm.preview()
+  const statuses = await scriptStatuses(url)
+  expect(Object.keys(statuses)).not.toEqual([])
+  expect(
+    Object.entries(statuses).filter(([, status]) => status !== 200),
+  ).toEqual([])
+})

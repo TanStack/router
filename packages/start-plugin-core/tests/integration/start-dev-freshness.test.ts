@@ -1,0 +1,301 @@
+/**
+ * Freshness of a Start app on Vite's dev server: after a file event, every
+ * module an environment serves is compiled against the files as they are.
+ * Without a browser, so it runs on the macOS and Windows smoke list.
+ */
+import { open } from 'node:fs/promises'
+import { describe, expect, test } from 'vitest'
+import { callServerFn, startDevServer, startRequestFiles } from '../dev-server'
+import { modulesContaining } from './importProtection/hosts'
+import type { Plugin } from 'vite'
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
+const builder = `import { createServerFn } from '@tanstack/react-start'
+export const base = createServerFn()
+`
+const importer = `import { base } from './a'
+export const page = base.handler(async () => 'MARK_PAGE')
+`
+
+describe('Vite dev: one file event through each environment', () => {
+  /**
+   * Vite documents `read` as a function; one object serving every environment
+   * is not promised.
+   */
+  const ownRead: Plugin = {
+    name: 'test:own-read',
+    hotUpdate: {
+      order: 'pre',
+      handler(ctx) {
+        const read = ctx.read
+        ctx.read = () => read()
+      },
+    },
+  }
+
+  test("each environment's dependents are compiled again", async () => {
+    const server = await startDevServer({
+      plugins: [ownRead],
+      files: {
+        'src/b.ts': `import { createServerFn } from '@tanstack/react-start'
+export const base = createServerFn()
+`,
+        'src/a.tsx': `import { base } from './b'
+export const fn = base.handler(async () => 'MARK_HANDLER')
+`,
+      },
+    })
+    const ssrUrl = async () => typeof (await server.import('/src/a.tsx')).fn.url
+    expect(
+      modulesContaining(await server.load('/src/a.tsx'), 'MARK_HANDLER'),
+    ).toEqual([])
+    expect(await ssrUrl()).toBe('string')
+    await server.edit({
+      'src/b.ts': `export const base = { handler: (fn: () => unknown) => fn }\n`,
+    })
+    expect(
+      modulesContaining(await server.load('/src/a.tsx'), 'MARK_HANDLER'),
+    ).not.toEqual([])
+    expect(await ssrUrl()).toBe('undefined')
+  })
+})
+
+describe('Vite dev: the first save of a file created empty', () => {
+  // The first save is in place: the editor truncates the file, and the text
+  // lands later without an event of its own.
+  test('its importers are compiled against the saved text', async () => {
+    const server = await startDevServer({ files: { 'src/c.ts': importer } })
+    await server.edit({ 'src/a.ts': '' })
+    expect(
+      modulesContaining(await server.load('/src/c.ts'), 'MARK_PAGE'),
+    ).not.toEqual([])
+    const handle = await open(server.file('src/a.ts'), 'w')
+    try {
+      await sleep(20)
+      await handle.write(builder)
+    } finally {
+      await handle.close()
+    }
+    await server.settle()
+    expect(
+      modulesContaining(await server.load('/src/c.ts'), 'MARK_PAGE'),
+    ).toEqual([])
+  })
+})
+
+describe('Vite dev: a dependent whose transform is in flight across the event', () => {
+  function holdD() {
+    let armed: { ms: number; reached: () => void } | null = null
+    const plugin: Plugin = {
+      name: 'test:hold-d',
+      enforce: 'post',
+      async transform(_code, id) {
+        if (
+          this.environment.name === 'client' &&
+          id.endsWith('/src/d.ts') &&
+          armed
+        ) {
+          const { ms, reached } = armed
+          armed = null
+          reached()
+          await sleep(ms)
+        }
+        return null
+      },
+    }
+    return {
+      plugin,
+      arm: (ms: number) =>
+        new Promise<void>((reached) => {
+          armed = { ms, reached }
+        }),
+    }
+  }
+
+  test('it is served compiled against the file as it is after the event', async () => {
+    const { plugin, arm } = holdD()
+    const marked = `import '@tanstack/react-start/server-only'
+export const secret = () => 'MARK_LIB'
+`
+    const server = await startDevServer({
+      plugins: [plugin],
+      start: { importProtection: { behavior: 'mock' } },
+      files: {
+        'src/lib.ts': marked,
+        'src/d.ts': `import { secret } from './lib'
+export const read = () => secret()
+`,
+      },
+    })
+    expect(
+      modulesContaining(await server.load('/src/d.ts'), 'MARK_LIB'),
+    ).toEqual([])
+    await server.edit({
+      'src/d.ts': `// held\nimport { secret } from './lib'
+export const read = () => secret()
+`,
+    })
+    const reached = arm(1_000)
+    const held = server.transform('/src/d.ts').catch(() => null)
+    await reached
+    await server.edit({
+      'src/lib.ts': `export const secret = () => 'MARK_LIB'\n`,
+    })
+    await held
+    expect(
+      modulesContaining(await server.load('/src/d.ts'), 'MARK_LIB'),
+    ).not.toEqual([])
+  })
+})
+
+describe('Vite dev: a server fn file saved while its previous compile waits', () => {
+  test('its new server fn is callable', async () => {
+    let armed: { reached: () => void; release: Promise<void> } | null = null
+    let release!: () => void
+    const server = await startDevServer({
+      plugins: [
+        {
+          name: 'test:slow-old-helper',
+          enforce: 'pre',
+          async resolveId(source) {
+            if (
+              this.environment.name === 'ssr' &&
+              source === './old-helper' &&
+              armed
+            ) {
+              const held = armed
+              armed = null
+              held.reached()
+              await held.release
+            }
+            return null
+          },
+        },
+      ],
+      files: {
+        ...startRequestFiles,
+        'src/old-helper.ts': `export const helper = () => 'MARK_OLD'\n`,
+        'src/fns.ts': `import { createServerFn } from '@tanstack/react-start'
+import { helper } from './old-helper'
+export const oldFn = createServerFn().handler(() => helper())
+`,
+      },
+    })
+    const reached = new Promise<void>((resolve) => {
+      armed = {
+        reached: resolve,
+        release: new Promise<void>((r) => {
+          release = r
+        }),
+      }
+    })
+    const held = server.transform('/src/fns.ts', 'ssr').catch(() => null)
+    await reached
+    await server.edit({
+      'src/fns.ts': `import { createServerFn } from '@tanstack/react-start'
+export const newFn = createServerFn().handler(() => 'MARK_NEW')
+`,
+    })
+    await server.transform('/src/fns.ts', 'ssr')
+    release()
+    await held
+    const { newFn } = await server.import('/src/fns.ts')
+    expect(await callServerFn(server, newFn)).toBe('MARK_NEW')
+  })
+})
+
+describe('Vite dev: a server fn file deleted while its compile waits', () => {
+  const display = `import { createServerFn } from '@tanstack/react-start'
+import { label } from './label'
+export const fn = createServerFn().handler(() => label)
+`
+  test.each([
+    ['ends after the deletion', true],
+    ['ends before the deletion', false],
+  ])(
+    'the compile %s: no resolution asked for it, its server fn not registered',
+    async (_, deleteFirst) => {
+      let armed: { reached: () => void; release: Promise<void> } | null = null
+      let release!: () => void
+      let removed!: () => void
+      const removal = new Promise<void>((resolve) => {
+        removed = resolve
+      })
+      let asked: Array<string> | null = null
+      const server = await startDevServer({
+        plugins: [
+          {
+            name: 'test:slow-label',
+            enforce: 'pre',
+            async resolveId(source, importer) {
+              if (
+                source !== './label' ||
+                !importer?.split('?')[0]!.endsWith('/src/display.ts')
+              ) {
+                return null
+              }
+              asked?.push(this.environment.name)
+              if (this.environment.name === 'ssr' && armed) {
+                const held = armed
+                armed = null
+                held.reached()
+                await held.release
+              }
+              return null
+            },
+            hotUpdate: {
+              order: 'post',
+              handler({ file, type }) {
+                if (
+                  this.environment.name === 'client' &&
+                  type === 'delete' &&
+                  file.endsWith('/src/display.ts')
+                ) {
+                  removed()
+                }
+              },
+            },
+          },
+        ],
+        files: {
+          ...startRequestFiles,
+          'src/label.ts': `export const label = 'MARK_LABEL'\n`,
+          'src/display.ts': display,
+        },
+      })
+      const { fn } = await server.import('/src/display.ts')
+      const reached = new Promise<void>((resolve) => {
+        armed = {
+          reached: resolve,
+          release: new Promise<void>((r) => {
+            release = r
+          }),
+        }
+      })
+      await server.write({ 'src/display.ts': `// edited\n${display}` })
+      await reached
+      if (deleteFirst) {
+        await server.write({ 'src/display.ts': null })
+        await removal
+        release()
+      } else {
+        release()
+        await server.settle()
+        await server.write({ 'src/display.ts': null })
+      }
+      await server.settle()
+
+      asked = []
+      await server.edit({ 'src/label.js': `export const label = 'MARK_JS'\n` })
+      expect(asked).toEqual([])
+      await expect(callServerFn(server, fn)).rejects.toThrow(
+        'Server function info not found for',
+      )
+
+      await server.edit({ 'src/display.ts': display })
+      const back = await server.import('/src/display.ts')
+      expect(await callServerFn(server, back.fn)).toBe('MARK_JS')
+    },
+  )
+})

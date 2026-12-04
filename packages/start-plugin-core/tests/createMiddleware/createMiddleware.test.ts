@@ -1,295 +1,261 @@
-import { readFile, readdir } from 'node:fs/promises'
-import path from 'node:path'
-import { describe, expect, test, vi } from 'vitest'
-import { StartCompiler } from '../../src/start-compiler/compiler'
-import { formatSnapshot } from '../format-snapshot'
+import { beforeAll, describe, expect, test } from 'vitest'
+import { expectNotLoaded } from '@tanstack/compiler-test-utils/importers'
+import { closeAfterAll } from '../file-end'
+import {
+  callFromClient,
+  callOnServer,
+  compileError,
+  createStartHost,
+  expectCompileError,
+  inPage,
+  serveCase,
+} from '../regression-helpers'
+import { clientMiddleware, clientMiddlewareOf } from '../page-values'
+import type { StartHost } from '../start-host'
 
-// Default test options for StartCompiler
-function getDefaultTestOptions(env: 'client' | 'server') {
-  const envName = env === 'client' ? 'client' : 'ssr'
-  return {
-    envName,
-    root: '/test',
-    framework: 'react' as const,
-    providerEnvName: 'ssr',
-  }
+const someLib = {
+  'node_modules/@some/lib/package.json': JSON.stringify({
+    name: '@some/lib',
+    type: 'module',
+    main: './index.js',
+  }),
+  'node_modules/@some/lib/index.js': `export const foo = () => 'foo'\n`,
 }
 
-async function getFilenames() {
-  return await readdir(path.resolve(import.meta.dirname, './test-files'))
-}
+let host: StartHost
+const openHost = closeAfterAll()
+beforeAll(async () => {
+  host = await openHost(() => createStartHost())
+}, 60_000)
 
-async function compile(opts: {
-  env: 'client' | 'server'
-  code: string
-  id: string
-}) {
-  const compiler = new StartCompiler({
-    ...opts,
-    ...getDefaultTestOptions(opts.env),
-    loadModule: async () => {
-      // do nothing in test
-    },
-    lookupKinds: new Set(['Middleware']),
-    lookupConfigurations: [
-      {
-        libName: `@tanstack/react-start`,
-        rootExport: 'createMiddleware',
-        kind: 'Root',
-      },
-      {
-        libName: `@tanstack/react-start`,
-        rootExport: 'createStart',
-        kind: 'Root',
-      },
-    ],
-    getKnownServerFns: () => ({}),
-    resolveId: async (id) => {
-      return id
-    },
-  })
-  const result = await compiler.compile({
-    code: opts.code,
-    id: opts.id,
-  })
-  return result
-}
-
-describe('createMiddleware compiles correctly', async () => {
-  const filenames = await getFilenames()
-
-  describe.each(filenames)('should handle "%s"', async (filename) => {
-    const file = await readFile(
-      path.resolve(import.meta.dirname, `./test-files/${filename}`),
+describe('createMiddleware compiles correctly', () => {
+  // SPEC §8, G5: `.validator()` without a validator (TS2554) only has to fail
+  test('requires an argument for validator()', async () => {
+    const source = `import { createMiddleware } from '@tanstack/react-start'
+const myMiddleware = createMiddleware({ type: 'function' })
+  .validator()
+  .server(async ({ next }) => next())`
+    expectCompileError(
+      await compileError(await host.case({ 'module.tsx': source })),
+      { source, at: undefined },
     )
-    const code = file.toString()
-
-    // Note: Middleware compilation only happens on the client
-    test(`should compile for ${filename} client`, async () => {
-      const result = await compile({ env: 'client', code, id: filename })
-
-      await expect(
-        await formatSnapshot(result!.code, filename),
-      ).toMatchFileSnapshot(`./snapshots/client/${filename}`)
-    })
   })
 
-  test('should compile validator method', async () => {
-    const code = `
-      import { createMiddleware } from '@tanstack/react-start'
-      const myMiddleware = createMiddleware({ type: 'function' })
-        .validator((input: string) => input)
-        .server(async ({ next }) => {
-          return next()
-        })`
+  test('keeps a middleware without a server function on the client', async () => {
+    const code = `import { createMiddleware } from '@tanstack/react-start'
+export const logger = createMiddleware({ type: 'function' }).client(
+  async ({ next }) => next(),
+)`
+    const served = await serveCase(host, { 'module.tsx': code })
+    expect(
+      await inPage(served, 'return typeof module.logger.options.client'),
+    ).toBe('function')
+  })
+})
 
-    const result = await compile({
-      env: 'client',
-      code,
-      id: 'test.ts',
+// the client keeps `.client()` and the chain; `.server()`, `.validator()` and what only they read leave
+describe('the client keeps the browser part of a middleware', () => {
+  test('a function middleware keeps .client() and drops .server() and its imports', async () => {
+    const served = await serveCase(host, {
+      'module.tsx': `import { createMiddleware } from '@tanstack/react-start'
+import { foo } from '@some/lib'
+export const fnMw = createMiddleware({ type: 'function' })
+  .client(() => 'client')
+  .server(({ next }) => {
+    foo()
+    return next()
+  })`,
+      ...someLib,
     })
-
-    expect(await formatSnapshot(result!.code, 'test.ts'))
-      .toMatchInlineSnapshot(`
-      "import { createMiddleware } from '@tanstack/react-start'
-      const myMiddleware = createMiddleware({ type: 'function' })
-      "
-    `)
+    expectNotLoaded(await served.loads(), ['@some/lib'])
+    expect(
+      await inPage(
+        served,
+        `return [module.fnMw.options.type, module.fnMw.options.client(), module.fnMw.options.server === undefined]`,
+      ),
+    ).toEqual(['function', 'client', true])
   })
 
-  test('should use fast path for direct imports from known library (no extra resolveId calls)', async () => {
-    const code = `
-      import { createMiddleware } from '@tanstack/react-start'
-      const myMiddleware = createMiddleware().server(async ({ next }) => {
-        return next()
-      })`
-
-    const resolveIdMock = vi.fn(async (id: string) => id)
-
-    const compiler = new StartCompiler({
-      env: 'client',
-      ...getDefaultTestOptions('client'),
-      loadModule: async () => {},
-      lookupKinds: new Set(['Middleware']),
-      lookupConfigurations: [
-        {
-          libName: '@tanstack/react-start',
-          rootExport: 'createMiddleware',
-          kind: 'Root',
-        },
-      ],
-      getKnownServerFns: () => ({}),
-      resolveId: resolveIdMock,
+  test('.server() given a function expression, an arrow, an identifier or a wrapper call leaves no server code or import in the client', async () => {
+    const served = await serveCase(host, {
+      'module.tsx': `import { createMiddleware } from '@tanstack/react-start'
+import { z } from 'zod'
+export const withFunction = createMiddleware({ type: 'function' })
+  .client(() => 'function')
+  .server(async function () {
+    return z.number()
+  })
+export const withArrow = createMiddleware({ type: 'function' })
+  .client(() => 'arrow')
+  .server(async () => z.number())
+export const withVariable = createMiddleware({ type: 'function' })
+  .client(() => 'variable')
+  .server(abstractedFunction)
+async function abstractedFunction() {
+  return z.number()
+}
+function zodValidator(schema: unknown, fn: (input: unknown) => unknown) {
+  return async (input: unknown) => fn([schema, input])
+}
+export const withWrapper = createMiddleware({ type: 'function' })
+  .client(() => 'wrapper')
+  .server(zodValidator(z.number(), (input) => ({ 'you gave': input })))`,
     })
-
-    await compiler.compile({
-      code,
-      id: 'test.ts',
-    })
-
-    // Direct known-library imports use the knownRootImports fast path, so they
-    // do not need resolveId.
-    expect(resolveIdMock).not.toHaveBeenCalled()
+    // helper names are free (SPEC §5.9)
+    expectNotLoaded(await served.loads(), ['zod'])
+    expect(
+      await inPage(
+        served,
+        `return ['withFunction', 'withArrow', 'withVariable', 'withWrapper'].map((name) => [
+  module[name].options.client(),
+  module[name].options.server === undefined,
+])`,
+      ),
+    ).toEqual([
+      ['function', true],
+      ['arrow', true],
+      ['variable', true],
+      ['wrapper', true],
+    ])
   })
 
-  test('should use slow path for factory pattern (resolveId called for import resolution)', async () => {
-    // This simulates a factory pattern where createMiddleware is re-exported from a local file
-    const factoryCode = `
-      import { createFooMiddleware } from './factory'
-      const myMiddleware = createFooMiddleware().server(async ({ next }) => {
-        return next()
-      })`
-
-    const resolveIdMock = vi.fn(async (id: string) => id)
-
-    const compiler = new StartCompiler({
-      env: 'client',
-      ...getDefaultTestOptions('client'),
-      loadModule: async (id) => {
-        // Simulate the factory module being loaded
-        if (id === './factory') {
-          compiler.ingestModule({
-            code: `
-              import { createMiddleware } from '@tanstack/react-start'
-              export const createFooMiddleware = createMiddleware
-            `,
-            id: './factory',
-          })
-        }
-      },
-      lookupKinds: new Set(['Middleware']),
-      lookupConfigurations: [
-        {
-          libName: '@tanstack/react-start',
-          rootExport: 'createMiddleware',
-          kind: 'Root',
-        },
-      ],
-      getKnownServerFns: () => ({}),
-      resolveId: resolveIdMock,
+  test('the validator and its module leave the client', async () => {
+    const served = await serveCase(host, {
+      'module.tsx': `import { createMiddleware } from '@tanstack/react-start'
+import { z } from 'zod'
+export const withValidator = createMiddleware({ type: 'function' })
+  .validator(z.number())
+  .client(() => 'client')
+  .server(({ data, next }) => next({ context: { value: data + 1 } }))`,
     })
-
-    await compiler.compile({
-      code: factoryCode,
-      id: 'test.ts',
-    })
-
-    // resolveId should only be called for './factory'. Direct known-library
-    // imports use the knownRootImports fast path.
-    //
-    // Note: The factory module's import from '@tanstack/react-start' ALSO uses
-    // the fast path (knownRootImports), so no additional resolveId call is needed there.
-    expect(resolveIdMock).toHaveBeenCalledTimes(1)
-    expect(resolveIdMock).toHaveBeenNthCalledWith(1, './factory', 'test.ts')
+    expectNotLoaded(await served.loads(), ['zod'])
+    expect(
+      await inPage(
+        served,
+        `const { options } = module.withValidator
+return [options.validator === undefined, options.server === undefined, options.client()]`,
+      ),
+    ).toEqual([true, true, 'client'])
   })
 
-  test('should resolve createMiddleware from start-client-core implementation file', async () => {
-    const virtualModules: Record<string, string> = {
-      '@tanstack/start-client-core': `
-        export { createMiddleware } from './createMiddleware'
-        export { createIsomorphicFn } from '@tanstack/start-fn-stubs'
-      `,
-      '/virtual/compiler-known/middleware-factory.ts': `
-        export const createMiddleware = () => ({
-          server: () => createMiddleware(),
-        })
-      `,
+  test('a middleware built inside a function drops .server() and what it reads', async () => {
+    const served = await serveCase(host, {
+      'module.tsx': `import { createMiddleware } from '@tanstack/react-start'
+import { rateLimit, getUser } from './auth.server'
+export function createPublicRateLimitMiddleware(keySuffix) {
+  return createMiddleware({ type: 'function' }).server(async ({ next }) => {
+    await rateLimit({ key: keySuffix })
+    return next()
+  })
+}
+export const createAuthMiddleware = (requiredRole) => {
+  return createMiddleware({ type: 'function' }).server(async ({ next }) => {
+    const user = await getUser()
+    if (user.role !== requiredRole) {
+      throw new Error('Forbidden')
     }
-
-    const compiler = new StartCompiler({
-      env: 'client',
-      ...getDefaultTestOptions('client'),
-      loadModule: async (id) => {
-        const code = virtualModules[id]
-        if (code) {
-          compiler.ingestModule({ code, id })
-        }
-      },
-      lookupKinds: new Set(['Middleware', 'IsomorphicFn']),
-      lookupConfigurations: [],
-      getKnownServerFns: () => ({}),
-      resolveId: async (source) => {
-        if (source === '@tanstack/start-client-core') {
-          return '@tanstack/start-client-core'
-        }
-
-        if (source === './createMiddleware') {
-          return '/virtual/compiler-known/middleware-factory.ts'
-        }
-
-        return null
-      },
+    return next()
+  })
+}
+export const topLevelMiddleware = createMiddleware({ type: 'function' })
+  .client(() => 'topLevel')
+  .server(async ({ next }) => next())`,
+      'auth.server.ts': `export const rateLimit = async (options: unknown) => options
+export const getUser = async () => ({ role: 'admin' })
+`,
     })
-
-    const result = await compiler.compile({
-      id: '/repo/packages/start-client-core/src/createCsrfMiddleware.ts',
-      code: `
-        import { createIsomorphicFn } from '@tanstack/start-fn-stubs'
-        import { createMiddleware } from './createMiddleware'
-
-        const innerCreateCsrfMiddleware = () => {
-          return createMiddleware().server(() => 'server-only-middleware')
-        }
-
-        export const createCsrfMiddleware = createIsomorphicFn()
-          .server(innerCreateCsrfMiddleware)
-      `,
-    })
-
-    expect(result).not.toBeNull()
-    expect(result!.code).not.toContain('server-only-middleware')
-    expect(result!.code).not.toContain('createIsomorphicFn')
+    expectNotLoaded(await served.loads(), ['./auth.server'])
+    expect(
+      await inPage(
+        served,
+        `return [
+  ${clientMiddlewareOf(`module.createPublicRateLimitMiddleware('ip')`)},
+  ${clientMiddlewareOf(`module.createAuthMiddleware('admin')`)},
+  module.topLevelMiddleware.options.client(),
+  module.topLevelMiddleware.options.server === undefined,
+]`,
+      ),
+    ).toEqual([
+      clientMiddleware('function'),
+      clientMiddleware('function'),
+      'topLevel',
+      true,
+    ])
   })
 
-  test('should resolve namespace createMiddleware from start-client-core implementation file', async () => {
-    const virtualModules: Record<string, string> = {
-      '@tanstack/start-client-core': `
-        export { createMiddleware } from './createMiddleware'
-      `,
-      '/virtual/compiler-known/middleware-factory.ts': `
-        export const createMiddleware = () => ({
-          server: () => createMiddleware(),
-        })
-      `,
-    }
-
-    const compiler = new StartCompiler({
-      env: 'client',
-      ...getDefaultTestOptions('client'),
-      loadModule: async (id) => {
-        const code = virtualModules[id]
-        if (code) {
-          compiler.ingestModule({ code, id })
-        }
-      },
-      lookupKinds: new Set(['Middleware']),
-      lookupConfigurations: [],
-      getKnownServerFns: () => ({}),
-      resolveId: async (source) => {
-        if (source === '@tanstack/start-client-core') {
-          return '@tanstack/start-client-core'
-        }
-
-        if (source === './createMiddleware') {
-          return '/virtual/compiler-known/middleware-factory.ts'
-        }
-
-        return null
-      },
-    })
-
-    const result = await compiler.compile({
-      id: '/repo/packages/start-client-core/src/internal.ts',
-      code: `
-        import * as middlewareModule from './createMiddleware'
-
-        export const middleware = middlewareModule.createMiddleware().server(() => {
-          return 'server-only-middleware'
-        })
-      `,
-    })
-
-    expect(result).not.toBeNull()
-    expect(result!.code).not.toContain('server-only-middleware')
+  test('middleware of a createStart instance keeps .client() and drops .server()', async () => {
+    const served = await serveCase(host, {
+      'module.tsx': `import { createStart } from '@tanstack/react-start'
+import { audit } from './audit.server'
+export const startInstance = createStart(() => ({}))
+export const serverFnMw = startInstance
+  .createMiddleware({ type: 'function' })
+  .client(({ next }) => next())
+  .server(({ next }) => {
+    audit('function')
+    return next({ context: { admin: 'admin' } })
   })
+export const requestMw = startInstance
+  .createMiddleware({ type: 'request' })
+  .server(({ next }) => {
+    audit('request')
+    return next({ context: { requestMw: 'yes' } })
+  })`,
+      'audit.server.ts': `export const audit = (kind: string) => kind\n`,
+    })
+    expectNotLoaded(await served.loads(), ['./audit.server'])
+    expect(
+      await inPage(
+        served,
+        `return [
+  typeof module.serverFnMw.options.client,
+  module.serverFnMw.options.server === undefined,
+  ${clientMiddlewareOf('module.requestMw')},
+]`,
+      ),
+    ).toEqual(['function', true, clientMiddleware('request')])
+  })
+})
+
+// Start's CSRF factory is an isomorphic fn: a client no-op, a request middleware on the server
+test("Start's createCsrfMiddleware is a no-op in the client and a request middleware on the server", async () => {
+  const served = await serveCase(host, {
+    'module.tsx': `import { createCsrfMiddleware } from '@tanstack/react-start'
+export const csrf = createCsrfMiddleware()`,
+  })
+  expect(await inPage(served, 'return module.csrf === undefined')).toBe(true)
+  const { csrf } = await served.ssr()
+  expect([csrf.options.type, typeof csrf.options.server]).toEqual([
+    'request',
+    'function',
+  ])
+})
+
+// the client runs `.client()` and ships no server code; server calls run validator, `.server()` and handler
+test('a full middleware chain runs its client part on the client and its server part on the server', async () => {
+  const served = await serveCase(host, {
+    'module.tsx': `import { createMiddleware, createServerFn } from '@tanstack/react-start'
+import { db } from './db.server'
+import { check } from './check.server'
+const base = createMiddleware({ type: 'function' }).client(({ next }) =>
+  next({ sendContext: { base: 'base' } }),
+)
+export const auth = createMiddleware({ type: 'function' })
+  .middleware([base])
+  .validator((data: string) => check(data))
+  .client(({ next }) => next({ sendContext: { from: 'client' } }))
+  .server(async ({ next, context }) =>
+    next({ context: { user: db.user(context.from) } }),
+  )
+export const fn = createServerFn({ method: 'POST' })
+  .middleware([auth])
+  .handler(async ({ data, context }) => [data, context.user, context.base])`,
+    'db.server.ts': `export const db = { user: (from: string) => \`user(\${from})\` }\n`,
+    'check.server.ts': `export const check = (data: string) => \`checked(\${data})\`\n`,
+  })
+  expectNotLoaded(await served.loads(), ['./db.server', './check.server'])
+  expect(served.code.client).not.toMatch(/db\.user|check\(/)
+  const expected = ['checked(input)', 'user(client)', 'base']
+  expect(await callFromClient(served, 'module.fn', 'input')).toEqual(expected)
+  expect(await callOnServer(served, 'module.fn', 'input')).toEqual(expected)
 })

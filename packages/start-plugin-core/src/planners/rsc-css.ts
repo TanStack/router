@@ -1,0 +1,109 @@
+/**
+ * RSC CSS (J7), a step of `start-env` in the env that runs the RSC render:
+ * `renderServerComponent(x)` / `createCompositeComponent(fn)` with one
+ * argument get the CSS loader as a second argument; a
+ * `renderToReadableStream(e, options?)` whose first argument is JSX (through parens and
+ * assertions, each JSX leaf of a conditional or logical) renders the loader
+ * in a fragment around it; an argument the planner cannot see the JSX of
+ * gets one development warning per file. The loader expression is the RSC
+ * host's (`import.meta.viteRsc.loadCss()`, `import.meta.rspackRsc.loadCss()`),
+ * emitted as plain source text in the module that imports the CSS.
+ */
+import { unwrapExpression } from '@tanstack/router-utils/compiler'
+import type {
+  YukuNode as Node,
+  PlanContext,
+  Range,
+  TextFrag,
+} from '@tanstack/router-utils/compiler'
+import type { StartAnalysis } from '../compiler/start-analysis'
+
+const RSC_CSS_OPTIONS_KEY = '__tanstackStartRscCss'
+
+const text = (t: string): TextFrag => ({ k: 'text', parts: [t] })
+const rangeOf = (n: Node): Range => ({ start: n.start, end: n.end })
+
+/** The CSS loader `loadCss` given to each RSC call of the module. */
+export function planRscCss(
+  ctx: PlanContext,
+  rscCalls: StartAnalysis['rscCalls'],
+  loadCss: string,
+  by: string,
+): void {
+  let warned = false
+  for (const c of rscCalls) {
+    const args = c.call.arguments
+    const arg = args[0]
+    if (!arg) {
+      continue
+    }
+    if (c.kind !== 'rsc:stream') {
+      // a call that already has a second argument is left as written
+      if (args.length !== 1 || arg.type === 'SpreadElement') {
+        continue
+      }
+      ctx.append({
+        after: arg,
+        body: [text(`, { ${RSC_CSS_OPTIONS_KEY}: ${loadCss} }`)],
+        by,
+      })
+      continue
+    }
+    const wrapped = wrapJsxLeaves(ctx, arg, loadCss, by)
+    if (!wrapped && !warned && ctx.env.mode === 'dev') {
+      warned = true
+      ctx.diagnostic({
+        severity: 'warning',
+        message:
+          '`renderToReadableStream(…)`: the compiler cannot see the JSX of this argument (a variable or a spread), so the CSS its server components import is not delivered. Pass the JSX element directly: `renderToReadableStream(<Part />)`.',
+        range: rangeOf(arg),
+        by,
+        code: 'rsc-css-opaque-argument',
+      })
+    }
+  }
+}
+
+/** Wraps each JSX leaf of `expr` in `<>{loadCss}…</>`; false when no leaf is JSX. */
+function wrapJsxLeaves(
+  ctx: PlanContext,
+  expr: Node,
+  loadCss: string,
+  by: string,
+): boolean {
+  if (expr.type === 'SpreadElement') {
+    return false
+  }
+  const inner = unwrapExpression(expr)
+  switch (inner.type) {
+    case 'JSXElement':
+    case 'JSXFragment': {
+      const bare = inner === expr
+      ctx.replace({
+        node: expr,
+        body: [
+          text(bare ? `<>{${loadCss}}` : `<>{${loadCss}}{`),
+          { k: 'slice', range: rangeOf(expr) },
+          text(bare ? '</>' : '}</>'),
+        ],
+        by,
+      })
+      return true
+    }
+    case 'ConditionalExpression': {
+      const a = wrapJsxLeaves(ctx, inner.consequent, loadCss, by)
+      const b = wrapJsxLeaves(ctx, inner.alternate, loadCss, by)
+      return a || b
+    }
+    case 'LogicalExpression': {
+      // the left operand is the result of `||` and `??` when it is truthy /
+      // not nullish; of `&&` only when falsy, which JSX never is
+      const a =
+        inner.operator !== '&&' && wrapJsxLeaves(ctx, inner.left, loadCss, by)
+      const b = wrapJsxLeaves(ctx, inner.right, loadCss, by)
+      return a || b
+    }
+    default:
+      return false
+  }
+}

@@ -2,7 +2,7 @@ import { defineConfig } from '@rsbuild/core'
 import { pluginReact } from '@rsbuild/plugin-react'
 import { tanstackStart } from '@tanstack/react-start/plugin/rsbuild'
 
-const outDir = process.env.E2E_DIST_DIR ?? 'dist-rsbuild-ssr'
+const outDir = process.env.E2E_DIST_DIR ?? 'dist-rsbuild-default'
 const transformInlineCssAssets =
   process.env.CSS_INLINE_TRANSFORM_ASSETS === 'true'
 

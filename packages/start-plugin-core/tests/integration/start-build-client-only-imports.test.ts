@@ -1,0 +1,102 @@
+/**
+ * Modules import protection denies on the server, used only by client-only
+ * code, are eliminated from the server build without a violation, as is an
+ * installed browser-only package only client-only code reads (SPEC J4.11, G16).
+ */
+import { beforeAll, describe, expect, test } from 'vitest'
+import { expectNoDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
+import { closeAfterAll } from '../file-end'
+import { buildStartShared, startBundlers } from '../build-harness'
+import { reportedViolations } from '../importProtection/start-apps'
+import type { StartBuild } from '../build-harness'
+
+const files = {
+  'node_modules/browser-lib/package.json': JSON.stringify({
+    name: 'browser-lib',
+    type: 'module',
+    exports: './index.js',
+  }),
+  'node_modules/browser-lib/index.js': `const width = window.innerWidth
+export const measure = () => 'MARK_BROWSER_LIB:' + typeof width
+`,
+  'src/chart.client.ts': `export const draw = () => 'MARK_CHART'\n`,
+  'src/paint.ts': `import '@tanstack/react-start/client-only'
+export const paint = () => 'MARK_PAINT'
+`,
+  'src/entry.ts': `import { createClientOnlyFn, createIsomorphicFn } from '@tanstack/react-start'
+import { draw } from './chart.client'
+import { paint } from './paint'
+import { measure } from 'browser-lib'
+const measured = () => measure()
+const left = () => measured()
+const right = () => measured()
+function ping(n: number): string { return n > 0 ? pong(n - 1) : left() + right() }
+function pong(n: number): string { return n > 0 ? ping(n - 1) : '' }
+export const render = createClientOnlyFn(() => draw())
+export const repaint = createIsomorphicFn()
+  .server(() => 'server')
+  .client(() => paint())
+export const size = createClientOnlyFn(() => measure())
+export const resize = createIsomorphicFn()
+  .server(() => 'server')
+  .client(() => ping(2))
+`,
+}
+
+const run = `const settle = (fn) => {
+  if (typeof fn !== 'function') {
+    return fn
+  }
+  try {
+    return fn()
+  } catch (error) {
+    return { thrown: { name: error.name, message: error.message } }
+  }
+}
+return [settle(entry.render), settle(entry.repaint), settle(entry.size), settle(entry.resize)]`
+
+describe.each(startBundlers)('%s build', (bundler) => {
+  let build: StartBuild
+
+  const openBuild = closeAfterAll()
+  beforeAll(async () => {
+    build = await openBuild(() =>
+      buildStartShared({
+        bundler,
+        files,
+        entry: 'src/entry.ts',
+      }),
+    )
+  }, 60_000)
+
+  test('reports no import-protection violation', () => {
+    expect(reportedViolations(build)).toEqual([])
+  })
+
+  test('the server bundle holds none of the client-only modules', () => {
+    expect([
+      build.ssr.where('MARK_CHART'),
+      build.ssr.where('MARK_PAINT'),
+      build.ssr.where('MARK_BROWSER_LIB'),
+    ]).toEqual(['nowhere', 'nowhere', 'nowhere'])
+    expectNoDiagnostic(build.ssr.warnings, {
+      file: 'src/entry.ts',
+      root: build.root,
+    })
+  })
+
+  test('each environment runs its implementation', async () => {
+    expect((await build.client.run(run)).result).toEqual([
+      'MARK_CHART',
+      'MARK_PAINT',
+      'MARK_BROWSER_LIB:number',
+      'MARK_BROWSER_LIB:numberMARK_BROWSER_LIB:number',
+    ])
+    expect((await build.ssr.run(run)).result).toEqual([
+      { thrown: expect.anything() },
+      'server',
+      { thrown: expect.anything() },
+      'server',
+    ])
+  })
+})

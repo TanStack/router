@@ -1,0 +1,131 @@
+/**
+ * SPEC J4.12 in development: a server fn whose handler is a reassigned binding
+ * is refused at the handler's argument, with no server code in the page; the
+ * rewrite the error suggests hydrates and runs. On main both dev servers serve
+ * the server module to the browser. Rsbuild only: what it serves after a loader
+ * error is its own; Vite dev: ../start-compiler-reassigned-server-code.test.ts.
+ */
+import { describe, expect, test } from 'vitest'
+import {
+  expectDiagnostic,
+  expectNoDiagnostic,
+} from '@tanstack/compiler-test-utils/diagnostics'
+import { pluginReact } from '@rsbuild/plugin-react'
+import { openTestPage } from '../test-page'
+import { startRsbuildStartDevServer } from '../rsbuild-dev-server'
+import { rootDocument, routerFile, startEntryFiles } from './start-compose-app'
+import type { BrowserPage } from '@tanstack/compiler-test-utils/browser'
+import type { ChannelDiagnostic } from '@tanstack/compiler-test-utils/diagnostic-channel'
+
+const fnsHead = `import { createServerFn } from '@tanstack/react-start'
+import { db } from './db'
+`
+const reassigned = `${fnsHead}let h = async () => db.y()
+h = async () => db.x()
+export const getX = createServerFn().handler(h)
+`
+const rewritten = `${fnsHead}const h = import.meta.env.DEV ? async () => db.x() : async () => db.y()
+export const getX = createServerFn().handler(h)
+`
+
+const files = (fns: string) => ({
+  ...startEntryFiles,
+  'src/router.ts': routerFile,
+  'src/routes/__root.tsx': rootDocument(),
+  'src/db.ts': `;(globalThis as any).__dbRan = true
+export const db = { x: () => 'MARK_DB_X', y: () => 'MARK_DB_Y' }
+`,
+  'src/fns.ts': fns,
+  'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
+import { useState } from 'react'
+import { getX } from '../fns'
+export const Route = createFileRoute('/')({ component: Page })
+function Page() {
+  const [text, setText] = useState('idle')
+  return <button data-testid="probe" onClick={async () => setText('got=' + (await getX()))}>{text}</button>
+}
+`,
+})
+
+interface Served {
+  url: string
+  root: string
+  diagnostics: Array<ChannelDiagnostic>
+}
+
+const servers: Record<string, (fns: string) => Promise<Served>> = {
+  rsbuild: async (fns) => {
+    const server = await startRsbuildStartDevServer({
+      browser: true,
+      config: { plugins: [pluginReact()] },
+      files: files(fns),
+    })
+    return {
+      url: server.url!,
+      root: server.root,
+      diagnostics: server.diagnostics,
+    }
+  },
+}
+
+async function serverCodeInPage(page: BrowserPage) {
+  const scripts = await page.page.evaluate(() =>
+    performance
+      .getEntriesByType('resource')
+      .filter(
+        (entry) =>
+          (entry as PerformanceResourceTiming).initiatorType === 'script' ||
+          /\.[cm]?[jt]sx?(\?|$)/.test(new URL(entry.name).pathname),
+      )
+      .map((entry) => entry.name),
+  )
+  const holding: Array<string> = []
+  for (const url of new Set(scripts)) {
+    const code = await (await fetch(url)).text()
+    if (code.includes('MARK_DB_')) {
+      holding.push(new URL(url).pathname)
+    }
+  }
+  const ran = await page.page.evaluate(
+    () => (globalThis as { __dbRan?: boolean }).__dbRan ?? false,
+  )
+  return { scripts: scripts.length, holding, ran }
+}
+
+describe.each(Object.keys(servers))('%s dev', (bundler) => {
+  test('a handler held in a reassigned `let` is refused at the argument, and no server code reaches the page', async () => {
+    const server = await servers[bundler]!(reassigned)
+    const page = await openTestPage(server.url)
+    await page.page.waitForLoadState('networkidle')
+    expectDiagnostic(server.diagnostics, {
+      severity: 'error',
+      file: 'src/fns.ts',
+      root: server.root,
+      position: { line: 5 },
+    })
+    const { holding, ran } = await serverCodeInPage(page)
+    expect({ holding, ran }).toEqual({ holding: [], ran: false })
+  })
+
+  test('the `const` the error suggests serves no server code and calls the chosen handler', async () => {
+    const server = await servers[bundler]!(rewritten)
+    const page = await openTestPage(server.url)
+    await page.waitForText('hydrated', {
+      selector: '[data-testid=hydrated]',
+    })
+    await page.page.locator('[data-testid=probe]').click()
+    await page.waitForText(/got=/, { selector: '[data-testid=probe]' })
+    const { scripts, holding, ran } = await serverCodeInPage(page)
+    expect(scripts).toBeGreaterThan(0)
+    expect({
+      holding,
+      ran,
+      answer: await page.text('[data-testid=probe]'),
+    }).toEqual({ holding: [], ran: false, answer: 'got=MARK_DB_X' })
+    expectNoDiagnostic(server.diagnostics, {
+      severity: 'error',
+      file: 'src/fns.ts',
+      root: server.root,
+    })
+  })
+})

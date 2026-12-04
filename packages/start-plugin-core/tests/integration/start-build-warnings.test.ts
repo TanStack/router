@@ -1,0 +1,39 @@
+/**
+ * A failure of the Start compiler fails the build and tells the user which
+ * module it is about, on every bundler, without hanging (SPEC G5, G11).
+ */
+import { describe, expect, test } from 'vitest'
+import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
+import { StartBuildError, startBundlers } from '../build-harness'
+import { buildStart } from '../build-start'
+
+describe.each(startBundlers)('%s build', (bundler) => {
+  test('a server fn whose builder comes from a missing module fails the build, naming the module', async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const hang = new Promise<string>((resolve) => {
+      timer = setTimeout(() => resolve('the build hangs'), 20_000)
+    })
+    const outcome = await Promise.race([
+      buildStart({
+        bundler,
+        files: {
+          'src/fns.ts': `import { base } from './missing-base'
+export const greet = base.handler(async () => 'MARK_HANDLER')
+`,
+          'src/entry.ts': `export { greet } from './fns'\n`,
+        },
+        entry: 'src/entry.ts',
+      }).then(
+        () => 'the build succeeds',
+        (error: unknown) =>
+          error instanceof StartBuildError
+            ? problems(error.diagnostics)
+                .map(({ text }) => text)
+                .join('\n')
+            : String(error),
+      ),
+      hang,
+    ]).finally(() => clearTimeout(timer))
+    expect(outcome).toContain('missing-base')
+  })
+})

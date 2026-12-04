@@ -1,0 +1,55 @@
+// Rsbuild build: Start's warnings are on each compilation once it seals, before
+// it emits, so an app's "no warnings" policy plugin sees them.
+import { describe, expect, test } from 'vitest'
+import { buildStart } from '../../build-start'
+import { appManifest } from '../../package-layouts'
+import { uiKit, workerApp } from './worker-warning-apps'
+import type { Rspack } from '@rsbuild/core'
+
+const noWarnings = {
+  apply(compiler: Rspack.Compiler) {
+    compiler.hooks.thisCompilation.tap('app:no-warnings', (compilation) => {
+      compilation.hooks.afterSeal.tap('app:no-warnings', () => {
+        const count = compilation.getWarnings().length
+        if (count > 0) {
+          compilation.errors.push(
+            new compiler.rspack.WebpackError(
+              `POLICY: ${count} warning(s) in the ${compiler.name} compilation`,
+            ),
+          )
+        }
+      })
+    })
+  },
+}
+
+describe('rsbuild build: an app plugin that fails a compilation with warnings once it sealed', () => {
+  const { 'src/worker.ts': _worker, ...files } = workerApp({ page: true })
+
+  test('a page imports a package that uses Start and does not declare it: the build fails', async () => {
+    await expect(
+      buildStart({
+        bundler: 'rsbuild',
+        packageJson: appManifest([uiKit]),
+        files,
+        rsbuildConfig: { tools: { rspack: { plugins: [noWarnings] } } },
+      }),
+    ).rejects.toThrow(/POLICY: 1 warning/)
+  })
+
+  test('control, the package declares Start: the build passes', async () => {
+    const manifest = `${uiKit.directory}/package.json`
+    await buildStart({
+      bundler: 'rsbuild',
+      packageJson: appManifest([uiKit]),
+      files: {
+        ...files,
+        [manifest]: JSON.stringify({
+          ...JSON.parse(uiKit.files[manifest] ?? '{}'),
+          peerDependencies: { '@tanstack/react-start': '*' },
+        }),
+      },
+      rsbuildConfig: { tools: { rspack: { plugins: [noWarnings] } } },
+    })
+  })
+})

@@ -1,0 +1,630 @@
+/**
+ * The splice engine and v3 source-map builder (direct VLQ; no magic-string on
+ * the emit path), and the one reader of rendered characters.
+ *
+ * - ECMAScript's line terminators (`isLineTerminator`).
+ * - `SourceText`: one per input revision, shared by every output of a plan.
+ *   Lines are ECMAScript line terminators by default (LF, CRLF, lone CR,
+ *   U+2028, U+2029), which is what V8, oxc, esbuild, Babel and Yuku count.
+ * - `RecipeWriter`: the segments of one output as freeze renders them.
+ * - `OutputBuilder`: one per output. `copy()` appends original text;
+ *   `text()` appends generated glue (unmapped unless
+ *   `mapTo` is given). Segments inside copied text sit at the start of every
+ *   copy run, at the start of every word run and at every punctuator
+ *   character; whitespace never starts one. The scan is syntax-agnostic.
+ *   Lines follow the source's convention in copied and generated text alike.
+ */
+import type { Segment } from './plan'
+
+/**
+ * The statement the core writes where one is gone and between pieces,
+ * on a line of its own. Never the empty statement: a comment before it
+ * leads a statement, and one after it has a statement before it, as in the
+ * file.
+ */
+export const SEAM = '\n0;\n'
+
+/** Whether `c` is an ECMAScript LineTerminator (LF, CR, U+2028, U+2029). */
+export function isLineTerminator(c: number): boolean {
+  return c === 10 || c === 13 || c === 0x2028 || c === 0x2029
+}
+
+const SPACE = 0
+const WORD = 1
+const PUNCT = 2
+const LF = 3
+const CR = 4
+const CLS = new Uint8Array(128).fill(PUNCT)
+for (const c of [9, 11, 12, 32]) {
+  CLS[c] = SPACE
+}
+CLS[10] = LF
+CLS[13] = CR
+for (let c = 48; c <= 57; c++) {
+  CLS[c] = WORD
+}
+for (let c = 65; c <= 90; c++) {
+  CLS[c] = WORD
+}
+for (let c = 97; c <= 122; c++) {
+  CLS[c] = WORD
+}
+CLS[95] = WORD // _
+CLS[36] = WORD // $
+
+function isUnicodeSpace(c: number): boolean {
+  return (
+    c === 0xa0 ||
+    c === 0xfeff ||
+    c === 0x1680 ||
+    (c >= 0x2000 && c <= 0x200a) ||
+    c === 0x202f ||
+    c === 0x205f ||
+    c === 0x3000
+  )
+}
+
+const B64 = new Uint8Array(64)
+'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+  .split('')
+  .forEach((ch, i) => {
+    B64[i] = ch.charCodeAt(0)
+  })
+const SEMI = 59
+const COMMA = 44
+const decoder = new TextDecoder()
+
+interface SourceTextOptions {
+  lines?: 'ecma' | 'lf'
+}
+
+export class SourceText {
+  readonly code: string
+  readonly ecma: boolean
+  private _ls: Int32Array | null = null
+
+  constructor(code: string, opts: SourceTextOptions = {}) {
+    this.code = code
+    this.ecma = opts.lines !== 'lf'
+  }
+
+  /** Whether the line table has been built (the forward cursor avoids it). */
+  get hasLineTable(): boolean {
+    return this._ls !== null
+  }
+
+  /** Start offset of every line, plus a sentinel so that `ls[line + 1]` is always defined. */
+  get lineStarts(): Int32Array {
+    if (this._ls !== null) {
+      return this._ls
+    }
+    const code = this.code
+    const starts = [0]
+    if (
+      !this.ecma ||
+      (code.indexOf('\r') === -1 &&
+        code.indexOf('\u2028') === -1 &&
+        code.indexOf('\u2029') === -1)
+    ) {
+      for (
+        let i = code.indexOf('\n');
+        i !== -1;
+        i = code.indexOf('\n', i + 1)
+      ) {
+        starts.push(i + 1)
+      }
+    } else {
+      for (let i = 0; i < code.length; i++) {
+        const c = code.charCodeAt(i)
+        if (
+          c === 10 ||
+          c === 0x2028 ||
+          c === 0x2029 ||
+          (c === 13 && code.charCodeAt(i + 1) !== 10)
+        ) {
+          starts.push(i + 1)
+        }
+      }
+    }
+    starts.push(0x7fffffff)
+    this._ls = Int32Array.from(starts)
+    return this._ls
+  }
+
+  /** 0-based line of an offset. */
+  lineOf(offset: number): number {
+    const ls = this.lineStarts
+    let lo = 0
+    let hi = ls.length - 2
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (ls[mid]! <= offset) {
+        lo = mid
+      } else {
+        hi = mid - 1
+      }
+    }
+    return lo
+  }
+
+  /** 0-based line and UTF-16 column of an offset. */
+  locate(offset: number): { line: number; column: number } {
+    const line = this.lineOf(offset)
+    return { line, column: offset - this.lineStarts[line]! }
+  }
+
+  /** The 1-based `line:column` of an offset, as a message names a position. */
+  position(offset: number): string {
+    const { line, column } = this.locate(offset)
+    return `${line + 1}:${column + 1}`
+  }
+}
+
+/** Whether `text` holds a line terminator other than LF (CR, U+2028, U+2029). */
+export function breaksNotLf(text: string): boolean {
+  return NOT_LF_BREAK.test(text)
+}
+
+const NOT_LF_BREAK = /[\r\u2028\u2029]/
+
+/**
+ * The segments of one output as freeze renders them (`freeze.ts`). Segments
+ * are written whole (one literal per shape, `OutputRecipe` keeps them).
+ */
+export class RecipeWriter {
+  readonly segments: Array<Segment> = []
+
+  get length(): number {
+    return this.segments.length
+  }
+
+  push(seg: Segment): void {
+    this.segments.push(seg)
+  }
+
+  /** Puts `text` before segment `i`. */
+  insert(i: number, text: string): void {
+    this.segments.splice(i, 0, { k: 'text', text })
+  }
+
+  /** The segments (the array the recipe keeps). */
+  finish(): Array<Segment> {
+    return this.segments
+  }
+
+  /** Whether no text segment breaks a line but with LF (`OutputRecipe.plainText`). */
+  plainText(): boolean {
+    for (const s of this.segments) {
+      if (s.k === 'text' && breaksNotLf(s.text)) {
+        return false
+      }
+    }
+    return true
+  }
+
+  /** The index of the last segment in `[from, to)` that renders text (-1: none). */
+  lastRendered(from: number, to = this.segments.length): number {
+    const segs = this.segments
+    for (let i = to - 1; i >= from; i--) {
+      const seg = segs[i]!
+      if (seg.k === 'slice' ? seg.end > seg.start : seg.text !== '') {
+        return i
+      }
+    }
+    return -1
+  }
+}
+
+export interface OutputBuilderOptions {
+  map?: boolean
+  /** No `text()` breaks a line but with LF (a recipe's `plainText`): its lines are counted natively. */
+  plainText?: boolean
+}
+
+/**
+ * No `sourcesContent`: the map of one output would then hold the whole file,
+ * and the webpack family hashes a module's map with its code, so an edit
+ * anywhere in the file would hot-update every output of it (its route
+ * module refreshing the route) where only the edited output changed. The
+ * source is the file `sources` names: Vite's dev server reads it from there,
+ * Rollup and Rolldown take the module's code; the webpack-family hosts add
+ * the text (`hosts/emitted-maps.ts`).
+ */
+export interface RawSourceMap {
+  version: 3
+  sources: [string]
+  names: []
+  mappings: string
+}
+
+export class OutputBuilder {
+  private readonly src: SourceText
+  private readonly mapSource: string
+  private readonly withMap: boolean
+  private readonly plainText: boolean
+  private code = ''
+  private genCol = 0
+  // VLQ state
+  private buf: Uint8Array = new Uint8Array(256)
+  private len = 0
+  private prevGenCol = 0
+  private prevLine = 0
+  private prevCol = 0
+  private lineHasSeg = false
+  private lastMapped = false
+  /**
+   * Where unmapped glue started on a line nothing is mapped on yet, after
+   * mapped code (-1: none): its 1-field segment is written once something
+   * on the line maps, so a line holding no mapping holds no segment.
+   */
+  private pendingUnmapped = -1
+  /** The output ends with a CR it counted as a line end: an LF written next is that terminator's (CRLF). */
+  private endsCR = false
+  // forward cursor in the original (offset, line, lineStart)
+  private curOff = 0
+  private curLine = 0
+  private curLineStart = 0
+
+  constructor(
+    source: SourceText,
+    mapSource: string,
+    opts: OutputBuilderOptions = {},
+  ) {
+    this.src = source
+    this.mapSource = mapSource
+    this.withMap = opts.map !== false
+    this.plainText = opts.plainText === true
+  }
+
+  /**
+   * Appends original `[start, end)`. Lines are the output's: a CR ending
+   * one write and an LF starting the next are one terminator there.
+   */
+  copy(start: number, end: number): void {
+    if (end > start && this.endsCR && this.src.code.charCodeAt(start) === 10) {
+      // (the line ended at the CR: the LF takes no column)
+      this.code += '\n'
+      this.endsCR = false
+      start++
+    }
+    if (end > start) {
+      this._run(start, end)
+    }
+  }
+
+  /** Appends generated text. Unmapped unless `mapTo` gives the original offset it stands for. */
+  text(t: string, mapTo?: number): void {
+    if (t.length === 0) {
+      return
+    }
+    this.code += t
+    // (an LF after a CR the previous write ended with is that CR's line end)
+    const skip = this.endsCR && t.charCodeAt(0) === 10 ? 1 : 0
+    this.endsCR = this.src.ecma && t.charCodeAt(t.length - 1) === 13
+    if (!this.withMap || skip === t.length) {
+      return
+    }
+    if (mapTo !== undefined) {
+      this._locate(mapTo)
+      this._seg(this.genCol, this.curLine, mapTo - this.curLineStart)
+    } else if (this.lastMapped) {
+      this._unmapped()
+    }
+    // (the source's line convention: ECMAScript's, a CRLF one terminator,
+    // or LF only; text breaking lines with LF alone counts them natively)
+    if (!this.plainText && this.src.ecma && breaksNotLf(t)) {
+      let lineStart = -1
+      for (let i = skip; i < t.length; i++) {
+        const c = t.charCodeAt(i)
+        if (isLineTerminator(c)) {
+          if (c === 13 && t.charCodeAt(i + 1) === 10) {
+            i++
+          }
+          this._newline()
+          lineStart = i + 1
+        }
+      }
+      this.genCol =
+        lineStart === -1 ? this.genCol + t.length - skip : t.length - lineStart
+      return
+    }
+    let nl = t.indexOf('\n', skip)
+    if (nl === -1) {
+      this.genCol += t.length - skip
+      return
+    }
+    let last: number
+    do {
+      this._newline()
+      last = nl
+      nl = t.indexOf('\n', nl + 1)
+    } while (nl !== -1)
+    this.genCol = t.length - last - 1
+  }
+
+  /** Ends the current line unless the output is empty or already ends with a line terminator (the source's convention). */
+  newline(): void {
+    const c = this.code.charCodeAt(this.code.length - 1)
+    if (
+      this.code.length > 0 &&
+      c !== 10 &&
+      !(this.src.ecma && isLineTerminator(c))
+    ) {
+      this.text('\n')
+    }
+  }
+
+  finish(): { code: string; map: RawSourceMap | null } {
+    if (!this.withMap) {
+      return { code: this.code, map: null }
+    }
+    return {
+      code: this.code,
+      map: {
+        version: 3,
+        sources: [this.mapSource],
+        names: [],
+        mappings: decoder.decode(this.buf.subarray(0, this.len)),
+      },
+    }
+  }
+
+  // --- internals ---------------------------------------------------------
+
+  private _locate(off: number): void {
+    const src = this.src
+    if (
+      off < this.curOff ||
+      (off - this.curOff > 16384 && !src.hasLineTable) ||
+      (src.hasLineTable && off - this.curOff > 1024)
+    ) {
+      const line = src.lineOf(off)
+      this.curLine = line
+      this.curLineStart = src.lineStarts[line]!
+    } else {
+      const code = src.code
+      let line = this.curLine
+      let lineStart = this.curLineStart
+      if (src.ecma) {
+        for (let i = this.curOff; i < off; i++) {
+          const c = code.charCodeAt(i)
+          if (
+            c === 10 ||
+            c === 0x2028 ||
+            c === 0x2029 ||
+            (c === 13 && code.charCodeAt(i + 1) !== 10)
+          ) {
+            line++
+            lineStart = i + 1
+          }
+        }
+      } else {
+        for (
+          let i = code.indexOf('\n', this.curOff);
+          i !== -1 && i < off;
+          i = code.indexOf('\n', i + 1)
+        ) {
+          line++
+          lineStart = i + 1
+        }
+      }
+      this.curLine = line
+      this.curLineStart = lineStart
+    }
+    this.curOff = off
+  }
+
+  private _run(s: number, e: number): void {
+    const code = this.src.code
+    this.code += code.slice(s, e)
+    const ecma = this.src.ecma
+    this.endsCR = ecma && code.charCodeAt(e - 1) === 13
+    if (!this.withMap) {
+      return
+    }
+    if (this.pendingUnmapped !== -1) {
+      this._writeUnmapped()
+    }
+    this._locate(s)
+    let line = this.curLine
+    let lineStart = this.curLineStart
+    let base = this.genCol - s
+    let buf = this.buf
+    let p = this.len
+    let cap = buf.length - 48
+    let pgc = this.prevGenCol
+    let pl = this.prevLine
+    let pc = this.prevCol
+    let has = this.lineHasSeg
+
+    if (p > cap) {
+      ;({ buf, cap } = this._grow(p))
+    }
+    if (has) {
+      buf[p++] = COMMA
+    }
+    p = vlq(buf, p, base + s - pgc)
+    buf[p++] = 65
+    p = vlq(buf, p, line - pl)
+    p = vlq(buf, p, s - lineStart - pc)
+    pgc = base + s
+    pl = line
+    pc = s - lineStart
+    has = true
+
+    let prev = -1
+    for (let i = s; i < e; i++) {
+      const c = code.charCodeAt(i)
+      let k: number
+      if (c < 128) {
+        k = CLS[c]!
+        if (k >= LF) {
+          // (a CR ending the run ends its line: an LF the next write
+          // starts with is skipped, `copy`/`text`)
+          if (
+            k === CR &&
+            (!ecma || (i + 1 < e && code.charCodeAt(i + 1) === 10))
+          ) {
+            k = SPACE
+          } else {
+            if (p > cap) {
+              ;({ buf, cap } = this._grow(p))
+            }
+            buf[p++] = SEMI
+            pgc = 0
+            has = false
+            // (an output line; the source's ends at the LF of its CRLF
+            // when the run ends between the two)
+            if (k === CR && code.charCodeAt(i + 1) === 10) {
+              base = -(i + 1)
+            } else {
+              line++
+              lineStart = i + 1
+              base = -lineStart
+            }
+            prev = SPACE
+            continue
+          }
+        }
+      } else if (c === 0x2028 || c === 0x2029) {
+        if (ecma) {
+          if (p > cap) {
+            ;({ buf, cap } = this._grow(p))
+          }
+          buf[p++] = SEMI
+          pgc = 0
+          has = false
+          line++
+          lineStart = i + 1
+          base = -lineStart
+          prev = SPACE
+          continue
+        }
+        k = SPACE
+      } else {
+        k = isUnicodeSpace(c) ? SPACE : WORD
+      }
+      if (k !== SPACE && (k === PUNCT || k !== prev) && i !== s) {
+        if (p > cap) {
+          ;({ buf, cap } = this._grow(p))
+        }
+        if (has) {
+          buf[p++] = COMMA
+        }
+        p = vlq(buf, p, base + i - pgc)
+        buf[p++] = 65
+        p = vlq(buf, p, line - pl)
+        p = vlq(buf, p, i - lineStart - pc)
+        pgc = base + i
+        pl = line
+        pc = i - lineStart
+        has = true
+      }
+      prev = k
+    }
+    this.len = p
+    this.prevGenCol = pgc
+    this.prevLine = pl
+    this.prevCol = pc
+    this.lineHasSeg = has
+    this.lastMapped = true
+    this.genCol = base + e
+    this.curOff = e
+    this.curLine = line
+    this.curLineStart = lineStart
+  }
+
+  private _seg(genCol: number, line: number, col: number): void {
+    if (this.pendingUnmapped !== -1) {
+      this._writeUnmapped()
+    }
+    if (this.len > this.buf.length - 48) {
+      this._grow(this.len)
+    }
+    const buf = this.buf
+    let p = this.len
+    if (this.lineHasSeg) {
+      buf[p++] = COMMA
+    }
+    p = vlq(buf, p, genCol - this.prevGenCol)
+    buf[p++] = 65
+    p = vlq(buf, p, line - this.prevLine)
+    p = vlq(buf, p, col - this.prevCol)
+    this.len = p
+    this.prevGenCol = genCol
+    this.prevLine = line
+    this.prevCol = col
+    this.lineHasSeg = true
+    this.lastMapped = true
+  }
+
+  /**
+   * A 1-field segment: generated glue after mapped code is not attributed
+   * to that code. On a line nothing maps on yet it waits for the line's
+   * first mapping (`pendingUnmapped`).
+   */
+  private _unmapped(): void {
+    this.lastMapped = false
+    if (this.lineHasSeg) {
+      this._unmappedAt(this.genCol)
+    } else if (this.pendingUnmapped === -1) {
+      this.pendingUnmapped = this.genCol
+    }
+  }
+
+  private _writeUnmapped(): void {
+    const col = this.pendingUnmapped
+    this.pendingUnmapped = -1
+    this._unmappedAt(col)
+  }
+
+  private _unmappedAt(col: number): void {
+    if (this.len > this.buf.length - 48) {
+      this._grow(this.len)
+    }
+    const buf = this.buf
+    let p = this.len
+    if (this.lineHasSeg) {
+      buf[p++] = COMMA
+    }
+    p = vlq(buf, p, col - this.prevGenCol)
+    this.len = p
+    this.prevGenCol = col
+    this.lineHasSeg = true
+  }
+
+  private _newline(): void {
+    if (this.len > this.buf.length - 48) {
+      this._grow(this.len)
+    }
+    this.buf[this.len++] = SEMI
+    this.prevGenCol = 0
+    this.lineHasSeg = false
+    this.lastMapped = false
+    this.pendingUnmapped = -1
+  }
+
+  private _grow(p: number): { buf: Uint8Array; cap: number } {
+    const b = new Uint8Array(this.buf.length * 2)
+    b.set(this.buf.subarray(0, p))
+    this.buf = b
+    return { buf: b, cap: b.length - 48 }
+  }
+}
+
+function vlq(buf: Uint8Array, p: number, v: number): number {
+  let n = v < 0 ? (-v << 1) | 1 : v << 1
+  if (n < 32) {
+    buf[p] = B64[n]!
+    return p + 1
+  }
+  do {
+    let d = n & 31
+    n >>>= 5
+    if (n > 0) {
+      d |= 32
+    }
+    buf[p++] = B64[d]!
+  } while (n > 0)
+  return p
+}

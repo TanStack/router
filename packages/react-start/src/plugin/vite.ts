@@ -11,7 +11,11 @@ import {
   reactStartRscVitePlugin,
 } from '@tanstack/react-start-rsc/plugin/vite'
 import path from 'pathe'
-import { reactStartDefaultEntryPaths, reactStartPluginDir } from './shared'
+import {
+  assertRscReact,
+  reactStartDefaultEntryPaths,
+  reactStartPluginDir,
+} from './shared'
 import type { PluginOption } from 'vite'
 
 const isInsideRouterMonoRepo =
@@ -27,7 +31,6 @@ export function tanstackStart(
     framework: 'react',
     defaultEntryPaths: reactStartDefaultEntryPaths,
     providerEnvironmentName: START_ENVIRONMENT_NAMES.server,
-    ssrIsProvider: true,
     ssrResolverStrategy: {
       type: 'default',
     },
@@ -42,13 +45,32 @@ export function tanstackStart(
     corePluginOpts = {
       ...corePluginOpts,
       providerEnvironmentName: rscConfig.providerEnvironmentName,
-      ssrIsProvider: false,
       ssrResolverStrategy: rscConfig.ssrResolverStrategy,
       serializationAdapters: rscConfig.serializationAdapters,
-      compilerTransforms: rscConfig.compilerTransforms,
+      rsc: rscConfig.rsc,
+      isRscScanBuild: rscConfig.isRscScanBuild,
     }
   }
   return [
+    rscConfig
+      ? {
+          name: 'tanstack-react-start:rsc-react',
+          // the React each environment resolves, before it builds or serves
+          // a module (the first environment to build fails)
+          async buildStart() {
+            const { root } = this.environment.config
+            const resolved = await this.resolve(
+              'react/package.json',
+              path.join(root, 'package.json'),
+              { skipSelf: true },
+            )
+            assertRscReact(
+              root,
+              resolved && path.isAbsolute(resolved.id) ? resolved.id : null,
+            )
+          },
+        }
+      : null,
     {
       name: 'tanstack-react-start:config',
       configEnvironment(environmentName, options) {

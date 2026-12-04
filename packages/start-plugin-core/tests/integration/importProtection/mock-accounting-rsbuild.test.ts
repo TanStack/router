@@ -1,0 +1,190 @@
+/**
+ * Rsbuild builds with a denied file as a server entry of its own: no import
+ * reports its mock, which is the file's own violation (SPEC J6.6); a dropped
+ * import in a checked reader changes nothing. A file-less holder (Module Federation container, provide-shared
+ * module) holding the mock imports it, so the build serves the mock.
+ */
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { runNodeProgram } from '@tanstack/compiler-test-utils/run-node'
+import { describe, expect, test } from 'vitest'
+import { buildStart } from '../../build-start'
+import {
+  describeValuePrelude,
+  probeMockPrelude,
+} from '../../importProtection/mock-helpers'
+import { reportedViolations } from '../../importProtection/start-apps'
+import { routerModule } from './hosts'
+
+const app = {
+  'src/router.ts': routerModule,
+  'src/routes/__root.tsx': `import { Outlet, createRootRoute } from '@tanstack/react-router'
+export const Route = createRootRoute({ component: () => <Outlet /> })
+`,
+  'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
+export const Route = createFileRoute('/')({ component: () => <main>home</main> })
+`,
+  'src/entry.ts': `export {}\n`,
+  'src/d.client.ts': `export const value = () => 'ORPHAN_REAL'\n`,
+  'tsconfig.json': JSON.stringify({ compilerOptions: { jsx: 'react-jsx' } }),
+}
+
+describe('a mock nothing imports in the build graph', () => {
+  test.each<{ reader: string; source: string | null }>([
+    { reader: 'none', source: null },
+    {
+      reader: 'a dropped dynamic import',
+      source: `if (false) import('./d.client')\n;(globalThis as any).reader = 'READER'\n`,
+    },
+    {
+      reader: 'an unused static import',
+      source: `import { value } from './d.client'\n;(globalThis as any).reader = 'READER'\n`,
+    },
+  ])(
+    'Rsbuild build, a checked reader with $reader: the build reports the file',
+    async ({ source }) => {
+      const build = await buildStart({
+        bundler: 'rsbuild',
+        files: { ...app, ...(source !== null && { 'src/reader.ts': source }) },
+        entry: 'src/entry.ts',
+        rsbuildConfig: {
+          environments: {
+            ssr: {
+              tools: {
+                rspack: (config: any) => {
+                  config.entry.orphan = { import: ['./src/d.client.ts'] }
+                  if (source !== null) {
+                    config.entry.reader = { import: ['./src/reader.ts'] }
+                  }
+                },
+              },
+            },
+          },
+        } as never,
+        start: {
+          importProtection: { behavior: 'mock', mockAccess: 'off' },
+        } as never,
+      })
+      expect(
+        reportedViolations(build).map(({ environment, importer }) => ({
+          environment,
+          importer,
+        })),
+      ).toEqual([{ environment: 'server', importer: 'src/d.client.ts' }])
+    },
+  )
+})
+
+describe('a mock a file-less holder imports directly', () => {
+  // Renders the provided module's `value`, read from the share scope.
+  const sharedReader = `import { createFileRoute } from '@tanstack/react-router'
+import { createIsomorphicFn } from '@tanstack/react-start'
+${describeValuePrelude}
+const shared = createIsomorphicFn()
+  .server(async () => {
+    await __webpack_init_sharing__('default')
+    const offered = (__webpack_share_scopes__ as any).default.offered
+    const held = (await (Object.values(offered)[0] as any).get())()
+    return describeValue(held.value)
+  })
+  .client(() => 'client control')
+export const Route = createFileRoute('/')({
+  loader: () => shared(),
+  component: Home,
+})
+function Home() {
+  return <main data-testid="held">{Route.useLoaderData()}</main>
+}
+`
+
+  async function containerValueIsSafeMock(outDir: string) {
+    const { stdout } = await runNodeProgram(
+      `${probeMockPrelude}
+const { createRequire } = await import('node:module')
+const require = createRequire(${JSON.stringify(pathToFileURL(path.join(outDir, 'container.cjs')).href)})
+const container = require('./container.cjs')
+await container.init({})
+const held = (await container.get('./d'))()
+console.log('IP_HELD:' + JSON.stringify(isSafeMock(held.value, 'ORPHAN_REAL')))
+`,
+      { cwd: outDir },
+    )
+    const line = stdout.split('\n').find((l) => l.startsWith('IP_HELD:'))
+    if (!line) {
+      throw new Error(`The container gave no value: ${stdout}`)
+    }
+    return JSON.parse(line.slice('IP_HELD:'.length)) as boolean
+  }
+
+  const holders = {
+    container: (rspack: any) =>
+      new rspack.container.ContainerPlugin({
+        name: 'holder',
+        filename: 'container.cjs',
+        exposes: { './d': './src/d.client.ts' },
+        library: { type: 'commonjs-module' },
+      }),
+    provide: (rspack: any) =>
+      new rspack.sharing.ProvideSharedPlugin({
+        shareScope: 'default',
+        provides: {
+          './src/d.client.ts': {
+            shareKey: 'offered',
+            version: '1.0.0',
+            eager: true,
+          },
+        },
+      }),
+  }
+  test.each<{ holder: keyof typeof holders; dropped: boolean }>([
+    { holder: 'container', dropped: false },
+    { holder: 'container', dropped: true },
+    { holder: 'provide', dropped: false },
+    { holder: 'provide', dropped: true },
+  ])(
+    'Rsbuild build, held by a $holder, a checked reader with a dropped import $dropped: the build serves the mock',
+    async ({ holder, dropped }) => {
+      const built = await buildStart({
+        bundler: 'rsbuild',
+        files: {
+          ...app,
+          ...(holder === 'provide' && { 'src/routes/index.tsx': sharedReader }),
+          ...(dropped && {
+            'src/reader.ts': `if (false) import('./d.client')\n;(globalThis as any).reader = 'READER'\n`,
+          }),
+        },
+        entry: 'src/entry.ts',
+        rsbuildConfig: {
+          environments: {
+            ssr: {
+              tools: {
+                rspack: (config: any, { rspack }: any) => {
+                  config.plugins.push(holders[holder](rspack))
+                  if (dropped) {
+                    config.entry.reader = { import: ['./src/reader.ts'] }
+                  }
+                },
+              },
+            },
+          },
+        } as never,
+        start: {
+          importProtection: { behavior: 'mock', mockAccess: 'off' },
+        } as never,
+      })
+      const server = built.ssr.chunks.map(({ code }) => code).join('\n')
+      let mock: boolean
+      if (holder === 'container') {
+        mock = await containerValueIsSafeMock(built.ssr.outDir)
+      } else {
+        const { url } = await built.preview()
+        const html = await (await fetch(new URL('/', url))).text()
+        mock = html.includes('data-testid="held">a safe mock<')
+      }
+      expect({ mock, real: server.includes('ORPHAN_REAL') }).toEqual({
+        mock: true,
+        real: false,
+      })
+    },
+  )
+})

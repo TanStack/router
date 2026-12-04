@@ -2,7 +2,7 @@ import { defineConfig } from 'vite'
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import viteReact from '@vitejs/plugin-react'
 
-const outDir = process.env.E2E_DIST_DIR ?? 'dist-vite-ssr'
+const outDir = process.env.E2E_DIST_DIR ?? 'dist'
 const transformInlineCssAssets =
   process.env.CSS_INLINE_TRANSFORM_ASSETS === 'true'
 

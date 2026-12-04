@@ -1,0 +1,32 @@
+/**
+ * Route edits around route-tree rebuilds on Start's Vite dev server (SPEC J5.2,
+ * G10). Rsbuild: rsbuild/route-edits-after-tree-rebuild.test.ts.
+ */
+import react from '@vitejs/plugin-react'
+import { describe, test } from 'vitest'
+import { settlePage } from '@tanstack/compiler-test-utils/hmr-sync'
+import { startDevServer } from '../dev-server'
+import { reactOptimizeDeps } from './hydrate-dev-edits'
+import {
+  editLoaderAroundTreeRebuilds,
+  treeRebuildApp,
+} from './route-edits-after-tree-rebuild'
+
+describe('Vite dev: route edits after a route tree rebuild', () => {
+  test('a loader edit shows after a route was added, and after a route was renamed', async () => {
+    const server = await startDevServer({
+      start: {},
+      browser: true,
+      config: { optimizeDeps: reactOptimizeDeps },
+      plugins: [react()],
+      files: treeRebuildApp,
+    })
+    await editLoaderAroundTreeRebuilds({
+      url: server.url,
+      edit: (files) => server.edit(files),
+      rename: (from, to) => server.rename(from, to),
+      settled: () => server.idle(),
+      settlePage: (page, inFlight) => settlePage(server, page, inFlight),
+    })
+  })
+})

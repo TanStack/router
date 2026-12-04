@@ -1,0 +1,62 @@
+/**
+ * A route file that is a symlink, whose split component imports a stylesheet:
+ * the server-rendered document links the stylesheet, as for a plain file.
+ */
+import { describe, expect, test } from 'vitest'
+import { startBundlers } from '../build-harness'
+import { buildStart } from '../build-start'
+import {
+  pageEntries,
+  rootDocument,
+  routerFile,
+  serveStartBuild,
+  startPageEntries,
+} from './start-compose-app'
+
+const route = `import { createFileRoute } from '@tanstack/react-router'
+import { Page } from '../Page'
+export const Route = createFileRoute('/alpha')({ component: Page })
+`
+
+const files = (linked: boolean) => ({
+  ...startPageEntries,
+  'src/routes/__root.tsx': rootDocument(['/alpha']),
+  'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
+export const Route = createFileRoute('/')({ component: () => <p>MARK_HOME</p> })
+`,
+  [linked ? 'src/linked/alpha.tsx' : 'src/routes/alpha.tsx']: route,
+  'src/Page.tsx': `import './page.css'
+export const Page = () => <p className="alpha">MARK_ALPHA</p>
+`,
+  'src/page.css': `.alpha { color: rgb(1, 2, 3); }\n`,
+  'src/router.ts': routerFile,
+  ...pageEntries,
+})
+
+describe.each(startBundlers)('%s build, served', (bundler) => {
+  test.for([false, true])(
+    'the document of the route links its stylesheet (route file symlinked: %s)',
+    async (linked: boolean) => {
+      const build = await buildStart({
+        bundler,
+        files: files(linked),
+        symlinks: linked
+          ? { 'src/routes/alpha.tsx': 'src/linked/alpha.tsx' }
+          : {},
+        entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
+      })
+      const served = await serveStartBuild(build)
+      const html = await (await served.fetch('/alpha')).text()
+      expect(html).toContain('MARK_ALPHA')
+      const stylesheets = [
+        ...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/g),
+      ].flatMap(([tag]) => /href="([^"]+)"/.exec(tag)?.[1] ?? [])
+      const texts = await Promise.all(
+        stylesheets.map(async (href) => (await served.fetch(href)).text()),
+      )
+      expect(
+        texts.some((text) => /rgb\(1,\s*2,\s*3\)|#010203/.test(text)),
+      ).toBe(true)
+    },
+  )
+})

@@ -1,0 +1,168 @@
+/**
+ * A bare import of a denied module is a violation wherever the build keeps its
+ * importer (SPEC J6.4), by the bundler's own graph, whatever the compiler read
+ * or the tree-shaking settings. Client builds, `behavior: 'error'`.
+ */
+import { describe, expect, test } from 'vitest'
+import { startBundlers } from '../../build-harness'
+import { buildStart } from '../../build-start'
+import {
+  rejection,
+  reportedViolations,
+} from '../../importProtection/start-apps'
+import type { StartBundler } from '../../build-harness'
+import type { Plugin } from 'vite'
+import type { RsbuildConfig } from '@rsbuild/core'
+
+const db = {
+  'src/db.server.ts': `;(globalThis as Record<string, unknown>).connected = 'MARK_DB'
+export interface User {
+  name: string
+}
+export const secret = 'MARK_SECRET'
+`,
+}
+
+/** The client violations of a build that must fail, as `importer` (root-relative, position cut). */
+async function failedAt(
+  bundler: StartBundler,
+  files: Record<string, string>,
+  config: {
+    viteConfig?: { plugins?: Array<Plugin> } & Record<string, unknown>
+    rsbuildConfig?: RsbuildConfig
+  } = {},
+) {
+  const error = await rejection(
+    buildStart({
+      bundler,
+      files,
+      entry: 'src/entry.ts',
+      start: { importProtection: { behavior: 'error' } },
+      ...(bundler === 'vite'
+        ? { viteConfig: config.viteConfig }
+        : { rsbuildConfig: config.rsbuildConfig }),
+    }),
+  )
+  return reportedViolations(error)
+    .filter((v) => v.environment === 'client')
+    .map((v) => v.importer.replace(/:\d+(:\d+)?$/, ''))
+}
+
+describe.each(startBundlers)('%s build', (bundler) => {
+  // (no import of it is read: the file's own violation, SPEC J6.6)
+  test('a package module the compiler does not compile importing a marked file bare fails the build at the marked file', async () => {
+    expect(
+      await failedAt(bundler, {
+        'node_modules/dep/package.json': JSON.stringify({
+          name: 'dep',
+          version: '1.0.0',
+          type: 'module',
+          main: 'index.js',
+        }),
+        'node_modules/dep/index.js': `import './marked.js'\nexport const x = 'dep'\n`,
+        'node_modules/dep/marked.js': `import '@tanstack/react-start/server-only'\nexport const secret = 'MARK_SECRET'\n`,
+        'src/entry.ts': `import { x } from 'dep'\nexport const read = () => x\n`,
+      }),
+    ).toEqual(['node_modules/dep/marked.js'])
+  })
+
+  test('a surviving import() of a denied file that reads nothing of it fails the build', async () => {
+    expect(
+      await failedAt(bundler, {
+        ...db,
+        'src/entry.ts': `export const read = () => import('./db.server').then(() => 'loaded')\n`,
+      }),
+    ).toEqual(['src/entry.ts'])
+  })
+
+  test('an import() of a denied file in a branch the client build drops builds', async () => {
+    const { client, violations } = await buildStart({
+      bundler,
+      files: {
+        ...db,
+        'src/entry.ts': `export const read = async () => {
+  if (import.meta.env.SSR) {
+    const m = await import('./db.server')
+    return m.secret
+  }
+  return 'client'
+}
+`,
+      },
+      entry: 'src/entry.ts',
+      start: { importProtection: { behavior: 'error' } },
+    })
+    expect(violations).toEqual([])
+    expect((await client.run(`return entry.read()`)).result).toBe('client')
+  })
+
+  test.each([
+    {
+      name: 'on: nothing of the file ships, and nothing is reported',
+      enabled: true,
+    },
+    { name: 'off (control): the client runs the file', enabled: false },
+  ])(
+    'an import of type specifiers only that verbatimModuleSyntax keeps, protection $name',
+    async ({ enabled }) => {
+      const build = await buildStart({
+        bundler,
+        files: {
+          ...db,
+          'tsconfig.json': JSON.stringify({
+            compilerOptions: { verbatimModuleSyntax: true },
+          }),
+          'src/entry.ts': `import { type User } from './db.server'
+export const read = (u?: User) => u?.name ?? (globalThis as Record<string, unknown>).connected ?? 'none'
+`,
+        },
+        entry: 'src/entry.ts',
+        start: {
+          importProtection: enabled
+            ? { behavior: 'mock', mockAccess: 'off' }
+            : { enabled: false },
+        },
+        ...(bundler === 'rsbuild' && {
+          rsbuildConfig: {
+            tools: {
+              swc: { jsc: { transform: { verbatimModuleSyntax: true } } },
+            },
+          },
+        }),
+      })
+      expect({
+        read: (await build.client.run(`return entry.read()`)).result,
+        reported: reportedViolations(build).map((v) =>
+          v.importer.replace(/:\d+(:\d+)?$/, ''),
+        ),
+      }).toEqual(
+        enabled
+          ? { read: 'none', reported: [] }
+          : { read: 'MARK_DB', reported: [] },
+      )
+    },
+  )
+})
+
+test('vite build: a bare import in the client entry fails the build with treeshake.moduleSideEffects false', async () => {
+  expect(
+    await failedAt(
+      'vite',
+      {
+        ...db,
+        'src/entry.ts': `import './db.server'\nexport const read = () => 'client'\n`,
+      },
+      {
+        viteConfig: {
+          environments: {
+            client: {
+              build: {
+                rolldownOptions: { treeshake: { moduleSideEffects: false } },
+              },
+            },
+          },
+        },
+      },
+    ),
+  ).toEqual(['src/entry.ts'])
+})

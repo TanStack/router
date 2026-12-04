@@ -1,14 +1,23 @@
 import { joinURL } from 'ufo'
 import { VIRTUAL_MODULES } from '@tanstack/start-server-core/virtual-modules'
-import { rootRouteId } from '@tanstack/router-core'
+import { rootRouteId } from '@tanstack/router-core/tooling'
 import { DEV_CLIENT_ENTRY, START_ENVIRONMENT_NAMES } from '../../constants'
 import {
   buildStartManifest,
   serializeStartManifest,
 } from '../../start-manifest-plugin/manifestBuilder'
 import { createVirtualModule } from '../createVirtualModule'
-import { normalizeViteClientBuild } from './normalized-client-build'
-import type { GetConfigFn, NormalizedClientBuild } from '../../types'
+import { emptiesOutDir, outputOnDisk } from '../compiler-state'
+import {
+  clientEntryOf,
+  normalizeViteClientBuild,
+} from './normalized-client-build'
+import type {
+  ClientBuilds,
+  ClientManifest,
+  ClientOutput,
+} from '../compiler-state'
+import type { GetConfigFn } from '../../types'
 import type { PluginOption, Rollup } from 'vite'
 
 type StartManifestEnvironment = {
@@ -20,41 +29,115 @@ type StartManifestEnvironment = {
 
 export function startManifestPlugin(opts: {
   getConfig: GetConfigFn
+  /**
+   * The client build of each run (the compiler's sessions): the capture
+   * publishes it, the server's manifest module embeds it.
+   */
+  clientBuilds: ClientBuilds
 }): PluginOption {
-  let clientBuild: NormalizedClientBuild | undefined
-  let cssCodeSplitDisabledFileName: string | undefined
   let devClientRuntime: string | undefined
+
+  /** The client output of `bundle` (`ClientBuilds.setClientBuild`). */
+  const outputOf = (
+    environment: { config: { build: { cssCodeSplit?: boolean } } },
+    bundle: Rollup.OutputBundle,
+  ): ClientOutput => {
+    const cssCodeSplitDisabledFileName =
+      environment.config.build.cssCodeSplit === false
+        ? getAssetFileNameByName(bundle, 'style.css')
+        : undefined
+    return {
+      manifest: {
+        clientBuild: normalizeViteClientBuild(
+          bundle,
+          opts.getConfig().startConfig.server.build.inlineCss.enabled
+            ? {
+                stylesheets: cssCodeSplitDisabledFileName
+                  ? [cssCodeSplitDisabledFileName]
+                  : [],
+              }
+            : undefined,
+        ),
+        cssCodeSplitDisabledFileName,
+      },
+      codes: Object.values(bundle).flatMap((output) =>
+        output.type === 'chunk' ? [output.code] : [],
+      ),
+    }
+  }
 
   return [
     {
-      name: 'tanstack-start:start-manifest-capture-client-build',
+      name: 'tanstack-start:start-manifest-dev-client',
       applyToEnvironment(environment) {
         return environment.name === START_ENVIRONMENT_NAMES.client
       },
-      enforce: 'post',
       configureServer(server) {
         // Vite's separate bundled dev runtime must run before the client entry.
-        // Use its SSR output API once available (vitejs/vite#22991).
+        // WORKAROUND(vite): its URL is Vite 8.4.0's (`bundled-dev.ts`)
         devClientRuntime = server.environments[START_ENVIRONMENT_NAMES.client]
           .bundledDev
           ? joinURL(server.config.base, 'bundledDevClient.mjs')
           : undefined
       },
-      generateBundle(_options, bundle) {
-        if (this.environment.name !== START_ENVIRONMENT_NAMES.client) {
-          throw new Error(
-            `Unexpected environment for client build capture: ${this.environment.name}`,
-          )
-        }
-
-        clientBuild = normalizeViteClientBuild(
-          bundle,
-          opts.getConfig().startConfig.server.build.inlineCss.enabled,
-        )
-        cssCodeSplitDisabledFileName = getAssetFileNameByName(
-          bundle,
-          'style.css',
-        )
+    },
+    {
+      // The client-build record follows the client output on disk
+      // (`outputOnDisk`): none once a build that empties the directory
+      // starts rendering (`emptiesOutDir`, first of the `renderStart`
+      // handlers: Vite empties the output directory in that phase; a watch
+      // build with `skipWrite` writes nothing after, so its record stays
+      // none; a directory Vite keeps keeps its record until the next write), the
+      // written output at `writeBundle` (first of its handlers: the files
+      // are on disk; the bundle is the written one, after every plugin's
+      // `generateBundle`), and the output of a build that leaves the
+      // directory unchanged (`write: false` without watch, or with
+      // `skipWrite`) at its `generateBundle`, last of the handlers.
+      name: 'tanstack-start:start-manifest-client-build',
+      applyToEnvironment(environment) {
+        return environment.name === START_ENVIRONMENT_NAMES.client
+      },
+      enforce: 'pre',
+      renderStart: {
+        order: 'pre',
+        handler() {
+          if (emptiesOutDir(this.environment)) {
+            opts.clientBuilds.setClientBuild(this.environment, null)
+          }
+        },
+      },
+      generateBundle: {
+        // (last: the bundle as every plugin left it)
+        order: 'post',
+        handler(_options, bundle) {
+          if (this.environment.mode !== 'build') {
+            return
+          }
+          const disk = outputOnDisk(this.environment, this.meta.watchMode)
+          if (disk === 'written') {
+            // (a bundle Start cannot describe fails the build before
+            // anything is written)
+            clientEntryOf(bundle)
+          } else if (disk === 'unchanged') {
+            opts.clientBuilds.setClientBuild(
+              this.environment,
+              outputOf(this.environment, bundle),
+            )
+          }
+        },
+      },
+      writeBundle: {
+        order: 'pre',
+        handler(_options, bundle) {
+          if (
+            outputOnDisk(this.environment, this.meta.watchMode) === 'written'
+          ) {
+            opts.clientBuilds.setClientBuild(
+              this.environment,
+              outputOf(this.environment, bundle),
+            )
+          }
+        },
       },
     },
     createVirtualModule({
@@ -62,7 +145,7 @@ export function startManifestPlugin(opts: {
       moduleId: VIRTUAL_MODULES.startManifest,
       enforce: 'pre',
       load() {
-        const { resolvedStartConfig, startConfig } = opts.getConfig()
+        const { resolvedStartConfig } = opts.getConfig()
         const clientEntry = getDevClientEntry({
           basePath: resolvedStartConfig.basePaths.publicBase,
           bundledDev: isClientBundledDev(this.environment),
@@ -76,50 +159,43 @@ export function startManifestPlugin(opts: {
           return getEmptyStartManifestModule(clientEntry, devClientRuntime)
         }
 
-        const routeTreeRoutes = globalThis.TSS_ROUTES_MANIFEST
-        // TODO this needs further discussion with vite-rsc, this is a temporary workaround
-        // If the client bundle isn't available yet (e.g., during RSC scan builds),
-        // return a dummy manifest. The real manifest will be generated in the actual build.
-        if (!clientBuild) {
-          return getEmptyStartManifestModule(clientEntry)
-        }
-        const startManifest = buildStartManifest({
-          clientBuild,
-          routeTreeRoutes,
-          basePath: resolvedStartConfig.basePaths.publicBase,
-          inlineCss: startConfig.server.build.inlineCss,
-          additionalRouteAssets: getViteAdditionalRouteAssets({
-            cssCodeSplitDisabledFileName,
-            basePath: resolvedStartConfig.basePaths.publicBase,
-            cssCodeSplit: this.environment.config.build.cssCodeSplit,
-          }),
-        })
-
-        return `export const tsrStartManifest = () => (${serializeStartManifest(startManifest)})`
+        return opts.clientBuilds
+          .embedClientBuild(this)
+          .then((record) => manifestModule(record?.manifest))
       },
     }),
   ]
-}
 
-function getViteAdditionalRouteAssets(options: {
-  cssCodeSplitDisabledFileName: string | undefined
-  basePath: string
-  cssCodeSplit: boolean | undefined
-}) {
-  if (options.cssCodeSplit !== false) {
-    return undefined
-  }
+  function manifestModule(manifest: ClientManifest | undefined) {
+    const { resolvedStartConfig, startConfig } = opts.getConfig()
+    const routeTreeRoutes = globalThis.TSS_ROUTES_MANIFEST
+    // no client build on disk (none yet in the run, or the last one failed
+    // in its output phase; a plugin-rsc scan, whose output is not used):
+    // the document names no client file
+    if (!manifest) {
+      return `export const tsrStartManifest = () => (${serializeStartManifest({
+        routes: { [rootRouteId]: {} },
+      })})`
+    }
+    const { clientBuild, cssCodeSplitDisabledFileName } = manifest
+    const startManifest = buildStartManifest({
+      clientBuild,
+      routeTreeRoutes,
+      basePath: resolvedStartConfig.basePaths.publicBase,
+      inlineCss: startConfig.server.build.inlineCss,
+      additionalRouteAssets: cssCodeSplitDisabledFileName
+        ? {
+            [rootRouteId]: [
+              joinURL(
+                resolvedStartConfig.basePaths.publicBase,
+                cssCodeSplitDisabledFileName,
+              ),
+            ],
+          }
+        : undefined,
+    })
 
-  if (!options.cssCodeSplitDisabledFileName) {
-    throw new Error(
-      "TanStack Start could not find Vite's generated `style.css` manifest entry while `build.cssCodeSplit` is disabled",
-    )
-  }
-
-  return {
-    [rootRouteId]: [
-      joinURL(options.basePath, options.cssCodeSplitDisabledFileName),
-    ],
+    return `export const tsrStartManifest = () => (${serializeStartManifest(startManifest)})`
   }
 }
 
@@ -150,32 +226,23 @@ function getEmptyStartManifestModule(
   clientEntry: string,
   clientRuntime?: string,
 ) {
-  if (clientRuntime) {
-    const entries = [clientRuntime, clientEntry]
-    return `export const tsrStartManifest = () => (${serializeStartManifest({
-      routes: {
-        [rootRouteId]: {
-          preloads: entries,
-          scripts: entries.map((src) => ({
-            attrs: { type: 'module', async: false, src },
-          })),
-        },
+  // the bundled dev runtime runs first, in order; the entry alone loads async
+  const entries = clientRuntime ? [clientRuntime, clientEntry] : [clientEntry]
+  return `export const tsrStartManifest = () => (${serializeStartManifest({
+    routes: {
+      [rootRouteId]: {
+        preloads: entries,
+        scripts: entries.map((src) => ({
+          attrs: { type: 'module', async: !clientRuntime, src },
+        })),
       },
-    })})`
-  }
-
-  return `export const tsrStartManifest = () => ({
-      routes: {
-        __root__: {
-          preloads: ['${clientEntry}'],
-          scripts: [{ attrs: { type: 'module', async: true, src: '${clientEntry}' } }],
-        },
-      },
-    })`
+    },
+  })})`
 }
 
 function getDevClientEntry(opts: { basePath: string; bundledDev: boolean }) {
   if (opts.bundledDev) {
+    // WORKAROUND(vite): the URL Vite 8.4.0 serves the entry at (`bundled-dev.ts`)
     return joinURL(opts.basePath, 'assets', 'index.js')
   }
 

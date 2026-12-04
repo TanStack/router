@@ -1,15 +1,18 @@
 import { createVitePlugin } from 'unplugin'
 
-import { configSchema, getConfig } from './core/config'
-import { createRouterCodeSplitterPlugin } from './core/router-code-splitter-plugin'
+import { configSchema, getConfig, splitterOptions } from './core/config'
 import { createRouterGeneratorPlugin } from './core/router-generator-plugin'
-import { unpluginRouterComposedFactory } from './core/router-composed-plugin'
 import { createRouterPluginContext } from './core/router-plugin-context'
-import type { CodeSplittingOptions, Config } from './core/config'
+import { createRouterCompilerVitePlugin } from './hosts/vite'
+import { INLINE_CSS_DEFAULT_DEFINES } from './core/inline-css-defaults'
+import type {
+  CodeSplittingOptions,
+  Config,
+  RouterPluginOptions,
+} from './core/config'
 import type { RouterGeneratorHostOptions } from './core/host-options'
 import type { RouterPluginContext } from './core/router-plugin-context'
-
-type RouterPluginOptions = Partial<Config | (() => Config)> | undefined
+import type { Plugin, PluginOption } from 'vite'
 
 const defaultRouterPluginContext = createRouterPluginContext()
 
@@ -34,6 +37,9 @@ const tanstackRouterGenerator = (
 }
 
 /**
+ * The route compiler alone: code splitting (`autoCodeSplitting`) and route
+ * HMR (dev, `codeSplittingOptions.addHmr`).
+ *
  * @example
  * ```ts
  * export default defineConfig({
@@ -45,11 +51,9 @@ const tanstackRouterGenerator = (
 const tanStackRouterCodeSplitter = (
   options?: RouterPluginOptions,
   routerPluginContext?: RouterPluginContext,
-) => {
+): Array<Plugin> => {
   const pluginContext = routerPluginContext ?? defaultRouterPluginContext
-  return createVitePlugin((pluginOptions: RouterPluginOptions) =>
-    createRouterCodeSplitterPlugin(pluginOptions, pluginContext),
-  )(options)
+  return createRouterCompilerVitePlugin(splitterOptions(options), pluginContext)
 }
 
 /**
@@ -61,7 +65,22 @@ const tanStackRouterCodeSplitter = (
  * })
  * ```
  */
-const tanstackRouter = createVitePlugin(unpluginRouterComposedFactory)
+const tanstackRouter = (
+  options: RouterPluginOptions = {},
+): Array<PluginOption> => {
+  const routerPluginContext = createRouterPluginContext()
+  const inlineCssDefaults: Plugin = {
+    name: 'tanstack:router-inline-css-defaults',
+    config() {
+      return { define: { ...INLINE_CSS_DEFAULT_DEFINES } }
+    },
+  }
+  return [
+    inlineCssDefaults,
+    tanstackRouterGenerator(options, routerPluginContext),
+    ...createRouterCompilerVitePlugin(options, routerPluginContext),
+  ]
+}
 
 /**
  * @deprecated Use `tanstackRouter` instead.

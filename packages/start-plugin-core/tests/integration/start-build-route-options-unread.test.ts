@@ -1,0 +1,147 @@
+/**
+ * Route options the compiler cannot read under Start (SPEC J2.8, J2.14) warn
+ * and are neither split nor removed; the properties written beside them keep
+ * their place and effect.
+ */
+import { describe, expect, test } from 'vitest'
+import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
+import { startBundlers } from '../build-harness'
+import { buildStart } from '../build-start'
+
+const shared = `export const shared = {
+  staleTime: 1,
+  server: { handlers: { GET: () => new Response('MARK_SPREAD_SERVER') } },
+}
+`
+
+const clean = `export const shared = { staleTime: 1 }\n`
+
+async function build(
+  bundler: (typeof startBundlers)[number],
+  route: string,
+  sharedModule = shared,
+) {
+  return buildStart({
+    bundler,
+    files: {
+      'src/x.shared.ts': sharedModule,
+      'src/admin-helper.ts': `export const readSecret = () => 'MARK_WRITTEN_SERVER'\n`,
+      'src/routes/x.tsx': `import { createFileRoute } from '@tanstack/react-router'
+import { shared } from '../x.shared'
+import { readSecret } from '../admin-helper'
+const key = (globalThis as any).key ?? 'staticData'
+export const Route = createFileRoute('/x')(${route})
+`,
+      'src/entry.ts': `export { Route } from './routes/x'\n`,
+    },
+    entry: 'src/entry.ts',
+  })
+}
+
+const serverOption = `server: { handlers: { GET: () => new Response(readSecret()) } }`
+const component = `component: () => <p>MARK_PAGE</p>`
+
+describe.each(startBundlers)('%s build', (bundler) => {
+  test.each([
+    {
+      name: 'a spread',
+      route: `{ ...shared, ${component} }`,
+      says: 'If the spread holds `ssr`, `server` or `headers`',
+    },
+    { name: 'options imported from another module', route: `shared` },
+    {
+      name: 'options returned by a call',
+      route: `((o) => o)(shared)`,
+    },
+    { name: 'a computed key', route: `{ [key]: shared.server, ${component} }` },
+  ])(
+    '$name: the build warns, and what it holds ships',
+    async ({ route, says }) => {
+      const result = await build(bundler, route)
+      const warning = expectDiagnostic(result.diagnostics, {
+        severity: 'warning',
+        file: 'src/routes/x.tsx',
+      })
+      if (says !== undefined) {
+        expect(warning.text).toContain(says)
+      }
+      expect(result.client.where('MARK_SPREAD_SERVER')).not.toBe('nowhere')
+    },
+  )
+
+  test.each([
+    { name: 'options', route: `shared` },
+    { name: 'a call', route: `((o) => o)(shared)` },
+  ])(
+    'unread options from $name warn once, whichever environments compile the file',
+    async ({ route }) => {
+      const result = await build(bundler, route)
+      const said = new Set(
+        result.diagnostics.flatMap((d) =>
+          d.severity === 'warning'
+            ? (d.text.match(/\[tanstack-router\][^\n]*/g) ?? [])
+            : [],
+        ),
+      )
+      expect(said.size).toBe(1)
+    },
+  )
+
+  test('options written to after their declaration warn, and what they hold ships', async () => {
+    const result = await buildStart({
+      bundler,
+      files: {
+        'src/routes/x.tsx': `import { createFileRoute } from '@tanstack/react-router'
+const options: any = { ${component} }
+options.server = { handlers: { GET: () => new Response('MARK_SPREAD_SERVER') } }
+export const Route = createFileRoute('/x')(options)
+`,
+        'src/entry.ts': `export { Route } from './routes/x'\n`,
+      },
+      entry: 'src/entry.ts',
+    })
+    expectDiagnostic(result.diagnostics, {
+      severity: 'warning',
+      file: 'src/routes/x.tsx',
+    })
+  })
+
+  test('a property written next to the spread is split, and server options written next to it are removed', async () => {
+    const result = await build(
+      bundler,
+      `{ ...shared, ${component}, ssr: () => { console.log('MARK_WRITTEN_SSR'); return true }, headers: () => ({ a: 'MARK_WRITTEN_HEADERS' }) }`,
+      clean,
+    )
+    expect({
+      page: result.client.where('MARK_PAGE'),
+      ssr: result.client.where('MARK_WRITTEN_SSR'),
+      headers: result.client.where('MARK_WRITTEN_HEADERS'),
+    }).toEqual({ page: 'lazy', ssr: 'nowhere', headers: 'nowhere' })
+  })
+
+  test.each([
+    {
+      name: '`server` written after the spread is removed and still wins over the spread’s',
+      route: `{ ...shared, ${serverOption}, ${component} }`,
+      read: 'String(entry.Route.options.server)',
+      expected: 'undefined',
+    },
+    {
+      name: '`server` written before the spread is removed, and the spread’s wins as written',
+      route: `{ ${serverOption}, ...shared, ${component} }`,
+      read: 'typeof entry.Route.options.server?.handlers?.GET',
+      expected: 'function',
+    },
+    {
+      name: '`server` written after a computed key is removed and still wins over it',
+      route: `{ [key]: shared.staleTime, ${serverOption}, ${component} }`,
+      sharedModule: clean,
+      read: 'String(entry.Route.options.server)',
+      expected: 'undefined',
+    },
+  ])('$name', async ({ route, sharedModule, read, expected }) => {
+    const result = await build(bundler, route, sharedModule)
+    expect(result.client.where('MARK_WRITTEN_SERVER')).toBe('nowhere')
+    expect((await result.client.run(`return ${read}`)).result).toBe(expected)
+  })
+})

@@ -1,6 +1,6 @@
 import { realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { crawlFrameworkPkgs } from 'vitefu'
+import { createRouterPluginContext } from '@tanstack/router-plugin/context'
 import {
   applyResolvedBaseAndOutput,
   applyResolvedRouterBasepath,
@@ -13,8 +13,7 @@ import {
   normalizePublicBase,
   shouldRewriteDevBasepath,
 } from '../planning'
-import { importProtectionPlugin } from './import-protection-plugin/plugin'
-import { startCompilerPlugin } from './start-compiler-plugin/plugin'
+import { startCompilerPlugin } from './compiler-plugin'
 import { loadEnvPlugin } from './load-env-plugin/plugin'
 import {
   buildStartViteEnvironments,
@@ -39,7 +38,10 @@ import {
 } from './output-directory'
 import { postServerBuild } from './post-server-build'
 import { serializationAdaptersPlugin } from './serialization-adapters-plugin'
+import { ViteCompilerState } from './compiler-state'
+import { crawlStartPackages } from './crawl'
 import { excludeFromTestRuns, testRunRouterEntryPlugin } from './test-run'
+import type { ViteStartEnvironment } from './compiler-state'
 import type {
   TanStackStartVitePluginCoreOptions,
   ViteRscForwardSsrResolverStrategy,
@@ -66,18 +68,15 @@ export function tanStackStartVite(
     isTestRun,
   })
   const { getConfig, resolvedStartConfig } = configContext
+  // the generator's registry, read by the compiler's router planner
+  const routerPluginContext = createRouterPluginContext()
   const serverFnProviderEnv = corePluginOpts.providerEnvironmentName
-  const ssrIsProvider = corePluginOpts.ssrIsProvider
 
   // When the router basepath and vite base are misaligned during dev,
   // we install a URL rewrite middleware instead of erroring.
   let needsDevBaseRewrite = false
 
-  const environments: Array<{
-    name: string
-    type: 'client' | 'server'
-    getServerFnById?: string
-  }> = [
+  const environments: Array<ViteStartEnvironment> = [
     { name: START_ENVIRONMENT_NAMES.client, type: 'client' },
     {
       name: START_ENVIRONMENT_NAMES.server,
@@ -92,11 +91,29 @@ export function tanStackStartVite(
     serverFnProviderEnv !== START_ENVIRONMENT_NAMES.server &&
     !environments.find((e) => e.name === serverFnProviderEnv)
   ) {
-    environments.push({
-      name: serverFnProviderEnv,
-      type: 'server',
-    })
+    environments.push({ name: serverFnProviderEnv, type: 'server' })
   }
+  const router = tanStackStartRouter(
+    normalizedStartPluginOpts,
+    getConfig,
+    corePluginOpts,
+    routerPluginContext,
+    isTestRun,
+  )
+  // the compiler's state of each run (its sessions), shared with the start
+  // manifest: the client build the server embeds
+  const compiler = new ViteCompilerState({
+    framework: corePluginOpts.framework,
+    environments,
+    generateFunctionId: normalizedStartPluginOpts.serverFns?.generateFunctionId,
+    rsc: corePluginOpts.rsc,
+    isRscScanBuild: corePluginOpts.isRscScanBuild,
+    providerEnvName: serverFnProviderEnv,
+    getConfig,
+    routerPluginContext,
+    isClientRouteTree: router.isClientRouteTree,
+    resolveEntries: () => configContext.resolveEntries(),
+  })
   return [
     {
       name: 'tanstack-start-core:config',
@@ -105,9 +122,11 @@ export function tanStackStartVite(
         const { command } = env
         testRun = isVitestRun(env)
         const publicBase = normalizePublicBase(viteConfig.base)
+        // (the configured root, which can be relative: resolved as Vite does)
+        const root = resolve(viteConfig.root ?? '')
         applyResolvedBaseAndOutput({
           resolvedStartConfig,
-          root: viteConfig.root || process.cwd(),
+          root,
           publicBase,
           clientOutputDirectory: getClientOutputDirectory(viteConfig),
           serverOutputDirectory: getServerOutputDirectory(viteConfig),
@@ -138,37 +157,17 @@ export function tanStackStartVite(
           routerBasepath,
           serverFnBase: startConfig.serverFns.base,
         })
-        const startPackageName =
-          `@tanstack/${corePluginOpts.framework}-start` as const
-
-        // crawl packages that have start in "peerDependencies"
-        // see https://github.com/svitejs/vitefu/blob/d8d82fa121e3b2215ba437107093c77bde51b63b/src/index.js#L95-L101
-
-        // this is currently uncached; could be implemented similarly as vite handles lock file changes
-        // see https://github.com/vitejs/vite/blob/557f797d29422027e8c451ca50dd84bf8c41b5f0/packages/vite/src/node/optimizer/index.ts#L1282
-
-        const crawlFrameworkPkgsResult = await crawlFrameworkPkgs({
-          // (the configured root, which can be relative: resolved as Vite does,
-          // then physical, as Vite resolves the app's imports from there)
-          root: realpathSync(
-            viteConfig.root ? resolve(viteConfig.root) : process.cwd(),
-          ),
-          isBuild: command === 'build',
-          isFrameworkPkgByJson(pkgJson) {
-            const peerDependencies = pkgJson['peerDependencies']
-
-            if (peerDependencies) {
-              if (
-                startPackageName in peerDependencies ||
-                '@tanstack/start-client-core' in peerDependencies
-              ) {
-                return true
-              }
-            }
-
-            return false
-          },
-        })
+        // the packages that declare Start, which the server bundles
+        // (`ssr.noExternal`) and the optimizer leaves to Vite: the compiler
+        // must transform their Start APIs (`crawlStartPackages`). Per config
+        // resolution: a manifest edit or an install needs a restart.
+        const startPackages = await crawlStartPackages(
+          // (physical, as Vite resolves the app's imports from there)
+          realpathSync(root),
+          corePluginOpts.framework,
+          { preserveSymlinks: viteConfig.resolve?.preserveSymlinks === true },
+        )
+        compiler.startPackageRoots = startPackages.roots
 
         const define = createViteDefineConfig({
           command,
@@ -192,8 +191,8 @@ export function tanStackStartVite(
           const testConfigPlan = createViteTestConfigPlan({
             framework: corePluginOpts.framework,
             entryPaths: configContext.resolveEntries().entryPaths,
-            optimizeDepsExclude: crawlFrameworkPkgsResult.optimizeDeps.exclude,
-            noExternal: crawlFrameworkPkgsResult.ssr.noExternal.sort(),
+            optimizeDepsExclude: startPackages.names,
+            noExternal: startPackages.names,
           })
 
           return {
@@ -203,10 +202,8 @@ export function tanStackStartVite(
           }
         }
 
-        const resolvedEntryPlan = configContext.resolveEntries()
-
         const entryAliases = createViteResolvedEntryAliases({
-          entryPaths: resolvedEntryPlan.entryPaths,
+          entryPaths: configContext.resolveEntries().entryPaths,
         })
 
         const viteConfigPlan = createViteConfigPlan({
@@ -217,8 +214,8 @@ export function tanStackStartVite(
           clientOutputDirectory: resolvedStartConfig.outputDirectories.client,
           serverOutputDirectory: resolvedStartConfig.outputDirectories.server,
           serverFnProviderEnv,
-          optimizeDepsExclude: crawlFrameworkPkgsResult.optimizeDeps.exclude,
-          noExternal: crawlFrameworkPkgsResult.ssr.noExternal.sort(),
+          optimizeDepsExclude: startPackages.names,
+          noExternal: startPackages.names,
         })
 
         return {
@@ -234,10 +231,37 @@ export function tanStackStartVite(
               await buildStartViteEnvironments({
                 builder,
                 providerEnvironmentName: serverFnProviderEnv,
-                ssrIsProvider,
+                followWatcher: (environment, watcher) =>
+                  compiler.followWatcher(environment, watcher),
               })
             },
           },
+        }
+      },
+      configResolved(config) {
+        // Both plugins are `pre`, so the app's order decides: listed first,
+        // vite-plugin-solid's dev transform wraps every component for its
+        // hot updates before Start's compiler reads the route module, and
+        // the dev client keeps route components out of the split the server
+        // makes (a hydration mismatch). React's and Vue's plugins transform
+        // after Start's in either order.
+        if (corePluginOpts.framework !== 'solid') {
+          return
+        }
+        const solidIndex = config.plugins.findIndex((p) => p.name === 'solid')
+        const startIndex = config.plugins.findIndex(
+          (p) => p.name === 'tanstack-start-core:config',
+        )
+        if (solidIndex !== -1 && solidIndex < startIndex) {
+          throw new Error(
+            `[tanstack-start] Plugin order error: 'vite-plugin-solid' is placed before '@tanstack/solid-start'.\n\n` +
+              `The TanStack Start plugin must come BEFORE vite-plugin-solid.\n\n` +
+              `Please update your Vite config:\n\n` +
+              `  plugins: [\n` +
+              `    tanstackStart(),\n` +
+              `    solid({ ssr: true }),\n` +
+              `  ]\n`,
+          )
         }
       },
     },
@@ -245,34 +269,11 @@ export function tanStackStartVite(
       getConfig,
       postServerBuild,
     }),
-    // Server function plugin handles:
-    // 1. Identifying createServerFn().handler() calls
-    // 2. Extracting server functions to separate modules
-    // 3. Replacing call sites with RPC stubs
-    // 4. Generating the server function manifest
-    // Also handles createIsomorphicFn, createServerOnlyFn, createClientOnlyFn, createMiddleware
-    startCompilerPlugin({
-      framework: corePluginOpts.framework,
-      environments,
-      generateFunctionId:
-        normalizedStartPluginOpts.serverFns?.generateFunctionId,
-      compilerTransforms: corePluginOpts.compilerTransforms,
-      serverFnProviderModuleDirectives:
-        corePluginOpts.serverFnProviderModuleDirectives,
-      providerEnvName: serverFnProviderEnv,
-    }),
-    importProtectionPlugin({
-      getConfig,
-      framework: corePluginOpts.framework,
-      environments,
-      providerEnvName: serverFnProviderEnv,
-    }),
-    tanStackStartRouter(
-      normalizedStartPluginOpts,
-      getConfig,
-      corePluginOpts,
-      isTestRun,
-    ),
+    // The compiler: one compile per (environment, module) running Start's
+    // environment separation, server functions, <Hydrate>, RSC CSS, the
+    // router's splitting and HMR, and import protection
+    startCompilerPlugin(compiler),
+    router.plugins,
     loadEnvPlugin(),
     testRunRouterEntryPlugin(),
     createDevClientEntryPlugin({
@@ -281,6 +282,8 @@ export function tanStackStartVite(
     }),
     startManifestPlugin({
       getConfig,
+      // the client build of each run, which the server embeds
+      clientBuilds: compiler,
     }),
     // When the vite base and router basepath are misaligned (e.g. base: '/_ui/', basepath: '/'),
     // install a middleware that rewrites incoming request URLs to prepend the vite base prefix.
@@ -294,7 +297,6 @@ export function tanStackStartVite(
         resolvedStartConfig,
       }),
       devServerPlugin({
-        getConfig,
         devSsrStylesEnabled:
           normalizedStartPluginOpts.dev?.ssrStyles?.enabled ?? true,
         installDevServerMiddleware:

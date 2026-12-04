@@ -9,14 +9,11 @@ import {
   fetchCssFromModule,
 } from './dev-styles'
 import type { Connect, DevEnvironment, PluginOption } from 'vite'
-import type { GetConfigFn } from '../../types'
 
 export function devServerPlugin({
-  getConfig: _getConfig,
   devSsrStylesEnabled,
   installDevServerMiddleware,
 }: {
-  getConfig: GetConfigFn
   devSsrStylesEnabled: boolean
   installDevServerMiddleware: boolean | undefined
 }): PluginOption {
@@ -101,23 +98,20 @@ export function devServerPlugin({
               const routesParam = urlObj.searchParams.get('routes')
               const ids = routesParam ? routesParam.split(',') : []
 
-              // Build entries list from route file paths
-              const entries: Array<string> = []
-
               // Look up route file paths from manifest
               // Only routes registered in the manifest are used - this prevents path injection
-              const routesManifest = (globalThis as any).TSS_ROUTES_MANIFEST as
-                | Record<string, { filePath: string; children?: Array<string> }>
+              // (none before the generator's first run)
+              const routesManifest = globalThis.TSS_ROUTES_MANIFEST as
+                | typeof TSS_ROUTES_MANIFEST
                 | undefined
-
-              if (routesManifest && ids.length > 0) {
-                for (const routeId of ids) {
-                  const route = routesManifest[routeId]
-                  if (route?.filePath) {
-                    entries.push(route.filePath)
-                  }
-                }
-              }
+              const routes =
+                routesManifest && ids.length > 0
+                  ? ids.flatMap((routeId) => {
+                      const route = routesManifest[routeId]
+                      return route?.filePath ? [route] : []
+                    })
+                  : []
+              const entries = routes.map((route) => route.filePath)
 
               let css = ''
               if (entries.length > 0) {
@@ -125,7 +119,17 @@ export function devServerPlugin({
                   // Wait for the bundled client's completed graph without
                   // starting Vite's separate normal client container.
                   await ensureLatestClientBuild(clientEnv)
-                  css = collectBundledDevStyles(bundledStyles, entries) ?? ''
+                  // (the bundle's graph keys a linked route file by its
+                  // target, or by the link under `preserveSymlinks`: the
+                  // file's key is whichever of the two the graph holds)
+                  css =
+                    collectBundledDevStyles(
+                      bundledStyles,
+                      routes.flatMap((route) => [
+                        route.filePath,
+                        route.realFilePath,
+                      ]),
+                    ) ?? ''
                 } else {
                   css =
                     (await collectDevStyles({

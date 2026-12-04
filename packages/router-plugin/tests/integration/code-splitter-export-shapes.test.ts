@@ -1,0 +1,353 @@
+/**
+ * Export and declaration shapes of a route file next to a split component,
+ * in a production client build (SPEC G1, J2.3, J2.4, J2.12): the build
+ * succeeds, the route renders, other importers of the route file get its
+ * exports, and top-level effects run once in source order.
+ */
+import { describe, expect, it } from 'vitest'
+import { batchCases } from '../batch-build'
+import { clientMountEntry, head } from '../build-harness'
+import type { Bundler } from '@tanstack/compiler-test-utils/build-harness'
+
+const groups = {
+  vite: batchCases({ bundler: 'vite', env: 'client' }),
+  rspack: batchCases({ bundler: 'rspack', env: 'client' }),
+  webpack: batchCases({ bundler: 'webpack', env: 'client' }),
+} satisfies Partial<Record<Bundler, unknown>>
+
+function routeCase(
+  name: string,
+  route: string,
+  entry: string,
+  options: {
+    bundler?: keyof typeof groups
+    files?: Record<string, string>
+  } = {},
+) {
+  return groups[options.bundler ?? 'vite']({
+    name,
+    route,
+    entry,
+    files: options.files,
+  })
+}
+
+describe('an exported component the split component renders, exported under a string name', () => {
+  const case1 = routeCase(
+    'builds, renders, and gives importers the export',
+    `${head}function Page() {
+  return <p>MARK_PAGE</p>
+}
+export { Page as 'page-view' }
+export const Route = createFileRoute('/')({ component: Page })
+`,
+    `${clientMountEntry}export { 'page-view' as PageView } from './routes/index'\n`,
+  )
+  it('builds, renders, and gives importers the export', async () => {
+    const app = await case1()
+    const run = await app.run(`await entry.mount(entry.Route.options.component)
+return typeof entry.PageView`)
+    expect({ html: run.html, imported: run.result }).toEqual({
+      html: '<div id="root"><p>MARK_PAGE</p></div>',
+      imported: 'function',
+    })
+  })
+})
+
+describe('a destructuring declaration of components from a pure object', () => {
+  const case2 = routeCase(
+    'builds and renders both components',
+    `${head}const views = {
+  Home: () => <p>MARK_HOME</p>,
+  HomeSkeleton: () => <p>MARK_SKELETON</p>,
+}
+const { Home, HomeSkeleton } = views
+export const Route = createFileRoute('/')({
+  component: Home,
+  pendingComponent: HomeSkeleton,
+})
+`,
+    clientMountEntry,
+  )
+  it('builds and renders both components', async () => {
+    const app = await case2()
+    const run = await app.run(`await entry.mount(entry.Route.options.component)
+return entry.Route.options.pendingComponent().props.children`)
+    expect({ html: run.html, pending: run.result }).toEqual({
+      html: '<div id="root"><p>MARK_HOME</p></div>',
+      pending: 'MARK_SKELETON',
+    })
+  })
+
+  const case3 = routeCase(
+    'builds and renders, also when the declaration is exported',
+    `${head}const views = {
+  Home: () => <p>MARK_HOME</p>,
+  HomeSkeleton: () => <p>MARK_SKELETON</p>,
+}
+export const { Home, HomeSkeleton } = views
+export const Route = createFileRoute('/')({
+  component: Home,
+  pendingComponent: HomeSkeleton,
+})
+`,
+    `${clientMountEntry}export { Home, HomeSkeleton } from './routes/index'\n`,
+  )
+  it('builds and renders, also when the declaration is exported', async () => {
+    const app = await case3()
+    const run = await app.run(`await entry.mount(entry.Route.options.component)
+return [typeof entry.Home, typeof entry.HomeSkeleton]`)
+    expect({ html: run.html, imported: run.result }).toEqual({
+      html: '<div id="root"><p>MARK_HOME</p></div>',
+      imported: ['function', 'function'],
+    })
+  })
+})
+
+describe('a default export that wraps an exported component the split component renders', () => {
+  const case4 = routeCase(
+    'builds, renders, and gives importers the default export',
+    `${head}export function Page() {
+  return <p>MARK_PAGE</p>
+}
+export default () => <Page />
+export const Route = createFileRoute('/')({ component: Page })
+`,
+    `${clientMountEntry}export { default as Wrapped } from './routes/index'\n`,
+  )
+  it('builds, renders, and gives importers the default export', async () => {
+    const app = await case4()
+    const run = await app.run(`await entry.mount(entry.Wrapped)
+return typeof entry.Route.options.component`)
+    expect({ html: run.html, component: run.result }).toEqual({
+      html: '<div id="root"><p>MARK_PAGE</p></div>',
+      component: 'function',
+    })
+  })
+})
+
+describe('a default export of a component the split component renders', () => {
+  const case5 = routeCase(
+    'builds, renders, and gives importers the default export',
+    `${head}function Page() {
+  return <p>MARK_PAGE</p>
+}
+export default Page
+export const Route = createFileRoute('/')({ component: Page })
+`,
+    `${clientMountEntry}export { default as Page } from './routes/index'\n`,
+  )
+  it('builds, renders, and gives importers the default export', async () => {
+    const app = await case5()
+    const run = await app.run(`await entry.mount(entry.Page)
+return typeof entry.Route.options.component`)
+    expect({ html: run.html, component: run.result }).toEqual({
+      html: '<div id="root"><p>MARK_PAGE</p></div>',
+      component: 'function',
+    })
+  })
+})
+
+describe('a binding exported by name and by default, read by the split component and an option that stays', () => {
+  it.each(
+    [
+      {
+        shape: 'a const, `export default value`',
+        declaration: `export const value = { v: 'MARK_VALUE' }
+export default value`,
+        read: 'value.v',
+        name: 'value',
+      },
+      {
+        shape: 'a function, `export default get`',
+        declaration: `export function get() {
+  return 'MARK_VALUE'
+}
+export default get`,
+        read: 'get()',
+        name: 'get',
+      },
+      {
+        shape: 'a class, `export default Data`',
+        declaration: `export class Data {
+  static v = 'MARK_VALUE'
+}
+export default Data`,
+        read: 'Data.v',
+        name: 'Data',
+      },
+      {
+        shape: 'a const, in an export list as `default`',
+        declaration: `export const value = { v: 'MARK_VALUE' }
+export { value as default }`,
+        read: 'value.v',
+        name: 'value',
+      },
+    ]
+      .flatMap((row) =>
+        (['vite', 'rspack'] as const).map((bundler) => ({ ...row, bundler })),
+      )
+      .map((row) => {
+        const { declaration, read, name, bundler } = row
+        return {
+          ...row,
+          app: routeCase(
+            `${row.shape} (${bundler})`,
+            `${head}${declaration}
+export const Route = createFileRoute('/')({
+  beforeLoad: () => ${read},
+  component: () => <p>{${read}}</p>,
+})
+`,
+            `${clientMountEntry}export { default as Default, ${name} as Named } from './routes/index'
+`,
+            { bundler },
+          ),
+        }
+      }),
+  )(
+    '$shape ($bundler): builds, renders, and gives importers both exports',
+    async ({ app: appOf }) => {
+      const app = await appOf()
+      const run =
+        await app.run(`await entry.mount(entry.Route.options.component)
+return [entry.Route.options.beforeLoad(), entry.Default === entry.Named]`)
+      expect({ html: run.html, result: run.result }).toEqual({
+        html: '<div id="root"><p>MARK_VALUE</p></div>',
+        result: ['MARK_VALUE', true],
+      })
+    },
+  )
+})
+
+describe('an exported component the split component renders, with an effectful augmentation', () => {
+  const augmented = `${head}const log = ((globalThis as any).log ??= [])
+function track(name: string) {
+  log.push(name)
+  return name
+}
+export function Page() {
+  return <p>MARK_PAGE</p>
+}
+Page.x = track('page')
+log.push('after')
+export const Route = createFileRoute('/')({ component: Page })
+`
+  const case6 = routeCase(
+    'runs the augmentation once, in source order',
+    augmented,
+    `${clientMountEntry}export { Page } from './routes/index'\n`,
+  )
+  it('runs the augmentation once, in source order', async () => {
+    const app = await case6()
+    const run = await app.run(`await entry.mount(entry.Route.options.component)
+return { log: globalThis.log, x: entry.Page.x }`)
+    expect({ html: run.html, ...(run.result as object) }).toEqual({
+      html: '<div id="root"><p>MARK_PAGE</p></div>',
+      log: ['page', 'after'],
+      x: 'page',
+    })
+  })
+
+  const case7 = routeCase(
+    'runs the augmentation once, in source order, when no other module imports the component',
+    augmented,
+    clientMountEntry,
+  )
+  it('runs the augmentation once, in source order, when no other module imports the component', async () => {
+    const app = await case7()
+    const run = await app.run(`const before = [...globalThis.log]
+await entry.mount(entry.Route.options.component)
+return { before, log: globalThis.log }`)
+    expect({ html: run.html, ...(run.result as object) }).toEqual({
+      html: '<div id="root"><p>MARK_PAGE</p></div>',
+      before: ['page', 'after'],
+      log: ['page', 'after'],
+    })
+  })
+})
+
+describe('exports of one declaration next to a split component, in an export list or by default', () => {
+  it.each(
+    [
+      {
+        shape: 'a destructuring exported in a list',
+        declarations: `const { Home, Other } = views
+export { Home, Other }`,
+        imports: '{ Home, Other }',
+      },
+      {
+        shape: 'a destructuring exported in a list and by default',
+        declarations: `const { Home, Other } = views
+export { Other }
+export default Home`,
+        imports: '{ default as Home, Other }',
+      },
+    ].map((row) => {
+      const { declarations, imports } = row
+      return {
+        ...row,
+        app: routeCase(
+          row.shape,
+          `${head}const views = {
+  Home: () => <p>MARK_HOME</p>,
+  Other: () => <p>MARK_OTHER</p>,
+}
+${declarations}
+export const Route = createFileRoute('/')({ component: () => <Home /> })
+`,
+          `${clientMountEntry}export ${imports} from './routes/index'\n`,
+        ),
+      }
+    }),
+  )(
+    '$shape: builds, renders, and gives importers every export',
+    async ({ app: appOf }) => {
+      const app = await appOf()
+      const run =
+        await app.run(`await entry.mount(entry.Route.options.component)
+return [typeof entry.Home, entry.Other().props.children]`)
+      expect({ html: run.html, imported: run.result }).toEqual({
+        html: '<div id="root"><p>MARK_HOME</p></div>',
+        imported: ['function', 'MARK_OTHER'],
+      })
+    },
+  )
+})
+
+describe('a route file re-exporting a module with `export *`, next to a split component', () => {
+  it.each(
+    (['vite', 'rspack', 'webpack'] as const).map((bundler) => ({
+      bundler,
+      app: routeCase(
+        `export * (${bundler})`,
+        `${head}export * from '../shared'
+const config = { title: 'MARK_LOCAL' }
+export const Route = createFileRoute('/')({
+  loader: () => config.title,
+  component: () => <p>{config.title}</p>,
+})
+`,
+        `${clientMountEntry}export { config } from './routes/index'\n`,
+        {
+          bundler,
+          files: {
+            'shared.ts': `export const config = { title: 'MARK_SHARED' }\n`,
+          },
+        },
+      ),
+    })),
+  )(
+    'gives importers the re-exported binding, not the route module own binding of the same name ($bundler)',
+    async ({ app: appOf }) => {
+      const app = await appOf()
+      const run =
+        await app.run(`await entry.mount(entry.Route.options.component)
+return entry.config.title`)
+      expect({ html: run.html, imported: run.result }).toEqual({
+        html: '<div id="root"><p>MARK_LOCAL</p></div>',
+        imported: 'MARK_SHARED',
+      })
+    },
+  )
+})

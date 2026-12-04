@@ -1,0 +1,104 @@
+/**
+ * SPEC J4.4: a top-level server fn named like the provider's derived name for
+ * an unnamed one (`fn_1`) is still the one the client calls, on Vite and
+ * Rsbuild dev servers and builds.
+ */
+import { beforeAll, describe, expect, test } from 'vitest'
+import { pluginReact } from '@rsbuild/plugin-react'
+import { closeAfterAll } from '../file-end'
+import { openTestPage } from '../test-page'
+import { buildStartShared } from '../build-harness'
+import { startDevServer } from '../dev-server'
+import { startRsbuildStartDevServer } from '../rsbuild-dev-server'
+import {
+  openAppPage,
+  pageEntries,
+  rootDocument,
+  routerFile,
+  serveStartBuildShared,
+  startEntryFiles,
+  startPageEntries,
+} from './start-compose-app'
+
+const app = {
+  'src/router.ts': routerFile,
+  'src/routes/__root.tsx': rootDocument(),
+  'src/fns.ts': `import { createServerFn } from '@tanstack/react-start'
+export const listed = [
+  createServerFn().handler(() => 'MARK_NESTED_A'),
+  createServerFn().handler(() => 'MARK_NESTED_B'),
+]
+export const fn_1 = createServerFn().handler(() => 'MARK_TOP')
+`,
+  'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
+import { useState } from 'react'
+import { fn_1, listed } from '../fns'
+export const Route = createFileRoute('/')({ component: Page })
+function Page() {
+  const [text, setText] = useState('idle')
+  const probe = async () => setText('fn_1=' + (await fn_1().then(String, String)) + ' listed=' + listed.length)
+  return <button data-testid="probe" onClick={probe}>{text}</button>
+}
+`,
+}
+
+const devFiles = {
+  ...app,
+  ...startEntryFiles,
+}
+
+const devServers: Record<string, () => Promise<string>> = {
+  vite: async () =>
+    (await startDevServer({ browser: true, files: devFiles })).url!,
+  rsbuild: async () =>
+    (
+      await startRsbuildStartDevServer({
+        browser: true,
+        config: { plugins: [pluginReact()] },
+        files: devFiles,
+      })
+    ).url!,
+}
+
+async function probe(page: {
+  page: { locator: (selector: string) => { click: () => Promise<void> } }
+  waitForText: (text: RegExp, options: { selector: string }) => Promise<unknown>
+  text: (selector: string) => Promise<string>
+}) {
+  await page.page.locator('[data-testid=probe]').click()
+  await page.waitForText(/fn_1=/, { selector: '[data-testid=probe]' })
+  return page.text('[data-testid=probe]')
+}
+
+describe.each(Object.keys(devServers))('%s dev', (bundler) => {
+  test('the client calls the top-level server fn, not the hoisted one the provider named alike', async () => {
+    const url = await devServers[bundler]!()
+    const page = await openTestPage(url)
+    await page.waitForText('hydrated', {
+      selector: '[data-testid=hydrated]',
+    })
+    expect(await probe(page)).toBe('fn_1=MARK_TOP listed=2')
+  })
+})
+
+describe.each(['vite', 'rsbuild'] as const)('%s build', (bundler) => {
+  let url: string
+
+  const building = closeAfterAll()
+  const serving = closeAfterAll()
+  beforeAll(async () => {
+    const build = await building(() =>
+      buildStartShared({
+        bundler,
+        files: { ...startPageEntries, ...pageEntries, ...app },
+        entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
+      }),
+    )
+    url = (await serving(() => serveStartBuildShared(build))).url
+  }, 60_000)
+
+  test('the client calls the top-level server fn, not the hoisted one the provider named alike', async () => {
+    const page = await openAppPage({ url }, '/')
+    expect(await probe(page)).toBe('fn_1=MARK_TOP listed=2')
+  })
+})

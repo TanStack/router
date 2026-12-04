@@ -1,0 +1,2 @@
+# A directory boundary for Rspack (no `sideEffects`), not a project
+packages/start-plugin-core/src/import-protection/rspack-edge/package.json

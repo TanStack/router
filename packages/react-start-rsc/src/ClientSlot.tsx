@@ -1,5 +1,6 @@
 'use client'
 
+import { invariant } from '@tanstack/router-core'
 import { useSlotContext } from './SlotContext'
 
 export interface ClientSlotProps {
@@ -11,7 +12,12 @@ export function ClientSlot({ slot, args }: ClientSlotProps) {
   const ctx = useSlotContext()
 
   if (!ctx) {
-    throw new Error('ClientSlot must be rendered within SlotProvider')
+    if (process.env.NODE_ENV !== 'production') {
+      throw new Error(
+        '[tanstack-start] ClientSlot must be rendered within SlotProvider',
+      )
+    }
+    invariant()
   }
 
   const impl = ctx.implementations[slot]
@@ -19,7 +25,12 @@ export function ClientSlot({ slot, args }: ClientSlotProps) {
   // No implementation provided
   if (impl === undefined) {
     if (ctx.strict) {
-      throw new Error(`Missing slot implementation for "${slot}"`)
+      if (process.env.NODE_ENV !== 'production') {
+        throw new Error(
+          `[tanstack-start] Missing slot implementation for "${slot}"`,
+        )
+      }
+      invariant()
     }
     return null
   }

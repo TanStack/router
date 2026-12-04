@@ -42,24 +42,20 @@ describe('ReplayableStream', () => {
 
       const replayable = new ReplayableStream(source)
 
-      // Create two independent replay streams
       const replay1 = replayable.createReplayStream()
       const replay2 = replayable.createReplayStream()
 
       const reader1 = replay1.getReader()
       const reader2 = replay2.getReader()
 
-      // Read from both independently
       const chunks1: Array<Uint8Array> = []
       const chunks2: Array<Uint8Array> = []
 
-      // Read first chunk from both
       const r1c1 = await reader1.read()
       const r2c1 = await reader2.read()
       if (!r1c1.done) chunks1.push(r1c1.value)
       if (!r2c1.done) chunks2.push(r2c1.value)
 
-      // Read remaining from both
       while (true) {
         const { done, value } = await reader1.read()
         if (done) break
@@ -71,7 +67,6 @@ describe('ReplayableStream', () => {
         chunks2.push(value)
       }
 
-      // Both should have same data
       expect(chunks1).toHaveLength(2)
       expect(chunks2).toHaveLength(2)
       expect(chunks1[0]).toEqual(new Uint8Array([10, 20]))
@@ -90,18 +85,14 @@ describe('ReplayableStream', () => {
 
       const replayable = new ReplayableStream(source)
 
-      // First consumer reads immediately
       const replay1 = replayable.createReplayStream()
       const reader1 = replay1.getReader()
-      await reader1.read() // Read first chunk
+      await reader1.read()
 
-      // Wait a bit for buffering
       await new Promise((r) => setTimeout(r, 10))
 
-      // Close the source
       closeController()
 
-      // Late subscriber should still get all data from beginning
       const replay2 = replayable.createReplayStream()
       const reader2 = replay2.getReader()
 
@@ -147,7 +138,6 @@ describe('ReplayableStream', () => {
       const replay = replayable.createReplayStream()
       const reader = replay.getReader()
 
-      // Should close immediately due to abort
       const { done } = await reader.read()
       expect(done).toBe(true)
     })
@@ -168,18 +158,14 @@ describe('ReplayableStream', () => {
       const replay = replayable.createReplayStream()
       const reader = replay.getReader()
 
-      // Enqueue one chunk
       enqueueFn(new Uint8Array([1]))
 
-      // Read it
       const { value, done } = await reader.read()
       expect(done).toBe(false)
       expect(value).toEqual(new Uint8Array([1]))
 
-      // Abort
       abortController.abort()
 
-      // Next read should close (not error)
       const result = await reader.read()
       expect(result.done).toBe(true)
     })
@@ -198,13 +184,10 @@ describe('ReplayableStream', () => {
         signal: abortController.signal,
       })
 
-      // Wait for buffering
       await new Promise((r) => setTimeout(r, 10))
 
-      // Abort - should clear internal buffer
       abortController.abort()
 
-      // Creating new replay should return empty/closed stream
       const replay = replayable.createReplayStream()
       const reader = replay.getReader()
       const { done } = await reader.read()
@@ -219,7 +202,6 @@ describe('ReplayableStream', () => {
       const source = new ReadableStream<Uint8Array>({
         start(controller) {
           controller.enqueue(new Uint8Array([1]))
-          // Store error function to call later
           errorController = (err) => controller.error(err)
         },
       })
@@ -228,18 +210,14 @@ describe('ReplayableStream', () => {
       const replay = replayable.createReplayStream()
       const reader = replay.getReader()
 
-      // First read succeeds
       const { value, done } = await reader.read()
       expect(done).toBe(false)
       expect(value).toEqual(new Uint8Array([1]))
 
-      // Now trigger the error
       errorController(new Error('Source stream failed'))
 
-      // Wait for error to propagate
       await new Promise((r) => setTimeout(r, 10))
 
-      // Next read should error
       await expect(reader.read()).rejects.toThrow('Source stream failed')
     })
   })
@@ -270,7 +248,6 @@ describe('ReplayableStream', () => {
       let enqueueCount = 0
       const source = new ReadableStream<Uint8Array>({
         start(controller) {
-          // Enqueue chunks slowly
           const interval = setInterval(() => {
             if (enqueueCount < 3) {
               controller.enqueue(new Uint8Array([enqueueCount]))
@@ -353,12 +330,10 @@ describe('ReplayableStream', () => {
 
       const replayable = new ReplayableStream(source)
 
-      // Create 5 replay streams
       const replays = Array.from({ length: 5 }, () =>
         replayable.createReplayStream(),
       )
 
-      // All should get same data
       for (const replay of replays) {
         const reader = replay.getReader()
         const { value, done } = await reader.read()
@@ -383,19 +358,16 @@ describe('ReplayableStream', () => {
       const replayable = new ReplayableStream(source)
       expect(replayable.isReleased()).toBe(false)
 
-      // Create and fully consume a replay stream
       const replay = replayable.createReplayStream()
       const reader = replay.getReader()
-      await reader.read() // Read chunk
-      await reader.read() // Read close
+      await reader.read()
+      await reader.read()
 
-      // Wait for async operations
       await new Promise((r) => setTimeout(r, 10))
 
-      // Should NOT be auto-released (another replay might come later)
+      // not auto-released: another replay may come later
       expect(replayable.isReleased()).toBe(false)
 
-      // Can still create another replay
       const replay2 = replayable.createReplayStream()
       const reader2 = replay2.getReader()
       const { value } = await reader2.read()
@@ -411,7 +383,7 @@ describe('ReplayableStream', () => {
       })
 
       const replayable = new ReplayableStream(source)
-      await new Promise((r) => setTimeout(r, 10)) // Wait for buffering
+      await new Promise((r) => setTimeout(r, 10))
 
       expect(replayable.isReleased()).toBe(false)
 
@@ -431,10 +403,8 @@ describe('ReplayableStream', () => {
       const replayable = new ReplayableStream(source)
       await new Promise((r) => setTimeout(r, 10))
 
-      // Release explicitly
       replayable.release()
 
-      // New replay should return empty/closed stream
       const replay = replayable.createReplayStream()
       const reader = replay.getReader()
       const { done } = await reader.read()
@@ -460,7 +430,6 @@ describe('ReplayableStream', () => {
 
       const replayable = new ReplayableStream(source)
 
-      // Ensure the pump reads at least one chunk.
       const replay = replayable.createReplayStream()
       const replayReader = replay.getReader()
       await replayReader.read()
@@ -483,15 +452,12 @@ describe('ReplayableStream', () => {
       const replayable = new ReplayableStream(source)
       await new Promise((r) => setTimeout(r, 10))
 
-      // Create replay and read first chunk
       const replay = replayable.createReplayStream()
       const reader = replay.getReader()
-      await reader.read() // Read first chunk
+      await reader.read()
 
-      // Release mid-stream
       replayable.release()
 
-      // Next read should get close (stream closed early)
       const { done } = await reader.read()
       expect(done).toBe(true)
 
@@ -509,26 +475,21 @@ describe('ReplayableStream', () => {
       const replayable = new ReplayableStream(source)
       await new Promise((r) => setTimeout(r, 10))
 
-      // First replay - full read
       const replay1 = replayable.createReplayStream()
       const reader1 = replay1.getReader()
       await reader1.read()
       await reader1.read()
 
-      // Should not be released
       expect(replayable.isReleased()).toBe(false)
 
-      // Second replay - full read
       const replay2 = replayable.createReplayStream()
       const reader2 = replay2.getReader()
       const { value } = await reader2.read()
       expect(value).toEqual(new Uint8Array([1]))
       await reader2.read()
 
-      // Still not released
       expect(replayable.isReleased()).toBe(false)
 
-      // Now release
       replayable.release()
       expect(replayable.isReleased()).toBe(true)
     })

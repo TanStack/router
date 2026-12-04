@@ -6,8 +6,17 @@ function buildRouteTreeFileFooter(opts: {
   startFilePath: string | undefined
   routerFilePath: string
   framework: TanStackStartCoreOptions['framework']
-  userFooter?: Array<string> | (() => Array<string>)
+  userFooter: ReadonlyArray<string>
+  quoteStyle: 'single' | 'double'
+  semicolons: boolean
+  disableTypes: boolean
 }): Array<string> {
+  // (in the route tree's code style, like the generator's own output)
+  const q = opts.quoteStyle === 'double' ? '"' : "'"
+  const semi = opts.semicolons ? ';' : ''
+  const quoted = (value: string) =>
+    `${q}${value.replaceAll('\\', '\\\\').replaceAll(q, `\\${q}`)}${q}`
+
   function getImportPath(absolutePath: string) {
     let relativePath = path.relative(
       path.dirname(opts.generatedRouteTreePath),
@@ -18,11 +27,12 @@ function buildRouteTreeFileFooter(opts: {
       relativePath = './' + relativePath
     }
 
-    return relativePath.split(path.sep).join('/')
+    return relativePath
   }
 
+  // (every block is a type: a JavaScript route tree has none)
   function appendFooterBlock(lines: Array<string>, block: string) {
-    if (!block) {
+    if (!block || opts.disableTypes) {
       return
     }
 
@@ -38,33 +48,33 @@ function buildRouteTreeFileFooter(opts: {
 
   appendFooterBlock(
     footer,
-    `import type { getRouter } from '${getImportPath(opts.routerFilePath)}'`,
+    `import type { getRouter } from ${quoted(getImportPath(opts.routerFilePath))}${semi}`,
   )
 
   if (opts.startFilePath) {
     appendFooterBlock(
       footer,
-      `import type { startInstance } from '${getImportPath(opts.startFilePath)}'`,
+      `import type { startInstance } from ${quoted(getImportPath(opts.startFilePath))}${semi}`,
     )
   } else {
     appendFooterBlock(
       footer,
-      `import type { createStart } from '@tanstack/${opts.framework}-start'`,
+      `import type { createStart } from ${quoted(`@tanstack/${opts.framework}-start`)}${semi}`,
     )
   }
 
   appendFooterBlock(
     footer,
-    `declare module '@tanstack/${opts.framework}-start' {
+    `declare module ${quoted(`@tanstack/${opts.framework}-start`)} {
   interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>`,
+    ssr: true${semi}
+    router: Awaited<ReturnType<typeof getRouter>>${semi}`,
   )
 
   if (opts.startFilePath) {
     appendFooterBlock(
       footer,
-      `    config: Awaited<ReturnType<typeof startInstance.getOptions>>`,
+      `    config: Awaited<ReturnType<typeof startInstance.getOptions>>${semi}`,
     )
   }
 
@@ -74,13 +84,18 @@ function buildRouteTreeFileFooter(opts: {
 }`,
   )
 
-  if (opts.userFooter) {
-    footer.push(
-      ...(Array.isArray(opts.userFooter) ? opts.userFooter : opts.userFooter()),
-    )
-  }
+  footer.push(...opts.userFooter)
 
   return footer
+}
+
+/** The app's own `router.routeTreeFileFooter` lines (the client's route tree has only these). */
+export function userRouteTreeFooter(getConfig: GetConfigFn): Array<string> {
+  const footer = getConfig().startConfig.router.routeTreeFileFooter
+  if (!footer) {
+    return []
+  }
+  return Array.isArray(footer) ? footer : footer()
 }
 
 export function buildRouteTreeFileFooterFromConfig(opts: {
@@ -94,6 +109,9 @@ export function buildRouteTreeFileFooterFromConfig(opts: {
     startFilePath: resolvedStartConfig.startFilePath,
     routerFilePath: resolvedStartConfig.routerFilePath,
     framework: opts.corePluginOpts.framework,
-    userFooter: startConfig.router.routeTreeFileFooter,
+    userFooter: userRouteTreeFooter(opts.getConfig),
+    quoteStyle: startConfig.router.quoteStyle,
+    semicolons: startConfig.router.semicolons,
+    disableTypes: startConfig.router.disableTypes,
   })
 }

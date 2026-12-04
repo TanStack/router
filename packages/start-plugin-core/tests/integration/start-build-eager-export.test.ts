@@ -1,0 +1,75 @@
+/**
+ * The router's pure APIs are no effect: `const { useSearch } = getRouteApi(…)`
+ * before the route loads with the chunk and is not reported.
+ */
+import { describe, expect, test } from 'vitest'
+import { expectNoDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
+import { startBundlers } from '../build-harness'
+import { buildStart } from '../build-start'
+import { routerFile } from '../request-probe'
+
+const files = {
+  'src/router.tsx': routerFile('@tanstack/react-router'),
+  'entry.ts': 'export const ok = true\n',
+  'src/marker.ts': `export class Marker {
+  constructor(public name: string) {
+    ;((globalThis as any).marks ??= []).push(name)
+  }
+}
+`,
+  'src/schema.ts': 'export function makeSchema<T>(shape: T) { return shape }\n',
+}
+
+const withRouteApi = (path: string, imports: string, api: string) =>
+  `import { createFileRoute } from '@tanstack/react-router'
+import { Marker } from '../marker'
+import { makeSchema } from '../schema'
+${imports}
+const confetti = new Marker('MARK_CONFETTI_${path}')
+const { useSearch } = ${api}
+export const Route = createFileRoute('/${path}')({
+  validateSearch: makeSchema({ tab: 'string' }),
+  component: () => <p>{confetti.name}{String(useSearch)}</p>,
+})
+`
+
+const routeApiFiles = {
+  ...files,
+  'src/routes/direct.tsx': withRouteApi(
+    'direct',
+    "import { getRouteApi } from '@tanstack/react-router'",
+    "getRouteApi('MARK_API_direct')",
+  ),
+  'src/routes/memo.tsx': `import { createFileRoute } from '@tanstack/react-router'
+import { memo } from 'react'
+import { makeSchema } from '../schema'
+const Page = memo(function Inner() {
+  return <p>{'MARK_MEMO'}</p>
+})
+export const Route = createFileRoute('/memo')({
+  validateSearch: makeSchema({ tab: 'string' }),
+  component: Page,
+})
+`,
+}
+
+describe.each(startBundlers)(
+  'a %s build of routes reading their API',
+  (bundler) => {
+    test('loads the API, the effect before it and a memo component with the chunk, unreported', async () => {
+      const build = await buildStart({ bundler, files: routeApiFiles })
+      const reported = [...build.client.warnings, ...build.ssr.warnings]
+      expect(build.client.where('MARK_API_direct')).toBe('lazy')
+      expect(build.client.where('MARK_CONFETTI_direct')).toBe('lazy')
+      expectNoDiagnostic(reported, {
+        file: 'src/routes/direct.tsx',
+        root: build.root,
+      })
+      expect(build.client.where('MARK_MEMO')).toBe('lazy')
+      expectNoDiagnostic(reported, {
+        file: 'src/routes/memo.tsx',
+        root: build.root,
+      })
+    })
+  },
+)

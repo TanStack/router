@@ -42,6 +42,8 @@ Start uses TanStack Router's file-based routing approach to ensure proper code-s
 
 You can find your routes in the `src/routes` directory.
 
+To move them, set `routesDirectory` (and `generatedRouteTree`) in the `router` options of the Start plugin, where a relative path resolves against `srcDirectory`, or in `tsr.config.json`, where it resolves against the project root.
+
 ```
 src/
 ├── routes <-- This is where you put your routes

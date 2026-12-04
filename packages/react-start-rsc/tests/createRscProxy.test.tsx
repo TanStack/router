@@ -11,12 +11,10 @@ describe('createRscProxy prop access', () => {
     const accessedProps: Array<string | symbol> = []
     const tree = React.createElement('div', null, 'test content')
 
-    // Create a proxy that tracks all property access
     const trackingProxy = new Proxy(function RscProxy() {}, {
       get(_target, prop) {
         accessedProps.push(prop)
 
-        // Return values that allow React to proceed
         if (prop === 'then') return undefined
         if (prop === 'constructor') return Function
         if (prop === Symbol.toStringTag) return 'RscProxy'
@@ -37,7 +35,6 @@ describe('createRscProxy prop access', () => {
         return undefined
       },
       apply() {
-        // Return actual React element when called
         return tree
       },
       has() {
@@ -78,14 +75,11 @@ describe('createRscProxy prop access', () => {
   it('renders correctly with minimal prop handling', () => {
     const tree = React.createElement('div', null, 'minimal test')
 
-    // Test with ONLY the critical props - no DevTools props
     const minimalProxy = new Proxy(function RscProxy() {}, {
       get(_target, prop) {
-        // Critical props only
         if (prop === 'then') return undefined
         if (prop === 'constructor') return Function
 
-        // Legacy class component props
         switch (prop) {
           case 'contextTypes':
           case 'childContextTypes':
@@ -96,7 +90,6 @@ describe('createRscProxy prop access', () => {
             return undefined
         }
 
-        // Unknown symbols
         if (typeof prop === 'symbol') return undefined
 
         return undefined
@@ -117,7 +110,6 @@ describe('createRscProxy prop access', () => {
       return <Component />
     }
 
-    // This should render without errors even with minimal props
     render(<Wrapper />)
 
     expect(screen.getByText('minimal test')).toBeDefined()
@@ -125,10 +117,7 @@ describe('createRscProxy prop access', () => {
 })
 
 describe('awaitLazyElements', () => {
-  /**
-   * Creates a mock lazy element similar to what Flight decoder produces.
-   * The _payload has a status and is thenable.
-   */
+  /** A lazy element like the Flight decoder's: a thenable `_payload` with a status. */
   function createMockLazy(initialStatus: 'pending' | 'fulfilled' = 'pending') {
     let status = initialStatus
     const callbacks: Array<() => void> = []
@@ -160,7 +149,6 @@ describe('awaitLazyElements', () => {
   it('awaits pending lazy elements', async () => {
     const lazy = createMockLazy()
 
-    // Resolve after a microtask
     queueMicrotask(() => lazy._resolve())
 
     await awaitLazyElements(lazy)
@@ -171,7 +159,6 @@ describe('awaitLazyElements', () => {
   it('skips already fulfilled lazy elements', async () => {
     const lazy = createMockLazy('fulfilled')
 
-    // Should complete immediately without hanging
     await awaitLazyElements(lazy)
 
     expect(lazy._payload.status).toBe('fulfilled')
@@ -206,7 +193,6 @@ describe('awaitLazyElements', () => {
       },
     }
 
-    // Resolve all after microtasks
     queueMicrotask(() => {
       lazy1._resolve()
       lazy2._resolve()
@@ -239,14 +225,11 @@ describe('awaitLazyElements', () => {
       },
     }
 
-    // Only resolve the outside one
     queueMicrotask(() => lazyOutsideSuspense._resolve())
 
     await awaitLazyElements(tree)
 
-    // Outside should be resolved
     expect(lazyOutsideSuspense._payload.status).toBe('fulfilled')
-    // Inside Suspense should NOT be awaited (still pending)
     expect(lazyInsideSuspense._payload.status).toBe('pending')
   })
 })

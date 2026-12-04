@@ -385,13 +385,13 @@ export function captureBundledDevStyles(
 
 export function collectBundledDevStyles(
   snapshot: ReturnType<typeof captureBundledDevStyles> | undefined,
-  entries: Array<string>,
+  entries: Array<string | undefined>,
 ): string | undefined {
   if (!snapshot) {
     return undefined
   }
   const nodes = orderCssNodes(
-    entries.map((entry) => entry.replace(/\\/g, '/')),
+    entries.map((entry) => entry?.replace(/\\/g, '/')),
     (id) => id,
     (id) => snapshot.dependencies.get(id) ?? [],
   )

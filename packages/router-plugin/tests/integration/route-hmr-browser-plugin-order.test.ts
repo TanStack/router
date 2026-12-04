@@ -1,0 +1,99 @@
+/**
+ * The order of the router plugin and the framework's JSX plugin in Vite's config: with `autoCodeSplitting` the
+ * router plugin must come first (the dev server refuses to start); without, `react()` (or `solid()`) first keeps
+ * route HMR: an edit shows in place with its state, and nothing is reported.
+ */
+import { describe, test } from 'vitest'
+import { countMounts, loaderPage, mountsOf } from '../route-hmr-page'
+import { openRouteHmrPage } from '../serial'
+
+const reactRoute = (version: string) =>
+  `import { createFileRoute } from '@tanstack/react-router'
+import { useState } from 'react'
+export const Route = createFileRoute('/')({
+  component: Page,
+})
+function Page() {
+  ${countMounts('page')}
+  const [count, setCount] = useState(0)
+  return <p>page ${version} count {count} <button onClick={() => setCount((c) => c + 1)}>+</button></p>
+}
+`
+
+const reactInlineRoute = (version: string) =>
+  `import { createFileRoute } from '@tanstack/react-router'
+import { useState } from 'react'
+export const Route = createFileRoute('/')({
+  component: () => {
+    ${countMounts('page')}
+    const [count, setCount] = useState(0)
+    return <p>inline ${version} count {count} <button onClick={() => setCount((c) => c + 1)}>+</button></p>
+  },
+})
+`
+
+describe('the framework plugin before the router plugin', () => {
+  test.for([
+    { name: 'a named component', route: reactRoute, shows: 'page' },
+    { name: 'an inline component', route: reactInlineRoute, shows: 'inline' },
+  ])(
+    'react, autoCodeSplitting off: an edit of $name shows in place, keeping its state, without a warning',
+    async ({ route, shows }, { expect }) => {
+      const app = await openRouteHmrPage({
+        frameworkPluginFirst: true,
+        pluginOptions: { autoCodeSplitting: false },
+        files: { 'routes/index.tsx': route('v1') },
+        ready: `${shows} v1 count 0`,
+      })
+      await app.click('button')
+      await app.page.waitForText(`${shows} v1 count 1`, { selector: '#app' })
+      const mounts = await mountsOf(app)
+      expect(Object.keys(mounts)).not.toEqual([])
+      expect(
+        await app.edit(
+          { 'routes/index.tsx': route('v2') },
+          `${shows} v2 count 1`,
+        ),
+      ).toEqual({ reloaded: false, errors: [] })
+      expect(await mountsOf(app)).toEqual(mounts)
+      expect(app.warnings()).toEqual([])
+    },
+  )
+
+  test('solid, autoCodeSplitting off: an edit shows in place without a warning', async ({
+    expect,
+  }) => {
+    const app = await openRouteHmrPage({
+      target: 'solid',
+      frameworkPluginFirst: true,
+      pluginOptions: { autoCodeSplitting: false },
+      files: { 'routes/index.tsx': loaderPage('solid', 'v1') },
+      ready: 'page v1 data v1',
+    })
+    expect(
+      await app.edit(
+        { 'routes/index.tsx': loaderPage('solid', 'v2') },
+        'page v2 data v2',
+      ),
+    ).toEqual({ reloaded: false, errors: [] })
+    expect(app.warnings()).toEqual([])
+  })
+
+  test.for(['react', 'solid'] as const)(
+    '%s, autoCodeSplitting on: the dev server refuses to start',
+    async (target, { expect }) => {
+      await expect(
+        openRouteHmrPage({
+          target,
+          frameworkPluginFirst: true,
+          pluginOptions: { autoCodeSplitting: true },
+          files: {
+            'routes/index.tsx':
+              target === 'react' ? reactRoute('v1') : loaderPage('solid', 'v1'),
+          },
+          ready: /./,
+        }),
+      ).rejects.toThrow()
+    },
+  )
+})

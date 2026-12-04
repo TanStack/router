@@ -1,0 +1,80 @@
+/**
+ * Every output Start compiles from one route file names that file once in its
+ * source maps, holds its text, and maps code back to its line.
+ */
+import path from 'node:path'
+import { describe, expect, test } from 'vitest'
+import {
+  emittedMaps,
+  emittedSourcePath,
+  expectNamesFileOnce,
+  originalPositionOf,
+  positionAt,
+  tokenOffsets,
+} from '@tanstack/compiler-test-utils/source-maps'
+import { startBundlers } from '../build-harness'
+import { buildStart } from '../build-start'
+import {
+  pageEntries,
+  rootDocument,
+  routerFile,
+  startPageEntries,
+} from './start-compose-app'
+
+const route = `import { createFileRoute } from '@tanstack/react-router'
+import { createServerFn } from '@tanstack/react-start'
+const shared = { prefix: 'MARK_SHARED' }
+export const getLabel = createServerFn().handler(async () => 'MARK_HANDLER')
+function Page() {
+  return <p>{'MARK_PAGE ' + shared.prefix + Route.useLoaderData()}</p>
+}
+export const Route = createFileRoute('/')({
+  codeSplitGroupings: [['loader'], ['component']],
+  loader: async () => shared.prefix + (await getLabel()),
+  component: Page,
+})
+`
+
+function expectMarkerMapsToItsLine(
+  maps: Awaited<ReturnType<typeof emittedMaps>>,
+  root: string,
+  marker: string,
+) {
+  const routeFile = path.join(root, 'src/routes/index.tsx')
+  const emitted = maps.find(({ code }) => code.includes(marker))
+  expect(emitted, `an emitted file holding ${marker}`).toBeDefined()
+  const original = originalPositionOf(
+    emitted!.map,
+    positionAt(emitted!.code, emitted!.code.indexOf(marker)),
+  )
+  expect(
+    original && emittedSourcePath(original.source, emitted!.file, root),
+    marker,
+  ).toBe(routeFile)
+  expect(original?.line, marker).toBe(
+    positionAt(route, tokenOffsets(route, { string: marker })[0]!).line,
+  )
+}
+
+describe.each(startBundlers)('%s build', (bundler) => {
+  test('every output of a route file names it once in the maps, client and server', async () => {
+    const build = await buildStart({
+      bundler,
+      sourcemap: true,
+      files: {
+        ...startPageEntries,
+        ...pageEntries,
+        'src/router.ts': routerFile,
+        'src/routes/__root.tsx': rootDocument(),
+        'src/routes/index.tsx': route,
+      },
+    })
+    const routeFile = path.join(build.root, 'src/routes/index.tsx')
+    const client = await emittedMaps(build.client.outDir)
+    const ssr = await emittedMaps(build.ssr.outDir)
+    expectNamesFileOnce(client, build.root, routeFile, route)
+    expectNamesFileOnce(ssr, build.root, routeFile, route)
+    expectMarkerMapsToItsLine(client, build.root, 'MARK_PAGE ')
+    expectMarkerMapsToItsLine(ssr, build.root, 'MARK_HANDLER')
+  })
+})

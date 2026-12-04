@@ -1,0 +1,274 @@
+/**
+ * The webpack and Rspack generator entries in the compiler's own watch mode
+ * (`compiler.watch`) on a temporary app; waits are on its build events.
+ */
+import { mkdir, rm, utimes, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createElement } from 'react'
+import { renderToString } from 'react-dom/server'
+import { vi } from 'vitest'
+import { createAppDirectory } from '@tanstack/compiler-test-utils/app-directory'
+import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
+
+const harnessDir = path.dirname(fileURLToPath(import.meta.url))
+
+export type WatchBundler = 'webpack' | 'rspack'
+
+export interface Build {
+  error: string | undefined
+  errors: Array<string>
+  warnings: Array<string>
+  /** The bundle's exports, loaded right after a build without errors. */
+  exports?: Record<string, any>
+}
+
+export const until = (
+  check: () => boolean | Promise<boolean>,
+  what: () => string,
+  timeout = 20_000,
+) =>
+  vi.waitFor(
+    async () => {
+      if (!(await check())) {
+        throw new Error(`${what()} within ${timeout} ms`)
+      }
+    },
+    { timeout, interval: 25 },
+  )
+
+export interface WatchSession {
+  file: (relative: string) => string
+  builds: Array<Build>
+  /** The last build's routes, and its page at `pathname` (when routed). */
+  run: (pathname: string) => Promise<{ routes: Array<string>; html: string }>
+  routesOf: (build: Build) => Array<string>
+  /** Closes the watching, runs `whileClosed`, watches again: its first build. */
+  reopen: (whileClosed?: () => Promise<void>) => Promise<void>
+  close: () => Promise<unknown>
+}
+
+export interface WatchSessionOptions {
+  /** Over the session's (`main.js` is the entry; `?source` imports text). */
+  files?: Record<string, string>
+  pluginOptions?: (
+    file: (relative: string) => string,
+  ) => Record<string, unknown>
+  /** The generator entry (default) or the router plugin. */
+  plugin?: 'generator' | 'router'
+}
+
+/** Starts the session and waits for its first build; closes when the test ends. */
+export async function startWatchSession(
+  bundler: WatchBundler,
+  options: WatchSessionOptions = {},
+): Promise<WatchSession> {
+  let close: () => Promise<unknown> = () => Promise.resolve()
+  const root = await closeAtEnd(
+    () => createAppDirectory(harnessDir, '.generator-watch-'),
+    async (created) => {
+      await close()
+      await rm(created, { recursive: true, force: true })
+    },
+  )
+  const file = (relative: string) => path.join(root, relative)
+  await mkdir(file('routes'), { recursive: true })
+  // (not an ES module package: the route tree imports without extensions)
+  await writeFile(file('package.json'), '{}\n')
+  await writeFile(
+    file('routes/__root.js'),
+    `import { Outlet, createRootRoute } from '@tanstack/react-router'
+import { createElement } from 'react'
+export const Route = createRootRoute({ component: () => createElement('main', null, 'MARK_ROOT', createElement(Outlet)) })
+`,
+  )
+  await writeFile(
+    file('main.js'),
+    `export { routeTree } from './routeTree.gen.js'\n`,
+  )
+  for (const [relative, code] of Object.entries(options.files ?? {})) {
+    await mkdir(path.dirname(file(relative)), { recursive: true })
+    await writeFile(file(relative), code)
+  }
+  const pluginOptions = {
+    target: 'react' as const,
+    routesDirectory: file('routes'),
+    generatedRouteTree: file('routeTree.gen.js'),
+    disableTypes: true,
+    disableLogging: true,
+    customScaffolding: {
+      routeTemplate:
+        "%%tsrImports%%\n\n%%tsrExportStart%%{\n  component: () => 'MARK_SCAFFOLD',\n}%%tsrExportEnd%%\n",
+    },
+    ...options.pluginOptions?.(file),
+  }
+  const config = {
+    context: root,
+    mode: 'development',
+    devtool: false,
+    target: 'node',
+    entry: './main.js',
+    output: {
+      path: file('dist'),
+      filename: 'main.cjs',
+      library: { type: 'commonjs2' },
+    },
+    externals: {
+      '@tanstack/react-router': 'commonjs @tanstack/react-router',
+      react: 'commonjs react',
+    },
+    module: { rules: [{ resourceQuery: /^\?source$/, type: 'asset/source' }] },
+    infrastructureLogging: { level: 'none' },
+    stats: 'none',
+  }
+  const createCompiler = async (): Promise<any> => {
+    if (bundler === 'webpack') {
+      const { default: webpack } = await import('webpack')
+      const { TanStackRouterGeneratorWebpack, TanStackRouterWebpack } =
+        await import('../src/webpack')
+      const plugin =
+        options.plugin === 'router'
+          ? TanStackRouterWebpack
+          : TanStackRouterGeneratorWebpack
+      return webpack({
+        ...config,
+        plugins: [plugin(pluginOptions)],
+      } as any)
+    }
+    const { rspack } = await import('@rsbuild/core')
+    const { TanStackRouterGeneratorRspack, TanStackRouterRspack } =
+      await import('../src/rspack')
+    const plugin =
+      options.plugin === 'router'
+        ? TanStackRouterRspack
+        : TanStackRouterGeneratorRspack
+    return rspack({
+      ...config,
+      plugins: [plugin(pluginOptions)],
+    } as any)
+  }
+
+  // The app as a developer starts watching it: built once, nothing changed in
+  // the last minute (webpack rebuilds for files changed up to 2 s before it
+  // watched), so no rebuild is pending when the test creates a route file.
+  const build = await createCompiler()
+  await new Promise<void>((resolve, reject) => {
+    build.run((error: Error | null, stats: any) => {
+      build.close(() => {
+        if (error || stats?.hasErrors()) {
+          reject(error ?? new Error(String(stats.toString('errors-only'))))
+        } else {
+          resolve()
+        }
+      })
+    })
+  })
+
+  const minuteAgo = new Date(Date.now() - 60_000)
+  for (const name of [
+    'package.json',
+    'routes',
+    'routes/__root.js',
+    'main.js',
+    'routeTree.gen.js',
+    ...Object.keys(options.files ?? {}),
+  ]) {
+    await utimes(file(name), minuteAgo, minuteAgo)
+  }
+
+  const require = createRequire(file('main.js'))
+  const bundle = file('dist/main.cjs')
+  const load = () => {
+    delete require.cache[bundle]
+    return require(bundle) as Record<string, any>
+  }
+
+  const compiler = await createCompiler()
+  const builds: Array<Build> = []
+  const onBuild = (error: Error | null, stats: any) => {
+    const errors: Array<string> = stats?.hasErrors()
+      ? stats
+          .toJson({ all: false, errors: true })
+          .errors.map((entry: { message: string }) => entry.message)
+      : []
+    const warnings: Array<string> = stats?.hasWarnings()
+      ? stats
+          .toJson({ all: false, warnings: true })
+          .warnings.map((entry: { message: string }) => entry.message)
+      : []
+    let exports: Record<string, any> | undefined
+    if (!error && errors.length === 0) {
+      try {
+        exports = load()
+      } catch (cause) {
+        errors.push(`the bundle threw: ${String(cause)}`)
+      }
+    }
+    builds.push({
+      error: error ? String(error) : undefined,
+      errors,
+      warnings,
+      exports,
+    })
+  }
+  let watching = compiler.watch({ aggregateTimeout: 50 }, onBuild)
+  let closed = false
+  close = () =>
+    closed
+      ? Promise.resolve()
+      : new Promise((resolve) => {
+          closed = true
+          watching.close(resolve)
+        })
+  const reopen = async (whileClosed?: () => Promise<void>) => {
+    await new Promise((resolve) => watching.close(resolve))
+    await whileClosed?.()
+    const reopened = builds.length
+    watching = compiler.watch({ aggregateTimeout: 50 }, onBuild)
+    await until(
+      () => builds.length > reopened,
+      () => 'no first build of the reopened watching',
+    )
+  }
+
+  const routerOf = (exports: Record<string, any>, pathname = '/') => {
+    const {
+      createMemoryHistory,
+      createRouter,
+    } = require('@tanstack/react-router')
+    const router = createRouter({
+      routeTree: exports.routeTree,
+      history: createMemoryHistory({ initialEntries: [pathname] }),
+    })
+    const routes: Array<string> = Object.values(router.routesById)
+      .map((route: any) => `${route.id} < ${route.parentRoute?.id ?? ''}`)
+      .sort()
+    return { router, routes }
+  }
+  const run = async (pathname: string) => {
+    const { RouterProvider } = require('@tanstack/react-router')
+    const { router, routes } = routerOf(load(), pathname)
+    if (!(pathname in router.routesById)) {
+      return { routes, html: '' }
+    }
+    await router.load()
+    return {
+      routes,
+      html: renderToString(createElement(RouterProvider, { router })),
+    }
+  }
+
+  await until(
+    () => builds.length > 0,
+    () => 'no first build',
+  )
+  return {
+    file,
+    builds,
+    run,
+    routesOf: (build) => routerOf(build.exports!).routes,
+    reopen,
+    close: () => close(),
+  }
+}

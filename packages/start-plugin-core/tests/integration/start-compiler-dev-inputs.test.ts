@@ -1,0 +1,88 @@
+/**
+ * What a Vite dev server tells the Start compiler besides a save: another
+ * plugin's virtual module read by every environment, a tsconfig edit, and file
+ * events of a server without HMR (Vitest's).
+ */
+import { writeFile } from 'node:fs/promises'
+import tsconfigPaths from 'vite-tsconfig-paths'
+import { describe, expect, test } from 'vitest'
+import { callServerFn, startDevServer, startRequestFiles } from '../dev-server'
+
+const factory = `import { createServerFn } from '@tanstack/react-start'
+export const base = createServerFn()
+`
+const plain = `export const base = { handler: (fn: () => unknown) => fn }\n`
+
+describe('Vite dev: a Start factory exported by a virtual module', () => {
+  test('SSR: a server fn built on it, compiled first by the SSR environment, runs by id', async () => {
+    const resolvedId = '\0virtual:kit'
+    const server = await startDevServer({
+      start: {},
+      plugins: [
+        {
+          name: 'kit',
+          resolveId: (source) =>
+            source === 'virtual:kit' ? resolvedId : undefined,
+          load: (id) =>
+            id === resolvedId
+              ? `import { createServerFn } from '@tanstack/react-start'
+export const authed = createServerFn()
+`
+              : undefined,
+        },
+      ],
+      files: {
+        ...startRequestFiles,
+        'src/fns.ts': `import { authed } from 'virtual:kit'
+export const getSecret = authed.handler(() => 'MARK_KIT')
+`,
+      },
+    })
+    const { getSecret } = await server.import('/src/fns.ts')
+    expect(await callServerFn(server, getSecret)).toBe('MARK_KIT')
+  })
+})
+
+describe('Vite dev: a tsconfig edit', () => {
+  test('SSR: a server fn built on a factory imported through a path the edit adds runs by id', async () => {
+    const tsconfig = (paths: Record<string, Array<string>>) =>
+      `${JSON.stringify({ compilerOptions: { paths } }, null, 2)}\n`
+    const server = await startDevServer({
+      start: {},
+      plugins: [tsconfigPaths()],
+      files: {
+        ...startRequestFiles,
+        'tsconfig.json': tsconfig({}),
+        'src/lib/base.ts': factory,
+        'src/fns.ts': `import { base } from '@lib/base'
+export const getLib = base.handler(() => 'MARK_LIB')
+`,
+      },
+    })
+    await expect(server.import('/src/fns.ts')).rejects.toThrow()
+    await server.edit({
+      'tsconfig.json': tsconfig({ '@lib/*': ['./src/lib/*'] }),
+    })
+    const { getLib } = await server.import('/src/fns.ts')
+    expect(await callServerFn(server, getLib)).toBe('MARK_LIB')
+  })
+})
+
+describe('Vite dev without HMR', () => {
+  // Vite runs no `hotUpdate` hook with `server.hmr: false`.
+  test('client: a module importing a factory that stops being one keeps its handler', async () => {
+    const server = await startDevServer({
+      config: { server: { hmr: false, watch: {} } },
+      files: {
+        'src/b.ts': factory,
+        'src/a.ts': `import { base } from './b'
+export const run = base.handler(() => 'MARK_HANDLER')
+`,
+      },
+    })
+    const served = () => server.transform('/src/a.ts')
+    expect(await served()).not.toContain('MARK_HANDLER')
+    await writeFile(server.file('src/b.ts'), plain)
+    await expect.poll(served, { timeout: 10_000 }).toContain('MARK_HANDLER')
+  })
+})

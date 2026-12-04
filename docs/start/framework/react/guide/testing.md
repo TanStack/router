@@ -86,7 +86,7 @@ The route tree is generated once, when Vitest starts, and only for a project tha
 
 A test run never writes to your route files. The dev server fills in an empty route file and corrects the path in a file you moved. A test run leaves both as they are and logs a warning.
 
-In client code a route loses its `server`, `ssr` and `headers` options, as in the app. That holds for every module that calls `createFileRoute`, `createRootRoute` or `createRootRouteWithContext`, including one outside the routes directory.
+In client code a route file that the route generator lists loses its `server`, `ssr` and `headers` options and is code-split, as in the app. Any other module, such as one outside the routes directory that calls `createRootRoute`, is served as written, as in the app.
 
 ## Server functions in client tests
 

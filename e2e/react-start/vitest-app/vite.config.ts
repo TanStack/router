@@ -15,6 +15,8 @@ export default defineConfig({
   plugins: [tanstackStart(), react()],
   test: {
     watch: false,
+    // (off by default since Vitest 5.1.2)
+    fsModuleCache: true,
     projects: [
       {
         extends: true,

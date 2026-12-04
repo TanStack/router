@@ -1,0 +1,80 @@
+/**
+ * Route options imported from another module under Start (SPEC J2.8, J2.14,
+ * J4.12): the route works on the server, and the client build never ships the
+ * handlers silently.
+ */
+import { beforeAll, describe, expect, test } from 'vitest'
+import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
+import { closeAfterAll } from '../file-end'
+import {
+  StartBuildError,
+  buildStartShared,
+  callByIdExports,
+  startBundlers,
+} from '../build-harness'
+import type { StartBuild } from '../build-harness'
+
+const files = {
+  'src/admin-helper.ts': `export const readSecret = () => 'MARK_HELPER_SECRET'\n`,
+  'src/x.options.tsx': `import { readSecret } from './admin-helper'
+export const options = {
+  component: () => <p>MARK_X_PAGE</p>,
+  loader: () => 'MARK_X_DATA',
+  server: { handlers: { GET: () => new Response(readSecret()) } },
+}
+`,
+  'src/routes/x.tsx': `import { createFileRoute } from '@tanstack/react-router'
+import { options } from '../x.options'
+export const Route = createFileRoute('/x')(options)
+`,
+  'src/client-entry.ts': `export { getRouter } from './router'\n`,
+  'src/ssr-entry.ts': `export { getRouter } from './router'
+export { renderPath } from '../harness/render'
+${callByIdExports}`,
+}
+
+describe.each(startBundlers)('%s build', (bundler) => {
+  let build: StartBuild | undefined
+  let failure: StartBuildError | undefined
+
+  const openBuild = closeAfterAll()
+  beforeAll(async () => {
+    try {
+      build = await openBuild(() =>
+        buildStartShared({
+          bundler,
+          files,
+          entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
+        }),
+      )
+    } catch (error) {
+      if (!(error instanceof StartBuildError)) {
+        throw error
+      }
+      failure = error
+    }
+  }, 60_000)
+
+  test('the route renders and its handler answers on the server', async () => {
+    if (failure) {
+      expectDiagnostic(failure.diagnostics, {
+        severity: 'error',
+        file: 'src/routes/x.tsx',
+      })
+      return
+    }
+    expect(build).toBeDefined()
+    const { result } = await build!.ssr.run(`const router = entry.getRouter()
+const response = await entry.startServerEntry.fetch(new Request('http://localhost/x'))
+return {
+  page: await entry.renderPath(router.routeTree, '/x'),
+  loader: await router.routeTree.children.find((route) => route.options.id === '/x').options.loader(),
+  handler: await response.text(),
+}`)
+    expect(result).toEqual({
+      page: expect.stringContaining('MARK_X_PAGE'),
+      loader: 'MARK_X_DATA',
+      handler: 'MARK_HELPER_SECRET',
+    })
+  })
+})

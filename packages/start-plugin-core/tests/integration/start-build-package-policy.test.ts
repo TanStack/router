@@ -1,0 +1,343 @@
+/**
+ * Start values in installed packages: a package that declares Start is read on
+ * demand, one that does not gets summaries and one warning to declare Start,
+ * and a route file registered from a package is compiled like the app's.
+ */
+import { describe, expect, test } from 'vitest'
+import { problems } from '@tanstack/compiler-test-utils/diagnostic-channel'
+import {
+  expectDiagnostic,
+  findDiagnostics,
+} from '@tanstack/compiler-test-utils/diagnostics'
+import { callByIdExports, startBundlers } from '../build-harness'
+import { buildStart } from '../build-start'
+import { appManifest, installPackage } from '../package-layouts'
+import { probeRoute } from '../request-probe'
+import type { StartBundler } from '../build-harness'
+import type { PackageLayout, StartDeclaration } from '../package-layouts'
+
+const forwardingLib = (declaration: StartDeclaration) => ({
+  name: 'fwd-lib',
+  declaration,
+  files: {
+    'base.js': `import { createServerFn } from '@tanstack/react-start'\nexport const base = createServerFn({ method: 'POST' })\n`,
+    'index.js': `import { base } from './base.js'\nexport const authed = base\n`,
+  },
+})
+
+function app(layout: PackageLayout, declaration: StartDeclaration) {
+  const lib = installPackage(layout, forwardingLib(declaration))
+  return {
+    lib,
+    options: {
+      files: {
+        ...lib.files,
+        'src/fns.ts': `import { authed } from '${lib.importAs}'\nexport const fn = authed.handler(async () => 'MARK_HANDLER_BODY')\n`,
+        'src/entry.ts': `export { fn } from './fns'\n`,
+        'src/ssr-entry.ts': `export { fn } from './fns'\n${callByIdExports}`,
+      },
+      symlinks: lib.symlinks,
+      packageJson: appManifest([lib]),
+      entry: { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' },
+    },
+  }
+}
+
+describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
+  test.each<[PackageLayout, StartDeclaration]>([
+    ['npm', 'peer'],
+    ['pnpm', 'optional-peer'],
+    ['npm', 'dependency'],
+    ['alias', 'optional-dependency'],
+    ['npm', 'start-server-core'],
+  ])(
+    'a builder a Start package (%s layout, %s) forwards under a new name: the app handler leaves the client, no warning',
+    async (layout, declaration) => {
+      const { options } = app(layout, declaration)
+      const build = await buildStart({ bundler, ...options })
+      expect(build.client.where('MARK_HANDLER_BODY')).toBe('nowhere')
+      expect(build.ssr.where('MARK_HANDLER_BODY')).not.toBe('nowhere')
+      expect(problems(build.diagnostics).map(({ text }) => text)).toEqual([])
+    },
+  )
+
+  // A project path with a `#`, which Rspack escapes in a module's resource.
+  test('a Start package under a project path with a `#`: the handler leaves the client, no warning', async () => {
+    const { options } = app('npm', 'peer')
+    const build = await buildStart({
+      bundler,
+      ...options,
+      prefix: `.start-build-harness-${bundler} C# project #2-`,
+    })
+    expect(build.root).toMatch(/C# project #2/)
+    expect(build.client.where('MARK_HANDLER_BODY')).toBe('nowhere')
+    expect(
+      problems(build.diagnostics)
+        .map(({ text }) => text)
+        .filter((text) => !text.includes('contains the "#" character')),
+    ).toEqual([])
+  })
+
+  test('a package that does not declare Start: one warning, naming one of its modules, and the handler on its forwarded builder leaves the client', async () => {
+    const { lib, options } = app('npm', 'none')
+    const build = await buildStart({
+      bundler,
+      ...options,
+      files: {
+        ...options.files,
+        [`${lib.directory}/other.js`]: `import { createServerFn } from '@tanstack/react-start'\nexport const other = createServerFn({ method: 'GET' })\n`,
+        'src/entry.ts': `import { other } from 'fwd-lib/other.js'\nexport { fn } from './fns'\nexport const kind = () => typeof other\n`,
+      },
+    })
+    const named = ['base.js', 'other.js'].filter(
+      (file) =>
+        findDiagnostics(problems(build.diagnostics), {
+          severity: 'warning',
+          file: `${lib.directory}/${file}`,
+          root: build.root,
+        }).length > 0,
+    )
+    expect(named).toHaveLength(1)
+    expect(build.client.where('MARK_HANDLER_BODY')).toBe('nowhere')
+  })
+
+  // Start named in `peerDependenciesMeta` only (`@tanstack/react-form`'s shape)
+  // declares Start.
+  test.each<[string, boolean]>([
+    ['@tanstack/react-start', false],
+    ['@tanstack/react-start-rsc', false],
+    ['@tanstack/start-plugin-core', true],
+  ])(
+    'a package naming %s in peerDependenciesMeta only: warned %s',
+    async (name, warned) => {
+      const { lib, options } = app('npm', 'none')
+      const manifest = JSON.parse(
+        lib.files[`${lib.directory}/package.json`]!,
+      ) as Record<string, unknown>
+      const build = await buildStart({
+        bundler,
+        ...options,
+        files: {
+          ...options.files,
+          [`${lib.directory}/package.json`]: JSON.stringify({
+            ...manifest,
+            peerDependenciesMeta: { [name]: { optional: true } },
+          }),
+        },
+      })
+      expect(problems(build.diagnostics).length > 0).toBe(warned)
+    },
+  )
+
+  test('a route file registered from a package is split, its server handler off the client and answering on the server', async () => {
+    const routes = 'node_modules/@acme/routes'
+    const build = await buildStart({
+      bundler,
+      files: {
+        [`${routes}/package.json`]: JSON.stringify({
+          name: '@acme/routes',
+          version: '1.0.0',
+          peerDependencies: { '@tanstack/react-start': '*' },
+        }),
+        [`${routes}/__root.tsx`]: `import { createRootRoute } from '@tanstack/react-router'\nexport const Route = createRootRoute()\n`,
+        [`${routes}/harness-probe.ts`]: probeRoute('@tanstack/react-router'),
+        [`${routes}/api.tsx`]: `import { createFileRoute } from '@tanstack/react-router'
+export const Route = createFileRoute('/api')({
+  server: { handlers: { GET: () => new Response('MARK_SERVER_GET') } },
+  component: () => <p>MARK_COMPONENT</p>,
+})
+`,
+        'src/entry.ts': `export { getRouter } from './router'\n`,
+        'src/ssr-entry.ts': `export { getRouter } from './router'\n${callByIdExports}`,
+      },
+      entry: { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' },
+      start: { router: { routesDirectory: `../${routes}` } },
+    })
+    expect(build.client.where('MARK_SERVER_GET')).toBe('nowhere')
+    expect(build.client.where('MARK_COMPONENT')).toBe('lazy')
+    const { result } = await build.ssr.run(
+      `return await (await entry.startServerEntry.fetch(new Request('http://localhost/api'))).text()`,
+    )
+    expect(result).toBe('MARK_SERVER_GET')
+  })
+
+  // A warning whose fix edits the module goes to its author: an installed
+  // package gets none, a workspace package does.
+  test.each<[PackageLayout, boolean]>([
+    ['npm', false],
+    ['pnpm', false],
+    ['workspace', true],
+  ])(
+    "a %s Start package's middleware factory reading its parameter in `.server()`: warned %s",
+    async (layout, warned) => {
+      const lib = installPackage(layout, {
+        name: 'mw-lib',
+        declaration: 'peer',
+        files: {
+          'index.js': `import { createMiddleware } from '@tanstack/react-start'
+export const guard = (options) => createMiddleware({ type: 'function' }).server(async ({ next }) => { if (options.rule !== 'MARK_RULE') { throw new Error('denied') } return next() })
+`,
+        },
+      })
+      const build = await buildStart({
+        bundler,
+        files: {
+          ...lib.files,
+          'src/fns.ts': `import { createServerFn } from '@tanstack/react-start'\nimport { guard } from 'mw-lib'\nexport const fn = createServerFn().middleware([guard({ rule: 'MARK_RULE' })]).handler(async () => 'MARK_HANDLER_BODY')\n`,
+          'src/entry.ts': `export { fn } from './fns'\n`,
+          'src/ssr-entry.ts': `export { fn } from './fns'\n${callByIdExports}`,
+        },
+        symlinks: lib.symlinks,
+        packageJson: appManifest([lib]),
+        entry: { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' },
+      })
+      expect(build.client.where('MARK_HANDLER_BODY')).toBe('nowhere')
+      if (warned) {
+        expectDiagnostic(problems(build.diagnostics), {
+          severity: 'warning',
+          file: `${lib.directory}/index.js`,
+          root: build.root,
+          position: { line: 2, column: 23 },
+        })
+      } else {
+        expect(problems(build.diagnostics).map(({ text }) => text)).toEqual([])
+      }
+    },
+  )
+
+  test.each([
+    {
+      name: "a server-only fn on a reassigned name in a Start package's module fails the build naming the package",
+      pkg: 'reassign-lib',
+      exported: 'read',
+      index: `import { createServerOnlyFn } from '@tanstack/react-start'\nlet impl = () => 'MARK_SERVER_FIRST'\nimpl = () => 'MARK_SERVER_SECOND'\nexport const read = createServerOnlyFn(impl)\n`,
+      line: 4,
+    },
+  ])('$name', async ({ pkg, exported, index, line }) => {
+    const lib = installPackage('npm', {
+      name: pkg,
+      declaration: 'peer',
+      files: { 'index.js': index },
+    })
+    const error = await buildStart({
+      bundler,
+      files: {
+        ...lib.files,
+        'src/entry.ts': `export { ${exported} } from '${pkg}'\n`,
+      },
+      symlinks: lib.symlinks,
+      packageJson: appManifest([lib]),
+      entry: 'src/entry.ts',
+    }).then(
+      () => null,
+      (e: unknown) => e as { diagnostics?: Array<unknown>; root?: string },
+    )
+    expect(error).not.toBeNull()
+    const refusal = expectDiagnostic(error!.diagnostics, {
+      severity: 'error',
+      file: `${lib.directory}/index.js`,
+      root: error!.root,
+      position: { line },
+    })
+    expect(refusal.text).toContain(`installed package \`${pkg}\``)
+  })
+
+  test.each([
+    ['base.handler(fn)', 'base.handler'],
+    ['base?.handler(fn)', 'base?.handler'],
+  ])(
+    'a package that does not declare Start, %s with base made in another module: the handler leaves the client',
+    async (_shape, call) => {
+      const lib = installPackage('npm', {
+        name: 'dep-x',
+        declaration: 'none',
+        files: {
+          'barrel.js': `export { createServerFn as make } from '@tanstack/react-start'\n`,
+          'base.js': `import { make } from './barrel.js'\nexport const base = make({ method: 'POST' })\n`,
+          'fn.js': `import { base } from './base.js'\nexport const fn = ${call}(async () => 'MARK_HANDLER_BODY')\n`,
+          'index.js': `export { fn } from './fn.js'\n`,
+        },
+      })
+      const build = await buildStart({
+        bundler,
+        files: {
+          ...lib.files,
+          'src/entry.ts': `export { fn } from 'dep-x'\n`,
+          'src/ssr-entry.ts': `export { fn } from 'dep-x'\n${callByIdExports}`,
+        },
+        packageJson: appManifest([lib]),
+        entry: { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' },
+      })
+      expect(build.client.where('MARK_HANDLER_BODY')).toBe('nowhere')
+    },
+  )
+
+  test("a Start package's namespace passed to unknown code fails the build at the use", async () => {
+    const lib = installPackage('npm', forwardingLib('peer'))
+    const error = await buildStart({
+      bundler,
+      files: {
+        ...lib.files,
+        'src/entry.ts': `import * as lib from 'fwd-lib'\nexport const keys = () => Object.keys(lib)\n`,
+      },
+      symlinks: lib.symlinks,
+      packageJson: appManifest([lib]),
+      entry: 'src/entry.ts',
+    }).then(
+      () => null,
+      (e: unknown) => e as { diagnostics?: Array<unknown> },
+    )
+    expect(error).not.toBeNull()
+    expectDiagnostic(error!.diagnostics, {
+      severity: 'error',
+      file: 'src/entry.ts',
+      root: (error as { root?: string }).root,
+    })
+  })
+})
+
+// Vite only: Rspack's own pipeline fails on a 5,000-term expression.
+describe('vite build, a package whose module has an export Start cannot read', () => {
+  test('a 5,000-term chain in an export the app does not use: the app builds and keeps the export it uses', async () => {
+    const chain = Array.from({ length: 5000 }, (_, i) => `c === ${i}`).join(
+      ' || ',
+    )
+    const lib = installPackage('npm', {
+      name: 'dep-y',
+      declaration: 'none',
+      files: {
+        'index.js': `export const unused = (c) => ${chain}\nexport const used = () => 'MARK_USED_EXPORT'\n`,
+      },
+    })
+    const build = await buildStart({
+      bundler: 'vite',
+      files: {
+        ...lib.files,
+        'src/entry.ts': `import { used } from 'dep-y'\nexport const label = () => used()\n`,
+      },
+      packageJson: appManifest([lib]),
+      entry: 'src/entry.ts',
+    })
+    expect(build.client.where('MARK_USED_EXPORT')).not.toBe('nowhere')
+  })
+})
+
+describe('rsbuild build on the persistent cache, a package that does not declare Start', () => {
+  test('the warm build warns as the cold one', async () => {
+    const { lib, options } = app('npm', 'none')
+    const warns = (build: { diagnostics: unknown; root: string }) =>
+      findDiagnostics(problems(build.diagnostics as never), {
+        severity: 'warning',
+        file: `${lib.directory}/base.js`,
+        root: build.root,
+      }).length > 0
+    const first = await buildStart({
+      bundler: 'rsbuild',
+      ...options,
+      rsbuildConfig: { performance: { buildCache: true } },
+    })
+    expect(warns(first)).toBe(true)
+    const second = await first.rebuild({})
+    expect(warns(second)).toBe(true)
+  })
+})

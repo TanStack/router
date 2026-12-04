@@ -9,10 +9,10 @@ import {
   serializeStartManifest,
 } from '../../src/start-manifest-plugin/manifestBuilder'
 import {
-  getRouteFilePathsFromModuleIds,
   normalizeViteClientBuild,
   normalizeViteClientChunk,
 } from '../../src/vite/start-manifest-plugin/normalized-client-build'
+import { routeMetadataOfModules } from '../../src/start-manifest-plugin/routeChunks'
 import type { StartManifest } from '../../src/start-manifest-plugin/manifestBuilder'
 import type { ManifestCssLink } from '@tanstack/router-core'
 import type { Rollup } from 'vite'
@@ -21,7 +21,10 @@ function normalizeTestBuild(
   bundle: Rollup.OutputBundle,
   inlineCssEnabled = false,
 ) {
-  return normalizeViteClientBuild(bundle, inlineCssEnabled)
+  return normalizeViteClientBuild(
+    bundle,
+    inlineCssEnabled ? { stylesheets: [] } : undefined,
+  )
 }
 
 function normalizeTestChunk(chunk: Rollup.OutputChunk) {
@@ -85,37 +88,40 @@ function getManifestCssHref(link: ManifestCssLink) {
   return typeof link === 'string' ? link : link.href
 }
 
-describe('getRouteFilePathsFromModuleIds', () => {
+describe('routeMetadataOfModules', () => {
   test('returns unique route file paths only for tsr split modules', () => {
     expect(
-      getRouteFilePathsFromModuleIds([
-        '/routes/posts.tsx?tsr-split=component',
-        '/routes/posts.tsx?tsr-split=loader',
-        '/routes/index.tsx?foo=bar',
-        '/routes/users.tsx?foo=bar&tsr-split=component',
-      ]),
+      routeMetadataOfModules(
+        [
+          '/routes/posts.tsx?tsr-split=component',
+          '/routes/posts.tsx?tsr-split=loader',
+          '/routes/index.tsx?foo=bar',
+          '/routes/users.tsx?foo=bar&tsr-split=component',
+        ],
+        (id) => id,
+      ).routeFilePaths,
     ).toEqual(['/routes/posts.tsx', '/routes/users.tsx'])
   })
 
   test('returns empty array for empty input', () => {
-    expect(getRouteFilePathsFromModuleIds([])).toEqual([])
+    expect(routeMetadataOfModules([], (id) => id).routeFilePaths).toEqual([])
   })
 
   test('returns empty array when no module has query string', () => {
     expect(
-      getRouteFilePathsFromModuleIds([
-        '/routes/posts.tsx',
-        '/routes/index.tsx',
-      ]),
+      routeMetadataOfModules(
+        ['/routes/posts.tsx', '/routes/index.tsx'],
+        (id) => id,
+      ).routeFilePaths,
     ).toEqual([])
   })
 
   test('returns empty array when no module has tsr-split param', () => {
     expect(
-      getRouteFilePathsFromModuleIds([
-        '/routes/posts.tsx?foo=bar',
-        '/routes/index.tsx?baz=qux',
-      ]),
+      routeMetadataOfModules(
+        ['/routes/posts.tsx?foo=bar', '/routes/index.tsx?baz=qux'],
+        (id) => id,
+      ).routeFilePaths,
     ).toEqual([])
   })
 })
@@ -997,7 +1003,6 @@ describe('buildStartManifest', () => {
           preloads: ['/assets/root.js'],
         },
         '/posts': {
-          filePath: '/routes/posts.tsx',
           children: ['/posts/$postId'],
           preloads: ['/assets/posts.js'],
           scripts: [
@@ -1026,7 +1031,6 @@ describe('buildStartManifest', () => {
           preloads: ['/assets/root.js'],
         },
         '/posts': {
-          filePath: '/routes/posts.tsx',
           preloads: ['/assets/posts.js'],
         },
       },
@@ -1553,5 +1557,47 @@ describe('buildStartManifest route pruning', () => {
     // /about has no matching chunks, so no manifest data.
     // It should be pruned from the manifest.
     expect(manifest.routes['/about']).toBeUndefined()
+  })
+
+  test('a route entry holds its manifest data only, not its file paths (a symlinked route)', () => {
+    const entryChunk = makeChunk({
+      fileName: 'entry.js',
+      isEntry: true,
+      moduleIds: ['/real/__root.tsx'],
+    })
+    const postsChunk = makeChunk({
+      fileName: 'posts.js',
+      importedCss: ['posts.css'],
+      moduleIds: ['/real/posts.tsx?tsr-split=component'],
+    })
+
+    const manifest = buildStartManifest({
+      clientBuild: normalizeViteClientBuild({
+        'entry.js': entryChunk,
+        'posts.js': postsChunk,
+      }),
+      routeTreeRoutes: {
+        __root__: {
+          filePath: '/routes/__root.tsx',
+          realFilePath: '/real/__root.tsx',
+          children: ['/posts'],
+        },
+        '/posts': {
+          filePath: '/routes/posts.tsx',
+          realFilePath: '/real/posts.tsx',
+        },
+      },
+      basePath: '/assets',
+    })
+
+    expect(manifest.routes['/posts']).toEqual({
+      css: [makeStylesheetLink('/assets/posts.css')],
+      preloads: ['/assets/posts.js'],
+    })
+    expect(Object.keys(manifest.routes.__root__!).sort()).toEqual([
+      'children',
+      'preloads',
+      'scripts',
+    ])
   })
 })

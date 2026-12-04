@@ -1,0 +1,127 @@
+/**
+ * An RSC render outside a server fn (SPEC J4.12, G5) is refused at the call
+ * on Vite and Rsbuild dev; the fix its message gives builds and renders.
+ * A server fn in a module compiled from `.mdx` is refused at its chain.
+ */
+import { expect, test } from 'vitest'
+import {
+  diagnosticPosition,
+  expectDiagnostic,
+  findDiagnostics,
+} from '@tanstack/compiler-test-utils/diagnostics'
+import { errorsOf, waitForHydration } from './rsc-app'
+import {
+  openRscPage,
+  startRscDevServer,
+  startRscPreviewServer,
+  startRscRsbuildDevServer,
+  startRscRsbuildPreviewServer,
+} from './rsc-serial'
+
+// Vite compiles `src/part.tsx` only once the page hydrates: seconds under load
+const refusalTimeout = 30_000
+
+const partModule = (
+  helper: string,
+) => `import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
+import { renderServerComponent } from '@tanstack/react-start/rsc'
+function Part() {
+  return <b data-testid="part">MARK_PART_RENDERED</b>
+}
+${helper}
+export const getPart = createServerFn().handler(async () => renderPart())
+`
+
+const refused = partModule(
+  `export const renderPart = () => renderServerComponent(<Part />)`,
+)
+const fixed = partModule(
+  `export const renderPart = createServerOnlyFn(() => renderServerComponent(<Part />))`,
+)
+
+const files = (part: string) => ({
+  'src/part.tsx': part,
+  'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
+import { getPart } from '../part'
+export const Route = createFileRoute('/')({
+  loader: () => getPart(),
+  component: () => <main>{Route.useLoaderData()}</main>,
+})
+`,
+})
+
+for (const bundler of ['vite', 'rsbuild'] as const) {
+  test(`${bundler} dev: the render in an exported helper is refused at the call`, async () => {
+    const server = await (
+      bundler === 'vite' ? startRscDevServer : startRscRsbuildDevServer
+    )({ files: files(refused), browser: true })
+    const page = await openRscPage(server, '/')
+    const where = {
+      severity: 'error',
+      file: 'src/part.tsx',
+      root: server.root,
+    } as const
+    await expect
+      .poll(() => findDiagnostics(server.diagnostics, where), {
+        timeout: refusalTimeout,
+      })
+      .not.toEqual([])
+    expectDiagnostic(server.diagnostics, {
+      ...where,
+      position: diagnosticPosition(refused, 'renderServerComponent(<Part'),
+    })
+  })
+
+  test(`${bundler} build: the helper wrapped in createServerOnlyFn renders the server component`, async () => {
+    const server = await (
+      bundler === 'vite' ? startRscPreviewServer : startRscRsbuildPreviewServer
+    )({ files: files(fixed) })
+    const page = await openRscPage(server, '/')
+    await page
+      .locator('[data-testid=part]', { hasText: /MARK_PART_RENDERED/ })
+      .waitFor()
+    await waitForHydration(page)
+    expect(errorsOf(page)).toEqual([])
+  })
+}
+
+/** An app plugin compiling `.mdx` pages to JavaScript before Start (as `@mdx-js/rollup` does). */
+const mdxLike = {
+  name: 'app:mdx-like',
+  enforce: 'pre' as const,
+  transform(code: string, id: string) {
+    return id.endsWith('.mdx') ? code.replace(/^# .*$/m, '') : undefined
+  },
+}
+
+test('vite dev: a server fn of a module compiled from an .mdx file is refused at its chain', async () => {
+  const page = `# A page
+
+import { createServerFn } from '@tanstack/react-start'
+export const fn = createServerFn().handler(async () => 'MARK_MDX')
+`
+  const server = await startRscDevServer({
+    config: { plugins: [mdxLike] },
+    files: {
+      'src/page.mdx': page,
+      'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
+import { fn } from '../page.mdx'
+export const Route = createFileRoute('/')({
+  component: () => <button onClick={() => fn()}>call</button>,
+})
+`,
+    },
+  })
+  const mark = server.diagnostics.length
+  const thrown = await server.transform('/src/page.mdx', 'client').then(
+    () => undefined,
+    (error: unknown) => error,
+  )
+  expect(thrown, 'the client serves the module').toBeDefined()
+  expectDiagnostic([thrown, ...server.diagnostics.slice(mark)], {
+    severity: 'error',
+    file: 'src/page.mdx',
+    root: server.root,
+    position: diagnosticPosition(page, 'createServerFn()'),
+  })
+})

@@ -1,0 +1,112 @@
+/**
+ * Vue SFC script blocks on Start's Rsbuild plugin with vue-loader set up
+ * through `tools.rspack` instead of `@rsbuild/plugin-vue`: Start compiles
+ * them as with the plugin (SPEC J4.12, G5). A plain `VueLoaderPlugin` runs the
+ * path of vue-sfc.test.ts; a subclass once escaped the detection of vue-loader.
+ */
+import { createRequire } from 'node:module'
+import { beforeAll, describe, expect, test } from 'vitest'
+import { closeAfterAll } from '../../file-end'
+import { rootRouteFile } from '../../request-probe'
+import { buildStartShared, callByIdPrelude } from '../../build-harness'
+import type { StartBuild } from '../../build-harness'
+
+const vueLoader = createRequire(
+  createRequire(import.meta.url).resolve('@rsbuild/plugin-vue'),
+).resolve('rspack-vue-loader')
+const { VueLoaderPlugin } = createRequire(import.meta.url)(vueLoader) as {
+  VueLoaderPlugin: new () => object
+}
+
+class AppVueLoaderPlugin extends VueLoaderPlugin {}
+
+const files = {
+  'src/routes/__root.tsx': rootRouteFile('@tanstack/vue-router'),
+  'src/Plain.vue': `<script>
+import { createServerFn } from '@tanstack/vue-start'
+export const fn = createServerFn().handler(async () => 'MARK_PLAIN')
+export default {}
+</script>
+
+<template>
+  <p>plain</p>
+</template>
+`,
+  'src/Setup.vue': `<script setup lang="ts">
+import { createIsomorphicFn } from '@tanstack/vue-start'
+const iso = createIsomorphicFn()
+  .server(() => 'MARK_SETUP_TS')
+  .client(() => 'client implementation')
+defineExpose({ iso })
+</script>
+
+<template>
+  <p>isomorphic</p>
+</template>
+`,
+  'src/entry.ts': `import { createApp } from 'vue'
+export const mount = (component) =>
+  createApp(component).mount(document.createElement('div'))
+export { fn as plainFn } from './Plain.vue'
+export { default as Setup } from './Setup.vue'
+`,
+  'src/ssr-entry.ts': `import './entry'
+export { default as startServerEntry } from '@tanstack/vue-start/server-entry'
+export { createClientRpc } from '@tanstack/vue-start/client-rpc'
+`,
+}
+
+describe.each([
+  {
+    name: 'inline match resource, a VueLoaderPlugin subclass',
+    inlineMatchResource: true,
+    Plugin: AppVueLoaderPlugin,
+  },
+])('rsbuild build, $name', ({ inlineMatchResource, Plugin }) => {
+  let build: StartBuild
+  const openBuild = closeAfterAll()
+  beforeAll(async () => {
+    build = await openBuild(() =>
+      buildStartShared({
+        bundler: 'rsbuild',
+        framework: 'vue',
+        files,
+        entry: { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' },
+        rsbuildConfig: {
+          tools: {
+            rspack: (config) => {
+              config.module.rules ??= []
+              config.module.rules.push({
+                test: /\.vue$/,
+                loader: vueLoader,
+                options: {
+                  experimentalInlineMatchResource: inlineMatchResource,
+                },
+              })
+              config.plugins.push(new Plugin() as never)
+              return config
+            },
+          },
+        },
+      }),
+    )
+  }, 120_000)
+
+  test('a server fn of a plain <script> keeps its handler on the server, and the client calls it by id', async () => {
+    expect(build.client.where('MARK_PLAIN')).toBe('nowhere')
+    expect(build.ssr.where('MARK_PLAIN')).not.toBe('nowhere')
+    const url = (await build.client.run(`return entry.plainFn.url`)).result
+    const { result } = await build.ssr.run(
+      `${callByIdPrelude}return await callById(serverFnId(${JSON.stringify(url)}))`,
+    )
+    expect(result).toBe('MARK_PLAIN')
+  })
+
+  test('an isomorphic fn of a <script setup lang="ts"> block runs its client implementation in the client', async () => {
+    expect(build.client.where('MARK_SETUP_TS')).toBe('nowhere')
+    const { result } = await build.client.run(
+      `return entry.mount(entry.Setup).iso()`,
+    )
+    expect(result).toBe('client implementation')
+  })
+})

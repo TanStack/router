@@ -1,0 +1,44 @@
+// Rsbuild build: a server function in a module the client gets as its mock is
+// in no client code and answers no client call; the server still calls it.
+import { describe, expect, test } from 'vitest'
+import { callByIdExports, callByIdPrelude } from '../../build-harness'
+import { buildStart } from '../../build-start'
+
+describe('rsbuild build: a server function in a module the client gets as its mock', () => {
+  test('its handler is not in the client code and its id does not answer over HTTP', async () => {
+    const { client, ssr } = await buildStart({
+      bundler: 'rsbuild',
+      start: { importProtection: { behavior: 'mock' } },
+      files: {
+        'src/secret/secret.server.ts': `import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
+export const secretFn = createServerFn().handler(async () => 'MARK_SECRET_HANDLER')
+export const secretFnUrl = createServerOnlyFn(() => secretFn.url)
+`,
+        'src/entry.ts': `const name = 'secret.server'
+export const load = () => import('./secret/' + name + '.ts')
+`,
+        'src/ssr-entry.ts': `export { secretFn, secretFnUrl } from './secret/secret.server'
+${callByIdExports}`,
+      },
+      entry: { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' },
+    })
+    const inClient = client.locate('MARK_SECRET_HANDLER')
+    expect([...inClient.eager, ...inClient.lazy]).toEqual([])
+    const { result } =
+      await ssr.run(`${callByIdPrelude}const settle = async (run) => {
+  try {
+    return await run()
+  } catch {
+    return 'rejected'
+  }
+}
+return {
+  overHttp: await settle(async () => callById(serverFnId(entry.secretFnUrl()))),
+  fromServer: await settle(() => entry.secretFn()),
+}`)
+    expect(result).toEqual({
+      overHttp: 'rejected',
+      fromServer: 'MARK_SECRET_HANDLER',
+    })
+  })
+})

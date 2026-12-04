@@ -1,0 +1,1604 @@
+/**
+ * The Rspack plugin of one Start compiler (an Rsbuild environment, with the
+ * compile environments of its layers: `StartRsbuildCompilerSession.envOf`):
+ * installs the loader implementation on the compiler, the generator as a precondition of a
+ * watch compilation (`watchRun`) and of a production run (`run`: the session's
+ * `beginRun`, whoever runs the compiler), the intake of the file events
+ * (`watchRun`), the `finishMake` check of the modules' records
+ * (`ModuleRecords`) and replay of server-fn and import-protection
+ * `buildInfo` (persistent cache), the import-protection build reports
+ * (`processAssets`: the mocks in its chunks) and dev reports (`finishModules`),
+ * the custom server-fn id patching, and the client route tree rebuild when
+ * its pruned routes change without the tree file changing.
+ */
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import {
+  RSPACK_RSC_HANDOFF_STAGE,
+  compilerCacheKey,
+  emittedMapTexts,
+  identify,
+  invariantViolated,
+  isRecordedDiagnostic,
+  locateDiagnostics,
+  locatedError,
+  normalizePath,
+  rebuildModulesWhere,
+  reportingFailure,
+  rspackHolds,
+} from '@tanstack/router-utils/compiler'
+import { NODE_MODULES_RE } from '../compiler/scope'
+import {
+  rspackMocksInChunks,
+  rspackNodeGraph,
+} from '../import-protection/chunk-lists'
+import { providerModuleId } from '../server-fns/registry'
+import {
+  FNS_BIT,
+  LOCATED_DIAGNOSTICS,
+  PACKAGE_USE_BIT,
+  WARNINGS_BIT,
+  checksRecords,
+  heldBy,
+  holding,
+  holdsRecord,
+} from './compiler-session'
+import { canonicalResource, resourceAtFiles, resourcePath } from './resource'
+import { LOADER_REGISTRY } from './loader-registry'
+import { lateFileTypeCheck } from './late-pass'
+import {
+  FOUND_WARNINGS_PART,
+  IMPORT_PROTECTION_PART,
+  READS_PART,
+  SERVER_FNS_PART,
+  partOf,
+} from './module-record'
+import { RSBUILD_ENVIRONMENT_NAMES } from './planning'
+import { serverFnResolverRebuild } from './server-fn-resolver-rebuild'
+import { emittedJsAssets } from './normalized-client-build'
+import {
+  buildGenerated,
+  generatedPaths,
+  generatedTarget,
+} from './generated-module'
+import type { ServerFnResolverModule } from './server-fn-resolver-rebuild'
+import type { LoaderImpl } from './compiler-loader'
+import type {
+  EnvState,
+  FoundWarning,
+  ServerFnBuildInfo,
+  StartRsbuildCompilerSession,
+} from './compiler-session'
+import type { StartCompilerEnvironment } from '../compiler/session'
+import type { RsbuildRouteGenerator } from './router-generator'
+import type { ServerFnFact } from '../server-fns/registry'
+import type { RspackNodeGraph } from '../import-protection/chunk-lists'
+import type {
+  LocatedDiagnostic,
+  ModuleRecords,
+  PlanReads,
+} from '@tanstack/router-utils/compiler'
+import type { Rspack, rspack as rspackNamespaceType } from '@rsbuild/core'
+
+type RspackNamespace = typeof rspackNamespaceType
+
+interface StartHostPluginOptions {
+  session: StartRsbuildCompilerSession
+  environment: StartCompilerEnvironment
+  rspack: RspackNamespace
+  generator: RsbuildRouteGenerator
+  /** The client route tree module (client environment only): rebuilt when it is stale. */
+  clientRouteTree?: {
+    paths: () => ReadonlyArray<string>
+    /** The tree the generator has for the client (`tree`) and its module text, as the transform serves it. */
+    module: () => Promise<{ tree: string; module: string }>
+  }
+  /** The server environment's Start manifest module (`manifest-rebuild.ts`). */
+  manifestPath?: () => string
+  /** The server environment's server-fn resolver: rebuilt in the compilation's closure (`finishMake`). */
+  serverFnResolver?: ServerFnResolverModule
+  /**
+   * Development: sets what this environment does after Rsbuild's
+   * `onDevCompileDone`, which tells the compilations Rsbuild printed: the
+   * warnings they carry count as reported (`printed`). The compiler created
+   * last replaces the one before.
+   */
+  onDevCompileDone?: (
+    done: (params: { stats: Rspack.Stats | Rspack.MultiStats }) => void,
+  ) => void
+  /**
+   * Development: whether the map files this environment emits get the text
+   * of the files they name (`emittedMapTexts`): something reads them. A
+   * server environment's maps are read only from disk (Rsbuild runs its
+   * bundles from memory, and Node never registers their maps, also with
+   * `--enable-source-maps`): only when Rsbuild writes them there
+   * (`dev.writeToDisk`), for a debugger.
+   */
+  fillMapTexts: boolean
+}
+
+const PLUGIN_NAME = 'tanstack-start:compiler'
+
+const require = createRequire(import.meta.url)
+
+const COMPILER_PACKAGES = [
+  '@tanstack/start-plugin-core',
+  '@tanstack/router-plugin',
+  '@tanstack/router-utils',
+]
+
+interface ModuleLike {
+  resource?: string
+  /** Rspack's type of the module (`canonicalResource`). */
+  type?: string
+  buildInfo?: Record<string, unknown>
+  layer?: string | null
+  identifier: () => string
+}
+
+/** What a closure that cannot settle says of its cause (`reportUnsettled`). */
+const unsettledCause =
+  'The imports of a module changed between two builds of the same source in one compilation: a loader whose output is not a function of its input, or a defect of TanStack Start (please report it at https://github.com/TanStack/router/issues with this message).'
+
+export function createStartHostPlugin(opts: StartHostPluginOptions): {
+  apply: (compiler: Rspack.Compiler) => void
+} {
+  const { session, environment, rspack } = opts
+  const own = session.compiler(environment.name)
+  /**
+   * The compile environment of each module of this compiler `envOf` was
+   * asked about (a concatenated inner module's is not kept: its holder's
+   * layer may decide it). A module's resource and layer never change and an
+   * environment stays once known, while Rspack's `layer` getter calls into
+   * the binding on every read, and the passes of a compilation read each
+   * module's environment several times.
+   */
+  const moduleEnvs = new WeakMap<object, EnvState>()
+  /** The compile environment of a module of this compiler (`envOfModule`; `holder`: of a concatenated inner module). */
+  const envOf = (
+    module: { resource?: string; layer?: string | null },
+    holder: { layer?: string | null } = module,
+  ): EnvState => {
+    if (holder !== module) {
+      return session.envOfModule(environment.name, module, holder)
+    }
+    let env = moduleEnvs.get(module)
+    if (!env) {
+      env = session.envOfModule(environment.name, module)
+      moduleEnvs.set(module, env)
+    }
+    return env
+  }
+  /** Whether a compilation of this build can have RSC client-reference connections (`rspackHolds`). */
+  const clientReferences = session.start.opts.rsc !== undefined
+  /** The type of the compile environment of a module (`envOf`), for the late pass's check. */
+  const envTypeOf = (module: unknown) =>
+    envOf(module as { resource?: string; layer?: string | null }).type
+  /** The key of the compile environment of a module of a compilation (`envOf`), for the chunk and graph readers. */
+  const envKeyOfModule = (module: object, holder: object): string =>
+    envOf(module as ModuleLike, holder as ModuleLike).name
+  /** Whether the loader compiled a module of `compilation` (this compiler's current one, or a child's: a worker's) in it. */
+  const compiledHere = (module: ModuleLike, compilation: Rspack.Compilation) =>
+    heldBy(own, compilation.compiler).compiled.has(module.identifier())
+  /**
+   * A compile environment's import protection, looked up when a hook runs
+   * (not held by the hooks): the session releases it once the compiler's
+   * build is finished.
+   */
+  const ipEnvOf = (env: EnvState, compilation?: Rspack.Compilation) =>
+    session.start.ip?.env(
+      env.name,
+      compilation && heldBy(own, compilation.compiler).owner,
+    ) ?? null
+  /** A compile environment's import protection (`ipEnvOf`). */
+  type IpEnv = NonNullable<ReturnType<typeof ipEnvOf>>
+  /** The import protection of each compile environment of this compiler. */
+  const ipEnvs = (compilation?: Rspack.Compilation) => {
+    const out: Array<{ env: EnvState; ip: IpEnv }> = []
+    for (const env of session.envsOf(environment.name)) {
+      const ip = ipEnvOf(env, compilation)
+      if (ip) {
+        out.push({ env, ip })
+      }
+    }
+    return out
+  }
+  /**
+   * The compilation's graph, of every compile environment of this compiler
+   * (`rspackNodeGraph`: built on its first read).
+   */
+  const nodeGraph = (compilation: Rspack.Compilation): RspackNodeGraph =>
+    rspackNodeGraph(compilation as never, canonicalResource, envKeyOfModule)
+  return {
+    apply(compiler) {
+      const { Compilation, WebpackError } = rspack
+      /** The late pass's file-type check of this compiler's compilations, and of each child compiler's. */
+      const lateCheck = lateFileTypeCheck(session.start.opts.root, envTypeOf)
+      const childLateChecks = new WeakMap<
+        object,
+        ReturnType<typeof lateFileTypeCheck>
+      >()
+      /** A failed check's error, at its module (Rsbuild prints the module's file). */
+      const lateFileTypeError = (failure: {
+        message: string
+        module: unknown
+      }): Error => {
+        const error = new WebpackError(failure.message) as Error & {
+          module?: unknown
+        }
+        error.module = failure.module
+        return error
+      }
+      /** A failed `watchRun` of ours, reported by the compilation it started. */
+      const failedBeforeCompilation: Array<Error> = []
+      /** The compilation of this compiler that runs `child` (a child compiler's compilation, at any depth). */
+      const ownerOf = (child: Rspack.Compilation) => {
+        let owner = child
+        while (
+          owner.compiler !== compiler &&
+          owner.compiler.parentCompilation
+        ) {
+          owner = owner.compiler.parentCompilation
+        }
+        return owner
+      }
+      /**
+       * Moves Start's errors of a child compiler's compilation (a worker
+       * plugin's) to the compilation of this compiler that runs it, which
+       * Rsbuild prints, located at their files (the owner does not hold
+       * their modules): the child keeps one error that says so, so it
+       * still fails for its plugin, and whatever the plugin hands over of
+       * it repeats none of them.
+       */
+      const moveToOwner = (child: Rspack.Compilation, errors: Array<Error>) => {
+        if (errors.length === 0) {
+          return
+        }
+        const owner = ownerOf(child)
+        const files = new Set<string>()
+        for (const error of errors as Array<
+          Error & { module?: { resource?: string }; file?: string }
+        >) {
+          if (error.module?.resource !== undefined) {
+            error.file ??= resourcePath(error.module.resource)
+          }
+          delete error.module
+          if (error.file !== undefined) {
+            files.add(path.relative(session.start.opts.root, error.file))
+          }
+        }
+        owner.errors.push(...errors)
+        child.errors.push(
+          new WebpackError(
+            `[tanstack-start] The child compilation "${child.compiler.name}" failed: ${errors.length} error${errors.length > 1 ? 's' : ''}, reported with ${environment.name}'s${files.size > 0 ? ` (${[...files].join(', ')})` : ''}`,
+          ),
+        )
+      }
+      /** Runs a hook of ours whose failure goes to `errors` (`reportingFailure`: in watch mode it never rejects). */
+      const reporting = (
+        errors: Array<Error>,
+        what: string,
+        work: () => Promise<void>,
+      ) =>
+        reportingFailure(
+          compiler,
+          errors,
+          { tag: '[tanstack-start]', what },
+          work,
+        )
+      /**
+       * Build: the import-protection verdict of `compilation`'s output, this
+       * compiler's or a child compiler's (a worker plugin's), each from its
+       * own chunks (`surviving`): its errors go to `fail`, its warnings to
+       * the compilation of this compiler that runs it (Rsbuild prints no
+       * child compilation). A child that ends before it emits reports
+       * nothing: it emits no chunk.
+       */
+      const checkSurvivors = (
+        compilation: Rspack.Compilation,
+        fail: (errors: Array<Error>) => void,
+      ) => {
+        compilation.hooks.processAssets.tapPromise(
+          {
+            name: PLUGIN_NAME,
+            stage: Compilation.PROCESS_ASSETS_STAGE_ADDITIONAL,
+          },
+          () => {
+            const owner = ownerOf(compilation)
+            return reporting(
+              owner.errors,
+              'Checking import protection',
+              async () => {
+                const envs = ipEnvs(compilation)
+                const withMocks = envs.filter(({ ip }) => ip.hasMocks())
+                const live = rspackMocksInChunks(
+                  compilation as never,
+                  new Map(
+                    withMocks.map(({ env, ip }) => [env.name, ip.mocks()]),
+                  ),
+                  envKeyOfModule,
+                  canonicalResource,
+                )
+                const graph = nodeGraph(compilation)
+                const errors: Array<Error> = []
+                for (const { env, ip } of envs) {
+                  const reports = await ip.surviving(
+                    live.get(env.name) ?? [],
+                    graph,
+                  )
+                  for (const report of reports) {
+                    ;(report.severity === 'error'
+                      ? errors
+                      : owner.warnings
+                    ).push(new WebpackError(report.message))
+                  }
+                }
+                fail(errors)
+              },
+            )
+          },
+        )
+      }
+      // A persistent cache holds this compiler's outputs and restores them
+      // without compiling (Rsbuild's `buildCache` keys on the app's
+      // `package.json`, config and tsconfig; `tools.rspack` may set its own).
+      const cache = compiler.options.cache
+      const persistent =
+        typeof cache === 'object' && cache.type === 'persistent' ? cache : null
+      own.persistsModules = persistent !== null
+      if (persistent) {
+        const key = compilerCacheKey(
+          COMPILER_PACKAGES.map((name) =>
+            require.resolve(`${name}/package.json`),
+          ),
+        )
+        persistent.version = `${persistent.version ?? ''}-${key}`
+      }
+      // Development: the route-set reload's evidence (SPEC J3.10). The server
+      // records the bytes of the tree and the route files its own loader is
+      // handed in their first raw pass (a child compiler's, a query's or a
+      // later pass's are other modules); the records of the client's tree
+      // and the server's files count from their compiler's emit (a vetoed
+      // emit serves the older output), and a compilation that fails fatally
+      // drops them
+      const evidence = opts.onDevCompileDone ? opts.generator.evidence : null
+      const recordsSources =
+        evidence !== null &&
+        environment.name === RSBUILD_ENVIRONMENT_NAMES.server
+      ;(compiler as unknown as Record<string, unknown>)[LOADER_REGISTRY] = ((
+        ctx,
+        source,
+        inputMap,
+        options,
+      ) => {
+        if (
+          recordsSources &&
+          ctx._compiler === compiler &&
+          !options.pass &&
+          !ctx.resourceQuery
+        ) {
+          evidence.built(
+            environment.name,
+            ctx.resourcePath,
+            source,
+            ctx.loaderIndex === ctx.loaders.length - 1,
+          )
+        }
+        return session.compile(ctx, source, inputMap, options)
+      }) satisfies LoaderImpl
+      if (
+        evidence !== null &&
+        (recordsSources ||
+          environment.name === RSBUILD_ENVIRONMENT_NAMES.client)
+      ) {
+        const client = environment.name === RSBUILD_ENVIRONMENT_NAMES.client
+        compiler.hooks.afterEmit.tap(PLUGIN_NAME, () => {
+          evidence.emitted(environment.name, client)
+        })
+        compiler.hooks.failed.tap(PLUGIN_NAME, () => {
+          evidence.failed(environment.name, client)
+        })
+        // (before Rsbuild's own `done` tap, which ends with its dev-compile callback)
+        compiler.hooks.done.tap(
+          { name: PLUGIN_NAME, stage: -1000 },
+          (stats) => {
+            evidence.done(environment.name, stats.hasErrors())
+          },
+        )
+      }
+
+      // the session reads our virtual modules through the compiler's input file system (`readFile`)
+      const inputFs = compiler.inputFileSystem
+      if (inputFs) {
+        session.inputFileSystems.set(
+          environment.name,
+          (file) =>
+            new Promise((resolve) => {
+              try {
+                inputFs.readFile(file, (error, data) => {
+                  resolve(
+                    error || data == null
+                      ? null
+                      : Buffer.isBuffer(data)
+                        ? data.toString('utf8')
+                        : String(data),
+                  )
+                })
+              } catch {
+                resolve(null)
+              }
+            }),
+        )
+      }
+      // a loader's `getResolve()` resolver, without the resolve context that
+      // records what it looks at as dependencies of the module compiling (its
+      // answer's lists go to the session, `reads`). Got
+      // (`esm`: the resolver of the imports it analyses, with their `exports` conditions)
+      // at the first resolution, in a compilation: one got before the
+      // compiler's first compilation keeps a file system cache that no
+      // compilation clears (Rspack 2.2: a created file is never seen). A
+      // layer's rule options make its child (`withOptions`: one per options
+      // object, as Rspack merges a rule's `resolve` over the compiler's)
+      let resolver: ReturnType<typeof compiler.resolverFactory.get> | undefined
+      session.resolvers.set(
+        environment.name,
+        (dir, request, options) =>
+          new Promise((resolve) => {
+            try {
+              resolver ??= compiler.resolverFactory.get('normal', {
+                dependencyType: 'esm',
+              })
+              const resolving = options
+                ? resolver.withOptions(options)
+                : resolver
+              // (`seen`, the callback's third argument, is Rspack's own
+              // (2.3.3, undocumented): the files and missed paths the
+              // resolution read. Without it a record keeps no missed path,
+              // and a file created there does not build its reader again)
+              resolving.resolve({}, dir, request, {}, (error, result, seen) => {
+                resolve(
+                  !error && typeof result === 'string'
+                    ? { id: canonicalResource(result), seen }
+                    : null,
+                )
+              })
+            } catch {
+              resolve(null)
+            }
+          }),
+      )
+      own.watcher = compiler
+      own.keepsLinks = compiler.options.resolve.symlinks === false
+      session.registerCompiler(environment.name, compiler)
+
+      own.recordMapText = emittedMapTexts(
+        compiler,
+        session.start.opts.mode,
+        session.start.compiles,
+        opts.fillMapTexts,
+      )
+
+      let currentCompilation: Rspack.Compilation | null = null
+      /** Development: the compile environments whose reports this compiler prints. */
+      const reporters = new Set<string>()
+      /** Development: reports a compile environment's import protection through this compiler's compilations (no timers: `finishModules` is the completion event). */
+      const installReporter = (env: EnvState) => {
+        const ip = ipEnvOf(env)
+        if (!ip || reporters.has(env.name)) {
+          return
+        }
+        reporters.add(env.name)
+        ip.useDevReporter(
+          {
+            warn: (message) => {
+              reports.push(message)
+              currentCompilation?.warnings.push(new WebpackError(message))
+            },
+          },
+          { setTimer: () => null, clearTimer: () => {} },
+        )
+      }
+      if (session.start.opts.mode === 'dev') {
+        // (a user layer's environment, found while the compilation builds)
+        session.onEnvironment(environment.name, installReporter)
+      }
+      /**
+       * Development: the import-protection reports of this compiler's last
+       * compilation, until Rsbuild printed it. Rsbuild prints the last
+       * compilation of each environment once every environment is done, so
+       * one a newer compilation replaced before that is never printed (a
+       * cold start's client compile, when the generator writes the route
+       * tree): the next compilation reports them again (`reportUnprinted`).
+       * Compiler and package warnings need none of it: each compilation
+       * decides them from its own modules (`reportWarnings`).
+       */
+      let unprinted: {
+        compilation: Rspack.Compilation
+        reports: Array<string>
+      } | null = null
+      /** Development: this compilation's import-protection reports. */
+      let reports: Array<string> = []
+      opts.onDevCompileDone?.(({ stats }) => {
+        const printed = 'stats' in stats ? stats.stats : [stats]
+        if (printed.some((one) => one.compilation === unprinted?.compilation)) {
+          unprinted = null
+        }
+        session.printed(new Set(printed.map((one) => one.compilation)))
+      })
+
+      // a production run (`build()`, or a program's `run()` of the compiler of
+      // `createCompiler()`, maybe again), which generates the routes once for all its
+      // compilers: after Rsbuild's own `run` tap (its `onBeforeBuild`)
+      compiler.hooks.run.tapPromise({ name: PLUGIN_NAME, stage: 1 }, () =>
+        session.beginRun(environment.name, () => opts.generator.build()),
+      )
+
+      // the paths the compilation lists as edited, created and removed: what
+      // the caches read of them is read again before it builds (the check at
+      // its `finishMake` compares their parts)
+      compiler.hooks.watchRun.tapPromise(PLUGIN_NAME, (c) =>
+        reporting(
+          failedBeforeCompilation,
+          'Reading the changed files',
+          async () => {
+            const modified = [...(c.modifiedFiles ?? [])]
+            const removed = [...(c.removedFiles ?? [])]
+            for (const { ip } of ipEnvs()) {
+              ip.beginBuild()
+            }
+            session.fileEvents(modified, removed)
+            await opts.generator.watchRun(modified, removed)
+          },
+        ),
+      )
+      // Rspack reports no event for a file created while nothing depended on
+      // it (a target deleted and recreated between edits): missing-file facts
+      // are read again in each compilation
+      compiler.hooks.make.tap(PLUGIN_NAME, (compilation) => {
+        if (compilation.compiler === compiler) {
+          session.forgetMisses()
+        }
+      })
+      // a registry change (the generator published new route ids): its files'
+      // modules are built again in each compiler (the session listens once
+      // for all compilers)
+      const unsubscribeRoutes = session.listenToRoutes(opts.generator)
+
+      // (the context outlives the compiler: a second `build()` of the
+      // Rsbuild instance creates another one)
+      compiler.hooks.shutdown.tap(PLUGIN_NAME, () => {
+        unsubscribeRoutes()
+      })
+      compiler.hooks.watchClose.tap(PLUGIN_NAME, () => {
+        void opts.generator.close()
+      })
+
+      // (before Rsbuild's own `done` tap, which formats the report once
+      // every compiler is done)
+      compiler.hooks.done.tap({ name: PLUGIN_NAME, stage: -1000 }, () => {
+        session.finishWarnings(environment.name)
+      })
+      compiler.hooks.done.tap(PLUGIN_NAME, (stats) => {
+        if (opts.onDevCompileDone) {
+          unprinted = { compilation: stats.compilation, reports }
+        }
+        if (session.start.opts.mode === 'dev' || compiler.watchMode) {
+          session.retain(environment.name, stats.compilation as never)
+        } else {
+          // a build's compilation: its end (`compiled`)
+          session.files.record(environment.name, [])
+        }
+      })
+
+      // a registry change published after this compilation's check gets
+      // another one, once the compiler is idle (in `done` Rspack has not
+      // marked it so: a compilation asked for there would start inside it)
+      compiler.hooks.afterDone.tap(PLUGIN_NAME, () => {
+        own.records?.compiled()
+        if (session.start.opts.mode !== 'dev' && !compiler.watchMode) {
+          // a production build's end, once its `done` taps ran (a worker
+          // plugin's child built there): nothing compiles in this environment
+          // any more
+          session.release(environment.name)
+        }
+      })
+
+      compiler.hooks.compilation.tap(PLUGIN_NAME, (compilation) => {
+        // a compilation of this compiler or of a child compiler (a worker
+        // plugin's, which may run again) starts with none of its compiler's
+        // modules compiled, no report queued (an aborted compilation's
+        // reports were its own), and no graph: Rspack's module graph is not
+        // readable while modules build (a loader asking for a trace would
+        // abort the process), so traces use the edge index until
+        // `finishModules` gives the compilation's complete graph, and Rspack
+        // drops the compiler's previous compilation as it creates this one
+        // (a read of it would throw: an `onViolation` reading `info.trace`
+        // late)
+        heldBy(own, compilation.compiler).compiled = new Set()
+        for (const { ip } of ipEnvs(compilation)) {
+          ip.graph = null
+          ip.reporter?.discard()
+        }
+        if (compilation.compiler === compiler) {
+          return
+        }
+        // a child compiler's compilation: its modules compiled as this
+        // compiler's, its warnings this compiler's compilation's
+        // (`reportWarnings`), and Start's errors moved there at its seal
+        // (`moveToOwner`)
+        const failures: Array<Error> = []
+        compilation.hooks.finishModules.tap(PLUGIN_NAME, (modules) => {
+          if (own.persistsModules) {
+            // a child's modules the persistent cache restored, with the
+            // records of their latest compile (as the compiler's own:
+            // `finishMake`). In every compilation, not the first only: a
+            // dev server forgets the index of modules whose files its
+            // compilation does not depend on (the session's `retain`),
+            // which a child's are, and the cache gives the next child
+            // compilation its modules without a compile
+            for (const m of modules) {
+              const module = m as unknown as ModuleLike
+              const buildInfo = module.buildInfo
+              if (
+                buildInfo &&
+                holdsRecord(buildInfo) &&
+                !compiledHere(module, compilation)
+              ) {
+                session.noteRestored(
+                  heldBy(own, compilation.compiler),
+                  module.identifier(),
+                  buildInfo,
+                )
+              }
+            }
+          }
+          reportWarnings(compilation, modules as Iterable<ModuleLike>)
+          let check = childLateChecks.get(compilation.compiler)
+          if (!check) {
+            check = lateFileTypeCheck(session.start.opts.root, envTypeOf)
+            childLateChecks.set(compilation.compiler, check)
+          }
+          for (const failure of check(compilation, modules)) {
+            failures.push(lateFileTypeError(failure))
+          }
+        })
+        if (session.start.ip && session.start.opts.mode === 'dev') {
+          compilation.hooks.finishModules.tapPromise(PLUGIN_NAME, (modules) =>
+            reportDev(compilation, modules as Iterable<ModuleLike>, failures),
+          )
+        }
+        // the loader's failures of the child's modules (a dev `error`
+        // violation's included), located, before another plugin's tap
+        // reads them (Rspack lists a module's failure once its modules are
+        // finished)
+        compilation.hooks.seal.tap({ name: PLUGIN_NAME, stage: -1000 }, () => {
+          const located = { errors: [] as Array<unknown>, warnings: [] }
+          const errors = compilation.errors
+          for (let i = errors.length - 1; i >= 0; i--) {
+            if (isRecordedDiagnostic(errors[i], 'error', LOCATED_DIAGNOSTICS)) {
+              located.errors.unshift(...errors.splice(i, 1))
+            }
+          }
+          locateDiagnostics(located, WebpackError, LOCATED_DIAGNOSTICS)
+          moveToOwner(compilation, [
+            ...(located.errors as Array<Error>),
+            ...failures.splice(0),
+          ])
+        })
+        if (session.start.ip && session.start.opts.mode === 'build') {
+          checkSurvivors(compilation, (errors) =>
+            moveToOwner(compilation, errors),
+          )
+        }
+      })
+      compiler.hooks.thisCompilation.tap(PLUGIN_NAME, (compilation) => {
+        // the modules Start generates for this compiler, whose loader records
+        // what they are built from (`generated-module.ts`)
+        for (const file of generatedPaths([
+          ...(opts.clientRouteTree?.paths() ?? []),
+          ...(opts.serverFnResolver ? [opts.serverFnResolver.path()] : []),
+          ...(opts.manifestPath ? [opts.manifestPath()] : []),
+        ])) {
+          session.generated.add(file)
+        }
+        compilation.errors.push(...failedBeforeCompilation.splice(0))
+        currentCompilation = compilation
+        reports = []
+        session.beginWarnings(environment.name, compilation)
+        compilation.hooks.afterSeal.tap(PLUGIN_NAME, () => {
+          locateDiagnostics(compilation, WebpackError, LOCATED_DIAGNOSTICS)
+        })
+        if (compiler.watchMode) {
+          // Rspack watches every file the compiler's records name (no module
+          // depends on them: a body edit builds nothing, and the check decides
+          // which modules a change makes stale), a file no module imports
+          // included; a compilation's watched files last for it alone
+          compilation.hooks.finishModules.tap(PLUGIN_NAME, () => {
+            for (const file of own.records?.paths() ?? []) {
+              if (path.isAbsolute(file)) {
+                compilation.fileDependencies.add(path.normalize(file))
+              }
+            }
+          })
+        }
+        if (session.start.ip) {
+          if (session.start.opts.mode === 'dev') {
+            for (const env of session.envsOf(environment.name)) {
+              installReporter(env)
+            }
+            compilation.hooks.finishModules.tapPromise(PLUGIN_NAME, (modules) =>
+              reportDev(
+                compilation,
+                modules as Iterable<ModuleLike>,
+                compilation.errors,
+              ),
+            )
+          } else {
+            checkSurvivors(compilation, (errors) =>
+              compilation.errors.push(...errors),
+            )
+          }
+        }
+        if (opts.onDevCompileDone) {
+          // after import protection's dev reports (`flush`)
+          compilation.hooks.finishModules.tap(PLUGIN_NAME, () =>
+            reportUnprinted(compilation),
+          )
+        }
+        // a module of a file type the late pass does not read that Rspack
+        // parses as JavaScript and that uses Start (`late-pass.ts`)
+        compilation.hooks.finishModules.tap(PLUGIN_NAME, (modules) => {
+          for (const failure of lateCheck(compilation, modules)) {
+            compilation.errors.push(lateFileTypeError(failure))
+          }
+        })
+        // the compiler's and the packages' warnings of the modules the
+        // compilation holds, compiled now, kept or restored alike
+        compilation.hooks.finishModules.tap(PLUGIN_NAME, (modules) =>
+          reportWarnings(compilation, modules as Iterable<ModuleLike>),
+        )
+        if (session.start.allocator) {
+          compilation.hooks.processAssets.tap(
+            {
+              name: PLUGIN_NAME,
+              stage: Compilation.PROCESS_ASSETS_STAGE_OPTIMIZE,
+            },
+            () => patchFunctionIds(compilation),
+          )
+        }
+        if (
+          environment.type === 'client' &&
+          session.start.opts.mode === 'build'
+        ) {
+          // the HTTP-callable server fns: those the client's emitted
+          // code calls, once tree-shaken, minified and its ids patched
+          compilation.hooks.processAssets.tap(
+            {
+              name: PLUGIN_NAME,
+              stage: Compilation.PROCESS_ASSETS_STAGE_REPORT,
+            },
+            () => {
+              session.start.publishClientOutput(
+                emittedJsAssets(compilation).map((asset) =>
+                  asset.source.source().toString(),
+                ),
+              )
+            },
+          )
+        }
+      })
+
+      /**
+       * Development: the import-protection reports of `compilation` (this
+       * compiler's, or a child's), traced in its graph: the shared modules
+       * it reaches (errors, to `errors`) and, with `log: 'always'`, what it
+       * kept without compiling them; then every queued report is printed.
+       */
+      function reportDev(
+        compilation: Rspack.Compilation,
+        modules: Iterable<ModuleLike>,
+        errors: Array<Error>,
+      ): Promise<void> {
+        return reporting(
+          ownerOf(compilation).errors,
+          'Checking import protection',
+          async () => {
+            const envs = ipEnvs(compilation)
+            const graph = nodeGraph(compilation)
+            for (const { ip } of envs) {
+              ip.graph = graph
+            }
+            // the shared modules the compilation's graph reaches
+            for (const { ip } of envs) {
+              const message = await ip.reportShared()
+              if (message !== null) {
+                errors.push(new WebpackError(message))
+              }
+            }
+            if (session.start.ip!.config.log === 'always') {
+              // modules this compilation kept without compiling them report again: an
+              // importer its violations, an edge module the pending ones it stands for
+              for (const module of modules) {
+                if (!module.resource || compiledHere(module, compilation)) {
+                  continue
+                }
+                const ip = ipEnvOf(envOf(module), compilation)!
+                const record = partOf(module.buildInfo, IMPORT_PROTECTION_PART)
+                if (record) {
+                  await ip.reportAgain(record)
+                } else {
+                  await ip.confirm(module.resource)
+                }
+              }
+            }
+            for (const { ip } of envs) {
+              ip.reporter?.flush(true)
+            }
+          },
+        )
+      }
+
+      /**
+       * The warnings of `compilation`: for each module it holds
+       * (`rspackHolds`: a module nothing reaches any more reports nothing),
+       * the warnings its latest compile found (its record, whoever compiled
+       * it: this compilation, an earlier one, another process), and the
+       * "does not declare Start" warning of each package instance with a
+       * module that recognised a Start use, decided against the package's
+       * current manifest at the first of its modules by resource. The loader
+       * emits no warning, so nothing of a kept module is reported twice.
+       *
+       * Each goes to the session as the compilation seals (`warn`): it is
+       * added then, before the compilation emits, unless a current
+       * compilation carries it or the dev session printed it. A child
+       * compiler's compilation (a worker's) has records of its own, and
+       * Rsbuild does not print it: its warnings are added to the
+       * compilation of this compiler that runs it (`ownerOf`). Nothing is
+       * added to the child, so what a worker plugin does with a child's
+       * warnings (hands them over, as they are or reworded, or not) changes
+       * nothing.
+       */
+      function reportWarnings(
+        compilation: Rspack.Compilation,
+        modules: Iterable<ModuleLike>,
+      ): void {
+        const state = heldBy(own, compilation.compiler)
+        if (
+          holding(state, WARNINGS_BIT) === 0 &&
+          holding(state, PACKAGE_USE_BIT) === 0
+        ) {
+          return
+        }
+        const target = ownerOf(compilation)
+        let holds: ReturnType<typeof rspackHolds> | undefined
+        const held = (module: ModuleLike) =>
+          (holds ??= rspackHolds(compilation as never, { clientReferences }))(
+            module,
+          )
+        const push = (
+          module: ModuleLike & { resource: string },
+          warning: Omit<LocatedDiagnostic, 'severity'>,
+        ): void => {
+          const error = locatedError(
+            WebpackError,
+            module,
+            { severity: 'warning', ...warning },
+            LOCATED_DIAGNOSTICS,
+          ) as Error & { file?: string }
+          if (target !== compilation) {
+            // (the owner's compilation may not hold the module: Rsbuild
+            // prints the warning's `file` then)
+            error.file ??= resourcePath(module.resource)
+          }
+          target.warnings.push(error as never)
+        }
+        const uses: Array<ModuleLike & { resource: string }> = []
+        for (const module of modules) {
+          const bits = state.index.get(module.identifier())
+          if (!bits || !module.resource) {
+            continue
+          }
+          const one = module as ModuleLike & { resource: string }
+          if (bits & WARNINGS_BIT) {
+            const found = partOf(module.buildInfo, FOUND_WARNINGS_PART) as
+              | Array<FoundWarning>
+              | undefined
+            if (found && held(module)) {
+              const file = resourcePath(one.resource)
+              for (const w of found) {
+                session.warn(
+                  environment.name,
+                  `${file}\0${w.code ?? ''}\0${w.message}`,
+                  () =>
+                    push(one, {
+                      message: w.message,
+                      ...(w.line !== undefined && {
+                        line: w.line,
+                        column: w.column,
+                      }),
+                    }),
+                )
+              }
+            }
+          }
+          if (bits & PACKAGE_USE_BIT && NODE_MODULES_RE.test(one.resource)) {
+            uses.push(one)
+          }
+        }
+        uses.sort((a, b) =>
+          a.resource < b.resource ? -1 : a.resource > b.resource ? 1 : 0,
+        )
+        for (const module of uses) {
+          // (asked last: the package's manifest decides first)
+          const warning = session.start.packageUseWarning(
+            resourcePath(module.resource),
+            undefined,
+            () => held(module),
+          )
+          if (warning) {
+            const { root } = warning
+            const message = warning.diagnostic.message
+            session.warn(environment.name, `\0package\0${root}`, () =>
+              push(module, { message }),
+            )
+          }
+        }
+      }
+
+      /**
+       * The import-protection reports of the compilation before
+       * `compilation`, which Rsbuild never printed (`unprinted`), reported
+       * by `compilation` unless it reported them itself.
+       */
+      function reportUnprinted(compilation: Rspack.Compilation): void {
+        for (const message of unprinted?.reports ?? []) {
+          if (!reports.includes(message)) {
+            reports.push(message)
+            compilation.warnings.push(new WebpackError(message))
+          }
+        }
+      }
+
+      /**
+       * The server functions of this compiler's compile environments, derived
+       * from the modules `compilation` holds: the registry's one writer on
+       * this host (a compile registers nothing), at
+       * `finishMake` after the drain and again in the closure whenever a
+       * round built modules. A module counts by its record (what its latest
+       * compile declared as the module is served: a mock declares nothing),
+       * whoever compiled it.
+       *
+       * Who asks for a function. A defining module declares its functions
+       * when an entry reaches it by real imports. The server-function
+       * resolver is Start's own module and imports the provider of every
+       * function it lists: that import is no caller, so the walk does not
+       * pass it (`stop`). A provider is admitted when something asks for
+       * its file's functions: a defining module admitted here, a child
+       * compilation, or another compiler's code that calls them (the
+       * client's stubs: `clientReferenced`). What an admitted provider
+       * imports is really imported (a handler calling another file's
+       * function), so admitted providers ground further modules, until
+       * nothing changes. A function whose last caller left is no longer
+       * provided, though the resolver still imports its provider in this
+       * compilation: the closure then builds the resolver without it.
+       *
+       * A provider module is what the resolver imports the wrappers from:
+       * where the compilation holds one built, the functions it provides
+       * are the file's (a provider that provides none withdraws them).
+       *
+       * Child compilations (a worker's) are observed as they are: their
+       * modules compiled as this compiler's, their graphs are their own.
+       */
+      function deriveServerFns(compilation: Rspack.Compilation): void {
+        const snapshots = new Map<
+          EnvState,
+          Map<string, ReadonlyArray<ServerFnFact>>
+        >()
+        for (const env of session.envsOf(environment.name)) {
+          snapshots.set(env, new Map())
+        }
+        const snapshotOf = (env: EnvState) => {
+          let snapshot = snapshots.get(env)
+          if (!snapshot) {
+            // (a user layer's environment, first seen here)
+            snapshot = new Map()
+            snapshots.set(env, snapshot)
+          }
+          return snapshot
+        }
+        const recordOf = (module: ModuleLike) => {
+          const fns = partOf(module.buildInfo, SERVER_FNS_PART) as
+            | ServerFnBuildInfo
+            | undefined
+          return fns?.version === 4 ? fns : null
+        }
+        /** The files something asks the functions of. */
+        const asked = new Set<string>()
+        const children = [...compilation.children]
+        for (const child of children) {
+          children.push(...child.children)
+          for (const m of child.modules) {
+            const module = m as unknown as ModuleLike
+            const record = module.buildInfo && recordOf(module)
+            if (record && record.facts.length > 0) {
+              snapshotOf(envOf(module)).set(record.canonicalId, record.facts)
+              asked.add(record.canonicalId)
+            }
+          }
+        }
+        if (holding(own, FNS_BIT) > 0) {
+          interface Candidate {
+            module: ModuleLike
+            env: EnvState
+            record: ServerFnBuildInfo
+          }
+          const definers: Array<Candidate> = []
+          const providers: Array<Candidate> = []
+          const resolver = opts.serverFnResolver?.path()
+          const isResolver = resolver ? resourceAtFiles([resolver]) : null
+          // (an identifier names its resource: one read of each module)
+          const resolverName = resolver && path.basename(resolver)
+          const resolvers = new Set<string>()
+          // (by the index first: a module's environment is asked of the few
+          // that hold a record, not of every module of the compilation)
+          for (const m of compilation.modules) {
+            const module = m as unknown as ModuleLike
+            const id = module.identifier()
+            if (
+              resolverName &&
+              id.includes(resolverName) &&
+              module.resource &&
+              isResolver!(module.resource)
+            ) {
+              resolvers.add(id)
+              continue
+            }
+            const one = module as ModuleLike & { resource: string }
+            if (!((own.index.get(id) ?? 0) & FNS_BIT) || !one.resource) {
+              continue
+            }
+            const record = recordOf(module)
+            if (!record) {
+              continue
+            }
+            const kind = identify(canonicalResource(one.resource)).derived?.kind
+            ;(kind === 'provider' || kind === 'handler'
+              ? providers
+              : definers
+            ).push({ module, env: envOf(module), record })
+          }
+          const held = rspackHolds(compilation as never, { clientReferences })
+          const admitted = new Set<Candidate>()
+          // every module of a file records the file's functions (the file,
+          // its split chunks): one of them admitted declares them for its
+          // environment, the others are not walked
+          const declared = new Set<string>()
+          const declares = ({ env, record }: Candidate) =>
+            `${env.name}\0${record.canonicalId}`
+          if (resolvers.size === 0) {
+            // (no resolver here: the client compiler, whose modules call)
+            for (const candidate of [...definers, ...providers]) {
+              if (
+                !declared.has(declares(candidate)) &&
+                held(candidate.module)
+              ) {
+                admitted.add(candidate)
+                declared.add(declares(candidate))
+              }
+            }
+          } else {
+            for (const entry of session.start.registry.entries()) {
+              if (entry.clientReferenced) {
+                asked.add(entry.definingCanonicalId)
+              }
+            }
+            const grounds = new Set<string>()
+            for (let changed = true; changed; ) {
+              changed = false
+              const grounded = rspackHolds(compilation as never, {
+                stop: resolvers,
+                grounds,
+                clientReferences,
+              })
+              for (const candidate of definers) {
+                if (
+                  !declared.has(declares(candidate)) &&
+                  grounded(candidate.module)
+                ) {
+                  admitted.add(candidate)
+                  declared.add(declares(candidate))
+                  asked.add(candidate.record.canonicalId)
+                  changed = true
+                }
+              }
+              for (const candidate of providers) {
+                if (
+                  !admitted.has(candidate) &&
+                  asked.has(candidate.record.canonicalId) &&
+                  held(candidate.module)
+                ) {
+                  admitted.add(candidate)
+                  grounds.add(candidate.module.identifier())
+                  changed = true
+                }
+              }
+            }
+          }
+          for (const candidate of definers) {
+            if (admitted.has(candidate) && candidate.record.facts.length > 0) {
+              snapshotOf(candidate.env).set(
+                candidate.record.canonicalId,
+                candidate.record.facts,
+              )
+            }
+          }
+          for (const { env, record } of providers.filter((p) =>
+            admitted.has(p),
+          )) {
+            if (record.facts.length > 0) {
+              snapshotOf(env).set(record.canonicalId, record.facts)
+            } else {
+              for (const snapshot of snapshots.values()) {
+                snapshot.delete(record.canonicalId)
+              }
+            }
+          }
+        }
+        for (const [env, snapshot] of snapshots) {
+          session.start.registry.replace(env, snapshot)
+        }
+        derivedAt.set(compilation, session.loaderRuns)
+      }
+
+      /** The loader runs of the session when each compilation's registry was derived last (`close`). */
+      const derivedAt = new WeakMap<Rspack.Compilation, number>()
+
+      /**
+       * The history of each compilation's closure (`close`), shared by its
+       * two runs: the resolver contents it built, the registry's functions
+       * when it built the last one, and its rounds. A child compilation has
+       * its own.
+       */
+      const histories = new WeakMap<
+        Rspack.Compilation,
+        {
+          contents: Array<string>
+          functions: Map<string, string>
+          round: number
+        }
+      >()
+
+      /** The registry's functions, by id and provider, named as an unsettled closure names them. */
+      const registryFunctions = () =>
+        new Map(
+          session.start.registry.entries().map((entry) => {
+            const provider = providerModuleId(entry)
+            return [
+              `${entry.id}\0${provider}`,
+              `${entry.functionName} of ${path.relative(session.start.opts.root, resourcePath(provider))}`,
+            ]
+          }),
+        )
+
+      /**
+       * The closure of a compilation (`finishMake`): this compiler's, or a
+       * child compiler's (a worker plugin's, which runs this compiler's
+       * `finishMake` taps on its own compilation, at any depth). Every
+       * compilation settles the modules it builds: run at stage −10 (before
+       * the RSC plugin's client handoff, `RSPACK_RSC_HANDOFF_STAGE`) and again at the last
+       * stage (`last`: a module a plugin adds after −10, a provide-shared
+       * module's, is judged; once the last tap returns the compilation's
+       * modules are final, Rspack refuses a rebuild later). Rounds until one
+       * builds nothing. Each: the server-fn resolver built again when its
+       * content changed since this compiler built it (a rebuild brings
+       * providers and what they import); the records of what the
+       * compilation (and its child compilations) no longer holds forgotten
+       * (`hold`: a module that left asks for nothing). No count bounds it
+       * otherwise: each resolver content once.
+       */
+      async function close(
+        compilation: Rspack.Compilation,
+        last: boolean,
+      ): Promise<void> {
+        const child = compilation.compiler !== compiler
+        let history = histories.get(compilation)
+        if (!history) {
+          history = { contents: [], functions: new Map(), round: 0 }
+          histories.set(compilation, history)
+        }
+        const { contents } = history
+        let graph: RspackNodeGraph | null = null
+        // a later compilation's first run: what it no longer holds asks for
+        // nothing (the first one holds every module it restored or built;
+        // the last run follows the first, which held)
+        let unheld = !child && !last && session.files.compiled(environment.name)
+        // whether modules were built since the registry was derived (the
+        // replay did at stage -20). The last run follows what happened
+        // since the first: a plugin built a module (again, or a new one),
+        // this compiler's or, with RSC, the client compiler's it runs beside
+        let built = last && derivedAt.get(compilation) !== session.loaderRuns
+        for (;;) {
+          const round = ++history.round
+          if (!child && built) {
+            deriveServerFns(compilation)
+            built = false
+          }
+          const content = fnResolver?.pending(compilation) ?? null
+          if (content !== null) {
+            const functions = registryFunctions()
+            if (contents.includes(content)) {
+              const differing =
+                [
+                  ...[...history.functions].filter(([k]) => !functions.has(k)),
+                  ...[...functions].filter(([k]) => !history.functions.has(k)),
+                ]
+                  .map(([, name]) => name)
+                  .join(', ') || 'none'
+              reportUnsettled(
+                compilation,
+                { file: '', cause: `server function resolver: ${differing}` },
+                `the server function resolver of this compilation went back to the functions it had in a round before (round ${round}; the functions that differ: ${differing})`,
+                [
+                  `[tanstack-start] The server function resolver could not settle in this compilation: in round ${round} it lists the functions it listed in a round before.`,
+                  `  The functions that differ: ${differing}`,
+                  unsettledCause,
+                ].join('\n'),
+              )
+              return
+            }
+            contents.push(content)
+            history.functions = functions
+            await fnResolver!.rebuild(compilation, content)
+            graph = null
+            unheld = true
+            built = true
+          }
+          // (a user layer's environment may be found while modules build)
+          const envs = ipEnvs(compilation)
+          if (envs.length > 0 && unheld) {
+            const g = (graph ??= nodeGraph(compilation))
+            for (const { env, ip } of envs) {
+              ip.hold((id) => g.holds({ env: env.name, id }))
+            }
+            unheld = false
+          }
+          if (content === null) {
+            return
+          }
+        }
+      }
+
+      /**
+       * Ends a compilation's closure that cannot settle (`close`): its
+       * modules are served as the last round built them. A build fails
+       * (it exits non-zero: the output holds a module served otherwise
+       * than its source asks for; the self-checks' `internal-invariant`
+       * warning is only for dev servers); a dev server warns, and the next edit starts a new
+       * closure. In our test runs it throws (`invariantViolated`). The one
+       * place that decides it. Carried by one current compilation, as every warning of
+       * this host (the session's `warn`, COMPILER_ARCHITECTURE.md rule 4): a compilation's last run
+       * meets its first run's refusal again, with the same history, and a
+       * report has it once.
+       */
+      function reportUnsettled(
+        compilation: Rspack.Compilation,
+        what: { file: string; cause: string },
+        detail: string,
+        message: string,
+      ): void {
+        session.warn(
+          environment.name,
+          `\0unsettled\0${what.file}\0${what.cause}`,
+          () => {
+            invariantViolated({
+              effect:
+                'the server function resolver may list other functions than the server serves',
+              detail,
+            })
+            ;(session.start.opts.mode === 'dev'
+              ? compilation.warnings
+              : compilation.errors
+            ).push(new WebpackError(message))
+          },
+        )
+      }
+
+      /** Custom server-fn ids: this environment's rank, patched before minification. */
+      function patchFunctionIds(compilation: Rspack.Compilation): void {
+        const { allocator, errors, warnings } = session.start.allocateIds(
+          environment.type,
+        )
+        // (every environment allocates the same custom ids, and Rsbuild
+        // prints each environment's errors and warnings: one current
+        // compilation carries each, the session's `warn`)
+        for (const error of errors) {
+          session.warn(environment.name, `\0function-id\0${error}`, () =>
+            compilation.errors.push(new WebpackError(error)),
+          )
+        }
+        for (const warning of warnings) {
+          session.warn(environment.name, `\0function-id\0${warning}`, () =>
+            compilation.warnings.push(new WebpackError(warning)),
+          )
+        }
+        for (const asset of emittedJsAssets(compilation)) {
+          const code = asset.source.source().toString()
+          if (!code.includes('__TSS_FN_ID_')) {
+            continue
+          }
+          const patched = allocator.patch(code)
+          if (patched.missing.length > 0) {
+            compilation.errors.push(
+              new WebpackError(
+                `Server function ids could not be resolved in ${asset.name}: ${patched.missing.join(', ')}`,
+              ),
+            )
+          }
+          if (patched.edits.length === 0) {
+            continue
+          }
+          const source = new rspack.sources.ReplaceSource(asset.source)
+          for (const edit of patched.edits) {
+            source.replace(edit.start, edit.end - 1, edit.text)
+          }
+          compilation.updateAsset(asset.name, source)
+        }
+      }
+
+      // the client route tree without its server-only routes: served by the host's transform
+      // of the tree module. The module of this compiler's compilation is built again when it
+      // was built from another text than the transform serves now (`generated-module.ts`):
+      // its routes changed and the tree file did not. A module the persistent cache restored
+      // is judged by what it was built from, as one built now (a child compiler's module of
+      // the tree, a worker's, is another module: the transform served it its own)
+      if (opts.clientRouteTree && environment.type === 'client') {
+        const tree = opts.clientRouteTree
+        compiler.hooks.finishMake.tapPromise(
+          { name: `${PLUGIN_NAME}:route-tree`, stage: -30 },
+          (compilation) =>
+            reporting(
+              compilation.errors,
+              'Building the client route tree again',
+              async () => {
+                if (compilation.compiler !== compiler) {
+                  return
+                }
+                const current = await tree.module()
+                const built = await buildGenerated(
+                  compilation,
+                  generatedTarget(
+                    session.generatedIndex,
+                    environment.name,
+                    tree.paths(),
+                  ),
+                  current.module,
+                )
+                if (!built && evidence !== null) {
+                  // (a module this process did not build serves this tree)
+                  evidence.clientServed(current.tree)
+                }
+              },
+            ),
+        )
+      }
+
+      // the check and the replay of this compilation's modules (built now or restored from
+      // the persistent cache): the check of their records (`ModuleRecords`: the paths the
+      // compilation lists, the failed resolutions, the route files whose registry entry
+      // changed; at a compiler's first compilation every record of a module it did not
+      // build), the modules holding another answer built again, then the import-protection
+      // records of restored modules (in dev, a module restored with violations or an edge
+      // module restored with pending ones is built again: another session reported them),
+      // and the environment's
+      // server-fn snapshot. Only a compiler's first compilation restores modules (Rspack
+      // loads the cache's module graph in a build, never in a rebuild)
+      compiler.hooks.finishMake.tapPromise(
+        { name: `${PLUGIN_NAME}:replay`, stage: -20 },
+        (compilation) =>
+          reporting(
+            compilation.errors,
+            'Building the out-of-date modules again',
+            async () => {
+              if (compilation.compiler !== compiler) {
+                // a child compiler (a worker plugin's) runs one
+                // compilation, its first: its modules' records are its
+                // own (`finishModules`), checked by nothing of this
+                // compiler's, and it declares no server function
+                if (own.persistsModules) {
+                  await judgeRestored(compilation)
+                }
+                return
+              }
+              if (
+                !session.files.compiled(environment.name) &&
+                own.persistsModules
+              ) {
+                for (const m of compilation.modules) {
+                  const module = m as unknown as ModuleLike
+                  const buildInfo = module.buildInfo
+                  if (
+                    buildInfo &&
+                    holdsRecord(buildInfo) &&
+                    !compiledHere(module, compilation)
+                  ) {
+                    // (a compile in this process replaces them)
+                    session.noteRestored(own, module.identifier(), buildInfo)
+                  }
+                }
+              }
+              if (own.records && checksRecords(own)) {
+                await checkRecords(own.records, compilation)
+              }
+              if (
+                own.persistsModules &&
+                !session.files.compiled(environment.name)
+              ) {
+                await judgeRestored(compilation)
+              }
+              deriveServerFns(compilation)
+            },
+          ),
+      )
+
+      /**
+       * A compiler's first compilation on a persistent cache (or a child
+       * compiler's, whose one compilation is its first) judges what
+       * it restored and holds (`rspackHolds`: a cache a watch session wrote
+       * restores the modules it dropped, and `rebuildModule` on one panics):
+       * their import-protection records are replayed (each in its
+       * environment), and the modules to judge again are rebuilt (before
+       * the server-fn snapshot), and so are the import-protection modules it
+       * restored (their code follows this session's `allowImport` and
+       * configuration, and their pending violations are this session's to
+       * confirm). A module compiled in this process wrote its own records.
+       */
+      async function judgeRestored(
+        compilation: Rspack.Compilation,
+      ): Promise<void> {
+        if (ipEnvs().length === 0) {
+          return
+        }
+        const held = rspackHolds(compilation as never, { clientReferences })
+        /** The modules to build again, by `identifier()` (one environment's module of a file, not every one). */
+        const unjudged = new Set<string>()
+        const edges = new Set<string>()
+        const modules = [...compilation.modules].flatMap((m) => {
+          const module = m as unknown as ModuleLike
+          return module.resource &&
+            !compiledHere(module, compilation) &&
+            held(module)
+            ? [module as ModuleLike & { resource: string }]
+            : []
+        })
+        for (const module of modules) {
+          const record = partOf(module.buildInfo, IMPORT_PROTECTION_PART)
+          if (
+            record &&
+            ipEnvOf(envOf(module), compilation)!.unjudged(
+              canonicalResource(module.resource, module.type),
+              record,
+            )
+          ) {
+            unjudged.add(module.identifier())
+          }
+        }
+        for (const module of modules) {
+          const record = partOf(module.buildInfo, IMPORT_PROTECTION_PART)
+          if (record) {
+            ipEnvOf(envOf(module), compilation)!.replay(
+              canonicalResource(module.resource, module.type),
+              record,
+            )
+          }
+        }
+        for (const module of modules) {
+          if (session.start.ip!.ids.parse(module.resource)) {
+            edges.add(module.identifier())
+          }
+        }
+        for (const set of [edges, unjudged]) {
+          if (set.size > 0) {
+            await rebuildModulesWhere(compilation, (m) =>
+              set.has((m as unknown as ModuleLike).identifier()),
+            )
+          }
+        }
+      }
+
+      /**
+       * The compilation's check of its modules' records (`ModuleRecords`):
+       * the modules Rspack holds (`rspackHolds`: `compilation.modules` also
+       * lists dropped modules a watch-written cache restored, and
+       * `rebuildModule` on one panics), with what the compilation lists. A
+       * restored list is read once for the modules that hold its text.
+       */
+      async function checkRecords(
+        records: ModuleRecords,
+        compilation: Rspack.Compilation,
+      ): Promise<void> {
+        const modified = new Set(
+          [...(compiler.modifiedFiles ?? [])].map(normalizePath),
+        )
+        const lists = new Map<string, PlanReads>()
+        await records.check(
+          compilation as never,
+          {
+            held: (function* () {
+              const held = rspackHolds(compilation as never, {
+                clientReferences,
+              })
+              for (const m of compilation.modules) {
+                if (held(m as never)) {
+                  yield m as unknown as ModuleLike
+                }
+              }
+            })(),
+            keyOf: (m) => (m.resource ? m.identifier() : null),
+            pathOf: (m) => (m.resource ? resourcePath(m.resource) : null),
+            built: (m) => compiledHere(m, compilation),
+            restored: (m) => {
+              const text = partOf(m.buildInfo, READS_PART)
+              if (typeof text !== 'string') {
+                return null
+              }
+              let list = lists.get(text)
+              if (!list) {
+                list = JSON.parse(text) as PlanReads
+                lists.set(text, list)
+              }
+              return list
+            },
+          },
+          [
+            ...modified,
+            ...[...(compiler.removedFiles ?? [])].map(normalizePath),
+          ],
+          modified,
+        )
+      }
+
+      // each compilation's closure (`close`, a child compiler's too: it runs these taps
+      // on its own compilation): after the replay and the registry's refresh (stage -20)
+      // and before the RSC plugin's client handoff (`RSPACK_RSC_HANDOFF_STAGE`: the native ServerPlugin
+      // starts the client's make there and hands off once, and a module built real in
+      // `rsc` can bring client references), then again at the last stage: what a
+      // plugin added since is judged, and the resolver of an RSC server compiler is
+      // built again from what the finished client build calls (what a build there
+      // brings has no client references in that build: the nested-reach limit)
+      const fnResolver = opts.serverFnResolver
+        ? serverFnResolverRebuild(opts.serverFnResolver, (file) =>
+            generatedTarget(session.generatedIndex, environment.name, [file]),
+          )
+        : null
+      compiler.hooks.finishMake.tapPromise(
+        { name: `${PLUGIN_NAME}:close`, stage: RSPACK_RSC_HANDOFF_STAGE - 10 },
+        (compilation) =>
+          reporting(
+            compilation.errors,
+            "Settling the compilation's server functions and import protection",
+            async () => {
+              await close(compilation, false)
+            },
+          ),
+      )
+      compiler.hooks.finishMake.tapPromise(
+        { name: `${PLUGIN_NAME}:close-last`, stage: 0x7fffffff },
+        (compilation) =>
+          reporting(
+            compilation.errors,
+            "Settling the compilation's server functions and import protection after the other plugins",
+            async () => {
+              const missing =
+                fnResolver && compilation.compiler === compiler
+                  ? session.clientOutputMissing()
+                  : null
+              if (missing) {
+                throw missing
+              }
+              await close(compilation, true)
+            },
+          ),
+      )
+    },
+  }
+}

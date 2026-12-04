@@ -1,3 +1,4 @@
+import type { ResolvedConfig } from 'vite'
 import type { TanStackStartCoreOptions } from '../types'
 
 export interface ViteRscForwardSsrResolverStrategy {
@@ -13,6 +14,11 @@ export type SsrResolverStrategy =
 
 export type TanStackStartVitePluginCoreOptions = TanStackStartCoreOptions & {
   providerEnvironmentName: string
-  ssrIsProvider: boolean
   ssrResolverStrategy: SsrResolverStrategy
+  /**
+   * The RSC integration's answer to whether an environment's build is its
+   * RSC plugin's scan (`@vitejs/plugin-rsc`: `getPluginApi(config).manager.isScanBuild`),
+   * which builds the environment again: none without RSC.
+   */
+  isRscScanBuild?: (config: ResolvedConfig) => Promise<boolean>
 }

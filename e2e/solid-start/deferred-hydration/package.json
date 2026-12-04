@@ -13,7 +13,7 @@
     "build:rsbuild": "rsbuild build && tsc --noEmit",
     "preview": "vite preview",
     "start": "pnpm start:vite",
-    "start:vite": "srvx --prod --dir=. -s dist-vite-ssr/client --entry dist-vite-ssr/server/server.js",
+    "start:vite": "srvx --prod --dir=. -s dist/client --entry dist/server/server.js",
     "start:rsbuild": "srvx --prod --dir=. -s dist-rsbuild-ssr/client --entry dist-rsbuild-ssr/server/index.js",
     "test:e2e": "playwright test --project=chromium"
   },
@@ -23,9 +23,9 @@
     "solid-js": "^1.9.10"
   },
   "devDependencies": {
-    "@rsbuild/core": "^2.3.1",
+    "@rsbuild/core": "catalog:",
     "@rsbuild/plugin-babel": "^1.1.2",
-    "@rsbuild/plugin-solid": "^1.1.1",
+    "@rsbuild/plugin-solid": "^1.2.2",
     "@tanstack/router-e2e-utils": "workspace:^",
     "@types/node": "^22.10.2",
     "srvx": "^1.0.0",
@@ -38,12 +38,6 @@
     "targets": {
       "test:e2e": {
         "parallelism": false
-      },
-      "build": {
-        "outputs": [
-          "...",
-          "{projectRoot}/dist-vite-ssr"
-        ]
       }
     },
     "metadata": {

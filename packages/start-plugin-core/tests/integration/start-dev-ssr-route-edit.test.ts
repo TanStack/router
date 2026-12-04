@@ -1,0 +1,103 @@
+/**
+ * After an edit of a route file, a Start dev server's server render shows what
+ * the edited route does.
+ */
+import { describe, expect, test } from 'vitest'
+import { startDevServer, startServerEntryFiles } from '../dev-server'
+import { routerFile } from '../request-probe'
+
+const files = {
+  ...startServerEntryFiles,
+  'src/router.ts': routerFile('@tanstack/react-router'),
+  'src/routes/__root.tsx': `import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
+export const Route = createRootRoute({
+  component: () => (
+    <html>
+      <head>
+        <HeadContent />
+      </head>
+      <body>
+        <Outlet />
+        <Scripts />
+      </body>
+    </html>
+  ),
+})
+`,
+}
+
+const page = (mark: string, withServerFn: boolean) =>
+  `import { createFileRoute } from '@tanstack/react-router'
+${
+  withServerFn
+    ? `import { createServerFn } from '@tanstack/react-start'
+export const read = createServerFn().handler(() => 'MARK_FN')
+`
+    : ''
+}export const Route = createFileRoute('/page')({
+  loader: () => '${mark}',
+  component: Page,
+})
+function Page() {
+  return <p>{Route.useLoaderData()}</p>
+}
+`
+
+describe('Vite dev: the server render of an edited route', () => {
+  test.each([
+    { name: 'a route file defining a server fn', withServerFn: true },
+    { name: 'a route file', withServerFn: false },
+  ])(
+    '$name: the server renders the edited loader',
+    async ({ withServerFn }) => {
+      const server = await startDevServer({
+        start: {},
+        listen: true,
+        files: {
+          ...files,
+          'src/routes/page.tsx': page('MARK_LOADER_V1', withServerFn),
+        },
+      })
+      expect((await server.fetch('/page')).body).toContain('MARK_LOADER_V1')
+      await server.edit({
+        'src/routes/page.tsx': page('MARK_LOADER_V2', withServerFn),
+      })
+      await expect
+        .poll(async () => (await server.fetch('/page')).body, {
+          timeout: 5_000,
+        })
+        .toContain('MARK_LOADER_V2')
+    },
+  )
+
+  test('a route file whose edits stop and resume splitting it: the server renders each edit', async () => {
+    const route = (mark: string, split: boolean) =>
+      `import { createFileRoute } from '@tanstack/react-router'
+export const Route = createFileRoute('/page')({${split ? '' : '\n  codeSplitGroupings: [],'}
+  component: Page,
+})
+function Page() {
+  return <p>${mark}</p>
+}
+`
+    const server = await startDevServer({
+      start: {},
+      listen: true,
+      files: { ...files, 'src/routes/page.tsx': route('MARK_V1', true) },
+    })
+    expect((await server.fetch('/page')).body).toContain('MARK_V1')
+    for (const [mark, split] of [
+      ['MARK_V2', false],
+      ['MARK_V3', false],
+      ['MARK_V4', true],
+      ['MARK_V5', true],
+    ] as const) {
+      await server.edit({ 'src/routes/page.tsx': route(mark, split) })
+      await expect
+        .poll(async () => (await server.fetch('/page')).body, {
+          timeout: 5_000,
+        })
+        .toContain(mark)
+    }
+  })
+})

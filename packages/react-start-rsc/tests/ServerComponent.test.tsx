@@ -79,7 +79,6 @@ describe('ServerComponent (client)', () => {
         </React.Suspense>,
       )
 
-      // Flush Suspense/use() microtasks
       await Promise.resolve()
     })
 
@@ -87,7 +86,6 @@ describe('ServerComponent (client)', () => {
     expect(decodeMock).toHaveBeenCalledTimes(1)
     expect(createdReadableStream).toBeDefined()
 
-    // Resolve the decode to complete the test cleanly
     resolvePromise!(React.createElement('div', null, 'ok'))
   })
 

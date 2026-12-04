@@ -1,0 +1,588 @@
+/**
+ * Abstract value domain and the callable-builder transition. The same transfer
+ * function serves local analysis and summaries. Recognition is by specifier
+ * through a pluggable `RecognizerTable` (Start supplies its kinds; the core
+ * ships an empty table).
+ *
+ * Values a module cannot evaluate on its own (a call of an imported function,
+ * a member of an imported value) stay **symbolic terms** (`importRef`,
+ * `member`, `call`): a summary records them, and a consumer reduces them
+ * once it knows what the imports are (`applyMember`/`applyCall` are the
+ * transfer function on already-known values).
+ */
+import { propertyKeyName, staticMemberName, unwrapExpression } from '../syntax'
+import { ownEntry } from './strings'
+import type { Node, SourceFile } from 'yuku'
+
+type Kind = string
+
+/** A method of the builder (`RecognizerTable.builderLinks`), or `call`: the builder called. */
+type Link = string
+
+export type AbstractValue =
+  | { t: 'factory'; kind: Kind }
+  | { t: 'startInstance' }
+  | { t: 'builder'; kind: Kind; links: Array<Link> }
+  | { t: 'serverFn'; links: Array<Link> }
+  /** `returns`: what calling it gives, when an implementation returns a known value. */
+  | { t: 'isoFn'; links: Array<Link>; returns?: AbstractValue }
+  | { t: 'envOnlyResult'; kind: 'server' | 'client' }
+  | { t: 'namespace'; specifier: string }
+  | { t: 'function'; returns: AbstractValue }
+  /**
+   * A builder's chain through a method the compiler does not know
+   * (`base.withInput(fn)`), called in module `owner`: server code can still be
+   * attached to it, but the compiler cannot follow what the method gives.
+   * Links and calls of it, joins with it and functions returning it carry it.
+   */
+  | { t: 'untracked'; owner: string; method: string }
+  /** Symbolic: an import nobody resolved yet (summaries; local analysis without `resolveImport`). */
+  | { t: 'importRef'; specifier: string; name: string }
+  /** Symbolic: a member of a value that is not reducible yet. */
+  | { t: 'member'; object: AbstractValue; name: string }
+  /** Symbolic: a call of a value that is not reducible yet (args are the argument values, null for spreads). */
+  | { t: 'call'; callee: AbstractValue; args: Array<AbstractValue | null> }
+  /** Symbolic: one of two values (`c ? a : b`, `a ?? b`) that are not reducible yet. */
+  | { t: 'join'; a: AbstractValue; b: AbstractValue }
+  | { t: 'unknown' }
+
+export const UNKNOWN: AbstractValue = { t: 'unknown' }
+
+export interface RecognizerTable {
+  /** specifier → exported name → factory kind. */
+  factories: Record<string, Record<string, Kind>>
+  /** The kinds whose call yields a configurable builder, and the terminal value each reaches (`handler` → serverFn; `server`/`client` → isoFn; `middleware`: none, a middleware stays a builder whatever its links). */
+  terminal: Record<Kind, 'serverFn' | 'middleware' | 'isoFn'>
+  /** Kinds whose call site is an env-only candidate. */
+  envOnlyKinds: Record<Kind, 'server' | 'client'>
+  /** The `createStart` kind, if any. */
+  startKind?: Kind
+  /** Members of a start instance that are factories. */
+  startMembers?: Record<string, Kind>
+  /**
+   * Builder kind → the link methods of its runtime builder (the only
+   * methods a builder value follows) → the environment whose compile keeps
+   * the method's argument (`both`: every one; a planner erases it from the
+   * other). Read by the planners that tell server-only arguments
+   * (`serverCodeArgs`).
+   */
+  builderLinks: Record<Kind, Record<string, 'client' | 'server' | 'both'>>
+}
+
+export const EMPTY_RECOGNIZER: RecognizerTable = {
+  factories: {},
+  terminal: {},
+  envOnlyKinds: {},
+  builderLinks: {},
+}
+
+/** Whether calling a factory of `kind` yields a configurable builder. */
+export function isBuilderKind(table: RecognizerTable, kind: Kind): boolean {
+  return ownEntry(table.terminal, kind) !== undefined
+}
+
+export function recognizeImport(
+  table: RecognizerTable,
+  specifier: string,
+  name: string,
+): AbstractValue {
+  const exports = ownEntry(table.factories, specifier)
+  const kind = exports && ownEntry(exports, name)
+  if (kind === undefined) {
+    return UNKNOWN
+  }
+  return { t: 'factory', kind }
+}
+
+/** Whether `specifier` is a known package of the table (recognised by specifier, never resolved: its exports are known by name). */
+export function isKnownSpecifier(
+  table: RecognizerTable,
+  specifier: string,
+): boolean {
+  return Object.hasOwn(table.factories, specifier)
+}
+
+function isSymbolicValue(v: AbstractValue): boolean {
+  return (
+    v.t === 'importRef' || v.t === 'member' || v.t === 'call' || v.t === 'join'
+  )
+}
+
+type ImportResolver = (specifier: string, name: string) => AbstractValue
+
+/**
+ * The transfer function of a member access `object.name` on a known value.
+ * `resolveImport` answers members of unknown-package namespaces (default:
+ * symbolic `importRef`).
+ */
+export function applyMember(
+  table: RecognizerTable,
+  obj: AbstractValue,
+  name: string,
+  resolveImport?: ImportResolver,
+): AbstractValue {
+  switch (obj.t) {
+    case 'namespace': {
+      const known = recognizeImport(table, obj.specifier, name)
+      if (known.t !== 'unknown') {
+        return known
+      }
+      return resolveImport
+        ? resolveImport(obj.specifier, name)
+        : { t: 'importRef', specifier: obj.specifier, name }
+    }
+    case 'startInstance': {
+      const kind = table.startMembers && ownEntry(table.startMembers, name)
+      return kind ? { t: 'factory', kind } : UNKNOWN
+    }
+    case 'factory':
+      // `createServerFn.call(thisArg, options)`: its call is the factory's
+      return name === 'call' && isBuilderKind(table, obj.kind) ? obj : UNKNOWN
+    case 'builder':
+    case 'isoFn':
+    case 'untracked':
+    case 'importRef':
+    case 'member':
+    case 'call':
+    case 'join':
+      return { t: 'member', object: obj, name }
+    default:
+      return UNKNOWN
+  }
+}
+
+/**
+ * An isomorphic fn after a `.server(fn)` or `.client(fn)` link. Its call gives
+ * what an implementation returns: the client's when it says, since the client
+ * is the output that keeps the code attached to it.
+ */
+function isoFnLink(
+  links: Array<Link>,
+  previous: AbstractValue | undefined,
+  method: string,
+  implementation: AbstractValue | null | undefined,
+): AbstractValue {
+  const returned =
+    implementation?.t === 'function' && implementation.returns.t !== 'unknown'
+      ? implementation.returns
+      : undefined
+  // the client's implementation decides, whatever it gives; the server's only
+  // speaks for a fn without one
+  const returns =
+    method === 'client' || !links.includes('client') ? returned : previous
+  return { t: 'isoFn', links, ...(returns && { returns }) }
+}
+
+/**
+ * The transfer function of a call `fn(args)` on a known callee value. `args`
+ * is a thunk: argument values are only computed when the callee needs them
+ * (a symbolic callee).
+ */
+export function applyCall(
+  table: RecognizerTable,
+  fn: AbstractValue,
+  args: () => Array<AbstractValue | null>,
+): AbstractValue {
+  switch (fn.t) {
+    case 'member': {
+      const recv = fn.object
+      const method = fn.name
+      if (recv.t === 'builder') {
+        const methods = ownEntry(table.builderLinks, recv.kind)
+        if (!methods || ownEntry(methods, method) === undefined) {
+          return UNKNOWN
+        }
+        const links = [...recv.links, method]
+        const terminal = ownEntry(table.terminal, recv.kind)
+        if (terminal === 'isoFn') {
+          return isoFnLink(links, undefined, method, args()[0])
+        }
+        return terminal === 'serverFn' && method === 'handler'
+          ? { t: 'serverFn', links }
+          : { t: 'builder', kind: recv.kind, links }
+      }
+      if (recv.t === 'isoFn' && (method === 'server' || method === 'client')) {
+        return isoFnLink(
+          [...recv.links, method],
+          recv.returns,
+          method,
+          args()[0],
+        )
+      }
+      if (recv.t === 'untracked') {
+        return recv
+      }
+      if (isSymbolicValue(recv)) {
+        return { t: 'call', callee: fn, args: args() }
+      }
+      return UNKNOWN
+    }
+    case 'factory': {
+      if (table.startKind !== undefined && fn.kind === table.startKind) {
+        return { t: 'startInstance' }
+      }
+      if (isBuilderKind(table, fn.kind)) {
+        return { t: 'builder', kind: fn.kind, links: [] }
+      }
+      const envOnly = ownEntry(table.envOnlyKinds, fn.kind)
+      if (envOnly) {
+        return { t: 'envOnlyResult', kind: envOnly }
+      }
+      return UNKNOWN
+    }
+    case 'builder':
+      // calling a configured builder keeps links/provenance
+      return {
+        t: 'builder',
+        kind: fn.kind,
+        links: [...fn.links, 'call'],
+      }
+    case 'function':
+      return fn.returns
+    case 'isoFn':
+      return fn.returns ?? UNKNOWN
+    case 'untracked':
+      return fn
+    case 'importRef':
+    case 'call':
+    case 'join':
+      return { t: 'call', callee: fn, args: args() }
+    default:
+      return UNKNOWN
+  }
+}
+
+/**
+ * The transfer function of an expression that is one of two values
+ * (`c ? a : b`, `a ?? b`, `a || b`, `a && b`): known when both are the same
+ * kind of value. A link only one of them has is dropped (a middleware is
+ * configured on both sides or on neither), what an isomorphic fn's call
+ * gives never is (the join is unknown); two functions give the join of
+ * what they return; an untracked builder on either side is the join; a
+ * symbolic side keeps the join symbolic, so a summary and the local
+ * analysis agree once it is reduced.
+ */
+export function joinValues(a: AbstractValue, b: AbstractValue): AbstractValue {
+  if (isSymbolicValue(a) || isSymbolicValue(b)) {
+    return { t: 'join', a, b }
+  }
+  if (a.t === 'untracked' || b.t === 'untracked') {
+    return a.t === 'untracked' ? a : b
+  }
+  const common = (x: Array<Link>, y: Array<Link>) =>
+    x.filter((l) => y.includes(l))
+  switch (a.t) {
+    case 'factory':
+      return b.t === 'factory' && b.kind === a.kind ? a : UNKNOWN
+    case 'startInstance':
+      return b.t === 'startInstance' ? a : UNKNOWN
+    case 'builder':
+      return b.t === 'builder' && b.kind === a.kind
+        ? { t: 'builder', kind: a.kind, links: common(a.links, b.links) }
+        : UNKNOWN
+    case 'serverFn':
+      return b.t === a.t ? { t: a.t, links: common(a.links, b.links) } : UNKNOWN
+    case 'isoFn': {
+      // what a call gives survives the join, or the join is no isomorphic
+      // fn (the branches are then judged on their own)
+      if (b.t !== 'isoFn' || !a.returns !== !b.returns) {
+        return UNKNOWN
+      }
+      const returns =
+        a.returns && b.returns ? joinValues(a.returns, b.returns) : undefined
+      if (returns?.t === 'unknown') {
+        return UNKNOWN
+      }
+      return {
+        t: 'isoFn',
+        links: common(a.links, b.links),
+        ...(returns && { returns }),
+      }
+    }
+    case 'envOnlyResult':
+      return b.t === 'envOnlyResult' && b.kind === a.kind ? a : UNKNOWN
+    case 'namespace':
+      return b.t === 'namespace' && b.specifier === a.specifier ? a : UNKNOWN
+    case 'function':
+      return b.t === 'function'
+        ? { t: 'function', returns: joinValues(a.returns, b.returns) }
+        : UNKNOWN
+    default:
+      return UNKNOWN
+  }
+}
+
+interface ValueAnalysisOptions {
+  table: RecognizerTable
+  /** Cross-module lookups (phase A results); default keeps imports symbolic. */
+  resolveImport?: ImportResolver
+  /** The module's top-level declarations by name offset (`ModuleAnalysis.declarations`): read before `parentOf`. */
+  declarations: ReadonlyMap<number, Node>
+}
+
+/**
+ * The declaration (declarator or function declaration) a top-level name
+ * belongs to, from a module's `declarations`; null for a nested name.
+ */
+function declaredIn(
+  declarations: ReadonlyMap<number, Node>,
+  name: Node,
+): Node | null {
+  const d = declarations.get(name.start)
+  return d !== undefined &&
+    (d.type === 'VariableDeclarator' || d.type === 'FunctionDeclaration') &&
+    d.id === name
+    ? d
+    : null
+}
+
+/**
+ * Local value analysis over bindings of one file. Results are memoised per
+ * node; the analysis lives with the `SourceFile` (ephemeral).
+ */
+export class ValueAnalysis {
+  private readonly memo = new Map<Node, AbstractValue>()
+  private readonly active = new Set<Node>()
+
+  constructor(
+    private readonly file: SourceFile,
+    private readonly opts: ValueAnalysisOptions,
+  ) {}
+
+  valueOfBinding(bindingId: number): AbstractValue {
+    const b = this.file.bindings[bindingId]
+    if (!b) {
+      return UNKNOWN
+    }
+    const imp = b.import
+    if (imp) {
+      if (imp.kind === 'namespace') {
+        return { t: 'namespace', specifier: imp.specifier }
+      }
+      if (imp.kind === 'named' && imp.name !== null) {
+        const known = recognizeImport(this.opts.table, imp.specifier, imp.name)
+        if (known.t !== 'unknown') {
+          return known
+        }
+        return this.opts.resolveImport
+          ? this.opts.resolveImport(imp.specifier, imp.name)
+          : { t: 'importRef', specifier: imp.specifier, name: imp.name }
+      }
+      return UNKNOWN
+    }
+    // (a type, an interface, a type-only namespace, an overload or a `declare`
+    // of the same name holds no value)
+    for (const decl of b.declarations) {
+      const v = this.valueOfDeclaration(decl)
+      if (v) {
+        return v
+      }
+    }
+    return UNKNOWN
+  }
+
+  /**
+   * The declaration whose value a binding has (`valueOfBinding`): its first
+   * with a value, or null (an import, none with a value). A later
+   * declaration with a value (`var a = 1; var a = …`) does not decide it.
+   */
+  valuedDeclarationOf(bindingId: number): Node | null {
+    const b = this.file.bindings[bindingId]
+    if (!b || b.import) {
+      return null
+    }
+    for (const decl of b.declarations) {
+      if (this.valueOfDeclaration(decl)) {
+        return decl
+      }
+    }
+    return null
+  }
+
+  /** The value a declaration gives its name (an initialiser's, a destructured member's, a function's), or null when it gives none. */
+  valueOfDeclaration(decl: Node): AbstractValue | null {
+    const parent =
+      declaredIn(this.opts.declarations, decl) ?? this.file.parentOf(decl)
+    if (!parent) {
+      return null
+    }
+    if (parent.type === 'VariableDeclarator' && parent.id === decl) {
+      return parent.init ? this.valueOf(parent.init) : null
+    }
+    if (parent.type === 'FunctionDeclaration' && parent.id === decl) {
+      return parent.body ? this.functionValue(parent) : null
+    }
+    // `const { createServerFn: csf } = Start`: the member of the initialiser
+    if (parent.type === 'Property' && parent.value === decl) {
+      const key = propertyKeyName(parent)
+      const pattern = this.file.parentOf(parent)
+      const declarator = pattern && this.file.parentOf(pattern)
+      if (
+        key !== null &&
+        pattern?.type === 'ObjectPattern' &&
+        declarator?.type === 'VariableDeclarator' &&
+        declarator.id === pattern &&
+        declarator.init
+      ) {
+        return applyMember(
+          this.opts.table,
+          this.valueOf(declarator.init),
+          key,
+          this.opts.resolveImport,
+        )
+      }
+    }
+    return null
+  }
+
+  valueOf(expr: Node): AbstractValue {
+    // an alias chain (`const b = a`, `const c = b`, …) is followed in a
+    // loop: each name's value is its initialiser's, and a chain thousands
+    // of names long would otherwise take a stack frame per name
+    const path: Array<Node> = []
+    let v: AbstractValue | undefined
+    for (let at: Node | null = expr; at !== null; ) {
+      const hit = this.memo.get(at)
+      if (hit) {
+        v = hit
+        break
+      }
+      if (this.active.has(at)) {
+        v = UNKNOWN
+        break
+      }
+      this.active.add(at)
+      path.push(at)
+      const next = this.aliasOf(at)
+      if (next === null) {
+        v = this.compute(at)
+      }
+      at = next
+    }
+    for (const n of path) {
+      this.active.delete(n)
+      this.memo.set(n, v!)
+    }
+    return v!
+  }
+
+  /**
+   * The initialiser whose value a name has (`valueOfBinding`'s answer when
+   * the binding's first declaration with a value is a declarator with an
+   * initialiser), else null: `compute` answers.
+   */
+  private aliasOf(expr: Node): Node | null {
+    const node = unwrapExpression(expr)
+    if (node.type !== 'Identifier') {
+      return null
+    }
+    const id = this.file.referenceOf(node)?.binding?.id
+    const b = id === undefined ? undefined : this.file.bindings[id]
+    if (!b || b.import) {
+      return null
+    }
+    for (const decl of b.declarations) {
+      const parent =
+        declaredIn(this.opts.declarations, decl) ?? this.file.parentOf(decl)
+      if (parent?.type !== 'VariableDeclarator' || parent.id !== decl) {
+        return null
+      }
+      if (parent.init) {
+        return parent.init
+      }
+    }
+    return null
+  }
+
+  private compute(expr: Node): AbstractValue {
+    const node = unwrapExpression(expr)
+    switch (node.type) {
+      case 'Identifier': {
+        const ref = this.file.referenceOf(node)
+        if (!ref || !ref.binding) {
+          return UNKNOWN
+        }
+        return this.valueOfBinding(ref.binding.id)
+      }
+      case 'ArrowFunctionExpression':
+      case 'FunctionExpression':
+      case 'FunctionDeclaration': // `export default function () {}`
+        return this.functionValue(node)
+      case 'SequenceExpression':
+        return this.valueOf(node.expressions[node.expressions.length - 1]!)
+      case 'ConditionalExpression':
+        return joinValues(
+          this.valueOf(node.consequent),
+          this.valueOf(node.alternate),
+        )
+      case 'LogicalExpression':
+        return joinValues(this.valueOf(node.left), this.valueOf(node.right))
+      case 'MemberExpression': {
+        const name = staticMemberName(node)
+        if (name === null) {
+          return UNKNOWN
+        }
+        return applyMember(
+          this.opts.table,
+          this.valueOf(node.object),
+          name,
+          this.opts.resolveImport,
+        )
+      }
+      case 'CallExpression': {
+        const args = () =>
+          node.arguments.map((a) =>
+            a.type === 'SpreadElement' ? null : this.valueOf(a),
+          )
+        return applyCall(this.opts.table, this.valueOf(node.callee), args)
+      }
+      default:
+        return UNKNOWN
+    }
+  }
+
+  private functionValue(fn: Node): AbstractValue {
+    if (
+      fn.type !== 'ArrowFunctionExpression' &&
+      fn.type !== 'FunctionExpression' &&
+      fn.type !== 'FunctionDeclaration'
+    ) {
+      return UNKNOWN
+    }
+    const body = fn.body
+    let ret: Node | null = null
+    // an async or generator function returns a promise or an iterator
+    if (body === null || fn.async || fn.generator) {
+      return UNKNOWN
+    }
+    if (fn.type === 'ArrowFunctionExpression' && fn.expression) {
+      ret = body
+    } else if (body.type === 'BlockStatement') {
+      const returns = body.body.filter((s) => s.type === 'ReturnStatement')
+      if (
+        returns.length === 1 &&
+        body.body.every(
+          (s) => s.type === 'ReturnStatement' || HOLDS_NO_RETURN.has(s.type),
+        )
+      ) {
+        ret = (returns[0] as Extract<Node, { type: 'ReturnStatement' }>)
+          .argument
+      }
+    }
+    if (!ret) {
+      return { t: 'function', returns: UNKNOWN }
+    }
+    return { t: 'function', returns: this.valueOf(ret) }
+  }
+}
+
+/** Statements that cannot hold a `return` of the function whose body they are in. */
+const HOLDS_NO_RETURN: ReadonlySet<string> = new Set([
+  'ExpressionStatement',
+  'VariableDeclaration',
+  'FunctionDeclaration',
+  'ClassDeclaration',
+  'EmptyStatement',
+  'TSTypeAliasDeclaration',
+  'TSInterfaceDeclaration',
+])

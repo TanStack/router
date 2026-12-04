@@ -2,6 +2,7 @@ import path from 'node:path'
 import { z } from 'zod'
 import { configSchema, getConfig } from '@tanstack/router-plugin'
 import type { CompileStartFrameworkOptions } from './types'
+import type { AllowImportInfo, ViolationInfo } from './import-protection/trace'
 
 const tsrConfig = configSchema
   .omit({ autoCodeSplitting: true, target: true })
@@ -40,9 +41,32 @@ const importProtectionOptionsSchema = z
      * - 'off': disable runtime diagnostics
      */
     mockAccess: z.enum(['error', 'warn', 'off']).optional(),
+    /**
+     * Told about an import that stayed a violation: after the build for one
+     * that survives tree-shaking, when it is compiled or loaded in dev.
+     * Reports only: use `allowImport` to give an import the real module.
+     */
     onViolation: z
       .custom<
-        (violation: unknown) => boolean | void | Promise<boolean | void>
+        (violation: ViolationInfo) => void | Promise<void>
+      >((value) => typeof value === 'function')
+      .optional(),
+    /**
+     * Decides, in dev and in builds, before a mock is chosen, whether a
+     * denied import gets the real module (`true`). `false` or nothing: the
+     * normal outcome under `behavior`. Asked once per import for a build or
+     * a dev session (a file's request of a specifier in an environment,
+     * resolved to one file: two declarations of one specifier in a file, or
+     * a static and a dynamic import of it, are one import, `importerLoc` the
+     * first), including imports tree-shaking removes later, so it decides
+     * and does not report; its answers must be stable. Only the imports
+     * import protection reads are asked about: a pattern import or a text,
+     * data or URL import of a denied file is never asked (list the file in
+     * `excludeFiles` to ship it).
+     */
+    allowImport: z
+      .custom<
+        (violation: AllowImportInfo) => void | boolean | Promise<void | boolean>
       >((value) => typeof value === 'function')
       .optional(),
     include: z.array(patternSchema).optional(),
@@ -64,31 +88,30 @@ export function parseStartConfig(
   const rawRouterOptions = rawOptions.router ?? {}
   const options = tanstackStartOptionsSchema.parse(opts)
 
-  const srcDirectory = options.srcDirectory
-
-  const routesDirectory = path.resolve(
-    root,
-    srcDirectory,
-    rawRouterOptions.routesDirectory ?? 'routes',
-  )
-
-  const generatedRouteTree = path.resolve(
-    root,
-    srcDirectory,
-    rawRouterOptions.generatedRouteTree ?? 'routeTree.gen.ts',
-  )
+  // (Start's paths are in `srcDirectory`)
+  const inSrc = (file: string) => path.resolve(root, options.srcDirectory, file)
+  const { routesDirectory, generatedRouteTree } = rawRouterOptions
 
   return {
     ...options,
     router: {
       ...options.router,
+      // (the options as written, over tsr.config.json, over Start's paths)
       ...getConfig(
         {
-          ...options.router,
-          routesDirectory,
-          generatedRouteTree,
+          ...rawRouterOptions,
+          ...(routesDirectory !== undefined && {
+            routesDirectory: inSrc(routesDirectory),
+          }),
+          ...(generatedRouteTree !== undefined && {
+            generatedRouteTree: inSrc(generatedRouteTree),
+          }),
         },
         root,
+        {
+          routesDirectory: inSrc('routes'),
+          generatedRouteTree: inSrc('routeTree.gen.ts'),
+        },
       ),
       target: corePluginOpts.framework,
     },
@@ -312,9 +335,6 @@ type TanStackStartOptionsInput = NonNullable<
 export type TanStackStartInputConfig = TanStackStartOptionsInput
 export type TanStackStartOutputConfig = ReturnType<typeof parseStartConfig>
 
-export type ImportProtectionBehavior = z.infer<
-  typeof importProtectionBehaviorSchema
->
 export type ImportProtectionEnvRules = z.infer<
   typeof importProtectionEnvRulesSchema
 >

@@ -1,0 +1,134 @@
+/**
+ * A split route option value in a type wrapper that Start compiles per
+ * environment: the chunk holds each build's value. With self-checks off, a copy
+ * that dropped Start's edit would ship the server's code silently.
+ */
+import { readFile, readdir } from 'node:fs/promises'
+import path from 'node:path'
+import { describe, expect, test } from 'vitest'
+
+import { startBundlers } from '../build-harness'
+import { buildStart } from '../build-start'
+
+const SECRET = 'MARK_SECRET'
+
+async function filesWithSecret(
+  dir: string,
+  skip: ReadonlyArray<string> = [],
+): Promise<Array<string>> {
+  const found: Array<string> = []
+  for (const top of await readdir(dir, { withFileTypes: true })) {
+    if (skip.includes(top.name)) {
+      continue
+    }
+    const entries = top.isDirectory()
+      ? await readdir(path.join(dir, top.name), {
+          recursive: true,
+          withFileTypes: true,
+        })
+      : [top]
+    for (const entry of entries) {
+      const file = path.join(entry.parentPath, entry.name)
+      if (entry.isFile() && (await readFile(file, 'latin1')).includes(SECRET)) {
+        found.push(path.relative(dir, file))
+      }
+    }
+  }
+  return found
+}
+
+const routeModule = (loader: string) =>
+  `import { createFileRoute } from '@tanstack/react-router'
+import {
+  createIsomorphicFn,
+  createServerFn,
+  createServerOnlyFn,
+} from '@tanstack/react-start'
+export const Route = createFileRoute('/')({
+  loader: ${loader},
+  component: () => 'MARK_COMPONENT',
+})
+`
+
+const runLoader = `const route = Object.values(entry.getRouter().routeTree.children).find(
+  (candidate) => candidate.options.id === '/',
+)
+const { loader } = route.options
+const fn = typeof loader === 'function' ? loader : loader.handler
+try {
+  return { value: await fn({}) }
+} catch (error) {
+  return { error: error.message }
+}`
+
+export function splitWrappedValueTests() {
+  describe.each(startBundlers)('%s build', (bundler) => {
+    const build = (module: string) =>
+      buildStart({
+        bundler,
+        files: {
+          'src/routes/index.tsx': module,
+          'src/client-entry.ts': `export { getRouter } from './router'\n`,
+          'src/ssr-entry.ts': `export { getRouter } from './router'\n`,
+        },
+        entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
+        start: {
+          router: {
+            codeSplittingOptions: {
+              defaultBehavior: [['loader'], ['component']] as Array<
+                Array<'loader' | 'component'>
+              >,
+            },
+          },
+        },
+      })
+
+    // Start rewrites a server fn written in place; `satisfies`, `!` and an
+    // object are values the chunk compile does not take.
+    test.each([
+      `createServerFn().handler(async () => '${SECRET}') as any`,
+      `createServerFn().handler(async () => '${SECRET}') satisfies unknown`,
+      `createServerFn().handler(async () => '${SECRET}')!`,
+      `{ handler: createServerFn().handler(async () => '${SECRET}') as any }`,
+    ])(
+      'router.codeSplittingOptions: a loader `%s` stays in the route module and runs on the server',
+      async (loader) => {
+        const built = await build(routeModule(loader))
+        expect(await filesWithSecret(built.client.outDir)).toEqual([])
+        expect((await built.ssr.run(runLoader)).result).toEqual({
+          value: SECRET,
+        })
+      },
+    )
+
+    // A call stays in the route module: the compiler cannot tell it from an
+    // object-form loader.
+    test.each([
+      {
+        loader: `createServerOnlyFn(async () => '${SECRET}') as any`,
+        client: {
+          error:
+            'createServerOnlyFn() functions can only be called on the server!',
+        },
+      },
+      {
+        loader: `createIsomorphicFn().server(async () => '${SECRET}').client(async () => 'client value') as any`,
+        client: { value: 'client value' },
+      },
+      {
+        loader: `(async () => createIsomorphicFn().server(() => '${SECRET}').client(() => 'client value')()) satisfies unknown`,
+        client: { value: 'client value' },
+      },
+    ])(
+      'router.codeSplittingOptions: a loader `$loader` configured for splitting runs as compiled for each build',
+      async ({ loader, client }) => {
+        const built = await build(routeModule(loader))
+        expect(await filesWithSecret(built.client.outDir)).toEqual([])
+        expect((await built.client.run(runLoader)).result).toEqual(client)
+        expect((await built.ssr.run(runLoader)).result).toEqual({
+          value: SECRET,
+        })
+      },
+    )
+  })
+}

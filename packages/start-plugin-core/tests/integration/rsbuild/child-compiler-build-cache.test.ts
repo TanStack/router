@@ -1,0 +1,116 @@
+// Rsbuild's persistent cache with a worker child compiler that newly builds a
+// module the client restores: the hydrated page is the one an uncached build gives.
+import { expect, test } from 'vitest'
+import { documentRootFile } from '../../request-probe'
+import { openTestPage } from '../../test-page'
+import { buildStart } from '../../build-start'
+import { rsbuildEntries } from '../route-css-cases'
+import { workerPlugin } from './worker-plugin'
+
+const rsbuildConfig = {
+  performance: { buildCache: true },
+  environments: {
+    client: { tools: { rspack: { plugins: [workerPlugin] } } },
+  },
+}
+
+test('a route that became a page is in the client route tree after the worker newly imports the tree', async () => {
+  const cold = await buildStart({
+    bundler: 'rsbuild',
+    rsbuildConfig,
+    files: {
+      ...rsbuildEntries,
+      'src/routes/__root.tsx': documentRootFile,
+      'src/routes/index.tsx': `import { useEffect, useState } from 'react'
+import { Link, createFileRoute } from '@tanstack/react-router'
+export const Route = createFileRoute('/')({ component: Index })
+function Index() {
+  const [hydrated, setHydrated] = useState(false)
+  useEffect(() => setHydrated(true), [])
+  return (
+    <main data-hydrated={String(hydrated)}>
+      <Link to="/review">go to review</Link>
+    </main>
+  )
+}
+`,
+      // A server route only: not in the client's route tree
+      'src/routes/review.tsx': `import { createFileRoute } from '@tanstack/react-router'
+export const Route = createFileRoute('/review')({
+  server: { handlers: { GET: () => new Response('MARK_REVIEW_API') } },
+})
+`,
+      'src/worker.ts': `self.onmessage = () => self.postMessage('ok')
+`,
+    },
+  })
+  const warm = await cold.rebuild({
+    'src/routes/review.tsx': `import { createFileRoute } from '@tanstack/react-router'
+export const Route = createFileRoute('/review')({
+  component: () => <p>MARK_REVIEW_PAGE</p>,
+})
+`,
+    'src/worker.ts': `import { routeTree } from './routeTree.gen'
+self.onmessage = () => self.postMessage(Object.keys(routeTree.children ?? {}))
+`,
+  })
+  const { url } = await warm.preview()
+  const page = await openTestPage(url)
+  await page.page.locator('main[data-hydrated="true"]').waitFor()
+  await page.page.getByRole('link', { name: 'go to review' }).click()
+  await page.waitForText('MARK_REVIEW_PAGE')
+  expect(page.errors).toEqual([])
+})
+
+test('the page calls the server fn a shared module became after the worker newly imports the module', async () => {
+  const cold = await buildStart({
+    bundler: 'rsbuild',
+    rsbuildConfig,
+    files: {
+      ...rsbuildEntries,
+      'src/routes/__root.tsx': documentRootFile,
+      'src/base.ts': `export const base = {
+  handler: (fn: () => Promise<string>) => fn,
+}
+`,
+      'src/fns.ts': `import { base } from './base'
+export const getGreeting = base.handler(async () => 'MARK_GREETING')
+`,
+      'src/routes/index.tsx': `import { useEffect, useState } from 'react'
+import { createFileRoute } from '@tanstack/react-router'
+import { getGreeting } from '../fns'
+export const Route = createFileRoute('/')({ component: Index })
+function Index() {
+  const [result, setResult] = useState('waiting')
+  useEffect(() => {
+    Promise.resolve()
+      .then(() => getGreeting())
+      .then(
+        (value) => setResult('RESULT=' + String(value)),
+        (error: Error) => setResult('ERROR=' + error.message),
+      )
+  }, [])
+  return <p data-result>{result}</p>
+}
+`,
+      'src/worker.ts': `self.onmessage = () => self.postMessage('ok')
+`,
+    },
+  })
+  // `fns.ts`, which the client restores, is unchanged
+  const warm = await cold.rebuild({
+    'src/base.ts': `import { createServerFn } from '@tanstack/react-start'
+export const base = createServerFn()
+`,
+    'src/worker.ts': `import { getGreeting } from './fns'
+self.onmessage = async () => self.postMessage(await getGreeting())
+`,
+  })
+  const { url } = await warm.preview()
+  const page = await openTestPage(url)
+  await page.waitForText(/^(RESULT|ERROR)=/, { selector: 'p[data-result]' })
+  expect(await page.page.locator('p[data-result]').textContent()).toBe(
+    'RESULT=MARK_GREETING',
+  )
+  expect(page.errors).toEqual([])
+})

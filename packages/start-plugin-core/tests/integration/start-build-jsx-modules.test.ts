@@ -1,0 +1,83 @@
+/**
+ * One Vite production build of `.jsx` modules (SPEC §2.1, J4.1, J2.1).
+ */
+import { beforeAll, expect, test } from 'vitest'
+import { closeAfterAll } from '../file-end'
+import {
+  buildStartShared,
+  callByIdExports,
+  callByIdPrelude,
+  requestsOfPrelude,
+} from '../build-harness'
+import type { StartBuild } from '../build-harness'
+
+const files = {
+  'src/db.server.js': `export const db = { user: () => 'MARK_USER' }\n`,
+  'src/fns.jsx': `import { createServerFn } from '@tanstack/react-start'
+import { db } from './db.server'
+export const getUser = createServerFn().handler(async () => db.user())
+export function Badge({ name }) {
+  return <span className="badge">{name}</span>
+}
+`,
+  'src/routes/index.jsx': `import { createFileRoute } from '@tanstack/react-router'
+import { Badge } from '../fns'
+export const Route = createFileRoute('/')({ component: Page })
+function Page() {
+  return <main>MARK_JSX_PAGE <Badge name="Ada" /></main>
+}
+`,
+  'src/client-entry.ts': `export { getUser, Badge } from './fns'
+export { getRouter } from './router'
+export { createElement, renderPath, renderToString } from '../harness/render'
+`,
+  'src/ssr-entry.ts': `export * from './client-entry'
+${callByIdExports}`,
+}
+
+let build: StartBuild
+const openBuild = closeAfterAll()
+beforeAll(async () => {
+  build = await openBuild(() =>
+    buildStartShared({
+      files,
+      entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
+    }),
+  )
+}, 60_000)
+
+test('vite build: a .jsx server fn module and a .jsx route file: the client calls by id without the handler, the route component is lazy and renders', async () => {
+  const { client, ssr } = build
+  expect({
+    handler: client.where('MARK_USER'),
+    page: client.where('MARK_JSX_PAGE'),
+  }).toEqual({ handler: 'nowhere', page: 'lazy' })
+  const clientRun = (
+    await client.run(`${requestsOfPrelude}return {
+  url: entry.getUser.url,
+  requests: await requestsOf(entry.getUser),
+  badge: entry.renderToString(entry.createElement(entry.Badge, { name: 'Ada' })),
+  page: await entry.renderPath(entry.getRouter().routeTree, '/'),
+}`)
+  ).result as {
+    url: string
+    requests: Array<unknown>
+    badge: string
+    page: string
+  }
+  expect(clientRun.requests).toEqual([{ url: clientRun.url, method: 'GET' }])
+  expect(clientRun.badge).toBe('<span class="badge">Ada</span>')
+  expect(clientRun.page).toContain(
+    'MARK_JSX_PAGE <span class="badge">Ada</span>',
+  )
+  const { result } = await ssr.run(`${callByIdPrelude}return {
+  byId: await callById(serverFnId(${JSON.stringify(clientRun.url)})),
+  page: await entry.renderPath(entry.getRouter().routeTree, '/'),
+}`)
+  expect(result).toEqual({
+    byId: 'MARK_USER',
+    page: expect.stringContaining(
+      'MARK_JSX_PAGE <span class="badge">Ada</span>',
+    ),
+  })
+})

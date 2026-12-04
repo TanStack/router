@@ -70,9 +70,12 @@ Each inferred `build:<toolchain>:<mode>` and `test:e2e--<toolchain>-<mode>` targ
 ## 4. Build behavior and webServer command
 
 Each inferred e2e target depends on the inferred `build:<toolchain>:<mode>`
-target. It runs `vite build && tsc --noEmit` or
+target. It runs `vite build --bypass-lock && tsc --noEmit` or
 `rsbuild build && tsc --noEmit`, selecting the toolchain explicitly. Ordinary
-package build scripts do not need to know about E2E mocking.
+package build scripts do not need to know about E2E mocking. Each mode builds
+into its own `E2E_DIST_DIR`, so `--bypass-lock` lets it overlap the project's
+plain `build` or another mode on one agent: Vite's command lock keys on root,
+config file and mode, not on the output directory.
 
 The React, Solid, and Vue basic examples preload the same MSW handlers in
 Nx prerender builds (through mode metadata) and Playwright application servers
@@ -88,7 +91,9 @@ Application code uses the public URL in both cases; test setup enables mocking.
 The inferred build target uses standard production inputs and explicit mode-
 specific outputs (`dist-<toolchain>-<mode>`). Mode env values are passed through
 the target command env, so they do not need to be duplicated as target input
-env hashes.
+env hashes. The one variable from outside, `TSR_COMPILER_VERIFY` (CI turns the
+compiler's self-checks on), is an input of every inferred target through the
+`compilerSelfChecks` named input in `nx.json`.
 
 Because of this, Playwright `webServer.command` should only start the app.
 

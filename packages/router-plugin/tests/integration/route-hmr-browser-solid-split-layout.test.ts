@@ -1,0 +1,153 @@
+/**
+ * A Solid route file edit that adds or removes a split component next to components that stay: every save shows
+ * in place (SPEC J3.2), on the open route and on one the page has not shown. main reloaded the page (it compared
+ * the whole split layout, so an added or removed component read as a move).
+ */
+import { describe } from 'vitest'
+import { it } from '../test'
+import type { BrowserPage } from '@tanstack/compiler-test-utils/browser'
+import type { RouterFixtures } from '../test'
+
+type Bundler = 'vite' | 'rsbuild' | 'webpack'
+
+interface App {
+  page: BrowserPage
+  edit: (
+    files: Record<string, string>,
+    expected: string,
+  ) => Promise<{ reloaded: boolean; errors: Array<string> }>
+}
+
+async function open(
+  {
+    openRouteHmrPage,
+    openWebpackHmrPage,
+  }: Pick<RouterFixtures, 'openRouteHmrPage' | 'openWebpackHmrPage'>,
+  bundler: Bundler,
+  files: Record<string, string>,
+  ready: string,
+): Promise<App> {
+  if (bundler === 'webpack') {
+    return openWebpackHmrPage({ target: 'solid', files, ready })
+  }
+  return openRouteHmrPage({
+    bundler,
+    target: 'solid',
+    files,
+    ready,
+  })
+}
+
+const index = (groupings: string, version: number, error: boolean) =>
+  `import { createFileRoute } from '@tanstack/solid-router'
+export const Route = createFileRoute('/')({
+  codeSplitGroupings: ${groupings},
+  loader: () => 'data',${error ? '\n  errorComponent: Oops,' : ''}
+  component: Page,
+})
+function Page() {
+  return <p>page v${version}</p>
+}${error ? '\nfunction Oops() {\n  return <p>oops</p>\n}' : ''}
+`
+
+const apart = `[['loader'], ['component'], ['errorComponent']]`
+
+/** Whether the page still runs the document it loaded first, once `check` holds in it. */
+async function sameDocumentOnce(
+  page: BrowserPage,
+  check: string,
+): Promise<boolean> {
+  const kept = await page.page.waitForFunction(
+    `(${check}) && String(window.__keptDocument === true)`,
+    undefined,
+    { timeout: 15_000 },
+  )
+  return (await kept.jsonValue()) === 'true'
+}
+
+describe.each(['vite', 'rsbuild', 'webpack'] as const)(
+  '%s: a solid app',
+  (bundler) => {
+    it('adds, edits and removes the error component of the open route in place', async ({
+      expect,
+      openRouteHmrPage,
+      openWebpackHmrPage,
+    }) => {
+      const app = await open(
+        { openRouteHmrPage, openWebpackHmrPage },
+        bundler,
+        { 'routes/index.tsx': index(apart, 1, false) },
+        'page v1',
+      )
+      const saves = [true, true, false, false, true, true]
+      for (const [i, error] of saves.entries()) {
+        const v = i + 2
+        expect(
+          await app.edit(
+            { 'routes/index.tsx': index(apart, v, error) },
+            `page v${v}`,
+          ),
+          `save v${v}`,
+        ).toEqual({ reloaded: false, errors: [] })
+      }
+    })
+
+    it('adds and removes the error component of a route the page has not shown, in place', async ({
+      expect,
+      openRouteHmrPage,
+      openWebpackHmrPage,
+    }) => {
+      const extra = (error: boolean) =>
+        `import { createFileRoute } from '@tanstack/solid-router'
+export const Route = createFileRoute('/extra')({${error ? '\n  errorComponent: () => <p>oops</p>,' : ''}
+  component: () => <p>extra</p>,
+})
+`
+      const app = await open(
+        { openRouteHmrPage, openWebpackHmrPage },
+        bundler,
+        {
+          'routes/index.tsx': `import { createFileRoute } from '@tanstack/solid-router'
+export const Route = createFileRoute('/')({ component: () => <p>home</p> })
+`,
+          'routes/extra.tsx': extra(false),
+        },
+        'home',
+      )
+      await app.page.page.evaluate('window.__keptDocument = true')
+      const option = `window.__APP_ROUTER__.routesById['/extra'].options.errorComponent`
+      for (const error of [true, false]) {
+        await app.edit({ 'routes/extra.tsx': extra(error) }, 'home')
+        expect(
+          await sameDocumentOnce(app.page, error ? option : `!${option}`),
+          `errorComponent ${error ? 'added' : 'removed'}`,
+        ).toBe(true)
+      }
+    })
+
+    it('reloads once to remove the error component sharing the chunk of the open route component, then edits and adds it back in place', async ({
+      expect,
+      openRouteHmrPage,
+      openWebpackHmrPage,
+    }) => {
+      const shared = `[['loader'], ['component', 'errorComponent']]`
+      const app = await open(
+        { openRouteHmrPage, openWebpackHmrPage },
+        bundler,
+        { 'routes/index.tsx': index(shared, 1, true) },
+        'page v1',
+      )
+      const saves = [false, false, true, true]
+      for (const [i, error] of saves.entries()) {
+        const v = i + 2
+        expect(
+          await app.edit(
+            { 'routes/index.tsx': index(shared, v, error) },
+            `page v${v}`,
+          ),
+          `save v${v}`,
+        ).toEqual({ reloaded: v === 2, errors: [] })
+      }
+    })
+  },
+)

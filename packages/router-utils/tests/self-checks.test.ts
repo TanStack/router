@@ -1,0 +1,54 @@
+/**
+ * Self-checks throw on a violated invariant in tests and warn once per module
+ * for users. Only a compiler bug violates one, so the wording is checked on
+ * the formatter.
+ */
+import { describe, expect, it, vi } from 'vitest'
+import {
+  SELF_CHECKS,
+  invariantDiagnostic,
+  invariantViolated,
+} from '../src/compiler/self-checks'
+
+const violation = {
+  effect: '`cache` may exist twice, with separate state in two chunks',
+  detail:
+    'placement: `cache` (/app/src/routes/a.tsx:3), an identity or state, is declared in 2 outputs: env, split:component',
+  range: { start: 40, end: 52 },
+}
+
+describe('self-checks', () => {
+  it('are on in the test runs, where a violated invariant throws', () => {
+    expect(SELF_CHECKS).toBe(true)
+    expect(() => invariantViolated(violation)).toThrow(violation.detail)
+  })
+
+  it("are off in users' runs, where a violated invariant is returned for the warning", async () => {
+    vi.stubEnv('TSR_COMPILER_VERIFY', undefined)
+    vi.resetModules()
+    try {
+      const off = await import('../src/compiler/self-checks')
+      expect(off.SELF_CHECKS).toBe(false)
+      expect(off.invariantViolated(violation)).toBe(violation)
+    } finally {
+      vi.unstubAllEnvs()
+      vi.resetModules()
+    }
+  })
+
+  it('word the warning of a module as an internal compiler error to report', () => {
+    const d = invariantDiagnostic(
+      '[tanstack-router] ',
+      'src/routes/a.tsx',
+      violation,
+    )
+    expect(d).toMatchObject({
+      severity: 'warning',
+      code: 'internal-invariant',
+      range: violation.range,
+    })
+    expect(d.message).toBe(
+      '[tanstack-router] Internal compiler error in src/routes/a.tsx: the compiled output may be wrong (`cache` may exist twice, with separate state in two chunks). Please report it at https://github.com/TanStack/router/issues with this file.',
+    )
+  })
+})

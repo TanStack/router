@@ -1,0 +1,142 @@
+/**
+ * The edit rows of hydrate-dev.test.ts (SPEC J5.2, G10) on Start's Rsbuild dev
+ * server with React and Solid; its own file so each bundler's dev servers run
+ * in their own worker.
+ */
+import { describe, expect, test } from 'vitest'
+import { pluginReact } from '@rsbuild/plugin-react'
+import { openTestPage } from '../test-page'
+import {
+  reportedErrors,
+  startRsbuildStartDevServer,
+} from '../rsbuild-dev-server'
+import {
+  editLoadedChild,
+  expectEditsReached,
+  expectRouteBoundaryCounts,
+  reactApp,
+  reactWidgets,
+  solidApp,
+  solidRouteWithBoundary,
+  solidWidgets,
+} from './hydrate-dev-edits'
+import { solidAppConfig } from './hydrate-pages'
+
+describe('Rsbuild dev', () => {
+  test('React: a loaded child hot-updates in place, and a sibling opened later shows the edited version', async () => {
+    const server = await startRsbuildStartDevServer({
+      hmr: true,
+      browser: true,
+      config: { tools: { htmlPlugin: false }, plugins: [pluginReact()] },
+      files: {
+        ...reactApp,
+        'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
+import { Widgets } from '../widgets'
+export const Route = createFileRoute('/')({ component: Widgets })
+`,
+        'src/widgets.tsx': reactWidgets('<i>v1</i>', 'capture-v1'),
+      },
+    })
+    expect(reportedErrors(server)).toEqual([])
+    const browser = await openTestPage(server.url!)
+    await browser.waitForText('hydrated', {
+      selector: '[data-testid=hydrated]',
+    })
+    expectEditsReached(await editLoadedChild(server, browser, reactWidgets))
+    expect(reportedErrors(server)).toEqual([])
+    expect(browser.loads()).toBe(1)
+    expect(browser.errors).toEqual([])
+  })
+
+  test('Solid: a loaded child hot-updates in place, and a sibling opened later shows the edited version', async () => {
+    const server = await startRsbuildStartDevServer({
+      framework: 'solid',
+      hmr: true,
+      browser: true,
+      config: {
+        ...solidAppConfig.rsbuildConfig,
+        tools: { htmlPlugin: false },
+      },
+      files: {
+        ...solidApp,
+        'src/widgets.tsx': solidWidgets('<i>v1</i>', 'capture-v1'),
+      },
+    })
+    expect(reportedErrors(server)).toEqual([])
+    const browser = await openTestPage(server.url!)
+    await browser.waitForText('hydrated', {
+      selector: '[data-testid=hydrated]',
+    })
+    expectEditsReached(await editLoadedChild(server, browser, solidWidgets))
+    expect(reportedErrors(server)).toEqual([])
+    expect(browser.loads()).toBe(1)
+    expect(browser.errors).toEqual([])
+  })
+
+  test('React: an edit inside a boundary of a route component updates the boundary without refreshing the route', async () => {
+    const route = (
+      text: string,
+    ) => `import { createFileRoute } from '@tanstack/react-router'
+import { Hydrate } from '@tanstack/react-start'
+import { visible } from '@tanstack/react-start/hydration'
+export const Route = createFileRoute('/')({
+  loader: () => {
+    const page = globalThis as any
+    page.__loads = (page.__loads ?? 0) + 1
+    return 'data'
+  },
+  component: Home,
+})
+function Home() {
+  return <section><Hydrate when={visible()}><p data-testid="deferred">{'${text}'}</p></Hydrate></section>
+}
+`
+    const server = await startRsbuildStartDevServer({
+      hmr: true,
+      browser: true,
+      config: { tools: { htmlPlugin: false }, plugins: [pluginReact()] },
+      files: { ...reactApp, 'src/routes/index.tsx': route('deferred-v1') },
+    })
+    expect(reportedErrors(server)).toEqual([])
+    const browser = await openTestPage(server.url!)
+    await browser.waitForText('hydrated', {
+      selector: '[data-testid=hydrated]',
+    })
+    await browser.waitForText('deferred-v1', {
+      selector: '[data-testid=deferred]',
+    })
+    const loads = () =>
+      browser.page.evaluate(() => (globalThis as any).__loads ?? 0)
+    const before = await loads()
+    await server.edit({ 'src/routes/index.tsx': route('deferred-v2') })
+    await browser.waitForText('deferred-v2', {
+      selector: '[data-testid=deferred]',
+    })
+    await server.edit({ 'src/routes/index.tsx': route('deferred-v3') })
+    await browser.waitForText('deferred-v3', {
+      selector: '[data-testid=deferred]',
+    })
+    expect({
+      loads: await loads(),
+      pageLoads: browser.loads(),
+      errors: browser.errors,
+    }).toEqual({ loads: before, pageLoads: 1, errors: [] })
+  })
+
+  test('Solid: a boundary written in a split route component loads on a click, hydrates and counts', async () => {
+    const server = await startRsbuildStartDevServer({
+      framework: 'solid',
+      hmr: true,
+      browser: true,
+      config: {
+        ...solidAppConfig.rsbuildConfig,
+        tools: { htmlPlugin: false },
+      },
+      files: { ...solidApp, ...solidRouteWithBoundary },
+    })
+    expect(reportedErrors(server)).toEqual([])
+    const browser = await openTestPage(server.url!)
+    await expectRouteBoundaryCounts(browser)
+    expect(reportedErrors(server)).toEqual([])
+  })
+})

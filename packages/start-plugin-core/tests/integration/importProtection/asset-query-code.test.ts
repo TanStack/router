@@ -1,0 +1,68 @@
+/**
+ * A script imported under an asset query its bundler ignores on a script is the
+ * file's code, compiled by Start (SPEC J4.1) and judged by import protection (J6.1).
+ */
+import { describe, expect, test } from 'vitest'
+import { buildStart } from '../../build-start'
+import {
+  rejection,
+  reportedViolations,
+} from '../../importProtection/start-apps'
+import type { StartBundler } from '../../build-harness'
+
+const queries: Array<[StartBundler, string]> = [
+  ['vite', '?inline'],
+  ['rsbuild', '?inline'],
+  ['rsbuild', '?url'],
+  ['rsbuild', '?sharedworker'],
+]
+
+const build = (bundler: StartBundler, session: string, use: string) =>
+  buildStart({
+    bundler,
+    files: {
+      'src/lib/session.ts': session,
+      'src/entry.ts': use,
+    },
+    entry: 'src/entry.ts',
+  })
+
+describe.each(queries)(
+  '%s build: a script imported with %s',
+  (bundler, query) => {
+    const specifier = JSON.stringify(`./lib/session.ts${query}`)
+
+    test('is compiled: a server function is the client call, without its handler', async () => {
+      const { client } = await build(
+        bundler,
+        `import { createServerFn } from '@tanstack/react-start'
+export const getSecret = createServerFn().handler(async () => 'MARK_HANDLER')
+`,
+        `import { getSecret } from ${specifier}
+;(globalThis as any).getSecret = getSecret
+`,
+      )
+      expect(client.where('MARK_HANDLER')).toBe('nowhere')
+    })
+
+    test('its import of a denied specifier fails the build, naming the module', async () => {
+      const error = await rejection(
+        build(
+          bundler,
+          `import { getCookie } from '@tanstack/react-start/server'
+export const read = () => getCookie('sid')
+`,
+          `import { read } from ${specifier}
+;(globalThis as any).read = read
+`,
+        ),
+      )
+      expect(reportedViolations(error)).toEqual([
+        {
+          environment: 'client',
+          importer: expect.stringMatching(/^src\/lib\/session\.ts\b/),
+        },
+      ])
+    })
+  },
+)

@@ -1,23 +1,37 @@
-import { expect, test } from 'vitest'
+import { beforeAll, expect, test } from 'vitest'
+import { findDiagnostics } from '@tanstack/compiler-test-utils/diagnostics'
+import { expectNotLoaded } from '@tanstack/compiler-test-utils/importers'
+import { closeAfterAll } from '../file-end'
 import {
-  callProvider,
-  compileAll,
-  compileCode,
-  evaluateModule,
-  importSources,
+  callFromClient,
+  callServerFnThroughCallers,
+  compileError,
+  createStartHost,
+  expectCompileError,
+  inPage,
+  serveCase,
 } from '../regression-helpers'
+import {
+  handlerFiles,
+  handlerModule,
+  handlerModules,
+  handlerRows,
+} from '../compiler-inputs'
+import type { StartHost } from '../start-host'
 
-// The provider module runs the extracted handler: it must keep every module
-// binding the handler closes over, however the handler is written and
-// however its scopes shadow module names.
+// SPEC J4.2, §5.4: the server runs the handler with every module binding it closes over, however scopes shadow them.
+
+let host: StartHost
+const openHost = closeAfterAll()
+beforeAll(async () => {
+  host = await openHost(() => createStartHost())
+}, 60_000)
 
 const head = `import { createServerFn } from '@tanstack/react-start'\n`
-const dbServer = `export const db = { x: () => 'x', y: () => 'y' }`
 
-// Source: Next.js server-actions fixtures server-graph/5, /6, /16
 test('the provider keeps every kind of module binding the handler reads', async () => {
-  const { client, provider } =
-    await compileAll(`${head}import * as ns from './ns'
+  const served = await serveCase(host, {
+    'module.tsx': `${head}import * as ns from './ns'
 var counter = 4
 class Repo {
   static get() {
@@ -27,115 +41,106 @@ class Repo {
 enum Role {
   Admin = 'admin',
 }
-export const fn = createServerFn().handler(async () => [ns.x, counter, Repo.get(), Role.Admin])`)
-  expect(importSources(client)).toEqual([])
-  expect(
-    await callProvider(provider, 'fn', { './ns': `export const x = 'ns'` }),
-  ).toEqual(['ns', 4, 'repo', 'admin'])
+export const fn = createServerFn().handler(async () => [ns.x, counter, Repo.get(), Role.Admin])`,
+    'ns.ts': `export const x = 'ns'\n`,
+  })
+  expectNotLoaded(await served.loads(), ['./ns'])
+  expect(await callServerFnThroughCallers(served, 'module.fn')).toEqual([
+    'ns',
+    4,
+    'repo',
+    'admin',
+  ])
 })
 
-test.each<{
-  name: string
-  code: string
-  expected: unknown
-  read?: (value: any) => Promise<unknown>
-}>([
-  {
-    // Source: Next.js server-actions fixtures server-graph/7, /44
-    name: 'a named function expression',
-    code: `export const fn = createServerFn().handler(async function deleteItem() {
-  return deleteItem.name + db.x()
-})`,
-    expected: 'deleteItemx',
-  },
-  {
-    // Source: Next.js server-actions fixtures server-graph/59
-    name: 'a function using this, arguments and new.target',
-    code: `export const fn = createServerFn().handler(async function (this: unknown) {
-  return [typeof this, arguments.length, new.target === undefined, db.x()]
-})`,
-    expected: ['undefined', 1, true, 'x'],
-  },
-  {
-    // Source: Next.js server-actions fixtures server-graph/14 (streaming)
-    name: 'an async generator',
-    code: `export const fn = createServerFn().handler(async function* () {
-  yield db.x()
-  yield 'done'
-})`,
-    read: async (iterator: AsyncIterable<unknown>) => {
+const dbServer = handlerFiles['db.server.ts']
+
+// `iterate`: an async iterable, read on each side
+test.each(handlerRows)(
+  'the handler can be $name',
+  async ({ code, expected, iterate }) => {
+    const served = await serveCase(host, {
+      'module.tsx': handlerModule(code),
+      ...handlerFiles,
+    })
+    expectNotLoaded(await served.loads(), handlerModules)
+    if (!iterate) {
+      expect(await callServerFnThroughCallers(served, 'module.fn')).toEqual(
+        expected,
+      )
+      return
+    }
+    const client = await inPage(
+      served,
+      `const values = []
+for await (const value of await module.fn()) {
+  values.push(value)
+}
+return values`,
+    )
+    const ssr = await served.ssr()
+    const server = await served.inRequest(async () => {
       const values: Array<unknown> = []
-      for await (const value of iterator) {
+      for await (const value of (await ssr.fn()) as AsyncIterable<unknown>) {
         values.push(value)
       }
       return values
-    },
-    expected: ['x', 'done'],
-  },
-  {
-    // Source: Next.js server-actions fixtures server-graph/31
-    name: 'an object literal method',
-    code: `export const fn = createServerFn().handler({
-  async f() {
-    return db.x()
-  },
-}.f)`,
-    expected: 'x',
-  },
-  {
-    // Source: Next.js server-actions fixtures server-graph/21, /26
-    name: 'a wrapper call',
-    code: `import { withAuth } from './auth.server'
-export const fn = createServerFn().handler(withAuth(async () => db.x()))`,
-    expected: 'auth:x',
-  },
-  {
-    // Source: Next.js server-actions fixtures server-graph/25
-    name: 'a function declared after the server fn',
-    code: `export const fn = createServerFn().handler(impl)
-async function impl() {
-  return inner()
-  async function inner() {
-    return db.x()
-  }
-}`,
-    expected: 'x',
-  },
-  {
-    // Source: Next.js server-actions fixtures server-graph/28, /30
-    name: 'a call of a server fn declared later',
-    code: `export const fn = createServerFn().handler(async () => (await later()) + db.x())
-export const later = createServerFn().handler(async () => 'later:')`,
-    expected: 'later:x',
-  },
-  {
-    name: 'a parenthesized non-null initializer',
-    code: `export const fn = (createServerFn().handler(async () => db.x()))!`,
-    expected: 'x',
-  },
-])(
-  'the handler can be $name',
-  async ({ code, expected, read = async (value) => value }) => {
-    const compiled = await compileAll(
-      `${head}import { db } from './db.server'\n${code}`,
-    )
-    for (const caller of [compiled.client, compiled.ssr]) {
-      expect(importSources(caller)).toEqual([])
-    }
-    const value = await callProvider(compiled.provider, 'fn', {
-      './db.server': dbServer,
-      './auth.server': `export const withAuth = (fn) => async (opts) => 'auth:' + (await fn(opts))`,
     })
-    expect(await read(value)).toEqual(expected)
+    expect(server, 'read by server code').toEqual(client)
+    expect(client).toEqual(expected)
   },
 )
 
-// Each handler reads the module binding `value` (or `key`) through a scope
-// that also declares, or seems to declare, the same name.
+// SPEC J4.1, J4.2, G5
+test('the handler can be a createIsomorphicFn call, or the module is reported', async () => {
+  const code = `${head}import { createIsomorphicFn } from '@tanstack/react-start'
+import { db } from './db.server'
+export const fn = createServerFn().handler(
+  createIsomorphicFn()
+    .server(async () => db.x())
+    .client(() => 'client'),
+)`
+  const startCase = await host.case({ 'module.tsx': code, ...handlerFiles })
+  const mark = startCase.diagnostics().length
+  for (const environment of ['client', 'ssr'] as const) {
+    const failure = await compileError(startCase, environment)
+    if (failure !== undefined) {
+      expectCompileError(failure, { source: code, at: undefined })
+      return
+    }
+  }
+  const reported = findDiagnostics(startCase.diagnostics().slice(mark), {
+    file: startCase.file(),
+  })
+  if (reported.length === 0) {
+    expectNotLoaded(await startCase.loads(), handlerModules)
+    expect(await callServerFnThroughCallers(startCase, 'module.fn')).toBe('x')
+  }
+})
+
+// in a `.ts` module `<T>value` is a type assertion, not JSX
+test('a handler in a .ts module can use angle-bracket type assertions', async () => {
+  const file = 'module.ts'
+  const served = await serveCase(
+    host,
+    {
+      [file]: `${head}import { db } from './db.server'
+const identity = <T>(value: T) => value
+export const fn = createServerFn().handler(async () => <string>identity(<unknown>db.x()))`,
+      'db.server.ts': dbServer,
+    },
+    { file },
+  )
+  expectNotLoaded(await served.loads(file), ['./db.server'])
+  expect(
+    await callServerFnThroughCallers(served, 'module.fn', undefined, { file }),
+  ).toBe('x')
+})
+
+// a scope that declares, or seems to declare, the same name
 test.each<{ name: string; code: string; data?: unknown; expected: unknown }>([
   {
-    // Source: @vitejs/plugin-rsc hoist/function-hoist-block.js (block-level
-    // functions are block scoped in modules)
+    // Block-level functions are block scoped in modules.
     name: 'past a function declared in a nested block',
     code: `const value = 'outer'
 export const fn = createServerFn().handler(async () => {
@@ -148,7 +153,6 @@ export const fn = createServerFn().handler(async () => {
     expected: 'outer',
   },
   {
-    // Source: @vitejs/plugin-rsc hoist/catch-binding-shadow.js
     name: 'past a catch parameter of the same name',
     code: `const value = { message: 'outer' }
 export const fn = createServerFn().handler(async () => {
@@ -162,7 +166,6 @@ export const fn = createServerFn().handler(async () => {
     expected: ['inner', 'outer'],
   },
   {
-    // Source: @vitejs/plugin-rsc hoist/class-declaration-in-body.js
     name: 'from a class declared in the handler',
     code: `const value = 'outer'
 export const fn = createServerFn().handler(async () => {
@@ -176,7 +179,6 @@ export const fn = createServerFn().handler(async () => {
     expected: 'outer',
   },
   {
-    // Source: @vitejs/plugin-rsc hoist/computed-destructuring-key-captures-outer-binding.js
     name: 'through a computed destructuring key',
     code: `const key = 'value'
 export const fn = createServerFn().handler(async ({ data }) => {
@@ -187,15 +189,13 @@ export const fn = createServerFn().handler(async ({ data }) => {
     expected: 'picked',
   },
   {
-    // Source: @vitejs/plugin-rsc hoist/destructured-param-default-bound.js
     name: 'from a destructured parameter default',
     code: `const value = 'outer'
 export const fn = createServerFn().handler(async ({ data: { x = value } = {} }) => x)`,
     expected: 'outer',
   },
   {
-    // Source: @vitejs/plugin-rsc scope/param-default-var-hoisting.js
-    // (parameter defaults do not see var declarations of the body)
+    // Parameter defaults do not see var declarations of the body.
     name: 'from a parameter default next to a var of the same name',
     code: `const value = 'outer'
 export const fn = createServerFn().handler(async ({ data = value }) => {
@@ -205,7 +205,6 @@ export const fn = createServerFn().handler(async ({ data = value }) => {
     expected: ['outer', 'inner'],
   },
   {
-    // Source: @vitejs/plugin-rsc hoist/shadow-partial-if-block-over-outer-local.js
     name: 'past a block that shadows it in one branch',
     code: `const value = 'outer'
 export const fn = createServerFn().handler(async () => {
@@ -221,8 +220,6 @@ export const fn = createServerFn().handler(async () => {
     expected: ['inner', 'outer'],
   },
   {
-    // Source: @vitejs/plugin-rsc scope/let-const-block.js;
-    // typescript-eslint class/declaration/static-block.js
     name: 'next to loop, switch and static block locals of the same name',
     code: `const value = 'outer'
 export const fn = createServerFn().handler(async ({ data }) => {
@@ -249,7 +246,6 @@ export const fn = createServerFn().handler(async ({ data }) => {
     expected: [0, 'case', 'outer', 'outer'],
   },
   {
-    // Source: @vitejs/plugin-rsc hoist/self-ref-inner-shadow.js
     name: 'next to an inner function expression named like the server fn',
     code: `const value = 1
 export const fn = createServerFn().handler(async ({ data }) => {
@@ -262,7 +258,6 @@ export const fn = createServerFn().handler(async ({ data }) => {
     expected: 1,
   },
   {
-    // Source: @vitejs/plugin-rsc hoist/methods.js
     name: 'as computed method names',
     code: `const key = 'computed'
 export const fn = createServerFn().handler(async () => {
@@ -277,7 +272,7 @@ export const fn = createServerFn().handler(async () => {
     expected: [['computed'], 'static'],
   },
   {
-    // Source: @vitejs/plugin-rsc scope/label.js (labels are not references)
+    // Labels are not references.
     name: 'next to a label of the same name',
     code: `const value = 'outer'
 export const fn = createServerFn().handler(async () => {
@@ -291,14 +286,12 @@ export const fn = createServerFn().handler(async () => {
     expected: 'outer',
   },
   {
-    // Source: React Compiler fixtures (tagged templates)
     name: 'as a template tag',
     code: `const value = (strings: TemplateStringsArray, n: number) => strings[0] + n
 export const fn = createServerFn().handler(async () => value\`id-\${1}\`)`,
     expected: 'id-1',
   },
   {
-    // Source: React Compiler fixtures (shorthand properties)
     name: 'as a shorthand property',
     code: `const value = 'outer'
 export const fn = createServerFn().handler(async () => ({ value }))`,
@@ -307,42 +300,44 @@ export const fn = createServerFn().handler(async () => ({ value }))`,
 ])(
   'the provider keeps a module binding the handler reads $name',
   async ({ code, data, expected }) => {
-    const provider = await compileCode('provider', `${head}${code}`)
-    expect(await callProvider(provider!, 'fn', {}, data)).toEqual(expected)
+    const served = await serveCase(host, {
+      'module.tsx': `${head}${code}`,
+    })
+    expect(await callServerFnThroughCallers(served, 'module.fn', data)).toEqual(
+      expected,
+    )
   },
 )
 
-// Source: @vitejs/plugin-rsc hoist/self-ref-nested-function.js,
-// hoist/direct-recursion-self-binding.js
 test('a handler can call its own server fn', async () => {
-  const provider = await compileCode(
-    'provider',
-    `${head}export const fn = createServerFn().handler(async ({ data }) =>
+  const served = await serveCase(host, {
+    'module.tsx': `${head}export const fn = createServerFn().handler(async ({ data }) =>
   data > 0 ? fn({ data: data - 1 }) : 'done')`,
-  )
-  expect(await callProvider(provider!, 'fn', {}, 2)).toBe('done')
+  })
+  expect(await callServerFnThroughCallers(served, 'module.fn', 2)).toBe('done')
 })
 
-// Source: @vitejs/plugin-rsc hoist/captured-local-assignment.js,
-// wrap-export.test.ts "preserve reference"
 test('a handler and client code can both update an exported let', async () => {
-  const compiled = await compileAll(`${head}export let count = 0
+  const served = await serveCase(host, {
+    'module.tsx': `${head}export let count = 0
 export function changeCount() {
   count += 1
   return count
 }
-export const bump = createServerFn().handler(async () => ++count)`)
-  const client = await evaluateModule(compiled.client)
-  expect(client.changeCount()).toBe(1)
-  expect(client.count).toBe(1)
-  const provider = await evaluateModule(compiled.provider)
-  expect(await callProvider(provider, 'bump')).toBe(1)
-  expect(await callProvider(provider, 'bump')).toBe(2)
+export const bump = createServerFn().handler(async () => ++count)`,
+  })
+  expect(
+    await inPage(served, 'return [module.changeCount(), module.count]'),
+  ).toEqual([1, 1])
+  expect([
+    await callFromClient(served, 'module.bump'),
+    await callFromClient(served, 'module.bump'),
+  ]).toEqual([1, 2])
 })
 
-// Source: Next.js server-actions fixtures server-graph/27
-test('exported helpers the handler uses stay declared in the provider', async () => {
-  const { provider } = await compileAll(`${head}import { db } from './db.server'
+test('exported helpers the handler uses are callable from the handler', async () => {
+  const served = await serveCase(host, {
+    'module.tsx': `${head}import { db } from './db.server'
 export async function load() {
   return db.x()
 }
@@ -356,8 +351,13 @@ export class Repo {
 }
 const local = () => 'w'
 export { local as alias }
-export const fn = createServerFn().handler(async () => [await load(), helper(), Repo.z(), local()])`)
-  expect(
-    await callProvider(provider, 'fn', { './db.server': dbServer }),
-  ).toEqual(['x', 'y', 'z', 'w'])
+export const fn = createServerFn().handler(async () => [await load(), helper(), Repo.z(), local()])`,
+    'db.server.ts': dbServer,
+  })
+  expect(await callServerFnThroughCallers(served, 'module.fn')).toEqual([
+    'x',
+    'y',
+    'z',
+    'w',
+  ])
 })

@@ -1,12 +1,11 @@
 import { fileURLToPath } from 'node:url'
 import path from 'pathe'
 import { createVirtualModule } from '@tanstack/start-plugin-core/vite'
-import { createRscCssCompilerTransforms } from './rscCssTransform'
 import type {
   TanStackStartVitePluginCoreOptions,
   ViteRscForwardSsrResolverStrategy,
 } from '@tanstack/start-plugin-core/vite'
-import type { PluginOption, UserConfig } from 'vite'
+import type { PluginOption, ResolvedConfig, UserConfig } from 'vite'
 
 const isClientEnvironment = (env: { config: { consumer: string } }) =>
   env.config.consumer === 'client'
@@ -27,7 +26,10 @@ export function configureRsc(): {
   providerEnvironmentName: TanStackStartVitePluginCoreOptions['providerEnvironmentName']
   ssrResolverStrategy: TanStackStartVitePluginCoreOptions['ssrResolverStrategy']
   serializationAdapters: TanStackStartVitePluginCoreOptions['serializationAdapters']
-  compilerTransforms: TanStackStartVitePluginCoreOptions['compilerTransforms']
+  rsc: NonNullable<TanStackStartVitePluginCoreOptions['rsc']>
+  isRscScanBuild: NonNullable<
+    TanStackStartVitePluginCoreOptions['isRscScanBuild']
+  >
 } {
   const serializationAdapters: TanStackStartVitePluginCoreOptions['serializationAdapters'] =
     [
@@ -58,10 +60,20 @@ export function configureRsc(): {
     providerEnvironmentName: RSC_ENV_NAME,
     ssrResolverStrategy,
     serializationAdapters,
-    compilerTransforms: createRscCssCompilerTransforms({
-      loadCssExpression: 'import.meta.viteRsc.loadCss()',
-    }),
+    rsc: { loadCssExpression: 'import.meta.viteRsc.loadCss()' },
+    isRscScanBuild,
   }
+}
+
+/**
+ * Whether an environment's build is plugin-rsc's scan (it analyses the rsc
+ * and ssr environments, then builds them again), as its plugin API says
+ * (`getPluginApi`, public since 0.5.38). Loaded on the first ask: the
+ * plugin is an optional peer, installed with RSC only.
+ */
+async function isRscScanBuild(config: ResolvedConfig): Promise<boolean> {
+  const { getPluginApi } = await import('@vitejs/plugin-rsc')
+  return getPluginApi(config)?.manager.isScanBuild === true
 }
 export function reactStartRscVitePlugin(): PluginOption {
   return [
@@ -123,32 +135,6 @@ export function reactStartRscVitePlugin(): PluginOption {
             cssLinkPrecedence?: boolean
           }
         }
-      },
-    },
-
-    {
-      name: 'tanstack-react-start:rsc-scan-virtual-fallback',
-      apply: 'build',
-      applyToEnvironment(env) {
-        return env.name === RSC_ENV_NAME
-      },
-      load: {
-        filter: {
-          id: /^(virtual:tanstack-rsc-runtime|virtual:vite-rsc\/encryption-key)$/,
-        },
-        handler(id) {
-          if (this.environment.config.build.write !== false) return
-
-          if (id === RSC_RUNTIME_VIRTUAL_ID) {
-            return `export { renderToReadableStream, createFromReadableStream, createTemporaryReferenceSet, decodeReply, loadServerAction, decodeAction, decodeFormState } from '@vitejs/plugin-rsc/rsc'`
-          }
-
-          if (id === 'virtual:vite-rsc/encryption-key') {
-            return `export default () => ''`
-          }
-
-          return undefined
-        },
       },
     },
 

@@ -1,0 +1,375 @@
+// Code-split groupings, source text the split route keeps, options that read
+// the Route singleton, root routes and code next to the route options.
+import { describe, expect, it } from 'vitest'
+import {
+  diagnosticsOf,
+  expectDiagnostic,
+  findDiagnostics,
+} from '@tanstack/compiler-test-utils/diagnostics'
+import {
+  expectValidModules,
+  head,
+  holdsMarker,
+  loadRoute,
+} from '../../route-app'
+import { directivesOfFunctionsHolding } from '../../served-code'
+import type { Diagnostic } from '@tanstack/compiler-test-utils/diagnostics'
+import type { RouteApp, RouteAppOptions } from '../../route-app'
+
+describe('code-split groupings', () => {
+  const route = (
+    groupings = '',
+  ) => `${head}export const Route = createFileRoute('/')({
+${groupings}  loader: () => 'data',
+  component: () => <p>page</p>,
+  errorComponent: () => <p>error</p>,
+})
+`
+
+  const works = (loaded: RouteApp) =>
+    loaded.run(`return [
+  await options.loader(),
+  await render('component'),
+  await render('errorComponent'),
+]`)
+
+  /** Which options load together, once the route still works. */
+  async function lazyGroups(code: string, options: RouteAppOptions = {}) {
+    const loaded = await loadRoute(code, options)
+    expect(await works(loaded)).toEqual(['data', '<p>page</p>', '<p>error</p>'])
+    return loaded.groups()
+  }
+
+  /** What compiling the route module threw, and what the dev server reported. */
+  async function compileOutcome(loaded: RouteApp) {
+    let thrown: Array<Diagnostic> | undefined
+    try {
+      await loaded.transform()
+    } catch (error) {
+      thrown = diagnosticsOf(error)
+    }
+    return { thrown, diagnostics: await loaded.diagnostics() }
+  }
+
+  it('of the route split nothing when empty', async () => {
+    expect(await lazyGroups(route(`  codeSplitGroupings: [],\n`))).toEqual([])
+  })
+
+  // Type-invalid input, so a never-fail-silently control (SPEC §8, G5): an
+  // error naming the route file, or a working route that is reported or split
+  // safely (unsplit, or the one group `[['loader']]` the input spells).
+  it('of the route that are not arrays of arrays (type-invalid) are refused, reported or applied safely', async () => {
+    const loaded = await loadRoute(route(`  codeSplitGroupings: ['loader'],\n`))
+    const { thrown, diagnostics } = await compileOutcome(loaded)
+    if (thrown) {
+      expectDiagnostic([...thrown, ...diagnostics], {
+        severity: 'error',
+        file: 'route.tsx',
+        root: loaded.host.root,
+      })
+      return
+    }
+    expect(await works(loaded)).toEqual(['data', '<p>page</p>', '<p>error</p>'])
+    const reported = await loaded.diagnostics()
+    // (a warning: the route works, so it was not refused)
+    const told =
+      findDiagnostics(reported, {
+        severity: 'warning',
+        file: 'route.tsx',
+        root: loaded.host.root,
+      }).length > 0
+    if (!told) {
+      expect([[], [['loader']]]).toContainEqual(await loaded.groups())
+    }
+  })
+
+  it('apply the route option over splitBehavior and defaultBehavior', async () => {
+    expect(
+      await lazyGroups(
+        route(`  codeSplitGroupings: [['component', 'errorComponent']],\n`),
+        {
+          pluginOptions: {
+            codeSplittingOptions: {
+              defaultBehavior: [['loader', 'errorComponent']],
+              splitBehavior: () => [['loader']],
+            },
+          },
+        },
+      ),
+    ).toEqual([['component', 'errorComponent']])
+  })
+})
+
+// Windows checkouts with `autocrlf`: the split route keeps the values the
+// file has untouched (the same source as a module no route registers).
+it('keeps the runtime values of a route file with CRLF line endings', async () => {
+  const lines = (code: string) => code.replaceAll('\n', '\r\n')
+  const source = `${head}const banner = \`first
+second\`
+export const Route = createFileRoute('/')({
+  loader: () => banner,
+  component: () => (
+    <p title="a
+b">
+      text
+      more
+    </p>
+  ),
+})
+`
+  for (const code of [source, lines(source)]) {
+    const route = await loadRoute(code, {
+      files: { 'untouched.tsx': code },
+    })
+    await expectValidModules(route)
+    expect(await route.isLazy('component')).toBe(true)
+    const [split, untouched, lazyUntouched] = await route.run<
+      [unknown, unknown, boolean]
+    >(`const untouched = (await app('untouched.tsx')).Route.options
+return [
+  [options.loader(), await render('component')],
+  [untouched.loader(), await renderComponent(untouched.component)],
+  'preload' in untouched.component,
+]`)
+    // The control is not compiled by the router (no lazy component).
+    expect(lazyUntouched).toBe(false)
+    expect(split).toEqual(untouched)
+    expect((split as Array<unknown>)[0]).toBe('first\nsecond')
+  }
+})
+
+// #2361, #3183: non-ASCII text was printed as escape sequences, which JSX
+// text and attributes do not interpret.
+it('keeps non-ASCII characters of strings, JSX text and JSX attributes', async () => {
+  const route = await loadRoute(`${head}function Labelled({ title, children }) {
+  return <div>{title}: {children}</div>
+}
+export const Route = createFileRoute('/')({
+  loader: () => ({ data: 'Usuário🤠' }),
+  component: () => <Labelled title="标题">Usuário 🤡</Labelled>,
+})
+`)
+  expect(await route.isLazy('component')).toBe(true)
+  expect(
+    await route.run(`return [options.loader(), await render('component')]`),
+  ).toEqual([{ data: 'Usuário🤠' }, '<div>标题: Usuário 🤡</div>'])
+})
+
+describe('split options that read the Route singleton', () => {
+  // `Route` stays in the reference module, so reading it from a split option
+  // must not attribute every dependency of the route options to that option.
+  it.each([
+    {
+      name: 'an inline arrow component',
+      component: `() => <p>{format(Route.useLoaderData().length)}</p>`,
+    },
+    {
+      name: 'an inline named function component',
+      component: `function Posts() {
+    const { page } = Route.useSearch()
+    return <p>{format(page)}</p>
+  }`,
+    },
+  ])(
+    'keep in the route module what only the loader reads, next to $name',
+    async ({ component }) => {
+      const route = await loadRoute(
+        `${head}const format = (value: unknown) => String(value)
+const prefix = 'post:'
+function fetchPosts() {
+  return [prefix + 1].filter((item) => item !== 'MARK_FETCH_POSTS')
+}
+export const Route = createFileRoute('/posts')({
+  loader: () => [fetchPosts(), format(0)],
+  component: ${component},
+})
+`,
+        { routeId: '/posts' },
+      )
+      // SPEC J2.5: the split component's modules hold neither `fetchPosts` nor `prefix`
+      const chunk = await route.loadedBy('component')
+      expect(
+        chunk.some(
+          (code) =>
+            holdsMarker(code, 'MARK_FETCH_POSTS') || holdsMarker(code, 'post:'),
+        ),
+      ).toBe(false)
+      // ... what loads with the route module (the loader's) holds both
+      const eager = await route.eagerModules()
+      expect(
+        ['MARK_FETCH_POSTS', 'post:'].filter((marker) =>
+          eager.some((code) => holdsMarker(code, marker)),
+        ),
+      ).toEqual(['MARK_FETCH_POSTS', 'post:'])
+      await expectValidModules(route)
+      expect(
+        await route.run(`return [
+  options.loader(),
+  await renderRoute({ at: '/posts?page=2' }),
+]`),
+      ).toEqual([[['post:1'], '0'], '<p>2</p>'])
+    },
+  )
+
+  // An imported binding is read-only: `label = ...` would throw at runtime.
+  it('keep a reassigned loader-only binding writable', async () => {
+    const route = await loadRoute(
+      `${head}let label = 'initial'
+label = 'updated'
+export const Route = createFileRoute('/label')({
+  loader: () => label,
+  component: () => <p>{Route.useLoaderData()}</p>,
+})
+`,
+      { routeId: '/label' },
+    )
+    await expectValidModules(route)
+    expect(await route.run('return renderRoute()')).toBe('<p>updated</p>')
+  })
+
+  it('keep a destructuring whose sibling reads Route working', async () => {
+    const route = await loadRoute(`${head}const getRoute = () => Route
+const [cache, routeGetter] = [new Map(), getRoute]
+export const Route = createFileRoute('/')({
+  loader: () => cache.size,
+  component: () => <div>{cache.size}{typeof routeGetter}</div>,
+})
+`)
+    await expectValidModules(route)
+    expect(
+      await route.run(`return [options.loader(), await render('component')]`),
+    ).toEqual([0, '<div>0function</div>'])
+  })
+
+  it.each([
+    {
+      name: 'directly',
+      helpers: `const HEADER = 'Page'
+function usePageTitle() {
+  return \`\${HEADER} - \${Route.fullPath}\`
+}`,
+    },
+    {
+      name: 'through a helper declared later',
+      helpers: `const usePageTitle = () => useTitle()
+const useTitle = () => HEADER + ' - ' + Route.fullPath
+const HEADER = 'Page'`,
+    },
+  ])(
+    'give the loader and the component a helper that reads Route $name, created once',
+    async ({ helpers }) => {
+      const route = await loadRoute(
+        `${head}${helpers}
+export const Route = createFileRoute('/about')({
+  loader: async () => ({ title: usePageTitle() }),
+  component: () => <div>{usePageTitle()}</div>,
+  errorComponent: () => <p>{usePageTitle()}</p>,
+})
+`,
+        { routeId: '/about' },
+      )
+      await expectValidModules(route)
+      // Every option reads the path from the one route the router loads
+      expect(
+        await route.run(`return [
+  await renderRoute(),
+  await options.loader(),
+  await render('errorComponent'),
+]`),
+      ).toEqual([
+        '<div>Page - /about</div>',
+        { title: 'Page - /about' },
+        '<p>Page - /about</p>',
+      ])
+    },
+  )
+})
+
+describe('root routes', () => {
+  it('keep module state the route options share, created once', async () => {
+    const route = await loadRoute(
+      `import { createRootRoute } from '@tanstack/react-router'
+import { init } from './state'
+const shared = init(42)
+export const Route = createRootRoute({
+  beforeLoad: () => shared,
+  component: () => <div>{shared}</div>,
+  errorComponent: () => <p>error {shared}</p>,
+  notFoundComponent: () => <p>not found</p>,
+})
+`,
+      {
+        files: {
+          'state.ts': `export let calls = 0
+export const init = (value: number) => {
+  calls++
+  return value
+}
+`,
+        },
+      },
+    )
+    await expectValidModules(route)
+    expect(
+      await route.run(`return [
+  options.beforeLoad(),
+  await render('component'),
+  await render('errorComponent'),
+  await render('notFoundComponent'),
+  (await app('state.ts')).calls,
+]`),
+    ).toEqual([42, '<div>42</div>', '<p>error 42</p>', '<p>not found</p>', 1])
+  })
+})
+
+describe('code next to the route options', () => {
+  // It runs with the route module, also once a split option loads.
+  it('runs a top-level call that receives the route once', async () => {
+    const route = await loadRoute(
+      `${head}import { registerRoute } from './registry'
+export const Route = createFileRoute('/')({
+  component: () => <p>page</p>,
+})
+registerRoute(Route)
+`,
+      {
+        files: {
+          'registry.ts': `export const registered: Array<unknown> = []
+export const registerRoute = (value: unknown) => registered.push(value)
+`,
+        },
+      },
+    )
+    expect(
+      await route.run(`const html = await render('component')
+const { registered } = await app('registry.ts')
+return [html, registered.length, registered[0] === Route]`),
+    ).toEqual(['<p>page</p>', 1, true])
+    expect(await route.isLazy('component')).toBe(true)
+  })
+
+  // React Compiler's opt-out: every function whose own body renders the
+  // chart starts with the directive (SPEC G12; names and forms are free).
+  it("keeps a 'use no memo' directive in the body of a component that moves into a chunk", async () => {
+    const route = await loadRoute(`${head}function Chart() {
+  'use no memo'
+  return <p>chart</p>
+}
+export const Route = createFileRoute('/')({
+  component: () => <Chart />,
+})
+`)
+    await expectValidModules(route)
+    expect(await route.renderLazy('component')).toEqual({
+      lazy: true,
+      html: '<p>chart</p>',
+    })
+
+    const { modules } = await route.modules()
+    const directives = Object.values(modules).flatMap((code) =>
+      directivesOfFunctionsHolding(code, 'chart'),
+    )
+    expect(directives.length).toBeGreaterThan(0)
+    expect(directives).toEqual(directives.map(() => 'use no memo'))
+  })
+})

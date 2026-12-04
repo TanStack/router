@@ -1,3 +1,4 @@
+import { invariant } from '@tanstack/router-core'
 import { createSerializationAdapter } from '@tanstack/react-router'
 // RSC HMR setup (dev-only, provided by the active Start bundler adapter).
 import { setupRscHmr } from 'virtual:tanstack-rsc-hmr'
@@ -29,7 +30,10 @@ const adapter = createSerializationAdapter({
   key: '$RSC',
   test: (_value: unknown): _value is never => false,
   toSerializable: (): never => {
-    throw new Error('RSC cannot be serialized on client')
+    if (process.env.NODE_ENV !== 'production') {
+      throw new Error('[tanstack-start] RSC cannot be serialized on client')
+    }
+    invariant()
   },
   fromSerializable: (value: SerializedRsc): AnyCompositeComponent => {
     // Rsbuild SSR sends asset deps with each serialized RSC so the client can

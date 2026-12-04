@@ -1,0 +1,396 @@
+/**
+ * Dev-server work guards (they count what a compiler does, which a correct
+ * compiler need not do the same way): a Vite dev server compiles each
+ * dependent of an edit once per environment, and a file created later
+ * updates nothing.
+ */
+import mdx from '@mdx-js/rollup'
+import { describe, expect, test } from 'vitest'
+import { startDevServer } from '../../dev-server'
+import { startRsbuildStartDevServer } from '../../rsbuild-dev-server'
+
+const factory = `import { createServerFn } from '@tanstack/react-start'
+export const base = createServerFn()
+`
+
+describe('Vite dev: dependents whose output is unchanged', () => {
+  // A factory re-exported from another module: every importer re-plans and
+  // emits the same output. Each is compiled once per environment, during the
+  // edit; neither the next SSR import nor the next page load compiles it
+  // again, also when the dependents import each other and are compiled at
+  // the same time.
+  test('are compiled once per environment', async () => {
+    const names = Array.from({ length: 40 }, (_, i) => `d${i}`)
+    const counts: Record<string, Record<string, number>> = {
+      client: {},
+      ssr: {},
+    }
+    let counting = false
+    const server = await startDevServer({
+      plugins: [
+        {
+          name: 'count-transforms',
+          transform(_code, id) {
+            const name = /\/src\/(d\d+)\.ts$/.exec(id)?.[1]
+            if (counting && name) {
+              const env = counts[this.environment.name]!
+              env[name] = (env[name] ?? 0) + 1
+            }
+          },
+        },
+      ],
+      files: {
+        'src/fa.ts': factory,
+        'src/fb.ts': factory,
+        'src/lib.ts': `export { base } from './fa'\n`,
+        ...Object.fromEntries(
+          names.map((name, i) => [
+            `src/${name}.ts`,
+            `import { base } from './lib'
+${i > 0 ? `import { fn as first } from './d0'\nexport const p = first\n` : ''}export const fn = base.handler(async () => '${name}')
+`,
+          ]),
+        ),
+        'src/entry.ts': names
+          .map((name) => `export { fn as ${name} } from './${name}'\n`)
+          .join(''),
+      },
+    })
+    await server.import('/src/entry.ts')
+    await server.load('/src/entry.ts')
+    await server.idle()
+
+    counting = true
+    await server.edit({ 'src/lib.ts': `export { base } from './fb'\n` })
+    await server.import('/src/entry.ts')
+    await server.load('/src/entry.ts')
+    await server.idle()
+
+    const once = Object.fromEntries(names.map((name) => [name, 1]))
+    expect(counts).toEqual({ client: once, ssr: once })
+  })
+})
+
+/** A server fn of a file named `name`, and its client-visible tag. */
+const serverFnFile = (
+  name: string,
+) => `import { createServerFn } from '@tanstack/react-start'
+export const fn = createServerFn().handler(async () => 'MARK_${name}')
+export const tag = 'MARK_${name}'
+`
+const reExport = (from: string) => `export { fn, tag } from './${from}'\n`
+/**
+ * `src/entry.ts` re-exports `src/left.ts`'s server fn, requested in both
+ * environments. SSR imports it lazily (as a route's or a server fn's module
+ * is): SSR's module runner imports its entry again after a full reload, and
+ * the module only when the app asks for it (`ssrTag`).
+ */
+const startLeft = async () => {
+  const server = await startDevServer({
+    files: {
+      'src/left.ts': serverFnFile('left'),
+      'src/entry.ts': reExport('left'),
+      'src/server.ts': `export const load = () => import('./entry')\n`,
+    },
+  })
+  const ssrTag = async () =>
+    (await (await server.import('/src/server.ts')).load()).tag as string
+  expect(await ssrTag()).toBe('MARK_left')
+  await server.load('/src/entry.ts')
+  await server.idle()
+  return Object.assign(server, { ssrTag })
+}
+type Server = Awaited<ReturnType<typeof startLeft>>
+/** `src/entry.ts` pointed at a new `src/right.ts`. */
+const moveImport = (server: Server) =>
+  server.edit({
+    'src/right.ts': serverFnFile('right'),
+    'src/entry.ts': reExport('right'),
+  })
+const removeLeft = (server: Server) => server.edit({ 'src/left.ts': null })
+/**
+ * The old file back. Vite's graph still has its modules (their client
+ * module reloads the page, as at its removal); what reads it no longer is
+ * not woken: SSR does not reload every module for it.
+ */
+const leftBack = async (server: Server) => {
+  const sent = (await server.edit({ 'src/left.ts': serverFnFile('left') }))
+    .filter((m) => m.type !== 'custom')
+    .map((m) => `${m.environment} ${m.type} ${m.paths.join(' ')}`)
+  expect(sent).not.toContain('ssr full-reload *')
+  expect(sent.join('\n')).not.toContain('/src/entry.ts')
+}
+const createOther = (server: Pick<Server, 'edit'>) =>
+  server.edit({ 'src/other.ts': `export const other = 0\n` })
+
+describe('Vite dev: a module whose import moves to another file, the old one removed', () => {
+  // A rename done by hand (a new file written, the importer pointed at it,
+  // the old file deleted): the importer's change is applied first, its plan
+  // of the old text stays until the new text compiles, and the removal
+  // judges that plan. Its modules would wait for the removed file to come
+  // back, but the importer's own event had them built again, from a text
+  // that no longer reads the removed file: nothing waits for it. Waiting
+  // left a stale path that the next file created anywhere took, reloading
+  // the page (Vite sends no update for a file nothing imports). Found by the
+  // import-protection dev test of a kept `onViolation` trace
+  // (`importProtection/dev.test.ts`) with the old file deleted in the same
+  // edit. Two steps, so that the
+  // importer's event comes first, as the watcher reported it there.
+  test('a file created later reloads nothing', async () => {
+    const server = await startLeft()
+    await moveImport(server)
+    await removeLeft(server)
+    // (what the removal logs is not this row's subject)
+    const since = server.logs.length
+    expect((await server.import('/src/entry.ts')).tag).toBe('MARK_right')
+    await server.load('/src/entry.ts')
+    await server.idle()
+
+    expect(await createOther(server)).toEqual([])
+    // the old file back: nothing reads it
+    await server.edit({ 'src/left.ts': serverFnFile('left') })
+    expect((await server.import('/src/entry.ts')).tag).toBe('MARK_right')
+    expect(server.logs.slice(since)).toEqual([])
+  })
+
+  // The same with the importer requested again in one environment only (a
+  // page open and no SSR request, or a server route called and no page
+  // open): the other environment compiled nothing of the new text, so its
+  // plan of the old text was what the removal judged. The importer's own
+  // event ends that plan in every environment.
+  test.each([
+    ['the client', (server: Server) => server.load('/src/entry.ts')],
+    [
+      'SSR',
+      async (server: Server) => {
+        expect(await server.ssrTag()).toBe('MARK_right')
+      },
+    ],
+  ])(
+    'requested again in %s only: a file created later updates nothing',
+    async (_, request) => {
+      const server = await startLeft()
+      await moveImport(server)
+      await removeLeft(server)
+      await request(server)
+      await server.idle()
+
+      expect(await createOther(server)).toEqual([])
+      await leftBack(server)
+    },
+  )
+
+  // Nothing requested between the edits (no page open, no SSR request):
+  // the two events in either order leave the same state, as Vite's graph
+  // does (it invalidated the importer at its own event either way).
+  test.each([
+    ['the import moved, then the old file removed', [moveImport, removeLeft]],
+    ['the old file removed, then the import moved', [removeLeft, moveImport]],
+  ])(
+    '%s, nothing requested: a file created later updates nothing',
+    async (_, steps) => {
+      const server = await startLeft()
+      for (const step of steps) {
+        await step(server)
+      }
+      expect(await createOther(server)).toEqual([])
+    },
+  )
+
+  // The old file back (an undo, a branch switch) wakes nothing: no
+  // environment's importer reads it any more.
+  test('the old file back, nothing requested: SSR does not reload, the importer serves the new file', async () => {
+    const server = await startLeft()
+    await moveImport(server)
+    await removeLeft(server)
+    await leftBack(server)
+    expect(await server.ssrTag()).toBe('MARK_right')
+  })
+
+  // The three files written at once (a checkout): the watcher reports them
+  // in its own order, and every order leaves the same state.
+  test('all in one edit, nothing requested: a file created later updates nothing', async () => {
+    const server = await startLeft()
+    await server.edit({
+      'src/right.ts': serverFnFile('right'),
+      'src/entry.ts': reExport('right'),
+      'src/left.ts': null,
+    })
+    expect(await createOther(server)).toEqual([])
+  })
+})
+
+describe('Vite dev: a module whose import is removed and comes back', () => {
+  // The importer still imports the removed file: its modules are built again
+  // at the removal (their import fails), a file created meanwhile that is
+  // not the file updates nothing (it sent a full reload and an SSR update
+  // while modules waited for the file), and its return builds them again.
+  test.each([
+    ['', false],
+    [', the importer edited meanwhile', true],
+  ])('serves the file back%s', async (_, editImporter) => {
+    const server = await startLeft()
+    await removeLeft(server)
+    expect(await createOther(server)).toEqual([])
+    if (editImporter) {
+      // still importing it: its next compile records the failed import
+      await server.edit({ 'src/entry.ts': `// edited\n${reExport('left')}` })
+    }
+    await server.edit({ 'src/left.ts': serverFnFile('back') })
+    expect(await server.ssrTag()).toBe('MARK_back')
+    const client = await server.load('/src/entry.ts')
+    expect(client['/src/left.ts']).toContain('MARK_back')
+    await server.idle()
+  })
+})
+
+describe('Vite dev: a module whose removed import its client output does not import', () => {
+  // `page.ts`'s server fn handler reads `left.ts`; the client output drops
+  // the handler and the import. The removal builds `page.ts` again at once,
+  // as any change of what its plan read does (the client output compiles
+  // without the file; the plan records the failed import). A file created
+  // later that is not the file updates nothing (it sent a full reload while
+  // `page.ts` waited for the file); the file's return builds `page.ts` again
+  // (its failed import resolves).
+  test('the removal updates it, a file created later updates nothing, the file back updates it', async () => {
+    const server = await startDevServer({
+      files: {
+        'src/left.ts': `export const left = 'MARK_left'\n`,
+        'src/page.ts': `import { createServerFn } from '@tanstack/react-start'
+import { left } from './left'
+export const fn = createServerFn().handler(async () => left)
+`,
+      },
+    })
+    const client = (sent: Array<{ environment: string; type: string }>) =>
+      sent.filter((m) => m.environment === 'client' && m.type !== 'custom')
+    await server.load('/src/page.ts')
+    await server.idle()
+    expect(client(await server.edit({ 'src/left.ts': null }))).not.toEqual([])
+    // (the page fetches it again)
+    await server.load('/src/page.ts')
+    await server.idle()
+    expect(await createOther(server)).toEqual([])
+    expect(
+      client(
+        await server.edit({ 'src/left.ts': `export const left = 'back'\n` }),
+      ),
+    ).not.toEqual([])
+  })
+})
+
+/**
+ * `startLeft` with the importer a module another plugin compiles in place
+ * (`src/entry.mdx`, `@mdx-js/rollup`): the compiler reads no MDX, so a file
+ * event cannot compare the file's text with its plan's.
+ */
+const startLeftMdx = async () => {
+  const server = await startDevServer({
+    plugins: [{ enforce: 'pre', ...mdx() }],
+    files: {
+      'src/left.ts': serverFnFile('left'),
+      'src/entry.mdx': reExport('left'),
+      'src/server.ts': `export const load = () => import('./entry.mdx')\n`,
+    },
+  })
+  const ssrTag = async () =>
+    (await (await server.import('/src/server.ts')).load()).tag as string
+  expect(await ssrTag()).toBe('MARK_left')
+  await server.load('/src/entry.mdx')
+  await server.idle()
+  return Object.assign(server, { ssrTag })
+}
+
+describe('Vite dev: an MDX module whose import moves to another file, the old one removed', () => {
+  // The rename by hand of the matrix above, with the importer in MDX. Its
+  // own event ends its plan of the former text in every environment, as a
+  // TypeScript importer's does: the removal finds nothing that waits for
+  // the old file, and a file created later updates nothing (it reloaded
+  // the SSR entry and sent the MDX module again).
+  test.each([
+    ['the import moved, then the old file removed', true],
+    ['the old file removed, then the import moved', false],
+  ])(
+    '%s, nothing requested: a file created later updates nothing',
+    async (_, moveFirst) => {
+      const server = await startLeftMdx()
+      const move = () =>
+        server.edit({
+          'src/right.ts': serverFnFile('right'),
+          'src/entry.mdx': reExport('right'),
+        })
+      const remove = () => server.edit({ 'src/left.ts': null })
+      if (moveFirst) {
+        await move()
+        await remove()
+      } else {
+        await remove()
+        await move()
+      }
+      expect(await createOther(server)).toEqual([])
+      expect(await server.ssrTag()).toBe('MARK_right')
+    },
+  )
+})
+
+describe('A module saved with the same text, then its import edited', () => {
+  // The first event of the importer in the session reads a text its plans
+  // were compiled from: they stay, with the rows its import's events find.
+  test('Vite: serves the edited import', async () => {
+    const server = await startLeft()
+    await server.edit({ 'src/entry.ts': reExport('left') })
+    await server.edit({ 'src/left.ts': serverFnFile('edited') })
+    expect(await server.ssrTag()).toBe('MARK_edited')
+    const client = await server.load('/src/entry.ts')
+    expect(client['/src/left.ts']).toContain('MARK_edited')
+    await server.idle()
+  })
+
+  test('Rsbuild: serves the edited import', async () => {
+    const server = await startRsbuildStartDevServer({
+      compileTimeout: 10_000,
+      files: {
+        'src/left.ts': serverFnFile('left'),
+        'src/entry.ts': reExport('left'),
+      },
+    })
+    const output = async () =>
+      Object.values(await server.outputs('client')).join('\n')
+    expect(await output()).toContain('MARK_left')
+    await server.edit({ 'src/entry.ts': reExport('left') })
+    await server.edit({ 'src/left.ts': serverFnFile('edited') })
+    expect(server.errors).toEqual([])
+    expect(await output()).toContain('MARK_edited')
+    expect(await output()).not.toContain('MARK_left')
+  })
+})
+
+describe('Rsbuild dev: a module whose import moves to another file, the old one removed, in one edit', () => {
+  // The importer's own event ends its plan of the old text; the compile of
+  // the edit builds it once, and a later compile does not build it again.
+  test('builds the importer once, and no later compile builds it', async () => {
+    const server = await startRsbuildStartDevServer({
+      compileTimeout: 10_000,
+      files: {
+        'src/left.ts': serverFnFile('left'),
+        'src/fns.ts': reExport('left'),
+        'src/other.ts': `export const other = 0\n`,
+        'src/entry.ts': `export * from './fns'\nexport { other } from './other'\n`,
+      },
+    })
+    await server.edit({
+      'src/right.ts': serverFnFile('right'),
+      'src/fns.ts': reExport('right'),
+      'src/left.ts': null,
+    })
+    expect(server.errors).toEqual([])
+    expect(server.rebuilt).toContain('src/fns.ts')
+    const output = Object.values(await server.outputs('client')).join('\n')
+    expect(output).toContain('MARK_right')
+    expect(output).not.toContain('MARK_left')
+
+    await server.edit({ 'src/other.ts': `export const other = 1\n` })
+    expect(server.rebuilt).toContain('src/other.ts')
+    expect(server.rebuilt).not.toContain('src/fns.ts')
+  })
+})

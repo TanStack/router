@@ -1,0 +1,401 @@
+/**
+ * Start compiler regression cases that need a real build (oracle/KNOWN-BUGS.md;
+ * in-process: ../start-compiler-cases.test.ts).
+ */
+
+import { describe, expect, test } from 'vitest'
+import {
+  callByIdExports,
+  callByIdPrelude,
+  startBundlers,
+} from '../build-harness'
+import { buildStart } from '../build-start'
+import {
+  clientPage,
+  runInClient,
+  startRsbuildStartDevServer,
+} from '../rsbuild-dev-server'
+import { expectSourceError } from './source-errors'
+
+const head = `import { createServerFn } from '@tanstack/react-start'\n`
+
+/**
+ * A CommonJS script with a top-level `return` and the text `.handler(`, but no
+ * Start API.
+ */
+const commonJsPackage = {
+  'node_modules/legacy-lib/package.json': JSON.stringify({
+    name: 'legacy-lib',
+    version: '1.0.0',
+    main: 'index.js',
+  }),
+  'node_modules/legacy-lib/index.js': `if (typeof module !== 'object') return
+module.exports = function (app) {
+  return app.handler(1)
+}
+`,
+}
+
+const commonJsImporter = `import legacy from 'legacy-lib'
+export const result = legacy({ handler: (value: unknown) => ['handled', value] })
+;(globalThis as any).legacyResult = result
+`
+
+describe.each(startBundlers)('%s build', (bundler) => {
+  const typeofFiles = {
+    'tsconfig.json': JSON.stringify({
+      compilerOptions: { verbatimModuleSyntax: false },
+    }),
+    'auth.ts': `globalThis.MARK_AUTH_LOADED = true
+export const auth = { get: () => 'session', session: 'session' }
+`,
+    'fns.ts': `${head}import { auth } from './auth'
+type Session = typeof auth.session
+export const fn = createServerFn().handler(async () => auth.get() as Session)
+`,
+    'entry.ts': `export { fn } from './fns'\n`,
+  }
+
+  test('client: a server-only module a type mentions is not bundled', async () => {
+    const { client } = await buildStart({ bundler, files: typeofFiles })
+    expect(client.where('MARK_AUTH_LOADED')).toBe('nowhere')
+  })
+
+  test('SSR: a server fn module is initialised once and shares its state with SSR code', async () => {
+    const { ssr } = await buildStart({
+      bundler,
+      files: {
+        'fns.ts': `${head}globalThis.initialised = (globalThis.initialised ?? 0) + 1
+let count = 0
+export class Session {}
+export const readCount = () => count
+export const fn = createServerFn().handler(async ({ data }) => {
+  count++
+  return data instanceof Session
+})
+`,
+        'entry.ts': `export { fn, readCount, Session } from './fns'\n`,
+      },
+    })
+    const { result } =
+      await ssr.run(`const isSession = await entry.fn({ data: new entry.Session() })
+return { initialised: globalThis.initialised, isSession, count: entry.readCount() }`)
+    expect(result).toEqual({ initialised: 1, isSession: true, count: 1 })
+  })
+
+  const clientAccessFiles = {
+    'client-fns.ts': `${head}export const clientFn = createServerFn().handler(async () => 'client fn')
+`,
+    'server-only-fns.ts': `${head}export const serverOnlyFn = createServerFn().handler(async () => 'server-only fn')
+`,
+    'client-entry.ts': `export { clientFn } from './client-fns'
+`,
+    'ssr-entry.ts': `export { serverOnlyFn } from './server-only-fns'
+${callByIdExports}`,
+  }
+
+  async function buildAndCallClientAccess() {
+    const { client, ssr } = await buildStart({
+      bundler,
+      files: clientAccessFiles,
+      entry: { client: 'client-entry.ts', ssr: 'ssr-entry.ts' },
+    })
+    expect(client.where('server-only fn')).toBe('nowhere')
+    const clientFnUrl = (await client.run(`return entry.clientFn.url`)).result
+    const { result } =
+      await ssr.run(`${callByIdPrelude}const settle = async (run) => {
+  try {
+    return await run()
+  } catch {
+    return 'rejected'
+  }
+}
+const overHttp = (id) =>
+  settle(async () => callById(id))
+const clientFnId = serverFnId(${JSON.stringify(clientFnUrl)})
+const serverOnlyFnId = serverFnId(entry.serverOnlyFn)
+return {
+  clientFn: await overHttp(clientFnId),
+  serverOnlyFnOverHttp: await overHttp(serverOnlyFnId),
+  serverOnlyFnFromSsr: await settle(() => entry.serverOnlyFn()),
+}`)
+    return result
+  }
+  let clientAccess: ReturnType<typeof buildAndCallClientAccess> | undefined
+  const callClientAccess = () => (clientAccess ??= buildAndCallClientAccess())
+  // Not on Vite: there whether `serverOnlyFn` is in the production resolver is
+  // the #7213 race (below).
+  if (bundler !== 'vite') {
+    test('SSR: a server fn only server code references is callable from SSR code', async () => {
+      expect(await callClientAccess()).toMatchObject({
+        serverOnlyFnFromSsr: 'server-only fn',
+      })
+    })
+  }
+  // SPEC J4.2, J4.6: the server entry defines the server fn, so the SSR build
+  // finds it before the resolver, on Vite too.
+  test('SSR: a server fn the server entry defines and only server code references is callable from SSR code', async () => {
+    const { ssr } = await buildStart({
+      bundler,
+      files: {
+        'entry.ts': `export {}\n`,
+        'harness/server-entry.ts': `${head}export const serverOnlyFn = createServerFn().handler(async () => 'server-only fn')
+;(globalThis as any).__tssBuildHarnessEntry = { serverOnlyFn }
+export { default } from '@tanstack/react-start/server-entry'
+`,
+      },
+    })
+    const { result } = await ssr.run(`return await entry.serverOnlyFn()`)
+    expect(result).toBe('server-only fn')
+  })
+
+  // SPEC J4.2. On Vite, when the SSR build loses the #7213 race, the call from
+  // SSR code fails too.
+  test('SSR: a server fn only server code references is not callable over HTTP', async () => {
+    expect(await callClientAccess()).toEqual({
+      clientFn: 'client fn',
+      serverOnlyFnOverHttp: 'rejected',
+      serverOnlyFnFromSsr: 'server-only fn',
+    })
+  })
+
+  // SPEC J4.2 (G4), #7213: when SSR code imports the server fn's caller from
+  // another module, whether it is in the resolver is a race no app input
+  // orders, so that row is not run on Vite.
+  const innerFn = `${head}export const inner = createServerFn().handler(async () => 'inner')
+`
+  const calledByServerCode = {
+    'another server fn': {
+      'inner.ts': innerFn,
+      'outer.ts': `${head}import { inner } from './inner'
+export const outer = createServerFn().handler(async () => 'outer:' + (await inner()))
+`,
+    },
+    'a middleware .server() of another module': {
+      'inner.ts': innerFn,
+      'auth.ts': `import { createMiddleware } from '@tanstack/react-start'
+import { inner } from './inner'
+export const auth = createMiddleware({ type: 'function' }).server(async ({ next }) =>
+  next({ context: { inner: await inner() } }),
+)
+`,
+      'outer.ts': `${head}import { auth } from './auth'
+export const outer = createServerFn()
+  .middleware([auth])
+  .handler(async ({ context }) => 'outer:' + context.inner)
+`,
+    },
+  }
+  describe.each(Object.entries(calledByServerCode))(
+    'SSR: a server fn that only %s calls',
+    (caller, modules) => {
+      const files = (order: 'as written' | 'reversed', ssrEntry: string) => {
+        const entries = Object.entries({
+          ...modules,
+          'client-entry.ts': `export { outer } from './outer'\n`,
+          'ssr-entry.ts': ssrEntry,
+        })
+        return Object.fromEntries(
+          order === 'reversed' ? entries.reverse() : entries,
+        )
+      }
+
+      if (bundler !== 'vite' || caller === 'another server fn') {
+        test.each(['as written', 'reversed'] as const)(
+          'is callable, the app files written %s',
+          async (order) => {
+            const { ssr } = await buildStart({
+              bundler,
+              files: files(
+                order,
+                `export { outer } from './outer'\n${callByIdExports}`,
+              ),
+              entry: { client: 'client-entry.ts', ssr: 'ssr-entry.ts' },
+            })
+            const { result } = await ssr.run(`${callByIdPrelude}return {
+  fromSsr: await entry.outer(),
+  overHttp: await callById(serverFnId(entry.outer)),
+}`)
+            expect(result).toEqual({
+              fromSsr: 'outer:inner',
+              overHttp: 'outer:inner',
+            })
+          },
+        )
+      }
+
+      test.each(['as written', 'reversed'] as const)(
+        'its caller only client code imports: the caller is callable over HTTP, the app files written %s',
+        async (order) => {
+          const { client, ssr } = await buildStart({
+            bundler,
+            files: files(order, callByIdExports),
+            entry: { client: 'client-entry.ts', ssr: 'ssr-entry.ts' },
+          })
+          const url = (await client.run(`return entry.outer.url`)).result
+          const { result } = await ssr.run(
+            `${callByIdPrelude}return await callById(serverFnId(${JSON.stringify(url)}))`,
+          )
+          expect(result).toBe('outer:inner')
+        },
+      )
+    },
+  )
+
+  // SPEC J4.6
+  const wrapperLibrary = `import { createServerFn } from '@tanstack/react-start'
+export function createLoggedServerFn(handler) {
+  return createServerFn().handler(handler)
+}
+`
+  const wrapperUser = `import { createLoggedServerFn } from 'wrapper-lib'
+import { db } from './db'
+export const fn = createLoggedServerFn(async () => db.secret())
+`
+  test('a server fn created by a library function: the handler is not in the client bundle, or the build fails clearly', async () => {
+    const outcome = await buildStart({
+      bundler,
+      packageJson: {
+        name: 'app',
+        private: true,
+        type: 'module',
+        dependencies: { 'wrapper-lib': '*' },
+      },
+      files: {
+        'node_modules/wrapper-lib/package.json': JSON.stringify({
+          name: 'wrapper-lib',
+          type: 'module',
+          exports: './index.js',
+          peerDependencies: { '@tanstack/react-start': '*' },
+        }),
+        'node_modules/wrapper-lib/index.js': wrapperLibrary,
+        'src/db.ts': `export const db = { secret: () => 'MARK_WRAPPED_HANDLER' }\n`,
+        'src/fns.ts': wrapperUser,
+        'src/entry.ts': `export { fn } from './fns'\n`,
+      },
+      entry: 'src/entry.ts',
+    }).then(
+      async ({ client, ssr }) => ({
+        client: client.where('MARK_WRAPPED_HANDLER'),
+        ssr: (await ssr.run(`return await entry.fn()`)).result,
+      }),
+      (error: unknown) => ({ error }),
+    )
+    if ('error' in outcome) {
+      // SPEC G5
+      expectSourceError(outcome.error, {
+        sites: [
+          {
+            file: 'node_modules/wrapper-lib/index.js',
+            source: wrapperLibrary,
+            at: 'createServerFn()',
+          },
+          {
+            file: 'src/fns.ts',
+            source: wrapperUser,
+            at: 'createLoggedServerFn(async',
+          },
+        ],
+      })
+    } else {
+      expect(outcome).toEqual({
+        client: 'nowhere',
+        ssr: 'MARK_WRAPPED_HANDLER',
+      })
+    }
+  })
+
+  test("a build run from another directory: a library's server fn runs in the SSR build", async () => {
+    const { ssr } = await buildStart({
+      bundler,
+      cwd: __dirname,
+      packageJson: {
+        name: 'app',
+        private: true,
+        type: 'module',
+        dependencies: { 'server-fn-lib': '*' },
+      },
+      files: {
+        'node_modules/server-fn-lib/package.json': JSON.stringify({
+          name: 'server-fn-lib',
+          type: 'module',
+          exports: './index.js',
+          peerDependencies: { '@tanstack/react-start': '*' },
+        }),
+        'node_modules/server-fn-lib/index.js': `import { createServerFn } from '@tanstack/react-start'
+export const libFn = createServerFn().handler(async () => 'MARK_LIB_HANDLER')
+`,
+        'src/entry.ts': `export { libFn } from 'server-fn-lib'\n`,
+      },
+      entry: 'src/entry.ts',
+    })
+    expect((await ssr.run(`return await entry.libFn()`)).result).toBe(
+      'MARK_LIB_HANDLER',
+    )
+  })
+
+  test('a module with a middleware and an isomorphic fn builds, and its middleware runs on the server', async () => {
+    const { client, ssr } = await buildStart({
+      bundler,
+      files: {
+        'src/both.ts': `import { createIsomorphicFn, createMiddleware } from '@tanstack/react-start'
+export const middleware = createMiddleware().server(({ next }) =>
+  next({ context: { marker: 'MARK_MIDDLEWARE_SERVER' } }),
+)
+export const isomorphic = createIsomorphicFn()
+  .server(() => 'server')
+  .client(() => 'client')
+`,
+        'src/start.ts': `import { createStart } from '@tanstack/react-start'
+import { middleware } from './both'
+export const startInstance = createStart(() => ({ requestMiddleware: [middleware] }))
+`,
+        'src/fns.ts': `import { createServerFn } from '@tanstack/react-start'
+export const marker = createServerFn().handler(
+  async ({ context }) => (context as unknown as { marker?: string }).marker,
+)
+`,
+        'src/entry.ts': `export { isomorphic } from './both'
+export { marker } from './fns'
+`,
+        'src/ssr-entry.ts': `export * from './entry'
+${callByIdExports}`,
+      },
+      entry: { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' },
+    })
+    expect(client.where('MARK_MIDDLEWARE_SERVER')).toBe('nowhere')
+    const { result } = await ssr.run(`${callByIdPrelude}return {
+  middleware: await callById(serverFnId(entry.marker)),
+  isomorphic: entry.isomorphic(),
+}`)
+    expect(result).toEqual({
+      middleware: 'MARK_MIDDLEWARE_SERVER',
+      isomorphic: 'server',
+    })
+  })
+
+  // SPEC J4.16
+  test('a CommonJS dependency with a top-level return builds and keeps its meaning', async () => {
+    const { client, ssr } = await buildStart({
+      bundler,
+      files: { ...commonJsPackage, 'entry.ts': commonJsImporter },
+    })
+    for (const output of [client, ssr]) {
+      const { result } = await output.run('return entry.result')
+      expect(result, output.env).toEqual(['handled', 1])
+    }
+  })
+})
+
+describe('rsbuild dev', () => {
+  test('a CommonJS dependency with a top-level return compiles and keeps its meaning', async () => {
+    const server = await startRsbuildStartDevServer({
+      ...clientPage,
+      files: { ...commonJsPackage, 'src/entry.ts': commonJsImporter },
+    })
+    expect(server.errors).toEqual([])
+    expect(await runInClient(server, 'return globalThis.legacyResult')).toEqual(
+      { result: ['handled', 1] },
+    )
+  })
+})

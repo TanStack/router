@@ -1,73 +1,38 @@
-interface PoolConfig {
-  concurrency?: number
-  started?: boolean
-  tasks?: Array<() => Promise<any>>
-}
-
-const defaultConfig: PoolConfig = {
-  concurrency: 5,
-  started: false,
-  tasks: [],
-}
-
+/** Runs the tasks `add` gives it, at most `concurrency` at once, once started. */
 export class Queue<T> {
-  private onSettles: Array<(res: any, error: any) => void> = []
-  private onErrors: Array<(error: any, task: () => Promise<any>) => void> = []
-  private onSuccesses: Array<(result: any, task: () => Promise<any>) => void> =
-    []
-  private running: boolean
-  private active: Array<() => Promise<any>> = []
-  private pending: Array<() => Promise<any>>
-  private currentConcurrency: number
+  private onSettles: Array<() => void> = []
+  private running = false
+  private active: Array<() => Promise<unknown>> = []
+  private pending: Array<() => Promise<unknown>> = []
+  private readonly concurrency: number
 
-  constructor(config: PoolConfig = defaultConfig) {
-    const { concurrency, started, tasks } = {
-      ...defaultConfig,
-      ...config,
-    }
-    this.running = started!
-    this.pending = tasks as Array<() => Promise<any>>
-    this.currentConcurrency = concurrency!
+  constructor({ concurrency }: { concurrency: number }) {
+    this.concurrency = concurrency
   }
 
   private tick() {
     if (!this.running) {
       return
     }
-    while (
-      this.active.length < this.currentConcurrency &&
-      this.pending.length
-    ) {
-      const nextFn = this.pending.shift()
-      if (!nextFn) {
-        throw new Error('Found task that is not a function')
-      }
+    while (this.active.length < this.concurrency && this.pending.length) {
+      const nextFn = this.pending.shift()!
       this.active.push(nextFn)
       ;(async () => {
-        let success = false
-        let res!: T
-        let error: any
         try {
-          res = await nextFn()
-          success = true
-        } catch (e) {
-          error = e
+          await nextFn()
+        } catch {
+          // (`add`'s promise carries the error)
         }
         this.active = this.active.filter((d) => d !== nextFn)
-        if (success) {
-          this.onSuccesses.forEach((d) => d(res, nextFn))
-        } else {
-          this.onErrors.forEach((d) => d(error, nextFn))
-        }
-        this.onSettles.forEach((d) => d(res, error))
+        this.onSettles.forEach((d) => d())
         this.tick()
       })()
     }
   }
 
-  add(fn: () => Promise<T> | T, { priority }: { priority?: boolean } = {}) {
-    return new Promise<any>((resolve, reject) => {
-      const task = () =>
+  add(fn: () => Promise<T> | T) {
+    return new Promise<T>((resolve, reject) => {
+      this.pending.push(() =>
         Promise.resolve(fn())
           .then((res) => {
             resolve(res)
@@ -76,18 +41,10 @@ export class Queue<T> {
           .catch((err) => {
             reject(err)
             throw err
-          })
-      if (priority) {
-        this.pending.unshift(task)
-      } else {
-        this.pending.push(task)
-      }
+          }),
+      )
       this.tick()
     })
-  }
-
-  throttle(n: number) {
-    this.currentConcurrency = n
   }
 
   onSettled(cb: () => void) {
@@ -95,24 +52,6 @@ export class Queue<T> {
     return () => {
       this.onSettles = this.onSettles.filter((d) => d !== cb)
     }
-  }
-
-  onError(cb: (error: any, task: () => Promise<any>) => void) {
-    this.onErrors.push(cb)
-    return () => {
-      this.onErrors = this.onErrors.filter((d) => d !== cb)
-    }
-  }
-
-  onSuccess(cb: (result: any, task: () => Promise<any>) => void) {
-    this.onSuccesses.push(cb)
-    return () => {
-      this.onSuccesses = this.onSuccesses.filter((d) => d !== cb)
-    }
-  }
-
-  stop() {
-    this.running = false
   }
 
   start() {
@@ -125,26 +64,6 @@ export class Queue<T> {
         }
       })
     })
-  }
-
-  clear() {
-    this.pending = []
-  }
-
-  getActive() {
-    return this.active
-  }
-
-  getPending() {
-    return this.pending
-  }
-
-  getAll() {
-    return [...this.active, ...this.pending]
-  }
-
-  isRunning() {
-    return this.running
   }
 
   isSettled() {

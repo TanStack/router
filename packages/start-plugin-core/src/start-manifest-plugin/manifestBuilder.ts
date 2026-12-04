@@ -6,7 +6,7 @@ import {
   resolveManifestAssetLink,
   resolveManifestCssLink,
   rootRouteId,
-} from '@tanstack/router-core'
+} from '@tanstack/router-core/tooling'
 import { processInlineCssUrls } from './inlineCss'
 import type {
   ManifestAssetLink,
@@ -17,8 +17,16 @@ import type {
 import type { InlineCssTemplate } from './inlineCss'
 import type { NormalizedClientBuild, NormalizedClientChunk } from '../types'
 
+/** A route of the route tree, as the routes manifest plugin records it. */
 type RouteTreeRoute = {
   filePath?: string
+  /** The real path of a symlinked route file: its modules' id (the bundler's default). */
+  realFilePath?: string
+  children?: Array<string>
+}
+
+/** A route's entry in the Start manifest (no file paths: the server bundle embeds it). */
+type ManifestRoute = {
   preloads?: Array<string>
   scripts?: Array<ManifestScript>
   css?: Array<ManifestCssLink>
@@ -58,7 +66,7 @@ type DedupeRoute = {
 
 export interface StartManifest {
   scriptFormat?: ScriptFormat
-  routes: Record<string, RouteTreeRoute>
+  routes: Record<string, ManifestRoute>
   inlineCss?: {
     styles: Record<string, string>
     templates?: Record<string, InlineCssTemplate>
@@ -161,7 +169,7 @@ function normalizeAttrs(attrs: Record<string, any> | undefined) {
 }
 
 function mergeRouteChunkData(options: {
-  route: RouteTreeRoute
+  route: ManifestRoute
   chunk: NormalizedClientChunk
   getChunkCssAssets: (chunk: NormalizedClientChunk) => Array<ManifestCssLink>
   getChunkPreloads: (chunk: NormalizedClientChunk) => Array<string>
@@ -177,7 +185,7 @@ function mergeRouteChunkData(options: {
 }
 
 function appendRouteStylesheets(
-  route: RouteTreeRoute,
+  route: ManifestRoute,
   stylesheets: Array<ManifestCssLink>,
 ) {
   if (stylesheets.length === 0) {
@@ -188,7 +196,7 @@ function appendRouteStylesheets(
 }
 
 function appendRouteScripts(
-  route: RouteTreeRoute,
+  route: ManifestRoute,
   scripts: Array<ManifestScript>,
 ) {
   if (scripts.length === 0) {
@@ -209,7 +217,7 @@ function buildScript(src: string, scriptFormat: ScriptFormat): ManifestScript {
 }
 
 function appendEntryChunkScripts(options: {
-  route: RouteTreeRoute
+  route: ManifestRoute
   chunk: NormalizedClientChunk
   scriptFormat: ScriptFormat
   getAssetPath: (fileName: string) => string
@@ -238,7 +246,7 @@ function appendEntryChunkScripts(options: {
 }
 
 function appendAdditionalRouteEntries(
-  route: RouteTreeRoute,
+  route: ManifestRoute,
   entries: ReadonlyArray<AdditionalRouteManifestEntry>,
 ) {
   if (entries.length === 0) {
@@ -496,7 +504,7 @@ export function createManifestAssetResolvers(
 }
 
 function buildInlineCssManifestData(options: {
-  routes: Record<string, RouteTreeRoute>
+  routes: Record<string, ManifestRoute>
   basePath: string
   cssContentByFileName: ReadonlyMap<string, string> | undefined
   transformAssets: boolean
@@ -570,27 +578,25 @@ export function buildRouteManifestRoutes(options: {
     Record<string, ReadonlyArray<AdditionalRouteManifestEntry>>
   >
 }) {
-  const routes: Record<string, RouteTreeRoute> = {}
+  const routes: Record<string, ManifestRoute> = {}
   const getChunkCssAssets = options.assetResolvers.getChunkCssAssets
 
   for (const [routeId, route] of Object.entries(options.routeTreeRoutes)) {
+    const targetRoute: ManifestRoute = (routes[routeId] = route.children
+      ? { children: route.children }
+      : {})
     if (!route.filePath) {
       if (routeId === rootRouteId) {
-        routes[routeId] = { ...route }
         continue
       }
 
       throw new Error(`expected filePath to be set for ${routeId}`)
     }
 
-    const chunks = options.routeChunksByFilePath.get(route.filePath)
+    const chunks = routeChunksOf(options.routeChunksByFilePath, route)
     if (!chunks) {
-      routes[routeId] = { ...route }
       continue
     }
-
-    const existing = routes[routeId]
-    const targetRoute = (routes[routeId] = existing ? existing : { ...route })
 
     for (const chunk of chunks) {
       mergeRouteChunkData({
@@ -613,8 +619,8 @@ export function buildRouteManifestRoutes(options: {
 
   const rootRoute = (routes[rootRouteId] = routes[rootRouteId] || {})
   const rootRouteTreeRoute = options.routeTreeRoutes[rootRouteId]
-  const rootRouteChunks = rootRouteTreeRoute?.filePath
-    ? options.routeChunksByFilePath.get(rootRouteTreeRoute.filePath)
+  const rootRouteChunks = rootRouteTreeRoute
+    ? routeChunksOf(options.routeChunksByFilePath, rootRouteTreeRoute)
     : undefined
 
   if (rootRouteChunks) {
@@ -657,8 +663,23 @@ export function buildRouteManifestRoutes(options: {
   return routes
 }
 
+/** The chunks of a route's file, by its scanned path or, for a symlink, its real path. */
+function routeChunksOf(
+  routeChunksByFilePath: ReadonlyMap<
+    string,
+    ReadonlyArray<NormalizedClientChunk>
+  >,
+  route: RouteTreeRoute,
+) {
+  return (
+    (route.filePath && routeChunksByFilePath.get(route.filePath)) ||
+    (route.realFilePath && routeChunksByFilePath.get(route.realFilePath)) ||
+    undefined
+  )
+}
+
 function mergeReachableHydrationChunkData(options: {
-  route: RouteTreeRoute
+  route: ManifestRoute
   chunk: NormalizedClientChunk
   chunksByFileName: ReadonlyMap<string, NormalizedClientChunk>
   getChunkCssAssets: (chunk: NormalizedClientChunk) => Array<ManifestCssLink>
@@ -673,13 +694,9 @@ function mergeReachableHydrationChunkData(options: {
     mergedHydrationChunks.add(chunk.fileName)
 
     appendRouteStylesheets(options.route, options.getChunkCssAssets(chunk))
-
-    for (const dynamicImport of chunk.dynamicImports) {
-      const dynamicChunk = options.chunksByFileName.get(dynamicImport)
-      if (dynamicChunk?.hydrationIds.length) {
-        mergeHydrationChunk(dynamicChunk)
-      }
-    }
+    // the boundaries it reaches, also through a module it imports (a helper
+    // two boundaries share, holding another boundary)
+    visitStaticChunk(chunk)
   }
 
   const visitStaticChunk = (chunk: NormalizedClientChunk) => {

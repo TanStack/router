@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "module": "node16",
+    "moduleResolution": "node16",
+    "skipLibCheck": false,
+    "strict": true,
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "files": ["consumer.cts"]
+}

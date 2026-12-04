@@ -1,0 +1,460 @@
+import { afterEach, beforeAll, describe, expect, test } from 'vitest'
+import { closeAfterAll } from '../../file-end'
+import { createHydrateHost, expectRendersLikeSource } from '../../render'
+import { generatedNames } from '../../hydrate-helpers'
+import type { ClientOptions, HydrateHost } from '../../render'
+
+let hosts: HydrateHost
+const openHosts = closeAfterAll()
+beforeAll(async () => {
+  hosts = await openHosts(() => createHydrateHost())
+})
+
+// What split `<Hydrate>` children read from the enclosing scopes and the
+// module keeps the value the source reads. No captured local here is named
+// `key` or `ref` (React keeps those props).
+
+const head = `import { Hydrate } from '@tanstack/react-start'
+import { load } from '@tanstack/react-start/hydration'
+`
+
+/** The client markup of `<Page {...props} />`, rendered like the source. */
+async function renderPage(
+  code: string,
+  props?: Record<string, unknown>,
+  options: ClientOptions = {},
+) {
+  const { client } = await expectRendersLikeSource(hosts, `${head}${code}`, {
+    ...options,
+    props,
+  })
+  return client.html
+}
+
+test.each<{
+  name: string
+  children: string
+  expected: string
+}>([
+  {
+    name: 'past a function declared in a nested block',
+    children: `{(() => {
+  const seen = value
+  {
+    function value() {}
+  }
+  return seen
+})()}`,
+    expected: '<p>outer</p>',
+  },
+  {
+    name: 'from a parameter default next to a var of the same name',
+    children: `{((seen = value) => {
+  var value = 'inner'
+  return seen + ':' + value
+})()}`,
+    expected: '<p>outer:inner</p>',
+  },
+  {
+    name: 'next to a label of the same name',
+    children: `{(() => {
+  value: for (const item of [1]) {
+    if (item) {
+      break value
+    }
+  }
+  return value
+})()}`,
+    expected: '<p>outer</p>',
+  },
+  {
+    name: 'only through references, not through a label of the same name',
+    children: `{(() => {
+  field: {
+    break field
+  }
+  return 'after'
+})()}`,
+    expected: '<p>after</p>',
+  },
+  {
+    name: 'through a computed destructuring key',
+    children: `{(({ [field]: picked }) => picked)({ value })}`,
+    expected: '<p>outer</p>',
+  },
+  {
+    name: 'unless a var in a nested block shadows them',
+    children: `{(() => {
+  if (field) {
+    var value = 'inner'
+  }
+  return value
+})()}`,
+    expected: '<p>inner</p>',
+  },
+  {
+    name: 'except the arguments of a function expression',
+    children: `{(function (..._args: Array<unknown>) {
+  return arguments.length
+})(1, 2)}`,
+    expected: '<p>2</p>',
+  },
+])(
+  'client: the children read the locals of the component $name',
+  async ({ children, expected }) => {
+    expect(
+      await renderPage(`export function Page() {
+  const value = 'outer'
+  const field = 'value'
+  return <Hydrate when={load()}><p>${children}</p></Hydrate>
+}`),
+    ).toContain(expected)
+  },
+)
+
+test.each([
+  {
+    name: 'the children read a module binding past a block-level function',
+    code: `const value = 'module'
+export function Page() {
+  return <Hydrate when={load()}><p>{(() => {
+  const seen = value
+  {
+    function value() {}
+  }
+  return seen
+})()}</p></Hydrate>
+}`,
+    expected: '<p>module</p>',
+  },
+  {
+    name: 'the children read a catch parameter',
+    code: `export function Page() {
+  try {
+    throw new Error('caught')
+  } catch (error) {
+    return <Hydrate when={load()}><p>{error.message}</p></Hydrate>
+  }
+}`,
+    expected: '<p>caught</p>',
+  },
+  {
+    name: 'the children read a destructured loop variable, a block-scoped local and a module helper',
+    code: `function Row({ v }) {
+  return <li>{v}</li>
+}
+export function Page({ entries }) {
+  const out = []
+  for (const [key, value] of entries) {
+    const label = key + '-'
+    out.push(<Hydrate when={load()} key={key}><Row v={label + value} /></Hydrate>)
+  }
+  return <ul>{out}</ul>
+}`,
+    props: { entries: [['a', 1]] },
+    expected: '<li>a-1</li>',
+  },
+  {
+    name: 'names the children declare themselves shadow the locals of the component',
+    code: `export function Page({ value }) {
+  const x = 'outer'
+  console.log(x)
+  return <Hydrate when={load()}>
+    <input value={value} onChange={(e) => { const value = e.target.value; return value }} />
+    <p>{(() => { try { throw new Error('e') } catch (err) { const x = 'catch:' + err.message; return x } })()}</p>
+  </Hydrate>
+}`,
+    props: { value: 'v' },
+    expected: '<input value="v"><p>catch:e</p>',
+  },
+  {
+    name: 'the children read destructured params with defaults and rests, and spread props',
+    code: `function Child(props) { return <b>{props.x + props.extra}</b> }
+export function Page({ a: [b = 1], ...c }) {
+  const extra = '!'
+  return <Hydrate when={load()}><p>{b}</p><Child {...c} {...{ extra }} /></Hydrate>
+}`,
+    props: { a: [], x: 'X' },
+    expected: '<p>1</p><b>X!</b>',
+  },
+  {
+    name: 'the children use local types',
+    code: `import type { Shape } from './types'
+function format<T>(value: T) { return String(value) }
+function List<T>(props: { items: Array<T> }) { return <ul>{props.items.length}</ul> }
+export function Page({ v }: { v: unknown }) {
+  type Local = string
+  interface Box { value: Local }
+  return <Hydrate when={load()}><List<Box> items={[v] as Array<Shape>} /><p>{format<Local>(v as Local) + (v satisfies unknown as Box['value'] as Shape)}</p></Hydrate>
+}`,
+    props: { v: 'x' },
+    expected: '<ul>1</ul><p>xx</p>',
+  },
+  {
+    name: 'a local shadowing an import or module binding wins inside the children only',
+    code: `import { label } from './labels'
+import { Row } from './row'
+const value = 'module'
+function Show() { return <b>{value + ':' + label}</b> }
+export function Page() {
+  const label = 'local'
+  const value = 'local-value'
+  return <Hydrate when={load()}><Row text={label} /><Show /><i>{value}</i></Hydrate>
+}`,
+    options: {
+      files: {
+        './labels': `export const label = 'imported'`,
+        './row': `export const Row = ({ text }) => <r>{text}</r>`,
+      },
+    },
+    expected: '<r>local</r><b>module:imported</b><i>local-value</i>',
+  },
+  {
+    name: 'a nested boundary reads the locals of the component around its enclosing boundary',
+    code: `export function Page({ isOpen, fee }) {
+  const label = 'fee'
+  return <Hydrate when={load()}><section><Hydrate when={load()}><p>{label + ':' + (isOpen ? fee : 0)}</p></Hydrate></section></Hydrate>
+}`,
+    props: { isOpen: true, fee: 5 },
+    expected: '<p>fee:5</p>',
+  },
+  {
+    name: 'the children read locals through a shorthand property and a computed member',
+    code: `import { visible } from '@tanstack/react-start/hydration'
+export function Page() {
+  const field = 'name'
+  const items = { name: 'Ada' }
+  return (
+    <Hydrate when={visible()}>
+      <Widget data={{ field, value: items[field] }} />
+    </Hydrate>
+  )
+}
+function Widget(props: { data: { field: string; value: string } }) {
+  return <p>{props.data.field + ':' + props.data.value}</p>
+}`,
+    expected: '<p>name:Ada</p>',
+  },
+  {
+    // Like `style={{ color: color }}`.
+    name: 'the children read locals through a property value and a computed member alone',
+    code: `export function Page() {
+  const label = 'Ada'
+  const field = 'name'
+  const items = { name: 'Lovelace' }
+  return <Hydrate when={load()}><p>{({ text: label }).text + items[field]}</p></Hydrate>
+}`,
+    expected: '<p>AdaLovelace</p>',
+  },
+  {
+    name: 'member names and object keys are no reads of a local declared later',
+    code: `export function Page({ obj }) {
+  const el = <Hydrate when={load()}><p>{obj.later + ({ later: '!' }).later}</p></Hydrate>
+  const later = 1
+  console.log(later)
+  return el
+}`,
+    props: { obj: { later: 'L' } },
+    expected: '<p>L!</p>',
+  },
+  {
+    name: 'the children render a local component and read a local value',
+    code: `export function Page({ name }) {
+  const count = 1
+  const Local = (props) => <b>{name + (props.count === count ? '' : '!')}</b>
+  return <Hydrate when={load()}><Local count={count}/><span>{name}</span></Hydrate>
+}`,
+    props: { name: 'n' },
+    expected: '<b>n</b><span>n</span>',
+  },
+  {
+    // A plain call, never a method call on what carries it.
+    name: 'the children call a captured local function with type arguments',
+    code: `export function Page() {
+  const who = function <T>(this: unknown): string {
+    return this === undefined ? 'plain' : 'method'
+  }
+  return <Hydrate when={load()}><p>{who<number>()}</p></Hydrate>
+}`,
+    expected: '<p>plain</p>',
+  },
+  {
+    // The computed key is the only reference to `field`.
+    name: 'a computed object key keeps a module dependency',
+    code: `const field = 'value'
+const record = { [field]: 'computed' }
+export function Page() {
+  return <Hydrate when={load()}><p>{record.value}</p></Hydrate>
+}`,
+    expected: '<p>computed</p>',
+  },
+])('client: $name', async ({ code, props, options, expected }) => {
+  expect(await renderPage(code, props, options)).toContain(expected)
+})
+
+describe('a binding named like an intrinsic tag', () => {
+  afterEach(() => {
+    delete (globalThis as { sideEffect?: unknown }).sideEffect
+    delete (globalThis as { __sideEffects?: unknown }).__sideEffects
+  })
+
+  test.each([
+    {
+      scope: 'module',
+      code: `const div = sideEffect('div')
+console.log(div)
+export function Page() {
+  return <Hydrate when={load()}><div>x</div></Hydrate>
+}`,
+    },
+    {
+      scope: 'component',
+      code: `export function Page() {
+  const div = sideEffect('div')
+  console.log(div)
+  return <Hydrate when={load()}><div>x</div></Hydrate>
+}`,
+    },
+  ])(
+    'client: a $scope binding named like the tag the children render runs once',
+    async ({ code }) => {
+      const { client } = await expectRendersLikeSource(
+        hosts,
+        `${head}${code}`,
+        {
+          setup: `globalThis.__sideEffects = 0
+globalThis.sideEffect = (value) => {
+  globalThis.__sideEffects++
+  return value
+}
+export const cleanup = ['sideEffect', '__sideEffects']`,
+          // The client alone: the page's own count.
+          script: 'return globalThis.__sideEffects',
+        },
+      )
+      expect(client.html).toContain('<div>x</div>')
+      expect(client.result).toBe(1)
+    },
+  )
+})
+
+describe('names the compiler generates', () => {
+  /** A page with a prefetched and a nested boundary; the children read `reads`. */
+  const page = (
+    reads: string,
+    setup = '',
+  ) => `${head}import { idle } from '@tanstack/react-start/hydration'
+export function Page() {
+  ${setup}return <><Hydrate when={load()} prefetch={idle()}><p>{${reads}.join('|')}</p></Hydrate><Hydrate when={load()}><section><Hydrate when={load()}><b>nested</b></Hydrate></section></Hydrate></>
+}`
+  /** Names a compiler could generate, declared even when it introduces none (SPEC §5.1). */
+  const fixedNames = [
+    'lazy',
+    'chunk',
+    'Chunk',
+    'HydrateChunk',
+    'HydrateChildren',
+    'captures',
+    'props',
+    'p',
+    'h',
+  ]
+  /** The names the compiler introduces for `page` (captured values included), plus `fixedNames`. */
+  const introducedNames = async () => [
+    ...new Set([
+      ...(await generatedNames(
+        hosts,
+        page('[captured]', `const captured = 'c'\n  `),
+      )),
+      ...fixedNames,
+    ]),
+  ]
+
+  let globals: Array<string> = []
+  afterEach(() => {
+    for (const name of globals) {
+      delete (globalThis as Record<string, unknown>)[name]
+    }
+    globals = []
+  })
+
+  test('client: globals named like the generated bindings keep their values', async () => {
+    globals = await introducedNames()
+    const { client } = await expectRendersLikeSource(
+      hosts,
+      `export const before = [${globals.join(', ')}]
+${page(`['child']`)}`,
+      {
+        setup: `const names = ${JSON.stringify(globals)}
+for (const name of names) {
+  globalThis[name] = 'global:' + name
+}
+export const cleanup = names`,
+        script: 'return m.before',
+      },
+    )
+    expect(client.result).toEqual(globals.map((name) => `global:${name}`))
+    expect(client.html).toContain('<p>child</p>')
+    expect(client.html).toContain('<b>nested</b>')
+  })
+
+  test.each([
+    { scope: 'module', reads: `['child']` },
+    { scope: 'local', reads: 'names' },
+  ])(
+    'client: $scope bindings named like the generated bindings keep their values',
+    async ({ scope, reads }) => {
+      const names = await introducedNames()
+      const values = names.map((name) => `${scope}:${name}`).join('|')
+      const declare = names
+        .map((name) => `const ${name} = '${scope}:${name}'`)
+        .join('\n  ')
+      const read = reads === 'names' ? `[${names.join(', ')}]` : reads
+      const { client } = await expectRendersLikeSource(
+        hosts,
+        `import { lazyRouteComponent } from '@tanstack/react-router'
+${scope === 'module' ? declare : ''}
+export const fromModule = ${scope === 'module' ? `[${names.join(', ')}].join('|')` : 'null'}
+export const Lazy = lazyRouteComponent(() => import('./other'))
+${page(read, scope === 'local' ? `${declare}\n  ` : '')}`,
+        {
+          files: { './other': `export default () => <i>other</i>` },
+          render: `[h(m.Page, { key: 'page' }), h(m.Lazy, { key: 'lazy' })]`,
+          script: 'return m.fromModule',
+        },
+      )
+      expect(client.result).toBe(scope === 'module' ? values : null)
+      expect(client.html).toContain(
+        `<p>${scope === 'local' ? values : 'child'}</p>`,
+      )
+      expect(client.html).toContain('<b>nested</b>')
+      expect(client.html).toContain('<i>other</i>')
+    },
+  )
+})
+
+describe('globals', () => {
+  afterEach(() => {
+    delete (globalThis as { GlobalWidget?: unknown }).GlobalWidget
+    delete (globalThis as { hydrateDefaults?: unknown }).hydrateDefaults
+  })
+
+  test('client: a boundary spreading a global splits children rendering a global component', async () => {
+    expect(
+      await renderPage(
+        `export function Page() {
+  return <Hydrate {...hydrateDefaults}><GlobalWidget /></Hydrate>
+}`,
+        undefined,
+        {
+          setup: `import { load } from '@tanstack/react-start/hydration'
+Object.assign(globalThis, {
+  GlobalWidget: () => 'global-widget',
+  hydrateDefaults: { when: load() },
+})
+export const cleanup = ['GlobalWidget', 'hydrateDefaults']`,
+        },
+      ),
+    ).toContain('global-widget')
+  })
+})

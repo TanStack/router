@@ -1,0 +1,66 @@
+/**
+ * An Rsbuild RSC build whose page calls a chain of server fns, each in a
+ * module only the previous handler imports: each is found, however long the
+ * chain (SPEC J4.2).
+ */
+import { describe, expect, test } from 'vitest'
+import { documentRootFile, routerFile } from '../../request-probe'
+import { buildStart } from '../../build-start'
+import { rsbuildRscLinks } from '../../start-plugins'
+
+const root = {
+  'src/router.tsx': routerFile('@tanstack/react-router'),
+  'src/routes/__root.tsx': documentRootFile,
+  'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
+import { fn0 } from '../fn0'
+export const Route = createFileRoute('/')({
+  loader: async () => ({ value: await fn0() }),
+  component: Home,
+})
+function Home() {
+  return <main data-testid="value">{Route.useLoaderData().value}</main>
+}
+`,
+  'src/entry.ts': `export {}\n`,
+  'tsconfig.json': JSON.stringify({ compilerOptions: { jsx: 'react-jsx' } }),
+}
+
+function chain(n: number): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (let i = 0; i < n; i++) {
+    const last = i === n - 1
+    out[`src/fn${i}.ts`] =
+      `${last ? '' : `import { fn${i + 1} as next } from './fn${i + 1}'\n`}import { createServerFn } from '@tanstack/react-start'
+export const fn${i} = createServerFn().handler(${last ? `() => 'DEEP_VALUE'` : `async () => 'L${i} ' + (await next())`})
+`
+  }
+  return out
+}
+
+describe('Rsbuild build with RSC, a chain of server fns each only the previous one imports', () => {
+  test.each([9, 12])(
+    '%i links: the page renders the last value through all of them',
+    async (n) => {
+      const built = await buildStart({
+        bundler: 'rsbuild',
+        files: { ...root, ...chain(n) },
+        entry: 'src/entry.ts',
+        symlinks: rsbuildRscLinks(),
+        start: { rsc: { enabled: true } } as never,
+      })
+      const { url } = await built.preview()
+      const response = await fetch(new URL('/', url))
+      const html = await response.text()
+      expect({
+        status: response.status,
+        value: /data-testid="value">([^<]*)</.exec(html)?.[1],
+      }).toEqual({
+        status: 200,
+        value: [
+          ...Array.from({ length: n - 1 }, (_, i) => `L${i}`),
+          'DEEP_VALUE',
+        ].join(' '),
+      })
+    },
+  )
+})

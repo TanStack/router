@@ -1,0 +1,161 @@
+/**
+ * A builder an installed package forwards from its entry, in the forms library
+ * bundlers print or from a package that declares Start, is read like a
+ * re-export: the app's handler built on it leaves the client.
+ */
+import path from 'node:path'
+import { describe, expect, test } from 'vitest'
+import { callByIdExports, startBundlers } from '../build-harness'
+import { buildStart } from '../build-start'
+import { appManifest, installPackage } from '../package-layouts'
+import type { StartBundler } from '../build-harness'
+import type { Plugin } from 'vite'
+
+const chunk = (exported: string) =>
+  `import { createServerFn } from "@tanstack/react-start";\nconst base = createServerFn({ method: "POST" });\nexport { base as ${exported} };\n`
+
+const forms: Array<[string, string, string]> = [
+  [
+    'esbuild: an import, then an export list',
+    'base',
+    `import {\n  base\n} from "./chunk.js";\nexport {\n  base\n};\n`,
+  ],
+  [
+    'esbuild, minified: renamed both ways',
+    'a',
+    `import{a as e}from"./chunk.js";export{e as base};`,
+  ],
+  [
+    'Rolldown: an export list with a local beside the import',
+    't',
+    `import { t as base } from "./chunk.js";\n\n// src/index.ts\nconst version = "1.0.0";\n\nexport { base, version };\n`,
+  ],
+  [
+    'Rollup: a renamed re-export',
+    'b',
+    `export { b as base } from './chunk.js';\nimport '@tanstack/react-start';\n`,
+  ],
+  ['Rslib: a re-export', 'base', `export { base } from "./chunk.js";\n`],
+  [
+    'tsc: a line comment in the export list',
+    'base',
+    `import { base } from "./chunk.js";\nexport {\n    // the builder\n    base,\n};\n`,
+  ],
+  [
+    'tsc: a line comment in the import list',
+    'base',
+    `import { base // the builder\n} from "./chunk.js";\nexport { base };\n`,
+  ],
+]
+
+describe.each(startBundlers)('%s build', (bundler: StartBundler) => {
+  test.each(forms)(
+    'a package that does not declare Start, entry form %s: the app handler leaves the client',
+    async (_form, exported, entry) => {
+      const lib = installPackage('npm', {
+        name: 'bundled-lib',
+        declaration: 'none',
+        files: { 'index.js': entry, 'chunk.js': chunk(exported) },
+      })
+      const build = await buildStart({
+        bundler,
+        files: {
+          ...lib.files,
+          'src/fns.ts': `import { base } from 'bundled-lib'\nexport const fn = base.handler(async () => 'MARK_HANDLER_BODY')\n`,
+          'src/entry.ts': `export { fn } from './fns'\n`,
+          'src/ssr-entry.ts': `export { fn } from './fns'\n${callByIdExports}`,
+        },
+        packageJson: appManifest([lib]),
+        entry: { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' },
+      })
+      expect(build.client.where('MARK_HANDLER_BODY')).toBe('nowhere')
+      expect(build.ssr.where('MARK_HANDLER_BODY')).not.toBe('nowhere')
+    },
+  )
+
+  test.each([
+    [
+      'an import and an export list',
+      `import { base } from 'auth-lib'\nexport { base }\n`,
+    ],
+    ['a star re-export', `export * from 'auth-lib'\n`],
+    [
+      'a block comment in the export list',
+      `import { base } from 'auth-lib'\nexport { /* public */ base }\n`,
+    ],
+  ])(
+    'a package that does not declare Start forwarding the builder of one that does, by %s: the app handler leaves the client',
+    async (_form, forward) => {
+      const auth = installPackage('npm', {
+        name: 'auth-lib',
+        declaration: 'peer',
+        files: {
+          'base.js': `import { createServerFn } from '@tanstack/react-start'\nexport const base = createServerFn({ method: 'POST' })\n`,
+          'index.js': `export { base } from './base.js'\n`,
+        },
+      })
+      const kit = installPackage('npm', {
+        name: 'ui-kit',
+        declaration: 'none',
+        files: { 'index.js': forward },
+      })
+      const build = await buildStart({
+        bundler,
+        files: {
+          ...auth.files,
+          ...kit.files,
+          'src/fns.ts': `import { base } from 'ui-kit'\nexport const fn = base.handler(async () => 'MARK_HANDLER_BODY')\n`,
+          'src/entry.ts': `export { fn } from './fns'\n`,
+          'src/ssr-entry.ts': `export { fn } from './fns'\n${callByIdExports}`,
+        },
+        packageJson: appManifest([auth, kit]),
+        entry: { client: 'src/entry.ts', ssr: 'src/ssr-entry.ts' },
+      })
+      expect(build.client.where('MARK_HANDLER_BODY')).toBe('nowhere')
+      expect(build.ssr.where('MARK_HANDLER_BODY')).not.toBe('nowhere')
+    },
+  )
+})
+
+describe('vite build', () => {
+  test('a package that does not declare Start, a virtual barrel without an extension re-exporting its builder: each environment keeps its own implementation', async () => {
+    const lib = installPackage('npm', {
+      name: 'iso-lib',
+      declaration: 'none',
+      files: {
+        'impl.js': `import { createIsomorphicFn } from '@tanstack/react-start'\nexport const iso = createIsomorphicFn()\n`,
+      },
+    })
+    let root = ''
+    const barrel: Plugin = {
+      name: 'test-virtual-barrel',
+      configResolved(config) {
+        root = config.root
+      },
+      resolveId(id) {
+        return id === 'iso-lib/barrel'
+          ? `\0${path.join(root, lib.directory, 'barrel')}`
+          : null
+      },
+      load(id) {
+        return id === `\0${path.join(root, lib.directory, 'barrel')}`
+          ? `export { iso } from ${JSON.stringify(path.join(root, lib.directory, 'impl.js'))}\n`
+          : null
+      },
+    }
+    const build = await buildStart({
+      bundler: 'vite',
+      files: {
+        ...lib.files,
+        'src/label.ts': `import { iso } from 'iso-lib/barrel'\nexport const label = iso.client(() => 'MARK_LABEL_CLIENT').server(() => 'MARK_LABEL_SERVER')\n`,
+        'entry.ts': `export { label } from './src/label'\n`,
+      },
+      packageJson: appManifest([lib]),
+      viteConfig: { plugins: [barrel] },
+    })
+    expect(build.client.where('MARK_LABEL_CLIENT')).not.toBe('nowhere')
+    expect(build.client.where('MARK_LABEL_SERVER')).toBe('nowhere')
+    expect(build.ssr.where('MARK_LABEL_CLIENT')).toBe('nowhere')
+    expect(build.ssr.where('MARK_LABEL_SERVER')).not.toBe('nowhere')
+  })
+})

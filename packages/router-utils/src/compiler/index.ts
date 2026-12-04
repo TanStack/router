@@ -1,0 +1,186 @@
+/**
+ * `@tanstack/router-utils/compiler` — the shared compiler core on Yuku (see
+ * README.md). Planners live in `@tanstack/router-plugin` and
+ * `@tanstack/start-plugin-core`; hosts compose them through `compileModule`.
+ * Not a public API: an internal subpath for those packages, without semver.
+ * It exports what the planners and hosts (and their tests) import, plus
+ * `PlannerData` and `PlannerServices` (the interfaces planner packages
+ * augment); the core's own helpers stay internal, and the core's tests
+ * import those from their files.
+ */
+export {
+  ASSET_QUERY_RE,
+  canonicalJson,
+  deriveId,
+  digestOf,
+  identify,
+  isAssetId,
+  isSplitGroupValue,
+  langFromId,
+  normalizePath,
+  OWNED_QUERY_KEYS,
+  OWNED_QUERY_RE,
+  pathOfId,
+  plainId,
+  REAL_QUERY_KEY,
+  realId,
+  realSpecifier,
+  resolveSameFileSpecifier,
+  revision,
+  SAME_FILE_SPECIFIER_RE,
+  SCRIPT_ASSET_QUERY_RE,
+  sameFileSpecifier,
+  scriptIdRe,
+} from './identity'
+export type { RealLift } from './identity'
+export { forEachChild, parseModule, patternIdentifiers } from './source'
+export {
+  isExpressionWrapper,
+  propertyKeyName,
+  staticMemberName,
+  unwrapExpression,
+  wrappedParent,
+} from '../syntax'
+export { OutputBuilder, SourceText } from './output-builder'
+export {
+  identifierBase,
+  isValidIdentifier,
+  ownEntry,
+  stringLiteral,
+} from './strings'
+export {
+  displayPath,
+  reportCompileDiagnostics,
+  WarningLedger,
+} from './diagnostics'
+export type {
+  Diagnostic,
+  DiagnosticPosition,
+  DiagnosticSink,
+} from './diagnostics'
+export { Declarations, VALUE } from './declarations'
+export { derivedIdOf } from './rewrite'
+export type { SymbolId } from './symbols'
+export type { Range } from './header'
+export type { RegionId, Unit } from './units'
+export { ModuleAnalysis } from './analysis'
+export { reassignedServerCode, writePosition } from './mutation'
+export { contextOwner, walkMoved } from './moved'
+export type { ContextKind, ContextUse, Runs } from './moved'
+export type { ClassifiedRef, ImportEntry, Tier1 } from './analysis'
+export type {
+  Anchor,
+  EditScope,
+  Frag,
+  GenFrag,
+  GenUnitId,
+  GlueImport,
+  OutputId,
+  PlaceFrag,
+  RefTarget,
+  SymRef,
+  TextFrag,
+} from './rewrite'
+export type {
+  EdgeRecord,
+  EmitPlan,
+  EnvInfo,
+  PlanContext,
+  PlanEdges,
+  PlanFacts,
+} from './plan'
+export {
+  applyCall,
+  applyMember,
+  EMPTY_RECOGNIZER,
+  isBuilderKind,
+  isKnownSpecifier,
+  joinValues,
+  recognizeImport,
+  UNKNOWN,
+  ValueAnalysis,
+} from './values'
+export type { AbstractValue, RecognizerTable } from './values'
+export { LookupPath } from './resolve'
+export { buildSummary } from './summary'
+export { isVirtualId, RawFactsCache } from './facts'
+export type { PlanReads, Read } from './cache'
+export {
+  fileChanged,
+  fileModifiedAt,
+  isAnalyzableSpecifier,
+  isResolverConfig,
+  liveKey,
+  rebuildStarts,
+  releaseEnvironment,
+} from './host'
+export type {
+  CompileConfig,
+  CompileInput,
+  CompileOutput,
+  CompilerCaches,
+  HostServices,
+  FileChange,
+  InputSourceMap,
+  Planner,
+  PlannerData,
+  PlannerServices,
+  PolicyContext,
+  PrefetchContext,
+  RouteRegistry,
+} from './host'
+export {
+  compileModule,
+  createCompilerCaches,
+  emptyModuleOutput,
+  settleModule,
+} from './pipeline'
+export type { ServerOnlyText } from './server-code'
+export { invariantViolated } from './self-checks'
+export { compilerStats, count } from './stats'
+
+// bundler-shaped helpers of the hosts (Vite builds, webpack-family loaders and
+// compilations, emitted source maps); nothing of the
+// compiler model uses them
+export {
+  isFinalBuild,
+  readersHotUpdate,
+  readersWatchChange,
+  reloadFiles,
+  loadDerivedSource,
+  viteLog,
+  watchLoadedFile,
+  ViteRunSessions,
+  watchDependencies,
+  withOwnSourcesNamedByFile,
+} from './hosts/vite'
+export { ReaderMap } from './readers'
+export { composeLoaderMap, loaderText, webpackResourceId } from './hosts/loader'
+export { rebuildModulesWhere, reportingFailure } from './hosts/rebuild'
+export type { IdleCompilerLike, RebuildCompilationLike } from './hosts/rebuild'
+export { ModuleRecords } from './hosts/records'
+export { rspackHolds } from './hosts/rspack-holds'
+export {
+  RSPACK_RSC_HANDOFF_STAGE,
+  RSPACK_RSC_PROXY_QUERY,
+  isClientReference,
+} from './hosts/rspack-rsc'
+export { emittedMapTexts } from './hosts/emitted-maps'
+export type {
+  EmittedMapsCompilerLike,
+  RecordMapText,
+} from './hosts/emitted-maps'
+export { compilerCacheKey } from './hosts/compiler-version'
+export {
+  isRecordedDiagnostic,
+  locatedDiagnostic,
+  locatedError,
+  locateDiagnostics,
+} from './hosts/located-diagnostics'
+export type {
+  LocatedDiagnostic,
+  LocatedDiagnosticsOptions,
+} from './hosts/located-diagnostics'
+/** Yuku's walker and node type, for planners (the core owns the yuku dependency). */
+export { walk } from 'yuku'
+export type { Node as YukuNode } from 'yuku'

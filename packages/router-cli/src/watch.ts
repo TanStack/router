@@ -1,61 +1,81 @@
 import chokidar from 'chokidar'
 import {
   Generator,
+  createGeneratorSession,
   getConfig,
   resolveConfigPath,
 } from '@tanstack/router-generator'
-import type { FileEventType } from '@tanstack/router-generator'
 
+const report = (err: unknown) => {
+  console.error(err)
+  console.info()
+}
+
+/**
+ * `tsr watch`: a generator session with the config of `root`, started again
+ * whenever its config file changes or is created (a save that replaces the
+ * file can come as its removal, then its creation). One start at a time: a
+ * config saved during a start makes one more start after it, with the config
+ * then on disk.
+ */
 export function watch(root: string) {
   const configPath = resolveConfigPath({
     configDirectory: root,
   })
   const configWatcher = chokidar.watch(configPath)
 
-  let watcher = new chokidar.FSWatcher({})
+  let generator: Generator | undefined
+  // Every route file event under the routes directory and the `physical()`
+  // mounts, and edits of the virtual route config; a new config's generator
+  // runs once the one it replaces settled
+  const session = createGeneratorSession({
+    generator: () => generator!,
+    report,
+  })
+  let closed = false
 
-  const generatorWatcher = () => {
-    const config = getConfig()
-    const generator = new Generator({ config, root })
-
-    watcher.close()
+  const start = async () => {
+    await session.close()
+    if (closed) {
+      return
+    }
+    const config = getConfig({}, root)
+    generator = new Generator({ config, root })
 
     console.info(`TSR: Watching routes (${config.routesDirectory})...`)
-    watcher = chokidar.watch(config.routesDirectory)
-
-    watcher.on('ready', async () => {
-      const handle = async () => {
-        try {
-          await generator.run()
-        } catch (err) {
-          console.error(err)
-          console.info()
-        }
-      }
-
-      await handle()
-
-      watcher.on('all', (event, path) => {
-        let type: FileEventType | undefined
-        switch (event) {
-          case 'add':
-            type = 'create'
-            break
-          case 'change':
-            type = 'update'
-            break
-          case 'unlink':
-            type = 'delete'
-            break
-        }
-        if (type) {
-          return generator.run({ path, type })
-        }
-        return generator.run()
-      })
-    })
+    await session.watch()
   }
 
-  configWatcher.on('ready', generatorWatcher)
-  configWatcher.on('change', generatorWatcher)
+  let starts = Promise.resolve()
+  let queued = false
+  const restart = () => {
+    if (queued) {
+      return
+    }
+    queued = true
+    starts = starts
+      .then(() => {
+        queued = false
+        return start()
+      })
+      .catch(report)
+  }
+
+  configWatcher.on('error', report)
+  configWatcher.on('ready', () => {
+    restart()
+    // (the config file found by the initial scan is the start's)
+    configWatcher.on('add', restart)
+  })
+  configWatcher.on('change', restart)
+
+  return {
+    /** Stops watching the config and the routes. */
+    async close() {
+      closed = true
+      await configWatcher.close()
+      await starts
+      await session.close()
+    },
+  }
 }

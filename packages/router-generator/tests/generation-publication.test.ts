@@ -1,0 +1,433 @@
+/**
+ * What a generator publishes after a run: the registry (`getRoutesByFileMap`),
+ * the digests (`sourceDigest`) and `onRouteTreeChanged`, all of one generation,
+ * after the route files' upkeep is written.
+ */
+import { readFileSync, readdirSync } from 'node:fs'
+import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { describe, expect } from 'vitest'
+import {
+  captureThrow,
+  expectDiagnostic,
+} from '@tanstack/compiler-test-utils/diagnostics'
+import { Generator, contentDigest, replaceBackslash } from '../src'
+import { configOf, fileRoute, linked, rootRoute, save } from './app'
+import { test } from './test'
+import type { Fixtures } from './test'
+import type { GeneratorPlugin, GetRoutesByFileMapResult } from '../src'
+
+function entriesOf(routes: GetRoutesByFileMapResult) {
+  return Object.fromEntries(routes)
+}
+
+describe('the registry', () => {
+  // The run makes the replaced file a file of its own again.
+  test('a route file replaced by a link to the file of another route lists that file under the other route', async ({
+    createApp,
+  }) => {
+    const root = await createApp({
+      'src/routes/__root.tsx': rootRoute(),
+      'src/routes/a.tsx': fileRoute('/a'),
+    })
+    await linked(
+      root,
+      'src/routes/b.tsx',
+      'src/shared/page.tsx',
+      fileRoute('/b'),
+    )
+    const config = configOf(root)
+    const generator = new Generator({ config, root })
+    await generator.run()
+
+    const a = path.join(root, 'src/routes/a.tsx')
+    await rm(a)
+    await symlink(path.join(root, 'src/shared/page.tsx'), a)
+    await generator.run({ type: 'update', path: a })
+
+    const shared = replaceBackslash(path.join(root, 'src/shared/page.tsx'))
+    expect(generator.getRoutesByFileMap().get(shared)?.routeId).toBe('/b')
+    const fresh = new Generator({ config, root })
+    await fresh.run()
+    expect(entriesOf(generator.getRoutesByFileMap())).toEqual(
+      entriesOf(fresh.getRoutesByFileMap()),
+    )
+  })
+
+  test('a run that changes no entry keeps the same registry, and one that adds a route replaces it', async ({
+    createApp,
+  }) => {
+    const root = await createApp({
+      'src/routes/__root.tsx': rootRoute(),
+      'src/routes/about.tsx': fileRoute('/about'),
+    })
+    const generator = new Generator({ config: configOf(root), root })
+    await generator.run()
+    const first = generator.getRoutesByFileMap()
+
+    await generator.run()
+    const helper = await save(
+      root,
+      'src/routes/helper.ts',
+      'export const helper = 1\n',
+    )
+    await generator.run({ type: 'create', path: helper })
+    const about = await save(
+      root,
+      'src/routes/about.tsx',
+      fileRoute('/about', '{ loader: () => 1 }'),
+    )
+    await generator.run({ type: 'update', path: about })
+    expect(generator.getRoutesByFileMap()).toBe(first)
+
+    const added = await save(root, 'src/routes/new.tsx', fileRoute('/new'))
+    await generator.run({ type: 'create', path: added })
+    expect(generator.getRoutesByFileMap()).not.toBe(first)
+    expect(generator.getRoutesByFileMap().get(replaceBackslash(added))).toEqual(
+      { routeId: '/new', kind: 'file', routerConstructor: true },
+    )
+  })
+
+  test('a route file made a file of its own under a linked routes directory keeps its real path', async ({
+    createApp,
+  }) => {
+    const root = await createApp({
+      'actual/__root.tsx': rootRoute(),
+      'actual/a.tsx': fileRoute('/a'),
+      'src/shared/page.tsx': fileRoute('/b'),
+    })
+    await symlink(path.join(root, 'actual'), path.join(root, 'src/routes'))
+    const shared = path.join(root, 'src/shared/page.tsx')
+    await symlink(shared, path.join(root, 'actual/b.tsx'))
+    const config = configOf(root)
+    const generator = new Generator({ config, root })
+    await generator.run()
+
+    const a = path.join(root, 'src/routes/a.tsx')
+    await rm(a)
+    await symlink(shared, a)
+    await generator.run({ type: 'update', path: a })
+
+    const real = replaceBackslash(path.join(root, 'actual/a.tsx'))
+    expect(generator.getRoutesByFileMap().get(real)?.routeId).toBe('/a')
+    expect(generator.sourceDigest(real)).toBe(
+      contentDigest(await readFile(real, 'utf8')),
+    )
+    const fresh = new Generator({ config, root })
+    await fresh.run()
+    expect(entriesOf(generator.getRoutesByFileMap())).toEqual(
+      entriesOf(fresh.getRoutesByFileMap()),
+    )
+  })
+
+  test('a write an onWrite observer throws on is published as written', async ({
+    createApp,
+  }) => {
+    const root = await createApp({
+      'src/routes/__root.tsx': rootRoute(),
+      'src/routes/a.tsx': fileRoute('/a'),
+    })
+    await linked(
+      root,
+      'src/routes/b.tsx',
+      'src/shared/page.tsx',
+      fileRoute('/b'),
+    )
+    const a = path.join(root, 'src/routes/a.tsx')
+    let armed = false
+    const generator = new Generator({
+      config: configOf(root),
+      root,
+      onWrite: ({ destination }) => {
+        if (armed && destination === replaceBackslash(a)) {
+          throw new Error('observer failed')
+        }
+      },
+    })
+    await generator.run()
+
+    await rm(a)
+    await symlink(path.join(root, 'src/shared/page.tsx'), a)
+    armed = true
+    await expect(generator.run({ type: 'update', path: a })).rejects.toThrow(
+      'observer failed',
+    )
+
+    const shared = replaceBackslash(path.join(root, 'src/shared/page.tsx'))
+    expect(generator.getRoutesByFileMap().get(shared)?.routeId).toBe('/b')
+    expect(generator.sourceDigest(replaceBackslash(a))).toBe(
+      contentDigest(await readFile(a, 'utf8')),
+    )
+  })
+
+  test('a generator retired during its run publishes nothing from it', async ({
+    createApp,
+  }) => {
+    const root = await createApp({
+      'src/routes/__root.tsx': rootRoute(),
+      'src/routes/a.tsx': fileRoute('/wrong'),
+    })
+    const config = configOf(root)
+    const generator: Generator = new Generator({
+      config,
+      root,
+      onWrite: () => generator.retire(),
+    })
+    await generator.run()
+    expect(await readFile(path.join(root, 'src/routes/a.tsx'), 'utf8')).toBe(
+      fileRoute('/a'),
+    )
+    expect(generator.hasGenerated()).toBe(false)
+    expect(generator.treeDigest()).toBeUndefined()
+    expect(generator.getRoutesByFileMap().size).toBe(0)
+  })
+})
+
+// Retired while the route tree's temporary file exists, before its rename.
+test('a generator retired while it writes the route tree has written it once its retirement settles', async ({
+  createApp,
+}) => {
+  const root = await createApp({
+    'src/routes/__root.tsx': rootRoute(),
+    'src/routes/a.tsx': fileRoute('/a'),
+  })
+  const config = configOf(root)
+  await mkdir(config.tmpDir, { recursive: true })
+  let handedOver = false
+  const written: Array<string> = []
+  const late: Array<string> = []
+  const generator = new Generator({
+    config,
+    root,
+    onWrite: ({ destination }) => {
+      if (handedOver) {
+        late.push(destination)
+      } else {
+        written.push(destination)
+      }
+    },
+  })
+  let retirement: Promise<void> | undefined
+  let running = true
+  // (each file operation of the write completes in a turn of the event loop
+  // of its own: a check in every turn sees the temporary file)
+  const retireOnceWriting = () => {
+    if (!running) {
+      return
+    }
+    if (readdirSync(config.tmpDir).length === 0) {
+      setImmediate(retireOnceWriting)
+      return
+    }
+    retirement = generator.retire().then(() => {
+      handedOver = true
+    })
+  }
+  setImmediate(retireOnceWriting)
+  await generator.run()
+  running = false
+  await retirement
+  expect(handedOver).toBe(true)
+  expect(written).toEqual([config.generatedRouteTree])
+  expect(late).toEqual([])
+})
+
+/** Asserts that `run` fails on the route conflict of `files`, naming each. */
+async function expectConflict(
+  run: Promise<void>,
+  root: string,
+  files: Array<string>,
+) {
+  const error = await captureThrow(() => run)
+  for (const file of files) {
+    expectDiagnostic(error, {
+      severity: 'error',
+      root,
+      file: path.join(root, file),
+    })
+  }
+}
+
+describe('a batch that fails', () => {
+  // A second file for route `/b` fails every batch until it goes.
+  const conflicting = ['src/routes/b.tsx', 'src/routes/(g)/b.tsx']
+  async function failing(
+    createApp: Fixtures['createApp'],
+    files: Record<string, string> = {},
+  ) {
+    const root = await createApp({
+      'src/routes/__root.tsx': rootRoute(),
+      'src/routes/a.tsx': fileRoute('/a'),
+      'src/routes/b.tsx': fileRoute('/b'),
+      ...files,
+    })
+    return {
+      root,
+      async start(generator: Generator) {
+        await generator.run()
+        const conflict = await save(
+          root,
+          'src/routes/(g)/b.tsx',
+          fileRoute('/(g)/b'),
+        )
+        await expectConflict(
+          generator.run({ type: 'create', path: conflict }),
+          root,
+          conflicting,
+        )
+      },
+    }
+  }
+
+  test('a route file that lost its Route is no route constructor in the registry', async ({
+    createApp,
+  }) => {
+    const { root, start } = await failing(createApp)
+    const generator = new Generator({ config: configOf(root), root })
+    await start(generator)
+    const a = await save(root, 'src/routes/a.tsx', 'export const helper = 1\n')
+    await expectConflict(
+      generator.run({ type: 'update', path: a }),
+      root,
+      conflicting,
+    )
+    expect(generator.getRoutesByFileMap().get(replaceBackslash(a))).toEqual({
+      routeId: '/a',
+      kind: 'file',
+      routerConstructor: false,
+    })
+  })
+
+  // Its upkeep waits for a batch that succeeds, so the shared file is still `/b`'s.
+  test('a route file replaced by a link to the file of another route leaves that file to the other route', async ({
+    createApp,
+  }) => {
+    const root = await createApp({
+      'src/routes/__root.tsx': rootRoute(),
+      'src/routes/a.tsx': fileRoute('/a'),
+      'src/routes/c.tsx': fileRoute('/c'),
+    })
+    await linked(
+      root,
+      'src/routes/b.tsx',
+      'src/shared/page.tsx',
+      fileRoute('/b'),
+    )
+    const generator = new Generator({ config: configOf(root), root })
+    await generator.run()
+    const conflict = await save(
+      root,
+      'src/routes/(g)/c.tsx',
+      fileRoute('/(g)/c'),
+    )
+    const conflictingC = ['src/routes/c.tsx', 'src/routes/(g)/c.tsx']
+    await expectConflict(
+      generator.run({ type: 'create', path: conflict }),
+      root,
+      conflictingC,
+    )
+
+    const a = path.join(root, 'src/routes/a.tsx')
+    await rm(a)
+    await symlink(path.join(root, 'src/shared/page.tsx'), a)
+    await expectConflict(
+      generator.run({ type: 'update', path: a }),
+      root,
+      conflictingC,
+    )
+
+    const shared = replaceBackslash(path.join(root, 'src/shared/page.tsx'))
+    expect(generator.getRoutesByFileMap().get(shared)?.routeId).toBe('/b')
+  })
+
+  test('a link pointed at another file lists the new file only, with its digest', async ({
+    createApp,
+  }) => {
+    const { root, start } = await failing(createApp, {
+      'src/shared/a.tsx': fileRoute('/ext'),
+    })
+    const targetA = path.join(root, 'src/shared/a.tsx')
+    const targetB = path.join(root, 'src/shared/b.tsx')
+    const link = path.join(root, 'src/routes/ext.tsx')
+    await symlink(targetA, link)
+    const generator = new Generator({ config: configOf(root), root })
+    await start(generator)
+    expect(generator.sourceDigest(replaceBackslash(targetA))).toBe(
+      contentDigest(fileRoute('/ext')),
+    )
+
+    const textB = fileRoute('/ext', '{ loader: () => 1 }')
+    await writeFile(targetB, textB)
+    await rm(link)
+    await symlink(targetB, link)
+    await expectConflict(
+      generator.run({ type: 'update', path: link }),
+      root,
+      conflicting,
+    )
+
+    const routes = generator.getRoutesByFileMap()
+    const entry = { routeId: '/ext', kind: 'file', routerConstructor: true }
+    expect(routes.has(replaceBackslash(targetA))).toBe(false)
+    expect(routes.get(replaceBackslash(targetB))).toEqual(entry)
+    expect(routes.get(replaceBackslash(link))).toEqual(entry)
+    expect(generator.sourceDigest(replaceBackslash(targetA))).toBeUndefined()
+    expect(generator.sourceDigest(replaceBackslash(targetB))).toBe(
+      contentDigest(textB),
+    )
+  })
+})
+
+describe('onRouteTreeChanged', () => {
+  test("a plugin reads the registry and the route files of the generation it's told of", async ({
+    createApp,
+  }) => {
+    const root = await createApp({
+      'src/routes/__root.tsx': rootRoute(),
+      'src/routes/about.tsx': fileRoute('/about'),
+    })
+    const about = path.join(root, 'src/routes/about.tsx')
+    const key = replaceBackslash(about)
+    let seen: unknown
+    const plugin: GeneratorPlugin = {
+      name: 'reader',
+      onRouteTreeChanged: ({ generator }) => {
+        seen = {
+          text: readFileSync(about, 'utf8'),
+          entry: generator.getRoutesByFileMap().get(key),
+        }
+      },
+    }
+    const generator = new Generator({
+      config: configOf(root, { plugins: [plugin] }),
+      root,
+    })
+    await generator.run()
+    const left = async () => ({
+      text: await readFile(about, 'utf8'),
+      entry: generator.getRoutesByFileMap().get(key),
+    })
+
+    // an option added, the route id pasted from another file
+    await save(
+      root,
+      'src/routes/about.tsx',
+      fileRoute('/wrong', '{ loader: () => 1 }'),
+    )
+    seen = undefined
+    await generator.run({ type: 'update', path: about })
+    expect(seen).toEqual(await left())
+    expect((await left()).text).toContain("createFileRoute('/about')")
+
+    // `Route` made by the app's own factory
+    await save(
+      root,
+      'src/routes/about.tsx',
+      "import { makeRoute } from '../-make'\n\nexport const Route = makeRoute({ loader: () => 1 })\n",
+    )
+    seen = undefined
+    await generator.run({ type: 'update', path: about })
+    expect(seen).toEqual(await left())
+    expect((await left()).entry?.routerConstructor).toBe(false)
+  })
+})
