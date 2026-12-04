@@ -268,3 +268,36 @@ return { mock: isSafeMock(entry.v), secretIn }`,
     })
   }
 })
+
+// An exported call's arguments are part of the export: an edit of them
+// re-plans the importers.
+test('client: the importer of an isomorphic fn whose implementation an edit makes a server fn builder loads no server code', async () => {
+  const server = await startBrowserStartDevServer({
+    files: {
+      'src/iso.ts': `import { createIsomorphicFn } from '@tanstack/react-start'
+export const iso = createIsomorphicFn()
+`,
+      'src/b.ts': `import { iso } from './iso'
+export const make = iso.client(() => ({ handler: (fn: () => unknown) => fn }))
+`,
+      'src/db.ts': dbModule,
+      'src/a.tsx': `import { make } from './b'
+import { db } from './db'
+export const fn = make().handler(async () => db.x())
+`,
+    },
+  })
+  expect(await inClient(server, '/src/a.tsx', 'return await entry.fn()')).toBe(
+    'MARK_DB_SECRET',
+  )
+  await server.edit({
+    'src/b.ts': `import { createServerFn } from '@tanstack/react-start'
+import { iso } from './iso'
+export const make = iso.client(() => createServerFn())
+`,
+  })
+  const client = await server.load('/src/a.tsx').catch((e: Error) => e)
+  expect(
+    client instanceof Error ? [] : modulesContaining(client, 'MARK_DB_SECRET'),
+  ).toEqual([])
+})

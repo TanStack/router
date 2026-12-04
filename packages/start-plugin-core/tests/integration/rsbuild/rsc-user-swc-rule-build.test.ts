@@ -114,47 +114,64 @@ const preStageRules: RsbuildPlugin = {
   },
 }
 
-test('an app SWC rule of the pre stage runs before the loaders of the normal stage', async () => {
-  const build = await buildStart({
-    bundler: 'rsbuild',
-    files: {
-      'src/router.tsx': routerFile('@tanstack/react-router'),
-      'src/routes/__root.tsx': documentRootFile,
-      'src/js-only.cjs': `module.exports = function (source) {
-  if (/: number/.test(source)) {
-    throw new Error('a JavaScript loader received TypeScript')
-  }
-  return source
-}
-`,
-      'src/typed.ts': `const answer: number = 42
-export const label = () => 'ANSWER_' + answer
-`,
-      'src/card.ts': `import { createServerFn } from '@tanstack/react-start'
-import { label } from './typed'
-export const getCard = createServerFn().handler(() => label())
-`,
-      'src/routes/index.tsx': `import { createFileRoute } from '@tanstack/react-router'
+test.for([
+  {
+    module: 'a server fn provider',
+    route: `import { createFileRoute } from '@tanstack/react-router'
 import { getCard } from '../card'
 export const Route = createFileRoute('/')({
   loader: () => getCard(),
   component: () => <main data-testid="card">{Route.useLoaderData()}</main>,
 })
 `,
-      'src/entry.ts': `export {}\n`,
-      'tsconfig.json': JSON.stringify({
-        compilerOptions: { jsx: 'react-jsx' },
-      }),
-    },
-    entry: 'src/entry.ts',
-    symlinks: rsbuildRscLinks(),
-    start: { rsc: { enabled: true } } as never,
-    rsbuildConfig: { plugins: [preStageRules] },
-  })
-  const { url } = await build.preview()
-  const html = await (await fetch(url)).text()
-  expect(html).toContain('ANSWER_42')
+  },
+  {
+    module: 'an ordinary SSR module',
+    route: `import { createFileRoute } from '@tanstack/react-router'
+import { label } from '../typed'
+export const Route = createFileRoute('/')({
+  component: () => <main data-testid="card">{label()}</main>,
 })
+`,
+  },
+])(
+  'an app SWC rule of the pre stage runs before the loaders of the normal stage in $module',
+  async ({ route }) => {
+    const build = await buildStart({
+      bundler: 'rsbuild',
+      files: {
+        'src/router.tsx': routerFile('@tanstack/react-router'),
+        'src/routes/__root.tsx': documentRootFile,
+        'src/js-only.cjs': `module.exports = function (source) {
+  if (/: number/.test(source)) {
+    throw new Error('a JavaScript loader received TypeScript')
+  }
+  return source
+}
+`,
+        'src/typed.ts': `const answer: number = 42
+export const label = () => 'ANSWER_' + answer
+`,
+        'src/card.ts': `import { createServerFn } from '@tanstack/react-start'
+import { label } from './typed'
+export const getCard = createServerFn().handler(() => label())
+`,
+        'src/routes/index.tsx': route,
+        'src/entry.ts': `export {}\n`,
+        'tsconfig.json': JSON.stringify({
+          compilerOptions: { jsx: 'react-jsx' },
+        }),
+      },
+      entry: 'src/entry.ts',
+      symlinks: rsbuildRscLinks(),
+      start: { rsc: { enabled: true } } as never,
+      rsbuildConfig: { plugins: [preStageRules] },
+    })
+    const { url } = await build.preview()
+    const html = await (await fetch(url)).text()
+    expect(html).toContain('ANSWER_42')
+  },
+)
 
 // An app SWC rule whose options are a JSON string (Rspack's string form):
 // Start's RSC flag keeps them.
