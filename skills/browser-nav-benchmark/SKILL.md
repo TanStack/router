@@ -20,7 +20,6 @@ catches what the jsdom/CodSpeed suite (`benchmarks/client-nav`) cannot:
   redirects, form submits, back/forward, and default caching.
 
 Full documentation: [benchmarks/browser-nav/README.md](../../benchmarks/browser-nav/README.md).
-Design and review history: [HARNESS-PLAN.md](../../benchmarks/browser-nav/HARNESS-PLAN.md).
 
 ## When to use
 

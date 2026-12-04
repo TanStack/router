@@ -23,8 +23,6 @@ frame after a click, so the route paints one frame late.
 Only paired deltas from one machine and one run are meaningful. Only the type
 check and the unit tests of the harness are CI targets.
 
-The design and its review history are in [HARNESS-PLAN.md](HARNESS-PLAN.md).
-
 ## Requirements
 
 - Node ≥ 24. The harness is TypeScript run directly by Node's type stripping,
