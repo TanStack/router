@@ -21,7 +21,7 @@
     "@vitejs/plugin-react": "catalog:",
     "@vitest/browser-playwright": "catalog:",
     "jsdom": "catalog:",
-    "playwright": "^1.63.0",
+    "playwright": "^1.65.1",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vite": "catalog:",
     "vitest": "catalog:"
