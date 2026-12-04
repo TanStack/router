@@ -22,6 +22,13 @@ export interface Step {
   expect: string
   /** True when the route has not been visited yet in the current document. */
   firstVisit: boolean
+  /** Hover the link this long (ms) before clicking, e.g. so intent preloading can start. */
+  hoverMs?: number
+  /**
+   * `data-testid` of a link clicked just before `click`: this step's click
+   * interrupts that navigation, which is not measured and must never render.
+   */
+  interrupts?: string
 }
 
 export type Metric = 'paint' | 'commit'
@@ -62,6 +69,11 @@ export interface ClickRecord {
   commit: number | null
   loaderStart: number | null
   loaderEnd: number | null
+  /** When this click's loader saw its abort signal fire. */
+  aborted: number | null
+  /** The last preload of the clicked path since the previous click (negative: before it). */
+  preloadStart: number | null
+  preloadEnd: number | null
   firstRaf: number | null
   beforeNavigate: number | null
   resolved: number | null

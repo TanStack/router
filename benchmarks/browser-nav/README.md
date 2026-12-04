@@ -117,14 +117,18 @@ the default cache, revisits would render from the cache and reload in the
 background, which hides loader scheduling.
 
 Opt-in scenarios (`extra: true`) run only when named, e.g.
-`--scenario probe,swr`. `list` and `--help` mark them:
+`--scenario search,preload`. `list` and `--help` mark them:
 
-| Scenario      | What it covers                                                                                                                           | Default CPU |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| `probe`       | One route per mechanism: async loader, sync and async `beforeLoad`, `head`, search params, deep nesting, a 50 ms guard over split chunks | 1x          |
-| `swr`         | Default caching: warm revisits render cached data while 20 ms loaders reload in the background. Markers are keyed to the mounting click  | 1x          |
-| `traverse`    | History back/forward (`popstate`) versus `<Link>` navigation                                                                             | 1x          |
-| `links-fetch` | `links-heavy` with list loaders that resolve after 20 ms, so the active-link re-render competes with a pending loader                    | 4x          |
+| Scenario      | What it covers                                                                                                                                   | Default CPU |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- |
+| `probe`       | One route per mechanism: async loader, sync and async `beforeLoad`, `head`, search params, deep nesting, a 50 ms guard over split chunks         | 1x          |
+| `swr`         | Default caching: warm revisits render cached data while 20 ms loaders reload in the background. Markers are keyed to the mounting click          | 1x          |
+| `traverse`    | History back/forward (`popstate`) versus `<Link>` navigation                                                                                     | 1x          |
+| `links-fetch` | `links-heavy` with list loaders that resolve after 20 ms, so the active-link re-render competes with a pending loader                            | 4x          |
+| `search`      | Search and hash changes that keep the route: on a route without a loader, and on one whose `loaderDeps` include one search param but not another | 1x          |
+| `interrupt`   | A click while another navigation's 200 ms loader is pending; the timeline shows when the superseded loader was aborted and settled               | 1x          |
+| `preload`     | A 100 ms loader reached without preloading, with `intent` preloading after 0, 100, and 300 ms hover dwells, and with `viewport` preloading       | 1x          |
+| `entry`       | `router.navigate()` from a button, redirects thrown in `beforeLoad` and in a loader, and a form submit                                           | 1x          |
 
 Scenario definitions live in `scenarios/<name>/scenario.ts`: steps, kinds,
 code-split groupings (one `kinds` table drives the plugin's `splitBehavior`),
@@ -220,7 +224,13 @@ Each scenario × CPU × network section has these tables:
    loader start, chunk request start and end, loader end (when the last
    loader's work resolves, also for async loaders), resolved, commit, rendered, first
    frame, and paint. It shows where the time goes, e.g. that most of a
-   navigation passes before the loader starts. It has no verdicts.
+   navigation passes before the loader starts. It has no verdicts. Columns
+   that only some scenarios fill:
+   - `preload` and `preload end`: the last preload of the clicked path since
+     the previous click (negative: before the click);
+   - `prev abort` and `prev end`: for a step that interrupts another
+     navigation, when that navigation's loader saw its abort signal and when
+     it settled.
 
 A section compares dozens of metrics, so some would look significant by
 chance. Verdicts are therefore Holm-adjusted within three families per
@@ -340,35 +350,44 @@ overlay. For trace files from automatic runs, pass `--trace` and load
 
 1. Create `scenarios/<name>/` with `index.html`, `src/main.tsx`, `src/routes/*`,
    and `tsconfig.json`; copy them from `split-matrix`.
-2. Every route needs `loader: () => bench.loader()`. For an async loader,
-   pass its work: `loader: () => bench.loader(() => delay(20))`, so the
-   loader end is recorded when the work resolves. Only leaf routes render
-   `<RoutePage id nonce>` (one Marker per page). Routes that may render from
-   the cache without running a loader render `<MountedRoutePage id>` instead,
-   whose Marker is keyed to the click that mounted it (`bench.mount()`).
+2. Every route with a loader calls `bench.loader()` in it. For an async
+   loader, pass its work: `loader: () => bench.loader(() => delay(20))`, so
+   the loader end is recorded when the work settles. Pass the loader context
+   as well (`(context) => bench.loader(work, context)`) when the route can be
+   preloaded, so a preload is not mistaken for the click's loader, or when
+   the loader should record its abort signal. `delay(ms, signal)` rejects on
+   abort, like `fetch`.
+3. Only leaf routes render a Marker, one per page:
+   - `<RoutePage id nonce>` with the loader's nonce, when every navigation
+     to the page runs its loader;
+   - `<MountedRoutePage id>`, keyed to the click that mounted it, when the
+     page can render without a loader run after the click (cached or
+     preloaded data, no loader). To measure a change that keeps the page
+     mounted, such as a search or hash change, give it a React `key` made
+     of what the page renders (see `scenarios/search`). Read the hash only
+     while the route is current: the location changes as soon as a
+     navigation away starts, and re-keying then would claim that click.
+
    Include an unsplit `/prime` route, and a `to-prime` link in the root.
-3. Add `scenarios/<name>/scenario.ts`. Scenarios are discovered from
-   `scenarios/*/scenario.ts`; set `extra: true` to make one opt-in.
-4. Run `generate`. `test:types` type-checks every `scenarios/*/tsconfig.json`.
+
+4. Add `scenarios/<name>/scenario.ts`. Scenarios are discovered from
+   `scenarios/*/scenario.ts`; set `extra: true` to make one opt-in. Clicks
+   on links and buttons are measured. Optional step fields:
+   - `hoverMs`: hover the element this long before clicking, e.g. so intent
+     preloading can start. The real dwell is about one frame longer, because
+     the click waits for the element to be stable. Split routes cannot be
+     hovered, since a preload would fetch their chunks before the click;
+   - `interrupts`: the `data-testid` of a link clicked just before `click`.
+     That navigation is not measured and must never render.
+5. Run `generate`. `test:types` type-checks every `scenarios/*/tsconfig.json`.
 
 Scenarios are validated at startup, before anything is built: the name must
 match the directory, a `/prime` route of kind `prime` must exist, every step's
 kind must be in `routes`, step names must be unique and have `click` and
-`expect`, primary metrics must be `paint` or `commit`, and the scenario's
-`chunks` flag must match whether any route has its own chunk. A broken
-scenario stops the CLI with exit 2.
-
-## Not covered yet
-
-- Interrupted navigations (click B while A is loading): needs a step that
-  clicks twice and measures the second click.
-- Preloading (`intent`, `viewport`): Playwright's `click()` sends the
-  pointer-down right after the hover, so a preload never has time to start.
-  Needs a per-step hover dwell and a preload scenario.
-- Hash-only changes and search changes without `loaderDeps`: no loader runs,
-  so no new Marker appears. Needs a Marker keyed to the location.
-- `router.navigate()`, redirects, and form submits; `traverse` covers only
-  history back/forward.
+`expect`, primary metrics must be `paint` or `commit`, the scenario's
+`chunks` flag must match whether any route has its own chunk, `hoverMs` must
+be ≥ 0 and target an unsplit route, and `interrupts` must name another link.
+A broken scenario stops the CLI with exit 2.
 
 The harness code must stay runnable by Node's type stripping: use erasable
 syntax only, `import type` for types, and `.ts` extensions in relative

@@ -187,7 +187,11 @@ export function formatCell(
 
   if (result.timeline.length) {
     const short: Record<string, string> = {
+      preloadStart: 'preload',
+      preloadEnd: 'preload end',
       beforeNavigate: 'navigate',
+      interruptedAbort: 'prev abort',
+      interruptedEnd: 'prev end',
       loaderStart: 'loader',
       chunkStart: 'chunk req',
       chunkEnd: 'chunk end',

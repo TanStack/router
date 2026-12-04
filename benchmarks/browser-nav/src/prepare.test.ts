@@ -53,3 +53,26 @@ test('a split /prime route and inconsistent chunk counts per kind are reported',
     'routes of kind "loader" declare different chunk counts',
   ])
 })
+
+test('invalid hover and interrupt fields are reported', () => {
+  const [first] = splitMatrix.steps
+  const broken = {
+    ...splitMatrix,
+    steps: [
+      { ...first!, hoverMs: -1 },
+      { ...first!, name: 'self', interrupts: first!.click },
+    ],
+  }
+  assert.deepEqual(validateScenario(broken, 'split-matrix'), [
+    'step "none" needs a hoverMs ≥ 0',
+    'step "self" must interrupt a link other than the one it clicks',
+  ])
+})
+
+test('hovering a split route is reported', () => {
+  const loader = splitMatrix.steps.find((step) => step.kind === 'loader')!
+  const broken = { ...splitMatrix, steps: [{ ...loader, hoverMs: 100 }] }
+  assert.deepEqual(validateScenario(broken, 'split-matrix'), [
+    `step "${loader.name}" hovers a split route`,
+  ])
+})

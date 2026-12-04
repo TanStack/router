@@ -958,8 +958,7 @@ Not fixed, with reasons:
 - **B3 (interrupted navigations), B4 (preloading on hover), B5 (hash-only
   or search-only changes without a loader).** Each needs a new step type
   (double click, hover dwell, or a Marker keyed to the location) plus a
-  scenario. These are new features rather than fixes; they are listed in
-  the README's "Not covered yet".
+  scenario. These are new features rather than fixes; §22 adds them.
 - **`router.navigate()`, redirects, and form submits** (rest of B2): same
   reason.
 - **`pin --patch`** (apply a patch, build, pin, revert): it would modify the
@@ -1004,3 +1003,92 @@ All findings were fixed:
 Round 2: both reviewers reported CONVERGED. C's nits were adopted:
 `stoppedEarly` in the `--json` summary, gating cells marked `*` in the
 per-step table, and the SKILL's Holm wording.
+
+## 22. Navigation coverage
+
+The README's former "Not covered yet" list, plus `loaderDeps` re-runs that
+depend on search params, now has four opt-in scenarios. The step model
+gained two optional fields, both validated at load time:
+
+- **`hoverMs`.** Hover the element, wait, then click, so intent preloading
+  can start.
+- **`interrupts`.** A link clicked just before the step's click. That
+  navigation is not measured, and the run fails if it renders.
+
+The collector records clicks on buttons as well as links. `bench.loader`
+takes the loader context, which gives it three things:
+
+- **Preloads.** Loader runs with `context.preload` are not attributed to a
+  click. The last preload of the clicked path is reported as `preload` and
+  `preload end`, relative to the click.
+- **Aborts.** It records when the loader's abort signal fired while the
+  loader was running.
+- **Settling.** It records the loader end when the work settles, including
+  a rejection.
+
+`delay(ms, signal)` rejects on abort, like `fetch`. The timeline gains
+columns that are shown only when filled: `preload`/`preload end`, and
+`prev abort`/`prev end` for the superseded navigation of an interrupting
+step.
+
+Scenarios. All are unsplit and use `defaultGcTime: 0`:
+
+- **`search`.** `/v` has no loader, and its Marker is keyed to the search
+  param and the hash. `/s` has `loaderDeps: { a }`, and its Marker is keyed
+  to the loader run, `b`, and the hash. Steps: enter, search change, and
+  hash change on `/v`; enter, `a` change, `b` change, and hash change on
+  `/s`. The location updates as soon as a navigation away starts, before
+  the old route unmounts. A page that re-keyed on the hash would then mount
+  a Marker that claims the next click; this was seen in testing. The hash
+  is therefore read only while the route is current
+  (`src/route-hash.ts`). Result: the loader runs on enter and on the `a`
+  change only.
+- **`interrupt`.** `/slow` has a 200 ms loader that honors the abort
+  signal. The `interrupted` step clicks `/slow` and then `/c`; `target` is
+  the same route without the interruption. Result: the superseded loader's
+  signal fires 0.6 ms after the second click, and it settles at 0.8 ms. The
+  interrupted navigation paints like `target`.
+- **`preload`.** Five identical routes with a 100 ms loader, reached with:
+  no preload (300 ms hover), intent with no dwell, intent with 100 ms and
+  300 ms dwells, and viewport. The viewport Link lives on `/n`, so it
+  remounts and preloads every lap. Result: paint was 103, 103, 35, 15, and
+  15 ms. The intent preload started 50 ms into the hover.
+- **`entry`.** A Link, `router.navigate()` from a button, redirects thrown
+  in `beforeLoad` and in a loader, and a form submit (`useNavigate`). Each
+  painted in one frame.
+
+Preloading moves chunk fetches before the click, which the fetch
+invariants do not expect, so validation rejects `hoverMs` on split routes.
+
+Validation (shared machine, CPUs 23–84% busy):
+
+- A/A, HEAD against the worktree, on the four scenarios: every aggregate
+  and per-step verdict was `same`.
+- `selftest`: PASS.
+- Unit tests: 18 pass.
+- Type check: the harness and all ten scenarios pass.
+
+### Navigation coverage review log
+
+Round 1:
+
+- C reported CONVERGED, with four suggestions.
+- G reported NOT CONVERGED.
+
+Both reviewers' findings were adopted:
+
+- **Spurious abort times.** After a completed navigation, TanStack Router
+  aborts the controller of a match it drops, which stamped an abort on
+  finished clicks. `bench.loader` now listens only while the loader runs,
+  and handles a signal that was already aborted; so does `delay`. A smoke
+  run confirmed that no measured click carries an abort, while `prev abort`
+  for interrupted navigations is unchanged.
+- **Hover on split routes.** Validation now rejects `hoverMs` on split
+  routes.
+- **Hover dwell.** The README notes that the real dwell is about one frame
+  longer than `hoverMs`.
+- **Runtime estimate.** The estimator counts interrupting clicks.
+
+Round 2: both reviewers reported CONVERGED. C's nits were adopted: the
+`?inject=frame` path also settles rejected work, and the wording above was
+corrected. `selftest` passed again.

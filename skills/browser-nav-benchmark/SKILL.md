@@ -1,6 +1,6 @@
 ---
 name: browser-nav-benchmark
-description: Use when a TanStack Router change can affect click-to-paint latency in a real browser, including frame scheduling, deferred tasks after input, code-split route/loader chunks, cold or HTTP-cached chunk loading, CPU or network throttling, or Element Timing/INP/soft-navigation behavior. Local only, never CI.
+description: Use when a TanStack Router change can affect click-to-paint latency in a real browser, including frame scheduling, deferred tasks after input, code-split route/loader chunks, cold or HTTP-cached chunk loading, CPU or network throttling, search/hash/loaderDeps changes, preloading, interrupted navigations, redirects, router.navigate(), or Element Timing/INP/soft-navigation behavior. Local only, never CI.
 ---
 
 # Browser navigation benchmark
@@ -13,7 +13,11 @@ catches what the jsdom/CodSpeed suite (`benchmarks/client-nav`) cannot:
 - a loader or render that slips past the next frame, like #9064;
 - chunk loading in three states (cold, HTTP-cached, already imported);
 - the effect of route code-splitting kinds;
-- paint versus commit timing.
+- paint versus commit timing;
+- opt-in scenarios for search and hash changes with and without `loaderDeps`,
+  interrupted navigations (with the superseded loader's abort), intent and
+  viewport preloading at several hover dwells, `router.navigate()`,
+  redirects, form submits, back/forward, and default caching.
 
 Full documentation: [benchmarks/browser-nav/README.md](../../benchmarks/browser-nav/README.md).
 Design and review history: [HARNESS-PLAN.md](../../benchmarks/browser-nav/HARNESS-PLAN.md).
@@ -41,7 +45,7 @@ benchmark:browser-nav` is equivalent but still prints a banner on stderr.
 | Full A/B vs merge-base with origin/main | `bench`                                                                    |
 | Gate on regressions                     | `bench --fail-on-regression` (exit 3)                                      |
 | Compare against an uncommitted state    | `bench pin before`, edit, `bench --baseline pinned:before`                 |
-| Opt-in scenarios                        | `bench --scenario probe,swr,traverse,links-fetch` (`bench list` shows all) |
+| Opt-in scenarios                        | `bench --scenario search,interrupt,preload,entry` (`bench list` shows all) |
 | Network presets (cold chunk loads only) | `bench --scenario split-matrix --net fast4g,slow4g --quick`                |
 | CPU throttling                          | `bench --cpu 1,4`                                                          |
 | Work vs waiting (trace, every state)    | `bench --scenario split-matrix --quick --trace`                            |
@@ -81,9 +85,9 @@ numbers are acceptable, and say so when reporting.
 - `INCONCLUSIVE` usually means machine load or too few replicas. Check the
   "CPU busy per replica" header and the hot-replica note, then rerun with
   more `--replicas` on a quieter machine rather than reporting a guess.
-- Not measurable yet: interrupted navigations, preloading on hover,
-  hash-only or search-only changes without a loader, `router.navigate()`,
-  and redirects (see the README's "Not covered yet").
+- In the timeline, `preload`/`preload end` show when the clicked path was
+  preloaded (negative: before the click), and `prev abort`/`prev end` when an
+  interrupted navigation's loader was aborted and settled.
 
 ## Rules
 

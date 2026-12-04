@@ -52,6 +52,16 @@ export interface ArmRecord extends ClickRecord, Partial<TraceMetrics> {
   state: CacheState
   step: string
   kind: string
+  /** Steps with `interrupts`: when the superseded loader was aborted and settled, ms after this click. */
+  interruptedAbort?: number | null
+  interruptedEnd?: number | null
+}
+
+interface PlanEntry {
+  step: Step
+  state: CacheState | null
+  /** The unmeasured click whose navigation `step` interrupts. */
+  interrupted?: boolean
 }
 
 export interface Arm {
@@ -230,10 +240,19 @@ async function runArm(
     firstVisitsOnly: boolean,
     steps: Array<Step> = scenario.steps,
   ) {
-    const plan: Array<{ step: Step; state: CacheState | null }> = []
+    const plan: Array<PlanEntry> = []
     for (const step of steps) {
+      const link = current.getByTestId(step.click)
+      if (step.interrupts) {
+        await current.getByTestId(step.interrupts).click({ timeout: 10_000 })
+        plan.push({ step, state: null, interrupted: true })
+      }
+      if (step.hoverMs !== undefined) {
+        await link.hover({ timeout: 10_000 })
+        await sleep(step.hoverMs)
+      }
       const done = signals.next('done', 10_000, `${step.name} to paint`)
-      await current.getByTestId(step.click).click({ timeout: 10_000 })
+      await link.click({ timeout: 10_000 })
       await done
       if (errors.length) {
         throw new Error(errors.join('\n'))
@@ -249,7 +268,7 @@ async function runArm(
 
   async function collect(
     current: Page,
-    plan: Array<{ step: Step; state: CacheState | null }>,
+    plan: Array<PlanEntry>,
     traceBuffers: Array<Buffer> = [],
   ) {
     const collected = await current.evaluate(() => window.__tsrBench!.collect())
@@ -270,16 +289,31 @@ async function runArm(
         )
       : undefined
     collected.forEach((record, i) => {
-      const { step, state } = plan[i]!
+      const { step, state, interrupted } = plan[i]!
+      if (interrupted) {
+        if (record.markerId !== null) {
+          throw new Error(
+            `${step.name}: the interrupted navigation (${step.interrupts}) rendered "${record.markerId}"`,
+          )
+        }
+        return
+      }
       if (record.markerId !== step.expect) {
         throw new Error(
           `${step.name}: expected marker "${step.expect}", got "${record.markerId}"`,
         )
       }
       if (state) {
+        const before = plan[i - 1]?.interrupted ? collected[i - 1] : undefined
+        const relative = (time: number | null) =>
+          time === null ? null : time + before!.clickAt - record.clickAt
         records.push({
           ...record,
           ...trace?.[i],
+          ...(before && {
+            interruptedAbort: relative(before.aborted),
+            interruptedEnd: relative(before.loaderEnd),
+          }),
           state,
           step: step.name,
           kind: step.kind,
@@ -293,7 +327,7 @@ async function runArm(
     current: Page,
     state: CacheState,
     buffers: Array<Buffer>,
-    run: () => Promise<Array<{ step: Step; state: CacheState | null }>>,
+    run: () => Promise<Array<PlanEntry>>,
   ) {
     if (!options.trace) {
       return run()

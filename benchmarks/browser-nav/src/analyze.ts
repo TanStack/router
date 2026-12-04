@@ -37,7 +37,11 @@ const STEP_METRICS: Array<MetricName> = [
 
 /** Lifecycle fields shown in the timeline table, in click order. */
 export const TIMELINE = [
+  'preloadStart',
+  'preloadEnd',
   'beforeNavigate',
+  'interruptedAbort',
+  'interruptedEnd',
   'loaderStart',
   'chunkStart',
   'chunkEnd',

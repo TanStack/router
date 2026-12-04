@@ -61,6 +61,28 @@ export function validateScenario(scenario: Scenario, dir: string) {
     if (!step.click || !step.expect) {
       problems.push(`step "${step.name}" needs click and expect`)
     }
+    if (
+      step.hoverMs !== undefined &&
+      !(Number.isFinite(step.hoverMs) && step.hoverMs >= 0)
+    ) {
+      problems.push(`step "${step.name}" needs a hoverMs ≥ 0`)
+    }
+    // A hover can preload chunks before the click, which the fetch
+    // invariants do not expect.
+    if (
+      step.hoverMs !== undefined &&
+      routes.some((route) => route.kind === step.kind && route.chunks)
+    ) {
+      problems.push(`step "${step.name}" hovers a split route`)
+    }
+    if (
+      step.interrupts !== undefined &&
+      (!step.interrupts || step.interrupts === step.click)
+    ) {
+      problems.push(
+        `step "${step.name}" must interrupt a link other than the one it clicks`,
+      )
+    }
   }
   if (!scenario.steps.length) {
     problems.push('needs at least one step')

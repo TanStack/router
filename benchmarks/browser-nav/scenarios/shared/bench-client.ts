@@ -19,6 +19,8 @@ interface Pending {
   beforeNavigate: number | null
   loaderStart: number | null
   loaderEnd: number | null
+  aborted: number | null
+  preload: Preload | null
   resolved: number | null
   rendered: number | null
   commit: number | null
@@ -29,7 +31,22 @@ interface Pending {
   done: boolean
 }
 
+interface Preload {
+  path: string
+  start: number
+  end: number | null
+}
+
+/** The parts of TanStack Router's loader context the collector reads. */
+interface LoaderContext {
+  preload: boolean
+  abortController: AbortController
+  location: { pathname: string }
+}
+
 const records: Array<Pending> = []
+/** Preload loader runs since the last click. */
+let preloads: Array<Preload> = []
 const byNonce = new Map<number, Pending>()
 const softNavs: Array<{ start: number; paint: number }> = []
 const clickEvents: Array<{ start: number; duration: number }> = []
@@ -131,6 +148,9 @@ function collect(): Array<ClickRecord> {
       commit: since(record.commit),
       loaderStart: since(record.loaderStart),
       loaderEnd: since(record.loaderEnd),
+      aborted: since(record.aborted),
+      preloadStart: since(record.preload?.start ?? null),
+      preloadEnd: since(record.preload?.end ?? null),
       firstRaf: since(record.firstRaf),
       beforeNavigate: since(record.beforeNavigate),
       resolved: since(record.resolved),
@@ -144,9 +164,23 @@ function collect(): Array<ClickRecord> {
   })
 }
 
-/** A fetch-like wait for scenario loaders. */
-export function delay(ms: number) {
-  return new Promise<void>((resolve) => setTimeout(resolve, ms))
+/** A fetch-like wait for scenario loaders; like fetch, it rejects when aborted. */
+export function delay(ms: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason)
+      return
+    }
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(signal!.reason)
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
 }
 
 export const bench = {
@@ -157,13 +191,17 @@ export const bench = {
     addEventListener(
       'click',
       (event) => {
-        if (
-          !event.isTrusted ||
-          !(event.target instanceof Element) ||
-          !event.target.closest('a')
-        ) {
+        const target =
+          event.isTrusted && event.target instanceof Element
+            ? event.target.closest('a, button')
+            : null
+        if (!target) {
           return
         }
+        const path = target instanceof HTMLAnchorElement ? target.pathname : ''
+        const preload =
+          preloads.filter((entry) => entry.path === path).at(-1) ?? null
+        preloads = []
         const record: Pending = {
           seq: ++seq,
           click: event.timeStamp,
@@ -171,6 +209,8 @@ export const bench = {
           beforeNavigate: null,
           loaderStart: null,
           loaderEnd: null,
+          aborted: null,
+          preload,
           resolved: null,
           rendered: null,
           commit: null,
@@ -248,21 +288,54 @@ export const bench = {
   /**
    * Route loader body: records timing and returns the nonce that keys the
    * route's Marker. Pass the loader's own work to time it: `loaderEnd` is set
-   * when that work (sync or async) completes.
+   * when that work (sync or async) settles. Pass the loader context to record
+   * aborts and to keep preloads apart from the click being measured.
    */
-  loader(work?: () => unknown): { nonce: number } | Promise<{ nonce: number }> {
+  loader(
+    work?: () => unknown,
+    context?: LoaderContext,
+  ): { nonce: number } | Promise<{ nonce: number }> {
     const nonce = ++nonces
-    const record = pending
+    const record = context?.preload ? null : pending
+    const preload: Preload | null = context?.preload
+      ? { path: context.location.pathname, start: now(), end: null }
+      : null
+    if (preload) {
+      preloads.push(preload)
+    }
     if (record) {
       record.loaderStart ??= now()
       byNonce.set(nonce, record)
     }
-    const end = () => {
+    // Only aborts while the loader runs: TanStack Router also aborts the
+    // controller of a match it drops after a completed navigation.
+    const signal = record ? context?.abortController.signal : undefined
+    const onAbort = () => {
+      record!.aborted ??= now()
+    }
+    if (signal?.aborted) {
+      onAbort()
+    } else {
+      signal?.addEventListener('abort', onAbort, { once: true })
+    }
+    const settle = () => {
+      signal?.removeEventListener('abort', onAbort)
       if (record) {
         record.loaderEnd = now()
       }
+      if (preload) {
+        preload.end = now()
+      }
+    }
+    const end = () => {
+      settle()
       return { nonce }
     }
+    const afterWork = (promise: Promise<unknown>) =>
+      promise.then(end, (error: unknown) => {
+        settle()
+        throw error
+      })
     const result = work?.()
     if (inject === 'spin') {
       const until = now() + 3
@@ -275,12 +348,12 @@ export const bench = {
       return new Promise((resolve) => {
         requestAnimationFrame(() =>
           requestAnimationFrame(() =>
-            resolve(Promise.resolve(result).then(end)),
+            resolve(afterWork(Promise.resolve(result))),
           ),
         )
       })
     }
-    return result instanceof Promise ? result.then(end) : end()
+    return result instanceof Promise ? afterWork(result) : end()
   },
 
   /**

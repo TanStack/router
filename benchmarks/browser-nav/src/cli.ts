@@ -195,7 +195,14 @@ function estimateSeconds(cell: Cell, replicas: number, laps: number) {
   const firstVisits = cell.scenario.steps.filter(
     (step) => step.firstVisit,
   ).length
-  const click = 0.05 + 0.05 * cell.cpu
+  // Hover dwells, averaged over the steps.
+  const hover =
+    cell.scenario.steps.reduce((sum, step) => sum + (step.hoverMs ?? 0), 0) /
+    1000 /
+    steps
+  const interrupts = cell.scenario.steps.filter((step) => step.interrupts)
+  const click =
+    (0.05 + 0.05 * cell.cpu) * (1 + interrupts.length / steps) + hover
   let clicks = steps * (1 + laps)
   let pages = 1
   let wait = 0
