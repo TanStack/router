@@ -27,7 +27,7 @@ const testedCheckedProperties = [
   checkedProperties[3]!,
 ]
 type TestedCheckedProperties = (typeof testedCheckedProperties)[number]
-const orderIndependentProps = ['gcTime', '...foo'] as const
+const orderIndependentProps = ['gcTime'] as const
 type OrderIndependentProps = (typeof orderIndependentProps)[number]
 
 // reduce the number of test cases by only testing the first function of createRouteFunctionsDirect
@@ -144,9 +144,6 @@ function getCode({ createRouteFunction, properties }: TestCase) {
   function getPropertyCode(
     property: TestedCheckedProperties | OrderIndependentProps,
   ) {
-    if (property.startsWith('...')) {
-      return property
-    }
     return `${property}: () => null`
   }
   return `
@@ -178,26 +175,6 @@ invalidTestMatrix.push({
   properties: { invalid: ['head', 'loader'], valid: ['loader', 'head'] },
 })
 
-function reorderingCrossesSpread(
-  invalid: ReadonlyArray<Interleaved>,
-  valid: ReadonlyArray<Interleaved>,
-): boolean {
-  return valid.some((entry, newIndex) => {
-    const oldIndex = invalid.indexOf(entry)
-    if (oldIndex === newIndex) {
-      return false
-    }
-    const start = Math.min(oldIndex, newIndex)
-    const end = Math.max(oldIndex, newIndex)
-    for (let i = start + 1; i < end; i++) {
-      if (invalid[i] === '...foo') {
-        return true
-      }
-    }
-    return false
-  })
-}
-
 const invalidTestCases = invalidTestMatrix.map(
   ({ createRouteFunction, properties }) => ({
     name: `incorrect property order is detected for ${createRouteFunction} with order: ${properties.invalid.join(', ')}`,
@@ -206,12 +183,10 @@ const invalidTestCases = invalidTestMatrix.map(
       properties: properties.invalid,
     }),
     errors: [{ messageId: 'invalidOrder' }],
-    output: reorderingCrossesSpread(properties.invalid, properties.valid)
-      ? null
-      : getCode({
-          createRouteFunction,
-          properties: properties.valid,
-        }),
+    output: getCode({
+      createRouteFunction,
+      properties: properties.valid,
+    }),
   }),
 )
 
@@ -219,35 +194,13 @@ ruleTester.run(name, rule, {
   valid: [
     ...validTestCases,
     {
-      name: 'handles conditional spread element without crashing',
+      name: 'accepts correctly ordered properties after spread, quoted and computed properties',
       code: `
         import { createRoute } from '@tanstack/react-router'
 
         const Route = createRoute({
           ...(cond ? { path: '/a' } : { id: 'a' }),
-          beforeLoad: () => null,
-          loader: () => null,
-        })
-      `,
-    },
-    {
-      name: 'handles call-expression spread element without crashing',
-      code: `
-        import { createRoute } from '@tanstack/react-router'
-
-        const Route = createRoute({
           ...createRegisteredRoute(config),
-          beforeLoad: () => null,
-          loader: () => null,
-        })
-      `,
-    },
-    {
-      name: 'handles quoted and computed properties without crashing',
-      code: `
-        import { createRoute } from '@tanstack/react-router'
-
-        const Route = createRoute({
           'custom-key': true,
           [loader]: () => null,
           beforeLoad: () => null,

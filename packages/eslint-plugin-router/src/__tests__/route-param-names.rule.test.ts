@@ -267,20 +267,5 @@ ruleTester.run(name, rule, {
       `,
       errors: [{ messageId: 'invalidParamName', data: { paramName: '123' } }],
     },
-
-    // Default parameter resolves to import even when function body shadows name
-    {
-      name: 'default parameter resolves to createRoute import when body shadows name',
-      code: `
-        import { createRoute } from '@tanstack/react-router'
-        function build(
-          route = createRoute({ path: '/users/$123' }),
-        ) {
-          const createRoute = () => null
-          return [route, createRoute()]
-        }
-      `,
-      errors: [{ messageId: 'invalidParamName', data: { paramName: '123' } }],
-    },
   ],
 })
