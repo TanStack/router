@@ -145,6 +145,9 @@ const PRIME: Step = {
   firstVisit: false,
 }
 
+/** Trace files written by this run; files left by earlier runs are replaced. */
+const savedTraces = new Set<string>()
+
 function chunksOf(scenario: Scenario, kind: string) {
   return Object.values(scenario.routes).find((route) => route.kind === kind)!
     .chunks
@@ -300,6 +303,12 @@ async function runArm(
             `${step.name}: the interrupted navigation (${step.interrupts}) rendered "${record.markerId}"`,
           )
         }
+        const gap = collected[i + 1]!.clickAt - record.clickAt
+        if (record.beforeNavigate === null || record.beforeNavigate > gap) {
+          throw new Error(
+            `${step.name}: the interrupted navigation (${step.interrupts}) had not started before the second click`,
+          )
+        }
         return
       }
       if (record.markerId !== step.expect) {
@@ -345,7 +354,8 @@ async function runArm(
       'traces',
       `${scenario.name}-cpu${cell.cpu}-${cell.net}-${state}-${target.label}.json`,
     )
-    if (!fs.existsSync(file)) {
+    if (!savedTraces.has(file)) {
+      savedTraces.add(file)
       fs.mkdirSync(path.dirname(file), { recursive: true })
       fs.writeFileSync(file, buffer)
     }

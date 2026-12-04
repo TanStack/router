@@ -9,9 +9,10 @@ test('median handles odd and even lengths', () => {
   assert.equal(median([4, 1, 3, 2]), 2.5)
 })
 
-test('t critical values fall back to the normal value beyond the table', () => {
+test('t critical values beyond the table are Student-t, not normal', () => {
   assert.equal(tCritical95(5), 2.571)
-  assert.equal(tCritical95(100), 1.96)
+  assert.ok(Math.abs(tCritical95(31) - 2.0395) < 1e-3)
+  assert.ok(Math.abs(tCritical95(100) - 1.984) < 1e-3)
 })
 
 test('identical replicas are the same', () => {

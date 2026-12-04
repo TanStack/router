@@ -165,7 +165,7 @@ function planCells(values: Values) {
       : (list(values.net) ?? ['none'])
   ) as Array<NetPreset>
   for (const net of nets) {
-    if (net !== 'none' && !(net in NETWORK)) {
+    if (net !== 'none' && !Object.hasOwn(NETWORK, net)) {
       throw new UsageError(`Unknown --net preset "${net}"`)
     }
   }
@@ -353,7 +353,7 @@ async function runCommand(values: Values) {
     values,
     'timeout',
     Math.max(30, (2 * estimate) / 60 + 5),
-    { min: 0.1 },
+    { min: 0.1, max: MAX_TIMEOUT_MINUTES },
   )
   if (values.timeout !== undefined && timeoutMinutes * 60 < estimate) {
     throw new UsageError(
@@ -486,7 +486,9 @@ async function selftest(values: Values) {
   if (modes.baseline !== modes.candidate) {
     throw new UsageError('selftest takes one --browser-mode')
   }
-  setGlobalTimeout(number(values, 'timeout', 30, { min: 0.1 }))
+  setGlobalTimeout(
+    number(values, 'timeout', 30, { min: 0.1, max: MAX_TIMEOUT_MINUTES }),
+  )
   const gate = loadGate(values)
   await acquireLock(number(values, 'lock-timeout', 10) * 60_000)
   await gate.wait('before building')
@@ -612,6 +614,9 @@ async function selftest(values: Values) {
   return failed.length ? 1 : 0
 }
 
+/** Node fires longer timers (over 2^31 − 1 ms) right away. */
+const MAX_TIMEOUT_MINUTES = 35_000
+
 function setGlobalTimeout(minutesValue: number) {
   setTimeout(() => {
     log(`Timed out after ${minutesValue} min`)
@@ -681,6 +686,8 @@ async function main(): Promise<number> {
       return 0
     }
     case 'clean':
+      // A running benchmark may still load cached builds.
+      await acquireLock(number(values, 'lock-timeout', 10) * 60_000)
       cleanCache({ pins: values.pins })
       return 0
     default:
@@ -700,7 +707,9 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 main().then(
   async (code) => {
     await runCleanups()
-    process.exit(code)
+    // Let a large --json summary reach a piped reader before exiting.
+    await new Promise((resolve) => process.stdout.write('', resolve))
+    process.exit(interrupted ? 1 : code)
   },
   async (error: unknown) => {
     await runCleanups()

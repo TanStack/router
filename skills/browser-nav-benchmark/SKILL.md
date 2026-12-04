@@ -80,9 +80,10 @@ numbers are acceptable, and say so when reporting.
   `beforeLoad` (`chunkStart`).
 - The per-step table shows which code-splitting kind changed. The within-build
   table shows what each kind costs compared with the unsplit `none` route.
-- The default browser mode is new headless (60 Hz, GPU). In headed mode,
-  frame-quantized metrics such as `paint` halve on a 120 Hz display, and
-  `present`/`inp` include a per-launch display latency. Compare A/B results
+- The default browser mode is new headless (60 Hz, GPU). In headed mode on
+  a 120 Hz display, the frame interval halves, so waits for a frame halve,
+  but work and loader time do not: total `paint` latency depends on the
+  navigation. `present`/`inp` also include a per-launch display latency. Compare A/B results
   within one mode only, and state effects in frames. Never use
   `headless-shell` for results.
 - INP and soft-navigation paint can miss one-frame route delays. Do not judge

@@ -95,7 +95,8 @@ export function formatCell(
         'verdict',
       ],
       rows.map((row) => [
-        label(row, isPrimary(row)),
+        // Warm runs gate per step; only network runs gate on an aggregate row.
+        label(row, result.net !== 'none' && isPrimary(row)),
         value(row.metric, row.comparison.baseline),
         value(row.metric, row.comparison.candidate),
         delta(row.metric, row.comparison),

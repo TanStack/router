@@ -33,9 +33,16 @@ export async function startServer(
       `<meta name="tsr-bench-variant" content="${label}" /></head>`,
     )
   const server = http.createServer((request, response) => {
-    const pathname = decodeURIComponent(
-      new URL(request.url ?? '/', 'http://localhost').pathname,
-    )
+    let pathname: string
+    try {
+      pathname = decodeURIComponent(
+        new URL(request.url ?? '/', 'http://localhost').pathname,
+      )
+    } catch {
+      response.writeHead(400)
+      response.end()
+      return
+    }
     const file = path.join(dir, path.normalize(pathname))
     const headers = {
       'Cross-Origin-Opener-Policy': 'same-origin',
@@ -53,7 +60,9 @@ export async function startServer(
         'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream',
         'Cache-Control': 'public, max-age=31536000, immutable',
       })
-      fs.createReadStream(file).pipe(response)
+      fs.createReadStream(file)
+        .on('error', () => response.destroy())
+        .pipe(response)
       return
     }
     if (path.extname(pathname) && pathname !== '/index.html') {

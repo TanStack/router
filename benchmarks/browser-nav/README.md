@@ -188,10 +188,12 @@ both arms):
 
 - **Frame clock.** Both headless modes tick at a synthetic 16.67 ms (sd
   0.06 ms). Headed follows the display: 8.33 ms at 120 Hz, with jitter.
-  Frame-quantized metrics (`paint`, `softNav`, `frame`, and loader-after-
-  frame commits) halve in headed but keep their frame counts. The #9064-like
-  A/B was −1 frame in every mode: −16.7 to −17.2 ms headless and −7.5 to
-  −8.0 ms headed.
+  Waits for a frame halve in headed, while work and loader time do not, so
+  frame-quantized metrics (`paint`, `softNav`, `frame`, and loader-after-
+  frame commits) shrink by the frame waits they contain and keep their frame
+  counts. Here, navigations were mostly frame waits, so warm `paint` went
+  from 26.1 to 12.8 ms. The #9064-like A/B was −1 frame in every mode:
+  −16.7 to −17.2 ms headless and −7.5 to −8.0 ms headed.
 - **Presentation time.** Headless `present` is the compositor commit, about
   1 ms after `paint`. Headed `present` is an estimated display time 11 or
   19 ms after `paint`, and which one depends on the browser launch. Headed
@@ -333,7 +335,8 @@ Results go to `results/<timestamp>/` (gitignored, override with `--out`):
 - `traces/`: DevTools-loadable traces when `--trace` is set, one per
   scenario, CPU, network, asset state, and variant
   (`<scenario>-cpu<N>-<net>-<state>-<variant>.json`);
-- `failure-*.png`: a screenshot of the page when a run fails.
+- `failure-*.png`: a screenshot of the page when a page or click fails
+  (fetch invariants are checked after the arm, without a screenshot).
 
 | Exit | Meaning                                                                                   |
 | ---- | ----------------------------------------------------------------------------------------- |

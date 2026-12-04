@@ -101,7 +101,12 @@ function stepValues(arm: Arm, state: CacheState, metric: MetricName) {
   for (const record of arm.records) {
     const value = metricValue(record, metric)
     if (record.state === state && value !== null) {
-      byStep.set(record.step, [...(byStep.get(record.step) ?? []), value])
+      const values = byStep.get(record.step)
+      if (values) {
+        values.push(value)
+      } else {
+        byStep.set(record.step, [value])
+      }
     }
   }
   return new Map(
@@ -257,7 +262,8 @@ export function analyzeCell(
             .filter((arm) => arm.variant === variant)
             .flatMap((arm) => arm.records)
             .filter(
-              (record) => record.state === state && steps.includes(record.step),
+              (record) =>
+                record.state === state && expected.includes(record.step),
             )
           return (
             records.filter((record) => metricValue(record, metric) !== null)

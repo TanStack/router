@@ -75,6 +75,11 @@ export function validateScenario(scenario: Scenario, dir: string) {
     ) {
       problems.push(`step "${step.name}" hovers a split route`)
     }
+    if (step.hoverMs !== undefined && step.interrupts !== undefined) {
+      problems.push(
+        `step "${step.name}" cannot both hover and interrupt; the dwell would let the interrupted navigation finish`,
+      )
+    }
     if (
       step.interrupts !== undefined &&
       (!step.interrupts || step.interrupts === step.click)
@@ -109,9 +114,14 @@ async function loadScenarios() {
       problems.push(`scenarios/${name}: ${(error as Error).message}`)
       continue
     }
-    const invalid = scenario
-      ? validateScenario(scenario, name)
-      : ['does not export `scenario`']
+    let invalid: Array<string>
+    try {
+      invalid = scenario
+        ? validateScenario(scenario, name)
+        : ['does not export `scenario`']
+    } catch (error) {
+      invalid = [`is malformed: ${(error as Error).message}`]
+    }
     problems.push(...invalid.map((problem) => `scenarios/${name}: ${problem}`))
     if (scenario && !invalid.length) {
       scenarios.push(scenario)

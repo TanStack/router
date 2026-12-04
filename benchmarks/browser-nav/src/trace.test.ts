@@ -87,6 +87,16 @@ test('analyzeTrace matches clicks by nearest timeStamp and computes work', () =>
   assert.ok(Math.abs(metrics!.workToCommit! - 5.974) < 1e-6)
 })
 
+test('analyzeTrace returns nulls when the renderer main thread is unknown', () => {
+  const withoutMetadata = traceEvents.filter((event) => event.ph !== 'M')
+  assert.deepEqual(
+    analyzeTrace({ traceEvents: withoutMetadata }, [
+      { clickAt: 100.0000000476837, paint: 30 },
+    ]),
+    [{ busy: null, workToCommit: null }],
+  )
+})
+
 test('analyzeTrace returns nulls for unmatched clicks', () => {
   assert.deepEqual(
     analyzeTrace({ traceEvents }, [{ clickAt: 50, paint: 10 }]),

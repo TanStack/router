@@ -65,11 +65,11 @@ export async function manual(values: ManualValues) {
   })
   for (const label of ['baseline', 'candidate'] as const) {
     const page = await context.newPage()
-    await page.goto(targets[scenario.name]![label].url)
     if (cpu > 1) {
       const cdp = await context.newCDPSession(page)
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpu })
     }
+    await page.goto(targets[scenario.name]![label].url)
   }
   log(`
 Opened ${scenario.name} in two tabs (baseline, candidate) with DevTools.

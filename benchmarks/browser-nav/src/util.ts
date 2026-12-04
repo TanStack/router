@@ -130,48 +130,68 @@ function readOwner() {
 export async function acquireLock(timeoutMs: number) {
   const deadline = Date.now() + timeoutMs
   let announced = false
-  for (;;) {
-    try {
-      fs.writeFileSync(lockFile, String(process.pid), { flag: 'wx' })
-      onCleanup(() => {
-        if (readOwner() === String(process.pid)) {
-          fs.rmSync(lockFile, { force: true })
-        }
-      })
-      return
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
-        throw error
-      }
-    }
-    const owner = readOwner()
-    if (owner === undefined) {
-      continue
-    }
-    // An empty file is a lock being written right now, not a stale one.
-    if (owner && !isAlive(Number(owner))) {
-      // Atomic takeover: only one waiter can rename the stale lock away.
-      const stale = `${lockFile}.stale-${process.pid}`
+  // The lock appears with its owner already written (link is atomic), so a
+  // crash can never leave an empty lock behind.
+  const mine = `${lockFile}.${process.pid}`
+  fs.writeFileSync(mine, String(process.pid))
+  onCleanup(() => fs.rmSync(mine, { force: true }))
+  try {
+    for (;;) {
       try {
-        fs.renameSync(lockFile, stale)
-        fs.rmSync(stale, { force: true })
+        fs.linkSync(mine, lockFile)
+        onCleanup(() => {
+          if (readOwner() === String(process.pid)) {
+            fs.rmSync(lockFile, { force: true })
+          }
+        })
+        return
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
           throw error
         }
       }
-      continue
+      const owner = readOwner()
+      if (owner === undefined) {
+        continue
+      }
+      const pid = Number(owner)
+      if (!(Number.isInteger(pid) && pid > 0 && isAlive(pid))) {
+        takeOver(owner)
+        continue
+      }
+      if (Date.now() > deadline) {
+        throw new Error(
+          `Another browser-nav benchmark (pid ${owner}) still holds ${lockFile}`,
+        )
+      }
+      if (!announced) {
+        log(
+          `Waiting for another browser-nav benchmark (pid ${owner}) to finish…`,
+        )
+        announced = true
+      }
+      await sleep(2000)
     }
-    if (Date.now() > deadline) {
-      throw new Error(
-        `Another browser-nav benchmark (pid ${owner}) still holds ${lockFile}`,
-      )
+  } finally {
+    fs.rmSync(mine, { force: true })
+  }
+}
+
+/** Removes a dead owner's lock; gives it back if another waiter already replaced it. */
+function takeOver(deadOwner: string) {
+  const stale = `${lockFile}.stale-${process.pid}`
+  try {
+    fs.renameSync(lockFile, stale)
+    if (fs.readFileSync(stale, 'utf8') !== deadOwner) {
+      fs.linkSync(stale, lockFile)
     }
-    if (!announced && owner) {
-      log(`Waiting for another browser-nav benchmark (pid ${owner}) to finish…`)
-      announced = true
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code !== 'ENOENT' && code !== 'EEXIST') {
+      throw error
     }
-    await sleep(owner ? 2000 : 100)
+  } finally {
+    fs.rmSync(stale, { force: true })
   }
 }
 
@@ -240,6 +260,6 @@ export async function waitForQuietMachine(options: {
       )
       announced = true
     }
-    await sleep(4000)
+    await sleep(Math.min(4000, Math.max(0, deadline - Date.now())))
   }
 }

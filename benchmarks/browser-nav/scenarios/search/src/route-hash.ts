@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { useLocation } from '@tanstack/react-router'
 
 /**
@@ -11,9 +11,12 @@ export function useRouteHash(pathname: string) {
     select: (location) =>
       location.pathname === pathname ? location.hash : null,
   })
+  // Remember only hashes that committed; a discarded render must not count.
   const last = useRef(hash ?? '')
-  if (hash !== null) {
-    last.current = hash
-  }
-  return last.current
+  useEffect(() => {
+    if (hash !== null) {
+      last.current = hash
+    }
+  })
+  return hash ?? last.current
 }

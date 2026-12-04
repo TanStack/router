@@ -12,7 +12,22 @@ export function tCritical95(df: number): number {
   if (!Number.isInteger(df) || df < 1) {
     throw new Error(`Invalid degrees of freedom: ${df}`)
   }
-  return T95[df - 1] ?? 1.96
+  const tabled = T95[df - 1]
+  if (tabled !== undefined) {
+    return tabled
+  }
+  // Beyond the table, solve p(t) = 0.05; the value lies between z and t(30).
+  let low = 1.96
+  let high = T95.at(-1)!
+  for (let i = 0; i < 50; i++) {
+    const middle = (low + high) / 2
+    if (tTestP(middle, df) > 0.05) {
+      low = middle
+    } else {
+      high = middle
+    }
+  }
+  return (low + high) / 2
 }
 
 export function mean(values: ReadonlyArray<number>): number {

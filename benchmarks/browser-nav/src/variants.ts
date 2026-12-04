@@ -313,6 +313,7 @@ export async function resolveVariant(
   }
   if (spec.startsWith('pinned:')) {
     const name = spec.slice('pinned:'.length)
+    assertPinName(name)
     const root = path.join(cacheDir, 'pins', name)
     if (!fs.existsSync(root)) {
       throw new UsageError(
@@ -369,13 +370,18 @@ export async function resolveVariant(
   }
 }
 
-/** Snapshots this checkout's built router packages for later `pinned:<name>` comparisons. */
-export async function pin(name: string, options: { build: boolean }) {
-  if (!/^[\w.-]+$/.test(name)) {
+/** A pin name is one directory under the pins directory, never `.` or `..`. */
+export function assertPinName(name: string) {
+  if (!/^[A-Za-z0-9][\w.-]*$/.test(name)) {
     throw new UsageError(
-      'Pin names may contain letters, digits, ".", "_" and "-"',
+      'Pin names start with a letter or digit and may contain letters, digits, ".", "_" and "-"',
     )
   }
+}
+
+/** Snapshots this checkout's built router packages for later `pinned:<name>` comparisons. */
+export async function pin(name: string, options: { build: boolean }) {
+  assertPinName(name)
   if (options.build) {
     await buildWorktreePackages()
   } else {

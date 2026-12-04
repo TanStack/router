@@ -24,9 +24,13 @@ function realpath(file: string) {
   }
 }
 
+/** A bundled TanStack Router runtime module, from a checkout or a registry install. */
+const ROUTER_MODULE =
+  /[\\/](?:packages|@tanstack)[\\/](?:history|router-core|react-router)[\\/]/
+
 /**
- * Every bundled module that belongs to some router root must come from this
- * variant's root, so a resolution leak can never turn an A/B into an A/A.
+ * Every bundled router module must come from this variant's root, so a
+ * resolution leak can never turn an A/B into an A/A.
  */
 function checkProvenance(moduleIds: Array<string>, variant: Variant) {
   const sep = path.sep
@@ -44,7 +48,10 @@ function checkProvenance(moduleIds: Array<string>, variant: Variant) {
     const file = realpath(id.split('?')[0]!)
     if (file.startsWith(expected)) {
       routerModules++
-    } else if (routerRoots.some((root) => file.startsWith(root))) {
+    } else if (
+      ROUTER_MODULE.test(file) ||
+      routerRoots.some((root) => file.startsWith(root))
+    ) {
       throw new Error(
         `${variant.label} (${variant.spec}) bundled ${file}, which is outside its router root ${expected}`,
       )
