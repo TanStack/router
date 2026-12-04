@@ -534,3 +534,5 @@ Deploy from your project's root directory. The command opens the browser, where 
 ```sh
 npx modelence@latest deploy
 ```
+
+See the [Modelence guide for TanStack Start](https://modelence.com/deploy/tanstack-start) for more details.
