@@ -1859,6 +1859,19 @@ async function runClientTransaction(
       router._refreshNextLoad = true
     }
     await followRedirect(router, tx, result)
+    if (router._tx === tx) {
+      // A client redirect starts a successor transaction. A document redirect
+      // does not, and when the page stays (cancelled beforeunload prompt,
+      // download, mailto:, blocked protocol) settle on what is still rendered.
+      router.batch(() => {
+        router.stores.location.set(
+          router.stores.resolvedLocation.get() ?? router.latestLocation,
+        )
+        router.stores.status.set('idle')
+      })
+      router._commitPromise?.resolve()
+      router._commitPromise = undefined
+    }
     return
   }
   const matches = result[1 /* matches */]
