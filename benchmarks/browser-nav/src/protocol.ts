@@ -1,0 +1,83 @@
+// Types shared by the Node runner and the in-page bench client.
+
+export type CacheState = 'cold' | 'cached' | 'warm'
+
+export type SplitGrouping = Array<Array<'loader' | 'component'>>
+
+export interface RouteKind {
+  kind: string
+  /** Code split groupings for this route (`[]` keeps everything in the route file). */
+  groupings: SplitGrouping
+  /** JS chunks the route fetches on its first visit. */
+  chunks: number
+}
+
+export interface Step {
+  /** Row label in reports, unique per scenario. */
+  name: string
+  kind: string
+  /** `data-testid` of the link to click. */
+  click: string
+  /** Marker id the target route renders. */
+  expect: string
+  /** True when the route has not been visited yet in the current document. */
+  firstVisit: boolean
+}
+
+export type Metric = 'paint' | 'commit'
+
+export interface Scenario {
+  name: string
+  description: string
+  /** Default CPU throttling rate. */
+  cpu: number
+  /** Warm metrics that gate `--fail-on-regression`, per step. */
+  primary: Array<Metric>
+  /** False when no route has its own chunk (no cold or cached laps). */
+  chunks: boolean
+  routes: Record<string, RouteKind>
+  steps: Array<Step>
+  /** Options passed to `tanstackRouter()` besides target and paths. */
+  plugin: Record<string, unknown>
+}
+
+export interface JsFetch {
+  name: string
+  transferSize: number
+  /** responseStart − requestStart, ms. */
+  wait: number
+}
+
+/** One measured click, as collected from the page. All times are ms after the click. */
+export interface ClickRecord {
+  seq: number
+  markerId: string | null
+  paint: number | null
+  present: number | null
+  commit: number | null
+  loaderStart: number | null
+  loaderEnd: number | null
+  firstRaf: number | null
+  beforeNavigate: number | null
+  resolved: number | null
+  rendered: number | null
+  softNav: number | null
+  inp: number | null
+  /** performance.now() of the click (for trace matching). */
+  clickAt: number
+  /** `.js` resources fetched between the click and the commit. */
+  js: Array<JsFetch>
+  missingElement: boolean
+}
+
+export type Signal =
+  | { type: 'ready'; variant: string; frameInterval: number }
+  | { type: 'done'; seq: number }
+
+declare global {
+  interface Window {
+    __tsrBench?: { collect: () => Array<ClickRecord> }
+    __tsrBenchSignal?: (signal: Signal) => void
+    __TSR_BENCH_OVERLAY__?: boolean
+  }
+}

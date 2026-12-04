@@ -1,0 +1,404 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { analyzeTrace } from './trace.ts'
+import { log, sleep } from './util.ts'
+import type { Browser, BrowserContext, Page } from '@playwright/test'
+import type {
+  CacheState,
+  ClickRecord,
+  Scenario,
+  Signal,
+  Step,
+} from './protocol.ts'
+import type { TraceMetrics } from './trace.ts'
+
+export type NetPreset = 'none' | 'fast4g' | 'slow4g'
+
+/** DevTools' presets of the same name (devtools-frontend NetworkManager.ts). */
+export const NETWORK: Record<
+  Exclude<NetPreset, 'none'>,
+  { latency: number; downloadThroughput: number; uploadThroughput: number }
+> = {
+  fast4g: {
+    latency: 60 * 2.75,
+    downloadThroughput: ((9 * 1000 * 1000) / 8) * 0.9,
+    uploadThroughput: ((1.5 * 1000 * 1000) / 8) * 0.9,
+  },
+  slow4g: {
+    latency: 150 * 3.75,
+    downloadThroughput: ((1.6 * 1000 * 1000) / 8) * 0.9,
+    uploadThroughput: ((750 * 1000) / 8) * 0.9,
+  },
+}
+
+const TRACE_CATEGORIES = [
+  'devtools.timeline',
+  'disabled-by-default-devtools.timeline',
+  'disabled-by-default-devtools.timeline.frame',
+  'toplevel',
+  'blink.user_timing',
+  'latencyInfo',
+  'loading',
+  'v8.execute',
+]
+
+export interface Cell {
+  scenario: Scenario
+  cpu: number
+  net: NetPreset
+}
+
+export interface ArmRecord extends ClickRecord, Partial<TraceMetrics> {
+  state: CacheState
+  step: string
+  kind: string
+}
+
+export interface Arm {
+  variant: 'baseline' | 'candidate'
+  replica: number
+  frameInterval: number
+  records: Array<ArmRecord>
+  /** Fetch invariant violations (fatal for the worktree variant). */
+  issues: Array<string>
+}
+
+export interface RunOptions {
+  replicas: number
+  laps: number
+  trace: boolean
+  /** Directory for saved traces and failure screenshots. */
+  outDir: string
+}
+
+export interface Target {
+  url: string
+  label: 'baseline' | 'candidate'
+  /** Enforce fetch invariants (worktree builds) instead of reporting them. */
+  strict: boolean
+}
+
+/** Waits for page → Node signals without adding work to the page. */
+function createSignals() {
+  let waiter: {
+    type: Signal['type']
+    resolve: (signal: Signal) => void
+  } | null = null
+  return {
+    push(signal: Signal) {
+      if (waiter && waiter.type === signal.type) {
+        const { resolve } = waiter
+        waiter = null
+        resolve(signal)
+      }
+    },
+    /**
+     * Arms a waiter before the action that triggers the signal. The returned
+     * promise never rejects unawaited: a failed action is reported instead.
+     */
+    next<T extends Signal['type']>(type: T, timeoutMs: number, what: string) {
+      const promise = new Promise<Extract<Signal, { type: T }>>(
+        (resolve, reject) => {
+          const timer = setTimeout(() => {
+            waiter = null
+            reject(
+              new Error(`Timed out after ${timeoutMs} ms waiting for ${what}`),
+            )
+          }, timeoutMs)
+          waiter = {
+            type,
+            resolve: (signal) => {
+              clearTimeout(timer)
+              resolve(signal as Extract<Signal, { type: T }>)
+            },
+          }
+        },
+      )
+      promise.catch(() => {})
+      return promise
+    },
+  }
+}
+
+/**
+ * The first click in a document pays one-time costs (first input, first Link
+ * handler run), so every page starts with an unmeasured navigation to the
+ * unsplit `/prime` route.
+ */
+const PRIME: Step = {
+  name: 'prime',
+  kind: 'prime',
+  click: 'to-prime',
+  expect: 'prime',
+  firstVisit: false,
+}
+
+function chunksOf(scenario: Scenario, kind: string) {
+  return Object.values(scenario.routes).find((route) => route.kind === kind)!
+    .chunks
+}
+
+function checkFetches(record: ArmRecord, cell: Cell): string | null {
+  const chunks = chunksOf(cell.scenario, record.kind)
+  const where = `${record.step} (${record.state})`
+  const count = record.js.length
+  if (record.state === 'warm' || chunks === 0) {
+    return count ? `${where} fetched ${count} JS files, expected none` : null
+  }
+  if (count < chunks) {
+    return `${where} fetched ${count} JS files, expected at least ${chunks}`
+  }
+  if (record.state === 'cold' && record.js.some((f) => f.transferSize === 0)) {
+    return `${where} was served from the HTTP cache`
+  }
+  if (record.state === 'cached' && record.js.some((f) => f.transferSize > 0)) {
+    return `${where} went to the network`
+  }
+  if (
+    cell.net !== 'none' &&
+    record.state === 'cold' &&
+    record.js.some((f) => f.wait < 0.9 * NETWORK[cell.net as 'fast4g'].latency)
+  ) {
+    return `${where} did not see the emulated ${cell.net} latency`
+  }
+  return null
+}
+
+async function runArm(
+  browser: Browser,
+  target: Target,
+  cell: Cell,
+  replica: number,
+  options: RunOptions & { inject?: string },
+): Promise<Arm> {
+  const { scenario } = cell
+  const context: BrowserContext = await browser.newContext({
+    viewport: { width: 1280, height: 720 },
+    deviceScaleFactor: 1,
+  })
+  const signals = createSignals()
+  await context.exposeBinding('__tsrBenchSignal', (_source, signal: Signal) =>
+    signals.push(signal),
+  )
+  const errors: Array<string> = []
+  const records: Array<ArmRecord> = []
+  let frameInterval = 0
+  const url = options.inject
+    ? `${target.url}?inject=${options.inject}`
+    : target.url
+  let page: Page | undefined
+
+  async function openPage() {
+    const opened = await context.newPage()
+    page = opened
+    opened.on('pageerror', (error) =>
+      errors.push(`pageerror: ${error.message}`),
+    )
+    opened.on('console', (message) => {
+      if (message.type() === 'error') {
+        errors.push(`console error: ${message.text()}`)
+      }
+    })
+    const ready = signals.next('ready', 30_000, 'the app to become ready')
+    await opened.goto(url, { waitUntil: 'load', timeout: 30_000 })
+    const signal = await ready
+    if (signal.variant !== target.label) {
+      throw new Error(
+        `Expected the ${target.label} app at ${url}, got "${signal.variant}"`,
+      )
+    }
+    frameInterval = signal.frameInterval
+    const cdp = await context.newCDPSession(opened)
+    if (cell.cpu > 1) {
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: cell.cpu })
+    }
+    if (cell.net !== 'none') {
+      await cdp.send('Network.enable')
+      await cdp.send('Network.emulateNetworkConditions', {
+        offline: false,
+        connectionType: 'cellular4g',
+        ...NETWORK[cell.net],
+      })
+    }
+    return opened
+  }
+
+  /** Clicks the steps once; returns which clicks are measured, and as what. */
+  async function lap(
+    current: Page,
+    state: CacheState | null,
+    firstVisitsOnly: boolean,
+    steps: Array<Step> = scenario.steps,
+  ) {
+    const plan: Array<{ step: Step; state: CacheState | null }> = []
+    for (const step of steps) {
+      const done = signals.next('done', 10_000, `${step.name} to paint`)
+      await current.getByTestId(step.click).click({ timeout: 10_000 })
+      await done
+      if (errors.length) {
+        throw new Error(errors.join('\n'))
+      }
+      plan.push({
+        step,
+        state: state && (!firstVisitsOnly || step.firstVisit) ? state : null,
+      })
+      await sleep(50 * cell.cpu)
+    }
+    return plan
+  }
+
+  async function collect(
+    current: Page,
+    plan: Array<{ step: Step; state: CacheState | null }>,
+    traceBuffer?: Buffer,
+  ) {
+    const collected = await current.evaluate(() => window.__tsrBench!.collect())
+    if (collected.length !== plan.length) {
+      throw new Error(
+        `Expected ${plan.length} click records, got ${collected.length}`,
+      )
+    }
+    // Untraced clicks (cold, warmup) simply find no trace interaction.
+    const trace = traceBuffer
+      ? analyzeTrace(JSON.parse(traceBuffer.toString('utf8')), collected)
+      : undefined
+    collected.forEach((record, i) => {
+      const { step, state } = plan[i]!
+      if (record.markerId !== step.expect) {
+        throw new Error(
+          `${step.name}: expected marker "${step.expect}", got "${record.markerId}"`,
+        )
+      }
+      if (state) {
+        records.push({
+          ...record,
+          ...trace?.[i],
+          state,
+          step: step.name,
+          kind: step.kind,
+        })
+      }
+    })
+  }
+
+  try {
+    const first = await openPage()
+    const prime = await lap(first, null, false, [PRIME])
+    const coldPlan = [
+      ...prime,
+      ...(scenario.chunks ? await lap(first, 'cold', true) : []),
+    ]
+    if (cell.net !== 'none') {
+      await collect(first, coldPlan)
+    } else {
+      const warmup = await lap(first, null, false)
+      if (options.trace) {
+        await browser.startTracing(first, { categories: TRACE_CATEGORIES })
+      }
+      const warmPlan = []
+      for (let i = 0; i < options.laps; i++) {
+        warmPlan.push(...(await lap(first, 'warm', false)))
+      }
+      let traceBuffer: Buffer | undefined
+      if (options.trace) {
+        traceBuffer = await browser.stopTracing()
+        const file = path.join(
+          options.outDir,
+          'traces',
+          `${scenario.name}-cpu${cell.cpu}-${target.label}.json`,
+        )
+        if (!fs.existsSync(file)) {
+          fs.mkdirSync(path.dirname(file), { recursive: true })
+          fs.writeFileSync(file, traceBuffer)
+        }
+      }
+      await collect(first, [...coldPlan, ...warmup, ...warmPlan], traceBuffer)
+      if (scenario.chunks) {
+        await first.close()
+        const second = await openPage()
+        await collect(second, [
+          ...(await lap(second, null, false, [PRIME])),
+          ...(await lap(second, 'cached', true)),
+        ])
+      }
+    }
+  } catch (error) {
+    if (page && !page.isClosed()) {
+      const file = path.join(
+        options.outDir,
+        `failure-${scenario.name}-${target.label}-r${replica}.png`,
+      )
+      fs.mkdirSync(options.outDir, { recursive: true })
+      await page.screenshot({ path: file }).catch(() => {})
+      log(`Saved a screenshot of the failing page: ${file}`)
+    }
+    throw error
+  } finally {
+    await context.close()
+  }
+
+  // Cold and cached laps have one click per step: a missing paint must fail
+  // here, not after the whole cell has been measured.
+  for (const record of records) {
+    if (
+      !records.some(
+        (other) =>
+          other.state === record.state &&
+          other.step === record.step &&
+          other.paint !== null,
+      )
+    ) {
+      throw new Error(
+        `${target.label}: ${record.step} (${record.state}) has no Element Timing paint`,
+      )
+    }
+  }
+  const issues = records
+    .map((record) => checkFetches(record, cell))
+    .filter((issue): issue is string => issue !== null)
+  if (issues.length && target.strict) {
+    throw new Error(
+      `Fetch invariants failed for ${target.label}:\n${issues.join('\n')}`,
+    )
+  }
+  const missing = records.filter((record) => record.missingElement).length
+  if (missing > 0.02 * records.length) {
+    throw new Error(
+      `${missing} of ${records.length} clicks produced no Element Timing entry`,
+    )
+  }
+  return {
+    variant: target.label,
+    replica,
+    frameInterval,
+    records,
+    issues,
+  }
+}
+
+/** Runs all replicas of one cell in ABBA/BAAB order. */
+export async function runCell(
+  browser: Browser,
+  targets: { baseline: Target; candidate: Target },
+  cell: Cell,
+  options: RunOptions & { inject?: string },
+): Promise<Array<Arm>> {
+  const arms: Array<Arm> = []
+  for (let replica = 0; replica < options.replicas; replica++) {
+    const order =
+      replica % 2 === 0
+        ? (['baseline', 'candidate', 'candidate', 'baseline'] as const)
+        : (['candidate', 'baseline', 'baseline', 'candidate'] as const)
+    for (const label of order) {
+      const target = targets[label]
+      arms.push(
+        await runArm(browser, target, cell, replica, {
+          ...options,
+          inject: label === 'candidate' ? options.inject : undefined,
+        }),
+      )
+    }
+    log(`  replica ${replica + 1}/${options.replicas} done`)
+  }
+  return arms
+}

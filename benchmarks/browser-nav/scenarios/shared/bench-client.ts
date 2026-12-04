@@ -1,0 +1,372 @@
+import type { AnyRouter } from '@tanstack/react-router'
+import type { ClickRecord } from '../../src/protocol.ts'
+
+// In-page collector, bundled into every scenario app. Uses only public router
+// APIs and standard performance observers, so baseline and candidate run the
+// same instrumentation.
+
+interface PaintEntry extends PerformanceEntry {
+  identifier: string
+  renderTime: number
+  paintTime?: number
+  presentationTime?: number
+}
+
+interface Pending {
+  seq: number
+  click: number
+  firstRaf: number | null
+  beforeNavigate: number | null
+  loaderStart: number | null
+  loaderEnd: number | null
+  resolved: number | null
+  rendered: number | null
+  commit: number | null
+  paint: number | null
+  present: number | null
+  markerId: string | null
+  missingElement: boolean
+  done: boolean
+}
+
+const records: Array<Pending> = []
+const byNonce = new Map<number, Pending>()
+const softNavs: Array<{ start: number; paint: number }> = []
+const clickEvents: Array<{ start: number; duration: number }> = []
+let pending: Pending | null = null
+let seq = 0
+let nonces = 0
+let ready = false
+// Read once: link navigations drop the query string.
+const params = new URLSearchParams(location.search)
+const inject = params.get('inject')
+const overlay = window.__TSR_BENCH_OVERLAY__ === true || params.has('overlay')
+const now = () => performance.now()
+
+function variantLabel() {
+  return (
+    document
+      .querySelector('meta[name="tsr-bench-variant"]')
+      ?.getAttribute('content') ?? 'unknown'
+  )
+}
+
+function observe(
+  type: string,
+  callback: (entries: Array<any>) => void,
+  options: { durationThreshold?: number } = {},
+) {
+  new PerformanceObserver((list) => callback(list.getEntries())).observe({
+    type,
+    buffered: true,
+    ...options,
+  } as PerformanceObserverInit)
+}
+
+function finish(record: Pending) {
+  if (record.done) {
+    return
+  }
+  record.done = true
+  if (overlay) {
+    showInOverlay(record)
+  }
+  window.__tsrBenchSignal?.({ type: 'done', seq: record.seq })
+}
+
+function signalReady() {
+  const frames: Array<number> = []
+  const tick = (time: number) => {
+    frames.push(time)
+    if (frames.length < 11) {
+      requestAnimationFrame(tick)
+      return
+    }
+    const deltas = frames
+      .slice(1)
+      .map((time, i) => time - frames[i]!)
+      .sort((a, b) => a - b)
+    window.__tsrBenchSignal?.({
+      type: 'ready',
+      variant: variantLabel(),
+      frameInterval: deltas[deltas.length >> 1]!,
+    })
+  }
+  requestAnimationFrame(tick)
+}
+
+function nearest<T extends { start: number }>(entries: Array<T>, time: number) {
+  return entries.find((entry) => Math.abs(entry.start - time) <= 0.5)
+}
+
+function collect(): Array<ClickRecord> {
+  const resources = performance.getEntriesByType(
+    'resource',
+  ) as Array<PerformanceResourceTiming>
+  return records.splice(0).map((record) => {
+    const since = (time: number | null) =>
+      time === null ? null : time - record.click
+    const commit = record.commit
+    const js = resources
+      .filter(
+        (entry) =>
+          new URL(entry.name).pathname.endsWith('.js') &&
+          commit !== null &&
+          entry.startTime >= record.click &&
+          entry.startTime <= commit,
+      )
+      .map((entry) => ({
+        name: new URL(entry.name).pathname,
+        transferSize: entry.transferSize,
+        wait: entry.responseStart - entry.requestStart,
+      }))
+    const softNav = nearest(softNavs, record.click)
+    return {
+      seq: record.seq,
+      markerId: record.markerId,
+      paint: since(record.paint),
+      present: since(record.present),
+      commit: since(record.commit),
+      loaderStart: since(record.loaderStart),
+      loaderEnd: since(record.loaderEnd),
+      firstRaf: since(record.firstRaf),
+      beforeNavigate: since(record.beforeNavigate),
+      resolved: since(record.resolved),
+      rendered: since(record.rendered),
+      softNav: softNav ? softNav.paint - softNav.start : null,
+      inp: nearest(clickEvents, record.click)?.duration ?? null,
+      clickAt: record.click,
+      js,
+      missingElement: record.missingElement,
+    }
+  })
+}
+
+export const bench = {
+  install(router: AnyRouter) {
+    performance.setResourceTimingBufferSize(10_000)
+    window.__tsrBench = { collect }
+
+    addEventListener(
+      'click',
+      (event) => {
+        if (
+          !event.isTrusted ||
+          !(event.target instanceof Element) ||
+          !event.target.closest('a')
+        ) {
+          return
+        }
+        const record: Pending = {
+          seq: ++seq,
+          click: event.timeStamp,
+          firstRaf: null,
+          beforeNavigate: null,
+          loaderStart: null,
+          loaderEnd: null,
+          resolved: null,
+          rendered: null,
+          commit: null,
+          paint: null,
+          present: null,
+          markerId: null,
+          missingElement: false,
+          done: false,
+        }
+        pending = record
+        records.push(record)
+        requestAnimationFrame(() => {
+          record.firstRaf ??= now()
+        })
+      },
+      { capture: true },
+    )
+
+    router.subscribe('onBeforeNavigate', () => {
+      if (pending) {
+        pending.beforeNavigate ??= now()
+      }
+    })
+    router.subscribe('onResolved', () => {
+      if (pending) {
+        pending.resolved ??= now()
+      }
+    })
+    router.subscribe('onRendered', () => {
+      if (!ready) {
+        ready = true
+        signalReady()
+      } else if (pending) {
+        pending.rendered ??= now()
+      }
+    })
+
+    observe('element', (entries: Array<PaintEntry>) => {
+      for (const entry of entries) {
+        const record = byNonce.get(Number(entry.identifier.split('#')[1]))
+        if (!record || record.paint !== null) {
+          continue
+        }
+        record.paint = entry.paintTime ?? entry.renderTime
+        record.present = entry.presentationTime ?? entry.renderTime
+        finish(record)
+      }
+    })
+    observe('soft-navigation', (entries) => {
+      for (const entry of entries) {
+        softNavs.push({
+          start: entry.startTime,
+          paint: entry.paintTime ?? entry.startTime + entry.duration,
+        })
+      }
+    })
+    // 16 ms is the minimum threshold; the default (104 ms) would drop
+    // nearly every navigation.
+    observe(
+      'event',
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.name === 'click' && entry.interactionId) {
+            clickEvents.push({
+              start: entry.startTime,
+              duration: entry.duration,
+            })
+          }
+        }
+      },
+      { durationThreshold: 16 },
+    )
+  },
+
+  /** Route loader body: records timing and returns the nonce that keys the route's Marker. */
+  loader(): { nonce: number } | Promise<{ nonce: number }> {
+    const nonce = ++nonces
+    const record = pending
+    if (record) {
+      record.loaderStart ??= now()
+      byNonce.set(nonce, record)
+    }
+    if (inject === 'spin') {
+      const end = now() + 3
+      while (now() < end) {
+        // selftest: a known 3 ms of main-thread work
+      }
+    }
+    if (inject === 'frame') {
+      // selftest: a known one-frame delay under any scheduling policy
+      return new Promise((resolve) => {
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            if (record) {
+              record.loaderEnd ??= now()
+            }
+            resolve({ nonce })
+          }),
+        )
+      })
+    }
+    if (record) {
+      record.loaderEnd ??= now()
+    }
+    return { nonce }
+  },
+
+  /** Called from the Marker's layout effect when a route's DOM is committed. */
+  commit(markerId: string, nonce: number) {
+    const record = byNonce.get(nonce)
+    if (!record || record.commit !== null) {
+      return
+    }
+    record.commit = now()
+    record.markerId = markerId
+    setTimeout(() => {
+      if (record.paint === null) {
+        record.missingElement = true
+        finish(record)
+      }
+    }, 1000)
+  },
+}
+
+const history = new Map<string, Array<Record<string, number>>>()
+
+/** What the navigation fetched: no JS, JS from the network, or JS from the HTTP cache. */
+function fetchState(record: Pending) {
+  const js = (
+    performance.getEntriesByType('resource') as Array<PerformanceResourceTiming>
+  ).filter(
+    (entry) =>
+      new URL(entry.name).pathname.endsWith('.js') &&
+      record.commit !== null &&
+      entry.startTime >= record.click &&
+      entry.startTime <= record.commit,
+  )
+  if (!js.length) {
+    return 'no JS fetched'
+  }
+  return js.some((entry) => entry.transferSize > 0)
+    ? `${js.length} JS from network`
+    : `${js.length} JS from HTTP cache`
+}
+
+function showInOverlay(record: Pending) {
+  const metrics: Record<string, number> = {}
+  const add = (name: string, time: number | null) => {
+    if (time !== null) {
+      metrics[name] = Math.round((time - record.click) * 10) / 10
+      performance.measure(`tsr:click→${name}`, {
+        start: record.click,
+        end: time,
+      })
+    }
+  }
+  add('loaderStart', record.loaderStart)
+  add('commit', record.commit)
+  add('paint', record.paint)
+  add('present', record.present)
+  const route = record.markerId ?? '?'
+  const routeHistory = [...(history.get(route) ?? []), metrics]
+  history.set(route, routeHistory)
+  const frameBeforeCommit =
+    record.firstRaf !== null &&
+    record.commit !== null &&
+    record.firstRaf < record.commit
+  const frameBeforeLoader =
+    record.firstRaf !== null &&
+    record.loaderStart !== null &&
+    record.firstRaf < record.loaderStart
+  console.table({
+    route: record.markerId,
+    ...metrics,
+    frameBeforeLoader,
+    frameBeforeCommit,
+  })
+
+  let box = document.getElementById('tsr-bench-overlay')
+  if (!box) {
+    box = document.createElement('pre')
+    box.id = 'tsr-bench-overlay'
+    box.style.cssText =
+      'position:fixed;right:8px;bottom:8px;margin:0;padding:8px;font:12px/1.4 monospace;background:#111d;color:#fff;border-radius:6px;z-index:9999;pointer-events:none'
+    document.body.append(box)
+  }
+  const medianOf = (name: string) => {
+    const values = routeHistory
+      .map((entry) => entry[name])
+      .filter((value): value is number => value !== undefined)
+      .sort((a, b) => a - b)
+    return values.length ? values[values.length >> 1] : undefined
+  }
+  const lines = [
+    `${variantLabel()} · route ${route} · ${fetchState(record)}`,
+    `(medians over ${routeHistory.length} visits of this route)`,
+  ]
+  for (const name of ['paint', 'present', 'commit', 'loaderStart']) {
+    lines.push(
+      `${name.padEnd(11)} ${String(metrics[name] ?? '–').padStart(7)} ms  median ${medianOf(name) ?? '–'}`,
+    )
+  }
+  lines.push(`frame before loader: ${frameBeforeLoader ? 'yes' : 'no'}`)
+  lines.push(`frame before commit: ${frameBeforeCommit ? 'yes' : 'no'}`)
+  box.textContent = lines.join('\n')
+}

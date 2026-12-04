@@ -1,0 +1,181 @@
+import { execFileSync, spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+export const harnessRoot = fileURLToPath(new URL('..', import.meta.url))
+export const repoRoot = path.resolve(harnessRoot, '../..')
+export const cacheDir = path.join(harnessRoot, '.cache')
+export const resultsDir = path.join(harnessRoot, 'results')
+
+/** Errors in the command line itself (exit code 2). */
+export class UsageError extends Error {}
+
+export function log(message: string) {
+  process.stderr.write(`${message}\n`)
+}
+
+export function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+export function sha256(data: string | Buffer) {
+  return createHash('sha256').update(data).digest('hex')
+}
+
+export function git(args: Array<string>) {
+  return execFileSync('git', args, {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    maxBuffer: 256 * 1024 * 1024,
+  }).trim()
+}
+
+/** Runs a command, keeping the tail of its output for the error message. */
+export function exec(
+  command: string,
+  args: Array<string>,
+  options: { cwd: string; env?: Record<string, string> },
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    // Own process group, so cleanup can stop the command and its children.
+    const child = spawn(command, args, {
+      cwd: options.cwd,
+      env: { ...process.env, ...options.env },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: true,
+    })
+    const stop = onCleanup(() => {
+      if (child.pid !== undefined && child.exitCode === null) {
+        process.kill(-child.pid, 'SIGTERM')
+      }
+    })
+    let output = ''
+    const keep = (data: Buffer) => {
+      output = (output + data.toString()).slice(-8192)
+    }
+    child.stdout.on('data', keep)
+    child.stderr.on('data', keep)
+    child.on('error', reject)
+    child.on('close', (code) => {
+      stop()
+      if (code === 0) {
+        resolve()
+      } else {
+        reject(
+          new Error(
+            `${command} ${args.join(' ')} failed in ${options.cwd} (exit ${code})\n${output}`,
+          ),
+        )
+      }
+    })
+  })
+}
+
+const cleanups = new Set<() => unknown>()
+let cleaning: Promise<void> | undefined
+
+/** Registers work that must run on every exit path; returns an unregister function. */
+export function onCleanup(fn: () => unknown) {
+  cleanups.add(fn)
+  return () => {
+    cleanups.delete(fn)
+  }
+}
+
+/** Runs registered cleanups once, newest first; concurrent callers share the run. */
+export function runCleanups() {
+  cleaning ??= (async () => {
+    for (const fn of [...cleanups].reverse()) {
+      cleanups.delete(fn)
+      try {
+        await fn()
+      } catch (error) {
+        log(`cleanup failed: ${(error as Error).message}`)
+      }
+    }
+  })()
+  return cleaning
+}
+
+const lockFile = path.join(os.tmpdir(), 'tanstack-router-browser-nav.lock')
+
+function isAlive(pid: number) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+function readOwner() {
+  try {
+    return fs.readFileSync(lockFile, 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return undefined
+    }
+    throw error
+  }
+}
+
+/** Serializes measuring commands on this machine, so concurrent runs cannot skew each other. */
+export async function acquireLock(timeoutMs: number) {
+  const deadline = Date.now() + timeoutMs
+  let announced = false
+  for (;;) {
+    try {
+      fs.writeFileSync(lockFile, String(process.pid), { flag: 'wx' })
+      onCleanup(() => {
+        if (readOwner() === String(process.pid)) {
+          fs.rmSync(lockFile, { force: true })
+        }
+      })
+      return
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+        throw error
+      }
+    }
+    const owner = readOwner()
+    if (owner === undefined) {
+      continue
+    }
+    // An empty file is a lock being written right now, not a stale one.
+    if (owner && !isAlive(Number(owner))) {
+      // Atomic takeover: only one waiter can rename the stale lock away.
+      const stale = `${lockFile}.stale-${process.pid}`
+      try {
+        fs.renameSync(lockFile, stale)
+        fs.rmSync(stale, { force: true })
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          throw error
+        }
+      }
+      continue
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        `Another browser-nav benchmark (pid ${owner}) still holds ${lockFile}`,
+      )
+    }
+    if (!announced && owner) {
+      log(`Waiting for another browser-nav benchmark (pid ${owner}) to finish…`)
+      announced = true
+    }
+    await sleep(owner ? 2000 : 100)
+  }
+}
+
+/** Short hash of the lockfile and Node major, so dependency or toolchain changes rebuild cached trees. */
+export function toolchainKey() {
+  const lock = fs.readFileSync(path.join(repoRoot, 'pnpm-lock.yaml'))
+  return sha256(
+    Buffer.concat([lock, Buffer.from(process.versions.node.split('.')[0]!)]),
+  ).slice(0, 10)
+}
