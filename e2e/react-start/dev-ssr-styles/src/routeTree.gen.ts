@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as CssImportOrderRouteImport } from './routes/css-import-order'
 import { Route as InlineCssRouteImport } from './routes/inline-css'
 import { Route as ModuleStateRouteImport } from './routes/module-state'
+import { Route as ServerFnZodRouteImport } from './routes/server-fn-zod'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -34,18 +35,25 @@ const ModuleStateRoute = ModuleStateRouteImport.update({
   path: '/module-state',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ServerFnZodRoute = ServerFnZodRouteImport.update({
+  id: '/server-fn-zod',
+  path: '/server-fn-zod',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/css-import-order': typeof CssImportOrderRoute
   '/inline-css': typeof InlineCssRoute
   '/module-state': typeof ModuleStateRoute
+  '/server-fn-zod': typeof ServerFnZodRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/css-import-order': typeof CssImportOrderRoute
   '/inline-css': typeof InlineCssRoute
   '/module-state': typeof ModuleStateRoute
+  '/server-fn-zod': typeof ServerFnZodRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -53,13 +61,30 @@ export interface FileRoutesById {
   '/css-import-order': typeof CssImportOrderRoute
   '/inline-css': typeof InlineCssRoute
   '/module-state': typeof ModuleStateRoute
+  '/server-fn-zod': typeof ServerFnZodRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/css-import-order' | '/inline-css' | '/module-state'
+  fullPaths:
+    | '/'
+    | '/css-import-order'
+    | '/inline-css'
+    | '/module-state'
+    | '/server-fn-zod'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/css-import-order' | '/inline-css' | '/module-state'
-  id: '__root__' | '/' | '/css-import-order' | '/inline-css' | '/module-state'
+  to:
+    | '/'
+    | '/css-import-order'
+    | '/inline-css'
+    | '/module-state'
+    | '/server-fn-zod'
+  id:
+    | '__root__'
+    | '/'
+    | '/css-import-order'
+    | '/inline-css'
+    | '/module-state'
+    | '/server-fn-zod'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -67,6 +92,7 @@ export interface RootRouteChildren {
   CssImportOrderRoute: typeof CssImportOrderRoute
   InlineCssRoute: typeof InlineCssRoute
   ModuleStateRoute: typeof ModuleStateRoute
+  ServerFnZodRoute: typeof ServerFnZodRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -99,6 +125,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ModuleStateRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/server-fn-zod': {
+      id: '/server-fn-zod'
+      path: '/server-fn-zod'
+      fullPath: '/server-fn-zod'
+      preLoaderRoute: typeof ServerFnZodRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -107,6 +140,7 @@ const rootRouteChildren: RootRouteChildren = {
   CssImportOrderRoute: CssImportOrderRoute,
   InlineCssRoute: InlineCssRoute,
   ModuleStateRoute: ModuleStateRoute,
+  ServerFnZodRoute: ServerFnZodRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
